@@ -44,5 +44,29 @@
     "unavailable": "Workspaces can’t be saved because this browser blocks local storage.",
     "writeFailed": "The workspace was not saved. The browser’s local storage may be full.",
     "archived": "That workspace is archived. Restore it first."
+  },
+  "tabMenu": {
+    "moveLeft": "Move tab left",
+    "moveRight": "Move tab right",
+    "makeMain": "Make main",
+    "openInSplit": "Open in split view",
+    "close": "Close",
+    "closeOthers": "Close other tabs",
+    "closeRight": "Close tabs to the right",
+    "focus": "Focus",
+    "splitRight": "Split right",
+    "splitDown": "Split down",
+    "hideFromSplit": "Hide from split",
+    "splitPicker": "Open another tab in split view",
+    "paneCap": "Maximum of 4 visible panes. Close or hide a pane to split again.",
+    "tab": "Workspace tab",
+    "paneActions": "Pane actions",
+    "tabActions": "Tab actions",
+    "markMain": "Main",
+    "markSplit": "Split",
+    "openNamedInSplit": "Open {{title}} in split view",
+    "openPageInSplit": "Open page in split view",
+    "closeNamed": "Close {{title}}",
+    "closeTab": "Close tab"
   }
 }

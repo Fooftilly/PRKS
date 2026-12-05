@@ -12,6 +12,8 @@
 (function (root) {
     'use strict';
 
+    const T = (key, params) => root.prksI18n.t(key, params);
+
     const PANEL_ID = 'prks-folder-nav-panel';
     const LISTBOX_ID = 'prks-folder-nav-listbox';
     const FILTER_ID = 'prks-folder-nav-filter';
@@ -210,9 +212,9 @@
             : [];
         const pathParts = ancestors
             .map(function (a) {
-                return String(a.title || 'Folder');
+                return String(a.title || T('folders.nav.untitled'));
             })
-            .concat(current ? [String(current.title || 'Folder')] : []);
+            .concat(current ? [String(current.title || T('folders.nav.untitled'))] : []);
         return {
             current: current,
             ancestors: ancestors,
@@ -238,7 +240,7 @@
             let cur = byId.get(folderId);
             while (cur && !guard.has(String(cur.id))) {
                 guard.add(String(cur.id));
-                parts.unshift(String(cur.title || 'Folder'));
+                parts.unshift(String(cur.title || T('folders.nav.untitled')));
                 cur = cur.parent_id ? byId.get(String(cur.parent_id)) : null;
             }
             label = parts.join(' → ');
@@ -283,7 +285,7 @@
         for (let i = 0; i < list.length; i++) {
             const row = list[i];
             if (!row || row.id == null) continue;
-            const title = String(row.title || 'Folder');
+            const title = String(row.title || T('folders.nav.untitled'));
             const titleLower = title.toLowerCase();
             const path = pathLabelFor(String(row.id), byId, pathCache);
             const pathLower = path.toLowerCase();
@@ -322,7 +324,7 @@
             '<button type="button" class="prks-folder-nav__crumb" data-prks-folder-nav-goto="' +
             esc(String(id)) +
             '">' +
-            esc(String(title || 'Folder')) +
+            esc(String(title || T('folders.nav.untitled'))) +
             '</button>'
         );
     }
@@ -330,7 +332,7 @@
     function crumbCurrent(title) {
         return (
             '<span class="prks-folder-nav__crumb is-current" aria-current="page">' +
-            esc(String(title || 'Folder')) +
+            esc(String(title || T('folders.nav.untitled'))) +
             '</span>'
         );
     }
@@ -338,12 +340,12 @@
     function libraryCrumb() {
         return (
             '<button type="button" class="prks-folder-nav__crumb prks-folder-nav__crumb--library" ' +
-            'data-prks-folder-nav-library="1">Library</button>'
+            'data-prks-folder-nav-library="1">' + esc(T('folders.nav.library')) + '</button>'
         );
     }
 
     function initialCrumbsHtml(folder) {
-        const title = String((folder && folder.title) || 'Folder');
+        const title = String((folder && folder.title) || T('folders.nav.untitled'));
         const parentTitle =
             folder && folder.parent && folder.parent.title ? String(folder.parent.title) : '';
         const parentId =
@@ -369,7 +371,7 @@
             '>' +
             '<div class="prks-folder-nav__location">' +
             '<div class="prks-folder-nav__location-head">' +
-            '<span class="prks-folder-nav__eyebrow">Location</span>' +
+            '<span class="prks-folder-nav__eyebrow">' + esc(T('folders.nav.location')) + '</span>' +
             '<button type="button" class="prks-folder-nav__trigger" id="' +
             esc(triggerId) +
             '" ' +
@@ -381,8 +383,8 @@
             '"' +
             (tabId ? ' data-prks-folder-nav-tab-id="' + esc(tabId) + '"' : '') +
             '>' +
-            '<span class="prks-folder-nav__trigger-label">Browse hierarchy</span>' +
-            '<span class="prks-sr-only">Open folder navigation</span>' +
+            '<span class="prks-folder-nav__trigger-label">' + esc(T('folders.nav.browse')) + '</span>' +
+            '<span class="prks-sr-only">' + esc(T('folders.nav.open')) + '</span>' +
             '<span class="prks-folder-nav__chevron" aria-hidden="true">' +
             (typeof root.prksIcon === 'function' ? root.prksIcon('chevronDown', { size: 14 }) : '▾') +
             '</span>' +
@@ -393,7 +395,7 @@
             '</div>' +
             '</div>' +
             '<div class="prks-folder-nav__nearby" data-prks-role="folder-nav-nearby" hidden>' +
-            '<span class="prks-folder-nav__nearby-empty">Loading nearby folders…</span>' +
+            '<span class="prks-folder-nav__nearby-empty">' + esc(T('folders.nav.loadingNearby')) + '</span>' +
             '</div>' +
             '</div>'
         );
@@ -449,13 +451,13 @@
                 parts.push(crumbButton(folder.parent.id, folder.parent.title));
             }
             const currentTitle = ctx.current
-                ? String(ctx.current.title || 'Folder')
-                : String((folder && folder.title) || 'Folder');
+                ? String(ctx.current.title || T('folders.nav.untitled'))
+                : String((folder && folder.title) || T('folders.nav.untitled'));
             parts.push(crumbCurrent(currentTitle));
             crumbsHost.innerHTML = parts.join(crumbSep());
             const full = (ctx.pathParts.length ? ctx.pathParts : [currentTitle]).join(' › ');
-            if (trigger) trigger.setAttribute('title', 'Browse hierarchy — ' + full);
-            band.setAttribute('aria-label', 'Folder location: ' + full);
+            if (trigger) trigger.setAttribute('title', T('folders.nav.browsePath', { path: full }));
+            band.setAttribute('aria-label', T('folders.nav.locationLabel', { path: full }));
         }
 
         if (nearbyHost) {
@@ -480,7 +482,7 @@
                             '<button type="button" class="prks-folder-nav__chip" data-prks-folder-nav-goto="' +
                                 esc(String(row.id)) +
                                 '">' +
-                                esc(String(row.title || 'Folder')) +
+                                esc(String(row.title || T('folders.nav.untitled'))) +
                                 '</button>'
                         );
                     });
@@ -505,7 +507,7 @@
                             '<button type="button" class="prks-folder-nav__chip" data-prks-folder-nav-goto="' +
                                 esc(String(row.id)) +
                                 '">' +
-                                esc(String(row.title || 'Folder')) +
+                                esc(String(row.title || T('folders.nav.untitled'))) +
                                 '</button>'
                         );
                     });
@@ -565,7 +567,7 @@
         panelEl.id = PANEL_ID;
         panelEl.className = 'prks-folder-nav__panel';
         panelEl.setAttribute('role', 'dialog');
-        panelEl.setAttribute('aria-label', 'Folder hierarchy');
+        panelEl.setAttribute('aria-label', T('folders.nav.hierarchy'));
         panelEl.hidden = true;
         d.body.appendChild(panelEl);
         return panelEl;
@@ -670,7 +672,7 @@
 
         const title = d.createElement('span');
         title.className = 'prks-folder-nav__option-title';
-        title.textContent = spec.title || 'Folder';
+        title.textContent = spec.title || T('folders.nav.untitled');
         btn.appendChild(title);
 
         if (spec.meta) {
@@ -683,7 +685,7 @@
         if (spec.current) {
             const mark = d.createElement('span');
             mark.className = 'prks-folder-nav__option-mark';
-            mark.textContent = 'Current';
+            mark.textContent = T('folders.nav.current');
             btn.appendChild(mark);
         }
 
@@ -717,7 +719,7 @@
 
     function fillNearby(host, ctx) {
         if (!ctx.found) {
-            addEmpty(host, 'This folder is not in the cached hierarchy.');
+            addEmpty(host, T('folders.nav.notCached'));
             const d = doc();
             const btn = d.createElement('button');
             btn.type = 'button';
@@ -728,7 +730,7 @@
             btn.tabIndex = -1;
             const title = d.createElement('span');
             title.className = 'prks-folder-nav__option-title';
-            title.textContent = 'Open folder library';
+            title.textContent = T('folders.nav.openLibrary');
             btn.appendChild(title);
             btn.addEventListener('click', function (e) {
                 e.preventDefault();
@@ -745,32 +747,32 @@
         }
 
         if (ctx.ancestors.length) {
-            addSectionLabel(host, 'Path');
+            addSectionLabel(host, T('folders.nav.path'));
             ctx.ancestors.forEach(function (row, i) {
                 addOption(host, {
                     id: String(row.id),
-                    title: String(row.title || 'Folder'),
-                    meta: i === ctx.ancestors.length - 1 ? 'Parent' : 'Ancestor',
+                    title: String(row.title || T('folders.nav.untitled')),
+                    meta: T(i === ctx.ancestors.length - 1 ? 'folders.nav.parent' : 'folders.nav.ancestor'),
                     depth: i,
                     current: false,
                 });
             });
         } else {
-            addSectionLabel(host, 'Path');
-            addEmpty(host, 'Top-level folder');
+            addSectionLabel(host, T('folders.nav.path'));
+            addEmpty(host, T('folders.nav.topLevel'));
         }
 
-        addSectionLabel(host, 'This level');
+        addSectionLabel(host, T('folders.nav.thisLevel'));
         const siblings = truncateList(ctx.siblings, NEARBY_SIBLING_LIMIT);
         if (!siblings.length) {
-            addEmpty(host, 'No folders at this level.');
+            addEmpty(host, T('folders.nav.emptyLevel'));
         } else {
             siblings.forEach(function (row) {
                 const isCurrent = String(row.id) === String(ctx.current.id);
                 addOption(host, {
                     id: String(row.id),
-                    title: String(row.title || 'Folder'),
-                    meta: isCurrent ? null : 'Sibling',
+                    title: String(row.title || T('folders.nav.untitled')),
+                    meta: isCurrent ? null : T('folders.nav.sibling'),
                     current: isCurrent,
                 });
             });
@@ -782,17 +784,17 @@
             }
         }
 
-        addSectionLabel(host, 'Inside');
+        addSectionLabel(host, T('folders.nav.inside'));
         const children = truncateList(ctx.children, NEARBY_CHILD_LIMIT);
         if (!children.length) {
-            addEmpty(host, 'No subfolders.');
+            addEmpty(host, T('folders.nav.noSubfolders'));
         } else {
             children.forEach(function (row) {
                 const childCount = Number(row.child_count || 0);
                 addOption(host, {
                     id: String(row.id),
-                    title: String(row.title || 'Folder'),
-                    meta: childCount > 0 ? childCount + (childCount === 1 ? ' subfolder' : ' subfolders') : 'Child',
+                    title: String(row.title || T('folders.nav.untitled')),
+                    meta: childCount > 0 ? T('folders.nav.subfolders', { count: childCount }) : T('folders.nav.child'),
                     current: false,
                 });
             });
@@ -807,9 +809,9 @@
 
     function fillFilter(host, rows, query) {
         const matches = prksFolderHierarchyFilter(rows, query, FILTER_LIMIT);
-        addSectionLabel(host, 'Matching folders');
+        addSectionLabel(host, T('folders.nav.matching'));
         if (!matches.length) {
-            addEmpty(host, 'No folders match.');
+            addEmpty(host, T('folders.nav.noMatch'));
             return;
         }
         matches.forEach(function (row) {
@@ -859,9 +861,9 @@
         filterInput.type = 'search';
         filterInput.id = FILTER_ID;
         filterInput.className = 'prks-input prks-folder-nav__filter-input';
-        filterInput.setAttribute('aria-label', 'Filter folders');
+        filterInput.setAttribute('aria-label', T('folders.nav.filter'));
         filterInput.setAttribute('aria-controls', LISTBOX_ID);
-        filterInput.placeholder = 'Filter folders…';
+        filterInput.placeholder = T('folders.nav.filterPlaceholder');
         filterInput.autocomplete = 'off';
         filterInput.value = filterQuery;
         filterInput.addEventListener('input', function () {
@@ -906,14 +908,14 @@
         listHost.id = LISTBOX_ID;
         listHost.className = 'prks-folder-nav__list';
         listHost.setAttribute('role', 'listbox');
-        listHost.setAttribute('aria-label', 'Folders');
+        listHost.setAttribute('aria-label', T('folders.nav.folders'));
         listHost.tabIndex = -1;
         panel.appendChild(listHost);
         listboxEl = listHost;
 
         const q = String(filterQuery || '').trim();
         if (hierarchyLoadError && !Array.isArray(rows)) {
-            addEmpty(listHost, 'Could not load folders.');
+            addEmpty(listHost, T('folders.nav.loadFailed'));
             const retry = d.createElement('button');
             retry.type = 'button';
             retry.className = 'prks-folder-nav__option';
@@ -923,7 +925,7 @@
             retry.tabIndex = -1;
             const title = d.createElement('span');
             title.className = 'prks-folder-nav__option-title';
-            title.textContent = 'Retry';
+            title.textContent = T('folders.nav.retry');
             retry.appendChild(title);
             retry.addEventListener('click', function (e) {
                 e.preventDefault();
@@ -1117,9 +1119,9 @@
         const parts = ctx.pathParts.length
             ? ctx.pathParts
             : folder && folder.parent && folder.parent.title
-              ? [String(folder.parent.title), String(folder.title || 'Folder')]
-              : [String((folder && folder.title) || 'Folder')];
-        trigger.setAttribute('title', 'Browse hierarchy — ' + parts.join(' › '));
+              ? [String(folder.parent.title), String(folder.title || T('folders.nav.untitled'))]
+              : [String((folder && folder.title) || T('folders.nav.untitled'))];
+        trigger.setAttribute('title', T('folders.nav.browsePath', { path: parts.join(' › ') }));
     }
 
     function triggerStillLive(trigger) {
@@ -1147,7 +1149,7 @@
         listboxEl = null;
         const loading = doc().createElement('p');
         loading.className = 'prks-folder-nav__empty meta-row';
-        loading.textContent = 'Loading folders…';
+        loading.textContent = T('folders.nav.loading');
         panel.appendChild(loading);
         positionPanel(trigger);
 

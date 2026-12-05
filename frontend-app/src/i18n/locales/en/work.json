@@ -160,7 +160,8 @@
     "deleteAnnotation": "Delete annotation",
     "saveComment": "Save comment",
     "discardTitle": "Discard comment?",
-    "discardBody": "Your unsaved annotation comment will be discarded."
+    "discardBody": "Your unsaved annotation comment will be discarded.",
+    "defaultAuthor": "You"
   },
   "notes": {
     "drafting": "Drafting...",

@@ -751,6 +751,37 @@ export interface MessageParams {
   'folders.library.title': never
   'folders.library.unavailable': never
   'folders.library.views': never
+  'folders.nav.ancestor': never
+  'folders.nav.browse': never
+  'folders.nav.browsePath': { path: string | number }
+  'folders.nav.child': never
+  'folders.nav.current': never
+  'folders.nav.emptyLevel': never
+  'folders.nav.filter': never
+  'folders.nav.filterPlaceholder': never
+  'folders.nav.folders': never
+  'folders.nav.hierarchy': never
+  'folders.nav.inside': never
+  'folders.nav.library': never
+  'folders.nav.loadFailed': never
+  'folders.nav.loading': never
+  'folders.nav.loadingNearby': never
+  'folders.nav.location': never
+  'folders.nav.locationLabel': { path: string | number }
+  'folders.nav.matching': never
+  'folders.nav.noMatch': never
+  'folders.nav.noSubfolders': never
+  'folders.nav.notCached': never
+  'folders.nav.open': never
+  'folders.nav.openLibrary': never
+  'folders.nav.parent': never
+  'folders.nav.path': never
+  'folders.nav.retry': never
+  'folders.nav.sibling': never
+  'folders.nav.subfolders': { count: number }
+  'folders.nav.thisLevel': never
+  'folders.nav.topLevel': never
+  'folders.nav.untitled': never
   'folders.panel.add': never
   'folders.panel.addFailed': never
   'folders.panel.added': never
@@ -864,6 +895,47 @@ export interface MessageParams {
   'graph.reset': never
   'graph.title': never
   'graph.unavailable': never
+  'localSave.argument.cycle': never
+  'localSave.argument.deleted': never
+  'localSave.argument.failed.create': never
+  'localSave.argument.failed.delete': never
+  'localSave.argument.failed.save': never
+  'localSave.argument.failed.sources': never
+  'localSave.argument.failed.targets': never
+  'localSave.argument.futureRevision': never
+  'localSave.argument.inUse': never
+  'localSave.argument.invalid': never
+  'localSave.argument.invalidVerdict': never
+  'localSave.argument.notFound': never
+  'localSave.argument.positionNotFound': never
+  'localSave.argument.revisionConflict': never
+  'localSave.argument.scopeBusy': never
+  'localSave.argument.targetNotFound': never
+  'localSave.argument.targeted': never
+  'localSave.argument.workNotFound': never
+  'localSave.concept.deleted': never
+  'localSave.concept.failed.aliases': never
+  'localSave.concept.failed.create': never
+  'localSave.concept.failed.delete': never
+  'localSave.concept.failed.rename': never
+  'localSave.concept.failed.reparent': never
+  'localSave.concept.failed.save': never
+  'localSave.concept.invalid': never
+  'localSave.concept.scopeBusy': never
+  'localSave.dependencyFailed': never
+  'localSave.folder.deleted': never
+  'localSave.folder.failed.create': never
+  'localSave.folder.failed.delete': never
+  'localSave.folder.failed.moveFile': never
+  'localSave.folder.failed.save': never
+  'localSave.folder.invalid': never
+  'localSave.folder.scopeBusy': never
+  'localSave.position.deleted': never
+  'localSave.position.failed.create': never
+  'localSave.position.failed.delete': never
+  'localSave.position.failed.save': never
+  'localSave.position.invalid': never
+  'localSave.position.scopeBusy': never
   'notes.reminders.busy': never
   'notes.reminders.changedElsewhere': never
   'notes.reminders.conflict': never
@@ -2182,6 +2254,7 @@ export interface MessageParams {
   'work.annotations.commentPlaceholder': never
   'work.annotations.copyLink': never
   'work.annotations.copyLinkTitle': never
+  'work.annotations.defaultAuthor': never
   'work.annotations.delete': never
   'work.annotations.deleteAnnotation': never
   'work.annotations.deleting': never
@@ -2457,6 +2530,28 @@ export interface MessageParams {
   'workspaces.savedAt': { date: string | number; tabs: string | number }
   'workspaces.savedOpen': { name: string | number }
   'workspaces.skipped': { count: number; opened: string | number; tabs: string | number }
+  'workspaces.tabMenu.close': never
+  'workspaces.tabMenu.closeNamed': { title: string | number }
+  'workspaces.tabMenu.closeOthers': never
+  'workspaces.tabMenu.closeRight': never
+  'workspaces.tabMenu.closeTab': never
+  'workspaces.tabMenu.focus': never
+  'workspaces.tabMenu.hideFromSplit': never
+  'workspaces.tabMenu.makeMain': never
+  'workspaces.tabMenu.markMain': never
+  'workspaces.tabMenu.markSplit': never
+  'workspaces.tabMenu.moveLeft': never
+  'workspaces.tabMenu.moveRight': never
+  'workspaces.tabMenu.openInSplit': never
+  'workspaces.tabMenu.openNamedInSplit': { title: string | number }
+  'workspaces.tabMenu.openPageInSplit': never
+  'workspaces.tabMenu.paneActions': never
+  'workspaces.tabMenu.paneCap': never
+  'workspaces.tabMenu.splitDown': never
+  'workspaces.tabMenu.splitPicker': never
+  'workspaces.tabMenu.splitRight': never
+  'workspaces.tabMenu.tab': never
+  'workspaces.tabMenu.tabActions': never
   'workspaces.tabs': { count: number }
   'workspaces.title': never
   'workspaces.untitledTab': never

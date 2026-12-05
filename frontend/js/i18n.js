@@ -1031,6 +1031,40 @@ var prksI18nRuntime = (function() {
 				"inFolder": "In this folder",
 				"moved": "Moved.",
 				"moveFileFailed": "Could not move."
+			},
+			nav: {
+				"untitled": "Folder",
+				"library": "Library",
+				"location": "Location",
+				"browse": "Browse hierarchy",
+				"open": "Open folder navigation",
+				"loadingNearby": "Loading nearby folders…",
+				"browsePath": "Browse hierarchy — {{path}}",
+				"locationLabel": "Folder location: {{path}}",
+				"hierarchy": "Folder hierarchy",
+				"current": "Current",
+				"notCached": "This folder is not in the cached hierarchy.",
+				"openLibrary": "Open folder library",
+				"parent": "Parent",
+				"ancestor": "Ancestor",
+				"path": "Path",
+				"topLevel": "Top-level folder",
+				"thisLevel": "This level",
+				"emptyLevel": "No folders at this level.",
+				"sibling": "Sibling",
+				"inside": "Inside",
+				"noSubfolders": "No subfolders.",
+				"subfolders_one": "{{count}} subfolder",
+				"subfolders_other": "{{count}} subfolders",
+				"child": "Child",
+				"matching": "Matching folders",
+				"noMatch": "No folders match.",
+				"filter": "Filter folders",
+				"filterPlaceholder": "Filter folders…",
+				"folders": "Folders",
+				"loadFailed": "Could not load folders.",
+				"retry": "Retry",
+				"loading": "Loading folders…"
 			}
 		},
 		"./locales/en/graph.json": {
@@ -1110,6 +1144,65 @@ var prksI18nRuntime = (function() {
 				"offlineHint": "Open the Research Graph while connected to cache this snapshot."
 			},
 			noMatches: "No matching nodes."
+		},
+		"./locales/en/localSave.json": {
+			dependencyFailed: "A change this one depends on could not be saved.",
+			folder: {
+				"scopeBusy": "Part of this folder is syncing or needs a decision. Try again shortly.",
+				"deleted": "This folder is being deleted, so it cannot be changed.",
+				"invalid": "That is not a valid folder change.",
+				"failed": {
+					"moveFile": "Could not move this file locally. Please retry.",
+					"create": "Could not create this folder locally. Please retry.",
+					"save": "Could not save this folder locally. Please retry.",
+					"delete": "Could not delete this folder locally. Please retry."
+				}
+			},
+			concept: {
+				"scopeBusy": "Part of this concept is syncing or needs a decision. Try again shortly.",
+				"deleted": "This concept is being deleted, so it cannot be changed.",
+				"invalid": "That is not a valid concept change.",
+				"failed": {
+					"create": "Could not create this concept locally. Please retry.",
+					"save": "Could not save this concept locally. Please retry.",
+					"rename": "Could not rename this concept locally. Please retry.",
+					"delete": "Could not delete this concept locally. Please retry.",
+					"reparent": "Could not reparent this concept locally. Please retry.",
+					"aliases": "Could not save these aliases locally. Please retry."
+				}
+			},
+			position: {
+				"scopeBusy": "Part of this position is syncing or needs a decision. Try again shortly.",
+				"deleted": "This position is being deleted, so it cannot be changed.",
+				"invalid": "That is not a valid position change.",
+				"failed": {
+					"create": "Could not create this position locally. Please retry.",
+					"save": "Could not save this position locally. Please retry.",
+					"delete": "Could not delete this position locally. Please retry."
+				}
+			},
+			argument: {
+				"scopeBusy": "That part of this Argument is syncing or needs a decision. Try again shortly.",
+				"deleted": "This Argument is being deleted, so it cannot be changed.",
+				"invalid": "That is not a valid Argument change.",
+				"workNotFound": "One source Work no longer exists on PRKS.",
+				"positionNotFound": "One target Position no longer exists on PRKS.",
+				"targetNotFound": "One target Argument no longer exists on PRKS.",
+				"invalidVerdict": "One selected verdict is no longer available.",
+				"cycle": "Those targets would create an Argument response cycle.",
+				"inUse": "Research notes still mention this Argument.",
+				"targeted": "Another Argument still targets this Argument.",
+				"notFound": "This Argument no longer exists on PRKS.",
+				"revisionConflict": "This part changed on another device and needs a decision.",
+				"futureRevision": "This device has a newer revision than PRKS can accept.",
+				"failed": {
+					"create": "Could not create this Argument locally. Please retry.",
+					"save": "Could not save this Argument locally. Please retry.",
+					"delete": "Could not delete this Argument locally. Please retry.",
+					"sources": "Could not save these sources locally. Please retry.",
+					"targets": "Could not save these targets locally. Please retry."
+				}
+			}
 		},
 		"./locales/en/notes.json": { reminders: {
 			"saved": "Saved",
@@ -2932,7 +3025,8 @@ var prksI18nRuntime = (function() {
 				"deleteAnnotation": "Delete annotation",
 				"saveComment": "Save comment",
 				"discardTitle": "Discard comment?",
-				"discardBody": "Your unsaved annotation comment will be discarded."
+				"discardBody": "Your unsaved annotation comment will be discarded.",
+				"defaultAuthor": "You"
 			},
 			notes: {
 				"drafting": "Drafting...",
@@ -3096,6 +3190,30 @@ var prksI18nRuntime = (function() {
 				"unavailable": "Workspaces can’t be saved because this browser blocks local storage.",
 				"writeFailed": "The workspace was not saved. The browser’s local storage may be full.",
 				"archived": "That workspace is archived. Restore it first."
+			},
+			tabMenu: {
+				"moveLeft": "Move tab left",
+				"moveRight": "Move tab right",
+				"makeMain": "Make main",
+				"openInSplit": "Open in split view",
+				"close": "Close",
+				"closeOthers": "Close other tabs",
+				"closeRight": "Close tabs to the right",
+				"focus": "Focus",
+				"splitRight": "Split right",
+				"splitDown": "Split down",
+				"hideFromSplit": "Hide from split",
+				"splitPicker": "Open another tab in split view",
+				"paneCap": "Maximum of 4 visible panes. Close or hide a pane to split again.",
+				"tab": "Workspace tab",
+				"paneActions": "Pane actions",
+				"tabActions": "Tab actions",
+				"markMain": "Main",
+				"markSplit": "Split",
+				"openNamedInSplit": "Open {{title}} in split view",
+				"openPageInSplit": "Open page in split view",
+				"closeNamed": "Close {{title}}",
+				"closeTab": "Close tab"
 			}
 		}
 	});

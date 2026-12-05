@@ -357,7 +357,7 @@ class FrontendWorkspaceTabsTests(unittest.TestCase):
             os.path.join(_PROJECT_DIR, "frontend-app", "src", "workspace-shell", "intents.ts")
         ))
         self.assertIn("Pane actions", with_english(header))
-        menu = _read(os.path.join(_FRONTEND, "js", "workspace-tab-menu.js"))
+        menu = with_english(_read(os.path.join(_FRONTEND, "js", "workspace-tab-menu.js")))
         self.assertNotIn("type: 'split'", menu)
         self.assertIn("Open in split view", menu)
         self.assertIn("Make main", menu)
@@ -798,7 +798,7 @@ class FrontendWorkspaceTabsTests(unittest.TestCase):
         self.assertIn("staleTiles.length || staleContainers.length", prune_stale)
         # Move tab left/right context-menu commands reuse the same canonical ordering API as
         # drag/drop, and existing non-drag workflows remain intact alongside it.
-        menu = _read(_MENU)
+        menu = with_english(_read(_MENU))
         self.assertIn("prksWorkspaceMoveTabStep", menu)
         self.assertIn("Move tab left", menu)
         self.assertIn("Move tab right", menu)

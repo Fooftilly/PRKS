@@ -95,12 +95,15 @@ function editorStillCurrent(
   return ownsDetail(owner, generation, argumentId) && owner?.ui?.argumentEditing === true
 }
 
-async function alertArgument(title: string, err: unknown, fallback: string): Promise<void> {
+async function alertArgumentSave(err: unknown): Promise<void> {
   const alertFn = window.prksAlertDialog
   if (typeof alertFn !== 'function') return
+  const title = t('common.dialogTitle.couldNotSave')
   const saveMessage = window.prksArgumentSaveMessage
   const message =
-    typeof saveMessage === 'function' ? saveMessage(err, fallback) : messageOf(err) || fallback
+    typeof saveMessage === 'function'
+      ? saveMessage(err, 'localSave.argument.failed.save')
+      : messageOf(err) || t('localSave.argument.failed.save')
   await alertFn({ title, message })
 }
 
@@ -255,7 +258,7 @@ export function browserArgumentIntents(
         return true
       } catch (err) {
         if (!ownsGeneration(owner, generation)) return false
-        await alertArgument('Could not save', err, 'save this Argument')
+        await alertArgumentSave(err)
         return false
       }
     },

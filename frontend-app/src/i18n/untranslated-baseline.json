@@ -1,8 +1,7 @@
 {
   "comment": "Not yet internationalized. Counts only shrink.",
-  "total": 251,
+  "total": 181,
   "files": {
-    "frontend/js/api.js": 28,
     "frontend/js/components/arguments.js": 3,
     "frontend/js/components/concepts.js": 4,
     "frontend/js/components/folders.js": 23,
@@ -12,7 +11,6 @@
     "frontend/js/components/works-pdf.js": 14,
     "frontend/js/concept-state.js": 1,
     "frontend/js/doc-types.js": 16,
-    "frontend/js/folder-hierarchy-nav.js": 17,
     "frontend/js/folder-state.js": 2,
     "frontend/js/folder-tag-editor.js": 9,
     "frontend/js/icons.js": 1,
@@ -34,7 +32,6 @@
     "frontend/js/work-tag-editor.js": 9,
     "frontend/js/workspace-overview.js": 5,
     "frontend/js/workspace-split.js": 5,
-    "frontend/js/workspace-tab-menu.js": 25,
     "frontend/js/workspace-tabs.js": 4
   }
 }
