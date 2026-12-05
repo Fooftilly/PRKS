@@ -414,11 +414,9 @@
     /** Unique per store instance. `crypto.randomUUID` needs a secure context
      * (PRKS also runs on LAN/HTTP), `getRandomValues` does not. */
     function writerId() {
-        const random = typeof crypto !== 'undefined' && crypto && typeof crypto.getRandomValues === 'function'
-            ? crypto : null;
-        if (!random) return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
-        return Array.from(random.getRandomValues(new Uint8Array(12)),
-            function (byte) { return (byte + 0x100).toString(16).slice(1); }).join('');
+        const bytes = new Uint8Array(12);
+        crypto.getRandomValues(bytes);
+        return Array.from(bytes, function (byte) { return (byte + 0x100).toString(16).slice(1); }).join('');
     }
 
     function createPrksOfflineStore(deps) {

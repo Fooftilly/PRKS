@@ -1293,8 +1293,11 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   the last queued sequence stands in. Coalescing keeps a row and its
   sequence, or replaces it with a later one; retries keep it. A reset creates a new device id and a restore moves
   the epoch, so sequences from before either are never compared. No clock is
-  compared. Cache envelopes record the watermark as `readOrder` (kept when an
-  ACK patches the value); a value cached without one proves nothing. Live
+  compared. Cache envelopes record the watermark as `readOrder`; a value
+  cached without one proves nothing. An ACK patch keeps the `readOrder` of
+  the value it patches. The exception is a Recent open that upserts its row:
+  the row is as new as the ACK, so the list takes the watermark of that
+  moment (`reconcileRecentOpen`). Live
   owners' values carry it in memory through patches.
 - Tabs of one browser share the cache. A cache write (`putList`, `putEntity`)
   of a server read compares its `readOrder` with the held one inside the
