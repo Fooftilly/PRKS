@@ -101,6 +101,7 @@ export interface MessageParams {
   'common.action.save': never
   'common.action.update': never
   'common.action.viewGraph': never
+  'common.addTag': never
   'common.clearSearch': never
   'common.collapseAll': never
   'common.countSet': { count: string | number }
@@ -124,6 +125,7 @@ export interface MessageParams {
   'common.kind.concept': never
   'common.kind.position': never
   'common.noResults': never
+  'common.noTags': never
   'common.noneYet': never
   'common.offline.itemUnavailable': never
   'common.offline.listNotCached': never
@@ -696,6 +698,39 @@ export interface MessageParams {
   'folders.library.title': never
   'folders.library.unavailable': never
   'folders.library.views': never
+  'folders.panel.add': never
+  'folders.panel.addFailed': never
+  'folders.panel.added': never
+  'folders.panel.done': never
+  'folders.panel.editFolder': never
+  'folders.panel.files': never
+  'folders.panel.filesHelp': never
+  'folders.panel.heading': never
+  'folders.panel.hierarchy': never
+  'folders.panel.inFolder': never
+  'folders.panel.makeTopLevel': never
+  'folders.panel.moveFailed': never
+  'folders.panel.moveFileFailed': never
+  'folders.panel.moveFolder': never
+  'folders.panel.moveHere': never
+  'folders.panel.moved': never
+  'folders.panel.noDescription': never
+  'folders.panel.noFiles': never
+  'folders.panel.noMatchingFolders': never
+  'folders.panel.noSubfolders': never
+  'folders.panel.notFound': never
+  'folders.panel.parent': { folder: string | number }
+  'folders.panel.pickDestination': never
+  'folders.panel.searchDestination': never
+  'folders.panel.searchDestinationLabel': never
+  'folders.panel.searchFiles': never
+  'folders.panel.searchFilesLabel': never
+  'folders.panel.searchHelp': never
+  'folders.panel.subfolders': { folders: string | number }
+  'folders.panel.tagSearch': never
+  'folders.panel.tags': never
+  'folders.panel.topLevel': never
+  'folders.panel.typeToSearch': never
   'folders.recent.added': { date: string | number }
   'folders.recent.empty': never
   'folders.recent.hint': never
@@ -745,6 +780,17 @@ export interface MessageParams {
   'graph.reset': never
   'graph.title': never
   'graph.unavailable': never
+  'notes.reminders.busy': never
+  'notes.reminders.changedElsewhere': never
+  'notes.reminders.conflict': never
+  'notes.reminders.failed': never
+  'notes.reminders.refused': never
+  'notes.reminders.saved': never
+  'notes.reminders.staleHandoff': never
+  'notes.reminders.tooLong': never
+  'notes.reminders.unavailable': never
+  'notes.reminders.unknownBaseFolder': never
+  'notes.reminders.unknownBaseWork': never
   'pageLabels.addRange': never
   'pageLabels.duplicate': { label: string | number; pages: string | number }
   'pageLabels.duplicateMore': { label: string | number; pages: string | number }
@@ -794,6 +840,30 @@ export interface MessageParams {
   'pageLabels.tryAgain': never
   'pageLabels.usePdf': never
   'pageLabels.writeNote': never
+  'panel.folderAbove': never
+  'panel.groupUnavailable': never
+  'panel.metadata.discardEdits': never
+  'panel.metadata.discardTitle': never
+  'panel.metadata.discardWork': never
+  'panel.personUnavailable': never
+  'panel.playlist.changedElsewhere': never
+  'panel.playlist.done': never
+  'panel.playlist.fallback': never
+  'panel.playlist.items': { count: number }
+  'panel.playlist.noDescription': never
+  'panel.playlist.noOriginalUrl': never
+  'panel.playlist.notFound': never
+  'panel.playlist.originalUrl': never
+  'panel.playlist.reloadFailed': never
+  'panel.roles.missing': never
+  'panel.roles.none': never
+  'panel.roles.removeFailed': never
+  'panel.roles.removeFailedTitle': never
+  'panel.roles.thisFile': never
+  'panel.roles.thisRole': never
+  'panel.roles.unlinkMessage': { file: string | number; role: string | number }
+  'panel.roles.unlinkTitle': never
+  'panel.useDetails': never
   'people.detail.about': never
   'people.detail.aboutHeading': never
   'people.detail.addGroup': never
@@ -1745,6 +1815,18 @@ export interface MessageParams {
   'tags.noMatch': never
   'tags.searchTags': never
   'tags.title': never
+  'tags.vocabulary.addFailed': never
+  'tags.vocabulary.attachFailedFolder': { name: string | number }
+  'tags.vocabulary.attachFailedTitle': never
+  'tags.vocabulary.attachFailedWork': { name: string | number }
+  'tags.vocabulary.busy': never
+  'tags.vocabulary.createFailed': never
+  'tags.vocabulary.deleteFailed': never
+  'tags.vocabulary.deleted': never
+  'tags.vocabulary.invalid': never
+  'tags.vocabulary.mergeFailed': never
+  'tags.vocabulary.merged': never
+  'tags.vocabulary.nameTaken': never
   'types.empty': never
   'types.emptyType': never
   'types.fileCount': { count: number }
@@ -1846,11 +1928,27 @@ export interface MessageParams {
   'work.meta.youtubeHelp': never
   'work.meta.youtubeUrl': never
   'work.panel.abstract': never
+  'work.panel.abstractLabel': never
   'work.panel.author': never
+  'work.panel.bibliographic': never
   'work.panel.bibtexType': { type: string | number }
+  'work.panel.copyBibtex': never
+  'work.panel.delete': never
+  'work.panel.deleteTitle': never
   'work.panel.docType': never
+  'work.panel.done': never
+  'work.panel.editMetadata': never
   'work.panel.fieldLabel': { label: string | number }
   'work.panel.folder': never
+  'work.panel.linkPerson': never
+  'work.panel.linkPersonTitle': never
+  'work.panel.linkedPersons': never
+  'work.panel.manageRelationships': never
+  'work.panel.manageTags': never
+  'work.panel.merge': never
+  'work.panel.mergeTitle': never
+  'work.panel.metadata': never
+  'work.panel.more': never
   'work.panel.noFolder': never
   'work.panel.noMetadata': never
   'work.panel.noPeople': never
@@ -1860,11 +1958,17 @@ export interface MessageParams {
   'work.panel.playlist': { title: string | number }
   'work.panel.profile': { name: string | number }
   'work.panel.published': never
+  'work.panel.publishedLabel': never
   'work.panel.sourceUrl': never
   'work.panel.sourceUrlLabel': never
   'work.panel.status': never
+  'work.panel.tagSearch': never
+  'work.panel.tagSearchLabel': never
+  'work.panel.tags': never
   'work.panel.thumbPage': never
+  'work.panel.titleHeading': never
   'work.panel.year': never
+  'work.panel.yearLabel': never
   'work.surface.aboutReminders': never
   'work.surface.collapse': never
   'work.surface.collapseTitle': never

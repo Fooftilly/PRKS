@@ -2325,7 +2325,9 @@ const PRKS_PRIVATE_NOTE_FAMILIES = Object.freeze({
         sessionSlot: 'workPrivateNoteSession',
         holdsSlot: 'workPrivateNoteHolds',
         holdBasesSlot: null,
-        unknownBaseStatus: 'Reminders cannot be saved yet — open this file while connected once',
+        get unknownBaseStatus() {
+            return prksI18n.t('notes.reminders.unknownBaseWork');
+        },
         pendingText: function (id, fallback) {
             return typeof prksPendingWorkNoteText === 'function'
                 ? prksPendingWorkNoteText(id, 'work-private-note', fallback) : fallback;
@@ -2360,7 +2362,9 @@ const PRKS_PRIVATE_NOTE_FAMILIES = Object.freeze({
         sessionSlot: 'folderPrivateNoteSession',
         holdsSlot: 'folderPrivateNoteHolds',
         holdBasesSlot: 'folderPrivateNoteHoldBases',
-        unknownBaseStatus: 'Reminders cannot be saved yet — open this folder while connected once',
+        get unknownBaseStatus() {
+            return prksI18n.t('notes.reminders.unknownBaseFolder');
+        },
         pendingText: function (id, fallback) {
             return typeof prksPendingFolderNoteText === 'function' ? prksPendingFolderNoteText(id, fallback) : fallback;
         },
@@ -3359,20 +3363,20 @@ function prksPrivateNoteLatestSaveToken(editor) {
 }
 
 function prksPrivateNotesStatusForResult(code, family) {
-    if (code === 'saved' || code === 'queued' || code === 'unchanged') return 'Saved';
-    if (code === 'scope_busy' || code === 'conflict') return 'Still syncing — wait or resolve the conflict in Diagnostics';
-    if (code === 'stale_handoff') return 'Reminder not saved — copy your text and reload this Work before retrying';
+    if (code === 'saved' || code === 'queued' || code === 'unchanged') return prksI18n.t('notes.reminders.saved');
+    if (code === 'scope_busy' || code === 'conflict') return prksI18n.t('notes.reminders.busy');
+    if (code === 'stale_handoff') return prksI18n.t('notes.reminders.staleHandoff');
     if (code === 'unknown_base') {
         return (family || PRKS_PRIVATE_NOTE_FAMILIES.work).unknownBaseStatus;
     }
-    if (code === 'too-long') return 'This reminder is too large to save';
-    if (code === 'changed_elsewhere') return 'Reminders changed elsewhere — copy your text, then reopen this folder';
-    if (code === 'unavailable') return 'Local changes could not be read from browser storage';
-    return 'Could not save';
+    if (code === 'too-long') return prksI18n.t('notes.reminders.tooLong');
+    if (code === 'changed_elsewhere') return prksI18n.t('notes.reminders.changedElsewhere');
+    if (code === 'unavailable') return prksI18n.t('notes.reminders.unavailable');
+    return prksI18n.t('notes.reminders.failed');
 }
 
-const PRKS_PRIVATE_NOTES_CONFLICT_STATUS = 'Not saved: this reminder changed elsewhere. Resolve it in Diagnostics.';
-const PRKS_PRIVATE_NOTES_REFUSED_STATUS = 'Not saved: the server refused this reminder. Resolve it in Diagnostics.';
+const PRKS_PRIVATE_NOTES_CONFLICT_STATUS = () => prksI18n.t('notes.reminders.conflict');
+const PRKS_PRIVATE_NOTES_REFUSED_STATUS = () => prksI18n.t('notes.reminders.refused');
 
 /**
  * Status for text the server refused (#1582, as #609 for Research Notes):
@@ -3391,13 +3395,13 @@ function prksPrivateNotesRefusedStatus(family, editor, rows) {
     if (!refused) return null;
     const code = refused.server_result && refused.server_result.code;
     return !code || code === 'REVISION_CONFLICT' || code === 'FUTURE_REVISION'
-        ? PRKS_PRIVATE_NOTES_CONFLICT_STATUS
-        : PRKS_PRIVATE_NOTES_REFUSED_STATUS;
+        ? PRKS_PRIVATE_NOTES_CONFLICT_STATUS()
+        : PRKS_PRIVATE_NOTES_REFUSED_STATUS();
 }
 
 function prksPrivateNotesShowsRefusal(editor) {
     const text = editor.statusEl ? editor.statusEl.textContent : '';
-    return text === PRKS_PRIVATE_NOTES_CONFLICT_STATUS || text === PRKS_PRIVATE_NOTES_REFUSED_STATUS;
+    return text === PRKS_PRIVATE_NOTES_CONFLICT_STATUS() || text === PRKS_PRIVATE_NOTES_REFUSED_STATUS();
 }
 
 /**
@@ -4525,7 +4529,7 @@ function updatePanelContent(tabId) {
                 void mountFolderLibraryAttachControls(_cf);
             }
         } else {
-            panel.innerHTML = '<p class="panel-empty-message">Folder details and tags are above.</p>';
+            panel.innerHTML = `<p class="panel-empty-message">${escapeHtml(prksI18n.t('panel.folderAbove'))}</p>`;
         }
     } else if (_cp && (routeName === 'person' || isPersonDetailHash(focusedHash))) {
         if (tabId === 'details') {
@@ -4533,11 +4537,11 @@ function updatePanelContent(tabId) {
             if (typeof renderPersonProfileDetailsSidebarHtml === 'function') {
                 topHtml = renderPersonProfileDetailsSidebarHtml(_cp);
             } else {
-                topHtml = '<p class="meta-row">Person panel unavailable.</p>';
+                topHtml = `<p class="meta-row">${escapeHtml(prksI18n.t('panel.personUnavailable'))}</p>`;
             }
             panel.innerHTML = '<div class="right-panel-stack">' + topHtml + '</div>';
         } else {
-            panel.innerHTML = '<p class="panel-empty-message">Use the Details tab.</p>';
+            panel.innerHTML = `<p class="panel-empty-message">${escapeHtml(prksI18n.t('panel.useDetails'))}</p>`;
         }
     } else if (
         _cpg &&
@@ -4550,11 +4554,11 @@ function updatePanelContent(tabId) {
                 topHtml = renderPersonGroupSummarySidebarHtml(g,
                     focusedCtx && focusedCtx.ui ? focusedCtx.ui.personGroupEditNotice : null);
             } else {
-                topHtml = '<p class="meta-row">Group panel unavailable.</p>';
+                topHtml = `<p class="meta-row">${escapeHtml(prksI18n.t('panel.groupUnavailable'))}</p>`;
             }
             panel.innerHTML = '<div class="right-panel-stack">' + topHtml + '</div>';
         } else {
-            panel.innerHTML = '<p class="panel-empty-message">Use the Details tab.</p>';
+            panel.innerHTML = `<p class="panel-empty-message">${escapeHtml(prksI18n.t('panel.useDetails'))}</p>`;
         }
     } else {
         if (_cpl && routeName === 'playlist-detail') {
@@ -4602,8 +4606,7 @@ async function prksReopenStalePlaylistEdit(ctx, playlistId) {
     } catch (_e) { fresh = null; }
     if (!ctx.ui || ctx.ui.playlistStale !== playlistId) return;
     if (!fresh) {
-        await prksAlertMessage('PRKS could not load the current version of this playlist. '
-            + 'Try again when the server is reachable.', 'Changed elsewhere');
+        await prksAlertMessage(prksI18n.t('panel.playlist.reloadFailed'), prksI18n.t('panel.playlist.changedElsewhere'));
         return;
     }
     ctx.ui.playlistStale = null;
@@ -4652,26 +4655,26 @@ function prksBindPlaylistSummaryEditBtn() {
 }
 
 function renderPlaylistSummarySidebarHtml(pl, editing) {
-    if (!pl) return '<p class="meta-row">Playlist not found.</p>';
-    const title = escapeHtml(pl.title || 'Playlist');
+    if (!pl) return `<p class="meta-row">${escapeHtml(prksI18n.t('panel.playlist.notFound'))}</p>`;
+    const title = escapeHtml(pl.title || prksI18n.t('panel.playlist.fallback'));
     const desc = escapeHtml(pl.description || '').trim();
     const originalUrl = String(pl.original_url || '').trim();
     const originalUrlHtml = originalUrl
-        ? prksExternalUrlRowHtml('Original playlist URL', originalUrl, true)
-        : '<p class="meta-row meta-row--compact meta-row--muted-italic">No original playlist URL.</p>';
+        ? prksExternalUrlRowHtml(prksI18n.t('panel.playlist.originalUrl'), originalUrl, true)
+        : `<p class="meta-row meta-row--compact meta-row--muted-italic">${escapeHtml(prksI18n.t('panel.playlist.noOriginalUrl'))}</p>`;
     const count = Array.isArray(pl.items) ? pl.items.length : 0;
-    const editLabel = editing ? 'Done' : 'Edit';
+    const editLabel = escapeHtml(editing ? prksI18n.t('panel.playlist.done') : prksI18n.t('common.action.edit'));
     return `
         <div class="right-panel-stack">
             <div class="doc-meta-card">
                 <div class="card-heading-row">
-                    <h3>Playlist</h3>
+                    <h3>${escapeHtml(prksI18n.t('panel.playlist.fallback'))}</h3>
                     <button type="button" class="prks-btn prks-btn--secondary" id="prks-playlist-edit-btn">${editLabel}</button>
                 </div>
                 <p class="card-title">${title}</p>
-                ${desc ? `<p class="meta-row meta-row--compact">${desc}</p>` : '<p class="meta-row meta-row--compact meta-row--muted-italic">No description.</p>'}
+                ${desc ? `<p class="meta-row meta-row--compact">${desc}</p>` : `<p class="meta-row meta-row--compact meta-row--muted-italic">${escapeHtml(prksI18n.t('panel.playlist.noDescription'))}</p>`}
                 ${originalUrlHtml}
-                <p class="meta-row meta-row--spaced">${count} item${count === 1 ? '' : 's'}</p>
+                <p class="meta-row meta-row--spaced">${escapeHtml(prksI18n.t('panel.playlist.items', { count }))}</p>
             </div>
         </div>
     `;
@@ -4855,8 +4858,8 @@ function prksAssessWorkMetadataLeave(ctx) {
         return { status: 'rejected-unsaved-edit', feature: 'work-metadata' };
     }
     return prksConfirmUnsavedRouteLeave({
-        title: 'Discard metadata changes?',
-        message: 'Your unsaved Work metadata changes will be discarded.',
+        title: prksI18n.t('panel.metadata.discardTitle'),
+        message: prksI18n.t('panel.metadata.discardWork'),
     }).then(function (ok) {
         return ok ? null : { status: 'rejected-unsaved-edit', feature: 'work-metadata' };
     });
@@ -4983,9 +4986,9 @@ async function prksCancelWorkMetaEdit() {
     prksCaptureWorkMetaDraft(ownerCtx);
     if (prksWorkMetaDraftIsDirty(ownerCtx, work)) {
         const confirmed = await prksConfirmDestructive({
-            title: 'Discard metadata changes?',
-            message: 'Your unsaved metadata edits will be discarded.',
-            confirmLabel: 'Discard changes',
+            title: prksI18n.t('panel.metadata.discardTitle'),
+            message: prksI18n.t('panel.metadata.discardEdits'),
+            confirmLabel: prksI18n.t('dialogs.discard.confirm'),
         });
         if (!confirmed) return;
     }
@@ -5094,7 +5097,7 @@ function prksWorkHasRoleLink(roles, personId, roleType) {
 function buildWorkLinkedPersonsHtml(work, options = {}) {
     const editable = !!options.editable;
     if (!work.roles || work.roles.length === 0) {
-        return '<p class="meta-row work-linked-persons__empty">No persons linked.</p>';
+        return `<p class="meta-row work-linked-persons__empty">${escapeHtml(prksI18n.t('panel.roles.none'))}</p>`;
     }
     const wid = String(work.id || '').trim();
     const roleOrder = [];
@@ -5159,9 +5162,11 @@ function prksWorkRoleUnlinkFileLabel(btn, workId, ownerCtx) {
 }
 
 function prksWorkRoleUnlinkMessage(fileLabel, roleType) {
-    const fileName = fileLabel || 'this file';
-    const role = roleType || 'this role';
-    return 'Remove the link to ' + fileName + ' (' + role + ')?';
+    const file = fileLabel || prksI18n.t('panel.roles.thisFile');
+    const role = roleType
+        ? (typeof prksRoleLabel === 'function' ? prksRoleLabel(roleType) : roleType)
+        : prksI18n.t('panel.roles.thisRole');
+    return prksI18n.t('panel.roles.unlinkMessage', { file, role });
 }
 
 /**
@@ -5190,7 +5195,7 @@ async function prksRemoveWorkRoleLink(btn) {
     const personId = (btn.getAttribute('data-person-id') || '').trim();
     const roleType = (btn.getAttribute('data-role-type') || '').trim();
     if (!workId || !personId || !roleType) {
-        await prksAlertMessage('Missing link data.', 'Error');
+        await prksAlertMessage(prksI18n.t('panel.roles.missing'), prksI18n.t('common.dialogTitle.error'));
         return;
     }
     const ownerCtx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
@@ -5201,9 +5206,9 @@ async function prksRemoveWorkRoleLink(btn) {
     const entityId = entityType === 'person' ? personId : workId;
     const fileLabel = prksWorkRoleUnlinkFileLabel(btn, workId, ownerCtx);
     const confirmed = await prksConfirmDestructive({
-        title: 'Remove link?',
+        title: prksI18n.t('panel.roles.unlinkTitle'),
         message: prksWorkRoleUnlinkMessage(fileLabel, roleType),
-        confirmLabel: 'Remove',
+        confirmLabel: prksI18n.t('common.action.remove'),
     });
     if (!confirmed) return;
     if (
@@ -5226,9 +5231,9 @@ async function prksRemoveWorkRoleLink(btn) {
     } else if (result.code === 'busy') {
         await prksAlertMessage(prksI18n.t('createForms.roleLink.failure.busy'), prksI18n.t('createForms.roleLink.busyTitle'));
     } else if (result.code === 'dependency-failed') {
-        await prksAlertMessage('This person could not be created on PRKS, so they cannot be linked to a file. Discard that creation in Sync Diagnostics and add them again.', 'Could not remove');
+        await prksAlertMessage(prksI18n.t('createForms.roleLink.failure.dependencyFailed'), prksI18n.t('panel.roles.removeFailedTitle'));
     } else if (result.code !== 'saved') {
-        await prksAlertMessage('Could not remove link.', 'Error');
+        await prksAlertMessage(prksI18n.t('panel.roles.removeFailed'), prksI18n.t('common.dialogTitle.error'));
     }
 }
 
@@ -5282,65 +5287,65 @@ async function prksRefreshUiAfterWorkRoleRemoved(workId, ownerCtx, coherenceToke
 
 function prksWorkPanelViewShellHtml(work, parts) {
     const yearRow = parts && work.year
-        ? `<p class="meta-row"><strong>Year:</strong> ${escapeHtml(work.year)}</p>`
+        ? `<p class="meta-row"><strong>${escapeHtml(prksI18n.t('work.panel.year'))}</strong> ${escapeHtml(work.year)}</p>`
         : '';
     const publishedRow = parts && parts.showPublishedDate && work.published_date
-        ? `<p class="meta-row"><strong>Published:</strong> ${escapeHtml(typeof prksFormatPublishedForDisplay === 'function' ? prksFormatPublishedForDisplay(work.published_date) : work.published_date)}</p>`
+        ? `<p class="meta-row"><strong>${escapeHtml(prksI18n.t('work.panel.published'))}</strong> ${escapeHtml(typeof prksFormatPublishedForDisplay === 'function' ? prksFormatPublishedForDisplay(work.published_date) : work.published_date)}</p>`
         : '';
     const originalUrl = parts && parts.originalUrlPdf
-        ? prksExternalUrlRowHtml('Original URL', parts.originalUrlPdf)
+        ? prksExternalUrlRowHtml(prksI18n.t('work.panel.sourceUrl'), parts.originalUrlPdf)
         : '';
     const abstractRow = work.abstract
-        ? `<p class="meta-row"><strong>Abstract:</strong> ${escapeHtml(work.abstract)}</p>`
+        ? `<p class="meta-row"><strong>${escapeHtml(prksI18n.t('work.panel.abstract'))}</strong> ${escapeHtml(work.abstract)}</p>`
         : '';
     const emptyRow = parts && !parts.hasMetadata
-        ? '<p class="meta-row meta-row--muted-italic" data-prks-role="work-meta-empty">No metadata available.</p>'
+        ? `<p class="meta-row meta-row--muted-italic" data-prks-role="work-meta-empty">${escapeHtml(prksI18n.t('work.panel.noMetadata'))}</p>`
         : '';
     return `
         <div data-prks-role="work-panel-summary">${parts.stateSummaryHtml || ''}</div>
         <div class="doc-meta-card">
             <div class="card-heading-row">
-                <h3>Title</h3>
-                <button type="button" data-prks-action="work-details-mode" data-prks-action-arg="metadata" class="prks-btn prks-btn--ghost prks-btn--sm inline-action-btn">Edit metadata</button>
+                <h3>${escapeHtml(prksI18n.t('work.panel.titleHeading'))}</h3>
+                <button type="button" data-prks-action="work-details-mode" data-prks-action-arg="metadata" class="prks-btn prks-btn--ghost prks-btn--sm inline-action-btn">${escapeHtml(prksI18n.t('work.panel.editMetadata'))}</button>
             </div>
             <div data-prks-role="work-panel-identity">
                 <p class="card-title">${escapeHtml(work.title)}</p>
                 <div class="card-heading-row card-heading-row--wrap">
-                    <span class="meta-row">Status</span>
+                    <span class="meta-row">${escapeHtml(prksI18n.t('work.panel.status'))}</span>
                     <span class="status-badge ${parts.statusClass}">${parts.statusIconHtml}${escapeHtml(parts.statusText)}</span>
                 </div>
                 <div class="card-heading-row card-heading-row--wrap">
-                    <span class="meta-row">Document type</span>
+                    <span class="meta-row">${escapeHtml(prksI18n.t('work.panel.docType'))}</span>
                     ${typeof prksDocTypeBadgeHtml === 'function' ? prksDocTypeBadgeHtml(work.doc_type) : ''}
                 </div>
             </div>
         </div>
         <details class="doc-meta-card work-details-metadata">
-            <summary><span>Metadata</span><span class="meta-row">Bibliographic details</span></summary>
+            <summary><span>${escapeHtml(prksI18n.t('work.panel.metadata'))}</span><span class="meta-row">${escapeHtml(prksI18n.t('work.panel.bibliographic'))}</span></summary>
             <div class="work-details-metadata__body">
             <div data-prks-role="work-panel-dates">${yearRow}${publishedRow}</div>
             <div id="work-bib-rows" data-prks-role="work-bib-rows">${prksWorkBibRowsHtml(work)}</div>
             <div data-prks-role="work-panel-source">${originalUrl}${abstractRow}${emptyRow}</div>
             <div data-prks-role="work-panel-citation"></div>
-            <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm copy-bibtex-btn" aria-live="polite">${typeof prksIcon === 'function' ? prksIcon('copy', { size: 'sm' }) : ''} Copy BibTeX</button>
+            <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm copy-bibtex-btn" aria-live="polite">${typeof prksIcon === 'function' ? prksIcon('copy', { size: 'sm' }) : ''} ${escapeHtml(prksI18n.t('work.panel.copyBibtex'))}</button>
             </div>
         </details>
         <div class="doc-meta-card">
             <div class="card-heading-row card-heading-row--wrap">
-                <h3>Linked Persons</h3>
-                <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-prks-action="work-details-mode" data-prks-action-arg="people">Manage relationships</button>
+                <h3>${escapeHtml(prksI18n.t('work.panel.linkedPersons'))}</h3>
+                <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-prks-action="work-details-mode" data-prks-action-arg="people">${escapeHtml(prksI18n.t('work.panel.manageRelationships'))}</button>
             </div>
             <div class="work-linked-persons-by-role" data-prks-role="work-people-read">${buildWorkLinkedPersonsHtml(typeof prksEffectiveWorkDetailRoles === 'function' ? prksEffectiveWorkDetailRoles(work) : work, { editable: false })}</div>
             <div class="meta-row" data-prks-role="work-people-sync" aria-live="polite"></div>
         </div>
         <div class="doc-meta-card">
-            <div class="card-heading-row card-heading-row--wrap"><h3>Tags</h3><button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-prks-action="work-details-mode" data-prks-action-arg="tags">Manage tags</button></div>
+            <div class="card-heading-row card-heading-row--wrap"><h3>${escapeHtml(prksI18n.t('work.panel.tags'))}</h3><button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-prks-action="work-details-mode" data-prks-action-arg="tags">${escapeHtml(prksI18n.t('work.panel.manageTags'))}</button></div>
             <div id="work-tags-list" class="tag-cloud work-tags-list" data-prks-role="work-tags-read">${renderWorkTagsChips(work, { editable: false })}</div>
         </div>
         <details class="doc-meta-card work-details-advanced">
-            <summary>More</summary>
-            <button type="button" class="prks-btn prks-btn--secondary merge-work-btn" title="Merge this file into another one">Merge into…</button>
-            <button type="button" class="prks-btn prks-btn--danger delete-work-btn" title="Delete this file">${typeof prksIcon === 'function' ? prksIcon('trash', { size: 'sm' }) : ''} Delete File</button>
+            <summary>${escapeHtml(prksI18n.t('work.panel.more'))}</summary>
+            <button type="button" class="prks-btn prks-btn--secondary merge-work-btn" title="${escapeHtml(prksI18n.t('work.panel.mergeTitle'))}">${escapeHtml(prksI18n.t('work.panel.merge'))}</button>
+            <button type="button" class="prks-btn prks-btn--danger delete-work-btn" title="${escapeHtml(prksI18n.t('work.panel.deleteTitle'))}">${typeof prksIcon === 'function' ? prksIcon('trash', { size: 'sm' }) : ''} ${escapeHtml(prksI18n.t('work.panel.delete'))}</button>
         </details>
     `;
 }
@@ -5436,116 +5441,120 @@ function renderWorkMetaTab(work, mode = 'view') {
         ${stateSummaryHtml}
         <div class="doc-meta-card">
             <div class="card-heading-row">
-                <h3>Title</h3>
-                <button type="button" data-prks-action="work-details-mode" data-prks-action-arg="metadata" class="prks-btn prks-btn--ghost prks-btn--sm inline-action-btn">Edit metadata</button>
+                <h3>${escapeHtml(prksI18n.t('work.panel.titleHeading'))}</h3>
+                <button type="button" data-prks-action="work-details-mode" data-prks-action-arg="metadata" class="prks-btn prks-btn--ghost prks-btn--sm inline-action-btn">${escapeHtml(prksI18n.t('work.panel.editMetadata'))}</button>
             </div>
             <p class="card-title">${escapeHtml(work.title)}</p>
             <div class="card-heading-row card-heading-row--wrap">
-                <span class="meta-row">Status</span>
+                <span class="meta-row">${escapeHtml(prksI18n.t('work.panel.status'))}</span>
                 <span class="status-badge ${statusClass}">${statusIconHtml}${escapeHtml(statusText)}</span>
             </div>
             <div class="card-heading-row card-heading-row--wrap">
-                <span class="meta-row">Document type</span>
+                <span class="meta-row">${escapeHtml(prksI18n.t('work.panel.docType'))}</span>
                 ${typeof prksDocTypeBadgeHtml === 'function' ? prksDocTypeBadgeHtml(work.doc_type) : ''}
             </div>
         </div>
         <details class="doc-meta-card work-details-metadata">
-            <summary><span>Metadata</span><span class="meta-row">Bibliographic details</span></summary>
+            <summary><span>${escapeHtml(prksI18n.t('work.panel.metadata'))}</span><span class="meta-row">${escapeHtml(prksI18n.t('work.panel.bibliographic'))}</span></summary>
             <div class="work-details-metadata__body">
-            ${renderRow('Year', work.year)}
-            ${showPublishedDate ? renderRow('Published', typeof prksFormatPublishedForDisplay === 'function' ? prksFormatPublishedForDisplay(work.published_date) : work.published_date) : ''}
+            ${renderRow(prksI18n.t('work.panel.yearLabel'), work.year)}
+            ${showPublishedDate ? renderRow(prksI18n.t('work.panel.publishedLabel'), typeof prksFormatPublishedForDisplay === 'function' ? prksFormatPublishedForDisplay(work.published_date) : work.published_date) : ''}
             <div id="work-bib-rows" data-prks-role="work-bib-rows">${prksWorkBibRowsHtml(work)}</div>
             ${
                 originalUrlPdf
-                    ? prksExternalUrlRowHtml('Original URL', originalUrlPdf)
+                    ? prksExternalUrlRowHtml(prksI18n.t('work.panel.sourceUrl'), originalUrlPdf)
                     : ''
             }
-            ${renderRow('Abstract', work.abstract)}
-            ${!hasMetadata ? '<p class="meta-row meta-row--muted-italic" data-prks-role="work-meta-empty">No metadata available.</p>' : ''}
-            <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm copy-bibtex-btn" aria-live="polite">${typeof prksIcon === 'function' ? prksIcon('copy', { size: 'sm' }) : ''} Copy BibTeX</button>
+            ${renderRow(prksI18n.t('work.panel.abstractLabel'), work.abstract)}
+            ${!hasMetadata ? `<p class="meta-row meta-row--muted-italic" data-prks-role="work-meta-empty">${escapeHtml(prksI18n.t('work.panel.noMetadata'))}</p>` : ''}
+            <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm copy-bibtex-btn" aria-live="polite">${typeof prksIcon === 'function' ? prksIcon('copy', { size: 'sm' }) : ''} ${escapeHtml(prksI18n.t('work.panel.copyBibtex'))}</button>
             </div>
         </details>
         <div class="doc-meta-card">
             <div class="card-heading-row card-heading-row--wrap">
-                <h3>Linked Persons</h3>
-                <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-prks-action="work-details-mode" data-prks-action-arg="${managingPeople ? 'view' : 'people'}">${managingPeople ? 'Done' : 'Manage relationships'}</button>
+                <h3>${escapeHtml(prksI18n.t('work.panel.linkedPersons'))}</h3>
+                <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-prks-action="work-details-mode" data-prks-action-arg="${managingPeople ? 'view' : 'people'}">${escapeHtml(managingPeople ? prksI18n.t('work.panel.done') : prksI18n.t('work.panel.manageRelationships'))}</button>
             </div>
-            ${managingPeople ? '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm work-link-person-btn" data-prks-action="open-modal" data-prks-action-arg="role-modal" title="Link a person to this file">Link person</button>' : ''}
+            ${managingPeople ? `<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm work-link-person-btn" data-prks-action="open-modal" data-prks-action-arg="role-modal" title="${escapeHtml(prksI18n.t('work.panel.linkPersonTitle'))}">${escapeHtml(prksI18n.t('work.panel.linkPerson'))}</button>` : ''}
             <div class="work-linked-persons-by-role">${buildWorkLinkedPersonsHtml(typeof prksEffectiveWorkDetailRoles === 'function' ? prksEffectiveWorkDetailRoles(work) : work, { editable: managingPeople })}</div>
             <div class="meta-row" data-prks-role="work-people-sync" aria-live="polite"></div>
         </div>
         <div class="doc-meta-card">
-            <div class="card-heading-row card-heading-row--wrap"><h3>Tags</h3><button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-prks-action="work-details-mode" data-prks-action-arg="${managingTags ? 'view' : 'tags'}">${managingTags ? 'Done' : 'Manage tags'}</button></div>
+            <div class="card-heading-row card-heading-row--wrap"><h3>${escapeHtml(prksI18n.t('work.panel.tags'))}</h3><button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-prks-action="work-details-mode" data-prks-action-arg="${managingTags ? 'view' : 'tags'}">${escapeHtml(managingTags ? prksI18n.t('work.panel.done') : prksI18n.t('work.panel.manageTags'))}</button></div>
             <div id="work-tags-list" class="tag-cloud work-tags-list">${renderWorkTagsChips(work, { editable: managingTags })}</div>
-            ${managingTags ? `<p class="tag-add-field__caption">Add a tag</p>
+            ${managingTags ? `<p class="tag-add-field__caption">${escapeHtml(prksI18n.t('common.addTag'))}</p>
             <div class="tag-add-shell combobox-container">
                 <div class="tag-add-shell__field">
                     ${typeof prksTagPlusIconHtml === 'function' ? prksTagPlusIconHtml() : '<span class="tag-add-shell__icon"></span>'}
-                    <input type="text" id="work-tag-search" class="tag-add-shell__input" placeholder="Search tags or add…" maxlength="120" autocomplete="off" aria-label="Search or add tag">
+                    <input type="text" id="work-tag-search" class="tag-add-shell__input" placeholder="${escapeHtml(prksI18n.t('work.panel.tagSearch'))}" maxlength="120" autocomplete="off" aria-label="${escapeHtml(prksI18n.t('work.panel.tagSearchLabel'))}">
                 </div>
                 <div id="work-tag-search-results" class="combobox-results combobox-results--tag-panel hidden"></div>
             </div>` : ''}
         </div>
         <details class="doc-meta-card work-details-advanced">
-            <summary>More</summary>
-            <button type="button" class="prks-btn prks-btn--secondary merge-work-btn" title="Merge this file into another one">Merge into…</button>
-            <button type="button" class="prks-btn prks-btn--danger delete-work-btn" title="Delete this file">${typeof prksIcon === 'function' ? prksIcon('trash', { size: 'sm' }) : ''} Delete File</button>
+            <summary>${escapeHtml(prksI18n.t('work.panel.more'))}</summary>
+            <button type="button" class="prks-btn prks-btn--secondary merge-work-btn" title="${escapeHtml(prksI18n.t('work.panel.mergeTitle'))}">${escapeHtml(prksI18n.t('work.panel.merge'))}</button>
+            <button type="button" class="prks-btn prks-btn--danger delete-work-btn" title="${escapeHtml(prksI18n.t('work.panel.deleteTitle'))}">${typeof prksIcon === 'function' ? prksIcon('trash', { size: 'sm' }) : ''} ${escapeHtml(prksI18n.t('work.panel.delete'))}</button>
         </details>
     `;
 }
 
 function renderFolderDetailsPanel(folder) {
-    if (!folder) return '<p class="meta-row">Folder not found</p>';
-    const desc = (folder.description || '').trim() || 'No description.';
+    if (!folder) return `<p class="meta-row">${escapeHtml(prksI18n.t('folders.panel.notFound'))}</p>`;
+    const desc = (folder.description || '').trim() || prksI18n.t('folders.panel.noDescription');
     const parentEditing =
         window.__prksFolderParentEdit &&
         typeof window.__prksFolderParentEdit === 'object' &&
         window.__prksFolderParentEdit[String(folder.id)] === true;
     const parentLine = folder.parent
-        ? `Parent: <a href="#/folders/${encodeURIComponent(String(folder.parent.id || ''))}" class="route-sidebar__link">${escapeHtml(
-              folder.parent.title || folder.parent.id
-          )}</a>`
-        : 'Top-level folder';
+        ? prksTHtml('folders.panel.parent', {
+              folder: `<a href="#/folders/${encodeURIComponent(String(folder.parent.id || ''))}" class="route-sidebar__link">${escapeHtml(
+                  folder.parent.title || folder.parent.id
+              )}</a>`,
+          })
+        : escapeHtml(prksI18n.t('folders.panel.topLevel'));
     const children = Array.isArray(folder.children) ? folder.children : [];
     const childrenLine = children.length
-        ? `<p class="meta-row">Subfolders: ${children
-              .map(
-                  (ch) =>
-                      `<a href="#/folders/${encodeURIComponent(String(ch.id || ''))}" class="route-sidebar__link">${escapeHtml(
-                          ch.title || ch.id
-                      )}</a>`
-              )
-              .join(' · ')}</p>`
-        : '<p class="meta-row">No subfolders.</p>';
+        ? `<p class="meta-row">${prksTHtml('folders.panel.subfolders', {
+              folders: children
+                  .map(
+                      (ch) =>
+                          `<a href="#/folders/${encodeURIComponent(String(ch.id || ''))}" class="route-sidebar__link">${escapeHtml(
+                              ch.title || ch.id
+                          )}</a>`
+                  )
+                  .join(' · '),
+          })}</p>`
+        : `<p class="meta-row">${escapeHtml(prksI18n.t('folders.panel.noSubfolders'))}</p>`;
     const editing =
         window.__prksFolderDetailEditing &&
         typeof window.__prksFolderDetailEditing === 'object' &&
         window.__prksFolderDetailEditing[folder.id] === true;
-    const editLabel = editing ? 'Done' : 'Edit folder';
+    const editLabel = escapeHtml(editing ? prksI18n.t('folders.panel.done') : prksI18n.t('folders.panel.editFolder'));
     const searchBlock = editing
         ? `
             <div class="tag-add-shell combobox-container">
                 <div class="tag-add-shell__field">
                     ${typeof prksTagPlusIconHtml === 'function' ? prksTagPlusIconHtml() : '<span class="tag-add-shell__icon"></span>'}
-                    <input type="text" id="prks-folder-library-search" class="tag-add-shell__input" placeholder="Search library files…" maxlength="300" autocomplete="off" aria-label="Search files to add">
+                    <input type="text" id="prks-folder-library-search" class="tag-add-shell__input" placeholder="${escapeHtml(prksI18n.t('folders.panel.searchFiles'))}" maxlength="300" autocomplete="off" aria-label="${escapeHtml(prksI18n.t('folders.panel.searchFilesLabel'))}">
                 </div>
                 <div id="prks-folder-library-results" class="combobox-results combobox-results--tag-panel hidden"></div>
             </div>
-            <p class="meta-row meta-row--spaced">Search library files and add or move them into this folder.</p>
+            <p class="meta-row meta-row--spaced">${escapeHtml(prksI18n.t('folders.panel.searchHelp'))}</p>
         `
         : '';
     return `
         <div class="doc-meta-card">
-            <h3>Folder</h3>
+            <h3>${escapeHtml(prksI18n.t('folders.panel.heading'))}</h3>
             <p class="card-title">${escapeHtml(folder.title)}</p>
             <p class="meta-row">${escapeHtml(desc)}</p>
         </div>
         <div class="doc-meta-card">
             <div class="card-heading-row">
-                <h3>Hierarchy</h3>
+                <h3>${escapeHtml(prksI18n.t('folders.panel.hierarchy'))}</h3>
                 <button type="button" class="prks-btn prks-btn--secondary" id="prks-folder-parent-edit-btn" aria-expanded="${
                     parentEditing ? 'true' : 'false'
-                }">${parentEditing ? 'Done' : 'Move folder'}</button>
+                }">${escapeHtml(parentEditing ? prksI18n.t('folders.panel.done') : prksI18n.t('folders.panel.moveFolder'))}</button>
             </div>
             <p class="meta-row">${parentLine}</p>
             ${childrenLine}
@@ -5553,16 +5562,16 @@ function renderFolderDetailsPanel(folder) {
                 <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
                     <div class="tag-add-shell__field">
                         ${typeof prksTagSearchIconHtml === 'function' ? prksTagSearchIconHtml() : '<span class="tag-add-shell__icon"></span>'}
-                        <input type="text" id="prks-folder-parent-search" class="tag-add-shell__input" placeholder="Search destination folder…" autocomplete="off" aria-label="Search destination folder">
+                        <input type="text" id="prks-folder-parent-search" class="tag-add-shell__input" placeholder="${escapeHtml(prksI18n.t('folders.panel.searchDestination'))}" autocomplete="off" aria-label="${escapeHtml(prksI18n.t('folders.panel.searchDestinationLabel'))}">
                     </div>
                     <input type="hidden" id="prks-folder-parent-id" value="">
                     <div id="prks-folder-parent-results" class="combobox-results combobox-results--tag-panel hidden"></div>
                 </div>
                 <div class="prks-work-folder-controls">
-                    <button type="button" class="prks-btn prks-btn--primary" id="prks-folder-parent-save-btn">Move here</button>
+                    <button type="button" class="prks-btn prks-btn--primary" id="prks-folder-parent-save-btn">${escapeHtml(prksI18n.t('folders.panel.moveHere'))}</button>
                     ${
                         folder.parent
-                            ? '<button type="button" class="prks-btn prks-btn--secondary" id="prks-folder-parent-top-btn">Make top-level</button>'
+                            ? `<button type="button" class="prks-btn prks-btn--secondary" id="prks-folder-parent-top-btn">${escapeHtml(prksI18n.t('folders.panel.makeTopLevel'))}</button>`
                             : ''
                     }
                 </div>
@@ -5571,21 +5580,21 @@ function renderFolderDetailsPanel(folder) {
         </div>
         <div class="doc-meta-card">
             <div class="card-heading-row">
-                <h3>Folder files</h3>
+                <h3>${escapeHtml(prksI18n.t('folders.panel.files'))}</h3>
                 <button type="button" class="prks-btn prks-btn--secondary" id="prks-folder-library-edit-btn">${editLabel}</button>
             </div>
-            <p class="meta-row">Add existing files from your library.</p>
+            <p class="meta-row">${escapeHtml(prksI18n.t('folders.panel.filesHelp'))}</p>
             ${searchBlock}
             <p id="prks-folder-library-status" class="meta-row meta-row--spaced" aria-live="polite"></p>
         </div>
         <div class="doc-meta-card">
-            <h3>Tags</h3>
+            <h3>${escapeHtml(prksI18n.t('folders.panel.tags'))}</h3>
             <div id="folder-panel-tags-list" class="tag-cloud work-tags-list">${renderFolderTagsChipsHtml(folder)}</div>
-            <p class="tag-add-field__caption">Add a tag</p>
+            <p class="tag-add-field__caption">${escapeHtml(prksI18n.t('common.addTag'))}</p>
             <div class="tag-add-shell combobox-container">
                 <div class="tag-add-shell__field">
                     ${typeof prksTagPlusIconHtml === 'function' ? prksTagPlusIconHtml() : '<span class="tag-add-shell__icon"></span>'}
-                    <input type="text" id="folder-tag-search" class="tag-add-shell__input" placeholder="Search tags or type a new name…" maxlength="120" autocomplete="off" aria-label="Search or add tag">
+                    <input type="text" id="folder-tag-search" class="tag-add-shell__input" placeholder="${escapeHtml(prksI18n.t('folders.panel.tagSearch'))}" maxlength="120" autocomplete="off" aria-label="${escapeHtml(prksI18n.t('work.panel.tagSearchLabel'))}">
                 </div>
                 <div id="folder-tag-search-results" class="combobox-results combobox-results--tag-panel hidden"></div>
             </div>
@@ -5596,7 +5605,7 @@ function renderFolderDetailsPanel(folder) {
 function renderFolderTagsChipsHtml(folder) {
     const tags = folder.tags || [];
     if (tags.length === 0) {
-        return '<span class="work-tags-empty">No tags yet.</span>';
+        return `<span class="work-tags-empty">${escapeHtml(prksI18n.t('common.noTags'))}</span>`;
     }
     return tags
         .map(
@@ -5742,7 +5751,7 @@ function renderWorkTagsChips(work, options = {}) {
     const editable = !!options.editable;
     const tags = work.tags || [];
     if (tags.length === 0) {
-        return '<span class="work-tags-empty">No tags yet.</span>';
+        return `<span class="work-tags-empty">${escapeHtml(prksI18n.t('common.noTags'))}</span>`;
     }
     return tags
         .map(
@@ -5869,7 +5878,7 @@ async function prksAttachExistingTag(entityType, entityId, tagId, ownerCtx, trig
         }
         if (prksOfflineWasGuardRefusal(e)) return;
         console.error(e);
-        await prksAlertMessage('Could not add tag.', 'Error');
+        await prksAlertMessage(prksI18n.t('tags.vocabulary.addFailed'), prksI18n.t('common.dialogTitle.error'));
     }
 }
 
@@ -5899,22 +5908,24 @@ function prksTagComboboxLabel(tag, valLower) {
     return name;
 }
 
-/** One message per refusal the Tag vocabulary can produce. */
+/** One message per refusal the Tag vocabulary can produce. `action` is `create`, `merge` or `delete`. */
 function prksTagVocabularyMessage(error, action) {
+    const t = window.prksI18n.t;
     switch (error && error.prksLocalStoreCode) {
         case 'name_taken':
-            return String(error.message || 'A tag with that name already exists.');
+            return String(error.message || t('tags.vocabulary.nameTaken'));
         case 'entity_deleted':
-            return 'This tag is being deleted, so it cannot be used.';
+            return t('tags.vocabulary.deleted');
         case 'entity_merged':
-            return String(error.message || 'This tag is being merged, so it cannot be used.');
+            return String(error.message || t('tags.vocabulary.merged'));
         case 'scope_busy':
-            return String(error.message ||
-                'Finish syncing changes that still use this tag before continuing.');
+            return String(error.message || t('tags.vocabulary.busy'));
         case 'invalid_envelope':
-            return String(error.message || 'That is not a valid tag.');
+            return String(error.message || t('tags.vocabulary.invalid'));
         default:
-            return 'Could not ' + action + ' locally. Please retry.';
+            if (action === 'merge') return t('tags.vocabulary.mergeFailed');
+            if (action === 'delete') return t('tags.vocabulary.deleteFailed');
+            return t('tags.vocabulary.createFailed');
     }
 }
 window.prksTagVocabularyMessage = prksTagVocabularyMessage;
@@ -5960,13 +5971,13 @@ async function prksSubmitNewTag(entityType, entityId, name, ownerCtx, triggerInp
         if (created) {
             /* The Tag already has a durable identity. Retrying Create would
              * mint a duplicate. Explain the recovery path accurately. */
-            const destination = entityType === 'folder' ? 'Folder' : 'Work';
             await prksAlertMessage(
-                'Tag "' + trimmed + '" was created locally but could not be attached to this ' +
-                destination + '. Select the existing Tag in the Tag picker to attach it.',
-                'Could not attach Tag');
+                entityType === 'folder'
+                    ? prksI18n.t('tags.vocabulary.attachFailedFolder', { name: trimmed })
+                    : prksI18n.t('tags.vocabulary.attachFailedWork', { name: trimmed }),
+                prksI18n.t('tags.vocabulary.attachFailedTitle'));
         } else {
-            await prksAlertMessage(prksTagVocabularyMessage(e, 'create this tag'), 'Could not save');
+            await prksAlertMessage(prksTagVocabularyMessage(e, 'create'), prksI18n.t('common.dialogTitle.couldNotSave'));
         }
     } finally {
         if (triggerInput && triggerInput.dataset.prksTagCreatePending === key) {
@@ -6060,7 +6071,7 @@ async function mountFolderHierarchyControls(folder) {
             .slice(0, 80);
         results.innerHTML = '';
         if (filtered.length === 0) {
-            results.innerHTML = '<div class="result-item no-results">No matching folders</div>';
+            results.innerHTML = `<div class="result-item no-results">${escapeHtml(prksI18n.t('folders.panel.noMatchingFolders'))}</div>`;
         } else {
             filtered.forEach((row) => {
                 const div = document.createElement('div');
@@ -6091,7 +6102,7 @@ async function mountFolderHierarchyControls(folder) {
     saveBtn.onclick = async () => {
         const pid = String(hidden.value || '').trim();
         if (!pid) {
-            if (status) status.textContent = 'Pick destination folder first.';
+            if (status) status.textContent = prksI18n.t('folders.panel.pickDestination');
             return;
         }
         try {
@@ -6099,7 +6110,7 @@ async function mountFolderHierarchyControls(folder) {
             await patchFolder(fid, { parent_id: pid });
             window.location.reload();
         } catch (e) {
-            if (status) status.textContent = String((e && e.message) || 'Could not move folder.');
+            if (status) status.textContent = String((e && e.message) || prksI18n.t('folders.panel.moveFailed'));
         }
     };
     if (topBtn) {
@@ -6109,7 +6120,7 @@ async function mountFolderHierarchyControls(folder) {
                 await patchFolder(fid, { parent_id: null });
                 window.location.reload();
             } catch (e) {
-                if (status) status.textContent = String((e && e.message) || 'Could not move folder.');
+                if (status) status.textContent = String((e && e.message) || prksI18n.t('folders.panel.moveFailed'));
             }
         };
     }
@@ -6146,14 +6157,14 @@ async function mountFolderLibraryAttachControls(folder) {
         const q = String(input.value || '').trim();
         results.innerHTML = '';
         if (!q) {
-            results.innerHTML = '<div class="result-item no-results">Type to search your library…</div>';
+            results.innerHTML = `<div class="result-item no-results">${escapeHtml(prksI18n.t('folders.panel.typeToSearch'))}</div>`;
             prksShowInlineComboboxResults(input, results);
             return;
         }
         const rows = typeof fetchSearch === 'function' ? await fetchSearch(q) : [];
         const list = Array.isArray(rows) ? rows : [];
         if (list.length === 0) {
-            results.innerHTML = '<div class="result-item no-results">No files found</div>';
+            results.innerHTML = `<div class="result-item no-results">${escapeHtml(prksI18n.t('folders.panel.noFiles'))}</div>`;
         } else {
             for (const w of list.slice(0, 40)) {
                 const wid = w && w.id ? String(w.id) : '';
@@ -6171,15 +6182,15 @@ async function mountFolderLibraryAttachControls(folder) {
                     const btn = document.createElement('button');
                     btn.type = 'button';
                     btn.className = 'prks-btn prks-btn--secondary prks-btn--sm';
-                    btn.textContent = 'Add';
+                    btn.textContent = prksI18n.t('folders.panel.add');
                     btn.onclick = async () => {
                         try {
                             if (typeof addWorkToFolder !== 'function') return;
                             await addWorkToFolder(fid, wid);
-                            if (status) status.textContent = 'Added.';
+                            if (status) status.textContent = prksI18n.t('folders.panel.added');
                             await prksReloadEntityTagsUI('folder', fid, ownerCtx);
                         } catch (e) {
-                            if (status) status.textContent = String((e && e.message) || 'Could not add.');
+                            if (status) status.textContent = String((e && e.message) || prksI18n.t('folders.panel.addFailed'));
                         }
                     };
                     actionHost.appendChild(btn);
@@ -6187,21 +6198,21 @@ async function mountFolderLibraryAttachControls(folder) {
                     const s = document.createElement('span');
                     s.className = 'meta-row';
                     s.style.cssText = 'font-size:0.75rem;color:var(--text-secondary);';
-                    s.textContent = 'In this folder';
+                    s.textContent = prksI18n.t('folders.panel.inFolder');
                     actionHost.appendChild(s);
                 } else {
                     const btn = document.createElement('button');
                     btn.type = 'button';
                     btn.className = 'prks-btn prks-btn--secondary prks-btn--sm';
-                    btn.textContent = 'Move here';
+                    btn.textContent = prksI18n.t('folders.panel.moveHere');
                     btn.onclick = async () => {
                         try {
                             if (typeof patchWorkFolder !== 'function') return;
                             await patchWorkFolder(wid, fid);
-                            if (status) status.textContent = 'Moved.';
+                            if (status) status.textContent = prksI18n.t('folders.panel.moved');
                             await prksReloadEntityTagsUI('folder', fid, ownerCtx);
                         } catch (e) {
-                            if (status) status.textContent = String((e && e.message) || 'Could not move.');
+                            if (status) status.textContent = String((e && e.message) || prksI18n.t('folders.panel.moveFileFailed'));
                         }
                     };
                     actionHost.appendChild(btn);
@@ -6493,7 +6504,7 @@ function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOpti
         if (type === 'person' && valRaw.trim() && typeof comboboxOptions.onQuickCreate === 'function') {
             const create = document.createElement('div');
             create.className = 'result-item result-item--create';
-            create.textContent = `Quick-create person \"${valRaw.trim()}\"`;
+            create.textContent = prksI18n.t('createForms.roleLink.quickCreate', { name: valRaw.trim() });
             create.onmousedown = (ev) => {
                 ev.preventDefault();
                 prksHideInlineComboboxResults(results);
@@ -6524,7 +6535,7 @@ function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOpti
                 if (type === 'person') {
                     const primary = document.createElement('div');
                     primary.className = 'result-item__primary';
-                    primary.textContent = label || '(Unnamed)';
+                    primary.textContent = label || prksI18n.t('common.unnamed');
                     div.appendChild(primary);
                     const sub = formatPersonComboboxSubtitle(item);
                     if (sub) {

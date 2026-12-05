@@ -89,5 +89,7 @@
     "position": "Position"
   },
   "expandAll": "Expand all",
-  "collapseAll": "Collapse all"
+  "collapseAll": "Collapse all",
+  "addTag": "Add a tag",
+  "noTags": "No tags yet."
 }

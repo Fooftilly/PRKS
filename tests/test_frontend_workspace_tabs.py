@@ -467,7 +467,7 @@ class FrontendWorkspaceTabsTests(unittest.TestCase):
         self.assertIn("function prksAssessWorkMetadataLeave", ui)
         self.assertIn("prksWorkMetaDraftIsDirty(ctx, work)", ui)
         self.assertIn("id: 'work-metadata'", ui)
-        self.assertIn("Discard metadata changes?", ui)
+        self.assertIn("Discard metadata changes?", with_english(ui))
 
         ws = _read(_WS)
         self.assertIn("function runLeave(", ws)

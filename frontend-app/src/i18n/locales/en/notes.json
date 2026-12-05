@@ -1,0 +1,15 @@
+{
+  "reminders": {
+    "saved": "Saved",
+    "busy": "Still syncing — wait or resolve the conflict in Diagnostics",
+    "staleHandoff": "Reminder not saved — copy your text and reload this Work before retrying",
+    "tooLong": "This reminder is too large to save",
+    "changedElsewhere": "Reminders changed elsewhere — copy your text, then reopen this folder",
+    "unavailable": "Local changes could not be read from browser storage",
+    "failed": "Could not save",
+    "unknownBaseWork": "Reminders cannot be saved yet — open this file while connected once",
+    "unknownBaseFolder": "Reminders cannot be saved yet — open this folder while connected once",
+    "conflict": "Not saved: this reminder changed elsewhere. Resolve it in Diagnostics.",
+    "refused": "Not saved: the server refused this reminder. Resolve it in Diagnostics."
+  }
+}

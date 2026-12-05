@@ -825,7 +825,7 @@ async function mergeTags(sourceTagId, targetTagId) {
         await prksMergeTagDurably(sourceTagId, targetTagId);
     } catch (error) {
         if (typeof prksTagVocabularyMessage === 'function') {
-            throw new Error(prksTagVocabularyMessage(error, 'merge these tags'));
+            throw new Error(prksTagVocabularyMessage(error, 'merge'));
         }
         throw error;
     }

@@ -1,6 +1,6 @@
 {
   "comment": "Not yet internationalized. Counts only shrink.",
-  "total": 805,
+  "total": 709,
   "files": {
     "frontend/js/api.js": 28,
     "frontend/js/app.js": 35,
@@ -34,7 +34,6 @@
     "frontend/js/request-coordinator.js": 1,
     "frontend/js/sign-in.js": 7,
     "frontend/js/sync-diagnostics.js": 98,
-    "frontend/js/ui.js": 96,
     "frontend/js/work-lifecycle-state.js": 1,
     "frontend/js/work-metadata-editor.js": 15,
     "frontend/js/work-metadata-state.js": 4,

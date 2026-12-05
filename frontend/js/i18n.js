@@ -229,7 +229,9 @@ var prksI18nRuntime = (function() {
 				"position": "Position"
 			},
 			expandAll: "Expand all",
-			collapseAll: "Collapse all"
+			collapseAll: "Collapse all",
+			addTag: "Add a tag",
+			noTags: "No tags yet."
 		},
 		"./locales/en/components.json": {
 			editStatus: {
@@ -929,6 +931,41 @@ var prksI18nRuntime = (function() {
 					"subfolders": "To delete this folder, first move or delete its {{subfolders}}.",
 					"files": "To delete this folder, first move or delete its {{files}}."
 				}
+			},
+			panel: {
+				"notFound": "Folder not found",
+				"noDescription": "No description.",
+				"parent": "Parent: {{folder}}",
+				"topLevel": "Top-level folder",
+				"subfolders": "Subfolders: {{folders}}",
+				"noSubfolders": "No subfolders.",
+				"done": "Done",
+				"editFolder": "Edit folder",
+				"searchFiles": "Search library files…",
+				"searchFilesLabel": "Search files to add",
+				"searchHelp": "Search library files and add or move them into this folder.",
+				"heading": "Folder",
+				"hierarchy": "Hierarchy",
+				"moveFolder": "Move folder",
+				"searchDestination": "Search destination folder…",
+				"searchDestinationLabel": "Search destination folder",
+				"moveHere": "Move here",
+				"makeTopLevel": "Make top-level",
+				"files": "Folder files",
+				"filesHelp": "Add existing files from your library.",
+				"tags": "Tags",
+				"tagSearch": "Search tags or type a new name…",
+				"noMatchingFolders": "No matching folders",
+				"pickDestination": "Pick destination folder first.",
+				"moveFailed": "Could not move folder.",
+				"typeToSearch": "Type to search your library…",
+				"noFiles": "No files found",
+				"add": "Add",
+				"added": "Added.",
+				"addFailed": "Could not add.",
+				"inFolder": "In this folder",
+				"moved": "Moved.",
+				"moveFileFailed": "Could not move."
 			}
 		},
 		"./locales/en/graph.json": {
@@ -972,6 +1009,19 @@ var prksI18nRuntime = (function() {
 			canvas: "Research relationship graph",
 			derivedOff: "Note-mention edges unavailable. Canonical relationships still shown."
 		},
+		"./locales/en/notes.json": { reminders: {
+			"saved": "Saved",
+			"busy": "Still syncing — wait or resolve the conflict in Diagnostics",
+			"staleHandoff": "Reminder not saved — copy your text and reload this Work before retrying",
+			"tooLong": "This reminder is too large to save",
+			"changedElsewhere": "Reminders changed elsewhere — copy your text, then reopen this folder",
+			"unavailable": "Local changes could not be read from browser storage",
+			"failed": "Could not save",
+			"unknownBaseWork": "Reminders cannot be saved yet — open this file while connected once",
+			"unknownBaseFolder": "Reminders cannot be saved yet — open this folder while connected once",
+			"conflict": "Not saved: this reminder changed elsewhere. Resolve it in Diagnostics.",
+			"refused": "Not saved: the server refused this reminder. Resolve it in Diagnostics."
+		} },
 		"./locales/en/pageLabels.json": {
 			title: "Page numbering",
 			intro: "Give the pages of {{work}} the numbers printed on them. A range starts on a PDF page and numbers every page up to the next range. Page order does not change.",
@@ -1023,6 +1073,39 @@ var prksI18nRuntime = (function() {
 				"first": "Enter a start number from 1 to {{max}}.",
 				"prefixLong": "A prefix has at most {{max}} characters.",
 				"prefixChars": "A prefix cannot hold line breaks or control characters."
+			}
+		},
+		"./locales/en/panel.json": {
+			folderAbove: "Folder details and tags are above.",
+			useDetails: "Use the Details tab.",
+			personUnavailable: "Person panel unavailable.",
+			groupUnavailable: "Group panel unavailable.",
+			playlist: {
+				"reloadFailed": "PRKS could not load the current version of this playlist. Try again when the server is reachable.",
+				"changedElsewhere": "Changed elsewhere",
+				"notFound": "Playlist not found.",
+				"fallback": "Playlist",
+				"originalUrl": "Original playlist URL",
+				"noOriginalUrl": "No original playlist URL.",
+				"noDescription": "No description.",
+				"done": "Done",
+				"items_one": "{{count}} item",
+				"items_other": "{{count}} items"
+			},
+			metadata: {
+				"discardTitle": "Discard metadata changes?",
+				"discardWork": "Your unsaved Work metadata changes will be discarded.",
+				"discardEdits": "Your unsaved metadata edits will be discarded."
+			},
+			roles: {
+				"none": "No persons linked.",
+				"thisFile": "this file",
+				"thisRole": "this role",
+				"unlinkMessage": "Remove the link to {{file}} ({{role}})?",
+				"missing": "Missing link data.",
+				"unlinkTitle": "Remove link?",
+				"removeFailedTitle": "Could not remove",
+				"removeFailed": "Could not remove link."
 			}
 		},
 		"./locales/en/people.json": {
@@ -2232,6 +2315,20 @@ var prksI18nRuntime = (function() {
 				"merge": "Could not merge tags.",
 				"delete": "Could not delete tag.",
 				"refresh": "Could not refresh tags."
+			},
+			vocabulary: {
+				"nameTaken": "A tag with that name already exists.",
+				"deleted": "This tag is being deleted, so it cannot be used.",
+				"merged": "This tag is being merged, so it cannot be used.",
+				"busy": "Finish syncing changes that still use this tag before continuing.",
+				"invalid": "That is not a valid tag.",
+				"createFailed": "Could not create this tag locally. Please retry.",
+				"mergeFailed": "Could not merge these tags locally. Please retry.",
+				"addFailed": "Could not add tag.",
+				"attachFailedTitle": "Could not attach Tag",
+				"attachFailedWork": "Tag \"{{name}}\" was created locally but could not be attached to this Work. Select the existing Tag in the Tag picker to attach it.",
+				"attachFailedFolder": "Tag \"{{name}}\" was created locally but could not be attached to this Folder. Select the existing Tag in the Tag picker to attach it.",
+				"deleteFailed": "Could not delete this tag locally. Please retry."
 			}
 		},
 		"./locales/en/types.json": {
@@ -2345,7 +2442,29 @@ var prksI18nRuntime = (function() {
 				"folder": "Folder:",
 				"noFolder": "Not in a folder",
 				"playlist": "Current: {{title}}",
-				"noPlaylist": "Not in a playlist."
+				"noPlaylist": "Not in a playlist.",
+				"titleHeading": "Title",
+				"editMetadata": "Edit metadata",
+				"metadata": "Metadata",
+				"bibliographic": "Bibliographic details",
+				"copyBibtex": "Copy BibTeX",
+				"linkedPersons": "Linked Persons",
+				"manageRelationships": "Manage relationships",
+				"tags": "Tags",
+				"manageTags": "Manage tags",
+				"more": "More",
+				"mergeTitle": "Merge this file into another one",
+				"merge": "Merge into…",
+				"deleteTitle": "Delete this file",
+				"delete": "Delete File",
+				"done": "Done",
+				"linkPersonTitle": "Link a person to this file",
+				"linkPerson": "Link person",
+				"tagSearch": "Search tags or add…",
+				"tagSearchLabel": "Search or add tag",
+				"yearLabel": "Year",
+				"publishedLabel": "Published",
+				"abstractLabel": "Abstract"
 			},
 			surface: {
 				"notFound": "File not found.",
