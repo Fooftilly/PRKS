@@ -20,6 +20,16 @@ const SPAN_LABELS: ReadonlyArray<readonly [string, PlainMessageKey]> = [
   ['pdf_linearize', 'performance.span.pdfLinearize'],
 ]
 
+/** The report duration: English, plain digits, like the rest of the copied report. */
+function reportSeconds(value: number | null | undefined): string {
+  const seconds = Math.max(0, Math.floor(Number(value) || 0))
+  if (seconds < 60) return `${seconds}s`
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min`
+  const h = Math.floor(seconds / 3600)
+  const m = Math.floor((seconds % 3600) / 60)
+  return m ? `${h}h ${m}m` : `${h}h`
+}
+
 export function formatPerfSeconds(value: number | null | undefined): string {
   const seconds = Math.max(0, Math.floor(Number(value) || 0))
   if (seconds < 60) return t('performance.seconds', { n: seconds })
@@ -149,7 +159,7 @@ export function formatPerformanceReport(
   if (!snap) return 'PRKS performance report\nNo data.'
   const lines = [
     'PRKS performance report',
-    'Measurement window: ' + formatPerfSeconds(snap.measured_for_seconds),
+    'Measurement window: ' + reportSeconds(snap.measured_for_seconds),
     'Slow threshold: ' + formatPerfMs(snap.slow_threshold_ms) + 'ms',
     'Requests: ' + String(snap.requests?.total || 0),
     'Slow: ' + String(snap.requests?.slow || 0),

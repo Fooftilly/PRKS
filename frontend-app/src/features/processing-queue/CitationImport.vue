@@ -163,10 +163,12 @@ function close(): void {
 }
 
 function failureText(failure: ImportPreview['errors'][number]): string {
-  const { line, message } = failure
+  const { message } = failure
+  const line = String(failure.line)
   if (failure.number == null) return t('processing.citation.failureLine', { line, message })
-  if (failure.key) return t('processing.citation.failureEntryKey', { number: failure.number, key: failure.key, line, message })
-  return t('processing.citation.failureEntry', { number: failure.number, line, message })
+  const number = String(failure.number)
+  if (failure.key) return t('processing.citation.failureEntryKey', { number, key: failure.key, line, message })
+  return t('processing.citation.failureEntry', { number, line, message })
 }
 
 function byline(entry: ImportEntry): string {
