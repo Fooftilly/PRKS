@@ -840,6 +840,75 @@ export interface MessageParams {
   'pageLabels.tryAgain': never
   'pageLabels.usePdf': never
   'pageLabels.writeNote': never
+  'palette.command.arguments': never
+  'palette.command.concepts': never
+  'palette.command.folders': never
+  'palette.command.linkPerson': never
+  'palette.command.newFile': never
+  'palette.command.newFolder': never
+  'palette.command.newGroup': never
+  'palette.command.newPerson': never
+  'palette.command.people': never
+  'palette.command.peopleAfterword': never
+  'palette.command.peopleAuthors': never
+  'palette.command.peopleEditors': never
+  'palette.command.peopleForeword': never
+  'palette.command.peopleGroups': never
+  'palette.command.peopleIntroduction': never
+  'palette.command.peopleReviewers': never
+  'palette.command.peopleTranslators': never
+  'palette.command.playlists': never
+  'palette.command.positions': never
+  'palette.command.processing': never
+  'palette.command.progressCompleted': never
+  'palette.command.progressInProgress': never
+  'palette.command.progressNotStarted': never
+  'palette.command.progressPaused': never
+  'palette.command.progressPlanned': never
+  'palette.command.publishers': never
+  'palette.command.recent': never
+  'palette.command.researchGraph': never
+  'palette.command.savedViews': never
+  'palette.command.settings': never
+  'palette.command.tags': never
+  'palette.command.types': never
+  'palette.command.workspaceNext': never
+  'palette.command.workspaceOverview': never
+  'palette.command.workspacePrevious': never
+  'palette.command.workspaces': never
+  'palette.context.editSavedView': never
+  'palette.context.exitSelection': never
+  'palette.context.saveSearch': never
+  'palette.context.selectFiles': never
+  'palette.context.viewInGraph': never
+  'palette.createTitle': never
+  'palette.here': { title: string | number }
+  'palette.keys': never
+  'palette.keysMac': never
+  'palette.newTabPlaceholder': never
+  'palette.newTabTitle': never
+  'palette.savedWorkspace': never
+  'palette.search.all': { query: string | number }
+  'palette.search.keywords': { query: string | number }
+  'palette.search.people': { query: string | number }
+  'palette.search.publishers': { query: string | number }
+  'palette.section.actions': never
+  'palette.section.create': never
+  'palette.section.goto': never
+  'palette.section.open': never
+  'palette.section.openTabs': never
+  'palette.section.progress': never
+  'palette.section.search': never
+  'palette.section.workspaces': never
+  'palette.split.blocked': { label: string | number }
+  'palette.split.empty': never
+  'palette.split.noMatch': never
+  'palette.splitPlaceholder': never
+  'palette.splitTitle': never
+  'palette.status.fetchFailed': never
+  'palette.status.noCreate': never
+  'palette.status.searching': never
+  'palette.untitledPage': never
   'panel.folderAbove': never
   'panel.groupUnavailable': never
   'panel.metadata.discardEdits': never

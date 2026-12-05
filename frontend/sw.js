@@ -29,7 +29,7 @@
     // frontend/js/sync-reconcile.js, or
     // frontend/js/i18n.js) retires old
     // shell/static caches.
-    const DEPENDENCY_REVISION = 'f778fd2dcc51';
+    const DEPENDENCY_REVISION = '1f451cced930';
     const SHELL_CACHE = 'prks-shell-' + DEPENDENCY_REVISION;
     const STATIC_CACHE = 'prks-static-' + DEPENDENCY_REVISION;
     // Managed PDFs are cached per signed-in scope and Library epoch,

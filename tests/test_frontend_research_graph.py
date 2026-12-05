@@ -136,7 +136,7 @@ class FrontendResearchGraphTests(unittest.TestCase):
         self.assertIn("prksGraphFocusHash", _read(_CONCEPTS_VUE_INTENTS))
         self.assertIn("prksGraphFocusHash('person'", _read(_PEOPLE))
         self.assertIn("navigate-research-graph", _read(_PALETTE))
-        self.assertIn("View this record in graph", _read(_PALETTE))
+        self.assertIn("View this record in graph", with_english(_read(_PALETTE)))
         self.assertIn("fetchResearchGraph", _read(_API))
         self.assertIn("/api/research-graph", _read(_API))
 
