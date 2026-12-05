@@ -149,6 +149,33 @@ class ReportTests(InteractionTestCase):
         self.queue(rebuild.KIND, refold, "failed")
         self.assertEqual(self.findings(), [(stale, self.work, False)])
 
+    def test_a_rebuild_that_restarts_under_another_folding_reaches_every_scope_again(self) -> None:
+        gone = generate("W")
+        self.sql("DELETE FROM derived.work_search WHERE work_id = %s", (self.work,))
+        self.sql(_EMPTY_SEARCH_ROW, (self.actor.library_id, gone))
+        self.sql("UPDATE derived.work_note_state SET content_hash = 'other' WHERE work_id = %s", (self.work,))
+        current = self.sql("SELECT prks.search_folding() AS folding")[0]["folding"]
+        ended = {"scopes": ["research", "search", "text"], "done": ["research", "search"], "cursor": "W-~"}
+        for folding, state, attempts, lease_seconds, pending in (
+            ("older", "queued", 1, 0, True),
+            ("older", "running", 1, -60, True),
+            (None, "queued", 0, 0, True),
+            ("older", "running", 1, 60, False),
+            ("older", "running", 3, -60, False),
+            (current, "queued", 1, 0, False),
+        ):
+            with self.subTest(folding=folding, state=state, attempts=attempts, lease_seconds=lease_seconds):
+                payload = ended if folding is None else {**ended, "folding": folding}
+                self.queue(rebuild.KIND, payload, state, attempts=attempts, lease_seconds=lease_seconds)
+                self.assertEqual(self.findings(), [("research_index_stale", self.work, pending),
+                                                   ("search_row_missing", self.work, pending),
+                                                   ("search_row_orphaned", gone, pending)])
+
+    def test_a_rebuild_without_both_folding_scopes_keeps_its_progress(self) -> None:
+        self.sql("DELETE FROM derived.work_search WHERE work_id = %s", (self.work,))
+        self.queue(rebuild.KIND, {"scopes": ["research", "search"], "done": ["search"], "folding": "older"})
+        self.assertEqual(self.findings(), [("search_row_missing", self.work, False)])
+
     def test_a_missing_and_an_orphaned_search_row(self) -> None:
         gone = generate("W")
         self.sql("DELETE FROM derived.work_search WHERE work_id = %s", (self.work,))

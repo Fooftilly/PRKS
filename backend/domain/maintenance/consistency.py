@@ -8,7 +8,8 @@ Each finding names an invariant, an entity id and whether it is *pending*:
 
 - **confirmed**: no job that can still run will correct the row.
 - **pending**: a job that corrects it is queued or running and still
-  reaches the row. A rebuild that refolds the Library reaches every row. A derived index that is behind its canonical rows
+  reaches the row. A rebuild whose next start refolds the Library reaches
+  every row of its scopes. A derived index that is behind its canonical rows
   is a valid state until that job ends.
 
 The invariants:
@@ -50,33 +51,32 @@ _ACTIVE_JOB: LiteralString = """
 _DONE: LiteralString = "coalesce(j.payload->'done', '[]'::jsonb)"
 
 
+# The next start of a rebuild of both folding scopes that kept another folding
+# walks every scope again. A run that holds its lease has started already.
+_STARTS_AGAIN_REFOLDING: LiteralString = (
+    "((j.state = 'queued' OR j.locked_until < now()) AND j.payload->'scopes' ?& ARRAY["
+    + ", ".join("'" + name + "'" for name in rebuild.FOLDING_SCOPES)
+    + "] AND j.payload->>'folding' IS DISTINCT FROM prks.search_folding())"
+)
+
+
 def _rebuild_reaches(scope: LiteralString, entity: LiteralString | None = None) -> LiteralString:
     """Whether an active rebuild still corrects ``scope``, for the row of ``entity`` when it walks by id.
 
     The stored cursor is the one of the first scope not yet done, and a scope
     removes its orphaned rows when it ends.
     """
-    reaches: LiteralString = (
-        _ACTIVE_JOB + " AND j.kind = %(rebuild)s AND j.payload->'scopes' ? '" + scope
-        + "' AND NOT " + _DONE + " ? '" + scope + "'")
+    kept: LiteralString = "NOT " + _DONE + " ? '" + scope + "'"
     if entity is not None:
         walked: LiteralString = "j.payload->>'cursor' IS NULL OR " + entity + " COLLATE \"C\" > j.payload->>'cursor'"
         for earlier in rebuild.SCOPES[:rebuild.SCOPES.index(scope)]:
             walked += " OR (j.payload->'scopes' ? '" + earlier + "' AND NOT " + _DONE + " ? '" + earlier + "')"
-        reaches += " AND (" + walked + ")"
-    return "EXISTS (" + reaches + ")"
+        kept += " AND (" + walked + ")"
+    return ("EXISTS (" + _ACTIVE_JOB + " AND j.kind = %(rebuild)s AND j.payload->'scopes' ? '" + scope
+            + "' AND (" + _STARTS_AGAIN_REFOLDING + " OR (" + kept + ")))")
 
 
 _SEARCH_REPAIR_JOB: LiteralString = "EXISTS (" + _ACTIVE_JOB + " AND j.kind = %(repair)s)"
-_FOLDING_DUE: LiteralString = """
-EXISTS (SELECT 1 FROM prks.libraries l
-        WHERE l.id = %(library_id)s AND l.search_folding IS DISTINCT FROM prks.search_folding())
-"""
-# A rebuild of both folding scopes that started under another folding walks every scope again.
-_FOLDING_REBUILD: LiteralString = (
-    "EXISTS (" + _ACTIVE_JOB + """ AND j.kind = %(rebuild)s AND j.payload->'scopes' ?& ARRAY['search', 'text']
-             AND j.payload->>'folding' IS DISTINCT FROM prks.search_folding())"""
-)
 _REINDEX_OF_WORK: LiteralString = (
     "EXISTS (" + _ACTIVE_JOB + " AND j.kind = %(reindex)s AND j.payload->>'work_id' = d.work_id)"
 )
@@ -100,8 +100,7 @@ WHERE s.library_id = %(library_id)s
   AND NOT EXISTS (SELECT 1 FROM prks.works w WHERE w.library_id = s.library_id AND w.id = s.work_id)
 """
 _SEARCH_STALE: LiteralString = (
-    "SELECT stale.work_id AS entity_id, (" + _rebuild_reaches("search", "stale.work_id")
-    + " OR (" + _FOLDING_DUE + " AND " + _FOLDING_REBUILD + ")) AS pending FROM ("
+    "SELECT stale.work_id AS entity_id, " + _rebuild_reaches("search", "stale.work_id") + " AS pending FROM ("
     + refresh.STALE_SQL + ") stale"
 )
 _TEXT_ORPHANED: LiteralString = """
