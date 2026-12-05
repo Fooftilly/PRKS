@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.classic-sync.json",
+  "compilerOptions": {
+    "strict": true
+  },
+  "files": [
+    "classic-sync-globals.d.ts",
+    "classic-sync-types.d.ts",
+    "classic-sync-page-globals.d.ts",
+    "../frontend/js/sync-runtime.js"
+  ]
+}
