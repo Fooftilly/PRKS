@@ -1065,6 +1065,46 @@ var prksI18nRuntime = (function() {
 				"loadFailed": "Could not load folders.",
 				"retry": "Retry",
 				"loading": "Loading folders…"
+			},
+			glance: {
+				"moreRecent": "More recent",
+				"inProgress": "{{count}} in progress",
+				"recentlyAdded": "{{count}} recently added",
+				"processing": "{{count}} for processing"
+			},
+			tagRemoveFailed: "Could not remove tag.",
+			"delete": {
+				"empty": "This folder has no files or subfolders.",
+				"remindersLength_one": "Its Reminders ({{count}} character) will be permanently deleted.",
+				"remindersLength_other": "Its Reminders ({{count}} characters) will be permanently deleted.",
+				"reminders": "Its Reminders will be permanently deleted.",
+				"anyReminders": "Any Reminders it has will be permanently deleted.",
+				"tags_one": "Its tag will be removed from it.",
+				"tags_other": "Its {{count}} tags will be removed from it.",
+				"anyTags": "Any tags will be removed from it.",
+				"final": "This cannot be undone.",
+				"title": "Delete folder?",
+				"confirm": "Delete folder",
+				"failed": "Error deleting folder: {{reason}}",
+				"unknownError": "unknown error"
+			},
+			attach: {
+				"folderLabel": "Folder:",
+				"none": "Not in a folder",
+				"nowIn": "Now in {{link}}. Choose another folder below or clear.",
+				"searchHint": "Search for a folder, then set or leave cleared.",
+				"searchPlaceholder": "Search folders…",
+				"search": "Search folders",
+				"set": "Set folder",
+				"new": "New...",
+				"setDone": "Folder set.",
+				"createNamed": "Create folder \"{{name}}\"",
+				"createdAndSet": "Folder created and set.",
+				"createFailed": "Could not create folder.",
+				"updated": "Folder updated.",
+				"setFailed": "Could not set folder.",
+				"removed": "Removed from folder.",
+				"clearFailed": "Could not clear."
 			}
 		},
 		"./locales/en/graph.json": {
@@ -1201,6 +1241,19 @@ var prksI18nRuntime = (function() {
 					"delete": "Could not delete this Argument locally. Please retry.",
 					"sources": "Could not save these sources locally. Please retry.",
 					"targets": "Could not save these targets locally. Please retry."
+				}
+			},
+			playlist: {
+				"scopeBusy": "Part of this playlist is syncing or needs a decision. Try again shortly.",
+				"deleted": "This playlist is being deleted, so it cannot be changed.",
+				"invalid": "That is not a valid playlist change.",
+				"notPrepared": "This playlist cannot be changed offline yet. Open it once while connected to PRKS so its synchronization state is prepared.",
+				"videoNotPrepared": "This video cannot be added to a playlist offline yet. Open it once while connected to PRKS so its synchronization state is prepared.",
+				"failed": {
+					"save": "Could not save this playlist locally. Please retry.",
+					"membership": "Could not change this video’s playlist locally. Please retry.",
+					"reorder": "Could not reorder this playlist locally. Please retry.",
+					"delete": "Could not delete this playlist locally. Please retry."
 				}
 			}
 		},
@@ -1748,6 +1801,32 @@ var prksI18nRuntime = (function() {
 			leave: {
 				"title": "Discard playlist changes?",
 				"message": "Your unsaved Playlist changes will be discarded."
+			},
+			"delete": {
+				"thisPlaylist": "this playlist",
+				"withItems_one": "Delete “{{title}}”? The {{count}} video in it will stay in your library; only the playlist is removed.",
+				"withItems_other": "Delete “{{title}}”? The {{count}} videos in it will stay in your library; only the playlist is removed.",
+				"empty": "Delete “{{title}}”? This removes the playlist from your library.",
+				"title": "Delete playlist?",
+				"confirm": "Delete playlist",
+				"failed": "Could not delete this playlist."
+			},
+			attach: {
+				"current": "Current: {{title}}",
+				"none": "Not in a playlist.",
+				"hint": "Group this video into a course playlist.",
+				"searchPlaceholder": "Search playlists…",
+				"search": "Search playlists",
+				"set": "Set playlist",
+				"new": "New…",
+				"position": "Item {{index}} of {{total}}",
+				"prev": "Prev",
+				"next": "Next",
+				"noResults": "No playlists found",
+				"setDone": "Playlist set.",
+				"setFailed": "Could not set playlist.",
+				"removed": "Removed from playlist.",
+				"removeFailed": "Could not remove."
 			}
 		},
 		"./locales/en/positions.json": {
@@ -2861,7 +2940,25 @@ var prksI18nRuntime = (function() {
 			files: "Files",
 			emptyType: "No files in this type yet.",
 			fileCount_one: "{{count}} file",
-			fileCount_other: "{{count}} files"
+			fileCount_other: "{{count}} files",
+			docType: {
+				"article": "Article",
+				"book": "Book",
+				"booklet": "Booklet",
+				"inbook": "Inbook (chapter)",
+				"incollection": "Incollection",
+				"inproceedings": "In proceedings",
+				"proceedings": "Proceedings",
+				"online": "Online",
+				"manual": "Manual",
+				"mastersthesis": "Master's thesis",
+				"phdthesis": "PhD thesis",
+				"techreport": "Technical report",
+				"unpublished": "Unpublished",
+				"misc": "Misc"
+			},
+			bibtexType: "BibTeX type: @{{type}}",
+			docTypeMenu: "BibLaTeX document type"
 		},
 		"./locales/en/work.json": {
 			meta: {

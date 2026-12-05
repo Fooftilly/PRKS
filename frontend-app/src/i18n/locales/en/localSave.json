@@ -55,5 +55,18 @@
       "sources": "Could not save these sources locally. Please retry.",
       "targets": "Could not save these targets locally. Please retry."
     }
+  },
+  "playlist": {
+    "scopeBusy": "Part of this playlist is syncing or needs a decision. Try again shortly.",
+    "deleted": "This playlist is being deleted, so it cannot be changed.",
+    "invalid": "That is not a valid playlist change.",
+    "notPrepared": "This playlist cannot be changed offline yet. Open it once while connected to PRKS so its synchronization state is prepared.",
+    "videoNotPrepared": "This video cannot be added to a playlist offline yet. Open it once while connected to PRKS so its synchronization state is prepared.",
+    "failed": {
+      "save": "Could not save this playlist locally. Please retry.",
+      "membership": "Could not change this video’s playlist locally. Please retry.",
+      "reorder": "Could not reorder this playlist locally. Please retry.",
+      "delete": "Could not delete this playlist locally. Please retry."
+    }
   }
 }

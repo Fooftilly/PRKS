@@ -43,6 +43,7 @@ globalThis.deleteFolderCanonical = async function (id) {
     deletes.push(id);
 };
 
+require(path.join(rootDir, 'frontend/js/i18n.js'));
 require(path.join(rootDir, 'frontend/js/folder-state.js'));
 require(path.join(rootDir, 'frontend/js/components/folders.js'));
 

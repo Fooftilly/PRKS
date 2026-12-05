@@ -728,6 +728,33 @@ export interface MessageParams {
   'editorRecovery.review.whenLeftAt': { revision: string | number; state: string | number }
   'editorRecovery.review.why': never
   'editorRecovery.unknownTime': never
+  'folders.attach.clearFailed': never
+  'folders.attach.createFailed': never
+  'folders.attach.createNamed': { name: string | number }
+  'folders.attach.createdAndSet': never
+  'folders.attach.folderLabel': never
+  'folders.attach.new': never
+  'folders.attach.none': never
+  'folders.attach.nowIn': { link: string | number }
+  'folders.attach.removed': never
+  'folders.attach.search': never
+  'folders.attach.searchHint': never
+  'folders.attach.searchPlaceholder': never
+  'folders.attach.set': never
+  'folders.attach.setDone': never
+  'folders.attach.setFailed': never
+  'folders.attach.updated': never
+  'folders.delete.anyReminders': never
+  'folders.delete.anyTags': never
+  'folders.delete.confirm': never
+  'folders.delete.empty': never
+  'folders.delete.failed': { reason: string | number }
+  'folders.delete.final': never
+  'folders.delete.reminders': never
+  'folders.delete.remindersLength': { count: number }
+  'folders.delete.tags': { count: number }
+  'folders.delete.title': never
+  'folders.delete.unknownError': never
   'folders.detail.allFolders': never
   'folders.detail.delete': never
   'folders.detail.deleteBlocked.both': { files: string | number; subfolders: string | number }
@@ -741,6 +768,10 @@ export interface MessageParams {
   'folders.detail.notFound': never
   'folders.detail.subfolders': never
   'folders.detail.unavailable': never
+  'folders.glance.inProgress': { count: string | number }
+  'folders.glance.moreRecent': never
+  'folders.glance.processing': { count: string | number }
+  'folders.glance.recentlyAdded': { count: string | number }
   'folders.library.filterFiles': never
   'folders.library.filterFolders': never
   'folders.library.glance': never
@@ -821,6 +852,7 @@ export interface MessageParams {
   'folders.recent.newFile': never
   'folders.recent.noMatch': never
   'folders.recent.unavailable': never
+  'folders.tagRemoveFailed': never
   'folders.tree.collapse': never
   'folders.tree.create': { name: string | number }
   'folders.tree.empty': never
@@ -930,6 +962,15 @@ export interface MessageParams {
   'localSave.folder.failed.save': never
   'localSave.folder.invalid': never
   'localSave.folder.scopeBusy': never
+  'localSave.playlist.deleted': never
+  'localSave.playlist.failed.delete': never
+  'localSave.playlist.failed.membership': never
+  'localSave.playlist.failed.reorder': never
+  'localSave.playlist.failed.save': never
+  'localSave.playlist.invalid': never
+  'localSave.playlist.notPrepared': never
+  'localSave.playlist.scopeBusy': never
+  'localSave.playlist.videoNotPrepared': never
   'localSave.position.deleted': never
   'localSave.position.failed.create': never
   'localSave.position.failed.delete': never
@@ -1339,6 +1380,27 @@ export interface MessageParams {
   'personMerge.thisPerson': never
   'personMerge.title': never
   'personMerge.tryAgain': never
+  'playlists.attach.current': { title: string | number }
+  'playlists.attach.hint': never
+  'playlists.attach.new': never
+  'playlists.attach.next': never
+  'playlists.attach.noResults': never
+  'playlists.attach.none': never
+  'playlists.attach.position': { index: string | number; total: string | number }
+  'playlists.attach.prev': never
+  'playlists.attach.removeFailed': never
+  'playlists.attach.removed': never
+  'playlists.attach.search': never
+  'playlists.attach.searchPlaceholder': never
+  'playlists.attach.set': never
+  'playlists.attach.setDone': never
+  'playlists.attach.setFailed': never
+  'playlists.delete.confirm': never
+  'playlists.delete.empty': { title: string | number }
+  'playlists.delete.failed': never
+  'playlists.delete.thisPlaylist': never
+  'playlists.delete.title': never
+  'playlists.delete.withItems': { count: number; title: string | number }
   'playlists.detail.add': never
   'playlists.detail.addHint': never
   'playlists.detail.addVideo': never
@@ -2244,6 +2306,22 @@ export interface MessageParams {
   'tags.vocabulary.mergeFailed': never
   'tags.vocabulary.merged': never
   'tags.vocabulary.nameTaken': never
+  'types.bibtexType': { type: string | number }
+  'types.docType.article': never
+  'types.docType.book': never
+  'types.docType.booklet': never
+  'types.docType.inbook': never
+  'types.docType.incollection': never
+  'types.docType.inproceedings': never
+  'types.docType.manual': never
+  'types.docType.mastersthesis': never
+  'types.docType.misc': never
+  'types.docType.online': never
+  'types.docType.phdthesis': never
+  'types.docType.proceedings': never
+  'types.docType.techreport': never
+  'types.docType.unpublished': never
+  'types.docTypeMenu': never
   'types.empty': never
   'types.emptyType': never
   'types.fileCount': { count: number }
