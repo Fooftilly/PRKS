@@ -68,8 +68,7 @@ FOR UPDATE
 # "first last" name and each alias, one per line, so a substring needle
 # (whose whitespace the query side collapses to single spaces) never spans
 # two people.
-_RECOMPUTE: LiteralString = """
-WITH src AS (
+_SOURCE: LiteralString = """
   SELECT w.id,
          coalesce(m.title, w.title) AS title,
          coalesce(w.author_text, '') AS author_text,
@@ -95,7 +94,9 @@ WITH src AS (
   FROM prks.works w
   JOIN prks.manifestations m ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id
   LEFT JOIN prks.work_notes n ON n.library_id = w.library_id AND n.work_id = w.id AND n.kind = 'research'
-  WHERE w.library_id = %(library_id)s AND w.id = ANY(%(locked)s::text[])
+  WHERE w.library_id = %(library_id)s
+"""
+_RECOMPUTE: LiteralString = "WITH src AS (" + _SOURCE + """  AND w.id = ANY(%(locked)s::text[])
 )
 UPDATE derived.work_search s
 SET doc = prks.work_search_doc(src.title, src.people, src.author_text, src.abstract, src.notes),
@@ -105,6 +106,18 @@ SET doc = prks.work_search_doc(src.title, src.people, src.author_text, src.abstr
     updated_at = now()
 FROM src
 WHERE s.library_id = %(library_id)s AND s.work_id = src.id
+"""
+# The rows a recompute would change. It reads the inputs _RECOMPUTE writes from, so the two cannot differ.
+STALE_SQL: LiteralString = "WITH src AS (" + _SOURCE + """)
+SELECT s.work_id
+FROM derived.work_search s
+JOIN src ON src.id = s.work_id
+WHERE s.library_id = %(library_id)s
+  AND (s.doc IS DISTINCT FROM prks.work_search_doc(src.title, src.people, src.author_text, src.abstract, src.notes)
+       OR s.title_norm IS DISTINCT FROM prks.search_norm(src.title)
+       OR s.people_norm IS DISTINCT FROM prks.search_norm(src.people)
+       OR s.text_norm IS DISTINCT FROM prks.work_search_text(src.title, src.author_text, src.abstract, src.notes))
+ORDER BY s.work_id COLLATE "C"
 """
 
 
@@ -127,6 +140,11 @@ def refresh_work_search(scope: LibraryScope, work_ids: Iterable[str]) -> list[st
     scope.execute(_LOCK_ROWS, params).fetchall()
     scope.execute(_RECOMPUTE, params)
     return locked
+
+
+def stale_work_ids(scope: LibraryScope) -> list[str]:
+    """The Works whose row is not what a refresh would write now; read-only, the whole Library."""
+    return [str(row["work_id"]) for row in scope.execute(STALE_SQL).fetchall()]
 
 
 _PERSON_WORKS: LiteralString = (

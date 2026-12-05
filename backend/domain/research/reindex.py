@@ -107,10 +107,10 @@ FROM unnest(%(ids)s::text[], %(starts)s::int[], %(ends)s::int[]) AS m(id, start_
 
 # The fence: the state is the current note's when its hash is the stored
 # one; a Work never indexed is current only while it has no note.
-_PENDING_SQL: LiteralString = """
-SELECT CASE WHEN s.content_hash IS NULL THEN coalesce(n.body, '') <> ''
+PENDING_EXPRESSION: LiteralString = """CASE WHEN s.content_hash IS NULL THEN coalesce(n.body, '') <> ''
             ELSE s.content_hash <> encode(sha256(convert_to(coalesce(n.body, ''), 'UTF8')), 'hex')
-       END AS pending
+       END"""
+_PENDING_SQL: LiteralString = "SELECT " + PENDING_EXPRESSION + """ AS pending
 FROM prks.works w
 LEFT JOIN prks.work_notes n ON n.library_id = w.library_id AND n.work_id = w.id AND n.kind = 'research'
 LEFT JOIN derived.work_note_state s ON s.library_id = w.library_id AND s.work_id = w.id
