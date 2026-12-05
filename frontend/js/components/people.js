@@ -68,14 +68,14 @@ const PERSON_DATE_HELP =
     'Use dd/mm/yyyy (year last; may be negative, e.g. 15/03/-384), yyyy or -yyyy for year only, or 8 digits ddmmyyyy.';
 window.PERSON_DATE_HELP = PERSON_DATE_HELP;
 
-const PERSON_MONTH_NAMES = [
-    'January', 'February', 'March', 'April', 'May', 'June',
-    'July', 'August', 'September', 'October', 'November', 'December'
-];
+function personMonthName(month) {
+    return new Intl.DateTimeFormat(prksI18n.formattingLocale, { month: 'long', timeZone: 'UTC' })
+        .format(Date.UTC(2000, month - 1, 1));
+}
 
 function formatPersonYearForLongDisplay(y) {
     if (y === 0) return '0';
-    if (y < 0) return `${Math.abs(y)} BC`;
+    if (y < 0) return prksI18n.t('people.date.bc', { year: Math.abs(y) });
     return String(y);
 }
 
@@ -93,8 +93,11 @@ function personDateToLongDisplayFormat(stored) {
     const month = parseInt(m[2], 10);
     const day = parseInt(m[3], 10);
     if (month < 1 || month > 12) return personDateToDisplayFormat(t);
-    const name = PERSON_MONTH_NAMES[month - 1];
-    return `${day} ${name} ${formatPersonYearForLongDisplay(year)}`;
+    return prksI18n.t('people.date.long', {
+        day: day,
+        month: personMonthName(month),
+        year: formatPersonYearForLongDisplay(year),
+    });
 }
 
 function personLifespanDisplay(person) {
@@ -102,8 +105,8 @@ function personLifespanDisplay(person) {
     const d = personDateToLongDisplayFormat(person.death_date || '');
     if (!b && !d) return '';
     if (b && d) return `${b} – ${d}`;
-    if (b) return `Born ${b}`;
-    return `Died ${d}`;
+    if (b) return prksI18n.t('people.detail.born', { date: b });
+    return prksI18n.t('people.detail.died', { date: d });
 }
 window.personDateToDisplayFormat = personDateToDisplayFormat;
 window.personLifespanDisplay = personLifespanDisplay;
@@ -183,7 +186,7 @@ function prksApplyPersonOfflineState(container) {
             el.removeAttribute('title');
         } else {
             el.setAttribute('aria-disabled', 'true');
-            el.setAttribute('title', 'Requires a connection to PRKS');
+            el.setAttribute('title', prksI18n.t('people.requiresConnection'));
         }
     }
 }
@@ -564,8 +567,8 @@ function prksAssessPersonProfileLeave(ctx) {
         return { status: 'rejected-unsaved-edit', feature: 'person-profile' };
     }
     return prksConfirmUnsavedRouteLeave({
-        title: 'Discard profile changes?',
-        message: 'Your unsaved Person profile changes will be discarded.',
+        title: prksI18n.t('people.discard.title'),
+        message: prksI18n.t('people.discard.message'),
     }).then(function (ok) {
         return ok ? null : { status: 'rejected-unsaved-edit', feature: 'person-profile' };
     });
@@ -655,13 +658,13 @@ async function deletePerson(explicitCtx, explicitGeneration) {
      * as it was when this made a request. */
     const linkedWorks = p ? prksUniquePersonWorks(p).length : 0;
     if (linkedWorks > 0) {
-        await prksAlertMessage('Cannot delete person with linked files. Unlink all files first.', 'Not allowed');
+        await prksAlertMessage(prksI18n.t('people.delete.hasLinks'), prksI18n.t('people.delete.notAllowed'));
         return;
     }
     const confirmed = await prksConfirmDestructive({
-        title: 'Delete person?',
-        message: 'Delete this person permanently?',
-        confirmLabel: 'Delete person',
+        title: prksI18n.t('people.delete.title'),
+        message: prksI18n.t('people.delete.message'),
+        confirmLabel: prksI18n.t('people.delete.confirm'),
     });
     if (!confirmed) return;
     if (
@@ -672,7 +675,7 @@ async function deletePerson(explicitCtx, explicitGeneration) {
         ? document.querySelector('[data-prks-role="' + PERSON_DELETE_ROLE + '"]')
         : null;
     if (deleteBtn && typeof prksSetButtonBusy === 'function') {
-        prksSetButtonBusy(deleteBtn, true, { busyLabel: 'Deleting…' });
+        prksSetButtonBusy(deleteBtn, true, { busyLabel: prksI18n.t('common.status.deleting') });
     }
     try {
         /* A tombstone, not a destruction: the acknowledged cache is untouched,
@@ -694,8 +697,8 @@ async function deletePerson(explicitCtx, explicitGeneration) {
         if (ctx && ctx.isCurrent && ctx.isCurrent(generation)) {
             await prksAlertMessage(
                 (error && error.prksLocalStoreCode === 'entity_deleted')
-                    ? 'This person is already being deleted.'
-                    : 'Could not delete this person locally. Please retry.', 'Could not delete');
+                    ? prksI18n.t('people.delete.alreadyDeleting')
+                    : prksI18n.t('people.delete.failed'), prksI18n.t('people.delete.failedTitle'));
         }
     } finally {
         if (deleteBtn && typeof prksSetButtonBusy === 'function') prksSetButtonBusy(deleteBtn, false);
@@ -781,30 +784,30 @@ function renderPersonProfileDetailsSidebarHtml(person) {
     const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
     const editing = !!(focused && focused.ui && focused.ui.personDetailEditing);
     const editBtn = editing
-        ? `<button type="button" class="prks-btn prks-btn--primary person-sidebar__cta" data-prks-role="${PERSON_EDIT_ROLE}" data-prks-action="person-edit-close">Done</button>`
-        : `<button type="button" class="prks-btn prks-btn--primary person-sidebar__cta" data-prks-role="${PERSON_EDIT_ROLE}" data-prks-action="person-edit-open">Edit profile</button>`;
+        ? `<button type="button" class="prks-btn prks-btn--primary person-sidebar__cta" data-prks-role="${PERSON_EDIT_ROLE}" data-prks-action="person-edit-close">${prksEscapeHtml(prksI18n.t('common.action.done'))}</button>`
+        : `<button type="button" class="prks-btn prks-btn--primary person-sidebar__cta" data-prks-role="${PERSON_EDIT_ROLE}" data-prks-action="person-edit-open">${prksEscapeHtml(prksI18n.t('people.sidebar.editProfile'))}</button>`;
     const deleteBtn = nWorks === 0
-        ? `<button type="button" class="prks-btn prks-btn--danger person-sidebar__advanced-action" data-prks-role="${PERSON_DELETE_ROLE}" data-prks-action="person-delete">Delete person</button>`
-        : `<button type="button" class="prks-btn prks-btn--danger person-sidebar__advanced-action" disabled title="Unlink all files first">Delete person</button>`;
+        ? `<button type="button" class="prks-btn prks-btn--danger person-sidebar__advanced-action" data-prks-role="${PERSON_DELETE_ROLE}" data-prks-action="person-delete">${prksEscapeHtml(prksI18n.t('people.delete.confirm'))}</button>`
+        : `<button type="button" class="prks-btn prks-btn--danger person-sidebar__advanced-action" disabled title="${prksEscapeHtml(prksI18n.t('people.sidebar.unlinkFirst'))}">${prksEscapeHtml(prksI18n.t('people.delete.confirm'))}</button>`;
     return `
         <div class="doc-meta-card person-sidebar-summary">
-            <p class="saved-view-detail__kicker">Profile</p>
+            <p class="saved-view-detail__kicker">${prksEscapeHtml(prksI18n.t('people.sidebar.profile'))}</p>
             <ul class="person-sidebar__stats">
-                <li>${nWorks} linked file${nWorks === 1 ? '' : 's'}</li>
-                <li>${nGroups} group${nGroups === 1 ? '' : 's'}</li>
-                <li>${nRefs} reference${nRefs === 1 ? '' : 's'}</li>
+                <li>${prksEscapeHtml(prksI18n.t('people.sidebar.linkedFiles', { count: nWorks }))}</li>
+                <li>${prksEscapeHtml(prksI18n.t('people.sidebar.groups', { count: nGroups }))}</li>
+                <li>${prksEscapeHtml(prksI18n.t('people.sidebar.references', { count: nRefs }))}</li>
             </ul>
             ${editBtn}
-            <button type="button" class="prks-btn prks-btn--secondary person-sidebar__cta" id="prks-person-view-graph" data-prks-action="person-view-graph">View in graph</button>
+            <button type="button" class="prks-btn prks-btn--secondary person-sidebar__cta" id="prks-person-view-graph" data-prks-action="person-view-graph">${prksEscapeHtml(prksI18n.t('common.action.viewGraph'))}</button>
             <details class="person-sidebar__advanced" data-prks-escape-closes>
-                <summary>More</summary>
+                <summary>${prksEscapeHtml(prksI18n.t('people.sidebar.more'))}</summary>
                 <div class="person-sidebar__advanced-actions">
-                    <button type="button" class="prks-btn prks-btn--secondary person-sidebar__advanced-action" data-prks-action="person-template">Edit using template</button>
-                    <button type="button" class="prks-btn prks-btn--secondary person-sidebar__advanced-action" data-prks-action="person-merge">Merge into…</button>
+                    <button type="button" class="prks-btn prks-btn--secondary person-sidebar__advanced-action" data-prks-action="person-template">${prksEscapeHtml(prksI18n.t('people.sidebar.template'))}</button>
+                    <button type="button" class="prks-btn prks-btn--secondary person-sidebar__advanced-action" data-prks-action="person-merge">${prksEscapeHtml(prksI18n.t('people.sidebar.merge'))}</button>
                     ${deleteBtn}
                 </div>
             </details>
-            <p class="route-sidebar__action"><a href="#/people" class="route-sidebar__link">All people</a></p>
+            <p class="route-sidebar__action"><a href="#/people" class="route-sidebar__link">${prksEscapeHtml(prksI18n.t('sidebar.link.allPeople'))}</a></p>
         </div>`;
 }
 
@@ -915,15 +918,10 @@ function prksPersonEditSessionStill(ctx, personId, session) {
 
 function prksPersonProfileSaveMessage(error) {
     const code = error && error.prksLocalStoreCode;
-    if (code === 'scope_busy') return 'One of these fields is syncing or needs a decision. Try again shortly.';
-    if (code === 'pending_elsewhere') {
-        return 'This profile has an unsaved change from another tab on this device. '
-            + 'Copy your changes, then cancel and edit it again to see the current version.';
-    }
-    if (code === 'dependency_failed') {
-        return 'This person could not be created on PRKS, so their profile cannot be edited. Discard that creation in Sync Diagnostics.';
-    }
-    return 'Could not save this profile locally. Please retry.';
+    if (code === 'scope_busy') return prksI18n.t('people.save.scopeBusy');
+    if (code === 'pending_elsewhere') return prksI18n.t('people.save.pendingElsewhere');
+    if (code === 'dependency_failed') return prksI18n.t('people.save.dependencyFailed');
+    return prksI18n.t('people.save.failedLocally');
 }
 
 async function prksSavePersonGroupIds(personId, afterIds, beforeIds, stillOwns) {
@@ -1014,7 +1012,7 @@ async function prksWriteDirtyPersonFields(ctx, personId, desired, session) {
     if (!pinned) {
         return {
             ok: false,
-            message: 'This profile cannot be edited offline yet. Open it once while connected to PRKS so its synchronization state is prepared.',
+            message: prksI18n.t('people.save.notPrepared'),
         };
     }
     /* Measured against the revisions pinned when Edit opened: a field saved
@@ -1025,8 +1023,7 @@ async function prksWriteDirtyPersonFields(ctx, personId, desired, session) {
     if (edits.unknown.length) {
         return {
             ok: false,
-            message: 'This profile changed in another tab or on another device after you started editing. '
-                + 'Copy your changes, then cancel and edit it again to see the current version.',
+            message: prksI18n.t('people.save.changedElsewhere'),
         };
     }
     const stillOwned = () => prksPersonProfileWriteStillOwned(ctx, personId, session);
@@ -1050,10 +1047,10 @@ async function prksWriteDirtyPersonFields(ctx, personId, desired, session) {
  * write into, or close, a later one.
  */
 async function savePersonProfileDraft(ctx, personId, draftFields, baselineFields, groupIds, baselineGroupIds, session, generation) {
-    const fail = (message) => ({ ok: false, message: message || 'Could not save this profile.' });
+    const fail = (message) => ({ ok: false, message: message || prksI18n.t('people.detail.couldNotSave') });
     const stillOwned = () => prksPersonProfileWriteStillOwned(ctx, personId, session);
     void generation;
-    if (!ctx || !personId || !draftFields || !baselineFields) return fail('Could not save this profile.');
+    if (!ctx || !personId || !draftFields || !baselineFields) return fail(prksI18n.t('people.detail.couldNotSave'));
     if (!String(draftFields.last_name || '').trim()) return fail('Last name is required.');
     const built = prksPersonProfileDesiredChanges(draftFields, baselineFields);
     if (built.error) return fail(built.error);

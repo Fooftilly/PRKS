@@ -47,7 +47,7 @@ _GRAPH_SESSION = os.path.join(
 def _read(path: str) -> str:
     with open(path, encoding="utf-8") as fh:
         text = fh.read()
-    return with_english(text) if "frontend-app" in str(path) else text
+    return with_english(text)
 
 
 class FrontendResearchGraphTests(unittest.TestCase):

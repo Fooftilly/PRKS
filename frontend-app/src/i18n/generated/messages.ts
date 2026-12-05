@@ -1017,6 +1017,16 @@ export interface MessageParams {
   'panel.roles.unlinkMessage': { file: string | number; role: string | number }
   'panel.roles.unlinkTitle': never
   'panel.useDetails': never
+  'people.date.bc': { year: string | number }
+  'people.date.long': { day: string | number; month: string | number; year: string | number }
+  'people.delete.alreadyDeleting': never
+  'people.delete.confirm': never
+  'people.delete.failed': never
+  'people.delete.failedTitle': never
+  'people.delete.hasLinks': never
+  'people.delete.message': never
+  'people.delete.notAllowed': never
+  'people.delete.title': never
   'people.detail.about': never
   'people.detail.aboutHeading': never
   'people.detail.addGroup': never
@@ -1056,6 +1066,8 @@ export interface MessageParams {
   'people.detail.unavailable': never
   'people.detail.unlink': { role: string | number; title: string | number }
   'people.detail.wikipedia': never
+  'people.discard.message': never
+  'people.discard.title': never
   'people.index.empty': never
   'people.index.filter': never
   'people.index.linkAction': never
@@ -1075,6 +1087,22 @@ export interface MessageParams {
   'people.index.titleRole': { role: string | number }
   'people.index.unavailable': never
   'people.index.unknownRole': never
+  'people.requiresConnection': never
+  'people.save.changedElsewhere': never
+  'people.save.dependencyFailed': never
+  'people.save.failedLocally': never
+  'people.save.notPrepared': never
+  'people.save.pendingElsewhere': never
+  'people.save.scopeBusy': never
+  'people.sidebar.editProfile': never
+  'people.sidebar.groups': { count: number }
+  'people.sidebar.linkedFiles': { count: number }
+  'people.sidebar.merge': never
+  'people.sidebar.more': never
+  'people.sidebar.profile': never
+  'people.sidebar.references': { count: number }
+  'people.sidebar.template': never
+  'people.sidebar.unlinkFirst': never
   'performance.client': { aborted: string | number; cached: string | number; deduped: string | number; maxReads: string | number; mutations: string | number; peak: string | number; queuedMutations: string | number; queuedReads: string | number; reads: string | number; retries: string | number; started: string | number; wait: string | number }
   'performance.clientNone': never
   'performance.clientTitle': never
