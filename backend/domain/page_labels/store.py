@@ -46,8 +46,13 @@ INSERT INTO prks.asset_page_labels AS l (library_id, asset_id, native_sha256, pa
 VALUES (%(library_id)s, %(asset_id)s, %(sha256)s, %(page_count)s, %(native)s::jsonb)
 ON CONFLICT (asset_id) DO UPDATE
 SET native_sha256 = EXCLUDED.native_sha256, page_count = EXCLUDED.page_count,
-    native_ranges = EXCLUDED.native_ranges, revision = l.revision + 1, updated_at = now()
+    native_ranges = EXCLUDED.native_ranges, updated_at = now(),
+    revision = l.revision + CASE WHEN l.native_sha256 IS NULL THEN 0 ELSE 1 END
 WHERE l.library_id = %(library_id)s
+"""
+_ADD_UNREAD: LiteralString = """
+INSERT INTO prks.asset_page_labels (library_id, asset_id) VALUES (%(library_id)s, %(asset_id)s)
+ON CONFLICT (asset_id) DO NOTHING
 """
 _SET_CUSTOM: LiteralString = """
 UPDATE prks.asset_page_labels
@@ -94,7 +99,7 @@ class Asset:
 
 @dataclass(frozen=True)
 class Labels:
-    """One Asset's row."""
+    """One Asset's row. ``native_sha256`` is empty and ``page_count`` 0 until the pristine bytes are read."""
 
     native_sha256: str
     page_count: int
@@ -134,7 +139,7 @@ def read_labels(scope: LibraryScope, asset_id: str) -> Optional[Labels]:
     if row is None:
         return None
     custom = row["custom_ranges"]
-    return Labels(str(row["native_sha256"]), int(row["page_count"]), rules.stored(row["native_ranges"]),
+    return Labels(str(row["native_sha256"] or ""), int(row["page_count"] or 0), rules.stored(row["native_ranges"]),
                   None if custom is None else rules.stored(custom),
                   int(row["revision"]), int(row["materialized_revision"]),
                   None if row["materialized_sha256"] is None else str(row["materialized_sha256"]))
@@ -165,6 +170,11 @@ def lock_asset(scope: LibraryScope, seen: Asset, *, rewrite: bool = False) -> Op
 
 def _json(ranges: Ranges) -> str:
     return json.dumps(rules.wire(ranges), ensure_ascii=False, separators=(",", ":"))
+
+
+def add_unread(scope: LibraryScope, asset_id: str) -> None:
+    """Give the Asset a row when it has none: its working bytes are then not taken as current."""
+    scope.execute(_ADD_UNREAD, {"asset_id": asset_id})
 
 
 def save_native(scope: LibraryScope, asset: Asset, page_count: int, native: Ranges) -> None:

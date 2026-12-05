@@ -151,7 +151,9 @@ bytes are written from it by the `pdf.page_labels` job
 before changing it). Do not write PDF bytes for labels anywhere else, and
 do not read labels for display from the working bytes. A command that gives
 an Asset new working bytes calls `page_labels.materialize.bytes_rewritten`
-in its own transaction; a replacement calls `document_replaced`.
+in its own transaction; a replacement calls `document_replaced`. An Asset
+without a row MUST hold working bytes that came from ingest: `pdf_current`
+relies on it.
 
 ## Post-delete cleanup recovery
 

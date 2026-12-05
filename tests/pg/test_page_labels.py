@@ -320,11 +320,32 @@ class WriteTests(PageLabelTestCase):
         self.assertEqual(self.read(after["source_locator"]), data)
         # The viewer's bytes hold no labels; the upload's are still the Asset's own.
         answer = self.read_labels(work_id)
-        self.assertEqual((answer["source"], answer["ranges"]), ("pdf", [ROMAN, BODY]))
-        saved = self.save(work_id, None)
-        self.assertEqual((saved["native_ranges"], saved["source"]), ([ROMAN, BODY], "pdf"))
+        self.assertEqual((answer["source"], answer["ranges"], answer["pdf_current"]), ("pdf", [ROMAN, BODY], False))
+        self.assertEqual(self.queued(), [after["id"]])
         self.assertEqual(self.write_labels(work_id), "written")
         self.assertEqual(held(self.working(work_id)), ["i", "ii", "iii", "1", "2"])
+        answer = self.read_labels(work_id)
+        self.assertEqual((answer["source"], answer["ranges"], answer["revision"], answer["pdf_current"]),
+                         ("pdf", [ROMAN, BODY], 0, True))
+
+    def test_rewritten_bytes_of_a_file_without_labels_are_checked_and_not_written(self) -> None:
+        work_id = self.add(pdf(5))
+        self.materialize(work_id, self.edited(work_id), pdf(5, text="rendered", highlight=True))
+        rewritten = self.asset(work_id)["storage_locator"]
+        self.assertFalse(self.read_labels(work_id)["pdf_current"])
+        self.assertEqual(self.write_labels(work_id), "marked")
+        answer = self.read_labels(work_id)
+        self.assertEqual((answer["source"], answer["revision"], answer["pdf_current"]), ("none", 0, True))
+        self.assertEqual(self.asset(work_id)["storage_locator"], rewritten)
+
+    def test_a_save_before_the_check_of_rewritten_bytes_is_stored(self) -> None:
+        work_id = self.add(pdf(5, native((0, "r", "", 1), (3, "D", "", 1))))
+        self.materialize(work_id, self.edited(work_id), pdf(5, text="rendered", highlight=True))
+        seen = self.read_labels(work_id)
+        saved = self.save(work_id, [rule(2)], base=seen["revision"])
+        self.assertEqual((saved["source"], saved["ranges"], saved["native_ranges"]), ("custom", [rule(2)], [ROMAN, BODY]))
+        self.assertEqual(self.write_labels(work_id), "written")
+        self.assertEqual(held(self.working(work_id)), ["", "", "1", "2", "3"])
 
     def test_labels_a_row_cannot_hold_are_rewritten_not_taken_as_current(self) -> None:
         long = "x" * (rules.MAX_PREFIX_CHARS + 6)
@@ -628,14 +649,37 @@ class ReplacementTests(PageLabelTestCase):
         self.forget_jobs()
         self.replace(work_id, pdf(3, native((0, "A", "", 1)), text="second edition"), keep_page_labels=True)
         self.assertEqual(self.queued(), [self.asset(work_id)["id"]])
-        # Until the new file is read the mapping is not shown against its pages.
-        self.assertEqual(self.read_labels(work_id)["source"], "pdf")
+        shown = self.read_labels(work_id)
+        self.assertEqual((shown["source"], shown["ranges"], shown["native_ranges"], shown["page_count"],
+                          shown["pdf_current"]),
+                         ("custom", [rule(1, "roman_lower")], [rule(0, "alpha_upper")], 3, False))
         self.assertEqual(self.write_labels(work_id), "written")
         answer = self.read_labels(work_id)
         self.assertEqual((answer["source"], answer["ranges"], answer["native_ranges"], answer["page_count"],
                           answer["pdf_current"]),
                          ("custom", [rule(1, "roman_lower")], [rule(0, "alpha_upper")], 3, True))
         self.assertEqual(held(self.working(work_id)), ["", "i", "ii"])
+
+
+    def test_an_edit_before_the_job_starts_from_the_kept_mapping(self) -> None:
+        work_id = self.add(pdf(6))
+        self.save(work_id, [rule(1, "roman_lower"), rule(4)])
+        self.write_labels(work_id)
+        self.replace(work_id, pdf(3, text="second edition"), keep_page_labels=True)
+        shown = self.read_labels(work_id)
+        saved = self.save(work_id, [*shown["ranges"], rule(2)], base=shown["revision"])
+        self.assertEqual((saved["source"], saved["ranges"]), ("custom", [rule(1, "roman_lower"), rule(2)]))
+        self.assertEqual(self.write_labels(work_id), "written")
+        self.assertEqual(held(self.working(work_id)), ["", "i", "1"])
+
+    def test_a_kept_mapping_without_ranges_still_hides_the_new_files_labels(self) -> None:
+        work_id = self.add(pdf(4, native((0, "r", "", 1))))
+        self.save(work_id, [])
+        self.write_labels(work_id)
+        self.replace(work_id, pdf(3, native((0, "A", "", 1)), text="second edition"), keep_page_labels=True)
+        shown = self.read_labels(work_id)
+        self.assertEqual((shown["source"], shown["ranges"], shown["native_ranges"]),
+                         ("custom", [], [rule(0, "alpha_upper")]))
 
 
 class RestoreEnqueueTests(PageLabelTestCase):
@@ -645,6 +689,8 @@ class RestoreEnqueueTests(PageLabelTestCase):
         self.write_labels(current)
         lagging = self.add(pdf(4), "b.pdf")
         self.save(lagging, [rule(2)])
+        unchecked = self.add(pdf(5), "c.pdf")
+        self.materialize(unchecked, self.edited(unchecked), pdf(5, text="rendered", highlight=True))
         self.forget_jobs()
         library_id = self.actor.library_id
 
@@ -653,5 +699,5 @@ class RestoreEnqueueTests(PageLabelTestCase):
             materialize.enqueue_for_host(tx, library_id, 0)
 
         self.db.command(enqueue)
-        self.assertEqual(self.queued(), [self.asset(lagging)["id"]])
+        self.assertEqual(sorted(self.queued()), sorted([self.asset(lagging)["id"], self.asset(unchecked)["id"]]))
 
