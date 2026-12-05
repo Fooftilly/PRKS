@@ -1,4 +1,5 @@
 import { reactive } from 'vue'
+import { NO_TEXT, type LiveText } from '../../i18n'
 
 /**
  * One backup restore, shared by the Settings Backup panel and its "Replace
@@ -13,7 +14,7 @@ export const restoreSession = reactive({
   busy: false,
   /** The confirmation dialog's typed word and its outcome line. */
   confirmText: '',
-  confirmStatus: '',
+  confirmStatus: NO_TEXT as LiveText,
 })
 
 let restoreHandler: (() => Promise<void>) | null = null
@@ -35,5 +36,5 @@ export function requestRestore(): Promise<void> {
 
 export function resetRestoreConfirm(): void {
   restoreSession.confirmText = ''
-  restoreSession.confirmStatus = ''
+  restoreSession.confirmStatus = NO_TEXT
 }

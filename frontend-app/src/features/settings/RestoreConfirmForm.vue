@@ -36,6 +36,6 @@ useDialogLifecycle({
     :placeholder="RESTORE_CONFIRM_WORD"
     :disabled="restoreSession.busy"
   >
-  <p id="prks-restore-confirm-status" class="prks-settings-hint" aria-live="polite">{{ restoreSession.confirmStatus }}</p>
+  <p id="prks-restore-confirm-status" class="prks-settings-hint" aria-live="polite">{{ restoreSession.confirmStatus() }}</p>
   <PrksButton id="prks-restore-confirm-submit" :disabled="!ready" @click="onSubmit">{{ t('settings.restore.submit') }}</PrksButton>
 </template>
