@@ -124,7 +124,7 @@ export function rowErrors(rows: readonly RangeRow[], pageCount: number): Map<num
     if (page == null || page < 1 || page > pageCount) {
       errors.set(row.key, t('pageLabels.error.page', { max: pageCount }))
     } else if (starts.has(page)) {
-      errors.set(row.key, t('pageLabels.error.taken', { page }))
+      errors.set(row.key, t('pageLabels.error.taken', { page: String(page) }))
     } else if (row.style !== 'none' && (first == null || first < 1 || first > MAX_FIRST_NUMBER)) {
       errors.set(row.key, t('pageLabels.error.first', { max: MAX_FIRST_NUMBER }))
     } else if ([...row.prefix].length > MAX_PREFIX_CHARS) {
@@ -245,6 +245,6 @@ export function duplicateLabels(labels: readonly string[]): Array<{ label: strin
 /** A page for people: its label with the PDF position, or the position alone. */
 export function pageReference(labels: readonly string[] | null, pageNumber: number): string {
   const label = (labels?.[pageNumber - 1] ?? '').trim()
-  if (!labels) return t('pageLabels.refPage', { page: pageNumber })
-  return label ? t('pageLabels.refLabel', { label, page: pageNumber }) : t('pageLabels.refPdf', { page: pageNumber })
+  if (!labels) return t('pageLabels.refPage', { page: String(pageNumber) })
+  return label ? t('pageLabels.refLabel', { label, page: String(pageNumber) }) : t('pageLabels.refPdf', { page: String(pageNumber) })
 }

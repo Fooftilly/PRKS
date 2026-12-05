@@ -110,7 +110,7 @@ function setRanges(next: PageLabelRange[]): void {
 }
 
 function span(from: number, to: number): string {
-  return from === to ? t('pageLabels.page', { from }) : t('pageLabels.pages', { from, to })
+  return from === to ? t('pageLabels.page', { from: String(from) }) : t('pageLabels.pages', { from: String(from), to: String(to) })
 }
 
 function summaryText(summary: { from: number, to: number, first: string, last: string }): string {
@@ -335,7 +335,7 @@ defineExpose({ openFor, prepare })
 
     <template v-if="state && pageCount > 0">
       <p class="prks-page-labels__here" data-prks-role="page-labels-here">
-        {{ t('pageLabels.here', { page: here, count: pageCount }) }}
+        {{ t('pageLabels.here', { page: String(here), count: pageCount }) }}
         <I18nText v-if="labels" keypath="pageLabels.hereLabel">
           <template #label><strong>{{ hereLabel || t('pageLabels.none') }}</strong></template>
         </I18nText>
@@ -406,7 +406,7 @@ defineExpose({ openFor, prepare })
             variant="secondary"
             size="sm"
             :disabled="busy"
-            :aria-label="t('pageLabels.removeRange', { page: row.page })"
+            :aria-label="t('pageLabels.removeRange', { page: String(row.page) })"
             @click="removeRow(row.key)"
           >{{ t('common.action.remove') }}</PrksButton>
           <p
