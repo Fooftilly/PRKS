@@ -1,5 +1,6 @@
 import vue from '@vitejs/plugin-vue'
 import cssInjectedByJsPlugin from 'vite-plugin-css-injected-by-js'
+import type { Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
 
 // Maintainer build only. Production PRKS loads frontend/vue/prks-vue.js
@@ -24,8 +25,20 @@ export function injectPrksVueCss(cssCode: string): void {
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
 }
 
+// Production pages load frontend/js/i18n.js as a classic script before this
+// bundle. The dev server has no such page, so it loads the same entry first.
+const devMessageRuntime: Plugin = {
+  name: 'prks-dev-message-runtime',
+  apply: 'serve',
+  transformIndexHtml: {
+    order: 'pre',
+    handler: (html) =>
+      html.replace('<script type="module" src="/src/main.ts">', '<script type="module" src="/src/i18n/runtime-entry.ts"></script>\n    $&'),
+  },
+}
+
 export default defineConfig({
-  plugins: [vue(), ...(storybook ? [] : [cssInjectedByJsPlugin({ injectCodeFunction: injectPrksVueCss })])],
+  plugins: [vue(), ...(storybook ? [] : [devMessageRuntime, cssInjectedByJsPlugin({ injectCodeFunction: injectPrksVueCss })])],
   publicDir: false,
   base: '/vue/',
   build: {

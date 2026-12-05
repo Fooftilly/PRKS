@@ -97,8 +97,7 @@ function refreshDetail(owner: ConceptIntentOwner | null | undefined, generation:
   })
 }
 
-const BASE_UNAVAILABLE =
-  t('concepts.dialog.offline')
+const baseUnavailable = (): string => t('concepts.dialog.offline')
 
 const NOTICE_PREVIEW_CHARS = 280
 
@@ -221,7 +220,7 @@ export function browserConceptIntents(
         return
       }
       if (!session) {
-        await reportFailure(owner, generation, concept.id, new Error(BASE_UNAVAILABLE), t('concepts.dialog.couldNotRename'))
+        await reportFailure(owner, generation, concept.id, new Error(baseUnavailable()), t('concepts.dialog.couldNotRename'))
         return
       }
       if (!ownsDetail(owner, generation, concept.id)) return
@@ -255,7 +254,7 @@ export function browserConceptIntents(
         const fresh = await window.prksBeginConceptAliasesEdit?.(concept.id)
         if (!ownsDetail(owner, generation, concept.id)) return
         if (!fresh) {
-          await reportFailure(owner, generation, concept.id, new Error(BASE_UNAVAILABLE), t('concepts.dialog.couldNotRename'))
+          await reportFailure(owner, generation, concept.id, new Error(baseUnavailable()), t('concepts.dialog.couldNotRename'))
           return
         }
         notice = changedNameNotice(session, fresh)
@@ -326,7 +325,7 @@ export function browserConceptIntents(
           owner,
           generation,
           concept.id,
-          new Error(BASE_UNAVAILABLE),
+          new Error(baseUnavailable()),
           t('concepts.dialog.couldNotEditDefinition'),
         )
         return
@@ -372,7 +371,7 @@ export function browserConceptIntents(
             owner,
             generation,
             concept.id,
-            new Error(BASE_UNAVAILABLE),
+            new Error(baseUnavailable()),
             t('concepts.dialog.couldNotSaveDefinition'),
           )
           return
@@ -401,7 +400,7 @@ export function browserConceptIntents(
       }
       if (!session) {
         await reportFailure(owner, generation, concept.id,
-          new Error(BASE_UNAVAILABLE), t('concepts.dialog.couldNotEditAliases'))
+          new Error(baseUnavailable()), t('concepts.dialog.couldNotEditAliases'))
         return
       }
       if (!ownsDetail(owner, generation, concept.id)) return
@@ -439,7 +438,7 @@ export function browserConceptIntents(
         if (!ownsDetail(owner, generation, concept.id)) return
         if (!fresh) {
           await reportFailure(owner, generation, concept.id,
-            new Error(BASE_UNAVAILABLE), t('concepts.dialog.couldNotSaveAliases'))
+            new Error(baseUnavailable()), t('concepts.dialog.couldNotSaveAliases'))
           return
         }
         session = fresh

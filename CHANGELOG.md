@@ -4,5 +4,6 @@ Each released version has a section headed `## <version>`. The release workflow 
 
 ## Unreleased
 
+- `prks_app.py admin check-consistency` reports search and research index rows that do not match the Library, and stored files that are missing. It reads only, writes no file and repairs nothing. With `--library` it checks that Library without the stored files.
 - A PDF can show the page numbers printed on its pages. PRKS reads the page labels a PDF already has, lets you set numbering ranges (Roman front matter, a body that starts at 1, prefixed appendices, single labelled pages) and writes them into the stored PDF, so other PDF readers show them too. The uploaded file is kept unchanged. A database made before this version must be recreated (`python prks_app.py --testing --reset-db` for a testing instance).
 - PRKS releases are built once, tested as built, and published only after the maintainer approves. Each release has a container image on GitHub Container Registry, an SPDX SBOM and provenance attestations.
