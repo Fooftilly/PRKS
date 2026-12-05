@@ -213,6 +213,17 @@ Three modules test features in combination. They run in the PostgreSQL helper sh
 
 A failure reports the row, or the seed and the steps so far. A new interaction test MUST come with planted defects in `scripts/ci/planted_defects.py` that its assertions kill.
 
+### Interaction report on a pull request (#651)
+
+The `Interaction report` job of the test gate writes a table to its job summary. The job is advisory and is not a required check.
+
+- Each interaction case appends one line to the file that `PRKS_INTERACTION_EVIDENCE` names (`tests/interaction_evidence.py`). A line holds the module, the row or seed, and the outcome. It holds no Library content.
+- `scripts/ci/interaction_report.py` lists each changed `backend/` path and each changed interaction module. The interaction modules of a path are the ones that kill a planted defect in that path.
+- `verified` means that each module of the path wrote a case and no case failed. `failed` names the case to repeat. `unverified` means that a module wrote no case. `not covered` means that no interaction module kills a planted defect in the path.
+- A path is never `verified` without an evidence line from this run.
+
+To get the report for a local change, run the modules with `PRKS_INTERACTION_EVIDENCE=<dir>/evidence.jsonl`, then run `python scripts/ci/interaction_report.py --base "$(git rev-parse origin/master)" --evidence <dir>`. A new interaction module MUST be added to `MODULES` in the script.
+
 ## PostgreSQL error-mapping property checks (#391)
 
 The existing Unit / API / contract Test Gate also runs `tests.test_hypothesis_pg_error_mapping`. It uses **synthetic psycopg error objects, not a database** to generate SQLSTATEs, constraint-name near misses and check-field names. The invariants detect accidental retries outside `40001`/`40P01`, 503-vs-500 misclassification, acceptance of unregistered or prefix/suffix-spoofed constraints, and leakage of database driver messages. The fixtures use bounded deterministic test setup with a Hypothesis example limit and no saved example database; on failure, record the minimized case in a permanent regression test.

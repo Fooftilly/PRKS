@@ -36,6 +36,7 @@ from unittest import mock
 
 from backend.domain.works import commands, revisions, work_commands
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, LocalFilesystemStorage, StorageKey
+from tests import interaction_evidence
 from tests.narrowing import require
 from tests.pg.sync_ledger_cases import source
 from tests.pg.test_work_interactions import InteractionTestCase, Scene
@@ -155,6 +156,7 @@ class DeleteContractTestCase(InteractionTestCase):
 
 
 class DeleteContractTests(DeleteContractTestCase):
+    @interaction_evidence.case(__name__, contract="the_operation_changes_exactly_the_contracted_rows")
     def test_the_operation_changes_exactly_the_contracted_rows(self) -> None:
         connected = self.connected()
         bystander = require(work_commands.detail(self.db, self.ctx, connected.scene.bystander))
@@ -175,6 +177,7 @@ class DeleteContractTests(DeleteContractTestCase):
         self.assertEqual({key: value for key, value in after.items() if key != "playlist_position"},
                          {key: value for key, value in bystander.items() if key != "playlist_position"})
 
+    @interaction_evidence.case(__name__, contract="a_delete_that_fails_before_its_commit_changes_nothing_and_the_retry_applies_whole")
     def test_a_delete_that_fails_before_its_commit_changes_nothing_and_the_retry_applies_whole(self) -> None:
         connected = self.connected()
         before = self.rows()
@@ -192,6 +195,7 @@ class DeleteContractTests(DeleteContractTestCase):
         self.assertEqual(again, self.ledgered(data, answer))
         self.assert_untouched(effect)
 
+    @interaction_evidence.case(__name__, contract="the_http_delete_changes_the_same_rows_as_the_operation")
     def test_the_http_delete_changes_the_same_rows_as_the_operation(self) -> None:
         def effect_of(delete: Any) -> tuple[dict[str, tuple[int, int]], Counter[str]]:
             connected = self.connected()

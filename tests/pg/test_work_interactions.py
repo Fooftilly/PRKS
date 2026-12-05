@@ -42,6 +42,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from tests import acting_context as facade_context
+from tests import interaction_evidence
 from tests import pairwise
 
 from tests.pg.facade_context import provision_actor
@@ -248,7 +249,7 @@ class PairwiseTests(InteractionTestCase):
 
     def test_every_pair_of_operation_target_jobs_and_delivery(self) -> None:
         for index, row in enumerate(PAIRS):
-            with self.subTest(row=index, **row):
+            with self.subTest(row=index, **row), interaction_evidence.case(__name__, array="pairs", **row):
                 self.run_row(row)
 
 
@@ -256,7 +257,7 @@ class IndexedOperationTests(InteractionTestCase):
     def test_every_operation_target_and_jobs_triple_for_the_operations_a_job_finishes(self) -> None:
         self.assertEqual(pairwise.uncovered(_INDEXED, TRIPLES, strength=3), set())
         for index, row in enumerate(TRIPLES):
-            with self.subTest(row=index, **row):
+            with self.subTest(row=index, **row), interaction_evidence.case(__name__, array="triples", **row):
                 self.run_row(row)
 
 
@@ -268,7 +269,7 @@ class SequenceTests(InteractionTestCase):
     def test_seeded_sequences_keep_the_invariants_with_jobs_run_one_at_a_time(self) -> None:
         sent = 0
         for seed in SEEDS:
-            with self.new_library():
+            with self.new_library(), interaction_evidence.case(__name__, array="sequences", seed=seed):
                 sent += self.run_sequence(seed)
         self.assertGreater(sent, len(SEEDS) * STEPS // 3)
 

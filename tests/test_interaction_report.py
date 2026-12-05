@@ -1,0 +1,167 @@
+"""The CI interaction report (#651): a status MUST follow from evidence."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import tempfile
+import unittest
+import unittest.mock
+from pathlib import Path
+
+from scripts.ci import interaction_report as report
+from scripts.ci.planted_defects import DEFECTS, Defect
+from tests import interaction_evidence
+
+MODULE = "tests.pg.test_work_interactions"
+OWNED = "backend/domain/works/notes.py"
+PLANTED = (Defect("note-effect", OWNED, "a", "b", MODULE),)
+
+
+def line(outcome: str = "passed", module: str = MODULE, **case: object) -> dict[str, object]:
+    return {"module": module, "case": case or {"array": "pairs", "operation": "note"}, "outcome": outcome}
+
+
+def capability(result: dict, path: str = OWNED) -> dict:
+    return next(entry for entry in result["capabilities"] if entry["path"] == path)
+
+
+class StatusTests(unittest.TestCase):
+    def test_an_owned_path_is_verified_when_every_case_of_its_module_passed(self) -> None:
+        result = report.build([OWNED], [line(), line()], PLANTED)
+        self.assertEqual(capability(result)["status"], "verified")
+        self.assertEqual(capability(result)["modules"], [MODULE])
+        self.assertEqual(result["executed"][MODULE], {"passed": 2, "failed": 0})
+
+    def test_an_owned_path_without_evidence_is_never_verified(self) -> None:
+        result = report.build([OWNED], [], PLANTED)
+        self.assertEqual(capability(result)["status"], "unverified")
+
+    def test_evidence_of_another_module_does_not_verify_the_path(self) -> None:
+        result = report.build([OWNED], [line(module="tests.pg.test_other")], PLANTED)
+        self.assertEqual(capability(result)["status"], "unverified")
+
+    def test_one_failed_case_fails_the_path_and_names_the_case(self) -> None:
+        failed = line("failed", array="sequences", seed=391_002)
+        result = report.build([OWNED], [line(), failed], PLANTED)
+        self.assertEqual(capability(result)["status"], "failed")
+        self.assertEqual(result["failures"], [{"module": MODULE, "case": {"array": "sequences", "seed": 391_002}}])
+
+    def test_a_backend_path_no_interaction_test_owns_is_reported_as_not_covered(self) -> None:
+        result = report.build(["backend/domain/people/merge.py"], [line()], PLANTED)
+        self.assertEqual(capability(result, "backend/domain/people/merge.py")["status"], "not covered")
+
+    def test_a_path_loses_its_owner_when_its_planted_defect_is_removed(self) -> None:
+        result = report.build([OWNED], [line()], ())
+        self.assertEqual(capability(result)["status"], "not covered")
+
+    def test_a_change_to_the_test_module_selects_that_module(self) -> None:
+        path = "tests/pg/test_work_interactions.py"
+        self.assertEqual(capability(report.build([path], [], PLANTED), path)["status"], "unverified")
+        self.assertEqual(capability(report.build([path], [line()], PLANTED), path)["status"], "verified")
+
+    def test_a_docs_only_change_has_no_capability(self) -> None:
+        result = report.build(["docs/wiki/Example.md", "CHANGELOG.md"], [], PLANTED)
+        self.assertEqual(result["capabilities"], [])
+
+    def test_an_unsupported_combination_is_listed_and_counts_as_neither_pass_nor_failure(self) -> None:
+        result = report.build([OWNED], [line(), line("unsupported", operation="merge", target="deleted")], PLANTED)
+        self.assertEqual(result["unsupported"], [{"module": MODULE, "case": {"operation": "merge", "target": "deleted"}}])
+        self.assertEqual(result["executed"][MODULE], {"passed": 1, "failed": 0})
+        self.assertEqual(capability(result)["status"], "verified")
+
+    def test_only_unsupported_evidence_does_not_verify(self) -> None:
+        result = report.build([OWNED], [line("unsupported", operation="merge")], PLANTED)
+        self.assertEqual(capability(result)["status"], "unverified")
+
+    def test_an_unknown_outcome_is_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            report.build([OWNED], [line("skipped")], PLANTED)
+
+    def test_the_features_of_a_path_come_from_the_e2e_policy(self) -> None:
+        result = report.build(["backend/domain/research/work_commands.py"], [], PLANTED)
+        self.assertIn("notes", capability(result, "backend/domain/research/work_commands.py")["features"])
+
+
+class PlantedOwnerTests(unittest.TestCase):
+    def test_each_interaction_module_owns_a_planted_path(self) -> None:
+        owners = report.owners(DEFECTS)
+        self.assertEqual({module for modules in owners.values() for module in modules}, set(report.MODULES))
+        self.assertIn(MODULE, owners[OWNED])
+
+
+class EvidenceFileTests(unittest.TestCase):
+    def test_the_lines_the_tests_write_are_the_lines_the_report_reads(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root, "shard-1", "interaction-evidence.jsonl")
+            path.parent.mkdir()
+            with unittest.mock.patch.dict("os.environ", {interaction_evidence.ENV: str(path)}):
+                with interaction_evidence.case(MODULE, array="pairs", operation="note"):
+                    pass
+                with self.assertRaises(AssertionError), interaction_evidence.case(MODULE, array="sequences", seed=7):
+                    raise AssertionError
+            result = report.build([OWNED], report.read_evidence(Path(root)), PLANTED)
+        self.assertEqual(result["executed"][MODULE], {"passed": 1, "failed": 1})
+        self.assertEqual(result["failures"][0]["case"], {"array": "sequences", "seed": 7})
+
+    def test_a_damaged_line_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, "e.jsonl").write_text('{"module": "m"}\n', encoding="utf-8")
+            with self.assertRaises(ValueError):
+                report.read_evidence(Path(root))
+
+    def test_nothing_is_written_without_the_variable(self) -> None:
+        with unittest.mock.patch.dict("os.environ", clear=False) as environ:
+            environ.pop(interaction_evidence.ENV, None)
+            interaction_evidence.record(MODULE, {"seed": 1}, "passed")
+
+
+class RenderTests(unittest.TestCase):
+    def test_the_text_states_each_status_and_how_to_repeat_a_failure(self) -> None:
+        lines = [line(), line("failed", array="sequences", seed=391_002)]
+        text = report.render(report.build([OWNED, "backend/domain/people/merge.py"], lines, PLANTED))
+        self.assertIn("| `backend/domain/works/notes.py` | failed |", text)
+        self.assertIn("| `backend/domain/people/merge.py` | not covered |", text)
+        self.assertIn("python -m unittest tests.pg.test_work_interactions", text)
+        self.assertIn('"seed": 391002', text)
+
+    def test_a_docs_only_change_says_not_applicable(self) -> None:
+        text = report.render(report.build(["docs/wiki/Example.md"], [], PLANTED))
+        self.assertIn("No backend path changed", text)
+        self.assertNotIn("verified", text)
+
+    def test_the_json_form_round_trips(self) -> None:
+        result = report.build([OWNED], [line()], PLANTED)
+        self.assertEqual(json.loads(json.dumps(result)), result)
+
+
+class CommandTests(unittest.TestCase):
+    def run_main(self, changed: object) -> tuple[int, str]:
+        with tempfile.TemporaryDirectory() as root:
+            summary = Path(root, "summary.md")
+            evidence = Path(root, "evidence")
+            evidence.mkdir()
+            Path(evidence, "e.jsonl").write_text(json.dumps(line()) + "\n", encoding="utf-8")
+            with (
+                unittest.mock.patch.dict("os.environ", {"GITHUB_STEP_SUMMARY": str(summary)}),
+                unittest.mock.patch.object(report.policy, "list_changed_paths", side_effect=changed),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                code = report.main(["--base", "HEAD", "--evidence", str(evidence)])
+            return code, summary.read_text(encoding="utf-8")
+
+    def test_the_report_is_added_to_the_job_summary(self) -> None:
+        code, text = self.run_main(lambda *_args, **_kwargs: ["tests/pg/test_work_interactions.py"])
+        self.assertEqual(code, 0)
+        self.assertIn("| `tests/pg/test_work_interactions.py` | verified |", text)
+
+    def test_a_change_list_that_cannot_be_read_reports_not_run_and_verifies_nothing(self) -> None:
+        code, text = self.run_main(report.policy.ChangeDiscoveryError("no base"))
+        self.assertEqual(code, 0)
+        self.assertIn("Not run: no base", text)
+        self.assertNotIn("verified", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
