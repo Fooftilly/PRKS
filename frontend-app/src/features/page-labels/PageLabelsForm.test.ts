@@ -212,6 +212,44 @@ describe('PageLabelsForm', () => {
     expect(request(1).body).toEqual({ base_revision: 2, base_document_version: DOCUMENT, ranges: null })
   })
 
+  it('sends an empty mapping for Remove all ranges when PRKS shows no labels of the uploaded PDF', async () => {
+    await open(state({ source: 'custom', revision: 1, ranges: [BODY] }))
+    await click('page-labels-clear-btn')
+    answers.push({ status: 200, body: state({ source: 'custom', revision: 2 }) })
+    await click('page-labels-save-btn')
+    expect(request(1).body).toEqual({ base_revision: 1, base_document_version: DOCUMENT, ranges: [] })
+  })
+
+  it('offers the labels of the uploaded PDF for a custom mapping when PRKS shows none of them', async () => {
+    await open(state({ source: 'custom', revision: 1, ranges: [BODY] }))
+    await click('page-labels-reset-btn')
+    expect(rangePages()).toEqual([])
+    expect(byId<HTMLButtonElement>('page-labels-reset-btn').disabled).toBe(true)
+    answers.push({ status: 200, body: state({ revision: 2 }) })
+    await click('page-labels-save-btn')
+    expect(request(1).body).toEqual({ base_revision: 1, base_document_version: DOCUMENT, ranges: null })
+  })
+
+  it('saves a custom mapping that equals the shown labels of the uploaded PDF as its own ranges', async () => {
+    await open(state({ source: 'custom', revision: 1, ranges: [ROMAN], native_ranges: [ROMAN] }))
+    expect(byId<HTMLButtonElement>('page-labels-reset-btn').disabled).toBe(false)
+    answers.push({ status: 200, body: state({ source: 'custom', revision: 1, ranges: [ROMAN], native_ranges: [ROMAN] }) })
+    await click('page-labels-save-btn')
+    expect(request(1).body).toEqual({ base_revision: 1, base_document_version: DOCUMENT, ranges: [ROMAN] })
+  })
+
+  it('keeps the labels of the uploaded PDF on a save that changes nothing', async () => {
+    await open(state({ source: 'pdf', ranges: [ROMAN], native_ranges: [ROMAN] }))
+    answers.push({ status: 200, body: state({ source: 'pdf', ranges: [ROMAN], native_ranges: [ROMAN] }) })
+    await click('page-labels-save-btn')
+    expect(request(1).body).toEqual({ base_revision: 0, base_document_version: DOCUMENT, ranges: null })
+  })
+
+  it('offers no labels of the uploaded PDF when the PDF has none and no mapping is saved', async () => {
+    await open(state())
+    expect(document.getElementById('page-labels-reset-btn')).toBeNull()
+  })
+
   it('removes every range and offers no way to keep the labels out of the PDF file', async () => {
     await open(state({ source: 'pdf', revision: 1, ranges: [ROMAN], native_ranges: [ROMAN] }))
     await click('page-labels-clear-btn')

@@ -70,7 +70,7 @@ For other cases, add ranges. Each range starts on a PDF page and numbers each pa
 
 The preview shows the labels before you save. Two pages can have the same label. Page numbering never changes the order of the pages, the annotations, or the reading position.
 
-**Use the labels of the uploaded PDF** goes back to the labels the file had. **Remove all ranges** shows positions only.
+**Use the labels of the uploaded PDF** goes back to the labels the file had. **Remove all ranges** shows positions only and removes the labels from the stored PDF.
 
 Each save writes the labels into the stored PDF in the background, so other PDF readers show the same numbers. PRKS keeps the uploaded file unchanged. A backup holds the numbering, and a restore brings it back.
 

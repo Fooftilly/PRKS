@@ -78,13 +78,17 @@ const labels = computed(() => (ranges.value ? pageLabels(ranges.value, pageCount
 const summaries = computed(() => (ranges.value ? rangeSummaries(ranges.value, pageCount.value) : []))
 const duplicates = computed(() => (labels.value ? duplicateLabels(labels.value) : []))
 const hereLabel = computed(() => (labels.value ? labels.value[here.value - 1].trim() : ''))
-const hasNative = computed(() => (state.value?.native_ranges.length ?? 0) > 0)
-const matchesNative = computed(() => !!ranges.value && !!state.value && sameRanges(ranges.value, state.value.native_ranges))
+/** `native_ranges` is only what a row holds of the upload's labels: equal ranges alone do not ask for them. */
+const fromPdf = ref(false)
+const usesPdf = computed(() => fromPdf.value && !!ranges.value && !!state.value
+  && sameRanges(ranges.value, state.value.native_ranges))
+const canUsePdf = computed(() => !!state.value && (state.value.source === 'custom' || state.value.native_ranges.length > 0))
 const full = computed(() => rows.value.length >= MAX_RANGES)
 
 function show(next: PageLabelsState): void {
   state.value = next
   rows.value = rowsOf(next.ranges)
+  fromPdf.value = next.source !== 'custom'
 }
 
 /** The valid rows become `next`; a row with an error stays as typed. */
@@ -156,11 +160,14 @@ function removeRow(key: number): void {
 }
 
 function resetToPdf(): void {
-  if (state.value) rows.value = rowsOf(state.value.native_ranges)
+  if (!state.value) return
+  rows.value = rowsOf(state.value.native_ranges)
+  fromPdf.value = true
 }
 
 function removeAll(): void {
   rows.value = []
+  fromPdf.value = false
 }
 
 async function load(): Promise<void> {
@@ -200,7 +207,7 @@ async function onSave(): Promise<void> {
     const saved = await savePageLabels(target.id, {
       base_revision: held.revision,
       base_document_version: held.document_version,
-      ranges: matchesNative.value ? null : next,
+      ranges: usesPdf.value ? null : next,
     })
     publishPageLabels(saved)
     workChanged(saved.work_id)
@@ -410,11 +417,11 @@ defineExpose({ openFor, prepare })
 
       <div class="prks-page-labels__reset">
         <PrksButton
-          v-if="hasNative"
+          v-if="canUsePdf"
           id="page-labels-reset-btn"
           variant="secondary"
           size="sm"
-          :disabled="busy || matchesNative"
+          :disabled="busy || usesPdf"
           @click="resetToPdf"
         >Use the labels of the uploaded PDF</PrksButton>
         <PrksButton
