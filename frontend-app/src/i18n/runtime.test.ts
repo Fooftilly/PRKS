@@ -71,14 +71,26 @@ describe('message lookup', () => {
     expect(runtime.t('demo.onlyEnglish')).toBe('Only in English')
   })
 
-  it('shows the key and reports once when English lacks the message', () => {
+  it('shows the key and reports every lookup when English lacks the message', () => {
     const onMissingKey = vi.fn()
     const runtime = make({ onMissingKey })
     expect(runtime.t('demo.nope')).toBe('demo.nope')
     expect(runtime.t('demo.nope')).toBe('demo.nope')
-    expect(onMissingKey).toHaveBeenCalledTimes(1)
+    expect(onMissingKey).toHaveBeenCalledTimes(2)
     expect(runtime.has('demo.files')).toBe(true)
     expect(runtime.has('demo.nope')).toBe(false)
+  })
+
+  it('warns once per missing key by default', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const runtime = make()
+      runtime.t('demo.nope')
+      runtime.t('demo.nope')
+      expect(warn).toHaveBeenCalledTimes(1)
+    } finally {
+      warn.mockRestore()
+    }
   })
 })
 

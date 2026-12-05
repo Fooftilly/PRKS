@@ -87,6 +87,8 @@ export function createI18nRuntime(options: RuntimeOptions): PrksI18nRuntime {
   const onMissingKey =
     options.onMissingKey ??
     ((key: string) => {
+      if (reported.has(key)) return
+      reported.add(key)
       console.warn(`PRKS i18n: no English message for "${key}"`)
     })
 
@@ -152,10 +154,7 @@ export function createI18nRuntime(options: RuntimeOptions): PrksI18nRuntime {
     },
     t(key, params) {
       if (!runtime.has(key)) {
-        if (!reported.has(key)) {
-          reported.add(key)
-          onMissingKey(key)
-        }
+        onMissingKey(key)
         return key
       }
       // Parameters stay in `replace`: spread into the options, a name like `lng` or `ns` would steer i18next.

@@ -33,6 +33,9 @@ _OVERFLOW = """(selectors) => selectors.flatMap((selector) =>
         .filter((el) => el.getClientRects().length && el.scrollWidth > el.clientWidth + 1)
         .map((el) => selector + ' ' + el.scrollWidth + '>' + el.clientWidth))"""
 
+_UNSEEN = """(selectors) => selectors.filter((selector) =>
+    ![...document.querySelectorAll(selector)].some((el) => el.getClientRects().length))"""
+
 _LAYOUT_SELECTORS = [
     "#sidebar",
     "#prks-top-ribbon",
@@ -84,7 +87,10 @@ class LanguageWorkflowTests(unittest.TestCase):
         self.open_settings(page)
         self.assertEqual(page.locator("#prks-settings-language").input_value(), "en-XA")
         self.assertIn("⟦", page.locator("#prks-settings-language-help").inner_text())
+        self.assertEqual(page.evaluate(_UNSEEN, _LAYOUT_SELECTORS), [])
         self.assertEqual(page.evaluate(_OVERFLOW, _LAYOUT_SELECTORS), [])
         page.set_viewport_size({"width": 390, "height": 844})
         self.reload(page)
-        self.assertEqual(page.evaluate(_OVERFLOW, ["#prks-top-ribbon", ".prks-workspace-tabs-shell"]), [])
+        narrow = ["#prks-top-ribbon", ".prks-workspace-tabs-shell"]
+        self.assertEqual(page.evaluate(_UNSEEN, narrow), [])
+        self.assertEqual(page.evaluate(_OVERFLOW, narrow), [])
