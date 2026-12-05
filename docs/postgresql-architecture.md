@@ -1752,10 +1752,13 @@ Every managed file goes through `StorageBackend` (#311 Phase B).
   records the revision and the `content_sha256` it wrote; any other writer
   of the working bytes (an annotation materialization) changes the hash and
   enqueues the job, which marks the row when the new bytes still hold the
-  labels and writes them when they do not. A replacement drops the mapping
-  unless the user chose to keep it. A save names the `document_version` it
-  read with its revision, so a mapping read from the replaced file is
-  refused. The row travels in a backup, and a
+  labels and writes them when they do not. An Asset without a row gets one
+  in that writer's transaction, with the upload's labels not yet read, so
+  its new bytes are never taken to hold them unchecked. A replacement drops
+  the mapping unless the user chose to keep it; a kept mapping shows at once,
+  without the ranges the new document has no page for. A save names the
+  `document_version` it read with its revision, so a mapping read from the
+  replaced file is refused. The row travels in a backup, and a
   restore enqueues the job for every restored Asset whose bytes lag.
 - **Adopting a new key.** Every transaction that first references a key it
   wrote earlier (ingest, rewrite, a person-portrait upload, a Processing

@@ -8,8 +8,9 @@ that changes the row or gives the Asset new working bytes.
 :func:`run` works in passes, each on committed state:
 
 1. Read the Asset and its row. Without a row there is nothing to write.
-2. Native labels read from other bytes than the Asset's ``ingest_sha256``
-   (a replacement that kept the mapping) are read again first.
+2. Native labels not read yet (a row added for rewritten bytes), or read
+   from other bytes than the Asset's ``ingest_sha256`` (a replacement that
+   kept the mapping), are read first.
 3. Bytes whose hash and revision the row already records are current.
 4. Otherwise read the labels the working bytes hold. When they are the
    wanted ones, only the row is marked.
@@ -88,7 +89,7 @@ SELECT l.asset_id FROM prks.asset_page_labels l
 JOIN prks.assets a ON a.library_id = l.library_id AND a.id = l.asset_id
 WHERE l.library_id = %(library_id)s
   AND (l.materialized_revision <> l.revision OR l.materialized_sha256 IS DISTINCT FROM a.content_sha256
-       OR l.native_sha256 <> a.ingest_sha256)
+       OR l.native_sha256 IS DISTINCT FROM a.ingest_sha256)
 ORDER BY l.asset_id COLLATE "C"
 """
 
@@ -105,9 +106,13 @@ def enqueue_for_host(tx: Transaction, library_id: str, epoch: int) -> None:
 
 
 def bytes_rewritten(scope: LibraryScope, asset_id: str) -> None:
-    """Another writer gave the Asset new working bytes: check their labels."""
-    if store.has_labels(scope, asset_id):
-        enqueue(scope, asset_id)
+    """Another writer gave the Asset new working bytes: check their labels.
+
+    An Asset without a row gets one, so the new bytes are not taken to hold
+    the upload's labels before the job has read both.
+    """
+    store.add_unread(scope, asset_id)
+    enqueue(scope, asset_id)
 
 
 def document_replaced(scope: LibraryScope, asset_id: str, *, keep: bool) -> None:

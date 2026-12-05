@@ -102,8 +102,9 @@ def _answer(asset: store.Asset, labels: Optional[store.Labels], native: Optional
         native_ranges, custom = labels.native, labels.custom
     else:
         page_count, native_ranges = native if native is not None else (None, ())
-        # A mapping kept across a replacement shows once its native labels are read again.
-        custom = None
+        kept = None if labels is None else labels.custom
+        # A mapping kept across a replacement shows without the ranges the new document has no page for.
+        custom = None if kept is None or page_count is None else rules.within(kept, page_count)
     shown = native_ranges if custom is None else custom
     return {
         "work_id": asset.work_id,
@@ -114,6 +115,7 @@ def _answer(asset: store.Asset, labels: Optional[store.Labels], native: Optional
         "source": "custom" if custom is not None else ("pdf" if native_ranges else "none"),
         "ranges": rules.wire(shown),
         "native_ranges": rules.wire(native_ranges),
+        # Every writer that replaces working bytes leaves a row: without one they are the upload's.
         "pdf_current": labels is None or labels.materialized(asset),
     }
 
