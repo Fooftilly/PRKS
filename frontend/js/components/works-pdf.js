@@ -573,14 +573,30 @@ function prksAnnotationDrawerMetadataLabels(item) {
     return labels;
 }
 
-function prksProjectPdfAnnotationDrawerItem(item, index) {
+/** The label PRKS holds for a 1-based PDF position, or ''. */
+function prksPdfPageLabelText(labels, pageNumber) {
+    const label = Array.isArray(labels) ? labels[pageNumber - 1] : '';
+    return typeof label === 'string' ? label.trim() : '';
+}
+
+function prksPdfPageReference(labels, pageNumber) {
+    const bridge = window.prksPageLabels;
+    if (bridge && typeof bridge.reference === 'function') {
+        return bridge.reference(Array.isArray(labels) ? labels : null, pageNumber);
+    }
+    return 'Page ' + pageNumber;
+}
+
+function prksProjectPdfAnnotationDrawerItem(item, index, labels) {
     const id = item && (item.id || item.uuid || item.annotationId || item._id);
     if (id == null || id === '') return null;
     const text = annotationToText(item) || ('Annotation ' + (Number(index) + 1));
     const commentRaw = prksAnnotationCommentText(item).trim();
     const pageIndex = prksPageIndexFromAnnotationObject(item);
-    const pageLabel = Number.isFinite(pageIndex) ? ('Page ' + (pageIndex + 1)) : 'Unknown page';
-    const pageDisp = Number.isFinite(pageIndex) ? pageIndex + 1 : null;
+    const pageLabel = Number.isFinite(pageIndex) ? prksPdfPageReference(labels, pageIndex + 1) : 'Unknown page';
+    const pageDisp = Number.isFinite(pageIndex)
+        ? prksPdfPageLabelText(labels, pageIndex + 1) || pageIndex + 1
+        : null;
     const alreadyHasPage = typeof text === 'string' && /\s-\s*p\.\s*\d+/i.test(text);
     const label = pageDisp != null && !alreadyHasPage ? (text + ' - p. ' + pageDisp) : text;
     return {
@@ -820,7 +836,7 @@ window.copyPdfAnnotationWikiLink = async function (ctx, annId) {
     const pdf = prksPdfRuntime(owner);
     const found = prksDrawerAnnotationItem(pdf, annId);
     if (!found) return false;
-    const projected = prksProjectPdfAnnotationDrawerItem(found.item, found.index);
+    const projected = prksProjectPdfAnnotationDrawerItem(found.item, found.index, pdf.pageLabels);
     const wikiLink = projected && projected.wikiLink;
     if (!wikiLink) return false;
     try {
@@ -908,7 +924,6 @@ function prksOpenAnnotationPopupSession(owner, annId, item, opts) {
         : pageFromItem != null && pageFromItem !== '' && Number.isFinite(Number(pageFromItem))
           ? Number(pageFromItem)
           : null;
-    const pageDisp = resolvedPage != null ? Number(resolvedPage) + 1 : '?';
     const type =
         (typeof annotationTypeLabel === 'function' ? annotationTypeLabel(source) : '') || 'Annotation';
     // List opens must land on the annotation's page before the session starts.
@@ -934,7 +949,7 @@ function prksOpenAnnotationPopupSession(owner, annId, item, opts) {
         annId: id,
         pageIndex: resolvedPage,
         comment: comment,
-        meta: 'Page ' + pageDisp + ' · ' + type,
+        meta: (resolvedPage != null ? prksPdfPageReference(pdf.pageLabels, Number(resolvedPage) + 1) : 'Page ?') + ' · ' + type,
         custom: source.custom && typeof source.custom === 'object' ? source.custom : {},
         docId: viewer && typeof viewer.getDocumentId === 'function' ? viewer.getDocumentId() : null,
         generation: owner && typeof owner.generation === 'number' ? owner.generation : null,
@@ -2411,6 +2426,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 onAnnotationCommentRequest: popupCallbacks.onAnnotationCommentRequest,
                 onAnnotationCommentDismiss: popupCallbacks.onAnnotationCommentDismiss,
                 onAnnotationDeleteRequest: popupCallbacks.onAnnotationDeleteRequest,
+                onPageLabelsRequest: prksPdfPageLabelsRequest(work, runtime),
                 onError: (err) => console.error('PDF viewer failed', err),
             });
             popupViewer.current = newViewer;
@@ -2456,6 +2472,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         // until this point).
         viewer = newViewer;
         runtime.viewer = newViewer;
+        prksShowPdfPageLabels(runtime);
         runtime.viewerFilePath = managedPdfApiPath(newPath) || String(newPath || '');
         runtime.viewerStoredExport = null;
         runtime._cowRemountPendingPath = '';
@@ -4263,6 +4280,39 @@ function prksPdfAnnotationPopupCallbacks(ctx, runtime, generation, viewerRef) {
     };
 }
 
+function prksShowPdfPageLabels(runtime) {
+    const viewer = runtime && runtime.viewer;
+    if (!viewer || typeof viewer.setPageLabels !== 'function') return;
+    try {
+        viewer.setPageLabels(runtime.pageLabels || null);
+    } catch (_e) {}
+}
+
+/** The reader shows the labels PRKS holds for the Work, now and after each change. */
+function prksWatchPdfPageLabels(ctx, work, runtime) {
+    const bridge = window.prksPageLabels;
+    if (!runtime || !bridge || typeof bridge.watch !== 'function') return;
+    // A new watch reads the labels again: the document may have been replaced.
+    if (typeof runtime._stopPageLabels === 'function') runtime._stopPageLabels();
+    runtime._stopPageLabels = bridge.watch(String(work.id), function (labels) {
+        if (runtime._destroyed) return;
+        runtime.pageLabels = Array.isArray(labels) ? labels : null;
+        prksShowPdfPageLabels(runtime);
+        prksSyncAnnotationDrawer(ctx);
+    });
+}
+
+function prksPdfPageLabelsRequest(work, runtime) {
+    return function (info) {
+        const bridge = window.prksPageLabels;
+        if (!runtime || runtime._destroyed || !bridge || typeof bridge.open !== 'function') return;
+        bridge.open(
+            { id: String(work.id), title: work.title || '' },
+            { pageNumber: info && info.pageNumber, returnFocus: document.activeElement },
+        );
+    };
+}
+
 /** Builds + awaits one viewer instance for a Work PDF; installs annotation persistence only in 'work' mode. */
 async function prksMountPdfViewer(ctx, work, runtime, targetNode, initialPage, mode) {
     const generation = ctx.generation;
@@ -4300,6 +4350,7 @@ async function prksMountPdfViewer(ctx, work, runtime, targetNode, initialPage, m
             if (runtime.viewer && runtime.viewer !== viewer) return;
             prksToggleAnnotationDrawer(ctx);
         },
+        onPageLabelsRequest: prksPdfPageLabelsRequest(work, runtime),
         onError: (err) => console.error('PDF viewer failed', err),
     });
     popupViewer.current = viewer;
@@ -4313,6 +4364,8 @@ async function prksMountPdfViewer(ctx, work, runtime, targetNode, initialPage, m
     runtime.viewer = viewer;
     runtime.viewerFilePath = prksManagedPdfApiPath(work.file_path) || String(work.file_path || '');
     runtime.viewerStoredExport = null;
+    prksShowPdfPageLabels(runtime);
+    prksWatchPdfPageLabels(ctx, work, runtime);
     if (
         runtime.annotationDrawer &&
         runtime.annotationDrawer.open &&

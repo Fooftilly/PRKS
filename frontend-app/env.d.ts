@@ -633,6 +633,7 @@ interface PrksClassicGlobals {
   prksMarkPeopleDomainChanged?: () => void
   prksMarkPersonGroupsDomainChanged?: () => void
   prksMarkRecentlyAddedChanged?: () => void
+  prksMarkWorkBrowseDisplayChanged?: () => void
   prksMarkWorksBrowseChanged?: () => void
   prksMountPdfPreview?: unknown
   prksNoteLibraryEpoch?: (response: Response) => void
@@ -653,6 +654,8 @@ interface PrksClassicGlobals {
   prksOfflineAbandonMerge?: (attempt: MergeAttempt) => Promise<void>
   prksOfflineCommitMerge?: (attempt: MergeAttempt) => Promise<boolean>
   prksOfflineHoldMerge?: (attempt: MergeAttempt) => Promise<boolean>
+  /** Published by `offline-runtime.js`: drops a cached entity; `refill` reads a Work again from PRKS. */
+  prksOfflineMarkEntityChanged?: (kind: 'work', id: string, options: { refill: boolean }) => unknown
   prksOfflineWasGuardRefusal?: (error: unknown) => boolean
   prksOfflineWorksBrowseFetch?: unknown
   prksPersonCanonicalName?: (person: import('./src/features/create-forms/new-file/runtime').PersonRow) => string
@@ -801,6 +804,8 @@ interface PrksVueGlobals {
     person: { id: string, name?: string },
     options?: import('./src/features/person-merge/model').PersonMergeOpening,
   ) => void
+  /** Page labels for the PDF reader, and its Page numbering editor. Owned by frontend-app (#446). */
+  prksPageLabels?: import('./src/features/page-labels/session').PageLabelsBridge
   prksSwitchNamedWorkspace?: (id: string) => Promise<unknown>
   prksCycleNamedWorkspace?: (direction: 1 | -1) => Promise<unknown>
   /** Citation copy and export for the selection toolbar. Owned by frontend-app (#41). */

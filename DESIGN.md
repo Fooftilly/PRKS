@@ -691,6 +691,8 @@ Do not add a third in-pane title row. Right-panel Details may still show the Tit
 
 **Outline panel:** The PDF toolbar Outline control opens the document outline as a tree on the left of the pages. It is an overlay, so it does not change the viewer's width, zoom, or reading position. Choosing an entry scrolls to its destination and keeps the zoom. A viewer narrower than 640px closes the panel after the jump and moves focus to the pages; a wider one keeps it open. While the outline is open, Find in document wraps into the space to its right, so neither covers the other. In a narrow viewer that space is too small, so opening one closes the other. A viewer that narrows with both open keeps the one that holds focus. The tree follows the ARIA tree keyboard pattern (arrows, Home, End, Enter, Space). Escape closes it and returns focus to the toolbar control. A PDF without an outline says so in the panel.
 
+**Page labels:** A PDF with page labels shows the label of the current page in the toolbar page box and its position beside it as `PDF 6 / 240`. A viewer 860px wide or narrower shows the position as `#6` and keeps the page box at most four characters wide, so the toolbar is no wider than for a PDF without labels. A PDF without labels shows `6 / 240`. A page without a label shows an empty box with the position. The box takes a label, or `#` and a number for a position. In a PDF with labels a number without `#` is a label, never a position. A label that more than one page has opens a menu of those pages under the box; the viewer does not choose one. A label can read as a position (`#2`): the menu then lists the page at that position and the pages with that label. A box left as it was shown does not navigate when focus leaves it. A label that no page has shows a message under the box and does not navigate. The outline and the annotation list show the label and keep the position (`Page iv (PDF 6)`). In Work mode the position beside the page box is the Page numbering control: it opens the Page numbering dialog, and its tooltip gives the full position. The toolbar MUST NOT get a separate control for it, because a Work toolbar has no spare width at the default reader size. In the other modes the position is plain text.
+
 **Find in document:** The toolbar Find control (search icon, tooltip naming Ctrl+F) and Ctrl/Cmd+F anywhere in the PDF pane, including the focused pane itself, open the find bar and focus its field. The first match of each query, and each Next or Previous, scrolls into view and keeps the active-match highlight. Closing the bar returns focus to the pages.
 
 ### Research Notes presentation
@@ -957,6 +959,20 @@ Escape uses that same lifecycle, not a per-modal key handler. The topmost layer 
 Destructive action uses the danger visual treatment, not ordinary accent primary.
 
 Close controls are `.prks-icon-btn`.
+
+### Page numbering
+
+The Page numbering dialog (`#page-labels-modal`) edits the page labels of one PDF. It is a feature dialog in the Vue modal host.
+
+- The dialog states the PDF page the reader is on and its label.
+- A range is one bordered row: **From PDF page**, **Numbers** (a select of `1, 2, 3`, `i, ii, iii`, `I, II, III`, `a, b, c`, `A, B, C`, `Text only`), **Prefix** (**Text** for `Text only`), **Start at**, and **Remove**. A narrow dialog stacks the fields in two columns.
+- **Number from this page**, **Label only this page** and **Add range** are secondary buttons above the ranges. The first has the initial focus.
+- **Preview** lists what each range labels (`PDF pages 5 to 12: 1 to 8`). It changes with each edit and before a save.
+- A row error is inline under its row and disables Save. A quick action keeps a row with an error as typed. Labels on more than one page are a warning, not an error.
+- **Use the labels of the uploaded PDF** and **Remove all ranges** are secondary buttons under the preview. The first shows for a saved custom numbering, for a PDF whose own labels PRKS shows, and for a draft that does not ask for the labels of the uploaded PDF. It is an intent: only a draft taken from the uploaded PDF and left as taken saves as those labels. **Remove all ranges** always saves an empty numbering, also when PRKS shows no labels of the uploaded PDF. It stays available until the draft is that empty numbering, because a PDF can hold labels that PRKS does not show.
+- **Remove**, **Remove all ranges** and **Use the labels of the uploaded PDF** change the draft only. **Save** is the one action that stores it, and the uploaded file keeps its own labels. None of them is a destructive action, so none takes the danger treatment.
+- Every save writes the labels into the stored PDF. The dialog states this in one secondary line. It MUST NOT offer a control to turn the write off.
+- Save is the one primary button. A refused save shows the reason inline and keeps the draft. A save that lost a race reads the current numbering and says so. A save without an answer reads the numbering and reports what PRKS holds. The save counts as stored only when PRKS holds the same kind of numbering for the same PDF: the labels of the uploaded PDF for that intent, or a custom numbering with the same ranges. A server failure (status 500 or higher) and an answer the editor cannot read count as no answer.
 
 ### New File / Work creation
 

@@ -133,6 +133,17 @@ the server — not a claim that the rest of PRKS is read-only offline.
 * **Bulk Organize.** `POST /api/works/bulk` (status / folder / tags) stays
   server-backed and guarded; per-Work durable paths cover the same decisions
   one file at a time.
+* **PDF page labels (#446).** `GET /api/works/:id/page-labels` and
+  `PUT /api/works/:id/page-labels` need a connection. The browser does not
+  cache labels. A Work opened while PRKS is unreachable shows PDF page
+  positions. An open reader keeps the labels it read until the Work is
+  opened again. While PRKS is unreachable, the **Page numbering** dialog
+  shows "Page numbering needs a connection to PRKS." and saves nothing. A
+  save drops the cached Work and reads it again, and stales the browse,
+  Folder, People and Person Group projections. The server writes the
+  numbering into the PDF after the save answers, so a row that is read
+  again before that write holds the earlier file version and file size
+  until its next online read. Vitest covers these paths; no offline E2E does.
 
 ### Not yet durable, no known blocker
 

@@ -77,7 +77,7 @@ ancestor. Its dependency table:
 | Work metadata/title save (via `prksMarkWorkTitleChanged`) | YES | existing behavior |
 | Author **or Editor** role change (via `prksMarkWorkRoleChanged`) | YES | existing behavior |
 | Person canonical first/last-name change | YES | — |
-| managed PDF save (changes `file_size_bytes`) | YES | existing behavior |
+| managed PDF save or page numbering save (changes `file_size_bytes`) | YES | existing behavior |
 
 Two entries differ from Playlists and are easy to get wrong. First, **every**
 successful Work creation invalidates Folders, unconditionally: unlike Playlist

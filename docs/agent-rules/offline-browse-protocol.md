@@ -57,7 +57,7 @@ success):
 | Synchronized `year` / `published_date` | YES | YES | YES |
 | Author **or Editor** role change | YES | YES | YES |
 | Person canonical first/last-name change | YES | YES | YES |
-| managed PDF save (`file_size_bytes`) | YES | YES | YES |
+| managed PDF save or page numbering save (`file_size_bytes`) | YES | YES | YES |
 | Folder membership (single or bulk) | — | — | YES |
 | bulk `set_status` | YES | YES | YES |
 | Research Notes, Playlists, Concepts, Positions, Arguments, Work tags, Person Groups | — | — | — |

@@ -33,6 +33,8 @@ export interface PrksPdfViewerOptions {
     onAnnotationDeleteRequest?: (info: { annotationId: string; pageIndex: number }) => void;
     /** Toolbar control. Does not own the drawer session. */
     onAnnotationDrawerToggle?: () => void;
+    /** Toolbar control. The host owns the page numbering editor. */
+    onPageLabelsRequest?: (info: { pageNumber: number; pageCount: number }) => void;
     onError?: (error: Error) => void;
 }
 
@@ -112,6 +114,12 @@ export interface PrksPdfViewerHandle {
     setSearchDriver(driver: PrksPdfSearchDriver | null): void;
     /** Pressed state for the toolbar control. Does not reload the document. */
     setAnnotationDrawerOpen(open: boolean): void;
+    /**
+     * One label for each page, in PDF order. An empty string is a page
+     * without a label. `null` shows PDF positions only. Navigation stays on
+     * PDF positions; labels change only what the reader sees and can type.
+     */
+    setPageLabels(labels: readonly string[] | null): void;
 }
 
 export interface PrksPdfSearchDriver {

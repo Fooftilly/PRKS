@@ -30,6 +30,7 @@ import { registerWorkDetailBridge } from './features/work/session'
 import { registerWorkPdfAnnotationPopupBridge } from './features/work/pdf-annotation-popup'
 import { registerWorkPdfAnnotationDrawerBridge } from './features/work/pdf-annotation-drawer'
 import { registerCitationsBridge } from './features/citations/session'
+import { registerPageLabelsBridge } from './features/page-labels/session'
 import { mountPrksSetup, PRKS_SETUP_ROOT_ID } from './features/setup/mount'
 
 const target = document.getElementById(PRKS_VUE_ROOT_ID)
@@ -73,3 +74,4 @@ registerWorkDetailBridge(window)
 registerWorkPdfAnnotationPopupBridge(window)
 registerWorkPdfAnnotationDrawerBridge(window)
 registerCitationsBridge(window)
+registerPageLabelsBridge(window)

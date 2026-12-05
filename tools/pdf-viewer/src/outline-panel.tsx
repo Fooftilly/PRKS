@@ -5,6 +5,8 @@ import { useDocumentManagerCapability } from '@embedpdf/plugin-document-manager/
 import { useScroll } from '@embedpdf/plugin-scroll/react';
 import { buildOutline, outlineKey, outlineScrollTarget, visibleOutline, type OutlineNode } from './outline';
 import { Icon, ICONS } from './icons';
+import { pageName, pageText } from './page-labels';
+import { usePageLabels } from './page-labels-context';
 
 export const NARROW_VIEWER_PX = 640;
 
@@ -39,6 +41,8 @@ function OutlineItem({
     const titleId = `${baseId}-title`;
     const pageId = `${baseId}-page`;
     const linked = node.pageIndex != null;
+    const labels = usePageLabels();
+    const pageNumber = (node.pageIndex ?? 0) + 1;
     return (
         <li
             role="treeitem"
@@ -80,8 +84,8 @@ function OutlineItem({
                     {node.title}
                 </span>
                 {linked ? (
-                    <span id={pageId} className="prks-pdf-outline__page" aria-label={`page ${(node.pageIndex as number) + 1}`}>
-                        {(node.pageIndex as number) + 1}
+                    <span id={pageId} className="prks-pdf-outline__page" aria-label={pageName(labels, pageNumber)}>
+                        {pageText(labels, pageNumber)}
                     </span>
                 ) : null}
             </div>

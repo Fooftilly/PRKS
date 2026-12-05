@@ -407,6 +407,21 @@ class WriteTests(PageLabelTestCase):
         self.assertEqual(self.write_labels(work_id), "written")
         self.assertEqual(pdf_rules(self.working(work_id)), exact)
 
+    def test_an_empty_mapping_removes_more_ranges_than_a_row_holds_and_null_brings_them_back(self) -> None:
+        pages = rules.MAX_RANGES + 1
+        exact = [(page, "D" if page % 2 else "r", "", 1) for page in range(pages)]
+        work_id = self.add(pdf(pages, native(*exact)))
+        self.save(work_id, [rule(1)])
+        self.assertEqual(self.write_labels(work_id), "written")
+        saved = self.save(work_id, [])
+        self.assertEqual((saved["source"], saved["ranges"], saved["native_ranges"]), ("custom", [], []))
+        self.assertEqual(self.write_labels(work_id), "written")
+        self.assertEqual(pdf_rules(self.working(work_id)), [])
+        saved = self.save(work_id, None)
+        self.assertEqual((saved["source"], saved["ranges"]), ("none", []))
+        self.assertEqual(self.write_labels(work_id), "written")
+        self.assertEqual(pdf_rules(self.working(work_id)), exact)
+
     def test_restarts_and_one_page_labels_round_trip_through_the_bytes(self) -> None:
         mapping = [rule(0, "none", "Cover"), rule(1, "roman_upper", "", 9), rule(3),
                    rule(5, "none", "12a"), rule(6, "decimal", "", 3), rule(8, "alpha_lower", "App. ")]

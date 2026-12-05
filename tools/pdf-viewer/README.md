@@ -22,6 +22,8 @@ Viewer-shell KEEP / INTENTIONALLY_REMOVED / PRKS_REPLACEMENT lives in `tests/PDF
 
 The outline panel reads bookmarks with `engine.getBookmarks`. It needs no bookmark plugin. It ignores the destination zoom so the reader keeps theirs.
 
+Page labels come from the application through `setPageLabels`. The viewer does not read `/PageLabels` from the document. `src/page-labels.ts` holds the page-box rules and has no imports, so Node can test it alone.
+
 The zoom percentage is a PRKS menu (presets plus Fit width/page). Narrow panes hide Highlight/Underline/Undo/Redo behind More tools using a container query at 640px. Word snapping and selection handles are not restored. Documented SelectionScope cannot replace the active range.
 
 Zoom presets and Fit width/page live in the viewer toolbar. `PrksPdfViewerHandle` keeps `zoomIn`, `zoomOut`, `fitWidth`, and `fitPage`. It does not expose `requestZoom`.

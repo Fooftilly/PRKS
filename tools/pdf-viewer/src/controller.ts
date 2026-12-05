@@ -76,6 +76,8 @@ export class ViewerController {
     private cancelInitialPage: () => void = () => {};
     private drawerOpen = false;
     private drawerChrome: { setOpen: (open: boolean) => void } = { setOpen: () => {} };
+    private pageLabels: unknown = null;
+    private pageLabelChrome: (labels: unknown) => void = () => {};
     /**
      * Synchronous user-mutation gate. Updated immediately by setMutationEnabled
      * — do not rely only on React mode rerender for create/update/delete.
@@ -134,6 +136,19 @@ export class ViewerController {
     setAnnotationDrawerOpen(open: boolean) {
         this.drawerOpen = !!open;
         this.drawerChrome.setOpen(this.drawerOpen);
+    }
+
+    bindPageLabelChrome(show: (labels: unknown) => void) {
+        this.pageLabelChrome = show;
+        show(this.pageLabels);
+        return () => {
+            if (this.pageLabelChrome === show) this.pageLabelChrome = () => {};
+        };
+    }
+
+    setPageLabels(labels: unknown) {
+        this.pageLabels = labels;
+        this.pageLabelChrome(labels);
     }
 
     bindInitialPageRestore(cancel: () => void) {
@@ -311,6 +326,10 @@ export class ViewerController {
             setAnnotationDrawerOpen: (open: boolean) => {
                 if (this.destroyed) return;
                 this.setAnnotationDrawerOpen(open);
+            },
+            setPageLabels: (labels) => {
+                if (this.destroyed) return;
+                this.setPageLabels(labels);
             },
         };
     }

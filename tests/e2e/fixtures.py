@@ -242,6 +242,31 @@ def seed_outline_library(storage_root: str) -> dict:
     )
 
 
+PAGE_LABELS = ["i", "ii", "1", "2", "1"]
+
+
+def _add_page_labels(pdf_path: str) -> None:
+    """The outline PDF with Roman front matter and a numbering that restarts: two pages are ``1``."""
+    import pymupdf
+
+    shutil.copy2(str(OUTLINE_PDF), pdf_path)
+    doc = pymupdf.open(pdf_path)
+    try:
+        doc.set_page_labels([
+            {"startpage": 0, "prefix": "", "style": "r", "firstpagenum": 1},
+            {"startpage": 2, "prefix": "", "style": "D", "firstpagenum": 1},
+            {"startpage": 4, "prefix": "", "style": "D", "firstpagenum": 1},
+        ])
+        doc.saveIncr()
+    finally:
+        doc.close()
+
+
+def seed_page_labels_library(storage_root: str) -> dict:
+    """The default library, but Work B's PDF has an outline and its own page labels. Work A's has none."""
+    return seed_library(storage_root, prepare_related_pdf=_add_page_labels)
+
+
 def seed_graph_context_library(storage_root: str) -> dict:
     from backend.domain.research import argument_commands
     from backend.domain.research import note_commands

@@ -95,6 +95,7 @@ Group memberships, so it is invalidated after canonical success by:
 | Work deletion | removes the role rows entirely |
 | Work creation carrying `roles: [...]` | the create endpoint links roles without ever calling `POST /api/roles` |
 | managed PDF save | changes `file_size_bytes`, and the backend can add `Mentioned` roles from annotation markup |
+| page numbering save | the server writes the numbering into the managed PDF, which changes `file_size_bytes` |
 | Group membership add/remove, Group update, Group delete | Group chips and memberships are embedded in both People read models |
 
 Role coherence is owned by one helper, `prksMarkWorkRoleChanged(workId,
@@ -179,7 +180,7 @@ Its dependency table:
 | any Work-role mutation | People + Person Groups (+ Arguments for `Author` only) |
 | Work creation carrying `roles: [...]` | People + Person Groups — **never** Arguments, even for an `Author` role |
 | Work deletion | Person Groups + Concepts, Arguments, People |
-| managed PDF save | People + Person Groups |
+| managed PDF save, page numbering save | People + Person Groups |
 
 Two asymmetries are deliberate, and both follow from the same rule: a record
 that did not exist a moment ago cannot be inside anyone's cached read model. A
