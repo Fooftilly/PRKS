@@ -606,7 +606,7 @@ async function mountedSourceCorrectiveRead() {
         ctx.entity = core.observe({ ...ctx.entity, ...video('BBB') }, readOrder.watermark());
         listeners.forEach(fn => fn({ operation: 'SET_WORK_SOURCE', acknowledged: ackAAA, op }));
         for (let i = 0; i < 20 && paths.length < 2; i += 1) await flush();
-        await flush(); await flush();
+        for (let i = 0; i < 20 && !await cache.getEntity('work', 'W'); i += 1) await flush();
         assert.deepEqual(paths, ['/api/works/W/source-state', '/api/works/W']);
         assert.deepEqual(state.observed, { revision: 2, identity: identity('CCC') });
         const cachedWork = await cache.getEntity('work', 'W');

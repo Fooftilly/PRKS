@@ -1296,6 +1296,10 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   compared. Cache envelopes record the watermark as `readOrder` (kept when an
   ACK patches the value); a value cached without one proves nothing. Live
   owners' values carry it in memory through patches.
+- Tabs of one browser share the cache. A cache write (`putList`, `putEntity`)
+  compares its `readOrder` with the held one inside the write transaction. A
+  value whose read provably predates the held value is not written. Two
+  orders that do not compare prove nothing, and the write goes through.
 - A value that already shows the ACK needs no proof.
 - An ACK with no revision that places a row (a create, a Recent open) writes
   it only into a list read before the operation. A list that already holds

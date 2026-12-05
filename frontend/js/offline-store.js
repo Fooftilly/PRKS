@@ -42,6 +42,20 @@
     const STORE_LISTS = 'lists';
     const STORE_METADATA = 'metadata';
 
+    /* The shared read-order rule (frontend-app/src/sync/reconcile.ts), built
+     * as frontend/js/sync-reconcile.js and loaded before this file. */
+    const reconcileCore = loadReconcileCore();
+
+    function loadReconcileCore() {
+        const core =
+            root.prksSyncReconcile ||
+            (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+                ? require('./sync-reconcile.js')
+                : null);
+        if (!core) throw new Error('offline-store.js requires sync-reconcile.js');
+        return core;
+    }
+
     function defaultIndexedDB() {
         if (typeof indexedDB !== 'undefined') return indexedDB;
         if (root && root.indexedDB) return root.indexedDB;
@@ -644,11 +658,21 @@
             });
         }
 
-        /** Writes one envelope stamped with this page's epoch; refused (false) on a page older than the cache. */
-        function putCurrent(storeName, envelope) {
+        /**
+         * Writes one envelope stamped with this page's epoch; refused (false)
+         * on a page older than the cache. Another tab may have stored `key`
+         * from a later server read: an envelope whose read provably predates
+         * the held one is not written, and the call still resolves true.
+         */
+        function putCurrent(storeName, key, envelope) {
             return inCurrentEpoch(storeName, function (store, epoch) {
-                envelope.libraryEpoch = epoch;
-                return store.put(envelope);
+                return store.get(key).then(function (held) {
+                    if (current(held) && reconcileCore.readBefore(envelope.readOrder, held.readOrder)) {
+                        return undefined;
+                    }
+                    envelope.libraryEpoch = epoch;
+                    return store.put(envelope);
+                });
             }, false);
         }
 
@@ -682,7 +706,7 @@
                 sourceRevision: sourceRevision != null ? String(sourceRevision) : '',
                 libraryEpoch: null,
             };
-            return putCurrent(STORE_ENTITIES, envelope);
+            return putCurrent(STORE_ENTITIES, [envelope.kind, envelope.id], envelope);
         }
 
         /**
@@ -773,7 +797,7 @@
                 sourceRevision: sourceRevision != null ? String(sourceRevision) : '',
                 libraryEpoch: null,
             };
-            return putCurrent(STORE_LISTS, envelope);
+            return putCurrent(STORE_LISTS, envelope.listKey, envelope);
         }
 
         function getList(listKey) {
