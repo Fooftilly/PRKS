@@ -51,6 +51,14 @@ check('empty text', go('   '), { kind: 'none' });
 check('no pages', go('1', book, 0), { kind: 'none' });
 check('labels past the page count are ignored', go('A-1', book, 9), { kind: 'none' });
 
+const marks = ['Cover', 'i', '#2', 'PDF 2', '1', '#6'];
+check('a label that reads as a position asks', go('#2', marks, 6), { kind: 'choose', pages: [2, 3] });
+check('a pdf label that reads as a position asks', go('PDF 2', marks, 6), { kind: 'choose', pages: [2, 4] });
+check('a folded label that reads as a position asks', go('pdf 2', marks, 6), { kind: 'choose', pages: [2, 4] });
+check('a label that is its own position', go('#6', marks, 6), { kind: 'page', page: 6 });
+check('a position label past the end is the label', go('#6', ['#6', 'i'], 2), { kind: 'page', page: 1 });
+check('a position with no such label', go('#5', marks, 6), { kind: 'page', page: 5 });
+
 check('no labels: number', go('4', null), { kind: 'page', page: 4 });
 check('no labels: number clamps high', go('99', null), { kind: 'page', page: 10 });
 check('no labels: number clamps low', go('0', null), { kind: 'page', page: 1 });

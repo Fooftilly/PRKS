@@ -5,7 +5,7 @@ import os
 import unittest
 
 from tests.e2e.fixtures import PAGE_LABELS, WORK_A_TITLE, WORK_B_TITLE, seed_page_labels_library
-from tests.e2e.harness import AppServer, open_app_page, require_chromium
+from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from tests.e2e.pdf_readiness import _wait_pdf_viewer
 
 
@@ -48,6 +48,19 @@ _STATE = """async (id) => {
     return answer.json();
 }"""
 
+_SAVE = """async ([id, ranges]) => {
+    const path = '/api/works/' + encodeURIComponent(id) + '/page-labels';
+    const held = await (await fetch(path)).json();
+    const answer = await prksRequest(path, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            base_revision: held.revision, base_document_version: held.document_version, ranges,
+        }),
+    });
+    return answer.status;
+}"""
+
 
 class PdfPageLabelTests(unittest.TestCase):
     def _start(self):
@@ -76,6 +89,12 @@ class PdfPageLabelTests(unittest.TestCase):
                     && input.value === label && total.textContent === position;
             }""" % (_INPUT, _POSITION),
             arg=[viewer.element_handle(), label, position],
+        )
+
+    def _wait_written(self, page, work_id):
+        wait_for_async(
+            page, "async (id) => (await (" + _STATE + ")(id)).pdf_current === true", arg=work_id,
+            message="PRKS did not write the page labels into the stored PDF",
         )
 
     def _type(self, viewer, text):
@@ -130,6 +149,34 @@ class PdfPageLabelTests(unittest.TestCase):
         pages.first.wait_for(state="visible")
         self.assertEqual(pages.all_inner_texts(), [PAGE_LABELS[0], PAGE_LABELS[4]])
         self.assertEqual(pages.first.get_attribute("aria-label"), "page i, PDF page 1")
+
+    def test_a_label_that_reads_as_a_position_asks_which_page(self):
+        server, page = self._start()
+        work_id = server.ids["work_a"]
+        # PDF page 1 has the label #2 and PDF page 2 has the label #3.
+        marks = [{"page_index": 0, "style": "decimal", "prefix": "#", "first_number": 2}]
+        self.assertEqual(page.evaluate(_SAVE, [work_id, marks]), 200)
+        self._wait_written(page, work_id)
+        viewer = self._open_work(page, work_id, WORK_A_TITLE)
+        box = viewer.locator(_INPUT)
+        self._wait_box(viewer, "#2", "PDF 1 / 2")
+
+        box.click()
+        page.wait_for_function("(el) => document.activeElement === el", arg=box.element_handle())
+        viewer.locator(".prks-pdf-toolbar__title").click()
+        page.wait_for_function("(el) => document.activeElement !== el", arg=box.element_handle())
+        self._wait_box(viewer, "#2", "PDF 1 / 2")
+
+        self._type(viewer, "#2")
+        choices = viewer.locator(_MENU + ' [role="menuitem"]')
+        choices.first.wait_for(state="visible")
+        self.assertEqual(choices.all_inner_texts(), ["#2 · PDF page 1", "#3 · PDF page 2"])
+        choices.nth(1).click()
+        self._wait_box(viewer, "#3", "PDF 2 / 2")
+
+        self._type(viewer, "#3")
+        self._wait_box(viewer, "#3", "PDF 2 / 2")
+        self.assertEqual(viewer.locator(_MENU).count(), 0)
 
     def test_a_reader_beside_the_notes_fits_its_toolbar_and_opens_page_numbering(self):
         server, page = self._start()
@@ -199,9 +246,7 @@ class PdfPageLabelTests(unittest.TestCase):
         self.assertEqual((saved["source"], saved["revision"]), ("custom", 1))
         self.assertEqual(saved["ranges"], [{"page_index": 1, "style": "decimal", "prefix": "", "first_number": 1}])
         # The job that writes the labels into the stored PDF finishes on its own.
-        page.wait_for_function(
-            "async (id) => (await (" + _STATE + ")(id)).pdf_current === true", arg=work_id, polling=250,
-        )
+        self._wait_written(page, work_id)
 
         # A reload reads the labels from PRKS again.
         page.reload()

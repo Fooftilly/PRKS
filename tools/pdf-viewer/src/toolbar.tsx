@@ -134,7 +134,8 @@ function PageField({
     const commit = (ask: boolean) => {
         if (!editingRef.current) return;
         const raw = draft.trim();
-        if (!raw) {
+        // A label can read as a position: a box left as it was shown must not navigate.
+        if (!raw || (!ask && raw === shown)) {
             close();
             if (ask) inputRef.current?.blur();
             return;
@@ -255,7 +256,7 @@ function PageField({
                 <div
                     className="prks-pdf-toolbar__menu prks-pdf-toolbar__page-menu"
                     role="menu"
-                    aria-label={`Pages with the label ${draft.trim()}`}
+                    aria-label={`Pages that match ${draft.trim()}`}
                     // Safari gives a clicked button no focus: the input's blur would close the menu before the click.
                     onMouseDown={(event) => event.preventDefault()}
                     onKeyDown={(event) => {
@@ -276,13 +277,16 @@ function PageField({
                     }}
                 >
                     <span id={hintId} className="prks-pdf-toolbar__page-hint">
-                        {choices.length} pages have this label
+                        {choices.length} pages match this text
                     </span>
-                    {choices.map((n) => (
-                        <button key={n} type="button" role="menuitem" onClick={() => go(n)}>
-                            {pageLabel(labels, n).trim()} · PDF page {n}
-                        </button>
-                    ))}
+                    {choices.map((n) => {
+                        const label = pageLabel(labels, n).trim();
+                        return (
+                            <button key={n} type="button" role="menuitem" onClick={() => go(n)}>
+                                {label ? `${label} · PDF page ${n}` : `PDF page ${n}`}
+                            </button>
+                        );
+                    })}
                 </div>
             ) : null}
             {missing ? (

@@ -276,6 +276,34 @@ describe('PageLabelsForm', () => {
     expect(rangePages()).toEqual(['5'])
   })
 
+  it.each([
+    ['an empty answer', 200, null],
+    ['an answer in another shape', 200, { ok: true }],
+    ['a gateway failure', 502, null],
+    ['a server failure', 500, { error: 'PRKS could not complete the request.' }],
+  ])('closes when a save with %s was stored', async (_name, status, body) => {
+    await open(state())
+    await click('page-labels-number-here-btn')
+    answers.push({ status, body })
+    answers.push({ status: 200, body: state({ source: 'custom', revision: 1, ranges: [BODY], pdf_current: false }) })
+    await click('page-labels-save-btn')
+    expect(request(2).method).toBe('GET')
+    expect(closeModals).toHaveBeenCalledTimes(1)
+    expect(workChanged.mock.calls).toEqual([['work', WORK.id, { refill: true }]])
+  })
+
+  it('says nothing was saved when a gateway failure stored nothing', async () => {
+    await open(state())
+    await click('page-labels-number-here-btn')
+    answers.push({ status: 504, body: null })
+    answers.push({ status: 200, body: state() })
+    await click('page-labels-save-btn')
+    expect(closeModals).not.toHaveBeenCalled()
+    expect(byId('page-labels-error').textContent).toBe('PRKS could not complete the request. Nothing was saved.')
+    expect(rangePages()).toEqual(['5'])
+    expect(workChanged).not.toHaveBeenCalled()
+  })
+
   it('reads the mapping again when it changed elsewhere', async () => {
     await open(state())
     await click('page-labels-number-here-btn')
@@ -299,6 +327,7 @@ describe('PageLabelsForm', () => {
     expect(rangePages()).toEqual(['5'])
     expect(closeModals).not.toHaveBeenCalled()
     expect(workChanged).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
   it('offers a retry when the mapping cannot be read', async () => {

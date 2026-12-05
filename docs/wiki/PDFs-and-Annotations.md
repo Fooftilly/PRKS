@@ -48,6 +48,7 @@ Many PDFs have a cover, a preface with Roman numbers, and a body that starts at 
 - The page box in the PDF toolbar shows the label of the page. The position in the file is beside it, for example `PDF 6 / 240`. A narrow reader shows it as `#6`.
 - Type a label and press Enter to go to that page. Type `#` and a number to go to a position, for example `#6`.
 - If more than one page has the label, PRKS lists those pages. Choose one.
+- A label can look like a position, for example `#2`. PRKS then lists the page at that position and the page with that label. Choose one.
 - If no page has the label, PRKS says so and stays on the page.
 - The outline and the annotation list show the label. A copied annotation link uses the label as its page number.
 

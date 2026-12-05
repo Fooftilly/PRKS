@@ -30,31 +30,33 @@ export function pageName(labels: PageLabels, page: number): string {
 
 const PHYSICAL = /^(?:#|pdf\s*)(\d+)$/i;
 
+/** A label can read as a position (`#2`): the text then names both pages. */
 export function resolvePageQuery(raw: string, labels: PageLabels, total: number): PageQuery {
     const text = raw.trim();
     if (!text || total < 1) return { kind: 'none' };
     const physical = PHYSICAL.exec(text);
-    if (physical) {
-        const page = parseInt(physical[1], 10);
-        return page >= 1 && page <= total ? { kind: 'page', page } : { kind: 'none' };
-    }
-    if (!labels) {
-        if (!/^\d+$/.test(text)) return { kind: 'none' };
+    const position = physical ? parseInt(physical[1], 10) : 0;
+    const found = new Set<number>();
+    if (position >= 1 && position <= total) found.add(position);
+    if (labels) {
+        const pages = (match: (label: string) => boolean) => {
+            const held: number[] = [];
+            for (let i = 0; i < Math.min(labels.length, total); i += 1) {
+                if (match(labels[i].trim())) held.push(i + 1);
+            }
+            return held;
+        };
+        let held = pages((label) => label === text);
+        if (!held.length) {
+            const folded = text.toLowerCase();
+            held = pages((label) => label.toLowerCase() === folded);
+        }
+        for (const page of held) found.add(page);
+    } else if (/^\d+$/.test(text)) {
         return { kind: 'page', page: Math.min(total, Math.max(1, parseInt(text, 10))) };
     }
-    const pages = (match: (label: string) => boolean) => {
-        const found: number[] = [];
-        for (let i = 0; i < Math.min(labels.length, total); i += 1) {
-            if (match(labels[i].trim())) found.push(i + 1);
-        }
-        return found;
-    };
-    let found = pages((label) => label === text);
-    if (!found.length) {
-        const folded = text.toLowerCase();
-        found = pages((label) => label.toLowerCase() === folded);
-    }
-    if (found.length === 1) return { kind: 'page', page: found[0] };
-    if (found.length > 1) return { kind: 'choose', pages: found };
+    const named = [...found].sort((a, b) => a - b);
+    if (named.length === 1) return { kind: 'page', page: named[0] };
+    if (named.length > 1) return { kind: 'choose', pages: named };
     return { kind: 'none' };
 }

@@ -209,27 +209,28 @@ async function onSave(): Promise<void> {
     }
   } catch (failure) {
     if (mine !== opening) return
-    const code = failure instanceof PrksApiError ? failure.code : null
-    if (code === 'PAGE_LABELS_STALE') {
+    const refusal = failure instanceof PrksApiError ? failure : null
+    if (refusal?.code === 'PAGE_LABELS_STALE') {
       await load()
       if (mine !== opening) return
       notice.value = STALE_NOTICE
-    } else if (failure instanceof PrksApiError) {
-      error.value = failure.message
+    } else if (refusal && refusal.code !== 'invalid_response' && refusal.status < 500) {
+      error.value = refusal.message
     } else {
-      await afterUnansweredSave(target.id, held, next, mine)
+      await afterUnansweredSave(target.id, held, next, mine, refusal?.message ?? PRKS_API_FALLBACK_ERROR)
     }
   } finally {
     if (mine === opening) busy.value = false
   }
 }
 
-/** A save without an answer may be stored: what PRKS holds now decides what the editor says. */
+/** A save without a usable answer may be stored: what PRKS holds now decides what the editor says. */
 async function afterUnansweredSave(
   workId: string,
   held: PageLabelsState,
   sent: PageLabelRange[],
   mine: number,
+  failure: string,
 ): Promise<void> {
   let now: PageLabelsState
   try {
@@ -246,7 +247,7 @@ async function afterUnansweredSave(
     busy.value = false
     runtime().closeModals?.()
   } else if (now.revision === held.revision && now.document_version === held.document_version) {
-    error.value = `${PRKS_API_FALLBACK_ERROR} Nothing was saved.`
+    error.value = `${failure} Nothing was saved.`
   } else {
     show(now)
     notice.value = STALE_NOTICE

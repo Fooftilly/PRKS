@@ -69,7 +69,7 @@ class PdfViewerPageLabelTests(unittest.TestCase):
 
     def test_bundle_ships_the_page_label_surface(self):
         bundle = BUNDLE.read_text(encoding="utf-8")
-        for text in ("setPageLabels", "Page numbering", "No page has the label", "pages have this label"):
+        for text in ("setPageLabels", "Page numbering", "No page has the label", "pages match this text"):
             self.assertIn(text, bundle)
 
     def test_reader_gives_the_viewer_the_labels_prks_holds(self):
