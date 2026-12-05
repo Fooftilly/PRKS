@@ -169,24 +169,31 @@ class ReplaceContractTests(ReplaceContractTestCase):
         self.replace(connected.work)
         self.assert_contract_of_replace(connected, before, self.rows(), old, self.file_of(connected))
 
+    def assert_a_refused_replacement_claims_its_new_bytes(self, *, linearized: bool, written_keys: int) -> None:
+        with self.linearizing(linearized):
+            connected = self.connected()
+            old, before = set(connected.stored), self.stored_names()
+            self.assertEqual(self.claimed_names(), set())
+            with self.assertRaises(LookupError):
+                self.replace(connected.work, before=lambda: self.acked(
+                    self.world().op("DELETE_WORK", connected.work, {})))
+            written = self.stored_names() - before
+            self.assertEqual(len(written), written_keys)
+            self.assertEqual(self.claimed_names(), old | written)
+            self.assertEqual(self.failed_jobs(), [])
+            self.assertEqual(self.stored_names(), before - old)
+            self.assertEqual(self.claimed_names(), set())
+            self.assert_consistent("after the jobs", settled=True)
+
     @interaction_evidence.case(
         __name__, contract="a_replacement_of_a_work_deleted_while_its_bytes_arrive_claims_its_new_bytes")
     def test_a_replacement_of_a_work_deleted_while_its_bytes_arrive_claims_its_new_bytes(self) -> None:
-        for linearized, written_keys in ((False, 1), (True, 2)):
-            with self.subTest(linearized=linearized), self.linearizing(linearized):
-                connected = self.connected()
-                old, before = set(connected.stored), self.stored_names()
-                self.assertEqual(self.claimed_names(), set())
-                with self.assertRaises(LookupError):
-                    self.replace(connected.work, before=lambda work=connected.work: self.acked(
-                        self.world().op("DELETE_WORK", work, {})))
-                written = self.stored_names() - before
-                self.assertEqual(len(written), written_keys)
-                self.assertEqual(self.claimed_names(), old | written)
-                self.assertEqual(self.failed_jobs(), [])
-                self.assertEqual(self.stored_names(), before - old)
-                self.assertEqual(self.claimed_names(), set())
-                self.assert_consistent("after the jobs", settled=True)
+        self.assert_a_refused_replacement_claims_its_new_bytes(linearized=False, written_keys=1)
+
+    @interaction_evidence.case(
+        __name__, contract="a_linearized_replacement_of_a_work_deleted_while_its_bytes_arrive_claims_both_new_keys")
+    def test_a_linearized_replacement_of_a_work_deleted_while_its_bytes_arrive_claims_both_new_keys(self) -> None:
+        self.assert_a_refused_replacement_claims_its_new_bytes(linearized=True, written_keys=2)
 
 
 interaction_evidence.expect(__name__, ({"contract": name.removeprefix("test_")}
