@@ -91,7 +91,8 @@ const hereLabel = computed(() => (labels.value ? labels.value[here.value - 1].tr
 const fromPdf = ref(false)
 const usesPdf = computed(() => fromPdf.value && !!ranges.value && !!state.value
   && sameRanges(ranges.value, state.value.native_ranges))
-const canUsePdf = computed(() => !!state.value && (state.value.source === 'custom' || state.value.native_ranges.length > 0))
+const canUsePdf = computed(() => !!state.value
+  && (!usesPdf.value || state.value.source === 'custom' || state.value.native_ranges.length > 0))
 const full = computed(() => rows.value.length >= MAX_RANGES)
 
 function show(next: PageLabelsState): void {
@@ -208,6 +209,7 @@ async function onSave(): Promise<void> {
   const held = state.value
   const next = ranges.value
   if (busy.value || !target || !held || !next) return
+  const sent = usesPdf.value ? null : next
   const mine = opening
   busy.value = true
   error.value = ''
@@ -216,7 +218,7 @@ async function onSave(): Promise<void> {
     const saved = await savePageLabels(target.id, {
       base_revision: held.revision,
       base_document_version: held.document_version,
-      ranges: usesPdf.value ? null : next,
+      ranges: sent,
     })
     publishPageLabels(saved)
     workChanged(saved.work_id)
@@ -228,7 +230,7 @@ async function onSave(): Promise<void> {
     const refusal = failure instanceof PrksApiError ? failure : null
     if (!refusal || refusal.code === 'invalid_response' || refusal.status >= 500) {
       // The save may be stored: the readers and the cached Work need it after this dialog closed too.
-      await afterUnansweredSave(target.id, held, next, mine, refusal?.message ?? PRKS_API_FALLBACK_ERROR)
+      await afterUnansweredSave(target.id, held, sent, mine, refusal?.message ?? PRKS_API_FALLBACK_ERROR)
     } else if (mine !== opening) {
       return
     } else if (refusal.code === 'PAGE_LABELS_STALE') {
@@ -247,7 +249,7 @@ async function onSave(): Promise<void> {
 async function afterUnansweredSave(
   workId: string,
   held: PageLabelsState,
-  sent: PageLabelRange[],
+  sent: PageLabelRange[] | null,
   mine: number,
   failure: string,
 ): Promise<void> {
@@ -259,7 +261,8 @@ async function afterUnansweredSave(
     if (mine === opening) error.value = 'PRKS did not answer. Open the page numbering again to see what is saved.'
     return
   }
-  const stored = sameRanges(now.ranges, sent)
+  const stored = now.document_version === held.document_version
+    && (sent ? now.source === 'custom' && sameRanges(now.ranges, sent) : now.source !== 'custom')
   publishPageLabels(now, read)
   if (stored) workChanged(workId)
   if (mine !== opening) return
@@ -437,7 +440,7 @@ defineExpose({ openFor, prepare })
           id="page-labels-clear-btn"
           variant="secondary"
           size="sm"
-          :disabled="busy || rows.length === 0"
+          :disabled="busy || (rows.length === 0 && !fromPdf)"
           @click="removeAll"
         >Remove all ranges</PrksButton>
       </div>

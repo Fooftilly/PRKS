@@ -260,6 +260,38 @@ describe('PageLabelsForm', () => {
     expect(document.getElementById('page-labels-reset-btn')).toBeNull()
   })
 
+  it('removes the labels PRKS does not show from a PDF that has no saved mapping', async () => {
+    await open(state())
+    const clear = byId<HTMLButtonElement>('page-labels-clear-btn')
+    expect(clear.disabled).toBe(false)
+    await click('page-labels-clear-btn')
+    expect(clear.disabled).toBe(true)
+    answers.push({ status: 200, body: state({ source: 'custom', revision: 1 }) })
+    await click('page-labels-save-btn')
+    expect(request(1).body).toEqual({ base_revision: 0, base_document_version: DOCUMENT, ranges: [] })
+  })
+
+  it('goes from an empty mapping back to the labels of the uploaded PDF and to the empty mapping again', async () => {
+    await open(state())
+    await click('page-labels-clear-btn')
+    await click('page-labels-reset-btn')
+    expect(document.getElementById('page-labels-reset-btn')).toBeNull()
+    expect(byId<HTMLButtonElement>('page-labels-clear-btn').disabled).toBe(false)
+    answers.push({ status: 200, body: state() })
+    await click('page-labels-save-btn')
+    expect(request(1).body).toEqual({ base_revision: 0, base_document_version: DOCUMENT, ranges: null })
+  })
+
+  it('offers the labels of the uploaded PDF once a PDF without shown labels has a range', async () => {
+    await open(state())
+    await click('page-labels-number-here-btn')
+    await click('page-labels-reset-btn')
+    expect(rangePages()).toEqual([])
+    answers.push({ status: 200, body: state() })
+    await click('page-labels-save-btn')
+    expect(request(1).body).toMatchObject({ ranges: null })
+  })
+
   it('removes every range and offers no way to keep the labels out of the PDF file', async () => {
     await open(state({ source: 'pdf', revision: 1, ranges: [ROMAN], native_ranges: [ROMAN] }))
     await click('page-labels-clear-btn')
@@ -313,6 +345,54 @@ describe('PageLabelsForm', () => {
     expect(rangePages()).toEqual(['5'])
     expect(workChanged).not.toHaveBeenCalled()
     expect(projections).not.toHaveBeenCalled()
+  })
+
+  it('does not confirm a reset that was not stored when the custom mapping has the same ranges', async () => {
+    const custom = state({ source: 'custom', revision: 1 })
+    await open(custom)
+    await click('page-labels-reset-btn')
+    answers.push({ status: 502, body: null })
+    answers.push({ status: 200, body: custom })
+    await click('page-labels-save-btn')
+    expect(request(1).body).toMatchObject({ ranges: null })
+    expect(closeModals).not.toHaveBeenCalled()
+    expect(byId('page-labels-error').textContent).toContain('Nothing was saved.')
+    expect(workChanged).not.toHaveBeenCalled()
+  })
+
+  it('does not confirm an empty mapping that was not stored when the PDF shows no labels', async () => {
+    await open(state())
+    await click('page-labels-clear-btn')
+    answers.push({ status: 502, body: null })
+    answers.push({ status: 200, body: state() })
+    await click('page-labels-save-btn')
+    expect(request(1).body).toMatchObject({ ranges: [] })
+    expect(closeModals).not.toHaveBeenCalled()
+    expect(byId('page-labels-error').textContent).toContain('Nothing was saved.')
+    expect(workChanged).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a reset', 'page-labels-reset-btn', state({ source: 'custom', revision: 1 }), state({ revision: 2 })],
+    ['an empty mapping', 'page-labels-clear-btn', state(), state({ source: 'custom', revision: 1 })],
+  ])('closes when %s without an answer was stored', async (_name, button, before, after) => {
+    await open(before)
+    await click(button)
+    answers.push({ status: 502, body: null })
+    answers.push({ status: 200, body: after })
+    await click('page-labels-save-btn')
+    expect(closeModals).toHaveBeenCalledTimes(1)
+    expect(workChanged.mock.calls).toEqual([['work', WORK.id, { refill: true }]])
+  })
+
+  it('reports the numbering of another PDF instead of a stored save', async () => {
+    await open(state())
+    await click('page-labels-number-here-btn')
+    answers.push({ status: 502, body: null })
+    answers.push({ status: 200, body: state({ source: 'custom', revision: 1, ranges: [BODY], document_version: 'another' }) })
+    await click('page-labels-save-btn')
+    expect(closeModals).not.toHaveBeenCalled()
+    expect(workChanged).not.toHaveBeenCalled()
   })
 
   it('does not claim an outcome when PRKS answers neither the save nor the read', async () => {
