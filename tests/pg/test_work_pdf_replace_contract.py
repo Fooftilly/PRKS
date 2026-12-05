@@ -33,9 +33,11 @@ from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey
 from tests import interaction_evidence, works_fixtures
 from tests.narrowing import require
 from tests.pg.test_annotations_materialize import writing
+from tests.pg.test_search_text import pdf_bytes
 from tests.pg.test_work_delete_contract import Connected, DeleteContractTestCase, Rows
 
-NEW = b"%PDF-1.7\n% another document\n" + b"n" * 300 + b"\n%%EOF\n"
+NEW_TEXT = "Replacement quokka text"
+NEW = pdf_bytes(NEW_TEXT)
 _UNCHANGED_OUTSIDE = frozenset({"assets", "works", "derived.asset_text", "jobs", "object_cleanup_claims"})
 
 
@@ -104,8 +106,9 @@ class ReplaceContractTests(ReplaceContractTestCase):
         self.assertEqual(self.stored_files_of(kept), [True])
         after = self.rows()
         self.assertEqual(sum(after["object_cleanup_claims"].values()), 0)
-        self.assertEqual([new["content_sha256"] in row for row in after["derived.asset_text"] if new["id"] in row],
-                         [True])
+        self.assertEqual(self.sql("SELECT content_sha256, status, text LIKE %s AS holds_the_new_text"
+                                  " FROM derived.asset_text WHERE asset_id = %s", (f"%{NEW_TEXT}%", new["id"])),
+                         [{"content_sha256": new["content_sha256"], "status": "indexed", "holds_the_new_text": True}])
         for table, rows in after.items():
             if table != "jobs":
                 self.assertEqual([row for row in rows if any(name in row for name in connected.stored)], [], table)
