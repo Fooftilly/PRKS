@@ -30,6 +30,12 @@ def _work_gone_sweep(runtime: str) -> str:
     return domains[: domains.index("\n        ];\n")]
 
 
+def _role_rule(runtime: str) -> str:
+    """What a Work-role change stales, from the offline runtime's one helper."""
+    body = runtime[runtime.index("function markWorkRoleDependenciesChanged("):]
+    return body[: body.index("\n        }\n")]
+
+
 def _read(path: str) -> str:
     with open(path, encoding="utf-8") as fh:
         return fh.read()
@@ -131,7 +137,8 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
 
     def test_concepts_domain_shape_is_defined_once(self):
         src = _read(_RUNTIME)
-        self.assertIn("function prksOfflineMarkConceptsChanged()", src)
+        self.assertIn("function markConceptsChanged()", src)
+        self.assertIn("prksOfflineMarkConceptsChanged: production.markConceptsChanged,", src)
         self.assertIn("entityKinds: ['concept']", src)
         self.assertIn("const CONCEPTS_LIST_KEY = 'concepts:index';", src)
         # Every canonical caller shares that one definition rather than
@@ -234,7 +241,8 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
 
     def test_positions_domain_shape_is_defined_once(self):
         src = _read(_RUNTIME)
-        self.assertIn("function prksOfflineMarkPositionsChanged()", src)
+        self.assertIn("function markPositionsChanged()", src)
+        self.assertIn("prksOfflineMarkPositionsChanged: production.markPositionsChanged,", src)
         self.assertIn("entityKinds: ['position']", src)
         self.assertIn("const POSITIONS_LIST_KEY = 'positions:index';", src)
         self.assertIn("const DOMAIN_POSITIONS = 'positions';", src)
@@ -291,7 +299,8 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
 
     def test_people_domain_shape_is_defined_once(self):
         src = _read(_RUNTIME)
-        self.assertIn("function prksOfflineMarkPeopleChanged()", src)
+        self.assertIn("function markPeopleChanged()", src)
+        self.assertIn("prksOfflineMarkPeopleChanged: production.markPeopleChanged,", src)
         self.assertIn("entityKinds: ['person']", src)
         self.assertIn("const PEOPLE_LIST_KEY = 'people:index';", src)
         self.assertIn("const DOMAIN_PEOPLE = 'people';", src)
@@ -381,7 +390,7 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         # nothing left to show and is dropped.
         self.assertIn("PEOPLE_LIST_KEY", deleted)
         self.assertIn("['person', id]", deleted)
-        self.assertIn("prksOfflineMarkPersonGroupsChanged()", deleted)
+        self.assertIn("markPersonGroupsChanged()", deleted)
         # Creation is durable-first now, so it RECONCILES instead of
         # invalidating: the acknowledgement carries the created Person, and
         # discarding the People cache would make a Person the user created
@@ -458,9 +467,7 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         hook being moved off the canonical-success path by a refactor."""
         api = _read(os.path.join(_FRONTEND, "js", "api.js"))
         # Role coherence is owned by the one shared helper.
-        role_at = api.index("function prksMarkWorkRoleDependenciesChanged(")
-        role_body = api[role_at : api.index("\nasync function ", role_at)]
-        self.assertIn("prksMarkPersonGroupsDomainChanged();", role_body)
+        self.assertIn("markPersonGroupsChanged();", _role_rule(_read(_RUNTIME)))
         # Work title/metadata and bulk status are People-only: a Group's name,
         # hierarchy and membership rows cannot change.
         title_at = api.index("function prksMarkWorkTitleChanged(")
@@ -504,7 +511,7 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         people = _read(os.path.join(_FRONTEND, "js", "components", "people.js"))
         runtime = _read(os.path.join(_FRONTEND, "js", "offline-runtime.js"))
         at = runtime.index("async function reconcileDeletedPerson(")
-        self.assertIn("prksOfflineMarkPersonGroupsChanged()",
+        self.assertIn("markPersonGroupsChanged()",
                       runtime[at : runtime.index("\n        }\n", at)])
         at = people.index("async function prksSavePersonGroupIds(")
         membership = people[at : people.index("\n}", at)]
@@ -619,9 +626,7 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         title_body = api[title_at : api.index("\nfunction prksMarkWorkAuthorDisplayChanged(", title_at)]
         self.assertIn("prksMarkPlaylistsDomainChanged();", title_body)
         # Roles are not rendered by the Playlist UI.
-        role_at = api.index("function prksMarkWorkRoleDependenciesChanged(")
-        role_body = api[role_at : api.index("\nasync function ", role_at)]
-        self.assertNotIn("Playlists", role_body)
+        self.assertNotIn("Playlists", _role_rule(_read(_RUNTIME)))
         # Neither is Work status, nor folders/tags.
         bulk_at = api.index("async function bulkUpdateWorks(")
         self.assertNotIn("Playlists", api[bulk_at : bulk_at + 1600])
@@ -781,7 +786,8 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
 
     def test_arguments_domain_shape_is_defined_once(self):
         src = _read(_RUNTIME)
-        self.assertIn("function prksOfflineMarkArgumentsChanged()", src)
+        self.assertIn("function markArgumentsChanged()", src)
+        self.assertIn("prksOfflineMarkArgumentsChanged: production.markArgumentsChanged,", src)
         self.assertIn("entityKinds: ['argument']", src)
         self.assertIn("const ARGUMENTS_LIST_KEY = 'arguments:index';", src)
         self.assertIn("const DOMAIN_ARGUMENTS = 'arguments';", src)
@@ -835,11 +841,11 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
                 self.assertNotIn("prksRequest('/api/arguments", body)
                 self.assertNotIn("prksResearchJson(", body)
         runtime = _read(_RUNTIME)
-        self.assertIn("prksOfflineMarkPositionsChanged();", runtime)
+        self.assertIn("markPositionsChanged();", runtime)
         self.assertIn("async function reconcileArgumentSources(", runtime)
         sources = runtime[runtime.index("async function reconcileArgumentSources("):
                           runtime.index("async function reconcileArgumentTargets(")]
-        self.assertNotIn("prksOfflineMarkPositionsChanged", sources)
+        self.assertNotIn("markPositionsChanged", sources)
 
     def test_positions_are_not_invalidated_by_unrelated_read_models(self):
         """Research Notes, Work and Concept coherence hooks must not have been
@@ -857,13 +863,13 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         runtime = _read(_RUNTIME)
         start = runtime.index("async function reconcileArgumentSources(")
         body = runtime[start : runtime.index("async function reconcileArgumentTargets(")]
-        self.assertIn("prksOfflineMarkArgumentsChanged();", body)
-        self.assertNotIn("prksMarkPositionsDomainChanged", body)
+        self.assertIn("markArgumentsChanged();", body)
+        self.assertNotIn("markPositionsChanged", body)
         # ... while targets legitimately move both.
         targets_start = runtime.index("async function reconcileArgumentTargets(")
         targets_body = runtime[targets_start : runtime.index("async function reconcileDeletedArgument(")]
-        self.assertIn("prksOfflineMarkArgumentsChanged();", targets_body)
-        self.assertIn("prksOfflineMarkPositionsChanged();", targets_body)
+        self.assertIn("markArgumentsChanged();", targets_body)
+        self.assertIn("markPositionsChanged();", targets_body)
 
     def test_a_position_rename_stales_arguments_but_a_description_edit_does_not(self):
         """A cached Argument's targets embed the Position's NAME, and nothing
@@ -879,11 +885,11 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         body = runtime[start : runtime.index("\n        /**", start)]
         self.assertIn("if (field !== 'name' || !result.changed) return true;", body)
         self.assertLess(body.index("if (field !== 'name'"),
-                        body.index("prksOfflineMarkArgumentsChanged();"),
+                        body.index("markArgumentsChanged();"),
                         "a description edit must return before the Arguments fence")
         start = runtime.index("async function reconcileCreatedPosition(")
         create_body = runtime[start : runtime.index("\n        /**", start)]
-        self.assertNotIn("prksOfflineMarkArgumentsChanged", create_body)
+        self.assertNotIn("markArgumentsChanged", create_body)
 
     def test_work_title_helper_owns_both_dependent_domains(self):
         api = _read(os.path.join(_FRONTEND, "js", "api.js"))
@@ -900,13 +906,17 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         Work rows, and aliases via credit names); only Author additionally
         stales cached Argument source authors."""
         api = _read(os.path.join(_FRONTEND, "js", "api.js"))
-        start = api.index("function prksMarkWorkRoleDependenciesChanged(")
-        body = api[start : start + 1200]
+        body = _role_rule(_read(_RUNTIME))
         # People is unconditional, Arguments is gated on Author.
-        people_at = body.index("prksMarkPeopleDomainChanged();")
+        people_at = body.index("markPeopleChanged();")
         author_at = body.index("=== 'Author'")
         self.assertLess(people_at, author_at, "People must not be inside the Author branch")
-        self.assertLess(author_at, body.index("prksMarkArgumentsDomainChanged();"))
+        self.assertLess(author_at, body.index("markArgumentsChanged();"))
+        # api.js delegates to the runtime rule; it keeps no copy.
+        start = api.index("function prksMarkWorkRoleDependenciesChanged(")
+        delegate = api[start : api.index("\n}\n", start)]
+        self.assertIn("prksOfflineMarkWorkRoleDependenciesChanged(roleType);", delegate)
+        self.assertNotIn("DomainChanged", delegate)
         # The Work-evicting variant is a thin wrapper, never a second copy.
         evicting = api[api.index("function prksMarkWorkRoleChanged(") :][:500]
         self.assertIn("prksOfflineMarkEntityChanged('work', workId)", evicting)
@@ -923,7 +933,7 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         runtime = _read(os.path.join(_FRONTEND, "js", "offline-runtime.js"))
         reconcile = runtime[runtime.index("async function reconcileWorkRole(") :]
         reconcile = reconcile[: reconcile.index("\n        async function ")]
-        self.assertIn("prksMarkWorkRoleDependenciesChanged(result.role_type)", reconcile)
+        self.assertIn("markWorkRoleDependenciesChanged(result.role_type)", reconcile)
         self.assertNotIn("prksMarkWorkRoleChanged(", reconcile)
         self.assertIn("markEntityChanged('person', result.person_id)", reconcile,
                       "credit promotion re-reads the Person; its aliases value is unknown here")
@@ -974,8 +984,8 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         body = runtime[start : runtime.index("\n        }\n", start)]
         self.assertIn("PRKS_PERSON_DISPLAY_FIELDS", body)
         gate = body.index("PRKS_PERSON_DISPLAY_FIELDS")
-        for hook in ("prksOfflineMarkArgumentsChanged", "prksOfflineMarkResearchGraphPeopleChanged",
-                     "prksOfflineMarkFoldersChanged", "prksOfflineMarkWorksBrowseChanged"):
+        for hook in ("markArgumentsChanged", "markResearchGraphPeopleChanged",
+                     "markFoldersChanged", "markWorksBrowseChanged"):
             self.assertIn(hook, body, hook)
             self.assertLess(gate, body.index(hook),
                             "%s must be gated on the field being displayed elsewhere" % hook)
@@ -1053,6 +1063,16 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         self.assertIn("passed", proc.stdout)
         self.assertIn(", 0 failed", proc.stdout)
         self.assertNotIn("FAIL  ", proc.stdout)
+
+    def test_each_runtime_marks_its_own_domains(self):
+        node = shutil.which("node")
+        assert node is not None, "node is required for offline runtime tests"
+        proc = subprocess.run(
+            [node, os.path.join(_PROJECT_DIR, "tests", "browser", "run_offline_instance_marks_selftest.js")],
+            cwd=_PROJECT_DIR, capture_output=True, text=True, check=False, timeout=60,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
+        self.assertIn("offline instance domain mark checks passed", proc.stdout)
 
 
 if __name__ == "__main__":
@@ -1233,10 +1253,10 @@ class FrontendFoldersOfflineTests(unittest.TestCase):
         api = _read(os.path.join(_FRONTEND, "js", "api.js"))
         title_at = api.index("function prksMarkWorkTitleChanged(")
         self.assertIn("prksMarkFoldersDomainChanged();", api[title_at : title_at + 1200])
-        role_at = api.index("function prksMarkWorkRoleDependenciesChanged(")
-        role_body = api[role_at : role_at + 1200]
+        role_body = _role_rule(_read(_RUNTIME))
         # Author AND Editor -- the card credit line falls back to primary_editor.
         self.assertIn("role === 'Author' || role === 'Editor'", role_body)
+        self.assertIn("markFoldersChanged();", role_body)
 
     def test_cached_folder_detail_suppresses_thumbnails(self):
         helpers = _read(os.path.join(
@@ -1497,10 +1517,10 @@ class FrontendBrowseProjectionTests(unittest.TestCase):
         at = runtime.index("async function reconcileCreatedWork(")
         end = runtime.index("\n        /**", at)
         reconcile = runtime[at:end]
-        self.assertIn("prksMarkWorksBrowseChanged()", reconcile)
-        self.assertIn("prksMarkRecentlyAddedChanged()", reconcile)
-        self.assertIn("prksMarkFoldersDomainChanged()", reconcile)
-        self.assertNotIn("prksMarkRecentChanged()", reconcile)
+        self.assertIn("markWorksBrowseChanged()", reconcile)
+        self.assertIn("markRecentlyAddedChanged()", reconcile)
+        self.assertIn("markFoldersChanged()", reconcile)
+        self.assertNotIn("markRecentChanged()", reconcile)
 
     def test_folder_membership_marks_recently_added_only(self):
         """Filing a Work is durable now, so its coherence moved to the
@@ -1513,7 +1533,7 @@ class FrontendBrowseProjectionTests(unittest.TestCase):
         runtime = _read(os.path.join(_FRONTEND, "js", "offline-runtime.js"))
         at = runtime.index("async function reconcileWorkFolder(")
         body = runtime[at : runtime.index("\n        /**", at)]
-        self.assertIn("prksOfflineMarkRecentlyAddedChanged();", body)
+        self.assertIn("markRecentlyAddedChanged();", body)
         # The Work's own snapshot carries `folder_title`, and the answer states
         # it exactly -- so it is PATCHED rather than dropped.
         self.assertIn("folder_title: result.folder_title", body)

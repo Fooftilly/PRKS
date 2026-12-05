@@ -1159,35 +1159,12 @@ function prksMarkWorkTitleChanged(workId) {
  * that Work's Authors. Routing every role surface through one helper is what
  * stops a new one from silently reopening either gap.
  */
-/**
- * Everything OTHER than the Work record that a role change stales.
- *
- * Split out from `prksMarkWorkRoleChanged` because the durable path patches
- * the Work, the browse catalogs and the embedded summaries with the exact new
- * values rather than evicting them -- reconciling and then invalidating would
- * throw away the patch. What remains here are the projections whose author
- * rendering is not in the reference-shape registry, so the exact new value
- * cannot be written into them and re-reading is the honest answer.
- */
+/** Everything OTHER than the Work record that a role change stales. The
+ *  offline runtime owns the rule, so its role ACK reconciler marks its own
+ *  domains. */
 function prksMarkWorkRoleDependenciesChanged(roleType) {
-    prksMarkPersonGroupsDomainChanged();
-    prksMarkPeopleDomainChanged();
-    const role = String(roleType || '').trim();
-    if (role === 'Author') {
-        /* NOT the Graph's People snapshot: a role acknowledgement patches that
-         * edge exactly -- the node and edge shapes are fully determined -- and
-         * invalidating here would throw the patch away and leave the Graph
-         * unavailable offline for a change PRKS could draw. Cached Argument
-         * source authors have no such exact projection, so they are re-read. */
-        prksMarkArgumentsDomainChanged();
-    }
-    // A Folder Work card's credit line is linked_authors -> author_text ->
-    // primary_editor, so Editor changes stale Folders even though they touch
-    // neither Arguments nor the Graph. Other roles are not rendered there.
-    if (role === 'Author' || role === 'Editor') {
-        prksMarkFoldersDomainChanged();
-        prksMarkWorkBrowseDisplayChanged();
-    }
+    if (typeof prksOfflineMarkWorkRoleDependenciesChanged !== 'function') return;
+    prksOfflineMarkWorkRoleDependenciesChanged(roleType);
 }
 
 function prksMarkWorkRoleChanged(workId, roleType) {

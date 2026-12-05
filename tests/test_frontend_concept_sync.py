@@ -318,7 +318,7 @@ class ConceptSyncFrontendTests(unittest.TestCase):
         # A creation cannot patch a snapshot computed before it existed.
         at = runtime.index('async function reconcileCreatedConcept(')
         create = runtime[at: runtime.index('\n        /**', at)]
-        self.assertIn('prksOfflineMarkResearchGraphCoreChanged()', create)
+        self.assertIn('markResearchGraphCoreChanged()', create)
         self.assertNotIn('patchGraphLabel', create)
 
 

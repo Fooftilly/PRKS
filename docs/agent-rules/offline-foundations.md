@@ -100,9 +100,12 @@ keys that are invalidated together.
 
 The runtime's internal `markDomainChanged(domain, { entityKinds, listKeys })`
 in `offline-runtime.js` owns this contract. Callers reach it only through one
-named wrapper per domain (for example `prksOfflineMarkConceptsChanged()`), which
-defines the domain's entity kinds and list keys once; there is no generic
-global. A new domain adds its own wrapper. `markDomainChanged` increments the
+named helper per domain. Each runtime instance defines it once (for example
+`markConceptsChanged()`) with the domain's entity kinds and list keys. Code
+inside the runtime calls the helper of its own instance. The page reaches the
+production instance through the matching global (for example
+`prksOfflineMarkConceptsChanged()`); there is no generic global. A new domain
+adds its own helper and global. `markDomainChanged` increments the
 domain's generation and blocks its cached fallback **synchronously**, then
 sweeps the disposable cache (`deleteEntitiesByKind()` / `deleteList()`) in the
 background. During that window no cached value in the domain may be served. The

@@ -1367,11 +1367,7 @@
              * honest answer. Deliberately NOT the helper that also evicts the
              * Work: this pass just patched it with the exact new links, and
              * invalidating would throw that away. */
-            if (typeof root.prksMarkWorkRoleDependenciesChanged === 'function') {
-                root.prksMarkWorkRoleDependenciesChanged(result.role_type);
-            } else {
-                markDomainChanged(DOMAIN_PEOPLE);
-            }
+            markWorkRoleDependenciesChanged(result.role_type);
             return true;
         }
 
@@ -2029,15 +2025,15 @@
              * profile field stales it -- this reconciler patches the People
              * index itself, but not the copies of those rows held inside
              * Group snapshots. Ungated for that reason, unlike the rest. */
-            prksOfflineMarkPersonGroupsChanged();
+            markPersonGroupsChanged();
             const displayed = root.PRKS_PERSON_DISPLAY_FIELDS || [];
             if (displayed.indexOf(field) !== -1) {
-                prksOfflineMarkResearchGraphPeopleChanged();
-                prksOfflineMarkArgumentsChanged();
-                prksOfflineMarkWorksBrowseChanged();
-                prksOfflineMarkRecentChanged();
-                prksOfflineMarkRecentlyAddedChanged();
-                prksOfflineMarkFoldersChanged();
+                markResearchGraphPeopleChanged();
+                markArgumentsChanged();
+                markWorksBrowseChanged();
+                markRecentChanged();
+                markRecentlyAddedChanged();
+                markFoldersChanged();
             }
             return true;
         }
@@ -2066,12 +2062,12 @@
             }
             const dropped = await dropStaleEntities([['person', id],
                 ['person-group-memberships', id]]);
-            prksOfflineMarkPersonGroupsChanged();
+            markPersonGroupsChanged();
             /* The name is gone from every read model that merely displayed it.
              * Those rows are keyed by Work, so there is no precise patch -- and
              * a deletable Person is credited on nothing, so in practice this
              * only stales the Graph's people layer. */
-            prksOfflineMarkResearchGraphPeopleChanged();
+            markResearchGraphPeopleChanged();
             return dropped;
         }
 
@@ -2229,9 +2225,9 @@
                     ? result.member_work_ids : [];
                 const dropped = await dropStaleEntities(members.map(workId => ['work', workId]));
                 if (members.length) {
-                    prksOfflineMarkWorksBrowseChanged();
-                    prksOfflineMarkRecentChanged();
-                    prksOfflineMarkRecentlyAddedChanged();
+                    markWorksBrowseChanged();
+                    markRecentChanged();
+                    markRecentlyAddedChanged();
                 }
                 return dropped;
             }
@@ -2282,8 +2278,8 @@
              * Progress and File types never render a folder at all. Staling
              * those two would cost the user their offline browse pages for a
              * value neither of them shows. */
-            prksOfflineMarkFoldersChanged();
-            prksOfflineMarkRecentlyAddedChanged();
+            markFoldersChanged();
+            markRecentlyAddedChanged();
             return true;
         }
 
@@ -2395,7 +2391,7 @@
             /* A brand-new Position is in NO cached Graph snapshot -- the server
              * computed those before it existed -- and must not be invented into
              * one. The snapshots go stale instead. */
-            if (result.changed) prksOfflineMarkResearchGraphCoreChanged();
+            if (result.changed) markResearchGraphCoreChanged();
             return true;
         }
 
@@ -2462,7 +2458,7 @@
              * Arguments point here -- the Position detail does not say. So the
              * Arguments domain is fenced, exactly as the ordinary rename has
              * always done. A description edit reaches none of that. */
-            prksOfflineMarkArgumentsChanged();
+            markArgumentsChanged();
             /* The Graph node carries the LABEL, which the acknowledgement's own
              * operation states exactly, so it is corrected in place. */
             return patchGraphLabel('position', id, value, ackRevision, op, GRAPH_KINDS);
@@ -2485,8 +2481,8 @@
             /* The server refuses a Position an Argument targets, so a deletion
              * that got this far was targeted by none -- but a cached Argument
              * list may still have been built when it existed. */
-            prksOfflineMarkArgumentsChanged();
-            prksOfflineMarkResearchGraphCoreChanged();
+            markArgumentsChanged();
+            markResearchGraphCoreChanged();
             return dropped;
         }
 
@@ -2519,12 +2515,12 @@
             if (!store || !await store.isAvailable()) return false;
             if (!result || typeof result.argument_id !== 'string') return false;
             if (!result.changed) return true;
-            prksOfflineMarkArgumentsChanged();
-            prksOfflineMarkPositionsChanged();
+            markArgumentsChanged();
+            markPositionsChanged();
             /* A brand-new Argument is in NO cached Graph snapshot -- the server
              * computed those before it existed -- and must not be invented into
              * one. The snapshots go stale instead. */
-            prksOfflineMarkResearchGraphCoreChanged();
+            markResearchGraphCoreChanged();
             return true;
         }
 
@@ -2574,7 +2570,7 @@
                 /* The body is shown on the Argument's own page and nowhere
                  * else: no index row carries it, and no other record embeds
                  * it. Patching the detail above is the whole consequence. */
-                prksOfflineMarkResearchGraphCoreChanged();
+                markResearchGraphCoreChanged();
                 return true;
             }
             /* A name or a kind, on the other hand, is embedded by every record
@@ -2583,8 +2579,8 @@
              * enumerate those, because nothing it holds says who points at
              * this Argument. So the two domains are fenced, exactly as the
              * ordinary edit has always done. */
-            prksOfflineMarkArgumentsChanged();
-            prksOfflineMarkPositionsChanged();
+            markArgumentsChanged();
+            markPositionsChanged();
             if (field === 'name') {
                 /* The Graph node carries the LABEL, which the acknowledgement's
                  * own operation states exactly, so it is corrected in place. */
@@ -2592,10 +2588,10 @@
                  * label is a required write. */
                 const labelled = await patchGraphLabel('argument', id, value, ackRevision, op,
                     ['research-graph-core']);
-                prksOfflineMarkResearchGraphPeopleChanged();
+                markResearchGraphPeopleChanged();
                 return labelled;
             }
-            prksOfflineMarkResearchGraphCoreChanged();
+            markResearchGraphCoreChanged();
             return true;
         }
 
@@ -2633,8 +2629,8 @@
              * rebuilt here, and the domain is fenced. Positions are untouched:
              * which Works an Argument cites changes nothing a Position shows,
              * which is why the ordinary endpoint does not stale them either. */
-            prksOfflineMarkArgumentsChanged();
-            prksOfflineMarkResearchGraphCoreChanged();
+            markArgumentsChanged();
+            markResearchGraphCoreChanged();
             return true;
         }
 
@@ -2657,9 +2653,9 @@
             /* Targets are the one thing that changes what a POSITION shows --
              * its list of answering Arguments is this relationship read from
              * the other end -- and the Graph's edges are this list too. */
-            prksOfflineMarkArgumentsChanged();
-            prksOfflineMarkPositionsChanged();
-            prksOfflineMarkResearchGraphCoreChanged();
+            markArgumentsChanged();
+            markPositionsChanged();
+            markResearchGraphCoreChanged();
             return true;
         }
 
@@ -2671,9 +2667,9 @@
             const id = result.argument_id;
             const dropped = await dropStaleEntities([['argument', id], ['argument-state', id],
                 ['argument-edit-base', id]]);
-            prksOfflineMarkArgumentsChanged();
-            prksOfflineMarkPositionsChanged();
-            prksOfflineMarkResearchGraphCoreChanged();
+            markArgumentsChanged();
+            markPositionsChanged();
+            markResearchGraphCoreChanged();
             return dropped;
         }
 
@@ -2718,7 +2714,7 @@
              * computed those before it existed -- and must not be invented
              * into one. The snapshots go stale instead, which is what every
              * Concept creation has always done. */
-            if (result.changed) prksOfflineMarkResearchGraphCoreChanged();
+            if (result.changed) markResearchGraphCoreChanged();
             return true;
         }
 
@@ -2876,7 +2872,7 @@
             const dropped = await dropStaleEntities(ends.map(other => ['concept', other]));
             /* The hierarchy IS Graph structure, and edges are not something a
              * client may compute -- the projection has its own rules. */
-            prksOfflineMarkResearchGraphCoreChanged();
+            markResearchGraphCoreChanged();
             return dropped;
         }
 
@@ -2896,7 +2892,7 @@
             /* Its edges went with it, and every other cached Concept detail may
              * have named it. */
             const neighboursDropped = await invalidateConceptNeighbours(id);
-            prksOfflineMarkResearchGraphCoreChanged();
+            markResearchGraphCoreChanged();
             return dropped && neighboursDropped;
         }
 
@@ -3089,9 +3085,9 @@
                     if (!await dropUnprovenEntity('work', workId)) worksDropped = false;
                 }
                 if (members && members.size) {
-                    prksOfflineMarkWorksBrowseChanged();
-                    prksOfflineMarkRecentChanged();
-                    prksOfflineMarkRecentlyAddedChanged();
+                    markWorksBrowseChanged();
+                    markRecentChanged();
+                    markRecentlyAddedChanged();
                 }
                 /* The body is the only list of members, so it stays for the retry. */
                 if (!worksDropped) {
@@ -3157,7 +3153,7 @@
          * waited for, and a projection that names the playlist the video left
          * may itself be gone. */
         function dropMovedPlaylists() {
-            prksOfflineMarkPlaylistsChanged();
+            markPlaylistsChanged();
             return dropStaleKinds(['playlist', 'playlist-state', 'playlist-order-base']);
         }
 
@@ -3241,8 +3237,8 @@
              * just above, and dropping it would cost an offline device the page
              * it had just reordered. */
             if (result.changed) {
-                if (order) prksOfflineMarkPlaylistsIndexChanged();
-                else prksOfflineMarkPlaylistsChanged();
+                if (order) markPlaylistsIndexChanged();
+                else markPlaylistsChanged();
             }
             return true;
         }
@@ -3371,8 +3367,8 @@
                 ...entityPairs('work-tag-options', optionWorks),
                 ...entityPairs('folder', folders),
                 ...entityPairs('folder-tag-options', optionFolders)]);
-            if (works.length) prksOfflineMarkWorksBrowseChanged();
-            if (folders.length) prksOfflineMarkFoldersChanged();
+            if (works.length) markWorksBrowseChanged();
+            if (folders.length) markFoldersChanged();
             return dropped;
         }
 
@@ -3431,8 +3427,8 @@
                 ...entityPairs('work-tag-options', optionWorks),
                 ...entityPairs('folder', folders),
                 ...entityPairs('folder-tag-options', optionFolders)]);
-            if (works.length) prksOfflineMarkWorksBrowseChanged();
-            if (folders.length) prksOfflineMarkFoldersChanged();
+            if (works.length) markWorksBrowseChanged();
+            if (folders.length) markFoldersChanged();
             return dropped;
         }
 
@@ -3932,25 +3928,13 @@
          */
         async function reconcileCreatedWork(result) {
             if (!result || !result.work_id) return false;
-            if (typeof prksMarkWorksBrowseChanged === 'function') {
-                prksMarkWorksBrowseChanged();
-            }
-            if (typeof prksMarkRecentlyAddedChanged === 'function') {
-                prksMarkRecentlyAddedChanged();
-            }
-            if (typeof prksMarkFoldersDomainChanged === 'function') {
-                prksMarkFoldersDomainChanged();
-            }
-            if (result.playlist_id && typeof prksOfflineMarkPlaylistsChanged === 'function') {
-                prksOfflineMarkPlaylistsChanged();
-            }
+            markWorksBrowseChanged();
+            markRecentlyAddedChanged();
+            markFoldersChanged();
+            if (result.playlist_id) markPlaylistsChanged();
             if (typeof result.role_count === 'number' && result.role_count > 0) {
-                if (typeof prksOfflineMarkPeopleChanged === 'function') {
-                    prksOfflineMarkPeopleChanged();
-                }
-                if (typeof prksOfflineMarkPersonGroupsChanged === 'function') {
-                    prksOfflineMarkPersonGroupsChanged();
-                }
+                markPeopleChanged();
+                markPersonGroupsChanged();
             }
             return true;
         }
@@ -4780,6 +4764,136 @@
         }
 
         /**
+         * The one place that spells out what the Concepts offline domain contains,
+         * so every canonical caller that can stale it (Concept mutations,
+         * successful Research Notes saves, Work deletion, Work metadata changes
+         * that alter mention titles) invalidates exactly the same set.
+         */
+        function markConceptsChanged() {
+            return markDomainChanged(DOMAIN_CONCEPTS, {
+                entityKinds: ['concept'],
+                listKeys: [CONCEPTS_LIST_KEY],
+            });
+        }
+        /**
+         * The one place that spells out what the Positions offline domain contains,
+         * so every canonical caller that can stale it invalidates exactly the same
+         * set: Position mutations, plus the Argument mutations whose results are
+         * embedded in a cached Position detail (name/kind/verdict/target
+         * membership). Domains are independent -- this never touches Concepts.
+         */
+        function markPositionsChanged() {
+            return markDomainChanged(DOMAIN_POSITIONS, {
+                entityKinds: ['position'],
+                listKeys: [POSITIONS_LIST_KEY],
+            });
+        }
+        /**
+         * The one place that spells out what the Arguments offline domain contains.
+         * Stances are Arguments with `kind: 'stance'` -- one record family, one
+         * domain, because the read model is fully interconnected (an Argument can
+         * target or respond to a Stance and vice versa). Its cached data embeds
+         * Position names, Work titles, Work authors and note mentions, so a wide
+         * set of canonical callers invalidates it; see AGENTS.md.
+         */
+        function markArgumentsChanged() {
+            return markDomainChanged(DOMAIN_ARGUMENTS, {
+                entityKinds: ['argument'],
+                listKeys: [ARGUMENTS_LIST_KEY],
+            });
+        }
+        /**
+         * The one place that spells out what the People offline domain contains.
+         * A cached Person embeds Work-card summaries, role assignments and Group
+         * memberships, so it is staled by a wide set of canonical callers -- every
+         * Work-role mutation (not just Author), Work metadata/status/PDF changes,
+         * and Group membership/rename/deletion. See AGENTS.md.
+         */
+        function markPeopleChanged() {
+            return markDomainChanged(DOMAIN_PEOPLE, {
+                entityKinds: ['person'],
+                listKeys: [PEOPLE_LIST_KEY],
+            });
+        }
+        function markPersonGroupsChanged() {
+            return markDomainChanged(DOMAIN_PERSON_GROUPS, {
+                entityKinds: ['person-group'],
+                listKeys: [PERSON_GROUPS_LIST_KEY],
+            });
+        }
+        function markFoldersChanged() {
+            return markDomainChanged(DOMAIN_FOLDERS, {
+                entityKinds: ['folder'],
+                listKeys: [FOLDERS_LIST_KEY],
+            });
+        }
+        function markWorksBrowseChanged() {
+            return markDomainChanged(DOMAIN_WORKS_BROWSE, {
+                entityKinds: [], listKeys: [WORKS_BROWSE_LIST_KEY],
+            });
+        }
+        function markRecentChanged() {
+            return markDomainChanged(DOMAIN_RECENT, {
+                entityKinds: [], listKeys: [RECENT_LIST_KEY],
+            });
+        }
+        function markRecentlyAddedChanged() {
+            return markDomainChanged(DOMAIN_RECENTLY_ADDED, {
+                entityKinds: [], listKeys: [RECENTLY_ADDED_LIST_KEY],
+            });
+        }
+        function markPlaylistsChanged() {
+            return markDomainChanged(DOMAIN_PLAYLISTS, {
+                entityKinds: ['playlist'],
+                listKeys: [PLAYLISTS_LIST_KEY],
+            });
+        }
+        /* The index alone, for a change whose effect on the playlists themselves
+         * this device can state exactly. Reordering bumps `updated_at`, which
+         * reorders the index -- but the new ORDER is in the acknowledgement, so the
+         * playlist's own snapshot is patched rather than thrown away. Dropping it
+         * would cost an offline device the page it had just reordered. */
+        function markPlaylistsIndexChanged() {
+            return markDomainChanged(DOMAIN_PLAYLISTS, {
+                entityKinds: [], listKeys: [PLAYLISTS_LIST_KEY],
+            });
+        }
+        function markResearchGraphCoreChanged() {
+            return markDomainChanged(DOMAIN_RESEARCH_GRAPH_CORE, {
+                entityKinds: [DOMAIN_RESEARCH_GRAPH_CORE], listKeys: [],
+            });
+        }
+        function markResearchGraphPeopleChanged() {
+            return markDomainChanged(DOMAIN_RESEARCH_GRAPH_PEOPLE, {
+                entityKinds: [DOMAIN_RESEARCH_GRAPH_PEOPLE], listKeys: [],
+            });
+        }
+        function markTagsChanged() {
+            return markDomainChanged(DOMAIN_TAGS, { entityKinds: [], listKeys: [TAGS_LIST_KEY] });
+        }
+        /**
+         * What a Work-role change stales beyond the Work itself. Every role
+         * reaches People and Person Groups; an Author also reaches cached
+         * Argument source authors. A Work card's credit line is
+         * linked_authors -> author_text -> primary_editor, so an Author or
+         * Editor also reaches Folders and the browse lists: a patched card
+         * cannot hold the server's credit order.
+         * @param {unknown} roleType
+         */
+        function markWorkRoleDependenciesChanged(roleType) {
+            markPersonGroupsChanged();
+            markPeopleChanged();
+            const role = String(roleType || '').trim();
+            if (role === 'Author') markArgumentsChanged();
+            if (role === 'Author' || role === 'Editor') {
+                markFoldersChanged();
+                markWorksBrowseChanged();
+                markRecentChanged();
+                markRecentlyAddedChanged();
+            }
+        }
+
+        /**
          * Publish a list snapshot without delaying the caller.
          * A same-generation sweep still in progress must finish its delete
          * first, or the write is refused and Recent stays empty. An older
@@ -5068,6 +5182,21 @@
             invalidateList: invalidateList,
             markEntityChanged: markEntityChanged,
             markDomainChanged: markDomainChanged,
+            markConceptsChanged,
+            markPositionsChanged,
+            markArgumentsChanged,
+            markPeopleChanged,
+            markPersonGroupsChanged,
+            markFoldersChanged,
+            markWorksBrowseChanged,
+            markRecentChanged,
+            markRecentlyAddedChanged,
+            markPlaylistsChanged,
+            markPlaylistsIndexChanged,
+            markResearchGraphCoreChanged,
+            markResearchGraphPeopleChanged,
+            markTagsChanged,
+            markWorkRoleDependenciesChanged,
             currentDomainGeneration: currentDomainGeneration,
             isDomainBlocked: isDomainBlocked,
             isMutationBlocked: isMutationBlocked,
@@ -5205,111 +5334,6 @@
     function prksOfflineIsDomainBlocked(domain) {
         return production.isDomainBlocked(domain);
     }
-    /**
-     * The one place that spells out what the Concepts offline domain contains,
-     * so every canonical caller that can stale it (Concept mutations,
-     * successful Research Notes saves, Work deletion, Work metadata changes
-     * that alter mention titles) invalidates exactly the same set.
-     */
-    function prksOfflineMarkConceptsChanged() {
-        return production.markDomainChanged(DOMAIN_CONCEPTS, {
-            entityKinds: ['concept'],
-            listKeys: [CONCEPTS_LIST_KEY],
-        });
-    }
-    /**
-     * The one place that spells out what the Positions offline domain contains,
-     * so every canonical caller that can stale it invalidates exactly the same
-     * set: Position mutations, plus the Argument mutations whose results are
-     * embedded in a cached Position detail (name/kind/verdict/target
-     * membership). Domains are independent -- this never touches Concepts.
-     */
-    function prksOfflineMarkPositionsChanged() {
-        return production.markDomainChanged(DOMAIN_POSITIONS, {
-            entityKinds: ['position'],
-            listKeys: [POSITIONS_LIST_KEY],
-        });
-    }
-    /**
-     * The one place that spells out what the Arguments offline domain contains.
-     * Stances are Arguments with `kind: 'stance'` -- one record family, one
-     * domain, because the read model is fully interconnected (an Argument can
-     * target or respond to a Stance and vice versa). Its cached data embeds
-     * Position names, Work titles, Work authors and note mentions, so a wide
-     * set of canonical callers invalidates it; see AGENTS.md.
-     */
-    function prksOfflineMarkArgumentsChanged() {
-        return production.markDomainChanged(DOMAIN_ARGUMENTS, {
-            entityKinds: ['argument'],
-            listKeys: [ARGUMENTS_LIST_KEY],
-        });
-    }
-    /**
-     * The one place that spells out what the People offline domain contains.
-     * A cached Person embeds Work-card summaries, role assignments and Group
-     * memberships, so it is staled by a wide set of canonical callers -- every
-     * Work-role mutation (not just Author), Work metadata/status/PDF changes,
-     * and Group membership/rename/deletion. See AGENTS.md.
-     */
-    function prksOfflineMarkPeopleChanged() {
-        return production.markDomainChanged(DOMAIN_PEOPLE, {
-            entityKinds: ['person'],
-            listKeys: [PEOPLE_LIST_KEY],
-        });
-    }
-    function prksOfflineMarkPersonGroupsChanged() {
-        return production.markDomainChanged(DOMAIN_PERSON_GROUPS, {
-            entityKinds: ['person-group'],
-            listKeys: [PERSON_GROUPS_LIST_KEY],
-        });
-    }
-    function prksOfflineMarkFoldersChanged() {
-        return production.markDomainChanged(DOMAIN_FOLDERS, {
-            entityKinds: ['folder'],
-            listKeys: [FOLDERS_LIST_KEY],
-        });
-    }
-    function prksOfflineMarkWorksBrowseChanged() {
-        return production.markDomainChanged(DOMAIN_WORKS_BROWSE, {
-            entityKinds: [], listKeys: [WORKS_BROWSE_LIST_KEY],
-        });
-    }
-    function prksOfflineMarkRecentChanged() {
-        return production.markDomainChanged(DOMAIN_RECENT, {
-            entityKinds: [], listKeys: [RECENT_LIST_KEY],
-        });
-    }
-    function prksOfflineMarkRecentlyAddedChanged() {
-        return production.markDomainChanged(DOMAIN_RECENTLY_ADDED, {
-            entityKinds: [], listKeys: [RECENTLY_ADDED_LIST_KEY],
-        });
-    }
-    function prksOfflineMarkPlaylistsChanged() {
-        return production.markDomainChanged(DOMAIN_PLAYLISTS, {
-            entityKinds: ['playlist'],
-            listKeys: [PLAYLISTS_LIST_KEY],
-        });
-    }
-    /* The index alone, for a change whose effect on the playlists themselves
-     * this device can state exactly. Reordering bumps `updated_at`, which
-     * reorders the index -- but the new ORDER is in the acknowledgement, so the
-     * playlist's own snapshot is patched rather than thrown away. Dropping it
-     * would cost an offline device the page it had just reordered. */
-    function prksOfflineMarkPlaylistsIndexChanged() {
-        return production.markDomainChanged(DOMAIN_PLAYLISTS, {
-            entityKinds: [], listKeys: [PLAYLISTS_LIST_KEY],
-        });
-    }
-    function prksOfflineMarkResearchGraphCoreChanged() {
-        return production.markDomainChanged(DOMAIN_RESEARCH_GRAPH_CORE, {
-            entityKinds: [DOMAIN_RESEARCH_GRAPH_CORE], listKeys: [],
-        });
-    }
-    function prksOfflineMarkResearchGraphPeopleChanged() {
-        return production.markDomainChanged(DOMAIN_RESEARCH_GRAPH_PEOPLE, {
-            entityKinds: [DOMAIN_RESEARCH_GRAPH_PEOPLE], listKeys: [],
-        });
-    }
     /** @param {string} [message] */
     function prksOfflineGuardMutation(message) {
         return production.guardMutation(message);
@@ -5325,8 +5349,8 @@
         createPrksOfflineRuntime: createPrksOfflineRuntime,
         PRKS_OFFLINE_DOMAIN_RESEARCH_GRAPH_CORE: DOMAIN_RESEARCH_GRAPH_CORE,
         PRKS_OFFLINE_DOMAIN_RESEARCH_GRAPH_PEOPLE: DOMAIN_RESEARCH_GRAPH_PEOPLE,
-        prksOfflineMarkResearchGraphCoreChanged: prksOfflineMarkResearchGraphCoreChanged,
-        prksOfflineMarkResearchGraphPeopleChanged: prksOfflineMarkResearchGraphPeopleChanged,
+        prksOfflineMarkResearchGraphCoreChanged: production.markResearchGraphCoreChanged,
+        prksOfflineMarkResearchGraphPeopleChanged: production.markResearchGraphPeopleChanged,
         prksOfflineFormatCachedAt: formatCachedAt,
         prksOfflineRuntimeInit: prksOfflineRuntimeInit,
         prksOfflineRuntimeState: prksOfflineRuntimeState,
@@ -5393,20 +5417,21 @@
         prksOfflineReconcilePersonGroupField: production.reconcilePersonGroupField,
         prksOfflineReconcilePersonGroupMember: production.reconcilePersonGroupMember,
         prksOfflineReconcileDeletedPersonGroup: production.reconcileDeletedPersonGroup,
-        prksOfflineMarkTagsChanged: () => production.markDomainChanged('tags', { entityKinds: [], listKeys: ['tags:index'] }),
+        prksOfflineMarkTagsChanged: production.markTagsChanged,
+        prksOfflineMarkWorkRoleDependenciesChanged: production.markWorkRoleDependenciesChanged,
         prksOfflineCacheEntityIfCurrent: prksOfflineCacheEntityIfCurrent,
         prksOfflineInvalidateEntity: prksOfflineInvalidateEntity,
         prksOfflineInvalidateList: prksOfflineInvalidateList,
         prksOfflineMarkEntityChanged: prksOfflineMarkEntityChanged,
         prksOfflineDomainGeneration: prksOfflineDomainGeneration,
         prksOfflineIsDomainBlocked: prksOfflineIsDomainBlocked,
-        prksOfflineMarkConceptsChanged: prksOfflineMarkConceptsChanged,
-        prksOfflineMarkPositionsChanged: prksOfflineMarkPositionsChanged,
-        prksOfflineMarkArgumentsChanged: prksOfflineMarkArgumentsChanged,
-        prksOfflineMarkPeopleChanged: prksOfflineMarkPeopleChanged,
-        prksOfflineMarkPersonGroupsChanged: prksOfflineMarkPersonGroupsChanged,
-        prksOfflineMarkPlaylistsChanged: prksOfflineMarkPlaylistsChanged,
-        prksOfflineMarkPlaylistsIndexChanged: prksOfflineMarkPlaylistsIndexChanged,
+        prksOfflineMarkConceptsChanged: production.markConceptsChanged,
+        prksOfflineMarkPositionsChanged: production.markPositionsChanged,
+        prksOfflineMarkArgumentsChanged: production.markArgumentsChanged,
+        prksOfflineMarkPeopleChanged: production.markPeopleChanged,
+        prksOfflineMarkPersonGroupsChanged: production.markPersonGroupsChanged,
+        prksOfflineMarkPlaylistsChanged: production.markPlaylistsChanged,
+        prksOfflineMarkPlaylistsIndexChanged: production.markPlaylistsIndexChanged,
         prksOfflineGuardMutation: prksOfflineGuardMutation,
         prksOfflineDiagnostics: prksOfflineDiagnostics,
         prksOfflineClearCache: prksOfflineClearCache,
@@ -5430,16 +5455,16 @@
         PRKS_OFFLINE_PLAYLISTS_LIST_KEY: PLAYLISTS_LIST_KEY,
         PRKS_OFFLINE_DOMAIN_FOLDERS: DOMAIN_FOLDERS,
         PRKS_OFFLINE_FOLDERS_LIST_KEY: FOLDERS_LIST_KEY,
-        prksOfflineMarkFoldersChanged: prksOfflineMarkFoldersChanged,
+        prksOfflineMarkFoldersChanged: production.markFoldersChanged,
         PRKS_OFFLINE_DOMAIN_WORKS_BROWSE: DOMAIN_WORKS_BROWSE,
         PRKS_OFFLINE_WORKS_BROWSE_LIST_KEY: WORKS_BROWSE_LIST_KEY,
-        prksOfflineMarkWorksBrowseChanged: prksOfflineMarkWorksBrowseChanged,
+        prksOfflineMarkWorksBrowseChanged: production.markWorksBrowseChanged,
         PRKS_OFFLINE_DOMAIN_RECENT: DOMAIN_RECENT,
         PRKS_OFFLINE_RECENT_LIST_KEY: RECENT_LIST_KEY,
-        prksOfflineMarkRecentChanged: prksOfflineMarkRecentChanged,
+        prksOfflineMarkRecentChanged: production.markRecentChanged,
         PRKS_OFFLINE_DOMAIN_RECENTLY_ADDED: DOMAIN_RECENTLY_ADDED,
         PRKS_OFFLINE_RECENTLY_ADDED_LIST_KEY: RECENTLY_ADDED_LIST_KEY,
-        prksOfflineMarkRecentlyAddedChanged: prksOfflineMarkRecentlyAddedChanged,
+        prksOfflineMarkRecentlyAddedChanged: production.markRecentlyAddedChanged,
     };
 
     Object.assign(root, api);

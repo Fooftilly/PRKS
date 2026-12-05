@@ -132,7 +132,7 @@ class PositionSyncFrontendTests(unittest.TestCase):
         at = runtime.index('async function reconcilePositionField(')
         body = runtime[at: runtime.index('\n        /**', at)]
         self.assertIn("if (field !== 'name' || !result.changed) return true;", body)
-        self.assertIn('prksOfflineMarkArgumentsChanged();', body)
+        self.assertIn('markArgumentsChanged();', body)
         self.assertIn("patchGraphLabel('position', id, value,", body)
 
     def test_no_position_surface_guards_connectivity_any_more(self):

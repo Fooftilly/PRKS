@@ -2,13 +2,6 @@
  * guarded with `typeof`, so each is declared as possibly absent.
  * Checked by tsconfig.classic-sync.json. */
 
-/* Coherence markers from frontend/js/api.js. */
-declare const prksMarkResearchGraphCoreChanged: (() => void) | undefined
-declare const prksMarkFoldersDomainChanged: (() => void) | undefined
-declare const prksMarkWorkBrowseDisplayChanged: (() => void) | undefined
-declare const prksMarkWorksBrowseChanged: (() => void) | undefined
-declare const prksMarkRecentlyAddedChanged: (() => void) | undefined
-
 /* Node, where the self-tests load these files as CommonJS modules. */
 declare const Buffer: { byteLength(text: string, encoding: 'utf8'): number } | undefined
 declare const require: ((id: string) => unknown) | undefined
@@ -33,7 +26,6 @@ declare var prksIsPersonShape: ((value: unknown, personId: string) => boolean) |
 declare var prksPersonFieldRevisions: ((person: unknown) => Record<string, number> | null) | undefined
 declare var prksApplyPlaylistOrder: ((items: unknown, workIds: readonly unknown[]) => PrksRow[]) | undefined
 declare var prksArgumentListEditValue: ((name: 'sources' | 'targets', rows: unknown) => string) | undefined
-declare var prksMarkWorkRoleDependenciesChanged: ((roleType: string) => void) | undefined
 declare var prksAlertMessage: ((message: string, title?: string) => void) | undefined
 declare var prksCanonicalWorkSource: ((url: unknown) => { source_url: string } | null) | undefined
 declare var prksIsValidYoutubeUrl: ((url: string) => boolean) | undefined
