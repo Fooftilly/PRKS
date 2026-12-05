@@ -41,6 +41,7 @@ import {
   unreadableRecordText,
 } from './diagnostics-labels'
 import { lengthText, pipelineText, typedAtText } from './labels'
+import { t } from '../../i18n'
 
 /** Characters shown inline; Copy and Download always carry the whole text. */
 const PREVIEW_CHARS = 200_000
@@ -360,7 +361,7 @@ async function discard(row: Row): Promise<void> {
         <label v-if="opened[row.key]" class="editor-recovery-diag__text-wrap">
           <span class="prks-sr-only">Recovered text</span>
           <textarea class="prks-input editor-recovery-diag__text" readonly :value="opened[row.key]!.text" data-prks-role="editor-recovery-diag-text"></textarea>
-          <span v-if="opened[row.key]!.truncated" class="prks-settings-hint">Showing the first {{ PREVIEW_CHARS.toLocaleString() }} characters. Copy or Download carries the whole text.</span>
+          <span v-if="opened[row.key]!.truncated" class="prks-settings-hint">{{ t('editorRecovery.previewTruncated', { limit: PREVIEW_CHARS }) }}</span>
         </label>
       </li>
     </ul>

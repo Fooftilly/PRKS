@@ -3,6 +3,7 @@
  * is reserved for what the server acknowledged, and queued work keeps the
  * existing "waiting to sync" language.
  */
+import { formatters, t } from '../../i18n'
 import type { RecoveryCandidateView, RecoveryCurrentNote, RecoveryNoticeView } from './types'
 
 export function noticeText(view: RecoveryNoticeView, subject: string): string {
@@ -122,18 +123,16 @@ export function currentNoteText(current: RecoveryCurrentNote): string {
 export function queueText(current: RecoveryCurrentNote): string {
   if (current.queue === 'unknown') return 'Changes waiting to sync could not be read'
   if (current.queue === 'none') return current.unsaved ? 'This editor has unsaved changes' : 'Nothing waiting to sync'
-  const n = current.queued
-  return `${n} change${n === 1 ? '' : 's'} waiting to sync${current.unsaved ? '; this editor also has unsaved changes' : ''}`
+  const count = current.queued
+  return current.unsaved ? t('editorRecovery.queuedChangesAndUnsaved', { count }) : t('editorRecovery.queuedChanges', { count })
 }
 
 export function typedAtText(at: number): string {
-  const date = new Date(at)
-  if (Number.isNaN(date.getTime())) return 'Unknown time'
-  return date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+  return formatters().dateTime(at) || t('editorRecovery.unknownTime')
 }
 
 export function lengthText(length: number): string {
-  return `${length.toLocaleString()} character${length === 1 ? '' : 's'}`
+  return t('editorRecovery.characters', { count: length })
 }
 
 export function failureText(code: string): string {

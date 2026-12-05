@@ -42,6 +42,8 @@ type MergeAttempt = ({ work_id: string, target_work_id: string } | { person_id: 
   & { attempt_id: string }
 
 interface PrksClassicGlobals {
+  /** The page's one message runtime, installed by `frontend/js/i18n.js` (`src/i18n/runtime-entry.ts`). */
+  prksI18n?: import('./src/i18n/runtime').PrksI18nRuntime
   requestModalClose?: (reason?: string) => boolean
   prksDismissModalInnerEscapeLayer?: () => boolean
   prksCloseStandalonePageModal?: (modal: Element) => boolean

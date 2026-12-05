@@ -1,0 +1,374 @@
+/**
+ * Finds user-facing text that does not come from the message catalog.
+ *
+ *   node scripts/i18n-hardcoded.mjs                     report findings against the baseline
+ *   node scripts/i18n-hardcoded.mjs --write-baseline    lower baseline counts to the current counts
+ *   node scripts/i18n-hardcoded.mjs --list <file>       print the findings of one file
+ *
+ * The baseline (`src/i18n/untranslated-baseline.json`) records how many
+ * findings each not-yet-migrated file still has. It only shrinks: a file
+ * whose count goes up, or a file that is not in it, fails
+ * `src/i18n/hardcoded-strings.test.ts`. `--write-baseline` refuses to raise a
+ * count unless `--accept-new` is given, which is only for a change to these
+ * rules.
+ *
+ * A deliberate literal (a sample value, a technical term) is exempted at the
+ * site: `translate="no"` on the element, or an `i18n-exempt: <reason>`
+ * comment on the same or the previous line.
+ */
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import ts from 'typescript'
+import { parse as parseSfc } from 'vue/compiler-sfc'
+
+const appRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
+const repoRoot = join(appRoot, '..')
+export const BASELINE_PATH = join(appRoot, 'src/i18n/untranslated-baseline.json')
+
+const LETTER = /\p{L}/u
+const TOKEN = /^[a-z0-9_.:/#?=&%@+*[\]-]+$/
+const EXEMPT_TEXT = new Set(['PRKS'])
+const SKIP_TAGS = new Set(['code', 'kbd', 'samp', 'pre', 'script', 'style', 'svg', 'math'])
+
+/** Attributes and component props whose value a person reads. */
+const USER_ATTRIBUTES = new Set([
+  'alt',
+  'title',
+  'placeholder',
+  'label',
+  'aria-label',
+  'aria-description',
+  'aria-placeholder',
+  'aria-roledescription',
+  'aria-valuetext',
+  'heading',
+  'message',
+  'description',
+  'hint',
+  'help',
+  'caption',
+  'subtitle',
+  'empty-text',
+  'confirm-label',
+  'cancel-label',
+  'legend',
+  'summary',
+  'tooltip',
+])
+const USER_PROPERTIES = new Set([
+  'textContent',
+  'innerText',
+  'title',
+  'placeholder',
+  'alt',
+  'ariaLabel',
+  'label',
+  'innerHTML',
+  'outerHTML',
+])
+const USER_OBJECT_KEYS = new Set([
+  'label',
+  'title',
+  'message',
+  'heading',
+  'description',
+  'placeholder',
+  'ariaLabel',
+  'hint',
+  'help',
+  'text',
+  'emptyText',
+  'confirmLabel',
+  'cancelLabel',
+  'subtitle',
+  'tooltip',
+  'caption',
+  'legend',
+  'summary',
+  'detail',
+])
+const DIALOG_CALL = /^(alert|confirm|prompt|prks\w*(Alert|Confirm|Prompt|Announce)\w*)$/
+const HTML_ATTRIBUTE = /\b(title|aria-label|aria-description|placeholder|alt)\s*=\s*"([^"]*)"/g
+
+function kebab(name) {
+  return name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
+}
+
+function isUserText(text, { prose }) {
+  const value = text.replace(/\0/g, ' ').replace(/\s+/g, ' ').trim()
+  if (!value || !LETTER.test(value) || EXEMPT_TEXT.has(value)) return false
+  if (!prose && TOKEN.test(value)) return false
+  if (/^&[a-z]+;$/.test(value)) return false
+  return true
+}
+
+/** The text a person would see in an HTML string, with `\0` where an expression goes. */
+function htmlTextPieces(html) {
+  const pieces = []
+  for (const m of html.matchAll(HTML_ATTRIBUTE)) pieces.push(m[2])
+  const text = html.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[^>]*>/g, '\0')
+  for (const chunk of text.split('\0')) pieces.push(chunk)
+  return pieces
+}
+
+function exemptAt(sourceText, line) {
+  const lines = sourceText.split('\n')
+  return /i18n-exempt/.test(lines[line] ?? '') || /i18n-exempt/.test(lines[line - 1] ?? '')
+}
+
+/** String pieces an expression yields directly (literals, templates, conditionals, concatenation). */
+function literalPieces(node, out = []) {
+  if (!node) return out
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) out.push({ node, text: node.text })
+  else if (ts.isTemplateExpression(node)) {
+    out.push({ node, text: [node.head.text, ...node.templateSpans.map((span) => span.literal.text)].join('\0') })
+  } else if (ts.isConditionalExpression(node)) {
+    literalPieces(node.whenTrue, out)
+    literalPieces(node.whenFalse, out)
+  } else if (ts.isBinaryExpression(node) && [ts.SyntaxKind.PlusToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(node.operatorToken.kind)) {
+    literalPieces(node.left, out)
+    literalPieces(node.right, out)
+  } else if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node)) literalPieces(node.expression, out)
+  return out
+}
+
+function calleeName(expr) {
+  if (ts.isIdentifier(expr)) return expr.text
+  if (ts.isPropertyAccessExpression(expr)) return expr.name.text
+  return ''
+}
+
+/** Findings in TypeScript or classic JavaScript source; `lineOffset` places an SFC script block. */
+export function scanScript(text, { fileName = 'x.ts', lineOffset = 0, fullText = text } = {}) {
+  const kind = fileName.endsWith('.js') ? ts.ScriptKind.JS : ts.ScriptKind.TS
+  const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, kind)
+  const findings = []
+  function report(node, pieceText, html) {
+    const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + lineOffset
+    if (exemptAt(fullText, line)) return
+    const pieces = html ? htmlTextPieces(pieceText) : pieceText.split('\0')
+    for (const piece of pieces) {
+      if (isUserText(piece, { prose: html })) findings.push({ line: line + 1, text: piece.replace(/\s+/g, ' ').trim() })
+    }
+  }
+  function visit(node) {
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(node.left)) {
+      const name = node.left.name.text
+      if (USER_PROPERTIES.has(name)) {
+        const html = name === 'innerHTML' || name === 'outerHTML'
+        for (const piece of literalPieces(node.right)) report(piece.node, piece.text, html)
+      }
+    } else if (ts.isCallExpression(node)) {
+      const name = calleeName(node.expression)
+      const [first, second] = node.arguments
+      if (name === 'setAttribute' && first && ts.isStringLiteral(first) && USER_ATTRIBUTES.has(first.text)) {
+        for (const piece of literalPieces(second)) report(piece.node, piece.text, false)
+      } else if (name === 'insertAdjacentHTML') {
+        for (const piece of literalPieces(second)) report(piece.node, piece.text, true)
+      } else if (name === 'createTextNode' || DIALOG_CALL.test(name)) {
+        for (const arg of node.arguments) for (const piece of literalPieces(arg)) report(piece.node, piece.text, false)
+      }
+    } else if (ts.isReturnStatement(node) && node.expression) {
+      for (const piece of literalPieces(node.expression)) report(piece.node, piece.text, false)
+    } else if (ts.isPropertyAssignment(node) && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) && USER_OBJECT_KEYS.has(node.name.text)) {
+      for (const piece of literalPieces(node.initializer)) report(piece.node, piece.text, false)
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(source)
+  return findings
+}
+
+/** String literals inside one template expression, outside `t()` arguments. */
+function expressionLiterals(exp) {
+  const source = ts.createSourceFile('e.ts', `(${exp})`, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+  const out = []
+  function visit(node) {
+    if (ts.isCallExpression(node) && /^\$?t$/.test(calleeName(node.expression))) return
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) out.push(node.text)
+    else if (ts.isTemplateExpression(node)) out.push([node.head.text, ...node.templateSpans.map((s) => s.literal.text)].join('\0'))
+    // Comparison operands are values, not text: `status === 'Open'`.
+    if (ts.isBinaryExpression(node) && [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken].includes(node.operatorToken.kind)) return
+    ts.forEachChild(node, visit)
+  }
+  visit(source)
+  return out
+}
+
+/** Findings in a template AST (Vue SFC template or a plain HTML page). */
+function scanTemplateAst(root, fullText, lineOffset = 0) {
+  const findings = []
+  function add(loc, text, prose) {
+    const line = loc.start.line - 1 + lineOffset
+    if (exemptAt(fullText, line)) return
+    for (const piece of text.split('\0')) {
+      if (isUserText(piece, { prose })) findings.push({ line: line + 1, text: piece.replace(/\s+/g, ' ').trim() })
+    }
+  }
+  function visit(node, skipped) {
+    if (node.type === 1) {
+      const skip =
+        skipped ||
+        SKIP_TAGS.has(node.tag) ||
+        node.props.some((p) => p.type === 6 && p.name === 'translate' && p.value?.content === 'no')
+      if (!skip) {
+        for (const prop of node.props) {
+          if (prop.type === 6 && USER_ATTRIBUTES.has(kebab(prop.name)) && prop.value) add(prop.loc, prop.value.content, true)
+          if (prop.type === 7 && prop.name === 'bind' && prop.arg?.type === 4 && prop.arg.isStatic && USER_ATTRIBUTES.has(kebab(prop.arg.content)) && prop.exp?.type === 4) {
+            for (const text of expressionLiterals(prop.exp.content)) add(prop.loc, text, false)
+          }
+        }
+      }
+      for (const child of node.children) visit(child, skip)
+    } else if (node.type === 2) {
+      if (!skipped) add(node.loc, node.content, true)
+    } else if (node.type === 5) {
+      if (!skipped && node.content?.type === 4) for (const text of expressionLiterals(node.content.content)) add(node.loc, text, false)
+    } else if (node.children) {
+      for (const child of node.children) visit(child, skipped)
+    }
+  }
+  visit(root, false)
+  return findings
+}
+
+export function scanVue(text, fileName = 'x.vue') {
+  const { descriptor } = parseSfc(text, { filename: fileName })
+  const findings = []
+  if (descriptor.template?.ast) findings.push(...scanTemplateAst(descriptor.template.ast, text))
+  for (const block of [descriptor.script, descriptor.scriptSetup]) {
+    if (!block) continue
+    findings.push(...scanScript(block.content, { fileName: 'x.ts', lineOffset: block.loc.start.line - 1, fullText: text }))
+  }
+  return findings
+}
+
+/** A page's `<title>` and `<body>`; the body is parsed as a Vue template, which reads plain HTML. */
+export function scanHtml(text) {
+  const findings = []
+  const title = /<title([^>]*)>([^<]*)<\/title>/.exec(text)
+  if (title && !title[1].includes('data-i18n') && isUserText(title[2], { prose: true })) {
+    findings.push({ line: text.slice(0, title.index).split('\n').length, text: title[2].trim() })
+  }
+  const body = /<body[^>]*>([\s\S]*)<\/body>/.exec(text)
+  const inner = body ? body[1] : text
+  const start = body ? body.index + body[0].indexOf('>') + 1 : 0
+  const lineOffset = text.slice(0, start).split('\n').length - 1
+  const { descriptor } = parseSfc(`<template>${inner}</template>`, { filename: 'page.vue' })
+  if (descriptor.template?.ast) findings.push(...scanTemplateAst(descriptor.template.ast, text, lineOffset))
+  return findings
+}
+
+export function scanFile(path, text) {
+  if (path.endsWith('.vue')) return scanVue(text, path)
+  if (path.endsWith('.html')) return scanHtml(text)
+  return scanScript(text, { fileName: path })
+}
+
+function walk(dir, accept, out = []) {
+  if (!existsSync(dir)) return out
+  for (const name of readdirSync(dir)) {
+    if (name === 'node_modules' || name.startsWith('.')) continue
+    const path = join(dir, name)
+    if (statSync(path).isDirectory()) walk(path, accept, out)
+    else if (accept(path)) out.push(path)
+  }
+  return out
+}
+
+/** `frontend/js` files that the `frontend-app` build writes; their TypeScript sources are scanned instead. */
+function generatedClassicScripts(root) {
+  const names = new Set()
+  for (const file of readdirSync(join(root, 'frontend-app/scripts'))) {
+    if (!/^build-.*\.mjs$/.test(file)) continue
+    const text = readFileSync(join(root, 'frontend-app/scripts', file), 'utf8')
+    for (const m of text.matchAll(/fileName: '([^']+\.js)'/g)) names.add(`frontend/js/${m[1]}`)
+  }
+  return names
+}
+
+/** The files the check covers, repository-relative. */
+export function scannedFiles(root = repoRoot) {
+  const rel = (p) => relative(root, p).split('\\').join('/')
+  const generated = generatedClassicScripts(root)
+  const app = walk(join(root, 'frontend-app/src'), (p) => {
+    const r = rel(p)
+    return (
+      /\.(ts|vue)$/.test(r) &&
+      !/\.(test|stories|d)\.ts$/.test(r) &&
+      !r.includes('/test-support/') &&
+      !r.startsWith('frontend-app/src/i18n/') &&
+      !r.startsWith('frontend-app/src/api/generated/')
+    )
+  })
+  const classic = walk(join(root, 'frontend/js'), (p) => p.endsWith('.js') && !generated.has(rel(p)))
+  const pages = ['frontend/index.html', 'frontend/setup.html'].map((p) => join(root, p)).filter(existsSync)
+  return [...app, ...classic, ...pages].map(rel).sort((a, b) => (a < b ? -1 : 1))
+}
+
+/** `{ file: count }` for every scanned file with findings. */
+export function currentCounts(root = repoRoot) {
+  const counts = {}
+  for (const file of scannedFiles(root)) {
+    const n = scanFile(file, readFileSync(join(root, file), 'utf8')).length
+    if (n) counts[file] = n
+  }
+  return counts
+}
+
+export function readBaseline(path = BASELINE_PATH) {
+  if (!existsSync(path)) return {}
+  return JSON.parse(readFileSync(path, 'utf8')).files ?? {}
+}
+
+/** Lines describing every file whose count differs from the baseline. */
+export function compareWithBaseline(counts, baseline) {
+  const problems = []
+  for (const [file, n] of Object.entries(counts)) {
+    const allowed = baseline[file] ?? 0
+    if (n > allowed) {
+      problems.push(
+        `${file}: ${n} hard-coded user-facing strings, baseline ${allowed}. Use t() from src/i18n (classic: prksI18n.t). ` +
+          'List them with `node scripts/i18n-hardcoded.mjs --list ' + file + '`.',
+      )
+    }
+  }
+  for (const [file, allowed] of Object.entries(baseline)) {
+    const n = counts[file] ?? 0
+    if (n < allowed) problems.push(`${file}: ${n} findings, baseline ${allowed}. Lower the baseline: \`npm run i18n:baseline\`.`)
+  }
+  return problems
+}
+
+export function renderBaseline(counts) {
+  const files = Object.fromEntries(Object.entries(counts).sort(([a], [b]) => (a < b ? -1 : 1)))
+  const total = Object.values(files).reduce((a, b) => a + b, 0)
+  return JSON.stringify({ comment: 'Not yet internationalized. Counts only shrink.', total, files }, null, 2) + '\n'
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const args = process.argv.slice(2)
+  if (args[0] === '--list') {
+    const file = args[1]
+    for (const f of scanFile(file, readFileSync(join(repoRoot, file), 'utf8'))) console.log(`${file}:${f.line}: ${f.text}`)
+    process.exit(0)
+  }
+  const counts = currentCounts()
+  const baseline = readBaseline()
+  if (args.includes('--write-baseline')) {
+    const raised = Object.entries(counts).filter(([file, n]) => n > (baseline[file] ?? 0))
+    if (raised.length && !args.includes('--accept-new')) {
+      console.error(raised.map(([file, n]) => `${file}: ${n} > ${baseline[file] ?? 0}`).join('\n'))
+      console.error('The baseline only shrinks. Translate these strings instead.')
+      process.exit(1)
+    }
+    writeFileSync(BASELINE_PATH, renderBaseline(counts))
+    process.exit(0)
+  }
+  const problems = compareWithBaseline(counts, baseline)
+  if (problems.length) {
+    console.error(problems.join('\n'))
+    process.exit(1)
+  }
+}

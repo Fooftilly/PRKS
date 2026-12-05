@@ -7,6 +7,7 @@ Where things are documented:
 - `README.md`: exact run, configuration and safety contracts (host/port, Docker, env vars, auth).
 - `docs/wiki/`: current feature and user behavior; it is the source of the GitHub Wiki (published by `.github/workflows/publish-wiki.yml`; never edit the rendered wiki alone).
 - `DESIGN.md`: UI and interaction authority. Read only the sections for the component you change.
+- `docs/i18n.md`: interface text, message catalogs, locale fallback and formatting. User-facing text in new or changed UI comes from the catalog.
 - `docs/local-first-rollout-status.md`: current offline/sync status.
 - `docs/postgresql-architecture.md`, `docs/storage-architecture.md`: design authority for persistence and storage.
 - Roadmap issues #179, #310 and #311: accepted long-term direction.

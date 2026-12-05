@@ -828,6 +828,22 @@ def build_dependency_manifest(repo_root: Path | None = None) -> dict[str, Any]:
             }
         )
 
+    i18n_path = root / "frontend" / "js" / "i18n.js"
+    if i18n_path.is_file():
+        entries.append(
+            {
+                "name": "prks-i18n",
+                "version": "1",
+                "source_category": "frontend-app:i18n",
+                "runtime_files": [
+                    {
+                        "path": "/js/i18n.js",
+                        "sha256": sha256_file(i18n_path),
+                    }
+                ],
+            }
+        )
+
     route_model_path = root / "frontend" / "js" / "route-model.js"
     if route_model_path.is_file():
         entries.append(

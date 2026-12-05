@@ -10,7 +10,7 @@ import { build } from 'vite'
 const appRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 const repoRoot = join(appRoot, '..')
 
-export async function buildClassicScript({ entry, name, fileName, stagingName }) {
+export async function buildClassicScript({ entry, name, fileName, stagingName, banner }) {
   const staging = join(appRoot, stagingName)
   rmSync(staging, { recursive: true, force: true })
   mkdirSync(staging, { recursive: true })
@@ -36,6 +36,7 @@ export async function buildClassicScript({ entry, name, fileName, stagingName })
         output: {
           extend: false,
           inlineDynamicImports: true,
+          ...(banner ? { banner } : {}),
           footer:
             'if (typeof module === "object" && module != null && module.exports) {\n' +
             `  module.exports = ${name};\n` +
