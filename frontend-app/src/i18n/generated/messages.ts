@@ -2469,7 +2469,6 @@ export interface MessageParams {
   'work.annotations.conflictOne': { id: string | number }
   'work.annotations.copyLink': never
   'work.annotations.copyLinkTitle': never
-  'work.annotations.defaultAuthor': never
   'work.annotations.delete': never
   'work.annotations.deleteAnnotation': never
   'work.annotations.deleting': never

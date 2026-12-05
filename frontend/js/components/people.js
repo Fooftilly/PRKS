@@ -75,7 +75,7 @@ function personMonthName(month) {
 
 function formatPersonYearForLongDisplay(y) {
     if (y === 0) return '0';
-    if (y < 0) return prksI18n.t('people.date.bc', { year: Math.abs(y) });
+    if (y < 0) return prksI18n.t('people.date.bc', { year: String(Math.abs(y)) });
     return String(y);
 }
 

@@ -517,7 +517,7 @@ function prksSetCitationStyleCache(style) {
 /** Display name for new PDF annotations; empty → "You". Synced on the server for all devices. */
 function getPrksAnnotationAuthor() {
     const v = (typeof window.__prksAnnotationAuthor === 'string' ? window.__prksAnnotationAuthor : '').trim();
-    return v || prksI18n.t('work.annotations.defaultAuthor');
+    return v || 'You'; // i18n-exempt: stored annotation author
 }
 
 function prksLoadAppSettings() {

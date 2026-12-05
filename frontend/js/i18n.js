@@ -3287,7 +3287,6 @@ var prksI18nRuntime = (function() {
 				"saveComment": "Save comment",
 				"discardTitle": "Discard comment?",
 				"discardBody": "Your unsaved annotation comment will be discarded.",
-				"defaultAuthor": "You",
 				"type": {
 					"highlight": "Text Highlight",
 					"underline": "Underline",
