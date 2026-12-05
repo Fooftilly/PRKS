@@ -2978,6 +2978,23 @@ var prksI18nRuntime = (function() {
 			else storage?.setItem(LOCALE_STORAGE_KEY, preference);
 		} catch {}
 	}
+	var PLURAL_SUFFIX = /_(zero|one|two|few|many|other)$/;
+	/** Every message key of a catalog. A plural group also answers to its base key. */
+	function messageKeys(tree, prefix = "", keys = /* @__PURE__ */ new Set()) {
+		for (const [name, value] of Object.entries(tree)) {
+			const key = prefix + name;
+			if (typeof value === "string") {
+				keys.add(key);
+				keys.add(key.replace(PLURAL_SUFFIX, ""));
+			} else messageKeys(value, key + ".", keys);
+		}
+		return keys;
+	}
+	/** A stored preference the picker cannot show counts as `system`. */
+	function normalizePreference(preference, locales) {
+		if (preference === "en-XA") return preference;
+		return locales.find((info) => info.code === preference)?.code ?? "system";
+	}
 	var ATTRIBUTE_ENTRY = /^\s*([a-z][a-z0-9-]*)\s*:\s*([A-Za-z0-9_.]+)\s*$/;
 	function createI18nRuntime(options) {
 		const locales = options.locales ?? LOCALES;
@@ -2995,7 +3012,8 @@ var prksI18nRuntime = (function() {
 		const resources = {};
 		for (const [code, tree] of Object.entries(options.catalogs)) resources[code] = { translation: tree };
 		resources[PSEUDO_LOCALE] = { translation: pseudoCatalog(source) };
-		let preference = readPreference(options.storage);
+		const sourceKeys = messageKeys(source);
+		let preference = normalizePreference(readPreference(options.storage), locales);
 		let resolved = resolveLocale(preference, languages(), locales);
 		let format = createFormatters(resolved.formatting);
 		const engine = instance.createInstance();
@@ -3045,10 +3063,7 @@ var prksI18nRuntime = (function() {
 				return format;
 			},
 			has(key) {
-				return engine.exists(key, {
-					lng: "en",
-					count: 1
-				}) || engine.exists(key, { lng: "en" });
+				return sourceKeys.has(key);
 			},
 			t(key, params) {
 				if (!runtime.has(key)) {
@@ -3063,7 +3078,7 @@ var prksI18nRuntime = (function() {
 				});
 			},
 			setPreference(next) {
-				const normalized = next || "system";
+				const normalized = normalizePreference(next || "system", locales);
 				writePreference(options.storage, normalized);
 				const before = resolved;
 				preference = normalized;

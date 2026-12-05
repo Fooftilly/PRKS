@@ -76,6 +76,28 @@ function writePreference(storage: PreferenceStorage | null | undefined, preferen
   }
 }
 
+const PLURAL_SUFFIX = /_(zero|one|two|few|many|other)$/
+
+/** Every message key of a catalog. A plural group also answers to its base key. */
+function messageKeys(tree: CatalogTree, prefix = '', keys = new Set<string>()): Set<string> {
+  for (const [name, value] of Object.entries(tree)) {
+    const key = prefix + name
+    if (typeof value === 'string') {
+      keys.add(key)
+      keys.add(key.replace(PLURAL_SUFFIX, ''))
+    } else {
+      messageKeys(value, key + '.', keys)
+    }
+  }
+  return keys
+}
+
+/** A stored preference the picker cannot show counts as `system`. */
+function normalizePreference(preference: LocalePreference, locales: readonly LocaleInfo[]): LocalePreference {
+  if (preference === PSEUDO_LOCALE) return preference
+  return locales.find((info) => info.code === preference)?.code ?? SYSTEM_PREFERENCE
+}
+
 const ATTRIBUTE_ENTRY = /^\s*([a-z][a-z0-9-]*)\s*:\s*([A-Za-z0-9_.]+)\s*$/
 
 export function createI18nRuntime(options: RuntimeOptions): PrksI18nRuntime {
@@ -98,7 +120,8 @@ export function createI18nRuntime(options: RuntimeOptions): PrksI18nRuntime {
   for (const [code, tree] of Object.entries(options.catalogs)) resources[code] = { translation: tree }
   resources[PSEUDO_LOCALE] = { translation: pseudoCatalog(source) }
 
-  let preference = readPreference(options.storage)
+  const sourceKeys = messageKeys(source)
+  let preference = normalizePreference(readPreference(options.storage), locales)
   let resolved: ResolvedLocale = resolveLocale(preference, languages(), locales)
   let format = createFormatters(resolved.formatting)
 
@@ -150,7 +173,7 @@ export function createI18nRuntime(options: RuntimeOptions): PrksI18nRuntime {
       return format
     },
     has(key) {
-      return engine.exists(key, { lng: SOURCE_LOCALE, count: 1 }) || engine.exists(key, { lng: SOURCE_LOCALE })
+      return sourceKeys.has(key)
     },
     t(key, params) {
       if (!runtime.has(key)) {
@@ -162,7 +185,7 @@ export function createI18nRuntime(options: RuntimeOptions): PrksI18nRuntime {
       return engine.t(key, { lng: resolved.messages, replace: params ?? {}, ...(typeof count === 'number' ? { count } : {}) }) as string
     },
     setPreference(next) {
-      const normalized = next || SYSTEM_PREFERENCE
+      const normalized = normalizePreference(next || SYSTEM_PREFERENCE, locales)
       writePreference(options.storage, normalized)
       const before = resolved
       preference = normalized
