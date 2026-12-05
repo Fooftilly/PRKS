@@ -505,14 +505,15 @@ def _started_root(args: argparse.Namespace, db: Database, fn: Callable[[], int],
 
     A data-changing admin command never changes a database that is not the
     one paired with this data root, nor one whose setup is not complete. A
-    command that only reads passes ``bump=False`` and writes no marker. A
+    command that only reads passes ``bump=False`` and writes no file: it
+    is refused when the root has no lock file. A
     ``fn`` that reads the data root passes the ``root`` it resolved, so the
     directory checked here is the one it reads.
     """
     root = root or _real_root(args.root)
     _check_root_bound(root)
     try:
-        lease = acquire_shared_root_lease(root)
+        lease = acquire_shared_root_lease(root, create=bump)
     except StorageRootError as exc:
         raise _lease_refusal(exc) from None
     try:
