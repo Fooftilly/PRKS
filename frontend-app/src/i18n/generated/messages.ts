@@ -728,6 +728,52 @@ export interface MessageParams {
   'editorRecovery.review.whenLeftAt': { revision: string | number; state: string | number }
   'editorRecovery.review.why': never
   'editorRecovery.unknownTime': never
+  'fieldLabel.argument.kind': never
+  'fieldLabel.argument.mainText': never
+  'fieldLabel.argument.name': never
+  'fieldLabel.concept.description': never
+  'fieldLabel.folder.description': never
+  'fieldLabel.folder.parentId': never
+  'fieldLabel.folder.privateNotes': never
+  'fieldLabel.folder.title': never
+  'fieldLabel.person.about': never
+  'fieldLabel.person.aliases': never
+  'fieldLabel.person.birthDate': never
+  'fieldLabel.person.deathDate': never
+  'fieldLabel.person.firstName': never
+  'fieldLabel.person.imageUrl': never
+  'fieldLabel.person.lastName': never
+  'fieldLabel.person.linkIep': never
+  'fieldLabel.person.linkStanfordEncyclopedia': never
+  'fieldLabel.person.linkWikipedia': never
+  'fieldLabel.person.linksOther': never
+  'fieldLabel.personGroup.description': never
+  'fieldLabel.personGroup.name': never
+  'fieldLabel.personGroup.parentId': never
+  'fieldLabel.playlist.description': never
+  'fieldLabel.playlist.originalUrl': never
+  'fieldLabel.playlist.title': never
+  'fieldLabel.position.description': never
+  'fieldLabel.position.name': never
+  'fieldLabel.work.abstract': never
+  'fieldLabel.work.authorText': never
+  'fieldLabel.work.citationStyle': never
+  'fieldLabel.work.docType': never
+  'fieldLabel.work.doi': never
+  'fieldLabel.work.edition': never
+  'fieldLabel.work.isbn': never
+  'fieldLabel.work.issue': never
+  'fieldLabel.work.journal': never
+  'fieldLabel.work.location': never
+  'fieldLabel.work.pages': never
+  'fieldLabel.work.publishedDate': never
+  'fieldLabel.work.publisher': never
+  'fieldLabel.work.sourceUrl': never
+  'fieldLabel.work.status': never
+  'fieldLabel.work.thumbPage': never
+  'fieldLabel.work.title': never
+  'fieldLabel.work.volume': never
+  'fieldLabel.work.year': never
   'folders.attach.clearFailed': never
   'folders.attach.createFailed': never
   'folders.attach.createNamed': { name: string | number }
@@ -2156,6 +2202,14 @@ export interface MessageParams {
   'sync.discardLocal': never
   'sync.discardRetry': never
   'sync.discardTitle': never
+  'sync.editor.allSynced': never
+  'sync.editor.conflict': never
+  'sync.editor.failed': never
+  'sync.editor.protocol': { code: string | number }
+  'sync.editor.protocolError': never
+  'sync.editor.resolutionFailed': never
+  'sync.editor.resolutionFailedThat': never
+  'sync.editor.syncing': never
   'sync.field.reminders': never
   'sync.field.researchNotes': never
   'sync.field.videoSource': never
@@ -2163,6 +2217,29 @@ export interface MessageParams {
   'sync.merged.discardPersonMessage': never
   'sync.merged.openFile': never
   'sync.merged.openPerson': never
+  'sync.metadataEditor.applyMine': never
+  'sync.metadataEditor.badThumbPage': never
+  'sync.metadataEditor.badValue': never
+  'sync.metadataEditor.busy': never
+  'sync.metadataEditor.bytes': { count: number }
+  'sync.metadataEditor.conflict': never
+  'sync.metadataEditor.differs': { field: string | number; local: string | number; server: string | number }
+  'sync.metadataEditor.differsSized': { field: string | number; local: string | number; localSize: string | number; server: string | number; serverSize: string | number }
+  'sync.metadataEditor.discardMine': never
+  'sync.metadataEditor.failedBib': never
+  'sync.metadataEditor.failedIdentity': never
+  'sync.metadataEditor.failedStatus': never
+  'sync.metadataEditor.notFound': never
+  'sync.metadataEditor.protocol': { code: string | number; field: string | number }
+  'sync.metadataEditor.stillSyncing': never
+  'sync.metadataEditor.tooLong': { field: string | number; limit: string | number; size: string | number }
+  'sync.metadataEditor.tooLongAbstract': never
+  'sync.metadataEditor.unavailable': never
+  'sync.metadataEditor.unbased': never
+  'sync.metadataEditor.unknownSize': never
+  'sync.metadataEditor.unreadable': never
+  'sync.metadataEditor.useServer': never
+  'sync.metadataEditor.videoUrl': never
   'sync.op.addTag': { tag: string | number }
   'sync.op.addToGroup': { who: string | number }
   'sync.op.addToPlaylist': { where: string | number }
@@ -2271,6 +2348,25 @@ export interface MessageParams {
   'sync.status.offline': never
   'sync.status.syncing': never
   'sync.status.waiting': never
+  'sync.tagEditor.addAbsent': { name: string | number }
+  'sync.tagEditor.addPresent': { name: string | number }
+  'sync.tagEditor.applyMine': never
+  'sync.tagEditor.busy': never
+  'sync.tagEditor.create': { name: string | number }
+  'sync.tagEditor.deleted': { name: string | number }
+  'sync.tagEditor.merged': { name: string | number; target: string | number }
+  'sync.tagEditor.notFoundFolder': never
+  'sync.tagEditor.notFoundWork': never
+  'sync.tagEditor.refreshFailed': never
+  'sync.tagEditor.removeAbsent': { name: string | number }
+  'sync.tagEditor.removePresent': { name: string | number }
+  'sync.tagEditor.saveFailed': never
+  'sync.tagEditor.search': never
+  'sync.tagEditor.tagsUnavailable': never
+  'sync.tagEditor.unavailableFolder': never
+  'sync.tagEditor.unavailableWork': never
+  'sync.tagEditor.useServer': never
+  'sync.tagEditor.waitingRetry': never
   'tags.aliasHelp': never
   'tags.aliasTitle': never
   'tags.deleteConfirm.message': never

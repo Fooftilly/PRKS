@@ -945,6 +945,68 @@ var prksI18nRuntime = (function() {
 				"discardKnown": "This permanently removes the recovery copy ({{length}}) of {{item}} from this browser. It does not change anything on the server. Copy or download the text first if you may need it."
 			}
 		},
+		"./locales/en/fieldLabel.json": {
+			work: {
+				"title": "Title",
+				"status": "Progress",
+				"docType": "Document type",
+				"thumbPage": "Thumbnail page",
+				"authorText": "Author",
+				"year": "Year",
+				"publishedDate": "Published date",
+				"abstract": "Abstract",
+				"publisher": "Publisher",
+				"location": "Location",
+				"edition": "Edition",
+				"journal": "Journal",
+				"volume": "Volume",
+				"issue": "Issue",
+				"pages": "Pages",
+				"isbn": "ISBN",
+				"doi": "DOI",
+				"sourceUrl": "Original URL",
+				"citationStyle": "Citation style"
+			},
+			folder: {
+				"title": "Folder name",
+				"description": "Description",
+				"privateNotes": "Private notes",
+				"parentId": "Parent folder"
+			},
+			playlist: {
+				"title": "Playlist name",
+				"description": "Description",
+				"originalUrl": "Original URL"
+			},
+			concept: { "description": "Definition" },
+			personGroup: {
+				"name": "Group name",
+				"description": "Description",
+				"parentId": "Parent group"
+			},
+			position: {
+				"name": "Position name",
+				"description": "Description"
+			},
+			person: {
+				"firstName": "First name",
+				"lastName": "Last name",
+				"aliases": "Also known as",
+				"about": "Biography",
+				"imageUrl": "Portrait URL",
+				"linkWikipedia": "Wikipedia link",
+				"linkStanfordEncyclopedia": "Stanford Encyclopedia link",
+				"linkIep": "Internet Encyclopedia link",
+				"linksOther": "Other links",
+				"birthDate": "Born",
+				"deathDate": "Died"
+			},
+			argument: {
+				"name": "Title",
+				"kind": "Kind",
+				"mainText": "Body"
+			}
+		},
 		"./locales/en/folders.json": {
 			library: {
 				"unavailable": "Folders not available offline",
@@ -2888,6 +2950,63 @@ var prksI18nRuntime = (function() {
 				"openPerson": "Open the person it was merged into",
 				"discardFileMessage": "Its file was merged into another one, so the change was not saved. Discarding removes it from this browser for good. Copy its text first if you want to make the change on the file that was kept.",
 				"discardPersonMessage": "Its person was merged into another one, so the change was not saved. Discarding removes it from this browser for good. Copy its text first if you want to make the change on the person that was kept."
+			},
+			editor: {
+				"conflict": "Conflict",
+				"syncing": "Syncing…",
+				"failed": "Sync failed · retry scheduled",
+				"allSynced": "All changes synced",
+				"protocol": "This change could not synchronize ({{code}}).",
+				"protocolError": "protocol error",
+				"resolutionFailed": "Could not save the resolution locally. Please retry.",
+				"resolutionFailedThat": "Could not save that resolution locally. Please retry."
+			},
+			tagEditor: {
+				"unavailableWork": "Tag editing not available offline for this Work yet. Connect once and open the Tags panel to prepare it.",
+				"unavailableFolder": "Tag editing not available offline for this Folder yet. Connect once and open the Tags panel to prepare it.",
+				"waitingRetry": "This change is waiting to retry or needs resolution.",
+				"busy": "This change is syncing or needs resolution.",
+				"addPresent": "Local: Add {{name}}. Server: currently present.",
+				"addAbsent": "Local: Add {{name}}. Server: currently absent.",
+				"removePresent": "Local: Remove {{name}}. Server: currently present.",
+				"removeAbsent": "Local: Remove {{name}}. Server: currently absent.",
+				"merged": "Tag {{name}} was merged into {{target}}.",
+				"deleted": "Tag {{name}} was deleted on the server.",
+				"notFoundWork": "This Work or Tag no longer exists on the server.",
+				"notFoundFolder": "This Folder or Tag no longer exists on the server.",
+				"useServer": "Use server state",
+				"applyMine": "Apply my change",
+				"tagsUnavailable": "Tags unavailable",
+				"search": "Search tags or add…",
+				"create": "Create tag \"{{name}}\"",
+				"refreshFailed": "Tag change saved locally, but the panel could not refresh.",
+				"saveFailed": "Could not save this Tag change locally. Please retry."
+			},
+			metadataEditor: {
+				"unavailable": "Bibliographic details not available offline for this Work yet. Connect once and open Edit metadata to prepare them.",
+				"unreadable": "Local changes could not be read from browser storage. Bibliographic editing is temporarily unavailable.",
+				"unbased": "This field is waiting for a fresh copy of this Work. Reconnect, then reopen Edit metadata.",
+				"failedIdentity": "Could not save the identity locally. Please retry.",
+				"failedStatus": "Could not save the status locally. Please retry.",
+				"failedBib": "Could not save these details locally. Please retry.",
+				"conflict": "Some fields need your decision below.",
+				"badThumbPage": "Enter a page number of 1 or more, or leave it empty for page 1.",
+				"badValue": "That value cannot be saved.",
+				"unknownSize": "unknown size",
+				"bytes_one": "{{count}} byte",
+				"bytes_other": "{{count}} bytes",
+				"differsSized": "{{field}} differs. This device ({{localSize}}): \"{{local}}\". Server ({{serverSize}}): \"{{server}}\".",
+				"differs": "{{field}} — this device: \"{{local}}\". Server: \"{{server}}\".",
+				"notFound": "This Work no longer exists on the server.",
+				"videoUrl": "This file’s source is a video, so its URL is part of the video’s identity and is changed from the Video source section instead.",
+				"useServer": "Use server",
+				"discardMine": "Discard my value",
+				"applyMine": "Apply my value",
+				"stillSyncing": "One of these fields is still syncing or needs a decision below.",
+				"busy": "This field is syncing or needs resolution.",
+				"protocol": "{{field}} could not synchronize ({{code}}).",
+				"tooLong": "{{field}} is too long to save ({{size}} KB of {{limit}} KB allowed).",
+				"tooLongAbstract": "Shorten it, or keep long material in Research Notes."
 			}
 		},
 		"./locales/en/tags.json": {

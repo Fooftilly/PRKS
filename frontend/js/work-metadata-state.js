@@ -77,15 +77,18 @@
             || (typeof value === 'string' && IMPORTED_STYLE_ID.test(value)) },
     });
     const LABELS = Object.freeze({
-        title: 'Title', status: 'Progress', doc_type: 'Document type',
-        thumb_page: 'Thumbnail page',
-        author_text: 'Author', year: 'Year',
-        published_date: 'Published date', abstract: 'Abstract',
-        publisher: 'Publisher', location: 'Location', edition: 'Edition',
-        journal: 'Journal', volume: 'Volume', issue: 'Issue',
-        pages: 'Pages', isbn: 'ISBN', doi: 'DOI', source_url: 'Original URL',
-        citation_style: 'Citation style',
+        title: 'fieldLabel.work.title', status: 'fieldLabel.work.status', doc_type: 'fieldLabel.work.docType',
+        thumb_page: 'fieldLabel.work.thumbPage', author_text: 'fieldLabel.work.authorText',
+        year: 'fieldLabel.work.year', published_date: 'fieldLabel.work.publishedDate',
+        abstract: 'fieldLabel.work.abstract', publisher: 'fieldLabel.work.publisher',
+        location: 'fieldLabel.work.location', edition: 'fieldLabel.work.edition',
+        journal: 'fieldLabel.work.journal', volume: 'fieldLabel.work.volume', issue: 'fieldLabel.work.issue',
+        pages: 'fieldLabel.work.pages', isbn: 'fieldLabel.work.isbn', doi: 'fieldLabel.work.doi',
+        source_url: 'fieldLabel.work.sourceUrl', citation_style: 'fieldLabel.work.citationStyle',
     });
+    /* Field names in the reader's language, read when shown. */
+    const LABEL_TEXT = Object.freeze(Object.defineProperties({}, Object.fromEntries(Object.keys(LABELS).map(
+        field => [field, { enumerable: true, get: () => root.prksI18n.t(LABELS[field]) }]))));
     /* Cached projections other than the Work that carry a synchronized field.
      * Mirrors `metadata_rules.FIELD_PROJECTIONS`; the parity is pinned by
      * `tests/test_frontend_work_metadata_sync.py`. */
@@ -440,11 +443,13 @@
          * from the label registry, but a video's control says "Channel name",
          * and a refusal that names a control the user cannot see is a refusal
          * they cannot act on. */
-        const name = label || LABELS[field] || field;
-        const advice = field === 'abstract'
-            ? ' Shorten it, or keep long material in Research Notes.' : '';
-        return name + ' is too long to save (' + Math.ceil(bytes / 1024) + ' KB of ' +
-            (limit / 1024) + ' KB allowed).' + advice;
+        const name = label || LABEL_TEXT[field] || field;
+        const message = root.prksI18n.t('sync.metadataEditor.tooLong', {
+            field: name,
+            size: Math.ceil(bytes / 1024),
+            limit: limit / 1024,
+        });
+        return field === 'abstract' ? message + ' ' + root.prksI18n.t('sync.metadataEditor.tooLongAbstract') : message;
     }
 
     async function readState(workId, options = {}) {
@@ -555,7 +560,7 @@
      *   'failed'       durable storage refused the write
      */
     async function saveWorkField(workId, field, draftValue, options) {
-        const label = (options && options.label) || LABELS[field] || field;
+        const label = (options && options.label) || LABEL_TEXT[field] || field;
         if (!root.prksSync || !FIELD_SET.has(field)) return { code: 'unavailable' };
         let observed;
         try {
@@ -993,7 +998,7 @@
         prksWorkReferencePatches: workReferencePatches,
         prksPendingWorkMetadataGeneration: () => pendingGeneration,
         prksEffectiveWorkMetadataRows: effectiveRows,
-        PRKS_SYNCED_WORK_FIELD_LABELS: LABELS,
+        PRKS_SYNCED_WORK_FIELD_LABELS: LABEL_TEXT,
         prksCanonicalWorkField: canonical,
         prksIsWorkMetadataStateShape: stateShape,
         prksReadWorkMetadataState: readState,
