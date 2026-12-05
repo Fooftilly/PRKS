@@ -11658,6 +11658,169 @@
         ]
       }
     },
+    "/api/works/{work_id}/page-labels": {
+      "parameters": [
+        {
+          "name": "work_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getPageLabels",
+        "summary": "The page labels a Work's PDF shows",
+        "tags": [
+          "annotations"
+        ],
+        "description": "A label is the identifier printed on a page. It never identifies a page: navigation and annotations use the page index.",
+        "responses": {
+          "200": {
+            "description": "The mapping and its revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageLabels"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No such Work, or it has no managed PDF.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "savePageLabels",
+        "summary": "Set a Work's PDF page labels",
+        "tags": [
+          "annotations"
+        ],
+        "description": "The labels are written into the stored PDF by a background job; ``pdf_current`` says when it has run.",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PageLabelsSaveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stored; the new state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageLabels"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed mapping, or a file that cannot be read as a PDF. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PageLabelsRefused"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No such Work, or it has no managed PDF.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not the current revision, or the PDF was replaced. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PageLabelsStale"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/works/{work_id}/pdf": {
       "parameters": [
         {
@@ -11717,7 +11880,7 @@
             }
           },
           "400": {
-            "description": "No or invalid file_b64, or an invalid materialization revision. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "No or invalid file_b64, an invalid materialization revision, a keep_page_labels that is not a boolean, or a mapping to keep for a file that cannot be read as a PDF (PAGE_LABELS_UNREADABLE). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -17285,6 +17448,208 @@
         ],
         "type": "object"
       },
+      "PageLabelRange": {
+        "additionalProperties": false,
+        "description": "One numbering rule: it labels its page and every later page up to the next range.",
+        "properties": {
+          "page_index": {
+            "description": "The first page of the range, by position in the file, from 0.",
+            "minimum": 0,
+            "title": "Page Index",
+            "type": "integer"
+          },
+          "style": {
+            "description": "How the number is written; ``none`` leaves the prefix alone.",
+            "enum": [
+              "none",
+              "decimal",
+              "roman_lower",
+              "roman_upper",
+              "alpha_lower",
+              "alpha_upper"
+            ],
+            "title": "Style",
+            "type": "string"
+          },
+          "prefix": {
+            "default": "",
+            "description": "Text before the number.",
+            "maxLength": 64,
+            "title": "Prefix",
+            "type": "string"
+          },
+          "first_number": {
+            "default": 1,
+            "description": "The number of the range's first page.",
+            "maximum": 100000,
+            "minimum": 1,
+            "title": "First Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page_index",
+          "style"
+        ],
+        "type": "object"
+      },
+      "PageLabels": {
+        "additionalProperties": false,
+        "description": "``GET`` and ``PUT /api/works/{id}/page-labels``: what the Work's PDF shows as page labels.",
+        "properties": {
+          "work_id": {
+            "title": "Work Id",
+            "type": "string"
+          },
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "page_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pages in the file; null when it cannot be read as a PDF.",
+            "title": "Page Count"
+          },
+          "revision": {
+            "description": "Send it back as ``base_revision``.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "document_version": {
+            "description": "Names one upload of the file. Send it back as ``base_document_version``.",
+            "pattern": "^[0-9a-f]{16}$",
+            "title": "Document Version",
+            "type": "string"
+          },
+          "source": {
+            "description": "``custom``: the user's mapping. ``pdf``: the labels of the uploaded file. ``none``: the file has none.",
+            "enum": [
+              "custom",
+              "pdf",
+              "none"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "ranges": {
+            "description": "The mapping shown, in page order.",
+            "items": {
+              "$ref": "#/components/schemas/PageLabelRange"
+            },
+            "title": "Ranges",
+            "type": "array"
+          },
+          "native_ranges": {
+            "description": "The labels of the uploaded file.",
+            "items": {
+              "$ref": "#/components/schemas/PageLabelRange"
+            },
+            "title": "Native Ranges",
+            "type": "array"
+          },
+          "pdf_current": {
+            "description": "Whether the stored PDF already holds the labels it should.",
+            "title": "Pdf Current",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "work_id",
+          "asset_id",
+          "page_count",
+          "revision",
+          "document_version",
+          "source",
+          "ranges",
+          "native_ranges",
+          "pdf_current"
+        ],
+        "type": "object"
+      },
+      "PageLabelsRefused": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "code": {
+            "enum": [
+              "PAGE_LABELS_INVALID",
+              "PAGE_LABELS_UNREADABLE"
+            ],
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "code"
+        ],
+        "type": "object"
+      },
+      "PageLabelsSaveRequest": {
+        "properties": {
+          "base_revision": {
+            "description": "The ``revision`` the mapping was read at.",
+            "minimum": 0,
+            "title": "Base Revision",
+            "type": "integer"
+          },
+          "base_document_version": {
+            "description": "The ``document_version`` the mapping was read for.",
+            "title": "Base Document Version",
+            "type": "string"
+          },
+          "ranges": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PageLabelRange"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The user's mapping; ``[]`` shows no labels, null goes back to the file's own.",
+            "title": "Ranges"
+          }
+        },
+        "required": [
+          "base_revision",
+          "base_document_version",
+          "ranges"
+        ],
+        "type": "object"
+      },
+      "PageLabelsStale": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "code": {
+            "const": "PAGE_LABELS_STALE",
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "code"
+        ],
+        "type": "object"
+      },
       "PdfAnnotation": {
         "additionalProperties": true,
         "description": "One stored annotation as the viewer creates it: the canonical columns and its geometry keys.",
@@ -17478,6 +17843,11 @@
             ],
             "description": "The set revision the bytes render: they are the viewer's annotated PDF. Left out or null: the bytes replace the Work's PDF.",
             "title": "Materialized Annotation Set Revision"
+          },
+          "keep_page_labels": {
+            "description": "On a replacement: keep the user's page-label mapping for the new document, without the ranges it has no page for. Left out or false: the mapping is dropped and the new document shows its own labels.",
+            "title": "Keep Page Labels",
+            "type": "boolean"
           }
         },
         "required": [

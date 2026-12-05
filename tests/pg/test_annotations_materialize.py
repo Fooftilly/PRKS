@@ -144,10 +144,10 @@ class SuccessTests(MaterializeTestCase):
                                 "canonical_annotation_set_revision": canonical, "stale": False})
         self.assertEqual(self.objects.verify(StorageKey(NAMESPACE_ASSET_OBJECTS, after["storage_locator"]), digest),
                          True)
-        # Nothing was modified in place: the old object still holds the old bytes, claimed.
+        # Nothing was modified in place: the upload still holds its bytes, as the Asset's source.
         self.assertEqual(self.read(before["storage_locator"]), old_bytes)
-        self.assertEqual(self.claims(), {before["storage_locator"]})
-        self.assertEqual((after["id"], after["source_locator"]), (before["id"], before["source_locator"]))
+        self.assertEqual(self.claims(), set())
+        self.assertEqual((after["id"], after["source_locator"]), (before["id"], before["storage_locator"]))
         self.assertEqual(require(work_commands.detail(self.db, self.ctx, work_id))["file_path"], done["file_path"])
         status = require(annotation_commands.materialization(self.db, self.ctx, work_id))
         self.assertEqual((status["stale"], status["code"]), (False, None))
@@ -179,9 +179,9 @@ class SuccessTests(MaterializeTestCase):
         after = self.asset(work_id)
         self.assertEqual((after["storage_locator"], after["content_sha256"]),
                          (written.working.key.name, written.working.sha256))
-        self.assertEqual(self.claims(), {old, written.source.key.name})
-        self.assertEqual(self.settle_all(), {Settled.REMOVED: 2})
-        self.assertEqual(self.names(), {written.working.key.name})
+        self.assertEqual(self.claims(), {written.source.key.name})
+        self.assertEqual(self.settle_all(), {Settled.REMOVED: 1})
+        self.assertEqual(self.names(), {old, written.working.key.name})
 
 
     def test_a_linearized_write_reports_the_uploaded_export_beside_the_stored_bytes(self) -> None:
@@ -270,8 +270,8 @@ class ConcurrencyTests(MaterializeTestCase):
         after = self.asset(work_id)
         self.assertEqual((after["storage_locator"], after["byte_size"], after["materialized"]),
                          (second.working.key.name, len(RENDERED) + 2, canonical))
-        self.assertEqual(self.claims(), {old, first.working.key.name})
-        self.assertEqual(self.settle_all(), {Settled.REMOVED: 2})
+        self.assertEqual(self.claims(), {first.working.key.name})
+        self.assertEqual(self.settle_all(), {Settled.REMOVED: 1})
         self.assertEqual(self.read(after["storage_locator"]), RENDERED + b"22")
 
     def test_concurrent_materializations_leave_one_object_named(self) -> None:
@@ -286,10 +286,10 @@ class ConcurrencyTests(MaterializeTestCase):
         self.assertIn(self.asset(work_id)["content_sha256"], [result["content_sha256"] for result in results])
         written = self.names() - {old}
         self.assertEqual(len(written), 4)
-        # Every other write, and the old object, is claimed; only the named one survives settle.
-        self.assertEqual(self.claims(), (written - {named}) | {old})
-        self.assertEqual(self.settle_all(), {Settled.REMOVED: 4})
-        self.assertEqual(self.names(), {named})
+        # Every other write is claimed; the named one and the upload survive settle.
+        self.assertEqual(self.claims(), written - {named})
+        self.assertEqual(self.settle_all(), {Settled.REMOVED: 3})
+        self.assertEqual(self.names(), {named, old})
         self.assertEqual(works_fixtures.mark_materialized_if_claim_current(self.db, self.ctx, self.storage, work_id, canonical), canonical)
 
     def test_a_work_delete_holding_the_work_refuses_the_commit(self) -> None:
@@ -398,30 +398,32 @@ class RetentionTests(MaterializeTestCase):
     def test_the_old_object_is_kept_until_its_claim_is_settled(self) -> None:
         work_id = self.add_pdf_work()
         canonical = self.edited(work_id)
-        old = self.asset(work_id)["storage_locator"]
-        old_bytes = self.read(old)
         self.materialize(work_id, canonical)
-        self.assertEqual(self.read(old), old_bytes, "a reader of the old key still gets its bytes")
+        old = self.asset(work_id)["storage_locator"]
+        self.materialize(work_id, canonical, RENDERED + b"again")
+        self.assertEqual(self.read(old), RENDERED, "a reader of the old key still gets its bytes")
         self.assertEqual(self.claims(), {old})
         self.assertIs(lifecycle.settle(self.db, self.objects, StorageKey(NAMESPACE_ASSET_OBJECTS, old)),
                       Settled.REMOVED)
         self.assertNotIn(old, self.names())
 
     def test_a_key_another_asset_names_is_not_claimed(self) -> None:
-        work_id = self.add_pdf_work("shared.pdf")
-        sibling = works_fixtures.add_work(self.db, self.ctx, self.storage, "Sibling", file_path="/api/pdfs/shared.pdf")
+        source, working = self.put(b"%PDF-1.4 pristine"), self.put(b"%PDF-1.4 linearized upload")
+        work_id = self.add_uploaded(source, working)
+        shared = working.key.name
+        sibling = works_fixtures.add_work(self.db, self.ctx, self.storage, "Sibling", file_path=f"/api/pdfs/{shared}")
         canonical = self.edited(work_id)
         self.materialize(work_id, canonical)
         self.assertEqual(self.claims(), set())
-        self.assertEqual(self.asset(sibling)["storage_locator"], "shared.pdf")
-        self.assertIn("shared.pdf", self.names())
+        self.assertEqual(self.asset(sibling)["storage_locator"], shared)
+        self.assertIn(shared, self.names())
         # Once the sibling lets go, the key is claimed and settled.
         work_commands.delete(self.db, self.ctx, sibling)
-        self.assertEqual(self.claims(), {"shared.pdf"})
+        self.assertEqual(self.claims(), {shared})
         self.assertEqual(self.settle_all(), {Settled.REMOVED: 1})
 
-    def test_the_pristine_source_is_kept(self) -> None:
-        source, working = self.put(b"%PDF-1.4 pristine"), self.put(b"%PDF-1.4 linearized upload")
+    def add_uploaded(self, source: StoredObject, working: StoredObject) -> str:
+        """A Work whose working object is a linearized copy of its upload."""
         work_id = generate("W")
         new = commands.NewWork(
             work_id=work_id, manifestation_id=generate("MF"), title="Uploaded", asset_id=generate("AS"),
@@ -429,6 +431,11 @@ class RetentionTests(MaterializeTestCase):
                 storage_locator=working.key.name, sha256=working.sha256, byte_size=working.size,
                 version=working.version, source=source, ingest_sha256=source.sha256)))
         self.run_command(lambda scope: commands.create_work(scope, new, objects=self.objects))
+        return work_id
+
+    def test_the_pristine_source_is_kept(self) -> None:
+        source, working = self.put(b"%PDF-1.4 pristine"), self.put(b"%PDF-1.4 linearized upload")
+        work_id = self.add_uploaded(source, working)
         canonical = self.edited(work_id)
         self.materialize(work_id, canonical)
         after = self.asset(work_id)
@@ -567,7 +574,7 @@ class RestartTests(MaterializeTestCase):
                           status["stale"]), (canonical + 1, canonical, True))
         self.assertEqual(require(work_commands.detail(library.database, current_context(), work_id))["file_path"], done["file_path"])
         self.assertEqual(self.read(self.asset(work_id)["storage_locator"]), RENDERED)
-        self.assertEqual(self.claims(), {"p.pdf"})
+        self.assertEqual((self.claims(), self.asset(work_id)["source_locator"]), (set(), "p.pdf"))
         annotation_commands.materialize_pdf(library.database, current_context(), works_fixtures.objects(library.storage), work_id, writing(RENDERED + b"later"), canonical + 1)
         self.assertEqual(works_fixtures.mark_materialized_if_claim_current(library.database, current_context(), library.storage, work_id, canonical + 1), canonical + 1)
 

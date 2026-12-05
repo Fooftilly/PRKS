@@ -73,6 +73,7 @@ from backend.domain.maintenance import jobs as backup_jobs
 from backend.domain.objects import jobs as object_jobs
 from backend.domain.objects import remote_images as _remote_images  # noqa: F401  registers remote_images.prune
 from backend.domain.research import reindex as _research_reindex  # noqa: F401  registers research.reindex_work
+from backend.domain.page_labels import materialize as page_labels
 from backend.domain.search import rebuild as search_rebuild
 from backend.domain.search import text as search_text
 from backend.jobs import queue
@@ -488,6 +489,7 @@ def _attaching_objects(check: StartCheck, registry: HandlerRegistry, root: Joine
             if maintenance is not None:
                 search_text.attach(registry, maintenance.storage)
                 search_rebuild.attach(registry, maintenance.storage)
+                page_labels.attach(registry, maintenance.storage)
                 backup_jobs.attach(registry, maintenance.storage, root.path)
             attached = True
         return True

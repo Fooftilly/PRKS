@@ -35,6 +35,15 @@ new canonical revision when the Asset has no annotations (the empty set is
 trivially embedded), else 0, so the viewer sees the bytes as stale and
 materializes the set into the new document.
 
+**Page labels.** The user's page-label mapping numbered the old document's
+pages. It is dropped, so the new document shows its own labels, unless the
+caller passes ``keep_page_labels`` (the user's explicit choice): then the
+mapping stays, loses in this command the ranges the new document has no
+page for, and is written into the new bytes (``page_labels.materialize``).
+The caller reads the new document's page count and labels before the
+command; a mapping is not kept for a document without them
+(``PAGE_LABELS_UNREADABLE``, the new keys claimed).
+
 **Mentioned roles.** :func:`mention` is SQLite's best-effort
 ``_sync_mentioned_roles``: a ``[[label]]`` in the bytes names the first
 Person whose full or last name equals it, and that Person is linked to the
@@ -54,6 +63,8 @@ from backend.domain.annotations import store as annotation_store
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import lifecycle
 from backend.domain.objects.ingest import IngestedPdf
+from backend.domain.page_labels import materialize as page_labels
+from backend.domain.page_labels.rules import UNREADABLE
 from backend.domain.people import roles
 from backend.domain.search import text as search_text
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageBackend, StorageKey
@@ -115,19 +126,30 @@ def _keys(written: IngestedPdf) -> list[StorageKey]:
     return sorted({written.source.key, written.working.key}, key=str)
 
 
-def commit(scope: LibraryScope, storage: StorageBackend, work_id: str,
-           written: IngestedPdf) -> Union[Replaced, str]:
-    """Make ``written`` the Work's PDF; ``NOT_FOUND`` (its keys claimed) when there is none.
+def _refuse(scope: LibraryScope, written: IngestedPdf, code: str) -> str:
+    for key in _keys(written):
+        lifecycle.release(scope, key)
+    return code
+
+
+def commit(scope: LibraryScope, storage: StorageBackend, work_id: str, written: IngestedPdf, *,
+           keep_page_labels: bool = False,
+           new_labels: Optional[page_labels.Native] = None) -> Union[Replaced, str]:
+    """Make ``written`` the Work's PDF; a refusal code (its keys claimed) when it does not.
+
+    ``NOT_FOUND`` when the Work has no managed PDF. ``UNREADABLE`` when
+    ``keep_page_labels`` has a mapping to keep and no ``new_labels``, the
+    page count and labels of ``written``, to keep it for.
 
     Runs in the caller's Library command. Raises ``lifecycle.ObjectMissing``
     (the command rolls back) when a new key is gone or not the bytes written.
     """
     target = annotation_store.lock_for_rewrite(scope, work_id)
     if target is None or target.asset_id is None:
-        for key in _keys(written):
-            lifecycle.release(scope, key)
-        return NOT_FOUND
+        return _refuse(scope, written, NOT_FOUND)
     asset_id = target.asset_id
+    if keep_page_labels and new_labels is None and page_labels.keeps_mapping(scope, asset_id):
+        return _refuse(scope, written, UNREADABLE)
     for obj in sorted({written.source, written.working}, key=lambda obj: str(obj.key)):
         lifecycle.adopt(scope, storage, obj)
     old = scope.execute(_LOCATORS, {"asset_id": asset_id}).fetchone()
@@ -141,6 +163,7 @@ def commit(scope: LibraryScope, storage: StorageBackend, work_id: str,
         storage_locator=written.working.key.name, source_locator=source, sha256=written.working.sha256,
         ingest_sha256=written.source.sha256, size=written.working.size, materialized=materialized))
     search_text.content_changed(scope, asset_id, written.working.sha256)
+    page_labels.document_replaced(scope, asset_id, kept=new_labels if keep_page_labels else None)
     new = {written.working.key.name, written.source.key.name}
     stale = sorted({str(name) for name in (old["storage_locator"], old["source_locator"])
                     if name is not None} - new)
