@@ -1131,6 +1131,49 @@ export interface MessageParams {
   'routes.unknown.title': never
   'routes.work.loading': never
   'routes.work.title': never
+  'savedViews.back': never
+  'savedViews.deleteConfirm.message': never
+  'savedViews.deleteConfirm.title': never
+  'savedViews.deleteView': never
+  'savedViews.empty': never
+  'savedViews.emptyHint': never
+  'savedViews.error.changedElsewhere': never
+  'savedViews.error.create': never
+  'savedViews.error.delete': never
+  'savedViews.error.edit': never
+  'savedViews.error.load': never
+  'savedViews.error.nameRequired': never
+  'savedViews.error.offline': never
+  'savedViews.error.refresh': never
+  'savedViews.error.update': never
+  'savedViews.form.allFields': never
+  'savedViews.form.author': never
+  'savedViews.form.cannotSave': never
+  'savedViews.form.createHelper': never
+  'savedViews.form.createTitle': never
+  'savedViews.form.editHelper': never
+  'savedViews.form.editTitle': never
+  'savedViews.form.keywords': never
+  'savedViews.form.mode': never
+  'savedViews.form.modeAdvanced': never
+  'savedViews.form.modeAll': never
+  'savedViews.form.modeTag': never
+  'savedViews.form.name': never
+  'savedViews.form.namePlaceholder': never
+  'savedViews.form.publisher': never
+  'savedViews.form.save': never
+  'savedViews.form.saveChanges': never
+  'savedViews.form.tag': never
+  'savedViews.loadFailed': never
+  'savedViews.loading': never
+  'savedViews.notFound': never
+  'savedViews.one': never
+  'savedViews.open': never
+  'savedViews.openAsSearch': never
+  'savedViews.opening': never
+  'savedViews.searchOrJump': never
+  'savedViews.title': never
+  'savedViews.tryAgain': never
   'search.all': never
   'search.allLabel': never
   'search.allPlaceholder': never
@@ -1162,6 +1205,7 @@ export interface MessageParams {
   'search.title.queryAuthorPublisher': { author: string | number; publisher: string | number; q: string | number }
   'search.title.queryPublisher': { publisher: string | number; q: string | number }
   'search.title.tag': { tag: string | number }
+  'search.unsavable': never
   'settings.backup.choose': never
   'settings.backup.chooseFirst': never
   'settings.backup.createHeading': never

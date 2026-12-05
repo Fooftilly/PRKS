@@ -20,7 +20,7 @@ var prksSearchQueryCodec = (function(exports) {
 	* This module does not parse hashes. `parseRoute` in `routing/route-model.ts`
 	* is the only hash parser. A search definition is already-parsed route params.
 	*/
-	var SEARCH_UNSAVABLE_MESSAGE = "This search combination cannot be saved as a view.";
+	var SEARCH_UNSAVABLE_MESSAGE = () => t("search.unsavable");
 	function recordOf(value) {
 		if (value && typeof value === "object") return value;
 		return {};
@@ -43,11 +43,11 @@ var prksSearchQueryCodec = (function(exports) {
 			ok: false,
 			empty: true,
 			unsavable: true,
-			message: SEARCH_UNSAVABLE_MESSAGE
+			message: SEARCH_UNSAVABLE_MESSAGE()
 		} : {
 			ok: false,
 			unsavable: true,
-			message: SEARCH_UNSAVABLE_MESSAGE
+			message: SEARCH_UNSAVABLE_MESSAGE()
 		};
 	}
 	/** Route params → a savable definition, or the existing unsavable result. */

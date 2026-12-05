@@ -1,0 +1,51 @@
+{
+  "title": "Saved Views",
+  "one": "Saved View",
+  "openAsSearch": "Open as Search",
+  "deleteView": "Delete Saved View",
+  "loadFailed": "Could not load Saved View.",
+  "back": "Back to Saved Views",
+  "notFound": "Saved View not found.",
+  "loading": "Loading Saved Views…",
+  "tryAgain": "Try again",
+  "open": "Open",
+  "opening": "Opening…",
+  "searchOrJump": "Search or jump",
+  "empty": "No Saved Views yet.",
+  "emptyHint": "Run a search and choose “Save View” to keep it here.",
+  "deleteConfirm": {
+    "title": "Delete Saved View?",
+    "message": "Deleting this Saved View will not delete any files."
+  },
+  "form": {
+    "name": "Name",
+    "namePlaceholder": "e.g. Adorno — culture industry",
+    "mode": "Search mode",
+    "modeAll": "All",
+    "modeAdvanced": "Advanced",
+    "modeTag": "Tag",
+    "tag": "Tag",
+    "author": "Author",
+    "publisher": "Publisher",
+    "allFields": "All fields",
+    "keywords": "Keywords",
+    "editTitle": "Edit Saved View",
+    "createTitle": "Save View",
+    "editHelper": "Rename this view or change the saved search.",
+    "createHelper": "Name this search to open it later from Saved Views.",
+    "saveChanges": "Save changes",
+    "save": "Save View",
+    "cannotSave": "Cannot save view"
+  },
+  "error": {
+    "offline": "Saved Views require a connection to PRKS.",
+    "create": "Could not save view.",
+    "update": "Could not update Saved View.",
+    "changedElsewhere": "This Saved View changed in another tab or on another device after you started editing. Save again to replace it with your version, or Cancel to keep the other one.",
+    "edit": "Could not open Saved View.",
+    "delete": "Could not delete Saved View.",
+    "load": "Could not load Saved Views.",
+    "refresh": "Could not refresh Saved Views.",
+    "nameRequired": "Name is required."
+  }
+}

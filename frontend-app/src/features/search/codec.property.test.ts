@@ -88,7 +88,7 @@ describe('fast-check Saved View query codec', () => {
       if (!result.ok) {
         expect(result.unsavable).toBe(true)
         expect(result.empty).toBeUndefined()
-        expect(result.message).toBe(SEARCH_UNSAVABLE_MESSAGE)
+        expect(result.message).toBe(SEARCH_UNSAVABLE_MESSAGE())
       }
       expect(JSON.stringify(params)).toBe(before)
     }), RUNS)

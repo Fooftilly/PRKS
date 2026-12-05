@@ -10,7 +10,7 @@
  */
 import { t } from '../../i18n'
 
-export const SEARCH_UNSAVABLE_MESSAGE = 'This search combination cannot be saved as a view.'
+export const SEARCH_UNSAVABLE_MESSAGE = (): string => t('search.unsavable')
 
 export interface SearchDefinition {
   readonly mode: 'all' | 'tag' | 'advanced'
@@ -67,8 +67,8 @@ function trimmed(value: unknown): string {
 
 function unsavable(empty = false): SearchDefinitionFailure {
   return empty
-    ? { ok: false, empty: true, unsavable: true, message: SEARCH_UNSAVABLE_MESSAGE }
-    : { ok: false, unsavable: true, message: SEARCH_UNSAVABLE_MESSAGE }
+    ? { ok: false, empty: true, unsavable: true, message: SEARCH_UNSAVABLE_MESSAGE() }
+    : { ok: false, unsavable: true, message: SEARCH_UNSAVABLE_MESSAGE() }
 }
 
 /** Route params → a savable definition, or the existing unsavable result. */

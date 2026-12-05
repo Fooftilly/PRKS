@@ -34,5 +34,6 @@
     "publisher": "Publisher: {{publisher}}",
     "keywords": "Keywords: {{q}}",
     "separator": " · "
-  }
+  },
+  "unsavable": "This search combination cannot be saved as a view."
 }

@@ -6,18 +6,17 @@
  * through the Saved View records service. These helpers decide what an
  * opening fills in and what a Save sends; `SavedViewForm.vue` paints them.
  */
+import { t } from '../../i18n'
 import { PrksApiError } from '../../api/http'
 import { SAVED_VIEW_REVISION_CONFLICT, type SavedView, type SavedViewInput, type SavedViewMode } from '../../api/saved-views'
 import { parseRoute } from '../../routing/route-model'
 import { definitionFromRoute, SEARCH_UNSAVABLE_MESSAGE } from '../search/codec'
 
-export const SAVED_VIEW_OFFLINE_MESSAGE = 'Saved Views require a connection to PRKS.'
-export const SAVED_VIEW_NAME_REQUIRED = 'Name is required.'
-export const SAVED_VIEW_CREATE_FAILURE = 'Could not save view.'
-export const SAVED_VIEW_UPDATE_FAILURE = 'Could not update Saved View.'
-export const SAVED_VIEW_CHANGED_ELSEWHERE =
-  'This Saved View changed in another tab or on another device after you started editing. ' +
-  'Save again to replace it with your version, or Cancel to keep the other one.'
+export const SAVED_VIEW_OFFLINE_MESSAGE = (): string => t('savedViews.error.offline')
+export const SAVED_VIEW_NAME_REQUIRED = (): string => t('savedViews.error.nameRequired')
+export const SAVED_VIEW_CREATE_FAILURE = (): string => t('savedViews.error.create')
+export const SAVED_VIEW_UPDATE_FAILURE = (): string => t('savedViews.error.update')
+export const SAVED_VIEW_CHANGED_ELSEWHERE = (): string => t('savedViews.error.changedElsewhere')
 
 export interface SavedViewDefinitionInput {
   mode?: string
@@ -111,7 +110,7 @@ export type SearchOpening = { ok: true; opening: SavedViewOpening } | { ok: fals
 /** Save View from a Search: that owner's hash, parsed by the one route model. */
 export function openingFromSearchHash(hash: string): SearchOpening {
   const parsed = definitionFromRoute(parseRoute(hash))
-  if (!parsed.ok) return { ok: false, message: parsed.message || SEARCH_UNSAVABLE_MESSAGE }
+  if (!parsed.ok) return { ok: false, message: parsed.message || SEARCH_UNSAVABLE_MESSAGE() }
   return { ok: true, opening: { definition: { ...parsed.definition } } }
 }
 
@@ -155,8 +154,8 @@ async function conflictOutcome(
   } catch {
     current = null
   }
-  if (!current) return { status: 'failed', message: deps.actionMessage(err, SAVED_VIEW_UPDATE_FAILURE) }
-  return { status: 'conflict', message: SAVED_VIEW_CHANGED_ELSEWHERE, baseRevision: current.revision }
+  if (!current) return { status: 'failed', message: deps.actionMessage(err, SAVED_VIEW_UPDATE_FAILURE()) }
+  return { status: 'conflict', message: SAVED_VIEW_CHANGED_ELSEWHERE(), baseRevision: current.revision }
 }
 
 /** One Save. A refusal carries the server's text when it sent one. */
@@ -167,14 +166,14 @@ export async function saveSavedView(
   const input = inputFromDraft(state.draft)
   if (!input.name) return { status: 'name-required' }
   if (state.viewId) {
-    if (state.baseRevision == null) return { status: 'failed', message: SAVED_VIEW_UPDATE_FAILURE }
+    if (state.baseRevision == null) return { status: 'failed', message: SAVED_VIEW_UPDATE_FAILURE() }
     try {
       await deps.update(state.viewId, input, state.baseRevision)
     } catch (err) {
       if (err instanceof PrksApiError && err.status === 409 && err.code === SAVED_VIEW_REVISION_CONFLICT) {
         return conflictOutcome(state.viewId, deps, err)
       }
-      return { status: 'failed', message: deps.actionMessage(err, SAVED_VIEW_UPDATE_FAILURE) }
+      return { status: 'failed', message: deps.actionMessage(err, SAVED_VIEW_UPDATE_FAILURE()) }
     }
     return { status: 'updated' }
   }
@@ -182,7 +181,7 @@ export async function saveSavedView(
   try {
     created = await deps.create(input)
   } catch (err) {
-    return { status: 'failed', message: deps.actionMessage(err, SAVED_VIEW_CREATE_FAILURE) }
+    return { status: 'failed', message: deps.actionMessage(err, SAVED_VIEW_CREATE_FAILURE()) }
   }
   return { status: 'created', id: typeof created?.id === 'string' ? created.id : '' }
 }
