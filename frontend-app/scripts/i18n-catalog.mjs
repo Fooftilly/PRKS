@@ -42,12 +42,15 @@ export function loadCatalogs(dir = LOCALES_DIR) {
   return out
 }
 
-/** Flat `[key, message]` pairs, depth-first. Non-string, non-object leaves are reported by `validateCatalogs`. */
-function flatten(tree, prefix = '', out = []) {
+/**
+ * Flat `[key, message, segments]` triples, depth-first. `segments` keeps the raw property names,
+ * so a dotted name is not mistaken for nesting. Non-string, non-object leaves are reported by `validateCatalogs`.
+ */
+function flatten(tree, prefix = [], out = []) {
   for (const [key, value] of Object.entries(tree)) {
-    const path = prefix ? `${prefix}.${key}` : key
-    if (value && typeof value === 'object' && !Array.isArray(value)) flatten(value, path, out)
-    else out.push([path, value])
+    const segments = [...prefix, key]
+    if (value && typeof value === 'object' && !Array.isArray(value)) flatten(value, segments, out)
+    else out.push([segments.join('.'), value, segments])
   }
   return out
 }
@@ -105,9 +108,12 @@ export function validateCatalogs(catalogs) {
       }
       if (locale !== SOURCE_LOCALE && !(surface in source)) problems.push(`${locale}/${surface}.json: no matching ${SOURCE_LOCALE} file`)
     }
-    for (const [path, value] of flatten(catalog)) {
-      const segments = path.replace(PLURAL_SUFFIX, '').split('.')
+    const seen = new Set()
+    for (const [path, value, raw] of flatten(catalog)) {
+      const segments = [...raw.slice(0, -1), raw[raw.length - 1].replace(PLURAL_SUFFIX, '')]
       if (!segments.every((segment) => KEY_SEGMENT.test(segment))) problems.push(`${locale}: ${path}: key segments must be lowerCamelCase`)
+      if (seen.has(path)) problems.push(`${locale}: ${path}: duplicate key`)
+      seen.add(path)
       if (typeof value !== 'string') {
         problems.push(`${locale}: ${path}: a message must be a string`)
         continue
