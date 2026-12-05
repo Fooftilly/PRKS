@@ -126,6 +126,12 @@ class EveryTableRoundTripTests(RestoreTestCase):
         base = argument_commands.create(lib.database, current_context(), name="Base", kind="argument", sources=[{"work_id": first, "manifestation_id": revision, "pages": "1"}], targets=[{"type": "position", "id": claim, "verdict_id": "supports"}])["id"]
         argument_commands.create(lib.database, current_context(), name="Reply", kind="argument", targets=[{"type": "argument", "id": base, "verdict_id": "opposes"}])
         annotation_commands.save(lib.database, current_context(), first, json.dumps([HIGHLIGHT]), base_set_revision=0)
+        self.sql("INSERT INTO prks.asset_page_labels (library_id, asset_id, native_sha256, page_count, "
+                 "native_ranges, custom_ranges, revision) "
+                 "SELECT library_id, id, ingest_sha256, 12, %s::jsonb, %s::jsonb, 3 FROM prks.assets "
+                 "WHERE work_id = %s",
+                 ('[{"page_index":0,"style":"roman_lower","prefix":"","first_number":1}]',
+                  '[{"page_index":4,"style":"decimal","prefix":"A-","first_number":7}]', first))
         # Processing: a ready item whose draft has roles and tags.
         data = b"%PDF-1.4\n% queued\n%%EOF\n"
         item = processing.upload(self.db, self.actor.context, self.objects, upload_key=uuid.uuid4().hex,

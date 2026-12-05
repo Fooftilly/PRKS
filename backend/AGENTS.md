@@ -139,6 +139,25 @@ Do not preserve stale searchable text after the canonical PDF changes.
 Derived rows may be rebuilt from canonical state (`derived.rebuild`);
 `prks` tables never receive that treatment.
 
+## PDF page labels
+
+A page label is display and citation text (#446). Never key an annotation,
+a reading position or any other stored state by a label: labels repeat and
+change. The page index is the coordinate.
+
+`prks.asset_page_labels` is canonical; the `/PageLabels` in the working
+bytes are written from it by the `pdf.page_labels` job
+(`backend/domain/page_labels/materialize.py`; read its module docstring
+before changing it). Do not write PDF bytes for labels anywhere else, and
+do not read labels for display from the working bytes. A command that gives
+an Asset new working bytes calls `page_labels.materialize.bytes_rewritten`
+in its own transaction; a replacement calls `document_replaced`. An Asset
+without a row MUST hold working bytes that came from ingest: `pdf_current`
+relies on it. A row with a user mapping MUST hold the native labels of the
+Asset's current upload: a replacement that keeps the mapping stores both in
+its own command. Without a user mapping the job writes the upload's own
+rules (`rules.in_force`), never the row's bounded copy of them.
+
 ## Post-delete cleanup recovery
 
 Deleting a Work, replacing its PDF, or anything else that stops naming an

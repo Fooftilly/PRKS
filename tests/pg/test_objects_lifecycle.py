@@ -99,7 +99,7 @@ class ObjectsTestCase(WorksFacadeTestCase):
         return work_id
 
     def asset_of(self, work_id: str) -> dict[str, Any]:
-        return self.sql("SELECT id, storage_locator, content_sha256, byte_size FROM prks.assets "
+        return self.sql("SELECT id, storage_locator, source_locator, content_sha256, byte_size FROM prks.assets "
                         "WHERE work_id = %s", (work_id,))[0]
 
     # -- claims and runs --------------------------------------------------------
@@ -340,9 +340,11 @@ class AdoptionTests(ObjectsTestCase):
 
 class RewriteTests(ObjectsTestCase):
     def test_a_rewrite_points_at_the_new_key_and_claims_the_old(self) -> None:
-        old = self.put(b"old bytes")
-        work_id = self.work_with(old)
+        upload = self.put(b"uploaded bytes")
+        work_id = self.work_with(upload)
         asset_id = self.asset_of(work_id)["id"]
+        old = self.put(b"old bytes")
+        self.command(lambda scope: lifecycle.replace_object(scope, self.objects, asset_id, old))
         new = self.put(b"rewritten bytes")
         self.assertEqual(self.command(lambda scope: lifecycle.replace_object(scope, self.objects, asset_id, new)),
                          old.key.name)
@@ -354,6 +356,17 @@ class RewriteTests(ObjectsTestCase):
             self.assertEqual(handle.read(), b"old bytes", "no object is modified in place")
         self.assertEqual(lifecycle.retry_claims(self.db, self.objects), {Settled.REMOVED: 1})
         self.assertTrue(self.stored(new.key.name))
+
+    def test_the_first_rewrite_keeps_the_upload_as_the_source(self) -> None:
+        upload = self.put(b"uploaded bytes")
+        work_id = self.work_with(upload)
+        asset_id = self.asset_of(work_id)["id"]
+        new = self.put(b"rewritten bytes")
+        self.assertEqual(self.command(lambda scope: lifecycle.replace_object(scope, self.objects, asset_id, new)),
+                         upload.key.name)
+        asset = self.asset_of(work_id)
+        self.assertEqual((asset["storage_locator"], asset["source_locator"]), (new.key.name, upload.key.name))
+        self.assertEqual(self.claims(), {})
 
     def test_a_rewrite_whose_new_key_was_swept_fails_cleanly(self) -> None:
         old = self.put(b"old bytes")
