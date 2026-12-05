@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from 'react';
 import { useDocumentState } from '@embedpdf/core/react';
 import { ZoomMode, useZoom } from '@embedpdf/plugin-zoom/react';
 import { useScroll } from '@embedpdf/plugin-scroll/react';
@@ -10,6 +10,8 @@ import { useInteractionManager } from '@embedpdf/plugin-interaction-manager/reac
 import type { ViewerMode } from './types';
 import type { ViewerController } from './controller';
 import { Icon, ICONS } from './icons';
+import { pageLabel, resolvePageQuery } from './page-labels';
+import { usePageLabels } from './page-labels-context';
 
 const ZOOM_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
 
@@ -91,97 +93,241 @@ function PageField({
     page,
     total,
     onGo,
+    onNumbering,
 }: {
     page: number;
     total: number;
     onGo: (n: number) => void;
+    onNumbering?: () => void;
 }) {
+    const labels = usePageLabels();
+    const shown = labels ? pageLabel(labels, page).trim() : String(page);
     const [editing, setEditing] = useState(false);
-    const [draft, setDraft] = useState(String(page));
+    const [draft, setDraft] = useState(shown);
+    const [choices, setChoices] = useState<number[]>([]);
+    const [missing, setMissing] = useState('');
     const inputRef = useRef<HTMLInputElement | null>(null);
+    const wrapRef = useRef<HTMLSpanElement | null>(null);
     const editingRef = useRef(false);
+    const focusedText = useRef(shown);
+    const hintId = useId();
     const digits = Math.max(2, String(total || 0).length);
+    const width = labels ? Math.min(12, Math.max(3, (editing ? draft : shown).length)) : digits;
 
     useEffect(() => {
-        if (!editing) setDraft(String(page));
-    }, [page, editing]);
+        if (!editing) setDraft(shown);
+    }, [shown, editing]);
 
-    const commit = () => {
-        if (!editingRef.current) {
-            setDraft(String(page));
-            return;
-        }
+    const close = () => {
         editingRef.current = false;
         setEditing(false);
-        const raw = draft.trim();
-        if (!raw || !/^\d+$/.test(raw)) {
-            setDraft(String(page));
-            return;
-        }
-        const n = parseInt(raw, 10);
-        if (!Number.isFinite(n)) {
-            setDraft(String(page));
-            return;
-        }
-        const next = Math.min(total || 1, Math.max(1, n));
-        setDraft(String(next));
+        setChoices([]);
+        setMissing('');
+        setDraft(shown);
+    };
+
+    const go = (next: number) => {
+        close();
+        inputRef.current?.blur();
         if (next !== page) onGo(next);
     };
 
-    const cancel = () => {
-        editingRef.current = false;
-        setEditing(false);
-        setDraft(String(page));
+    const commit = (ask: boolean) => {
+        if (!editingRef.current) return;
+        const raw = draft.trim();
+        // The page or the labels can change under a box that has focus: its text then names another page.
+        if (!raw || (!ask && raw === focusedText.current)) {
+            close();
+            if (ask) inputRef.current?.blur();
+            return;
+        }
+        const query = resolvePageQuery(raw, labels, total);
+        if (query.kind === 'page') {
+            go(query.page);
+        } else if (!ask) {
+            close();
+        } else if (query.kind === 'choose') {
+            setMissing('');
+            setChoices(query.pages);
+        } else {
+            setChoices([]);
+            setMissing(raw);
+        }
     };
 
     const isolate = (event: ReactKeyboardEvent) => {
         event.stopPropagation();
     };
 
+    const popup = choices.length > 0 || !!missing;
+
     return (
-        <span className="prks-pdf-toolbar__pages">
+        <span
+            ref={wrapRef}
+            className="prks-pdf-toolbar__pages prks-pdf-toolbar__cluster"
+            onBlur={(event) => {
+                const next = event.relatedTarget;
+                if (next instanceof Node && wrapRef.current?.contains(next)) return;
+                if (popup) close();
+                else commit(false);
+            }}
+        >
             <input
                 ref={inputRef}
-                className="prks-pdf-toolbar__page-input"
+                className={'prks-pdf-toolbar__page-input' + (labels ? ' prks-pdf-toolbar__page-input--label' : '')}
                 type="text"
-                inputMode="numeric"
+                inputMode={labels ? 'text' : 'numeric'}
                 autoComplete="off"
                 spellCheck={false}
                 disabled={!total}
-                aria-label="Page number"
-                title="Page number"
-                value={editing ? draft : String(page)}
-                style={{ width: `${digits + 0.8}ch` }}
+                aria-label={labels ? 'Page label' : 'Page number'}
+                aria-invalid={missing ? true : undefined}
+                aria-describedby={popup ? hintId : undefined}
+                title={
+                    labels
+                        ? `Page label${shown ? ` ${shown}` : ''}. Type a label, or # and a number for a PDF page.`
+                        : 'Page number'
+                }
+                placeholder={labels ? '–' : undefined}
+                value={editing ? draft : shown}
+                style={{ width: `${width + 0.8}ch` }}
                 onFocus={(event) => {
+                    if (editingRef.current) return;
+                    editingRef.current = true;
+                    focusedText.current = shown;
+                    setEditing(true);
+                    setDraft(shown);
+                    const el = event.currentTarget;
+                    requestAnimationFrame(() => {
+                        // select() would give the focus back after a fast Enter.
+                        if (document.activeElement === el) el.select();
+                    });
+                }}
+                onChange={(event) => {
                     editingRef.current = true;
                     setEditing(true);
-                    setDraft(String(page));
-                    const el = event.currentTarget;
-                    requestAnimationFrame(() => el.select());
+                    setDraft(event.target.value);
+                    setChoices([]);
+                    setMissing('');
                 }}
-                onChange={(event) => setDraft(event.target.value)}
-                onBlur={commit}
                 onKeyDown={(event) => {
                     isolate(event);
                     if (event.key === 'Enter') {
                         event.preventDefault();
-                        commit();
-                        inputRef.current?.blur();
+                        commit(true);
                     } else if (event.key === 'Escape') {
                         event.preventDefault();
-                        cancel();
+                        close();
                         inputRef.current?.blur();
+                    } else if (event.key === 'ArrowDown' && choices.length) {
+                        event.preventDefault();
+                        wrapRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
                     }
                 }}
                 onKeyUp={isolate}
             />
-            <span className="prks-pdf-toolbar__page-sep" aria-hidden="true">
-                /
-            </span>
-            <span className="prks-pdf-toolbar__page-total" style={{ minWidth: `${digits}ch` }}>
-                {total || '—'}
-            </span>
+            <PagePosition
+                page={page}
+                total={total}
+                onNumbering={
+                    onNumbering &&
+                    (() => {
+                        close();
+                        onNumbering();
+                    })
+                }
+            >
+                {labels ? (
+                    <span className="prks-pdf-toolbar__page-total prks-pdf-toolbar__page-total--label">
+                        <span className="prks-pdf-toolbar__page-wide">PDF </span>
+                        {page}
+                        <span className="prks-pdf-toolbar__page-wide"> / {total || '—'}</span>
+                    </span>
+                ) : (
+                    <>
+                        <span className="prks-pdf-toolbar__page-sep" aria-hidden="true">
+                            /
+                        </span>
+                        <span className="prks-pdf-toolbar__page-total" style={{ minWidth: `${digits}ch` }}>
+                            {total || '—'}
+                        </span>
+                    </>
+                )}
+            </PagePosition>
+            {choices.length ? (
+                <div
+                    className="prks-pdf-toolbar__menu prks-pdf-toolbar__page-menu"
+                    role="menu"
+                    aria-label={`Pages that match ${draft.trim()}`}
+                    // Safari gives a clicked button no focus: the input's blur would close the menu before the click.
+                    onMouseDown={(event) => event.preventDefault()}
+                    onKeyDown={(event) => {
+                        isolate(event);
+                        const items = Array.from(
+                            event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+                        );
+                        const at = items.indexOf(document.activeElement as HTMLButtonElement);
+                        if (event.key === 'Escape') {
+                            event.preventDefault();
+                            setChoices([]);
+                            inputRef.current?.focus();
+                        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                            event.preventDefault();
+                            const step = event.key === 'ArrowDown' ? 1 : -1;
+                            items[(at + step + items.length) % items.length]?.focus();
+                        }
+                    }}
+                >
+                    <span id={hintId} className="prks-pdf-toolbar__page-hint">
+                        {choices.length} pages match this text
+                    </span>
+                    {choices.map((n) => {
+                        const label = pageLabel(labels, n).trim();
+                        return (
+                            <button key={n} type="button" role="menuitem" onClick={() => go(n)}>
+                                {label ? `${label} · PDF page ${n}` : `PDF page ${n}`}
+                            </button>
+                        );
+                    })}
+                </div>
+            ) : null}
+            {missing ? (
+                <div id={hintId} className="prks-pdf-toolbar__menu prks-pdf-toolbar__page-menu" role="status">
+                    <span className="prks-pdf-toolbar__page-hint">
+                        No page has the label “{missing}”. Type # and a number for a PDF page.
+                    </span>
+                </div>
+            ) : null}
         </span>
+    );
+}
+
+/** The position beside the page box. In a Work it is the control that opens Page numbering. */
+function PagePosition({
+    page,
+    total,
+    onNumbering,
+    children,
+}: {
+    page: number;
+    total: number;
+    onNumbering?: () => void;
+    children: ReactNode;
+}) {
+    if (!onNumbering) return <span className="prks-pdf-toolbar__page-position">{children}</span>;
+    const position = `PDF page ${page} of ${total}`;
+    return (
+        <button
+            type="button"
+            className="prks-pdf-toolbar__page-position"
+            title={`Page numbering (${position})`}
+            aria-label={`Page numbering, ${position}`}
+            aria-haspopup="dialog"
+            disabled={!total}
+            onClick={onNumbering}
+        >
+            {children}
+        </button>
     );
 }
 
@@ -194,6 +340,7 @@ export function Toolbar({
     documentTypeBorder,
     controller,
     onAnnotationDrawerToggle,
+    onPageLabelsRequest,
     outlineOpen,
     outlinePanelId,
     outlineButtonRef,
@@ -207,6 +354,7 @@ export function Toolbar({
     documentTypeBorder?: string;
     controller: ViewerController;
     onAnnotationDrawerToggle?: () => void;
+    onPageLabelsRequest?: (info: { pageNumber: number; pageCount: number }) => void;
     outlineOpen: boolean;
     outlinePanelId: string;
     outlineButtonRef: RefObject<HTMLButtonElement | null>;
@@ -389,7 +537,16 @@ export function Toolbar({
                 >
                     <Icon d={ICONS.prev} />
                 </button>
-                <PageField page={page} total={total} onGo={go} />
+                <PageField
+                    page={page}
+                    total={total}
+                    onGo={go}
+                    onNumbering={
+                        work && onPageLabelsRequest
+                            ? () => onPageLabelsRequest({ pageNumber: page, pageCount: total })
+                            : undefined
+                    }
+                />
                 <button
                     type="button"
                     title="Next page"

@@ -329,16 +329,20 @@ class ResearchJourneyTests(_JourneyPage):
         # A repaint before the edit restates the saved state; it is not a new claim.
         self.repaint_annotation_status(page)
         # While the comment is still being written locally, the label must not say Saved.
-        page.evaluate("""() => {
+        # The highlight can still have a write of its own to make: only the comment's is held.
+        page.evaluate("""(comment) => {
             const store = window.prksSync.store;
             const real = store.savePdfAnnotation;
-            store.savePdfAnnotation = function () {
+            store.savePdfAnnotation = function (workId, desired) {
+                const ann = desired && desired.annotation;
+                const text = ann && ((ann.custom && ann.custom.prksComment) || ann.contents);
+                if (text !== comment) return real.apply(store, arguments);
                 store.savePdfAnnotation = real;
                 const args = arguments;
                 return new Promise((resolve) => { window.__journeyReleaseWrite = resolve; })
                     .then(() => real.apply(store, args));
             };
-        }""")
+        }""", "A passage worth citing.")
         self.comment(page, ann_id, "A passage worth citing.")
         page.wait_for_function("() => typeof window.__journeyReleaseWrite === 'function'")
         status = page.locator(".prks-tile--main .work-annotation-sync-status__label")

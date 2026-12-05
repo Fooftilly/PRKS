@@ -41,6 +41,41 @@ The Work page mounts the PRKS PDF viewer for managed PDF Works. Viewer lifecycle
 
 The Outline control in the PDF toolbar shows the PDF's bookmarks as a tree. Choosing an entry jumps to it and keeps the zoom. In a narrow pane the outline closes after the jump, and the outline and Find in document close each other. A PDF without an outline says so. Ctrl/Cmd+F in the PDF pane, or the Find in document control in the toolbar, opens Find in document. It counts matches and scrolls to each one as you step through them. Closing it returns focus to the pages.
 
+### Page labels
+
+Many PDFs have a cover, a preface with Roman numbers, and a body that starts at 1. The position of a page in the file is then not the number printed on it. PRKS shows both.
+
+- The page box in the PDF toolbar shows the label of the page. The position in the file is beside it, for example `PDF 6 / 240`. A narrow reader shows it as `#6`.
+- Type a label and press Enter to go to that page. Type `#` and a number to go to a position, for example `#6`.
+- If more than one page has the label, PRKS lists those pages. Choose one.
+- A label can look like a position, for example `#2`. PRKS then lists the page at that position and the page with that label. Choose one.
+- If no page has the label, PRKS says so and stays on the page.
+- The outline and the annotation list show the label. A copied annotation link uses the label as its page number.
+
+PRKS reads the page labels that a PDF already has. To change them, select the page position beside the page box (`/ 240`, `PDF 6 / 240` or `#6`). Its tooltip is **Page numbering**.
+
+1. Go to the page that has the printed number 1.
+2. Select the page position, then **Number from this page**.
+3. Select **Save page numbering**.
+
+For other cases, add ranges. Each range starts on a PDF page and numbers each page up to the next range.
+
+| Case | Range |
+|---|---|
+| Roman front matter | From PDF page 1, `i, ii, iii` |
+| Body that starts at 1 | From the first body page, `1, 2, 3`, start at 1 |
+| Appendix `A-1`, `A-2` | From the first appendix page, `1, 2, 3`, prefix `A-` |
+| One page with its own label, such as a plate | **Label only this page**, then type the text |
+| Pages without a number | `Text only` with an empty text |
+
+The preview shows the labels before you save. Two pages can have the same label. Page numbering never changes the order of the pages, the annotations, or the reading position.
+
+**Use the labels of the uploaded PDF** goes back to the labels the file had. **Remove all ranges** shows positions only and removes the labels from the stored PDF.
+
+Each save writes the labels into the stored PDF in the background, so other PDF readers show the same numbers. PRKS keeps the uploaded file unchanged. A backup holds the numbering, and a restore brings it back.
+
+Page labels and page numbering need a connection to PRKS. Without one, the reader shows positions.
+
 The annotation list opens from the PDF toolbar on that pane. It lists annotations, jumps to one, edits its comment, deletes it, and copies a `[[pdf:id]]` link. Overlay does not change the PDF's width, zoom, or reading position. Pin, on a wide pane, narrows the viewer and remembers the list width; Fit Width and Fit Page follow the new box, and a chosen percentage stays. A narrow pane stays overlay. A small window uses a full-pane list. Work Details remains the metadata panel.
 
 Relevant implementation areas include `frontend/js/pdf-*.js`, `frontend/js/components/works-pdf.js`, the backend `pdf_*.py` modules, and the vendored PRKS PDF viewer package.

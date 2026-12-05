@@ -409,7 +409,7 @@
             if (project) {
                 let row = null;
                 try {
-                    row = project(item, index);
+                    row = project(item, index, runtime.pageLabels);
                 } catch (_e) {
                     row = null;
                 }
@@ -661,7 +661,8 @@
         function pdfAnnotationHintPage(item) {
             const page = item.pageIndex ?? item.page ?? item.pageNumber ?? item.page_index;
             if (page === undefined || page === null) return '?';
-            return Number(page) + 1;
+            const label = Array.isArray(runtime.pageLabels) ? runtime.pageLabels[Number(page)] : '';
+            return (typeof label === 'string' && label.trim()) || Number(page) + 1;
         }
 
         function pdfAnnotationHintText(item, idx) {
@@ -1167,6 +1168,8 @@
             runtime.lastPage = null;
             invokePdfRuntimeHook(runtime.viewer, 'destroy');
             runtime.viewer = null;
+            if (typeof runtime._stopPageLabels === 'function') runtime._stopPageLabels();
+            runtime._stopPageLabels = null;
         };
 
         return runtime;

@@ -9,6 +9,7 @@ Each item is a command. Check it off when the behavior matches.
 - [ ] Open a PDF. Pages paint. Scroll is continuous and vertical. `[manual:pdf-open]`
 - [ ] The work title and type badge sit in the PDF toolbar. No separate title row above the viewer. `[manual:toolbar-title]`
 - [ ] Click the current page number. Type a valid page and press Enter. The viewer navigates. Invalid input does not navigate. Scrolling updates the field. `[manual:page-input]`
+- [ ] Open a PDF with page labels. The page box shows the label and `PDF n / N` beside it. Type a label and press Enter. The viewer goes to that page. Type `#3`. The viewer goes to the third page. Type a label that two pages have. A menu lists both pages. Type a label that no page has. A message shows and the page does not change. `[manual:page-labels]`
 - [ ] Scroll rapidly. Pages stay readable. No blank stuck viewport. `[manual:rapid-scroll]`
 - [ ] Last page of a previously opened work restores. `[manual:last-page-memory]`
 - [ ] Click Outline in the toolbar. Expand entries with the arrow keys. Press Enter on one. The viewer jumps there and keeps its zoom. Escape closes the panel. A PDF without an outline says so. `[manual:outline-panel]`
