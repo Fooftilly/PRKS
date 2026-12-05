@@ -138,6 +138,8 @@ export function createI18nRuntime(options: RuntimeOptions): PrksI18nRuntime {
       resources,
       lng: SOURCE_LOCALE,
       fallbackLng: SOURCE_LOCALE,
+      // A missing `pt-BR` message falls back to English, never to a `pt` catalog.
+      load: 'currentOnly',
       initAsync: false,
       nsSeparator: false,
       keySeparator: '.',
