@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import io
 import json
@@ -98,6 +99,16 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(result["executed"][MODULE], {"passed": 1, "failed": 0, "missing": 0})
         self.assertEqual(capability(result)["status"], "verified")
 
+    def test_a_failed_prerequisite_check_of_the_module_fails_the_path(self) -> None:
+        check: Case = {"check": "a_read_that_names_a_work_of_another_library_fails"}
+        result = report.build([OWNED], [*expected(NOTE, check), line(), line("failed", check)], PLANTED)
+        self.assertEqual(capability(result)["status"], "failed")
+        self.assertEqual(result["failures"], [{"module": MODULE, "case": check}])
+
+    def test_a_failed_case_the_module_did_not_name_fails_the_path(self) -> None:
+        result = report.build([OWNED], [*expected(), line(), line("failed", TITLE)], PLANTED)
+        self.assertEqual(capability(result)["status"], "failed")
+
     def test_an_unknown_outcome_is_refused(self) -> None:
         with self.assertRaises(ValueError):
             report.build([OWNED], [line("skipped")], PLANTED)
@@ -114,6 +125,18 @@ class PlantedOwnerTests(unittest.TestCase):
         self.assertIn(MODULE, owners[OWNED])
 
 
+class ModuleTests(unittest.TestCase):
+    def test_every_test_of_an_interaction_module_records_its_outcome(self) -> None:
+        for module in report.MODULES:
+            source = Path(report.REPO, module.replace(".", "/") + ".py").read_text(encoding="utf-8")
+            tests = [node for node in ast.walk(ast.parse(source))
+                     if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")]
+            self.assertTrue(tests)
+            for test in tests:
+                with self.subTest(module=module, test=test.name):
+                    self.assertIn("interaction_evidence.case(", ast.unparse(test))
+
+
 class EvidenceFileTests(unittest.TestCase):
     def test_the_lines_the_tests_write_are_the_lines_the_report_reads(self) -> None:
         with tempfile.TemporaryDirectory() as root:
@@ -128,6 +151,50 @@ class EvidenceFileTests(unittest.TestCase):
             result = report.build([OWNED], report.read_evidence(Path(root)), PLANTED)
         self.assertEqual(result["executed"][MODULE], {"passed": 1, "failed": 1, "missing": 0})
         self.assertEqual(result["failures"][0]["case"], {"array": "sequences", "seed": 7})
+
+    def test_a_destination_that_cannot_be_written_changes_no_test_outcome(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as root,
+            unittest.mock.patch.dict("os.environ", {interaction_evidence.ENV: root}),
+            unittest.mock.patch.object(interaction_evidence, "_lost", False),
+            contextlib.redirect_stderr(io.StringIO()) as said,
+        ):
+            interaction_evidence.expect(MODULE, [NOTE])
+            with interaction_evidence.case(MODULE, **NOTE):
+                pass
+            with self.assertRaisesRegex(AssertionError, "the assertion"), interaction_evidence.case(MODULE, **TITLE):
+                raise AssertionError("the assertion")
+            self.assertEqual(said.getvalue().count("\n"), 1)
+            self.assertEqual(list(Path(root).iterdir()), [])
+
+    def test_a_lost_line_marks_the_evidence_and_the_report_verifies_nothing(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as root,
+            unittest.mock.patch.object(interaction_evidence, "_lost", False),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            with unittest.mock.patch.dict("os.environ", {interaction_evidence.ENV: root}):
+                interaction_evidence.expect(MODULE, [TITLE])
+            with unittest.mock.patch.dict("os.environ", {interaction_evidence.ENV: str(Path(root, "e.jsonl"))}):
+                interaction_evidence.expect(MODULE, [NOTE])
+                with interaction_evidence.case(MODULE, **NOTE):
+                    pass
+            result = report.build([OWNED], report.read_evidence(Path(root)), PLANTED)
+        self.assertTrue(result["incomplete"])
+        self.assertEqual(result["executed"][MODULE], {"passed": 1, "failed": 0, "missing": 0})
+        self.assertEqual(capability(result)["status"], "unverified")
+        self.assertIn("A test run lost an evidence line", report.render(result))
+
+    def test_expected_cases_cut_short_are_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root, "e.jsonl")
+            with unittest.mock.patch.dict("os.environ", {interaction_evidence.ENV: str(path)}):
+                interaction_evidence.expect(MODULE, [NOTE, TITLE])
+            whole = path.read_text(encoding="utf-8")
+            self.assertEqual(whole.count("\n"), 1)
+            path.write_text(whole[:-20], encoding="utf-8")
+            with self.assertRaises(ValueError):
+                report.read_evidence(Path(root))
 
     def test_a_damaged_line_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as root:

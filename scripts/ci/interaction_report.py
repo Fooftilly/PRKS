@@ -9,7 +9,8 @@ the evidence lines the modules wrote (``tests/interaction_evidence.py``):
 
 - ``verified``: each of its modules named its cases and every one passed.
 - ``failed``: a case of one of its modules failed.
-- ``unverified``: a module did not name its cases, or a named case did not run.
+- ``unverified``: a module did not name its cases, a named case did not run,
+  or a test run lost an evidence line.
 - ``not covered``: no interaction module kills a planted defect in the path.
 
 The report is advisory and exits 0; a failed case already fails its test job.
@@ -30,7 +31,7 @@ sys.path.insert(0, str(REPO))
 from scripts.ci.docs_only import effective_base  # noqa: E402
 from scripts.ci.planted_defects import DEFECTS, Defect  # noqa: E402
 from tests.e2e import policy  # noqa: E402
-from tests.interaction_evidence import EXPECTED, FAILED, PASSED, UNSUPPORTED  # noqa: E402
+from tests.interaction_evidence import EXPECTED, FAILED, INVALID, PASSED, UNSUPPORTED  # noqa: E402
 
 MODULES = ("tests.pg.test_work_delete_contract", "tests.pg.test_work_interactions")
 VERIFIED, UNVERIFIED, NOT_COVERED, MISSING = "verified", "unverified", "not covered", "missing"
@@ -50,9 +51,16 @@ def read_evidence(root: Path) -> list[dict[str, Any]]:
     for path in sorted(root.rglob("*.jsonl")):
         for text in path.read_text(encoding="utf-8").splitlines():
             entry = json.loads(text)
-            if not isinstance(entry, dict) or not {"module", "case", "outcome"} <= entry.keys():
+            if not isinstance(entry, dict):
                 raise ValueError(f"damaged evidence line in {path.name}")
-            lines.append(entry)
+            if entry.get("outcome") == INVALID:
+                lines.append({"outcome": INVALID})
+            elif entry.get("outcome") == EXPECTED and {"module", "cases"} <= entry.keys():
+                lines += [{"module": entry["module"], "case": case, "outcome": EXPECTED} for case in entry["cases"]]
+            elif {"module", "case", "outcome"} <= entry.keys():
+                lines.append(entry)
+            else:
+                raise ValueError(f"damaged evidence line in {path.name}")
     return lines
 
 
@@ -60,12 +68,13 @@ def _key(case: Mapping[str, Any]) -> str:
     return json.dumps(case, sort_keys=True)
 
 
-def _status(modules: Sequence[str], executed: Mapping[str, Mapping[str, int]], expected: Mapping[str, Any]) -> str:
+def _status(modules: Sequence[str], executed: Mapping[str, Mapping[str, int]], expected: Mapping[str, Any],
+            incomplete: bool) -> str:
     if not modules:
         return NOT_COVERED
     if any(executed.get(module, {}).get(FAILED) for module in modules):
         return FAILED
-    if all(expected.get(module) and not executed[module][MISSING] for module in modules):
+    if not incomplete and all(expected.get(module) and not executed[module][MISSING] for module in modules):
         return VERIFIED
     return UNVERIFIED
 
@@ -74,7 +83,11 @@ def build(
     changed: Iterable[str], evidence: Iterable[Mapping[str, Any]], defects: Iterable[Defect] = DEFECTS
 ) -> dict[str, Any]:
     cases: dict[str, dict[str, dict[str, Any]]] = {outcome: {} for outcome in (EXPECTED, PASSED, FAILED, UNSUPPORTED)}
+    incomplete = False
     for entry in evidence:
+        if entry["outcome"] == INVALID:
+            incomplete = True
+            continue
         if entry["outcome"] not in cases:
             raise ValueError(f"unknown outcome {entry['outcome']!r}")
         cases[entry["outcome"]].setdefault(entry["module"], {})[_key(entry["case"])] = entry["case"]
@@ -106,12 +119,14 @@ def build(
         else:
             continue
         capabilities.append(
-            {"path": path, "features": features, "modules": modules, "status": _status(modules, executed, expected)}
+            {"path": path, "features": features, "modules": modules,
+             "status": _status(modules, executed, expected, incomplete)}
         )
     return {
         "capabilities": capabilities,
         "executed": executed,
         "failures": failures,
+        "incomplete": incomplete,
         "missing": missing,
         "unsupported": unsupported,
     }
@@ -132,6 +147,8 @@ def render(report: Mapping[str, Any]) -> str:
             "`unverified`: a case of the module did not run. "
             "`not covered`: no interaction module kills a planted defect in the path.",
         ]
+    if report["incomplete"]:
+        out += ["", "A test run lost an evidence line. No path is `verified`."]
     if report["executed"]:
         out += ["", "| Module | Passed cases | Failed cases | Cases that did not run |", "| --- | --- | --- | --- |"]
         for module, count in report["executed"].items():

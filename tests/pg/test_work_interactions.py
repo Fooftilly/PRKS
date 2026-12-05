@@ -75,6 +75,8 @@ interaction_evidence.expect(__name__, (
     *({"array": "pairs", **row} for row in PAIRS),
     *({"array": "triples", **row} for row in TRIPLES),
     *({"array": "sequences", "seed": seed} for seed in SEEDS),
+    {"check": "the_rows_hold_every_supported_pair"},
+    {"check": "a_read_that_names_a_work_of_another_library_fails"},
 ))
 
 ACK, ACK_UNCHANGED = (200, "ACKNOWLEDGED", True), (200, "ACKNOWLEDGED", False)
@@ -324,6 +326,7 @@ class InteractionTestCase(LedgerTestCase, LibraryInvariants):  # pyright: ignore
 
 
 class PairwiseTests(InteractionTestCase):
+    @interaction_evidence.case(__name__, check="the_rows_hold_every_supported_pair")
     def test_the_rows_hold_every_supported_pair(self) -> None:
         self.assertEqual(pairwise.uncovered(DIMENSIONS, PAIRS), set())
         self.assertEqual(pairwise.unsupported(DIMENSIONS), set())
@@ -336,6 +339,7 @@ class PairwiseTests(InteractionTestCase):
 
 
 class ReadAssertionTests(InteractionTestCase):
+    @interaction_evidence.case(__name__, check="a_read_that_names_a_work_of_another_library_fails")
     def test_a_read_that_names_a_work_of_another_library_fails(self) -> None:
         with self.new_library():
             foreign = self.scene().subject

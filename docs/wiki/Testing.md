@@ -217,9 +217,11 @@ A failure reports the row, or the seed and the steps so far. A new interaction t
 
 The `Interaction report` job of the test gate writes a table to its job summary. The job is advisory and is not a required check.
 
-- An interaction module names each of its cases when it is imported, and each case that runs appends its outcome, to the file that `PRKS_INTERACTION_EVIDENCE` names (`tests/interaction_evidence.py`). A line holds the module, the row or seed, and the outcome. It holds no Library content.
+- An interaction module names each of its cases when it is imported, and each case that runs appends its outcome, to the file that `PRKS_INTERACTION_EVIDENCE` names (`tests/interaction_evidence.py`). A case is a row, a seed, a contract or a check of the module. A line holds the module, the case and the outcome. It holds no Library content.
+- Each test of an interaction module MUST record its outcome with `interaction_evidence.case`. `tests.test_interaction_report` enforces this.
+- A line that cannot be written does not change a test outcome. The run marks the evidence as incomplete, and the report then shows no path as `verified`.
 - `scripts/ci/interaction_report.py` lists each changed `backend/` path and each changed interaction module. The interaction modules of a path are the ones that kill a planted defect in that path.
-- `verified` means that every case that each module of the path named passed. `failed` names the case to repeat. `unverified` means that a named case did not run, or that a module named no case. `not covered` means that no interaction module kills a planted defect in the path.
+- `verified` means that every case that each module of the path named passed. `failed` names the case to repeat. `unverified` means that a named case did not run, that a module named no case, or that the evidence is incomplete. `not covered` means that no interaction module kills a planted defect in the path.
 - A path is never `verified` without a passed line for each named case from this run. A shard that stops early, or whose evidence upload fails, leaves its cases not run. The upload cannot fail the shard.
 
 To get the report for a local change, run the modules with `PRKS_INTERACTION_EVIDENCE=<dir>/evidence.jsonl`, then run `python scripts/ci/interaction_report.py --base "$(git rev-parse origin/master)" --evidence <dir>`. A new interaction module MUST be added to `MODULES` in the script and MUST call `interaction_evidence.expect`.
