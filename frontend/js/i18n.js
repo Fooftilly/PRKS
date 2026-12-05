@@ -995,7 +995,8 @@ var prksI18nRuntime = (function() {
 				"argument": "Argument",
 				"stance": "Stance",
 				"work": "Work",
-				"person": "Person"
+				"person": "Person",
+				"record": "Record"
 			},
 			relation: {
 				"hierarchy": "Hierarchy",
@@ -1007,7 +1008,43 @@ var prksI18nRuntime = (function() {
 			legendLabel: "Graph legend",
 			unavailable: "Graph UI unavailable.",
 			canvas: "Research relationship graph",
-			derivedOff: "Note-mention edges unavailable. Canonical relationships still shown."
+			derivedOff: "Note-mention edges unavailable. Canonical relationships still shown.",
+			edge: {
+				"subconceptOf": "Subconcept of",
+				"respondsTo": "Responds to",
+				"madeIn": "Made/taken in",
+				"mentionedInNotes": "Mentioned in research notes",
+				"subconcept": "Subconcept",
+				"mentionCount": "Note mention ×{{count}}"
+			},
+			open: "Open {{kind}}",
+			inspector: {
+				"parents": "Parents",
+				"subconcepts": "Subconcepts",
+				"noteLinkedWorks": "Note-linked works",
+				"targets": "Targets",
+				"sources": "Sources",
+				"responses": "Responses",
+				"arguments": "Arguments",
+				"researchConnections": "Research connections",
+				"authoredWorks": "Authored works",
+				"mentionedConcepts": "Mentioned concepts",
+				"mentionedArguments": "Mentioned arguments",
+				"authors": "Authors",
+				"relation": "Relation",
+				"occurrences": "Occurrences",
+				"pages": "Pages",
+				"clearSelection": "Clear selection"
+			},
+			failure: {
+				"tooLargeShort": "Graph is too large to render as a single snapshot.",
+				"load": "Could not load Research Graph.",
+				"tooLarge": "This graph is too large to render as a single snapshot.",
+				"variantOffline": "Research Graph variant unavailable offline",
+				"offline": "Research Graph not available offline",
+				"offlineHint": "Open the Research Graph while connected to cache this snapshot."
+			},
+			noMatches: "No matching nodes."
 		},
 		"./locales/en/notes.json": { reminders: {
 			"saved": "Saved",

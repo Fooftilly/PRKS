@@ -29,6 +29,7 @@ export const BASELINE_PATH = join(appRoot, 'src/i18n/untranslated-baseline.json'
 const LETTER = /\p{L}/u
 const TOKEN = /^[a-z0-9_.:/#?=&%@+*[\]-]+$/
 const KEY_PATH = /^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9_]+)+$/
+const CLASS_LIST = /^[a-z0-9]+[-_][a-z0-9_-]*( [a-z0-9]+[-_][a-z0-9_-]*)+$/
 const EXEMPT_TEXT = new Set(['PRKS'])
 const SKIP_TAGS = new Set(['code', 'kbd', 'samp', 'pre', 'script', 'style', 'svg', 'math'])
 
@@ -105,7 +106,7 @@ function kebab(name) {
 function isUserText(text, { prose }) {
   const value = text.replace(/\0/g, ' ').replace(/\s+/g, ' ').trim()
   if (!value || !LETTER.test(value) || EXEMPT_TEXT.has(value)) return false
-  if (!prose && (TOKEN.test(value) || KEY_PATH.test(value))) return false
+  if (!prose && (TOKEN.test(value) || KEY_PATH.test(value) || CLASS_LIST.test(value))) return false
   if (/^&[a-z]+;$/.test(value)) return false
   return true
 }

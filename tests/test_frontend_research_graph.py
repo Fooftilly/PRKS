@@ -89,7 +89,7 @@ class FrontendResearchGraphTests(unittest.TestCase):
         self.assertIn("RESEARCH_LINKS", sidebar)
 
     def test_no_cdn_cytoscape_in_graph_module(self):
-        src = _read(_GRAPH)
+        src = with_english(_read(_GRAPH))
         self.assertNotIn("cdn.jsdelivr.net", src)
         self.assertNotIn("unpkg.com", src)
         self.assertNotIn("https://cdn", src)
@@ -243,7 +243,7 @@ class FrontendResearchGraphTests(unittest.TestCase):
         self.assertIn(".research-graph__legend[hidden]", css)
 
     def test_selection_driven_inspector_contract(self):
-        graph = _read(_GRAPH)
+        graph = with_english(_read(_GRAPH))
         # No empty "Select a node or edge" placeholder card any more.
         self.assertNotIn("Select a node or edge", graph)
         self.assertIn("hasSelection", graph)

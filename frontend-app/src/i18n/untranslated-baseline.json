@@ -1,6 +1,6 @@
 {
   "comment": "Not yet internationalized. Counts only shrink.",
-  "total": 440,
+  "total": 393,
   "files": {
     "frontend/js/api.js": 28,
     "frontend/js/app.js": 35,
@@ -10,7 +10,6 @@
     "frontend/js/components/people-groups.js": 40,
     "frontend/js/components/people.js": 33,
     "frontend/js/components/playlists.js": 17,
-    "frontend/js/components/research-graph.js": 47,
     "frontend/js/components/types.js": 1,
     "frontend/js/components/work-cards.js": 1,
     "frontend/js/components/works-pdf.js": 14,

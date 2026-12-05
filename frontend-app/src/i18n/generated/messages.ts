@@ -749,6 +749,18 @@ export interface MessageParams {
   'folders.tree.subfolders': { count: number }
   'graph.canvas': never
   'graph.derivedOff': never
+  'graph.edge.madeIn': never
+  'graph.edge.mentionCount': { count: string | number }
+  'graph.edge.mentionedInNotes': never
+  'graph.edge.respondsTo': never
+  'graph.edge.subconcept': never
+  'graph.edge.subconceptOf': never
+  'graph.failure.load': never
+  'graph.failure.offline': never
+  'graph.failure.offlineHint': never
+  'graph.failure.tooLarge': never
+  'graph.failure.tooLargeShort': never
+  'graph.failure.variantOffline': never
   'graph.filter.arguments': never
   'graph.filter.concepts': never
   'graph.filter.hierarchy': never
@@ -762,15 +774,34 @@ export interface MessageParams {
   'graph.find': never
   'graph.findPlaceholder': never
   'graph.fit': never
+  'graph.inspector.arguments': never
+  'graph.inspector.authoredWorks': never
+  'graph.inspector.authors': never
+  'graph.inspector.clearSelection': never
+  'graph.inspector.mentionedArguments': never
+  'graph.inspector.mentionedConcepts': never
+  'graph.inspector.noteLinkedWorks': never
+  'graph.inspector.occurrences': never
+  'graph.inspector.pages': never
+  'graph.inspector.parents': never
+  'graph.inspector.relation': never
+  'graph.inspector.researchConnections': never
+  'graph.inspector.responses': never
+  'graph.inspector.sources': never
+  'graph.inspector.subconcepts': never
+  'graph.inspector.targets': never
   'graph.kind.argument': never
   'graph.kind.concept': never
   'graph.kind.person': never
   'graph.kind.position': never
+  'graph.kind.record': never
   'graph.kind.stance': never
   'graph.kind.work': never
   'graph.legend': never
   'graph.legendLabel': never
+  'graph.noMatches': never
   'graph.nodes': never
+  'graph.open': { kind: string | number }
   'graph.relation.author': never
   'graph.relation.hierarchy': never
   'graph.relation.mention': never
