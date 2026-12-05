@@ -1,7 +1,7 @@
 {
   "complete": true,
   "count": 1,
-  "generated_at": "2026-12-05T10:39:43Z",
+  "generated_at": "2026-12-05T19:14:50Z",
   "issues": [
     {
       "agent": "ChatGPT/Codex",
@@ -18,6 +18,6 @@
   },
   "repository": "Fooftilly/PRKS",
   "schema": "prks-project3-agent-queue/v1",
-  "source_run_id": 47510490132,
-  "stale_after": "2026-12-05T22:39:43Z"
+  "source_run_id": 47558442548,
+  "stale_after": "2026-12-06T07:14:50Z"
 }
