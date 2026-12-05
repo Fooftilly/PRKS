@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import io
 import json
+import os
 from typing import Any
+from unittest import mock
 
 import psycopg
 import psycopg.rows
@@ -134,10 +136,18 @@ class ReportTests(InteractionTestCase):
         self.queue(rebuild.KIND, {"scopes": ["search", "text"]})
         self.assertEqual(self.findings(), [("search_row_stale", self.work, True)])
 
-    def test_a_due_folding_rebuild_makes_stale_rows_pending(self) -> None:
-        self.sql("UPDATE derived.work_search SET title_norm = 'other' WHERE work_id = %s", (self.work,))
+    def test_a_due_folding_rebuild_makes_stale_rows_pending_only_while_a_rebuild_can_run(self) -> None:
+        self.stale_search_row()
         self.sql("UPDATE prks.libraries SET search_folding = 'older' WHERE id = %s", (self.actor.library_id,))
-        self.assertEqual(self.findings(), [("search_row_stale", self.work, True)])
+        stale = "search_row_stale"
+        self.assertEqual(self.findings(), [(stale, self.work, False)])
+        refold = {"scopes": ["search", "text"], "done": ["search"], "folding": "older"}
+        self.queue(rebuild.KIND, refold)
+        self.assertEqual(self.findings(), [(stale, self.work, True)])
+        self.queue(rebuild.KIND, {**refold, "scopes": ["research", "search"]})
+        self.assertEqual(self.findings(), [(stale, self.work, False)])
+        self.queue(rebuild.KIND, refold, "failed")
+        self.assertEqual(self.findings(), [(stale, self.work, False)])
 
     def test_a_missing_and_an_orphaned_search_row(self) -> None:
         gone = generate("W")
@@ -268,6 +278,23 @@ class CheckConsistencyCommandTests(RootPairingTestCase):
         self.assertEqual((code, out), (admin.EXIT_REFUSED, ""))
         self.assertIn("did not finish", err)
         self.assertEqual((self.marker_bytes(self.root), self.state()), (marker, before))
+
+    def test_the_stored_files_are_read_from_the_root_that_was_checked(self) -> None:
+        link, elsewhere = self.root + "-link", self.new_root("elsewhere")
+        os.symlink(self.root, link)
+        self.addCleanup(os.unlink, link)
+        real_check = consistency.check
+
+        def retarget(*args: Any) -> consistency.Report:
+            os.unlink(link)
+            os.symlink(elsewhere, link)
+            return real_check(*args)
+
+        with mock.patch.object(consistency, "check", side_effect=retarget), \
+                mock.patch.object(admin, "_maintenance_storage", wraps=admin._maintenance_storage) as storage:
+            code, _out, err = self.run_cli(root=link)
+        self.assertEqual((code, err), (admin.EXIT_OK, ""))
+        storage.assert_called_once_with(os.path.realpath(self.root))
 
     def test_a_pending_finding_exits_ok(self) -> None:
         library_id = self.library_id()

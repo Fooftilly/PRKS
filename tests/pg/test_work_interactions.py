@@ -40,10 +40,15 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Callable
+from unittest import mock
 
+from backend.domain.organization import folder_commands, playlist_commands, tag_commands
+from backend.domain.research import index_commands
+from backend.domain.works import work_commands
 from tests import acting_context as facade_context
 from tests import interaction_evidence
 from tests import pairwise
+from tests.narrowing import require
 
 from tests.pg.facade_context import provision_actor
 from tests.pg.library_invariants import LibraryInvariants
@@ -111,10 +116,14 @@ class InteractionTestCase(LedgerTestCase, LibraryInvariants):  # pyright: ignore
     @contextmanager
     def new_library(self) -> Iterator[None]:
         """Act in a new, empty Library: a scenario reads and rebuilds only what it made."""
+        previous = self.actor, self.device
         actor = provision_actor(self.db)
         self.actor, self.device = actor, str(actor.context.device_id)
-        with facade_context.acting_as(actor.context):
-            yield
+        try:
+            with facade_context.acting_as(actor.context):
+                yield
+        finally:
+            self.actor, self.device = previous
 
     # -- sending ---------------------------------------------------------------------
 
@@ -208,6 +217,68 @@ class InteractionTestCase(LedgerTestCase, LibraryInvariants):  # pyright: ignore
         if len(expected) == 3:
             self.assertIs(result.get("changed", True), expected[2], (where, result))
 
+    def assert_the_effect_is_read(self, row: pairwise.Row, scene: Scene, where: Any) -> None:
+        """The reads show what the operation did, and the bystander Work keeps its place."""
+        db, ctx, subject = self.db, self.ctx, scene.subject
+
+        def names(answer: Any, text: str) -> bool:
+            return text in repr(answer)
+
+        def work() -> Any:
+            return require(work_commands.detail(db, ctx, subject))
+
+        def folder(folder_id: str) -> Any:
+            return require(folder_commands.detail(db, ctx, folder_id))
+
+        def playlist(playlist_id: str) -> Any:
+            return require(playlist_commands.detail(db, ctx, playlist_id))
+
+        operation = row["operation"]
+        bystander = require(work_commands.detail(db, ctx, scene.bystander))
+        self.assertTrue(names(folder(scene.folder), scene.bystander), where)
+        if operation != "delete_playlist":
+            self.assertTrue(names(playlist(scene.playlist), scene.bystander), where)
+        if operation != "delete_tag":
+            self.assertTrue(names(bystander, scene.tag), where)
+        if operation == "rename_person":
+            self.assertTrue(names(bystander, "Renamed"), where)
+        elif operation == "rename_concept":
+            self.assertTrue(names(index_commands.graph(db, ctx, include_people=True), "Renamed virtue"), where)
+        elif operation == "delete_tag":
+            self.assertFalse(names(bystander, scene.tag), where)
+            self.assertFalse(names(tag_commands.in_use(db, ctx), scene.tag), where)
+        elif operation == "delete_playlist":
+            self.assertIsNone(playlist_commands.detail(db, ctx, scene.playlist), where)
+            self.assertFalse(names(playlist_commands.catalog(db, ctx), scene.playlist), where)
+            self.assertFalse(names(bystander, scene.playlist), where)
+        if operation not in WORK_OPERATIONS or row["target"] == "deleted":
+            return
+        if operation == "delete":
+            self.assertIsNone(work_commands.detail(db, ctx, subject), where)
+            for name, answer in self.read_answers(folders=(scene.folder, scene.other_folder),
+                                                  playlists=(scene.playlist, scene.other_playlist)).items():
+                self.assertFalse(names(answer, subject), (where, name))
+        elif operation == "title":
+            self.assertTrue(names(work(), "Retitled"), where)
+            self.assertTrue(names(work_commands.catalog(db, ctx), "Retitled"), where)
+        elif operation == "note":
+            self.assertTrue(names(work(), "Again [[concept:"), where)
+        elif operation == "tag":
+            self.assertTrue(names(work(), scene.other_tag), where)
+        elif operation == "untag":
+            self.assertFalse(names(work(), scene.tag), where)
+        elif operation == "folder":
+            self.assertTrue(names(folder(scene.other_folder), subject), where)
+            self.assertFalse(names(folder(scene.folder), subject), where)
+            self.assertTrue(names(work(), scene.other_folder), where)
+        elif operation == "playlist":
+            self.assertTrue(names(playlist(scene.other_playlist), subject), where)
+            self.assertFalse(names(playlist(scene.playlist), subject), where)
+        elif operation == "opened":
+            self.assertTrue(names(work_commands.recent_browse(db, ctx), subject), where)
+        elif operation == "credit":
+            self.assertTrue(names(work(), scene.other_person), where)
+
     def run_row(self, row: pairwise.Row) -> None:
         where = dict(row)
         with self.new_library():
@@ -237,9 +308,11 @@ class InteractionTestCase(LedgerTestCase, LibraryInvariants):  # pyright: ignore
         reads = {"terms": ("Subject", "Bystander", "Renamed"), "folders": (scene.folder, scene.other_folder),
                  "playlists": (scene.playlist, scene.other_playlist)}
         self.assert_reads_name_live_entities(where, **reads)
+        self.assert_the_effect_is_read(row, scene, where)
         self.run_jobs()
         self.assert_consistent(where, settled=True)
         self.assert_reads_name_live_entities(where, **reads)
+        self.assert_the_effect_is_read(row, scene, where)
         self.assert_a_rebuild_changes_nothing(where)
 
 
@@ -253,6 +326,18 @@ class PairwiseTests(InteractionTestCase):
         for index, row in enumerate(PAIRS):
             with self.subTest(row=index, **row), interaction_evidence.case(__name__, array="pairs", **row):
                 self.run_row(row)
+
+
+class ReadAssertionTests(InteractionTestCase):
+    def test_a_read_that_names_a_work_of_another_library_fails(self) -> None:
+        with self.new_library():
+            foreign = self.scene().subject
+        own = self.scene().subject
+        self.assertIn(own, self.live_ids())
+        self.assertNotIn(foreign, self.live_ids())
+        with mock.patch.object(self, "read_answers", return_value={"works.catalog": [{"id": foreign}]}), \
+                self.assertRaises(AssertionError):
+            self.assert_reads_name_live_entities("a foreign Work")
 
 
 class IndexedOperationTests(InteractionTestCase):

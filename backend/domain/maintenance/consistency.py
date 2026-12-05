@@ -8,7 +8,7 @@ Each finding names an invariant, an entity id and whether it is *pending*:
 
 - **confirmed**: no job that can still run will correct the row.
 - **pending**: a job that corrects it is queued or running and still
-  reaches the row, or the search folding rebuild is due. A derived index that is behind its canonical rows
+  reaches the row. A rebuild that refolds the Library reaches every row. A derived index that is behind its canonical rows
   is a valid state until that job ends.
 
 The invariants:
@@ -72,6 +72,11 @@ _FOLDING_DUE: LiteralString = """
 EXISTS (SELECT 1 FROM prks.libraries l
         WHERE l.id = %(library_id)s AND l.search_folding IS DISTINCT FROM prks.search_folding())
 """
+# A rebuild of both folding scopes that started under another folding walks every scope again.
+_FOLDING_REBUILD: LiteralString = (
+    "EXISTS (" + _ACTIVE_JOB + """ AND j.kind = %(rebuild)s AND j.payload->'scopes' ?& ARRAY['search', 'text']
+             AND j.payload->>'folding' IS DISTINCT FROM prks.search_folding())"""
+)
 _REINDEX_OF_WORK: LiteralString = (
     "EXISTS (" + _ACTIVE_JOB + " AND j.kind = %(reindex)s AND j.payload->>'work_id' = d.work_id)"
 )
@@ -95,8 +100,8 @@ WHERE s.library_id = %(library_id)s
   AND NOT EXISTS (SELECT 1 FROM prks.works w WHERE w.library_id = s.library_id AND w.id = s.work_id)
 """
 _SEARCH_STALE: LiteralString = (
-    "SELECT stale.work_id AS entity_id, (" + _rebuild_reaches("search", "stale.work_id") + " OR " + _FOLDING_DUE
-    + ") AS pending FROM ("
+    "SELECT stale.work_id AS entity_id, (" + _rebuild_reaches("search", "stale.work_id")
+    + " OR (" + _FOLDING_DUE + " AND " + _FOLDING_REBUILD + ")) AS pending FROM ("
     + refresh.STALE_SQL + ") stale"
 )
 _TEXT_ORPHANED: LiteralString = """

@@ -97,11 +97,14 @@ class LibraryInvariants:
     # -- reads -----------------------------------------------------------------------
 
     def live_ids(self) -> set[str]:
+        """The ids of the acting Library's rows; an instance-wide row has no ``library_id``."""
         tables = self.sql(
-            "SELECT table_name FROM information_schema.columns"
-            " WHERE table_schema = 'prks' AND column_name = 'id' AND data_type = 'text'")
-        union = " UNION ALL ".join(f"SELECT id FROM prks.{row['table_name']}" for row in tables)
-        return {row["id"] for row in self.sql(union)}
+            "SELECT table_name FROM information_schema.columns WHERE table_schema = 'prks'"
+            " GROUP BY table_name HAVING bool_or(column_name = 'id' AND data_type = 'text')"
+            " AND bool_or(column_name = 'library_id')")
+        union = " UNION ALL ".join(
+            f"SELECT id FROM prks.{row['table_name']} WHERE library_id = %(library_id)s" for row in tables)
+        return {row["id"] for row in self.sql(union, {"library_id": self.actor.library_id})}
 
     def read_answers(self, *, terms: Iterable[str] = (), folders: Iterable[str] = (),
                      playlists: Iterable[str] = ()) -> dict[str, Any]:

@@ -209,7 +209,7 @@ Three modules test features in combination. They run in the PostgreSQL helper sh
 - `tests/pg/test_work_delete_contract.py` states the side effects of a Work delete row by row over every table: what MUST be removed, the only other rows that MAY change, the revisions that MUST advance by one, and that a failed delete changes nothing. A new table is covered without a change to the test.
 - `tests/pg/test_library_consistency.py` plants each inconsistency that `prks admin check-consistency` reports.
 
-`tests/pg/library_invariants.py` holds the shared assertions. After each commit the production consistency check MUST confirm nothing, and every list, search and graph read MUST name live entities only; a derived index MAY be behind while its job is queued. After the jobs ran, the check MUST find nothing and a full `derived.rebuild` MUST change no derived row.
+`tests/pg/library_invariants.py` holds the shared assertions. After each commit the production consistency check MUST confirm nothing, every list, search and graph read MUST name live entities of the acting Library only, and the reads MUST show the effect of the operation and keep the bystander Work in its place; a derived index MAY be behind while its job is queued. A row with queued jobs asserts that a job of the subject Work is queued before the operation. After the jobs ran, the check MUST find nothing and a full `derived.rebuild` MUST change no derived row.
 
 A failure reports the row, or the seed and the steps so far. A new interaction test MUST come with planted defects in `scripts/ci/planted_defects.py` that its assertions kill.
 

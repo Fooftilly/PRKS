@@ -1173,8 +1173,10 @@ the last start did not finish its marker write, it refuses
 A finding is *confirmed*, or *pending* when a job of the Library's current
 epoch that can still run corrects it: `research.reindex_work` for that Work,
 `search.repair`, a `derived.rebuild` that has not ended that scope and whose
-cursor has not passed the row, or a due folding rebuild. A job with no
-attempt left and no live lease corrects nothing. The invariants:
+cursor has not passed the row, or a rebuild of the search and text scopes
+that refolds the Library. A job with no attempt left and no live lease
+corrects nothing, and a folding that is due with no such rebuild makes
+nothing pending. The invariants:
 
 - the Works rules of `backend/domain/works/integrity.py`;
 - `merged_work_id_live`: a Work id recorded as merged away is a live Work;

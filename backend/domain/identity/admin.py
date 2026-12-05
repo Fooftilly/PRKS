@@ -499,14 +499,17 @@ def _remove_dead_token_file(environ: Mapping[str, str], db: Database, io: _Io) -
         return
 
 
-def _started_root(args: argparse.Namespace, db: Database, fn: Callable[[], int], *, bump: bool = True) -> int:
+def _started_root(args: argparse.Namespace, db: Database, fn: Callable[[], int], *, bump: bool = True,
+                  root: Optional[str] = None) -> int:
     """Run ``fn`` after the start check and bump (§11.1) under the shared root lease.
 
     A data-changing admin command never changes a database that is not the
     one paired with this data root, nor one whose setup is not complete. A
-    command that only reads passes ``bump=False`` and writes no marker.
+    command that only reads passes ``bump=False`` and writes no marker. A
+    ``fn`` that reads the data root passes the ``root`` it resolved, so the
+    directory checked here is the one it reads.
     """
-    root = _real_root(args.root)
+    root = root or _real_root(args.root)
     _check_root_bound(root)
     try:
         lease = acquire_shared_root_lease(root)
@@ -607,11 +610,13 @@ def _check_consistency(args: argparse.Namespace, db: Database, io: _Io) -> int:
     """Print each Library's confirmed and pending findings by invariant; exit 1 when any is confirmed.
 
     Reads one snapshot per Library and the stored objects' presence. It
-    changes no row and no file, and prints ids and counts only.
+    changes no row and no file, and prints Library ids and counts only.
     """
     from backend.domain.maintenance import consistency
     from backend.domain.objects import status as object_status
     from backend.domain.search import rebuild
+
+    root = _real_root(args.root)
 
     def report() -> int:
         try:
@@ -643,7 +648,7 @@ def _check_consistency(args: argparse.Namespace, db: Database, io: _Io) -> int:
             io.say("Stored files: not checked, the count covers every Library.")
         else:
             try:
-                objects = object_status.object_counts(db, _maintenance_storage(_real_root(args.root)))
+                objects = object_status.object_counts(db, _maintenance_storage(root))
             except (DatabaseError, OSError, RootPairingRefused):
                 io.say("Stored files: not checked, the data root or the database could not be read.")
                 unavailable += 1
@@ -657,7 +662,7 @@ def _check_consistency(args: argparse.Namespace, db: Database, io: _Io) -> int:
             io.refuse("The check is incomplete. Nothing was changed.")
         return EXIT_REFUSED if confirmed or unavailable else EXIT_OK
 
-    return _started_root(args, db, report, bump=False)
+    return _started_root(args, db, report, bump=False, root=root)
 
 
 def _maintenance_storage(root: str) -> StorageBackend:
