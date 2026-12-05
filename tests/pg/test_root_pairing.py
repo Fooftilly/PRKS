@@ -630,6 +630,14 @@ class StartTests(RootPairingTestCase):
         self.assertEqual((result.reconciled, result.start_generation), (True, 2))
         self.assert_paired(name, root, 2)
 
+    def test_crash_between_bumps_then_a_check_that_may_not_reconcile_is_refused(self) -> None:
+        name, root = self.ready()
+        with self.assertRaises(Crash):
+            self.start(name, root, faults=crash_at(root_pairing.FAULT_AFTER_DATABASE_BUMP))
+        before = self.marker_bytes(root)
+        self.refused("start_not_finished", self.start, name, root, bump=False, reconcile=False)
+        self.assertEqual((self.marker_bytes(root), self.db_state(name).generation), (before, 2))
+
     def test_generations_reached_separately_are_refused(self) -> None:
         for original_restart in ("migrate", "worker_with_object"):
             with self.subTest(original_restart=original_restart):

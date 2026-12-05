@@ -1017,10 +1017,12 @@ def _startup_warnings(root_real: str) -> None:
 # --- the lease ----------------------------------------------------------------------
 
 
-def _ensure_maintenance_dir(root_real: str) -> str:
+def _ensure_maintenance_dir(root_real: str, *, create: bool = True) -> str:
     maintenance = os.path.join(root_real, MAINTENANCE_DIRNAME)
     st = _lstat(maintenance)
     if st is None:
+        if not create:
+            raise StorageRootRefused("lock_file_missing", "The storage root has no lock file.")
         try:
             os.mkdir(maintenance, 0o700)
         except FileExistsError:
@@ -1078,16 +1080,18 @@ def acquire_root_lease(root_real: str) -> ExclusiveFileLock:
         ) from exc
 
 
-def acquire_shared_root_lease(root_real: str) -> SharedFileLock:
+def acquire_shared_root_lease(root_real: str, *, create: bool = True) -> SharedFileLock:
     """Take ``root.lock`` **shared**, without waiting (postgresql-architecture §7.5).
 
     Every process of one paired PostgreSQL instance holds the lease shared;
     relocation and the offline storage tools hold it exclusive, so they never
-    meet a root claim or a start-generation bump (§11.1).
+    meet a root claim or a start-generation bump (§11.1). With
+    ``create=False`` the root gains no directory and no file: a lock file
+    that is absent is refused (``lock_file_missing``).
     """
-    maintenance = _ensure_maintenance_dir(root_real)
+    maintenance = _ensure_maintenance_dir(root_real, create=create)
     try:
-        return SharedFileLock.acquire(os.path.join(maintenance, ROOT_LOCK_NAME), timeout=0.0)
+        return SharedFileLock.acquire(os.path.join(maintenance, ROOT_LOCK_NAME), timeout=0.0, create=create)
     except LockBusy as exc:
         raise StorageRootInUse(
             "root_in_use",

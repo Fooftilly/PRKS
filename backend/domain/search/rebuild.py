@@ -378,20 +378,41 @@ def schedule_repair(scope: LibraryScope) -> Optional[uuid.UUID]:
     return queue.enqueue_library_job(scope, REPAIR_KIND, {}, dedupe_key=scope.library_id)
 
 
+REPAIR_STEPS = ("missing", "orphans")
+
+
 def repair(run: JobRun) -> None:
-    """The ``search.repair`` job: rows for the Works that have none, then no rows without a Work."""
+    """The ``search.repair`` job: rows for the Works that have none, then no rows without a Work.
+
+    The payload names each step that ended, stored in the transaction that
+    ended it. A run that starts again keeps the steps it ended.
+    """
+    done = [name for name in REPAIR_STEPS if name in (run.payload.get("done") or ())]
+
+    def end(scope: LibraryScope, name: str) -> None:
+        queue.save_library_job_payload(scope, run.job, {"done": [*done, name]})
+
     def batch(scope: LibraryScope) -> int:
         ids = [str(row["id"]) for row in scope.execute(_MISSING, {"batch": BATCH}).fetchall()]
         refresh.refresh_work_search(scope, ids)
+        if len(ids) < BATCH:
+            end(scope, "missing")
         return len(ids)
 
-    while True:
+    def orphans(scope: LibraryScope) -> None:
+        scope.execute(_SEARCH_ORPHANS)
+        end(scope, "orphans")
+
+    if "missing" not in done:
+        while True:
+            run.check()
+            if run.library_command(Capability.EDIT_LIBRARY, batch) < BATCH:
+                break
+            run.heartbeat()
+        done.append("missing")
+    if "orphans" not in done:
         run.check()
-        if run.library_command(Capability.EDIT_LIBRARY, batch) < BATCH:
-            break
-        run.heartbeat()
-    run.check()
-    run.library_command(Capability.EDIT_LIBRARY, lambda scope: scope.execute(_SEARCH_ORPHANS))
+        run.library_command(Capability.EDIT_LIBRARY, orphans)
 
 
 # -- host maintenance: the admin command, the start checks and the folding check (§8.6) ------
