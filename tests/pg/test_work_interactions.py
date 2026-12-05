@@ -70,6 +70,13 @@ _INDEXED = {"operation": INDEXED_OPERATIONS, "target": DIMENSIONS["target"], "jo
 TRIPLES = [{**row, "delivery": DIMENSIONS["delivery"][index % len(DIMENSIONS["delivery"])]}
            for index, row in enumerate(pairwise.covering_rows(_INDEXED, strength=3))]
 
+SEEDS = range(391_000, 391_004)
+interaction_evidence.expect(__name__, (
+    *({"array": "pairs", **row} for row in PAIRS),
+    *({"array": "triples", **row} for row in TRIPLES),
+    *({"array": "sequences", "seed": seed} for seed in SEEDS),
+))
+
 ACK, ACK_UNCHANGED = (200, "ACKNOWLEDGED", True), (200, "ACKNOWLEDGED", False)
 GONE = (404, "ENTITY_NOT_FOUND")
 # What each operation answers by the state of the Work, once its base revision is current.
@@ -348,7 +355,6 @@ class IndexedOperationTests(InteractionTestCase):
                 self.run_row(row)
 
 
-SEEDS = range(391_000, 391_004)
 STEPS = 16
 
 

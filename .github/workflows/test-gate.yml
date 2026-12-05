@@ -214,13 +214,17 @@ jobs:
         # enumerates all modules and fail-closed partitions by PRKS_PG_SHARD.
         run: scripts/test-postgres
 
+      # Advisory: a failed upload MUST NOT fail the shard. The report then
+      # shows the shard's cases as not run.
       - name: Upload interaction evidence
         if: ${{ always() }}
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: interaction-evidence-${{ matrix.shard }}
           path: ${{ runner.temp }}/interaction-evidence.jsonl
           if-no-files-found: ignore
+          overwrite: true
           retention-days: 7
 
   interaction-report:
@@ -239,6 +243,7 @@ jobs:
           persist-credentials: false
 
       - name: Download interaction evidence
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: interaction-evidence-*

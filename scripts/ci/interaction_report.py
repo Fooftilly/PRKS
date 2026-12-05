@@ -7,9 +7,9 @@ modules are the ones that kill a planted defect in that path
 (``scripts/ci/planted_defects.py``). The status of a capability follows from
 the evidence lines the modules wrote (``tests/interaction_evidence.py``):
 
-- ``verified``: each of its modules ran a case and no case failed.
+- ``verified``: each of its modules named its cases and every one passed.
 - ``failed``: a case of one of its modules failed.
-- ``unverified``: one of its modules wrote no passed or failed case.
+- ``unverified``: a module did not name its cases, or a named case did not run.
 - ``not covered``: no interaction module kills a planted defect in the path.
 
 The report is advisory and exits 0; a failed case already fails its test job.
@@ -30,10 +30,10 @@ sys.path.insert(0, str(REPO))
 from scripts.ci.docs_only import effective_base  # noqa: E402
 from scripts.ci.planted_defects import DEFECTS, Defect  # noqa: E402
 from tests.e2e import policy  # noqa: E402
-from tests.interaction_evidence import FAILED, PASSED, UNSUPPORTED  # noqa: E402
+from tests.interaction_evidence import EXPECTED, FAILED, PASSED, UNSUPPORTED  # noqa: E402
 
 MODULES = ("tests.pg.test_work_delete_contract", "tests.pg.test_work_interactions")
-VERIFIED, UNVERIFIED, NOT_COVERED = "verified", "unverified", "not covered"
+VERIFIED, UNVERIFIED, NOT_COVERED, MISSING = "verified", "unverified", "not covered", "missing"
 
 
 def owners(defects: Iterable[Defect]) -> dict[str, list[str]]:
@@ -56,13 +56,16 @@ def read_evidence(root: Path) -> list[dict[str, Any]]:
     return lines
 
 
-def _status(modules: Sequence[str], executed: Mapping[str, Mapping[str, int]]) -> str:
+def _key(case: Mapping[str, Any]) -> str:
+    return json.dumps(case, sort_keys=True)
+
+
+def _status(modules: Sequence[str], executed: Mapping[str, Mapping[str, int]], expected: Mapping[str, Any]) -> str:
     if not modules:
         return NOT_COVERED
-    counts = [executed.get(module, {PASSED: 0, FAILED: 0}) for module in modules]
-    if any(count[FAILED] for count in counts):
+    if any(executed.get(module, {}).get(FAILED) for module in modules):
         return FAILED
-    if all(count[PASSED] for count in counts):
+    if all(expected.get(module) and not executed[module][MISSING] for module in modules):
         return VERIFIED
     return UNVERIFIED
 
@@ -70,19 +73,25 @@ def _status(modules: Sequence[str], executed: Mapping[str, Mapping[str, int]]) -
 def build(
     changed: Iterable[str], evidence: Iterable[Mapping[str, Any]], defects: Iterable[Defect] = DEFECTS
 ) -> dict[str, Any]:
-    executed: dict[str, dict[str, int]] = {}
-    failures: list[dict[str, Any]] = []
-    unsupported: list[dict[str, Any]] = []
+    cases: dict[str, dict[str, dict[str, Any]]] = {outcome: {} for outcome in (EXPECTED, PASSED, FAILED, UNSUPPORTED)}
     for entry in evidence:
-        named = {"module": entry["module"], "case": entry["case"]}
-        if entry["outcome"] == UNSUPPORTED:
-            unsupported.append(named)
-            continue
-        if entry["outcome"] not in (PASSED, FAILED):
+        if entry["outcome"] not in cases:
             raise ValueError(f"unknown outcome {entry['outcome']!r}")
-        executed.setdefault(entry["module"], {PASSED: 0, FAILED: 0})[entry["outcome"]] += 1
-        if entry["outcome"] == FAILED:
-            failures.append(named)
+        cases[entry["outcome"]].setdefault(entry["module"], {})[_key(entry["case"])] = entry["case"]
+
+    def listed(outcome: str, without: str | None = None) -> list[dict[str, Any]]:
+        return [{"module": module, "case": case}
+                for module, found in sorted(cases[outcome].items()) for key, case in found.items()
+                if without is None or key not in cases[without].get(module, {})]
+
+    missing = [entry for entry in listed(EXPECTED, without=PASSED)
+               if _key(entry["case"]) not in cases[FAILED].get(entry["module"], {})]
+    executed = {
+        module: {PASSED: len(cases[PASSED].get(module, {}).keys() - cases[FAILED].get(module, {}).keys()),
+                 FAILED: len(cases[FAILED].get(module, {})),
+                 MISSING: sum(entry["module"] == module for entry in missing)}
+        for module in sorted(cases[EXPECTED].keys() | cases[PASSED].keys() | cases[FAILED].keys())}
+    failures, unsupported, expected = listed(FAILED), listed(UNSUPPORTED), cases[EXPECTED]
 
     owned = owners(defects)
     own_file = {module.replace(".", "/") + ".py": [module] for module in MODULES}
@@ -97,12 +106,13 @@ def build(
         else:
             continue
         capabilities.append(
-            {"path": path, "features": features, "modules": modules, "status": _status(modules, executed)}
+            {"path": path, "features": features, "modules": modules, "status": _status(modules, executed, expected)}
         )
     return {
         "capabilities": capabilities,
-        "executed": dict(sorted(executed.items())),
+        "executed": executed,
         "failures": failures,
+        "missing": missing,
         "unsupported": unsupported,
     }
 
@@ -119,13 +129,13 @@ def render(report: Mapping[str, Any]) -> str:
             out.append(f"| `{entry['path']}` | {entry['status']} | {modules} | {features} |")
         out += [
             "",
-            "`unverified`: the module wrote no case. "
+            "`unverified`: a case of the module did not run. "
             "`not covered`: no interaction module kills a planted defect in the path.",
         ]
     if report["executed"]:
-        out += ["", "| Module that ran | Passed cases | Failed cases |", "| --- | --- | --- |"]
+        out += ["", "| Module | Passed cases | Failed cases | Cases that did not run |", "| --- | --- | --- | --- |"]
         for module, count in report["executed"].items():
-            out.append(f"| `{module}` | {count[PASSED]} | {count[FAILED]} |")
+            out.append(f"| `{module}` | {count[PASSED]} | {count[FAILED]} | {count[MISSING]} |")
     if report["failures"]:
         out += ["", "### Failed cases", ""]
         for failure in report["failures"]:

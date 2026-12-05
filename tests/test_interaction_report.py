@@ -19,8 +19,15 @@ OWNED = "backend/domain/works/notes.py"
 PLANTED = (Defect("note-effect", OWNED, "a", "b", MODULE),)
 
 
+NOTE, TITLE = {"array": "pairs", "operation": "note"}, {"array": "pairs", "operation": "title"}
+
+
 def line(outcome: str = "passed", module: str = MODULE, **case: object) -> dict[str, object]:
-    return {"module": module, "case": case or {"array": "pairs", "operation": "note"}, "outcome": outcome}
+    return {"module": module, "case": case or NOTE, "outcome": outcome}
+
+
+def expected(*cases: dict[str, object], module: str = MODULE) -> list[dict[str, object]]:
+    return [{"module": module, "case": case, "outcome": "expected"} for case in cases or (NOTE,)]
 
 
 def capability(result: dict, path: str = OWNED) -> dict:
@@ -28,52 +35,65 @@ def capability(result: dict, path: str = OWNED) -> dict:
 
 
 class StatusTests(unittest.TestCase):
-    def test_an_owned_path_is_verified_when_every_case_of_its_module_passed(self) -> None:
-        result = report.build([OWNED], [line(), line()], PLANTED)
+    def test_an_owned_path_is_verified_when_every_expected_case_of_its_module_passed(self) -> None:
+        result = report.build([OWNED], [*expected(NOTE, TITLE), line(**NOTE), line(**TITLE)], PLANTED)
         self.assertEqual(capability(result)["status"], "verified")
         self.assertEqual(capability(result)["modules"], [MODULE])
-        self.assertEqual(result["executed"][MODULE], {"passed": 2, "failed": 0})
+        self.assertEqual(result["executed"][MODULE], {"passed": 2, "failed": 0, "missing": 0})
 
     def test_an_owned_path_without_evidence_is_never_verified(self) -> None:
         result = report.build([OWNED], [], PLANTED)
         self.assertEqual(capability(result)["status"], "unverified")
 
+    def test_a_shard_that_stopped_before_an_expected_case_verifies_nothing(self) -> None:
+        result = report.build([OWNED], [*expected(NOTE, TITLE), line(**TITLE)], PLANTED)
+        self.assertEqual(capability(result)["status"], "unverified")
+        self.assertEqual(result["executed"][MODULE], {"passed": 1, "failed": 0, "missing": 1})
+        self.assertEqual(result["missing"], [{"module": MODULE, "case": NOTE}])
+
+    def test_passed_cases_without_the_expected_list_verify_nothing(self) -> None:
+        result = report.build([OWNED], [line(**NOTE)], PLANTED)
+        self.assertEqual(capability(result)["status"], "unverified")
+
+    def test_a_case_that_passed_in_another_shard_file_counts_once(self) -> None:
+        result = report.build([OWNED], [*expected(), *expected(), line(), line()], PLANTED)
+        self.assertEqual(result["executed"][MODULE], {"passed": 1, "failed": 0, "missing": 0})
+        self.assertEqual(capability(result)["status"], "verified")
+
     def test_evidence_of_another_module_does_not_verify_the_path(self) -> None:
-        result = report.build([OWNED], [line(module="tests.pg.test_other")], PLANTED)
+        other = "tests.pg.test_other"
+        result = report.build([OWNED], [*expected(module=other), line(module=other)], PLANTED)
         self.assertEqual(capability(result)["status"], "unverified")
 
     def test_one_failed_case_fails_the_path_and_names_the_case(self) -> None:
-        failed = line("failed", array="sequences", seed=391_002)
-        result = report.build([OWNED], [line(), failed], PLANTED)
+        seed = {"array": "sequences", "seed": 391_002}
+        result = report.build([OWNED], [*expected(NOTE, seed), line(), line("failed", **seed)], PLANTED)
         self.assertEqual(capability(result)["status"], "failed")
-        self.assertEqual(result["failures"], [{"module": MODULE, "case": {"array": "sequences", "seed": 391_002}}])
+        self.assertEqual(result["failures"], [{"module": MODULE, "case": seed}])
 
     def test_a_backend_path_no_interaction_test_owns_is_reported_as_not_covered(self) -> None:
-        result = report.build(["backend/domain/people/merge.py"], [line()], PLANTED)
+        result = report.build(["backend/domain/people/merge.py"], [*expected(), line()], PLANTED)
         self.assertEqual(capability(result, "backend/domain/people/merge.py")["status"], "not covered")
 
     def test_a_path_loses_its_owner_when_its_planted_defect_is_removed(self) -> None:
-        result = report.build([OWNED], [line()], ())
+        result = report.build([OWNED], [*expected(), line()], ())
         self.assertEqual(capability(result)["status"], "not covered")
 
     def test_a_change_to_the_test_module_selects_that_module(self) -> None:
         path = "tests/pg/test_work_interactions.py"
         self.assertEqual(capability(report.build([path], [], PLANTED), path)["status"], "unverified")
-        self.assertEqual(capability(report.build([path], [line()], PLANTED), path)["status"], "verified")
+        self.assertEqual(capability(report.build([path], [*expected(), line()], PLANTED), path)["status"], "verified")
 
     def test_a_docs_only_change_has_no_capability(self) -> None:
         result = report.build(["docs/wiki/Example.md", "CHANGELOG.md"], [], PLANTED)
         self.assertEqual(result["capabilities"], [])
 
     def test_an_unsupported_combination_is_listed_and_counts_as_neither_pass_nor_failure(self) -> None:
-        result = report.build([OWNED], [line(), line("unsupported", operation="merge", target="deleted")], PLANTED)
-        self.assertEqual(result["unsupported"], [{"module": MODULE, "case": {"operation": "merge", "target": "deleted"}}])
-        self.assertEqual(result["executed"][MODULE], {"passed": 1, "failed": 0})
+        unsupported = {"operation": "merge", "target": "deleted"}
+        result = report.build([OWNED], [*expected(), line(), line("unsupported", **unsupported)], PLANTED)
+        self.assertEqual(result["unsupported"], [{"module": MODULE, "case": unsupported}])
+        self.assertEqual(result["executed"][MODULE], {"passed": 1, "failed": 0, "missing": 0})
         self.assertEqual(capability(result)["status"], "verified")
-
-    def test_only_unsupported_evidence_does_not_verify(self) -> None:
-        result = report.build([OWNED], [line("unsupported", operation="merge")], PLANTED)
-        self.assertEqual(capability(result)["status"], "unverified")
 
     def test_an_unknown_outcome_is_refused(self) -> None:
         with self.assertRaises(ValueError):
@@ -97,12 +117,13 @@ class EvidenceFileTests(unittest.TestCase):
             path = Path(root, "shard-1", "interaction-evidence.jsonl")
             path.parent.mkdir()
             with unittest.mock.patch.dict("os.environ", {interaction_evidence.ENV: str(path)}):
-                with interaction_evidence.case(MODULE, array="pairs", operation="note"):
+                interaction_evidence.expect(MODULE, [NOTE, {"array": "sequences", "seed": 7}])
+                with interaction_evidence.case(MODULE, **NOTE):
                     pass
                 with self.assertRaises(AssertionError), interaction_evidence.case(MODULE, array="sequences", seed=7):
                     raise AssertionError
             result = report.build([OWNED], report.read_evidence(Path(root)), PLANTED)
-        self.assertEqual(result["executed"][MODULE], {"passed": 1, "failed": 1})
+        self.assertEqual(result["executed"][MODULE], {"passed": 1, "failed": 1, "missing": 0})
         self.assertEqual(result["failures"][0]["case"], {"array": "sequences", "seed": 7})
 
     def test_a_damaged_line_is_refused(self) -> None:
@@ -119,8 +140,10 @@ class EvidenceFileTests(unittest.TestCase):
 
 class RenderTests(unittest.TestCase):
     def test_the_text_states_each_status_and_how_to_repeat_a_failure(self) -> None:
-        lines = [line(), line("failed", array="sequences", seed=391_002)]
+        seed = {"array": "sequences", "seed": 391_002}
+        lines = [*expected(NOTE, TITLE, seed), line(), line("failed", **seed)]
         text = report.render(report.build([OWNED, "backend/domain/people/merge.py"], lines, PLANTED))
+        self.assertIn("| `tests.pg.test_work_interactions` | 1 | 1 | 1 |", text)
         self.assertIn("| `backend/domain/works/notes.py` | failed |", text)
         self.assertIn("| `backend/domain/people/merge.py` | not covered |", text)
         self.assertIn("python -m unittest tests.pg.test_work_interactions", text)
@@ -132,7 +155,7 @@ class RenderTests(unittest.TestCase):
         self.assertNotIn("verified", text)
 
     def test_the_json_form_round_trips(self) -> None:
-        result = report.build([OWNED], [line()], PLANTED)
+        result = report.build([OWNED], [*expected(NOTE, TITLE), line()], PLANTED)
         self.assertEqual(json.loads(json.dumps(result)), result)
 
 
@@ -142,7 +165,8 @@ class CommandTests(unittest.TestCase):
             summary = Path(root, "summary.md")
             evidence = Path(root, "evidence")
             evidence.mkdir()
-            Path(evidence, "e.jsonl").write_text(json.dumps(line()) + "\n", encoding="utf-8")
+            Path(evidence, "e.jsonl").write_text(
+                "".join(json.dumps(entry) + "\n" for entry in (*expected(), line())), encoding="utf-8")
             with (
                 unittest.mock.patch.dict("os.environ", {"GITHUB_STEP_SUMMARY": str(summary)}),
                 unittest.mock.patch.object(report.policy, "list_changed_paths", side_effect=changed),

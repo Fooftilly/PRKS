@@ -224,3 +224,7 @@ class DeleteContractTests(DeleteContractTestCase):
         by_operation = effect_of(lambda work: self.acked(self.world().op("DELETE_WORK", work, {})))
         by_command = effect_of(lambda work: self.assertIsNotNone(work_commands.delete(self.db, self.ctx, work)))
         self.assertEqual(by_command, by_operation)
+
+
+interaction_evidence.expect(__name__, ({"contract": name.removeprefix("test_")}
+                                       for name in vars(DeleteContractTests) if name.startswith("test_")))

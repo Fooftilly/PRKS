@@ -2031,6 +2031,19 @@ class RepoGateLiveTests(unittest.TestCase):
                 workflow.replace("\n  interaction-report:\n", "\n  another-job:\n")
             )
 
+    def test_live_interaction_evidence_cannot_fail_the_required_postgres_gate(self):
+        workflow = (_PROJECT / ".github" / "workflows" / "test-gate.yml").read_text(
+            encoding="utf-8",
+        )
+        shards = workflow[workflow.index("\n  postgres-helpers-shards:\n"):workflow.index("\n  interaction-report:\n")]
+        upload = shards[shards.index("      - name: Upload interaction evidence\n"):]
+        self.assertIn("        continue-on-error: true\n", upload)
+        self.assertIn("          overwrite: true\n", upload)
+        self.assertEqual(shards.count("continue-on-error"), 1)
+        aggregator = workflow[workflow.index("\n  postgres-helpers:\n"):]
+        self.assertIn("    needs: [docs-only-plan, postgres-helpers-shards]\n", aggregator)
+        self.assertNotIn("interaction-report", aggregator)
+
     def test_live_postgres_helper_shards_install_exactly_qpdf(self):
         """The PG helper shards install the qpdf production ships, and only that."""
         workflow = (_PROJECT / ".github" / "workflows" / "test-gate.yml").read_text(
