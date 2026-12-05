@@ -3375,6 +3375,9 @@ _ANNOTATION_POPUP_STATE_JS = """() => {
     return {
         annotations: viewer ? (viewer.getAnnotations() || []).map((a) => String(a.id)) : null,
         session: session && { open: session.open, annId: session.annId, epoch: session.epoch },
+        gate: pdf && { materializing: !!pdf._annotationMaterializing, handoff: !!pdf._annotationMaterializationHandoff,
+                       mutationAllowed: pdf.annotationMutationAllowed, durable: pdf.annotationMutationDurable,
+                       mode: pdf.mode },
         popups: shown('pdf-annotation-popup'),
         anchors: shown('pdf-annotation-anchor'),
     };
