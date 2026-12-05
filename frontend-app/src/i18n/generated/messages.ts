@@ -882,6 +882,49 @@ export interface MessageParams {
   'personGroups.index.subgroups': { count: number }
   'personGroups.index.title': never
   'personGroups.index.unavailable': never
+  'personMerge.aliases': { aliases: string | number }
+  'personMerge.field.about': never
+  'personMerge.field.birthDate': never
+  'personMerge.field.deathDate': never
+  'personMerge.field.firstName': never
+  'personMerge.field.imageUrl': never
+  'personMerge.field.lastName': never
+  'personMerge.field.linkIep': never
+  'personMerge.field.linkStanford': never
+  'personMerge.field.linkWikipedia': never
+  'personMerge.field.linksOther': never
+  'personMerge.goesAway': never
+  'personMerge.intro': { person: string | number }
+  'personMerge.keep': never
+  'personMerge.kept': never
+  'personMerge.listFailed': never
+  'personMerge.loadFailed': never
+  'personMerge.merge': never
+  'personMerge.merging': never
+  'personMerge.noName': never
+  'personMerge.offlineCopy': never
+  'personMerge.quoted': { value: string | number }
+  'personMerge.reading': never
+  'personMerge.refusal.closed': never
+  'personMerge.refusal.failed': never
+  'personMerge.refusal.merged': never
+  'personMerge.refusal.notFound': never
+  'personMerge.refusal.planChanged': never
+  'personMerge.refusal.samePerson': never
+  'personMerge.roles': { roles: string | number }
+  'personMerge.search': never
+  'personMerge.summary.aliases': { aliases: string | number }
+  'personMerge.summary.credits': { count: number }
+  'personMerge.summary.drafts': { count: number; target: string | number }
+  'personMerge.summary.dropped': { field: string | number; kept: string | number; target: string | number; value: string | number }
+  'personMerge.summary.filled': { field: string | number; target: string | number; value: string | number }
+  'personMerge.summary.groups': { groups: string | number }
+  'personMerge.summary.links': { source: string | number; target: string | number }
+  'personMerge.summary.moved': { count: number; target: string | number }
+  'personMerge.summary.shared': { count: number; target: string | number }
+  'personMerge.thisPerson': never
+  'personMerge.title': never
+  'personMerge.tryAgain': never
   'playlists.detail.add': never
   'playlists.detail.addHint': never
   'playlists.detail.addVideo': never
