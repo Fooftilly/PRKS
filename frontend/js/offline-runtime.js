@@ -25,12 +25,18 @@
 
     /* The shared ACK ordering rule (frontend-app/src/sync/reconcile.ts), built
      * as frontend/js/sync-reconcile.js and loaded before this file. */
-    const reconcileCore =
-        root.prksSyncReconcile ||
-        (typeof module !== 'undefined' && module.exports && typeof require === 'function'
-            ? require('./sync-reconcile.js')
-            : null);
-    if (!reconcileCore) throw new Error('offline-runtime.js requires sync-reconcile.js');
+    const reconcileCore = loadReconcileCore();
+
+    /** @returns {PrksSyncReconcileCore} */
+    function loadReconcileCore() {
+        const core =
+            root.prksSyncReconcile ||
+            (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+                ? require('./sync-reconcile.js')
+                : null);
+        if (!core) throw new Error('offline-runtime.js requires sync-reconcile.js');
+        return core;
+    }
 
     const STATE_ONLINE = 'online';
     const STATE_OFFLINE = 'offline';
@@ -71,6 +77,8 @@
     /**
      * The signed-in scope's PDF cache (`prks-pdf-v3:<scope key>:<epoch>`), or null
      * without a scope: then no page code reads or writes a PDF cache.
+     * @param {PrksAckRelayScope | null} scope
+     * @returns {Promise<string | null>}
      */
     function pdfCacheName(scope) {
         const source = scope || root.prksBrowserScope;
@@ -80,9 +88,10 @@
         });
     }
 
-    /* Merges committed in one page, told to the other pages of the same
+    /** Merges committed in one page, told to the other pages of the same
      * signed-in scope. A message names its scope's database; another
-     * scope's is ignored. */
+     * scope's is ignored.
+     * @returns {PrksMergeChannel | null} */
     function createMergeChannel() {
         if (typeof root.BroadcastChannel !== 'function') return null;
         let channel;
@@ -109,11 +118,82 @@
         return Date.now();
     }
 
+    /**
+     * @param {{ prksIsAbortError?: (err: unknown) => boolean }} root2
+     * @param {unknown} err
+     */
     function isAbort(root2, err) {
         if (typeof root2.prksIsAbortError === 'function') return root2.prksIsAbortError(err);
-        return !!(err && err.name === 'AbortError');
+        return typeof err === 'object' && err !== null && 'name' in err && err.name === 'AbortError';
     }
 
+    /**
+     * @param {unknown} err
+     * @returns {err is PrksDomainError}
+     */
+    function isDomainError(err) {
+        return err instanceof Error && 'isPrksDomainError' in err && !!err.isPrksDomainError;
+    }
+
+    /**
+     * @param {unknown} value
+     * @returns {value is PrksRow}
+     */
+    function isRow(value) {
+        return !!value && typeof value === 'object';
+    }
+
+    /**
+     * @param {PrksRow | null | undefined} record
+     * @param {string} id
+     * @returns {record is PrksRow & { id: string }}
+     */
+    function isRecordOf(record, id) {
+        return !!record && record.id === id;
+    }
+
+    /**
+     * @param {unknown} value
+     * @returns {value is string}
+     */
+    function isId(value) {
+        return typeof value === 'string' && value !== '';
+    }
+
+    /** The `[kind, id]` of each id an ACK names.
+     * @param {string} kind
+     * @param {readonly unknown[]} ids
+     * @returns {Array<[string, string]>}
+     */
+    function entityPairs(kind, ids) {
+        return ids.filter(isId).map(id => [kind, id]);
+    }
+
+    /** A cached catalogue: an array of row objects, as the cache schema stores it.
+     * @param {unknown} value
+     * @returns {value is PrksRow[]}
+     */
+    function isRows(value) {
+        return Array.isArray(value);
+    }
+
+    /**
+     * @param {unknown} value
+     * @returns {value is unknown[]}
+     */
+    function isList(value) {
+        return Array.isArray(value);
+    }
+
+    /**
+     * @param {unknown} value
+     * @returns {value is number}
+     */
+    function isSafeInteger(value) {
+        return Number.isSafeInteger(value);
+    }
+
+    /** @param {AbortSignal | null} [signal] */
     function throwIfSignalAborted(signal) {
         if (!signal || !signal.aborted) return;
         const error = new Error('The operation was aborted.');
@@ -121,6 +201,7 @@
         throw error;
     }
 
+    /** @param {PrksOfflineRuntimeDeps} [deps] */
     function createPrksOfflineRuntime(deps) {
         const options = deps && typeof deps === 'object' ? deps : {};
         const now = options.now || defaultNow;
@@ -135,6 +216,11 @@
                 : typeof root.createPrksOfflineStore === 'function'
                   ? root.createPrksOfflineStore()
                   : null;
+        /** Callers check the store first, so a missing one here is a bug. */
+        function requireStore() {
+            if (!store) throw new Error('offline store unavailable');
+            return store;
+        }
         const win = Object.prototype.hasOwnProperty.call(options, 'window')
             ? options.window
             : typeof window !== 'undefined'
@@ -165,7 +251,9 @@
         // general transition token, a failed reconnect probe does not
         // invalidate a perfectly good offline fallback snapshot.
         let onlineGeneration = 0;
+        /** @type {Array<(state: string) => void>} */
         const listeners = [];
+        /** @type {number | null} */
         let probeTimer = null;
         let probeAttempt = 0;
         let probeInFlight = false;
@@ -173,41 +261,62 @@
         // Runtime-only coherence state. A canonical mutation makes an older
         // IndexedDB row ineligible immediately, even while its delete request
         // is still settling. Nothing here is canonical or persisted.
+        /** @type {Map<string, number>} */
         const entityCoherence = new Map();
+        /** @type {Set<string>} */
         const ineligibleEntities = new Set();
         // A sweep of a whole kind (`dropStaleKinds`) stales records this
         // device cannot name. Every key of the kind is at least at its
         // floor, so a read started before the sweep cannot publish after
         // it. A kind whose sweep did not commit is never served until a
         // later sweep of it commits.
+        /** @type {Map<string, number>} */
         const kindFloor = new Map();
+        /** @type {Set<string>} */
         const ineligibleKinds = new Set();
         // List snapshots an ACK proved stale, until their deletion commits or
         // a newer snapshot replaces them. Offline fallback never serves them.
+        /** @type {Set<string>} */
         const ineligibleLists = new Set();
         // Domain-level coherence. Some cached read models span many canonical
         // records (a Concept rename changes that Concept's detail, the Concept
         // index, and every cached relative that displays its name), so
         // per-entity invalidation is not enough. A domain is a named group of
         // entity kinds + list keys that are invalidated together.
+        /** @type {Map<string, number>} */
         const domainGeneration = new Map();
+        /** @type {Set<string>} */
         const blockedDomains = new Set();
+        /** @type {Map<string, {generation: number, promise: Promise<boolean>}>} */
         const domainInvalidation = new Map();
 
+        /**
+         * @param {string} kind
+         * @param {string} id
+         */
         function entityKey(kind, id) {
             return String(kind) + '\u0000' + String(id);
         }
 
+        /**
+         * @param {string} kind
+         * @param {string} id
+         */
         function currentEntityGeneration(kind, id) {
             return Math.max(entityCoherence.get(entityKey(kind, id)) || 0, kindFloor.get(String(kind)) || 0);
         }
 
-        /* True while no cached value of this entity may be served. */
+        /** True while no cached value of this entity may be served.
+         * @param {string} kind
+         * @param {string} id
+         */
         function isEntityIneligible(kind, id) {
             return ineligibleEntities.has(entityKey(kind, id)) || ineligibleKinds.has(String(kind));
         }
 
-        /* Every key of `kind` moves past its current generation. */
+        /** Every key of `kind` moves past its current generation.
+         * @param {string} kind
+         */
         function raiseKindFloor(kind) {
             const prefix = String(kind) + '\u0000';
             let floor = kindFloor.get(String(kind)) || 0;
@@ -217,20 +326,25 @@
             kindFloor.set(String(kind), floor + 1);
         }
 
+        /** @param {string | null} [domain] */
         function currentDomainGeneration(domain) {
             if (!domain) return 0;
             return domainGeneration.get(String(domain)) || 0;
         }
 
-        /** True while a domain's cached rows are ineligible for offline fallback. */
+        /** True while a domain's cached rows are ineligible for offline fallback.
+         * @param {string | null} [domain]
+         */
         function isDomainBlocked(domain) {
             return !!domain && blockedDomains.has(String(domain));
         }
 
-        /* A reconcile starts a new domain generation so a GET already in
+        /** A reconcile starts a new domain generation so a GET already in
          * flight cannot publish over its patch. A sweep still pending for
          * the old generation would then never unblock the domain: it only
-         * settles its own generation. Carry its result to the new one. */
+         * settles its own generation. Carry its result to the new one.
+         * @param {string} domain
+         */
         function advanceDomainGeneration(domain) {
             const key = String(domain);
             const next = currentDomainGeneration(key) + 1;
@@ -250,7 +364,10 @@
             return next;
         }
 
-        /** A read may publish its result only from the domain generation it began in. */
+        /** A read may publish its result only from the domain generation it began in.
+         * @param {string} domain
+         * @param {number} capturedGeneration
+         */
         function domainCacheEligible(domain, capturedGeneration) {
             if (!domain) return true;
             const key = String(domain);
@@ -258,6 +375,7 @@
             return !blockedDomains.has(key);
         }
 
+        /** @param {string} next */
         function setState(next) {
             if (state === next) return;
             state = next;
@@ -275,6 +393,7 @@
             });
         }
 
+        /** @param {(state: string) => void} fn */
         function subscribe(fn) {
             if (typeof fn !== 'function') return function () {};
             listeners.push(fn);
@@ -314,6 +433,7 @@
                 ? new AbortController()
                 : null;
             let settled = false;
+            /** @type {number | null} */
             let deadlineTimer = null;
             probeInFlight = true;
             setState(STATE_RECONNECTING);
@@ -327,6 +447,10 @@
                 return true;
             }
 
+            /**
+             * @param {unknown} res
+             * @param {boolean} failed
+             */
             function completeProbe(res, failed) {
                 if (!releaseProbe()) return;
                 if (onlineGeneration !== startedOnlineGeneration) {
@@ -381,6 +505,7 @@
             );
         }
 
+        /** @param {unknown} [issuedAtGeneration] */
         function noteRequestSuccess(issuedAtGeneration) {
             // A response issued before an offline/reconnecting transition is
             // not proof of CURRENT reachability. It may finish after a newer
@@ -413,6 +538,11 @@
             win.addEventListener('offline', runProbe);
         }
 
+        /**
+         * @param {string} path
+         * @param {PrksOfflineReadOptions} opts
+         * @returns {Promise<unknown>}
+         */
         async function fetchJsonStrict(path, opts) {
             if (!requestImpl) {
                 const err = new Error('No request implementation configured.');
@@ -443,12 +573,6 @@
             }
         }
 
-        function classifyError(err) {
-            if (isAbort(root, err)) return 'abort';
-            if (err && err.isPrksDomainError) return 'domain';
-            return 'network';
-        }
-
         /**
          * Shape acceptance for an authoritative response, applied BEFORE any
          * cache publication. A reachable server that answers 200 with a body
@@ -457,6 +581,8 @@
          * route offline-unavailable later. Rejection propagates like any other
          * non-404 domain failure, so the caller's normal error handling runs
          * and the previous cache entry is left untouched.
+         * @param {((value: unknown) => unknown) | undefined} validate
+         * @param {unknown} raw
          */
         function assertAcceptableShape(validate, raw) {
             if (typeof validate !== 'function') return;
@@ -483,6 +609,11 @@
          * normal not-found result, and every other domain/parse failure
          * (400/403/409/500, invalid JSON) propagates to the caller instead
          * of masquerading as "not found" or a cached/offline fallback.
+         * @param {string} kind
+         * @param {string} id
+         * @param {string} path
+         * @param {PrksOfflineReadOptions} [opts]
+         * @returns {Promise<PrksOfflineRead>}
          */
         async function readThroughEntity(kind, id, path, opts) {
             const options2 = opts && typeof opts === 'object' ? opts : {};
@@ -530,9 +661,8 @@
             try {
                 raw = await fetchJsonStrict(path, options2);
             } catch (err) {
-                const kindOfError = classifyError(err);
-                if (kindOfError === 'abort') throw err;
-                if (kindOfError === 'domain') {
+                if (isAbort(root, err)) throw err;
+                if (isDomainError(err)) {
                     noteRequestSuccess(networkToken);
                     if (err.status === 404) {
                         return { value: null, source: 'server', cachedAt: null };
@@ -581,13 +711,21 @@
             return { value: raw, source: 'server', cachedAt: readAt };
         }
 
-        /** Best-effort persistence for a complete authoritative entity value. */
+        /** Best-effort persistence for a complete authoritative entity value.
+         * @param {string} kind
+         * @param {string} id
+         * @param {unknown} value
+         */
         function cacheEntity(kind, id, value) {
             return cacheEntityIfCurrent(kind, id, value, currentEntityGeneration(kind, id),
                 reconcileCore.observedOrder(value));
         }
 
-        /** Caches `value`, just read from the server and validated, with the order of that read. */
+        /** Caches `value`, just read from the server and validated, with the order of that read.
+         * @param {string} kind
+         * @param {string} id
+         * @param {unknown} value
+         */
         async function cacheServerEntity(kind, id, value) {
             /* An ACK reconciled while the watermark is pending must not be
              * overwritten. */
@@ -597,7 +735,11 @@
             return cacheEntityIfCurrent(kind, id, value, token, order);
         }
 
-        /** Read a disposable cached entity value with no network. Null if missing. */
+        /** Read a disposable cached entity value with no network. Null if missing.
+         * @param {string} kind
+         * @param {string} id
+         * @returns {Promise<unknown>}
+         */
         async function peekEntity(kind, id) {
             if (!store || typeof store.getEntity !== 'function') return null;
             const repairing = checkMergeRepairs();
@@ -614,7 +756,9 @@
             }
         }
 
-        /** The durable-queue watermark of the server read behind a cached envelope. */
+        /** The durable-queue watermark of the server read behind a cached envelope.
+         * @param {{ readOrder?: PrksSyncOrder | null } | null | undefined} envelope
+         */
         function readOrderOf(envelope) {
             return envelope && envelope.readOrder ? envelope.readOrder : null;
         }
@@ -624,7 +768,9 @@
             return root.prksSyncOrder || null;
         }
 
-        /** Taken after a validated server response; null when the queue cannot fence one. */
+        /** Taken after a validated server response; null when the queue cannot fence one.
+         * @returns {Promise<PrksSyncOrder | null>}
+         */
         async function readWatermark() {
             const order = syncOrder();
             if (!order || typeof order.readWatermark !== 'function') return null;
@@ -639,6 +785,7 @@
             finally { if (timer !== null && clearTimer) clearTimer(timer); }
         }
 
+        /** @param {PrksSyncOperation | null | undefined} op */
         function operationOrderOf(op) {
             const order = syncOrder();
             if (!op || !order || typeof order.operationOrder !== 'function') return null;
@@ -647,7 +794,14 @@
         }
 
         /** Cache only if no later canonical change has superseded this value.
-         * `readOrder` keeps an older read's order on a value rewritten from it. */
+         * `readOrder` keeps an older read's order on a value rewritten from it.
+         * @param {string} kind
+         * @param {string} id
+         * @param {unknown} value
+         * @param {number} coherenceToken
+         * @param {PrksSyncOrder | null} [readOrder]
+         * @returns {Promise<boolean>}
+         */
         function cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrder) {
             if (value == null || !store || typeof store.putEntity !== 'function') return Promise.resolve(false);
             const key = entityKey(kind, id);
@@ -667,7 +821,15 @@
             }
         }
 
-        /** Merge into a cached entity in one store transaction (`store.updateEntity`). */
+        /** Merge into a cached entity in one store transaction (`store.updateEntity`).
+         * @template {string} K
+         * @param {K} kind
+         * @param {string} id
+         * @param {(held: PrksCachedEntity<K> | null) => unknown} merge
+         * @param {number} coherenceToken
+         * @param {PrksSyncOrder | null} [readOrder]
+         * @returns {Promise<boolean>}
+         */
         function mergeEntityIfCurrent(kind, id, merge, coherenceToken, readOrder) {
             if (!store || typeof store.updateEntity !== 'function') return Promise.resolve(false);
             if (coherenceToken !== currentEntityGeneration(kind, id)) return Promise.resolve(false);
@@ -680,8 +842,13 @@
 
         /* A fenced value is stale: the merge starts from nothing, and once
          * it commits the entity is servable again. */
-        /* `since`, when given, is the generation the caller read at: a value
-         * an ACK or a sweep superseded after those reads began is not written. */
+        /** `since`, when given, is the generation the caller read at: a value
+         * an ACK or a sweep superseded after those reads began is not written.
+         * @param {string} kind
+         * @param {string} id
+         * @param {(held: PrksRecord | null) => unknown} merge
+         * @param {number} [since]
+         */
         function mergeEntity(kind, id, merge, since) {
             const key = entityKey(kind, id);
             const token = currentEntityGeneration(kind, id);
@@ -696,7 +863,7 @@
             });
         }
 
-        /* One acknowledged Tag link (Work or Folder), merged into the two
+        /** One acknowledged Tag link (Work or Folder), merged into the two
          * cached records that carry it: the owner's detail (its `tags` rows)
          * and its revisioned tag-options projection.
          *
@@ -714,7 +881,14 @@
          * missing. The caller retains its durable operation unless every
          * required cache write commits. `op` is the acknowledged operation;
          * without it the detail cannot be proven and is dropped on any
-         * disagreement. */
+         * disagreement.
+         * @param {PrksTagLinkAck} result
+         * @param {PrksSyncOperation} op
+         * @param {string} ownerKind
+         * @param {string} optionsKind
+         * @param {string} id
+         * @param {(value: unknown, id: string) => value is PrksTagOptions} optionsShape
+         */
         async function reconcileTagLink(result, op, ownerKind, optionsKind, id, optionsShape) {
             if (!store || !await store.isAvailable()) return false;
             if (!reconcileCore.isRevision(result.server_revision)) return false;
@@ -727,7 +901,7 @@
             const snapshots = await Promise.all(kinds.map(kind => store.getEntity(kind, id)));
             const detail = snapshots[0] && snapshots[0].value;
             const options = snapshots[1] && snapshots[1].value;
-            if (options && typeof optionsShape === 'function' && !optionsShape(options, id)) return false;
+            if (options && !optionsShape(options, id)) return false;
             if (options) {
                 const assigned = options.assigned.find(r => r.tag_id === result.tag_id);
                 const held = assigned ? assigned.relation_revision : (options.known_absent[result.tag_id] || 0);
@@ -744,31 +918,41 @@
                 if (!await cacheEntityIfCurrent(optionsKind, id, options, tokens[1], readOrderOf(snapshots[1]))) return false;
             }
             if (!detail) return true;
-            if (!Array.isArray(detail.tags)) return false;
+            const tags = detail.tags;
+            if (!Array.isArray(tags)) return false;
             const plan = reconcileCore.planAck({
                 ackRevision: result.server_revision,
-                agrees: detail.tags.some(t => t && t.id === result.tag_id) === !!result.present,
+                agrees: tags.some(t => t && t.id === result.tag_id) === !!result.present,
                 observedOrder: readOrderOf(snapshots[0]),
                 operationOrder: operationOrderOf(op),
             });
             if (plan === 'unproven') return dropUnprovenEntity(ownerKind, id);
             if (plan !== 'apply') return true;
-            detail.tags = detail.tags.filter(t => t.id !== result.tag_id);
-            if (result.present) detail.tags.push(result.tag);
+            const next = tags.filter(t => t.id !== result.tag_id);
+            if (result.present) next.push(result.tag);
+            detail.tags = next;
             return cacheEntityIfCurrent(ownerKind, id, detail, tokens[0], readOrderOf(snapshots[0]));
         }
 
+        /**
+         * @param {PrksWorkTagAck} result
+         * @param {PrksSyncOperation} op
+         */
         async function reconcileWorkTag(result, op) {
             return reconcileTagLink(result, op, 'work', 'work-tag-options', result.work_id,
                 root.prksIsWorkTagOptionsShape);
         }
 
+        /**
+         * @param {PrksFolderTagAck} result
+         * @param {PrksSyncOperation} op
+         */
         async function reconcileFolderTag(result, op) {
             return reconcileTagLink(result, op, 'folder', 'folder-tag-options', result.folder_id,
                 root.prksIsFolderTagOptionsShape);
         }
 
-        /* Reconcile one acknowledged field edit into the cached record that
+        /** Reconcile one acknowledged field edit into the cached record that
          * carries its revision: the metadata-state projection for a small
          * field, the Work detail itself for a byte-limited one.
          *
@@ -777,6 +961,9 @@
          * missing base stays missing -- one field is not enough to invent a
          * Work from -- and a partial write is reported as failure so the
          * caller keeps the durable operation and replays it.
+         * @param {PrksWorkFieldAck} result
+         * @param {PrksSyncOperation} op
+         * @returns {Promise<boolean>}
          */
         async function reconcileWorkField(result, op) {
             if (!store || !await store.isAvailable()) return false;
@@ -794,8 +981,7 @@
             const onDetail = root.PRKS_BYTE_LIMITED_WORK_FIELDS.has(result.field);
             /* A state the validator rejects (an older cached shape) can never
              * take this ACK; keeping it would block the queue forever. */
-            if (state && typeof root.prksIsWorkMetadataStateShape === 'function' &&
-                !root.prksIsWorkMetadataStateShape(state, id)) {
+            if (state && !root.prksIsWorkMetadataStateShape(state, id)) {
                 if (!await dropStaleEntity('work-metadata-state', id)) return false;
                 state = null;
             }
@@ -858,10 +1044,17 @@
             return reconcileWorkReferences(result, op);
         }
 
-        /* Patch one cached record that embeds Work rows under the shared
+        /** Patch one cached record that embeds Work rows under the shared
          * ordering rule: written when its read predates `op`, dropped when
          * that cannot be proven. `patch(value)` patches in place; `agrees`
-         * says the value already holds the ACK. */
+         * says the value already holds the ACK.
+         * @param {string} kind
+         * @param {PrksEntityEnvelope} envelope
+         * @param {{ readonly server_revision: number }} result
+         * @param {PrksSyncOperation} op
+         * @param {(value: PrksRecord) => boolean} agrees
+         * @param {(value: PrksRecord) => void} patch
+         */
         async function patchEmbeddingEntity(kind, envelope, result, op, agrees, patch) {
             const plan = reconcileCore.planAck({
                 ackRevision: result.server_revision,
@@ -891,11 +1084,13 @@
         /* A reference kind's coherence DOMAIN, where it differs from the
          * entity kind: `concept` entities live in the `concepts` domain. The
          * Graph snapshots are their own domain and kind at once. */
+        /** @type {Readonly<Record<string, string>>} */
         const REFERENCE_DOMAINS = {
             concept: DOMAIN_CONCEPTS,
             argument: DOMAIN_ARGUMENTS,
         };
 
+        /** @type {readonly PrksSummarySpec[]} */
         const SUMMARY_ENTITIES = [
             { kind: 'folder', domain: DOMAIN_FOLDERS, rows: value => value.works },
             { kind: 'person', domain: DOMAIN_PEOPLE, rows: value => value.works },
@@ -922,7 +1117,7 @@
          * contradiction the aggregate exists to prevent, and "briefly" is not
          * a defence when a render can happen in between.
          */
-        /* Patch ONLY the columns a row already carries.
+        /** Patch ONLY the columns a row already carries.
          *
          * The acknowledgement states six: the four identity columns plus
          * `thumb_url` and `urldate`, which the write also rewrites. Different
@@ -931,6 +1126,8 @@
          * sends to that projection would make the row fail its own shape
          * validator, which discards the whole catalog. So the row's existing
          * keys decide what is patched.
+         * @param {PrksRow} row
+         * @param {Readonly<Record<string, unknown>>} source
          */
         function patchedWithSource(row, source) {
             const next = Object.assign({}, row);
@@ -952,16 +1149,25 @@
          * the overlay uses, so a patched row cannot disagree with itself about
          * who is credited.
          */
-        /* The Work DETAIL entity's `roles[]`. The shape differs from a browse
+        /** The Work DETAIL entity's `roles[]`. The shape differs from a browse
          * row's `linked_people[]` -- whole Person rows keyed by `id`, because
          * the panel renders profile links from them -- and the patch lives in
          * `work-role-state.js` so the live editor's tab entity and this cache
-         * cannot disagree about the same acknowledged link. */
+         * cannot disagree about the same acknowledged link.
+         * @param {PrksRow} row
+         * @param {PrksWorkRoleAck} result
+         * @returns {PrksRow | null}
+         */
         function patchedDetailRoles(row, result) {
             return typeof root.prksPatchWorkDetailRoles === 'function'
                 ? root.prksPatchWorkDetailRoles(row, result) : null;
         }
 
+        /**
+         * @param {PrksRow | null} row
+         * @param {PrksWorkRoleAck} result
+         * @returns {PrksRow | null}
+         */
         function patchedWithRole(row, result) {
             if (!row) return null;
             if (!Array.isArray(row.linked_people)) return patchedDetailRoles(row, result);
@@ -1001,12 +1207,14 @@
          * to draw, and one that does not already hold the Person cannot gain
          * an exact node from an acknowledgement alone, so those are left for
          * the next read rather than drawn approximately.
+         * @param {PrksRevisioned<PrksWorkRoleAck>} result
+         * @param {PrksSyncOperation} op
          */
         async function reconcileGraphAuthorEdge(result, op) {
             if (result.role_type !== 'Author') return true;
             const kind = DOMAIN_RESEARCH_GRAPH_PEOPLE;
             const token = advanceDomainGeneration(kind);
-            const cached = await store.getEntity(kind, 'snapshot').catch(function () {
+            const cached = await requireStore().getEntity(kind, 'snapshot').catch(function () {
                 return undefined;
             });
             if (cached === undefined) return false;   // a FAILED read is not "nothing to do"
@@ -1048,6 +1256,10 @@
             return cacheEntityIfCurrent(kind, 'snapshot', next, entityToken, readOrderOf(cached));
         }
 
+        /**
+         * @param {PrksRevisioned<PrksWorkRoleAck>} result
+         * @param {PrksSyncOperation} op
+         */
         async function reconcileWorkRole(result, op) {
             if (!store || !await store.isAvailable()) return false;
             if (!reconcileCore.isRevision(result.server_revision)) return false;
@@ -1071,10 +1283,12 @@
             /* The Work entity carries BOTH shapes: the browse-style
              * `linked_people[]` and the detail's `roles[]`. Patch each that
              * is present, so the panel and the cards cannot disagree. */
+            /** @param {PrksRow} row */
             const withRole = row => {
                 const patched = patchedWithRole(row, result) || row;
                 return patchedDetailRoles(patched, result) || patched;
             };
+            /** @param {PrksRow} row */
             const holdsRole = row => JSON.stringify(withRole(row)) === JSON.stringify(row);
             if (work) {
                 const plan = reconcileCore.planAck({
@@ -1101,7 +1315,9 @@
                     return false;
                 }
             }
-            const named = row => !!row && row.id === id;
+            /** @type {(row: unknown) => row is PrksRow} */
+            const named = row => isRow(row) && row.id === id;
+            /** @param {unknown} row */
             const rowHolds = row => !named(row) ||
                 JSON.stringify(patchedWithRole(row, result) || row) === JSON.stringify(row);
             for (const [domain, listKey] of Object.entries(FIELD_PROJECTION_LISTS)) {
@@ -1123,13 +1339,12 @@
                 for (const row of cached) {
                     if (!row || !row.value) continue;
                     const summaries = spec.rows(row.value);
-                    if (!Array.isArray(summaries) || !summaries.some(named)) continue;
+                    if (!isList(summaries) || !summaries.some(named)) continue;
                     if (!await patchEmbeddingEntity(spec.kind, row, result, op,
-                        held => spec.rows(held).every(rowHolds),
-                        function (held) {
-                            const rows = spec.rows(held);
-                            rows.forEach(function (summary, index) {
-                                if (named(summary)) rows[index] = patchedWithRole(summary, result) || summary;
+                        () => summaries.every(rowHolds),
+                        function () {
+                            summaries.forEach(function (summary, index) {
+                                if (named(summary)) summaries[index] = patchedWithRole(summary, result) || summary;
                             });
                         })) return false;
                 }
@@ -1160,6 +1375,10 @@
             return true;
         }
 
+        /**
+         * @param {PrksRevisioned<PrksPdfAnnotationAck>} result
+         * @param {PrksSyncOperation} op
+         */
         async function reconcilePdfAnnotation(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.work_id;
@@ -1187,7 +1406,8 @@
              * the snapshot does not name is proven by the snapshot's read
              * order; an unproven snapshot is dropped for re-hydration. */
             const heldRow = snap.annotations.find(row => row && row.annotation_id === annotationId);
-            const tombstone = snap.known_absent && snap.known_absent[annotationId];
+            const tombstones = snap.known_absent;
+            const tombstone = isRow(tombstones) ? tombstones[annotationId] : undefined;
             const held = heldRow && reconcileCore.isRevision(heldRow.revision)
                 ? { revision: heldRow.revision, present: true }
                 : (reconcileCore.isRevision(tombstone) ? { revision: tombstone, present: false } : null);
@@ -1220,6 +1440,7 @@
             const annotations = snap.annotations.filter(function (row) {
                 return !(row && row.annotation_id === annotationId);
             });
+            /** @type {Record<string, unknown>} */
             const knownAbsent = Object.assign({}, snap.known_absent || {});
             if (present) {
                 annotations.push({
@@ -1242,9 +1463,9 @@
             // object as a newer coherent snapshot unless generation continuity
             // proves no unseen set changes (cached gen + 1 === ACK gen) and the
             // ACK changed something (changed:false cannot own a gen increment).
-            if (Number.isSafeInteger(result.canonical_annotation_set_revision)) {
+            if (isSafeInteger(result.canonical_annotation_set_revision)) {
                 const nextGen = result.canonical_annotation_set_revision;
-                const prevGen = Number.isSafeInteger(snap.canonical_annotation_set_revision)
+                const prevGen = isSafeInteger(snap.canonical_annotation_set_revision)
                     ? snap.canonical_annotation_set_revision
                     : null;
                 if (prevGen === null || nextGen === prevGen) {
@@ -1260,7 +1481,7 @@
             return true;
         }
 
-        /* One acknowledged source identity, under the shared ordering rule
+        /** One acknowledged source identity, under the shared ordering rule
          * (#1425, #1106). The `work-source-state` revision decides first: an
          * ACK older than it is superseded and NOTHING is patched -- not the
          * Work, not a browse row, not an embedded summary -- because every one
@@ -1268,15 +1489,23 @@
          * carries source columns is patched only when it agrees or its read
          * predates the operation; a record that cannot be proven is dropped
          * for the next read to refetch, never overwritten with an older video.
-         * The four identity columns are always written together, per row. */
+         * The four identity columns are always written together, per row.
+         * @param {PrksRevisioned<PrksWorkSourceAck>} result
+         * @param {PrksSyncOperation} op
+         */
         async function reconcileWorkSource(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.work_id;
             const source = result.source;
             if (!source || !reconcileCore.isRevision(result.server_revision)) return false;
             const operationOrder = operationOrderOf(op);
+            /** @param {PrksRow} row */
             const agreesWith = row => Object.keys(source).every(column =>
                 !Object.prototype.hasOwnProperty.call(row, column) || row[column] === source[column]);
+            /**
+             * @param {PrksRow} row
+             * @param {PrksEntityEnvelope | PrksListEnvelope | null} envelope
+             */
             const planFor = (row, envelope) => reconcileCore.planAck({
                 ackRevision: result.server_revision,
                 agrees: agreesWith(row),
@@ -1388,6 +1617,11 @@
          * canonical revision advanced past this operation's observed
          * base. A same-revision no-op (`changed=false` and
          * `server_revision === base_revision`) does not.
+         * @param {PrksRevisioned<PrksWorkNoteAck>} result
+         * @param {PrksSyncOperation} op
+         * @param {'text_content' | 'private_notes'} field
+         * @param {'research_note_revision' | 'private_note_revision'} revisionKey
+         * @param {boolean} fenceResearch
          */
         async function reconcileWorkNoteBody(result, op, field, revisionKey, fenceResearch) {
             if (!store || !await store.isAvailable()) return false;
@@ -1447,7 +1681,7 @@
                 }
             }
             const canonicalAdvanced =
-                Number.isSafeInteger(op.base_revision) &&
+                isSafeInteger(op.base_revision) &&
                 result.server_revision > op.base_revision;
             if (fenceResearch && (result.changed || canonicalAdvanced)) {
                 markDomainChanged(DOMAIN_CONCEPTS, {
@@ -1466,16 +1700,29 @@
             return true;
         }
 
+        /**
+         * @param {PrksRevisioned<PrksWorkNoteAck>} result
+         * @param {PrksSyncOperation} op
+         */
         async function reconcileWorkNote(result, op) {
             return reconcileWorkNoteBody(result, op, 'text_content',
                 'research_note_revision', true);
         }
 
+        /**
+         * @param {PrksRevisioned<PrksWorkNoteAck>} result
+         * @param {PrksSyncOperation} op
+         */
         async function reconcilePrivateNote(result, op) {
             return reconcileWorkNoteBody(result, op, 'private_notes',
                 'private_note_revision', false);
         }
 
+        /**
+         * @param {PrksWorkFieldAck} result
+         * @param {PrksSyncOperation} op
+         * @returns {Promise<boolean>}
+         */
         async function reconcileWorkReferences(result, op) {
             const kinds = root.PRKS_WORK_REFERENCE_KINDS || [];
             for (const kind of kinds) {
@@ -1483,19 +1730,24 @@
                 if (!patches.length) continue;   // this field reaches no row of this kind
                 const domain = REFERENCE_DOMAINS[kind] || kind;
                 const token = advanceDomainGeneration(domain);
-                const cached = typeof store.getEntitiesByKind === 'function'
-                    ? await store.getEntitiesByKind(kind).catch(function () { return null; })
+                const db = requireStore();
+                const cached = typeof db.getEntitiesByKind === 'function'
+                    ? await db.getEntitiesByKind(kind).catch(function () { return null; })
                     : null;
                 // Nothing cached of this kind is nothing to reconcile; a
                 // FAILED read is not the same answer and must not retire the
                 // operation.
                 if (!Array.isArray(cached)) return false;
+                /**
+                 * @param {PrksRecord} value
+                 * @param {(patch: PrksWorkReferencePatch, rows: unknown[], item: PrksRow, index: number) => void} visit
+                 */
                 const each = function (value, visit) {
                     for (const patch of patches) {
                         const rows = value[patch.path];
-                        if (!Array.isArray(rows)) continue;
+                        if (!isList(rows)) continue;
                         rows.forEach(function (item, index) {
-                            if (!item || item[patch.key] !== result.work_id) return;
+                            if (!isRow(item) || item[patch.key] !== result.work_id) return;
                             if (patch.accepts && !patch.accepts(item)) return;
                             visit(patch, rows, item, index);
                         });
@@ -1524,6 +1776,11 @@
             return true;
         }
 
+        /**
+         * @param {PrksWorkFieldAck} result
+         * @param {PrksSyncOperation} op
+         * @returns {Promise<boolean>}
+         */
         async function reconcileEmbeddedSummaries(result, op) {
             const fields = root.PRKS_WORK_SUMMARY_FIELDS || [];
             if (fields.indexOf(result.field) === -1) return true;
@@ -1533,25 +1790,31 @@
             return true;
         }
 
+        /**
+         * @param {PrksWorkFieldAck} result
+         * @param {PrksSummarySpec} spec
+         * @param {PrksSyncOperation} op
+         */
         async function reconcileSummaryKind(result, spec, op) {
-            if (typeof store.getEntitiesByKind !== 'function') return true;
+            const db = requireStore();
+            if (typeof db.getEntitiesByKind !== 'function') return true;
             const token = advanceDomainGeneration(spec.domain);
-            const cached = await store.getEntitiesByKind(spec.kind).catch(function () { return null; });
+            const cached = await db.getEntitiesByKind(spec.kind).catch(function () { return null; });
             // Nothing cached of this kind is nothing to reconcile, not a
             // failure -- and one field is never enough to invent a snapshot.
             if (!Array.isArray(cached)) return false;
             const value = root.prksWorkFieldToEntity(result.field, result.value);
-            const named = summary => !!summary && summary.id === result.work_id;
+            /** @type {(summary: unknown) => summary is PrksRow} */
+            const named = summary => isRow(summary) && summary.id === result.work_id;
             for (const row of cached) {
                 if (!row || !row.value) continue;
                 const summaries = spec.rows(row.value);
-                if (!Array.isArray(summaries) || !summaries.some(named)) continue;
+                if (!isList(summaries) || !summaries.some(named)) continue;
                 if (!await patchEmbeddingEntity(spec.kind, row, result, op,
-                    held => spec.rows(held).every(summary => !named(summary) || summary[result.field] === value),
-                    function (held) {
-                        const rows = spec.rows(held);
-                        rows.forEach(function (summary, index) {
-                            if (named(summary)) rows[index] = Object.assign({}, summary, { [result.field]: value });
+                    () => summaries.every(summary => !named(summary) || summary[result.field] === value),
+                    function () {
+                        summaries.forEach(function (summary, index) {
+                            if (named(summary)) summaries[index] = Object.assign({}, summary, { [result.field]: value });
                         });
                     })) return false;
             }
@@ -1568,12 +1831,18 @@
          * the snapshot would cost Recently Added its offline availability for a
          * change we already know the exact shape of.
          */
+        /** @type {Readonly<Record<string, string>>} */
         const FIELD_PROJECTION_LISTS = {
             'recently-added': RECENTLY_ADDED_LIST_KEY,
             'works-browse': WORKS_BROWSE_LIST_KEY,
             'recent': RECENT_LIST_KEY,
         };
 
+        /**
+         * @param {PrksWorkFieldAck} result
+         * @param {PrksSyncOperation} op
+         * @returns {Promise<boolean>}
+         */
         async function reconcileFieldProjections(result, op) {
             const projections = (root.PRKS_SYNCED_WORK_FIELD_PROJECTIONS || {})[result.field] || [];
             for (const domain of projections) {
@@ -1587,10 +1856,17 @@
             return true;
         }
 
+        /**
+         * @param {PrksWorkFieldAck} result
+         * @param {string} domain
+         * @param {string} listKey
+         * @param {PrksSyncOperation} op
+         */
         async function reconcileProjectionList(result, domain, listKey, op) {
             // The SAME derivation the overlay used, so the row does not visibly
             // change at acknowledgement.
             const patch = root.prksProjectionFieldPatch(domain, result.field, result.value);
+            /** @param {PrksRow} row */
             const named = row => !!row && row.id === result.work_id;
             // No snapshot or no row is nothing to reconcile, not a failure:
             // one field is not enough to invent a catalog from, and the next
@@ -1601,7 +1877,7 @@
                 rows => rows.map(row => (named(row) ? Object.assign({}, row, patch) : row)));
         }
 
-        /* Reconcile an acknowledged open event into the cached Recent list.
+        /** Reconcile an acknowledged open event into the cached Recent list.
          *
          * The domain generation is bumped BEFORE the read, so a GET /api/recent
          * that began earlier cannot publish its pre-acknowledgement body over
@@ -1618,6 +1894,8 @@
          * this open or a later one is kept. Any other later list may hold a
          * newer title or no row because the Work was deleted, so it is
          * dropped for the next read.
+         * @param {PrksRecentOpenAck} result
+         * @param {PrksSyncOperation} op
          */
         async function reconcileRecentOpen(result, op) {
             if (!store || !await store.isAvailable()) return false;
@@ -1625,7 +1903,8 @@
             const cached = await store.getList(RECENT_LIST_KEY).catch(function () { return null; });
             if (!cached) return true;
             const rows = cached.value;
-            if (typeof root.prksIsRecentIndexShape === 'function' && !root.prksIsRecentIndexShape(rows)) {
+            if (!isRows(rows) ||
+                (typeof root.prksIsRecentIndexShape === 'function' && !root.prksIsRecentIndexShape(rows))) {
                 return false;
             }
             if (!result.recent_item) {
@@ -1650,21 +1929,24 @@
                 upserted ? await readWatermark() : readOrderOf(cached));
         }
 
-        /* The catalogue row as for any created record (`placeCreatedRow`).
+        /** The catalogue row as for any created record (`placeCreatedRow`).
          * A held detail was read from the server after the create, so its
-         * field revisions are at least the ACK's and it is kept. */
+         * field revisions are at least the ACK's and it is kept.
+         * @param {PrksPersonAck} result
+         * @param {PrksSyncOperation} op
+         */
         async function reconcileCreatedPerson(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const person = result && result.person;
-            if (!person || person.id !== result.person_id) return false;
+            if (!isRecordOf(person, result.person_id)) return false;
             const cached = await store.getList(PEOPLE_LIST_KEY).catch(function () { return null; });
-            const rows = cached && Array.isArray(cached.value)
+            const rows = cached && isRows(cached.value)
                 ? reconcileCore.observe(cached.value, readOrderOf(cached)) : null;
             if (rows && typeof root.prksIsPeopleIndexShape === 'function' &&
                 !root.prksIsPeopleIndexShape(rows)) return false;
-            if (!await placeCreatedRow(rows, person, result, op, PEOPLE_LIST_KEY, DOMAIN_PEOPLE, function () {
+            if (!await placeCreatedRow(rows, person, result, op, PEOPLE_LIST_KEY, DOMAIN_PEOPLE, function (current) {
                 const merged = typeof root.prksMergeCreatedPerson === 'function'
-                    ? root.prksMergeCreatedPerson(rows, result) : null;
+                    ? root.prksMergeCreatedPerson(current, result) : null;
                 if (!merged) return false;
                 const token = advanceDomainGeneration(DOMAIN_PEOPLE);
                 return cacheListForDomain(PEOPLE_LIST_KEY, merged, DOMAIN_PEOPLE, token, readOrderOf(cached));
@@ -1700,6 +1982,8 @@
          * patch to make -- and this only ever runs while connected, which is
          * exactly when a refetch is affordable. The ordinary PATCH boundary
          * draws the same line for the same reason.
+         * @param {PrksRevisioned<PrksPersonAck>} result
+         * @param {PrksSyncOperation} op
          */
         async function reconcilePersonField(result, op) {
             if (!store || !await store.isAvailable()) return false;
@@ -1721,12 +2005,12 @@
                 ? root.prksPersonFieldRevisions(person) : null;
             if (person && (!revisions || person.id !== id)) {
                 if (!await dropUnprovenEntity('person', id)) return false;
-            } else if (person && superseded(ackRevision, revisions[field])) {
+            } else if (person && revisions && superseded(ackRevision, revisions[field])) {
                 /* Copies that predate the operation take the newer pair
                  * the detail holds, never the older ACK value. */
                 value = String(person[field] == null ? '' : person[field]);
                 ackRevision = revisions[field];
-            } else if (person) {
+            } else if (person && revisions) {
                 const next = Object.assign({}, person, {
                     [field]: value,
                     field_revisions: Object.assign({}, revisions, { [field]: ackRevision }),
@@ -1766,13 +2050,14 @@
          * lists and the group catalogue's counts are staled: a Person appears
          * inside whole People rows embedded in a cached Group detail, and there
          * is no precise patch for a row that is no longer there.
+         * @param {{ readonly person_id: string }} result
          */
         async function reconcileDeletedPerson(result) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.person_id;
             const cached = await store.getList(PEOPLE_LIST_KEY)
                 .catch(function () { return null; });
-            const rows = cached && Array.isArray(cached.value) ? cached.value : null;
+            const rows = cached && isRows(cached.value) ? cached.value : null;
             if (rows) {
                 const token = advanceDomainGeneration(DOMAIN_PEOPLE);
                 const remaining = rows.filter(row => row && row.id !== id);
@@ -1797,6 +2082,8 @@
          * every list that shows a credit. Every cached Work, its people state
          * and every Group's membership state go too: no cached record names
          * every Work the source credits or every Group it was in.
+         * @param {PrksMergeRepair} result
+         * @returns {Promise<boolean>}
          */
         async function reconcileMergedPerson(result) {
             const source = result && result.person_id;
@@ -1824,15 +2111,18 @@
         /* ---- Folders ------------------------------------------------------ */
 
         async function cachedFolderRows() {
-            const cached = await store.getList(FOLDERS_LIST_KEY)
+            const cached = await requireStore().getList(FOLDERS_LIST_KEY)
                 .catch(function () { return null; });
             if (!cached) return null;
-            return Array.isArray(cached.value) ? reconcileCore.observe(cached.value, readOrderOf(cached)) : null;
+            return isRows(cached.value) ? reconcileCore.observe(cached.value, readOrderOf(cached)) : null;
         }
 
-        /* `from` is the cached rows `rows` was derived from: the write keeps
+        /** `from` is the cached rows `rows` was derived from: the write keeps
          * their read order, since a patch from an ACK does not make the other
-         * rows newer, and a later ACK proves its order from that read. */
+         * rows newer, and a later ACK proves its order from that read.
+         * @param {unknown[]} rows
+         * @param {unknown} from
+         */
         async function writeFolderRows(rows, from) {
             const token = advanceDomainGeneration(DOMAIN_FOLDERS);
             return cacheListForDomain(FOLDERS_LIST_KEY, rows, DOMAIN_FOLDERS, token,
@@ -1846,23 +2136,29 @@
          * PATCHED rather than dropped -- the Folder Library is PRKS's home
          * route, and discarding it would land an offline launch on an empty
          * library.
+         * @param {PrksFolderAck} result
+         * @param {PrksSyncOperation} op
          */
         async function reconcileCreatedFolder(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const folder = result && result.folder;
-            if (!folder || folder.id !== result.folder_id) return false;
+            if (!isRecordOf(folder, result.folder_id)) return false;
             const rows = await cachedFolderRows();
             if (!await placeCreatedRow(rows, folder, result, op, FOLDERS_LIST_KEY, DOMAIN_FOLDERS,
-                () => writeFolderRows(rows.concat([folder]), rows))) return false;
-            if (result.changed && typeof root.prksNewFolderState === 'function') {
+                current => writeFolderRows(current.concat([folder]), current))) return false;
+            const newState = root.prksNewFolderState;
+            if (result.changed && typeof newState === 'function') {
                 if (!await patchEntity('folder-state', folder.id,
                     held => (seededState(held, folder.id, 'prksIsFolderStateShape')
-                        ? null : root.prksNewFolderState(folder.id)))) return false;
+                        ? null : newState(folder.id)))) return false;
             }
             return true;
         }
 
-        /** One Folder field the server has applied. */
+        /** One Folder field the server has applied.
+         * @param {PrksRevisioned<PrksFolderAck>} result
+         * @param {PrksSyncOperation} op
+         */
         async function reconcileFolderField(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.folder_id;
@@ -1897,6 +2193,7 @@
                 next.fields[field] = { revision: ackRevision };
                 return next;
             })) return false;
+            /** @param {PrksRow} row */
             const sameValue = row => (field === 'parent_id' ? (row[field] || null) : row[field]) === value;
             if (!await patchProvenList(FOLDERS_LIST_KEY, DOMAIN_FOLDERS, ackRevision, op,
                 rows => rows.every(row => !row || row.id !== id || sameValue(row)),
@@ -1941,7 +2238,10 @@
             return true;
         }
 
-        /** Which folder a Work is in, as the server now has it. */
+        /** Which folder a Work is in, as the server now has it.
+         * @param {PrksRevisioned<PrksWorkFolderAck>} result
+         * @param {PrksSyncOperation} op
+         */
         async function reconcileWorkFolder(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const workId = result.work_id;
@@ -1987,7 +2287,9 @@
             return true;
         }
 
-        /** A Folder the server has removed. It was empty, so nothing moved. */
+        /** A Folder the server has removed. It was empty, so nothing moved.
+         * @param {PrksFolderAck} result
+         */
         async function reconcileDeletedFolder(result) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.folder_id;
@@ -2003,30 +2305,45 @@
         /* ---- Positions ---------------------------------------------------- */
 
         async function cachedPositionRows() {
-            const cached = await store.getList(POSITIONS_LIST_KEY)
+            const cached = await requireStore().getList(POSITIONS_LIST_KEY)
                 .catch(function () { return null; });
-            return cached && Array.isArray(cached.value)
+            return cached && isRows(cached.value)
                 ? reconcileCore.observe(cached.value, readOrderOf(cached)) : null;
         }
 
-        /* `from` as for writeFolderRows. */
+        /** `from` as for writeFolderRows.
+         * @param {unknown[]} rows
+         * @param {unknown} from
+         */
         async function writePositionRows(rows, from) {
             const token = advanceDomainGeneration(DOMAIN_POSITIONS);
             return cacheListForDomain(POSITIONS_LIST_KEY, rows, DOMAIN_POSITIONS, token,
                 reconcileCore.observedOrder(from));
         }
 
+        /**
+         * @param {PrksRow} a
+         * @param {PrksRow} b
+         */
         function byName(a, b) {
             return String(a.name || '').localeCompare(String(b.name || ''),
                 undefined, { sensitivity: 'base' });
         }
 
-        /* A node already IN a cached Graph snapshot, relabelled in place
+        /** A node already IN a cached Graph snapshot, relabelled in place
          * under the shared ordering rule. `record_id` is the record's own id
          * (a node's `id` is namespaced, as `position:<id>`). Nothing is ever
          * synthesized: a record the snapshot does not contain is one the
-         * server did not put there. */
+         * server did not put there.
+         * @param {string} type
+         * @param {string} recordId
+         * @param {unknown} name
+         * @param {number} ackRevision
+         * @param {PrksSyncOperation} op
+         * @param {readonly string[]} kinds
+         */
         async function patchGraphLabel(type, recordId, name, ackRevision, op, kinds) {
+            /** @param {PrksGraphNode | null} node */
             const ours = node => node && node.type === type && node.record_id === recordId;
             let patched = true;
             for (let i = 0; i < kinds.length; i += 1) {
@@ -2044,26 +2361,34 @@
         }
         const GRAPH_KINDS = ['research-graph-core', 'research-graph-people'];
 
-        /* A valid state already cached was read from the server after the
+        /** A valid state already cached was read from the server after the
          * creation, so it is at least as new as the seed and is kept: a replay
-         * after a newer read MUST NOT reset its revisions. */
+         * after a newer read MUST NOT reset its revisions.
+         * @param {unknown} held
+         * @param {string} id
+         * @param {PrksStateShapeName} shape
+         */
         function seededState(held, id, shape) {
             return typeof root[shape] === 'function' && root[shape](held, id);
         }
 
-        /** A Position the server has accepted. */
+        /** A Position the server has accepted.
+         * @param {PrksPositionAck} result
+         * @param {PrksSyncOperation} op
+         */
         async function reconcileCreatedPosition(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const position = result && result.position;
-            if (!position || position.id !== result.position_id) return false;
+            if (!isRecordOf(position, result.position_id)) return false;
             const rows = await cachedPositionRows();
             if (!await placeCreatedRow(rows, position, result, op, POSITIONS_LIST_KEY,
-                DOMAIN_POSITIONS, () => writePositionRows(
-                    rows.concat([position]).sort(byName), rows))) return false;
-            if (result.changed && typeof root.prksNewPositionState === 'function') {
+                DOMAIN_POSITIONS, current => writePositionRows(
+                    current.concat([position]).sort(byName), current))) return false;
+            const newState = root.prksNewPositionState;
+            if (result.changed && typeof newState === 'function') {
                 if (!await patchEntity('position-state', position.id,
                     held => (seededState(held, position.id, 'prksIsPositionStateShape')
-                        ? null : root.prksNewPositionState(position.id)))) return false;
+                        ? null : newState(position.id)))) return false;
             }
             if (result.changed && !await seedEditBase('position-edit-base', 'position_id', position,
                 root.PRKS_POSITION_FIELDS)) return false;
@@ -2074,7 +2399,10 @@
             return true;
         }
 
-        /** One Position field the server has applied. */
+        /** One Position field the server has applied.
+         * @param {PrksRevisioned<PrksPositionAck>} result
+         * @param {PrksSyncOperation} op
+         */
         async function reconcilePositionField(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.position_id;
@@ -2107,6 +2435,7 @@
                 return next;
             })) return false;
             if (!await moveEditBase()) return false;
+            /** @param {PrksRow} row */
             const holds = row => row[field] === value;
             if (!await patchProvenList(POSITIONS_LIST_KEY, DOMAIN_POSITIONS, ackRevision, op,
                 rows => rows.every(row => !row || row.id !== id || holds(row)),
@@ -2139,7 +2468,9 @@
             return patchGraphLabel('position', id, value, ackRevision, op, GRAPH_KINDS);
         }
 
-        /** A Position the server has removed. */
+        /** A Position the server has removed.
+         * @param {PrksPositionAck} result
+         */
         async function reconcileDeletedPosition(result) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.position_id;
@@ -2161,6 +2492,10 @@
 
         /* ---- Arguments and Stances ---------------------------------------- */
 
+        /**
+         * @param {string} argumentId
+         * @param {(state: PrksArgumentState) => unknown} mutate
+         */
         function patchArgumentStateRevision(argumentId, mutate) {
             return patchEntity('argument-state', argumentId, function (state) {
                 if (typeof root.prksIsArgumentStateShape === 'function' &&
@@ -2178,6 +2513,7 @@
          * this device may never have seen, so a synthesized row would be a
          * guess presented as a fact. The Positions domain goes with it because
          * a Position detail lists the Arguments answering it.
+         * @param {PrksArgumentAck} result
          */
         async function reconcileCreatedArgument(result) {
             if (!store || !await store.isAvailable()) return false;
@@ -2192,7 +2528,10 @@
             return true;
         }
 
-        /** One Argument field the server has applied. */
+        /** One Argument field the server has applied.
+         * @param {PrksRevisioned<PrksArgumentAck>} result
+         * @param {PrksSyncOperation} op
+         */
         async function reconcileArgumentField(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.argument_id;
@@ -2260,7 +2599,12 @@
             return true;
         }
 
-        /* As for a field: the list edit base moves along this device's own write. */
+        /** As for a field: the list edit base moves along this device's own write.
+         * @param {string} id
+         * @param {'sources' | 'targets'} name
+         * @param {{ readonly server_revision: number }} result
+         * @param {PrksSyncOperation} op
+         */
         function moveArgumentListEditBase(id, name, result, op) {
             if (typeof root.prksArgumentListEditValue !== 'function') return false;
             return patchEditBase('argument-edit-base', id, name,
@@ -2268,7 +2612,10 @@
                 result.server_revision, 'lists');
         }
 
-        /** The whole citation list the server has applied. */
+        /** The whole citation list the server has applied.
+         * @param {PrksRevisioned<PrksArgumentAck>} result
+         * @param {PrksSyncOperation} op
+         */
         async function reconcileArgumentSources(result, op) {
             if (!store || !await store.isAvailable()) return false;
             if (!reconcileCore.isRevision(result.server_revision)) return false;
@@ -2291,7 +2638,10 @@
             return true;
         }
 
-        /** The whole target list the server has applied. */
+        /** The whole target list the server has applied.
+         * @param {PrksRevisioned<PrksArgumentAck>} result
+         * @param {PrksSyncOperation} op
+         */
         async function reconcileArgumentTargets(result, op) {
             if (!store || !await store.isAvailable()) return false;
             if (!reconcileCore.isRevision(result.server_revision)) return false;
@@ -2313,7 +2663,9 @@
             return true;
         }
 
-        /** An Argument the server has removed. */
+        /** An Argument the server has removed.
+         * @param {PrksArgumentAck} result
+         */
         async function reconcileDeletedArgument(result) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.argument_id;
@@ -2328,32 +2680,39 @@
         /* ---- Concepts ----------------------------------------------------- */
 
         async function cachedConceptRows() {
-            const cached = await store.getList(CONCEPTS_LIST_KEY)
+            const cached = await requireStore().getList(CONCEPTS_LIST_KEY)
                 .catch(function () { return null; });
-            return cached && Array.isArray(cached.value)
+            return cached && isRows(cached.value)
                 ? reconcileCore.observe(cached.value, readOrderOf(cached)) : null;
         }
 
-        /* `from` as for writeFolderRows. */
+        /** `from` as for writeFolderRows.
+         * @param {unknown[]} rows
+         * @param {unknown} from
+         */
         async function writeConceptRows(rows, from) {
             const token = advanceDomainGeneration(DOMAIN_CONCEPTS);
             return cacheListForDomain(CONCEPTS_LIST_KEY, rows, DOMAIN_CONCEPTS, token,
                 reconcileCore.observedOrder(from));
         }
 
-        /** A Concept the server has accepted. */
+        /** A Concept the server has accepted.
+         * @param {PrksConceptAck} result
+         * @param {PrksSyncOperation} op
+         */
         async function reconcileCreatedConcept(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const concept = result && result.concept;
-            if (!concept || concept.id !== result.concept_id) return false;
+            if (!isRecordOf(concept, result.concept_id)) return false;
             const rows = await cachedConceptRows();
             if (!await placeCreatedRow(rows, concept, result, op, CONCEPTS_LIST_KEY,
-                DOMAIN_CONCEPTS, () => writeConceptRows(rows.concat(
-                    [Object.assign({ aliases: [] }, concept)]).sort(byName), rows))) return false;
-            if (result.changed && typeof root.prksNewConceptState === 'function') {
+                DOMAIN_CONCEPTS, current => writeConceptRows(current.concat(
+                    [Object.assign({ aliases: [] }, concept)]).sort(byName), current))) return false;
+            const newState = root.prksNewConceptState;
+            if (result.changed && typeof newState === 'function') {
                 if (!await patchEntity('concept-state', concept.id,
                     held => (seededState(held, concept.id, 'prksIsConceptStateShape')
-                        ? null : root.prksNewConceptState(concept.id, concept)))) return false;
+                        ? null : newState(concept.id, concept)))) return false;
             }
             /* A brand-new Concept is in NO cached Graph snapshot -- the server
              * computed those before it existed -- and must not be invented
@@ -2363,7 +2722,10 @@
             return true;
         }
 
-        /** One Concept field the server has applied. */
+        /** One Concept field the server has applied.
+         * @param {PrksRevisioned<PrksConceptAck>} result
+         * @param {PrksSyncOperation} op
+         */
         async function reconcileConceptField(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.concept_id;
@@ -2383,6 +2745,7 @@
             /* A catalogue or detail read after this operation may hold newer
              * text (#1425), so each is patched only where the ACK proves it
              * current, and an unproven one is dropped. */
+            /** @param {PrksRow} record */
             const holds = record => record[field] === value;
             if (!await patchProvenList(CONCEPTS_LIST_KEY, DOMAIN_CONCEPTS, result.server_revision, op,
                 rows => rows.every(row => !row || row.id !== id || holds(row)),
@@ -2413,7 +2776,10 @@
             });
         }
 
-        /** A Concept's name and alias set, as the server now has them. */
+        /** A Concept's name and alias set, as the server now has them.
+         * @param {PrksRevisioned<PrksConceptAck>} result
+         * @param {PrksSyncOperation} op
+         */
         async function reconcileConceptIdentity(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.concept_id;
@@ -2436,6 +2802,7 @@
             /* The answer states the stored name and the stored alias set
              * exactly, so both the catalogue and the detail are PATCHED when
              * their read predates the operation. */
+            /** @param {PrksRow} row */
             const holds = row => row.name === name &&
                 JSON.stringify(Array.isArray(row.aliases) ? row.aliases : []) === JSON.stringify(aliases);
             if (!await patchProvenList(CONCEPTS_LIST_KEY, DOMAIN_CONCEPTS, ackRevision, op,
@@ -2464,24 +2831,30 @@
             return await patchGraphLabel('concept', id, name, ackRevision, op, GRAPH_KINDS) && dropped;
         }
 
-        /* Cached Concept details other than `id`, any of which may embed its
+        /** Cached Concept details other than `id`, any of which may embed its
          * name. They are listed from the cache itself, not the catalogue: a
-         * detail can be cached while the catalogue is not. */
+         * detail can be cached while the catalogue is not.
+         * @param {string} conceptId
+         */
         async function invalidateConceptNeighbours(conceptId) {
-            const held = typeof store.getEntitiesByKind === 'function'
-                ? await store.getEntitiesByKind('concept').catch(function () { return null; }) : null;
+            const db = requireStore();
+            const held = typeof db.getEntitiesByKind === 'function'
+                ? await db.getEntitiesByKind('concept').catch(function () { return null; }) : null;
             if (!Array.isArray(held)) return false;
             const others = held.map(envelope => envelope && envelope.id)
                 .filter(other => other && other !== conceptId);
             return dropStaleEntities(others.map(other => ['concept', other]));
         }
 
-        /** A Concept's parent set, as the server now has it. */
+        /** A Concept's parent set, as the server now has it.
+         * @param {PrksRevisioned<PrksConceptAck>} result
+         * @param {PrksSyncOperation} op
+         */
         async function reconcileConceptParents(result, op) {
             if (!store || !await store.isAvailable()) return false;
             if (!reconcileCore.isRevision(result.server_revision)) return false;
             const id = result.concept_id;
-            const parentIds = Array.isArray(result.parent_ids) ? result.parent_ids.slice() : [];
+            const parentIds = isList(result.parent_ids) ? result.parent_ids.slice() : [];
             if (!await patchEntity('concept-state', id, function (state) {
                 if (typeof root.prksIsConceptStateShape === 'function' &&
                     !root.prksIsConceptStateShape(state, id)) return null;
@@ -2496,9 +2869,10 @@
              * are dropped rather than half-patched. The catalogue carries no
              * hierarchy and is deliberately kept: an offline device must not
              * lose its Concept list to a reparent. */
-            const previous = Array.isArray(op && op.local_context && op.local_context.previous)
-                ? op.local_context.previous : [];
-            const ends = [id].concat(parentIds, previous.filter(other => parentIds.indexOf(other) === -1));
+            const context = op && op.local_context;
+            const previous = context && isList(context.previous) ? context.previous : [];
+            const ends = [id, ...parentIds, ...previous.filter(other => parentIds.indexOf(other) === -1)]
+                .filter(isId);
             const dropped = await dropStaleEntities(ends.map(other => ['concept', other]));
             /* The hierarchy IS Graph structure, and edges are not something a
              * client may compute -- the projection has its own rules. */
@@ -2506,7 +2880,9 @@
             return dropped;
         }
 
-        /** A Concept the server has removed. */
+        /** A Concept the server has removed.
+         * @param {PrksConceptAck} result
+         */
         async function reconcileDeletedConcept(result) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.concept_id;
@@ -2527,13 +2903,16 @@
         /* ---- Playlists --------------------------------------------------- */
 
         async function cachedPlaylistRows() {
-            const cached = await store.getList(PLAYLISTS_LIST_KEY)
+            const cached = await requireStore().getList(PLAYLISTS_LIST_KEY)
                 .catch(function () { return null; });
-            return cached && Array.isArray(cached.value)
+            return cached && isRows(cached.value)
                 ? reconcileCore.observe(cached.value, readOrderOf(cached)) : null;
         }
 
-        /* `from` as for writeFolderRows. */
+        /** `from` as for writeFolderRows.
+         * @param {unknown[]} rows
+         * @param {unknown} from
+         */
         async function writePlaylistRows(rows, from) {
             const token = advanceDomainGeneration(DOMAIN_PLAYLISTS);
             return cacheListForDomain(PLAYLISTS_LIST_KEY, rows, DOMAIN_PLAYLISTS, token,
@@ -2546,35 +2925,45 @@
          * The acknowledgement carries the stored row, so the catalogue is
          * PATCHED rather than dropped -- discarding it would leave an offline
          * device with no playlist index at all.
+         * @param {PrksPlaylistAck} result
+         * @param {PrksSyncOperation} op
          */
         async function reconcileCreatedPlaylist(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const playlist = result && result.playlist;
-            if (!playlist || playlist.id !== result.playlist_id) return false;
+            if (!isRecordOf(playlist, result.playlist_id)) return false;
             const rows = await cachedPlaylistRows();
             /* Newest first, as `get_all_playlists` orders by updated_at. */
             if (!await placeCreatedRow(rows, playlist, result, op, PLAYLISTS_LIST_KEY,
-                DOMAIN_PLAYLISTS, () => writePlaylistRows([playlist].concat(rows), rows))) return false;
-            if (result.changed && typeof root.prksNewPlaylistState === 'function') {
+                DOMAIN_PLAYLISTS, current => writePlaylistRows([playlist, ...current], current))) return false;
+            const newState = root.prksNewPlaylistState;
+            if (result.changed && typeof newState === 'function') {
                 if (!await patchEntity('playlist-state', playlist.id,
                     held => (seededState(held, playlist.id, 'prksIsPlaylistStateShape')
-                        ? null : root.prksNewPlaylistState(playlist.id)))) return false;
+                        ? null : newState(playlist.id)))) return false;
             }
             if (result.changed && !await seedEditBase('playlist-edit-base', 'playlist_id', playlist,
                 root.PRKS_PLAYLIST_FIELDS)) return false;
             return true;
         }
 
-        /* A record this device created is known at revision 0, so its first
-         * field ACK has a pair to move. */
+        /** A record this device created is known at revision 0, so its first
+         * field ACK has a pair to move.
+         * @param {string} kind
+         * @param {string} idKey
+         * @param {PrksRow & { id: string }} record
+         * @param {readonly string[] | undefined} names
+         */
         function seedEditBase(kind, idKey, record, names) {
-            if (!Array.isArray(names)) return Promise.resolve(true);
+            if (!names) return Promise.resolve(true);
             const token = currentEntityGeneration(kind, record.id) + 1;
             entityCoherence.set(entityKey(kind, record.id), token);
+            /** @type {Record<string, { value: string, revision: number }>} */
             const fields = {};
             names.forEach(function (name) {
                 fields[name] = { value: record[name] == null ? '' : String(record[name]), revision: 0 };
             });
+            /** @type {PrksRecord} */
             const seed = { fields: fields };
             seed[idKey] = record.id;
             return mergeEntityIfCurrent(kind, record.id, function (held) {
@@ -2583,15 +2972,24 @@
         }
 
         /** One Playlist field the server has applied. */
-        /* The pair an editor last read together moves only along this
-         * device's own acknowledged write (`prksSyncReconcile.acknowledgeEditBase`). */
+        /** The pair an editor last read together moves only along this
+         * device's own acknowledged write (`prksSyncReconcile.acknowledgeEditBase`).
+         * @param {string} kind
+         * @param {string} id
+         * @param {string} field
+         * @param {string} value
+         * @param {PrksSyncOperation} op
+         * @param {number} ackRevision
+         * @param {string} [group]
+         */
         function patchEditBase(kind, id, field, value, op, ackRevision, group) {
             const key = group || 'fields';
             const token = currentEntityGeneration(kind, id) + 1;
             entityCoherence.set(entityKey(kind, id), token);
             return mergeEntityIfCurrent(kind, id, function (held) {
                 if (!held || !held.fields || typeof held.fields !== 'object') return null;
-                const entries = held[key] && typeof held[key] === 'object' ? held[key] : {};
+                const group = held[key];
+                const entries = isRow(group) ? group : {};
                 const entry = reconcileCore.acknowledgeEditBase(entries[field],
                     { value: value, baseRevision: op && op.base_revision, ackRevision: ackRevision });
                 if (entry === undefined) return null;
@@ -2603,6 +3001,10 @@
             }, token);
         }
 
+        /**
+         * @param {PrksRevisioned<PrksPlaylistAck>} result
+         * @param {PrksSyncOperation} op
+         */
         async function reconcilePlaylistField(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.playlist_id;
@@ -2631,6 +3033,7 @@
             });
             if (!stateWritten) return false;
             if (!await patchEditBase('playlist-edit-base', id, field, canonical, op, result.server_revision)) return false;
+            /** @param {PrksRow} record */
             const sameValue = record => (field === 'original_url' ? (record[field] || null) : record[field]) === value;
             if (!stateNewer && !await patchProvenList(PLAYLISTS_LIST_KEY, DOMAIN_PLAYLISTS,
                 result.server_revision, op,
@@ -2665,7 +3068,7 @@
             }) : 'unchanged';
             const stale = stateNewer || bodyPlan === 'unproven';
             if (stale) fenceEntity('playlist', id);
-            const bodyWritten = !stale && (bodyPlan !== 'apply' || held.value.id !== id || (
+            const bodyWritten = !stale && (bodyPlan !== 'apply' || !held || held.value.id !== id || (
                 await cacheEntityIfCurrent('playlist', id, Object.assign({}, held.value, { [field]: value }),
                     bodyToken, readOrderOf(held))));
             if (field === 'title' && result.changed) {
@@ -2703,7 +3106,10 @@
             return true;
         }
 
-        /** Which playlist a Work is in, as the server now has it. */
+        /** Which playlist a Work is in, as the server now has it.
+         * @param {PrksRevisioned<PrksWorkPlaylistAck>} result
+         * @param {PrksSyncOperation} op
+         */
         async function reconcileWorkPlaylist(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const workId = result.work_id;
@@ -2712,7 +3118,7 @@
             /* A no-change answer above the operation's base revision means
              * another device made this move first: the playlists changed all
              * the same. */
-            const moved = result.changed || ackRevision > op.base_revision;
+            const moved = result.changed || op.base_revision === null || ackRevision > op.base_revision;
             /* Shared ordering rule (#1425): an older ACK writes no membership.
              * The move still happened, so the playlists it changed are swept
              * all the same: a newer membership read says nothing of the order
@@ -2755,18 +3161,24 @@
             return dropStaleKinds(['playlist', 'playlist-state', 'playlist-order-base']);
         }
 
-        /* Whether the kept order pair is older than `revision`, so an ACK
+        /** Whether the kept order pair is older than `revision`, so an ACK
          * with no order proves it stale. A pair read at or after it stays. A
-         * failed read is not "no older pair". */
+         * failed read is not "no older pair".
+         * @param {string} id
+         * @param {number} revision
+         */
         async function orderPairOlderThan(id, revision) {
-            const held = await store.getEntity('playlist-order-base', id)
+            const held = await requireStore().getEntity('playlist-order-base', id)
                 .then(function (row) { return row; }, function () { return undefined; });
             if (held === undefined) return true;
             const value = held && held.value;
             return !!value && !(reconcileCore.isRevision(value.revision) && value.revision >= revision);
         }
 
-        /** A Playlist's order, as the server now has it. */
+        /** A Playlist's order, as the server now has it.
+         * @param {PrksRevisioned<PrksPlaylistAck>} result
+         * @param {PrksSyncOperation} op
+         */
         async function reconcilePlaylistOrder(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.playlist_id;
@@ -2776,7 +3188,7 @@
             /* The order moved past the base this write was measured from: by
              * this write, or, for a no-change answer at a newer revision, by
              * another device that made the same order first. */
-            const moved = result.changed || ackRevision > op.base_revision;
+            const moved = result.changed || op.base_revision === null || ackRevision > op.base_revision;
             /* The pair this write was measured from moves along it, even when
              * a later read holds a newer revision: left behind, the next
              * reorder would conflict with this one. The answer is a pair the
@@ -2808,9 +3220,12 @@
              * against what it actually holds -- so the cached detail is patched
              * into that order rather than dropped, and an offline device keeps
              * its playlist page. */
-            if (order && typeof root.prksApplyPlaylistOrder === 'function') {
-                const ordered = playlist => root.prksApplyPlaylistOrder(playlist.items, order);
-                const ids = items => JSON.stringify(items.map(item => item && item.id));
+            const applyOrder = root.prksApplyPlaylistOrder;
+            if (order && typeof applyOrder === 'function') {
+                /** @param {PrksRecord} playlist */
+                const ordered = playlist => applyOrder(playlist.items, order);
+                /** @param {unknown[]} items */
+                const ids = items => JSON.stringify(items.map(item => (isRow(item) ? item.id : null)));
                 if (!await patchProvenEntity('playlist', id, ackRevision, op,
                     playlist => !Array.isArray(playlist.items) || ids(playlist.items) === ids(ordered(playlist)),
                     function (playlist) {
@@ -2832,16 +3247,23 @@
             return true;
         }
 
-        /* The videos a Playlist holds, as far as this device's cache knows:
+        /** The videos a Playlist holds, as far as this device's cache knows:
          * those its cached detail lists, and every cached record of `kinds`
          * that names the Playlist itself. The detail may be gone, or older
-         * than a video's move into it. Null when a cache read failed. */
+         * than a video's move into it. Null when a cache read failed.
+         * @param {string} id
+         * @param {PrksEntityEnvelope | null | undefined} held
+         * @param {readonly string[]} kinds
+         * @returns {Promise<Set<string> | null>}
+         */
         async function playlistMembers(id, held, kinds) {
-            const items = held && held.value && Array.isArray(held.value.items) ? held.value.items : [];
-            const members = new Set(items.map(item => item && item.id).filter(Boolean));
-            if (typeof store.getEntitiesByKind !== 'function') return members;
+            const items = held && held.value && isList(held.value.items) ? held.value.items : [];
+            const members = new Set(items.map(item => (isRow(item) ? item.id : null))
+                .filter(isId));
+            const db = requireStore();
+            if (typeof db.getEntitiesByKind !== 'function') return members;
             for (let i = 0; i < kinds.length; i += 1) {
-                const rows = await store.getEntitiesByKind(kinds[i]).catch(function () { return null; });
+                const rows = await db.getEntitiesByKind(kinds[i]).catch(function () { return null; });
                 if (!Array.isArray(rows)) return null;
                 rows.forEach(function (row) {
                     if (row && row.value && row.value.playlist_id === id) members.add(row.id);
@@ -2855,6 +3277,7 @@
          *
          * Its memberships went with it, so every video it held loses its
          * `playlist_title`, found as `playlistMembers` finds them.
+         * @param {PrksPlaylistAck} result
          */
         async function reconcileDeletedPlaylist(result) {
             if (!store || !await store.isAvailable()) return false;
@@ -2898,17 +3321,19 @@
          * before the create is PATCHED rather than dropped: discarding it
          * would leave an offline device with no Tag list, and the picker
          * unable to offer anything.
+         * @param {PrksTagAck} result
+         * @param {PrksSyncOperation} op
          */
         async function reconcileCreatedTag(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const tag = result && result.tag;
-            if (!tag || tag.id !== result.tag_id) return false;
+            if (!isRecordOf(tag, result.tag_id)) return false;
             const cached = await store.getList(TAGS_LIST_KEY).catch(function () { return null; });
-            const rows = cached && Array.isArray(cached.value)
+            const rows = cached && isRows(cached.value)
                 ? reconcileCore.observe(cached.value, readOrderOf(cached)) : null;
-            return placeCreatedRow(rows, tag, result, op, TAGS_LIST_KEY, DOMAIN_TAGS, function () {
+            return placeCreatedRow(rows, tag, result, op, TAGS_LIST_KEY, DOMAIN_TAGS, function (current) {
                 const token = advanceDomainGeneration(DOMAIN_TAGS);
-                return cacheListForDomain(TAGS_LIST_KEY, rows.concat([Object.assign({ aliases: [] }, tag)]),
+                return cacheListForDomain(TAGS_LIST_KEY, current.concat([Object.assign({ aliases: [] }, tag)]),
                     DOMAIN_TAGS, token, readOrderOf(cached));
             });
         }
@@ -2920,31 +3345,32 @@
          * it has a stale chip and a stale tag-options snapshot. The
          * acknowledgement names exactly those entities, so only they are
          * staled -- the rest of the cache is untouched.
+         * @param {PrksTagAck} result
          */
         async function reconcileDeletedTag(result) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.tag_id;
             const cached = await store.getList(TAGS_LIST_KEY).catch(function () { return null; });
             if (cached) {
-                const rows = Array.isArray(cached.value) ? cached.value : [];
+                const rows = isRows(cached.value) ? cached.value : [];
                 const token = advanceDomainGeneration(DOMAIN_TAGS);
                 if (!await cacheListForDomain(TAGS_LIST_KEY,
                     rows.filter(row => row && row.id !== id), DOMAIN_TAGS, token,
                     readOrderOf(cached))) return false;
             }
-            const works = Array.isArray(result.affected_work_ids)
+            const works = isList(result.affected_work_ids)
                 ? result.affected_work_ids : [];
-            const folders = Array.isArray(result.affected_folder_ids)
+            const folders = isList(result.affected_folder_ids)
                 ? result.affected_folder_ids : [];
-            const optionWorks = Array.isArray(result.affected_tag_options_work_ids)
+            const optionWorks = isList(result.affected_tag_options_work_ids)
                 ? result.affected_tag_options_work_ids : works;
-            const optionFolders = Array.isArray(result.affected_tag_options_folder_ids)
+            const optionFolders = isList(result.affected_tag_options_folder_ids)
                 ? result.affected_tag_options_folder_ids : folders;
-            const dropped = await dropStaleEntities([].concat(
-                works.map(workId => ['work', workId]),
-                optionWorks.map(workId => ['work-tag-options', workId]),
-                folders.map(folderId => ['folder', folderId]),
-                optionFolders.map(folderId => ['folder-tag-options', folderId])));
+            const dropped = await dropStaleEntities([
+                ...entityPairs('work', works),
+                ...entityPairs('work-tag-options', optionWorks),
+                ...entityPairs('folder', folders),
+                ...entityPairs('folder-tag-options', optionFolders)]);
             if (works.length) prksOfflineMarkWorksBrowseChanged();
             if (folders.length) prksOfflineMarkFoldersChanged();
             return dropped;
@@ -2958,6 +3384,7 @@
          * named Work/Folder are staled exactly as delete does -- the answer
          * lists them -- and tag-options projections that held the source scope
          * go with them.
+         * @param {PrksTagAck} result
          */
         async function reconcileMergedTag(result) {
             if (!store || !await store.isAvailable()) return false;
@@ -2966,7 +3393,7 @@
             if (!sourceId || !targetId) return false;
             const cached = await store.getList(TAGS_LIST_KEY).catch(function () { return null; });
             if (cached) {
-                const rows = Array.isArray(cached.value) ? cached.value : [];
+                const rows = isRows(cached.value) ? cached.value : [];
                 const token = advanceDomainGeneration(DOMAIN_TAGS);
                 let sourceName = null;
                 const withoutSource = [];
@@ -2991,19 +3418,19 @@
                     return false;
                 }
             }
-            const works = Array.isArray(result.affected_work_ids)
+            const works = isList(result.affected_work_ids)
                 ? result.affected_work_ids : [];
-            const folders = Array.isArray(result.affected_folder_ids)
+            const folders = isList(result.affected_folder_ids)
                 ? result.affected_folder_ids : [];
-            const optionWorks = Array.isArray(result.affected_tag_options_work_ids)
+            const optionWorks = isList(result.affected_tag_options_work_ids)
                 ? result.affected_tag_options_work_ids : works;
-            const optionFolders = Array.isArray(result.affected_tag_options_folder_ids)
+            const optionFolders = isList(result.affected_tag_options_folder_ids)
                 ? result.affected_tag_options_folder_ids : folders;
-            const dropped = await dropStaleEntities([].concat(
-                works.map(workId => ['work', workId]),
-                optionWorks.map(workId => ['work-tag-options', workId]),
-                folders.map(folderId => ['folder', folderId]),
-                optionFolders.map(folderId => ['folder-tag-options', folderId])));
+            const dropped = await dropStaleEntities([
+                ...entityPairs('work', works),
+                ...entityPairs('work-tag-options', optionWorks),
+                ...entityPairs('folder', folders),
+                ...entityPairs('folder-tag-options', optionFolders)]);
             if (works.length) prksOfflineMarkWorksBrowseChanged();
             if (folders.length) prksOfflineMarkFoldersChanged();
             return dropped;
@@ -3019,10 +3446,12 @@
          * have shown this Work is staled the same way the online DELETE path
          * published coherence — Concepts, Arguments, People, Groups, Folders,
          * Playlists, browse catalogs and Research Graph core.
+         * @param {{ readonly work_id?: unknown } | null | undefined} result
+         * @returns {Promise<boolean>}
          */
         async function reconcileDeletedWork(result) {
             const id = result && result.work_id;
-            if (!id) return false;
+            if (!isId(id)) return false;
             const swept = sweepWorkDomains();
             if (!store || !await store.isAvailable()) return false;
             const dropped = await dropStaleEntities(WORK_KINDS.map(kind => [kind, id]));
@@ -3032,6 +3461,7 @@
         /* Blocks every domain that can show a Work at once; the promise is
          * whether every sweep succeeded. A failed one keeps the ACK queued:
          * the block lives in memory only, so a restart would serve the list. */
+        /** @type {ReadonlyArray<readonly [string, readonly string[], readonly string[]]>} */
         const WORK_SWEEP = [
             [DOMAIN_RESEARCH_GRAPH_CORE, [DOMAIN_RESEARCH_GRAPH_CORE], []],
             [DOMAIN_RESEARCH_GRAPH_PEOPLE, [DOMAIN_RESEARCH_GRAPH_PEOPLE], []],
@@ -3047,15 +3477,15 @@
         ];
         // What a merge changes beyond its pair: everything sweepWorkDomains drops.
         const MERGE_SWEPT_DOMAINS = WORK_SWEEP.map(entry => entry[0]);
-        const MERGE_SWEPT_KINDS = [].concat(...WORK_SWEEP.map(entry => entry[1]));
-        const MERGE_SWEPT_LISTS = [].concat(...WORK_SWEEP.map(entry => entry[2]));
+        const MERGE_SWEPT_KINDS = WORK_SWEEP.flatMap(entry => entry[1]);
+        const MERGE_SWEPT_LISTS = WORK_SWEEP.flatMap(entry => entry[2]);
         const PERSON_MERGE_KINDS = ['person', 'person-group-memberships'];
         const PERSON_MERGE_SWEPT_KINDS = ['work', 'work-people-state', 'person-group-state'];
 
         function sweepWorkDomains() {
             return Promise.all(WORK_SWEEP.map(function ([domain, entityKinds, listKeys]) {
                 markDomainChanged(domain, { entityKinds, listKeys });
-                return domainInvalidation.get(domain).promise;
+                return domainSweep(domain);
             })).then(results => results.every(Boolean));
         }
 
@@ -3065,6 +3495,8 @@
          * The source is gone as a deleted Work is. The target took its
          * Versions, tags, people, notes, Folder, Playlist and opened time,
          * so its snapshots are dropped too.
+         * @param {PrksMergeRepair | null | undefined} result
+         * @returns {Promise<boolean>}
          */
         async function reconcileMergedWork(result) {
             const source = result && result.work_id;
@@ -3091,6 +3523,7 @@
          * publish after it, though that page may never list the merge's
          * records: every page of this scope fences the merged pair. */
         const mergeChannel = options.mergeChannel || null;
+        /** @param {PrksMergeRepair} result */
         function announceMerge(result) {
             if (mergeChannel && isMergeRepair(result)) mergeChannel.post(mergePair(result));
         }
@@ -3103,57 +3536,84 @@
             });
         }
 
+        /** @type {Map<string, number>} */
         const repairRetries = new Map();
+        /** @type {Promise<boolean> | null} */
         let repairsListing = null;
         // Durable records this page has acted on, by repairKey.
+        /** @type {Set<string>} */
         const seenRepairs = new Set();
         /* Merge attempts whose outcome is not known yet, by attempt_id. A
          * server read made before such a merge commits may refill what the
          * merge changes, so none of it is served from the cache until the
          * attempt is resolved (attemptHides). */
+        /** @type {Map<string, PrksMergeAttempt>} */
         const openAttempts = new Map();
         // Attempts this page sent and got no answer for: no other page sends them.
+        /** @type {Set<string>} */
         const heldAttempts = new Set();
+        /** @type {Map<string, number>} */
         const attemptTimers = new Map();
+        /** @type {Map<string, Promise<boolean>>} */
         const attemptsClosing = new Map();
+        /** @type {Map<string, number>} */
         const attemptRetries = new Map();
 
-        /* Writes the durable record of `repair`; resolves whether it landed. */
+        /** Writes the durable record of `repair`; resolves whether it landed.
+         * @param {PrksMergeRepair} repair
+         * @returns {Promise<boolean>}
+         */
         function recordMergeRepair(repair) {
             const repairs = mergeRepairs();
             if (!repairs || typeof repairs.record !== 'function') return Promise.resolve(true);
             return Promise.resolve().then(() => repairs.record(repair)).then(() => true, () => false);
         }
 
-        /* A Work merge `{work_id, target_work_id}` or a Person merge
-         * `{person_id, target_person_id}`. */
+        /** A Work merge `{work_id, target_work_id}` or a Person merge
+         * `{person_id, target_person_id}`.
+         * @param {PrksMergeRepair | null | undefined} repair
+         * @returns {repair is PrksMergeRepair}
+         */
         function isMergeRepair(repair) {
             return !!repair && ((!!repair.work_id && !!repair.target_work_id) ||
                 (!!repair.person_id && !!repair.target_person_id));
         }
 
+        /** @param {PrksMergeRepair} repair */
         function repairKey(repair) {
             return (repair.work_id || repair.person_id) + (repair.attempt ? ':' + repair.attempt_id : '');
         }
 
+        /**
+         * @param {PrksMergeRepair} repair
+         * @returns {PrksMergeRepair}
+         */
         function mergePair(repair) {
             return repair.person_id
                 ? { person_id: String(repair.person_id), target_person_id: String(repair.target_person_id) }
                 : { work_id: String(repair.work_id), target_work_id: String(repair.target_work_id) };
         }
 
-        /* The attempt `repair` names, or null when it names none. */
+        /** The attempt `repair` names, or null when it names none.
+         * @param {PrksMergeRepair | null | undefined} repair
+         * @returns {PrksMergeAttempt | null}
+         */
         function mergeAttempt(repair) {
             if (!isMergeRepair(repair) || typeof repair.attempt_id !== 'string' || !repair.attempt_id) return null;
-            return Object.assign(mergePair(repair), { attempt: true, attempt_id: repair.attempt_id,
-                at: Number.isFinite(repair.at) ? repair.at : now() });
+            return { ...mergePair(repair), attempt: true, attempt_id: repair.attempt_id,
+                at: typeof repair.at === 'number' && Number.isFinite(repair.at) ? repair.at : now() };
         }
 
-        /* Resolves once the cache matches `result`, retrying on its own until
+        /** Resolves once the cache matches `result`, retrying on its own until
          * it does; the durable record goes only then. `recorded` is that
          * record's write (null when it is already durable), which must land
          * before it can be cleared. A record that did not land is written
-         * again with each retry, so a reload can still find the repair. */
+         * again with each retry, so a reload can still find the repair.
+         * @param {PrksMergeRepair} result
+         * @param {Promise<boolean> | null} recorded
+         * @param {number} attempt
+         * @returns {Promise<boolean>}
+         */
         async function repairMergedWork(result, recorded, attempt) {
             const reconcile = result.person_id ? reconcileMergedPerson : reconcileMergedWork;
             const ok = await reconcile(result).catch(() => false);
@@ -3164,7 +3624,7 @@
                     const delay = PROBE_BACKOFF_MS[Math.min(attempt, PROBE_BACKOFF_MS.length - 1)];
                     repairRetries.set(key, setTimer(function () {
                         repairRetries.delete(key);
-                        if (result.attempt && !openAttempts.has(result.attempt_id)) return;
+                        if (result.attempt && (!result.attempt_id || !openAttempts.has(result.attempt_id))) return;
                         void repairMergedWork(result, durable ? null : recordMergeRepair(result), attempt + 1);
                     }, delay));
                 }
@@ -3184,6 +3644,7 @@
          * replays it, so a repair that has not succeeded is kept in the
          * durable local store: a later page fences it again before it serves
          * any cached copy (checkMergeRepairs) and retries it.
+         * @param {PrksMergeRepair | null | undefined} result
          */
         function settleMergedWork(result) {
             if (!result || !result.work_id || !result.target_work_id) return Promise.resolve(false);
@@ -3192,7 +3653,9 @@
             return repairMergedWork(repair, recordMergeRepair(repair), 0);
         }
 
-        /* settleMergedWork for a Person merge this device sent. */
+        /** settleMergedWork for a Person merge this device sent.
+         * @param {PrksMergeRepair | null | undefined} result
+         */
         function settleMergedPerson(result) {
             if (!result || !result.person_id || !result.target_person_id) return Promise.resolve(false);
             announceMerge(result);
@@ -3200,7 +3663,10 @@
             return repairMergedWork(repair, recordMergeRepair(repair), 0);
         }
 
-        /* True while an open attempt's merge could change this cached value. */
+        /** True while an open attempt's merge could change this cached value.
+         * @param {string} kind
+         * @param {string} id
+         */
         function attemptHides(kind, id) {
             let hidden = false;
             openAttempts.forEach(function (attempt) {
@@ -3215,13 +3681,17 @@
             return hidden;
         }
 
-        /* True while an open attempt's merge could change this cached list. */
+        /** True while an open attempt's merge could change this cached list.
+         * @param {string} listKey
+         * @param {string} domain
+         */
         function attemptHidesList(listKey, domain) {
             if (!openAttempts.size) return false;
             return MERGE_SWEPT_LISTS.indexOf(String(listKey)) !== -1 ||
                 (!!domain && MERGE_SWEPT_DOMAINS.indexOf(String(domain)) !== -1);
         }
 
+        /** @param {PrksMergeAttempt} attempt */
         function forgetAttempt(attempt) {
             openAttempts.delete(attempt.attempt_id);
             heldAttempts.delete(attempt.attempt_id);
@@ -3231,6 +3701,10 @@
             attemptTimers.delete(attempt.attempt_id);
         }
 
+        /**
+         * @param {PrksMergeAttempt} attempt
+         * @returns {Promise<unknown>}
+         */
         function clearMergeAttempt(attempt) {
             forgetAttempt(attempt);
             const repairs = mergeRepairs();
@@ -3238,8 +3712,10 @@
             return Promise.resolve().then(() => repairs.clear(attempt)).catch(() => {});
         }
 
-        /* Hides what the attempt's merge changes, drops it from the cache,
-         * and resolves the attempt when it may be closed. */
+        /** Hides what the attempt's merge changes, drops it from the cache,
+         * and resolves the attempt when it may be closed.
+         * @param {PrksMergeAttempt} attempt
+         */
         function openAttempt(attempt) {
             const known = openAttempts.has(attempt.attempt_id);
             openAttempts.set(attempt.attempt_id, attempt);
@@ -3250,9 +3726,11 @@
             }
         }
 
-        /* A merge about to be sent is recorded first as an attempt: an answer
+        /** A merge about to be sent is recorded first as an attempt: an answer
          * that never arrives (a lost response, a closed page) still leaves it
-         * for every later page. Resolves whether the record landed. */
+         * for every later page. Resolves whether the record landed.
+         * @param {PrksMergeRepair} repair
+         */
         function beginMerge(repair) {
             const attempt = mergeAttempt(Object.assign({}, repair, { at: now() }));
             if (!attempt) return Promise.resolve(false);
@@ -3265,15 +3743,20 @@
             });
         }
 
-        /* The server refused the merge, so nothing changed. */
+        /** The server refused the merge, so nothing changed.
+         * @param {PrksMergeRepair} repair
+         */
         function abandonMerge(repair) {
             const attempt = mergeAttempt(repair);
             return attempt ? clearMergeAttempt(attempt) : Promise.resolve();
         }
 
-        /* The server answered that this attempt merged. The attempt goes only
+        /** The server answered that this attempt merged. The attempt goes only
          * once the merge's own repair is done or durable, so a reload always
-         * finds one of the two. */
+         * finds one of the two.
+         * @param {PrksMergeRepair} repair
+         * @returns {Promise<boolean>}
+         */
         async function commitMerge(repair) {
             const attempt = mergeAttempt(repair);
             if (!attempt) return false;
@@ -3286,8 +3769,10 @@
             return ok;
         }
 
-        /* The merge got no readable answer: it may have committed. The cache is
-         * repaired now, and the attempt is closed at once while online. */
+        /** The merge got no readable answer: it may have committed. The cache is
+         * repaired now, and the attempt is closed at once while online.
+         * @param {PrksMergeRepair} repair
+         */
         function holdMerge(repair) {
             const attempt = mergeAttempt(repair);
             if (!attempt) return Promise.resolve(false);
@@ -3303,10 +3788,13 @@
          * would refuse that merge. */
         const MERGE_ATTEMPT_GRACE_MS = 2 * 60 * 1000;
 
-        /* Closes the attempt on the server, which proves its outcome: a merge
+        /** Closes the attempt on the server, which proves its outcome: a merge
          * that committed first is settled, and one that did not can no longer
          * commit. Waits while offline (a reconnect resolves it) and, for an
-         * attempt another page may still be sending, until its grace ends. */
+         * attempt another page may still be sending, until its grace ends.
+         * @param {PrksMergeAttempt} attempt
+         * @returns {Promise<boolean>}
+         */
         async function resolveMergeAttempt(attempt) {
             if (!openAttempts.has(attempt.attempt_id) || !requestImpl) return false;
             const young = !heldAttempts.has(attempt.attempt_id) && now() - attempt.at < MERGE_ATTEMPT_GRACE_MS;
@@ -3320,19 +3808,24 @@
                 return false;
             }
             if (state !== STATE_ONLINE) return false;
-            if (!attemptsClosing.has(attempt.attempt_id)) {
-                attemptsClosing.set(attempt.attempt_id, closeMergeAttempt(attempt).catch(() => false)
+            let closing = attemptsClosing.get(attempt.attempt_id);
+            if (!closing) {
+                closing = closeMergeAttempt(attempt).catch(() => false)
                     .then(function (done) {
                         attemptsClosing.delete(attempt.attempt_id);
                         if (!done) retryAttempt(attempt, resolveMergeAttempt);
                         return done;
-                    }));
+                    });
+                attemptsClosing.set(attempt.attempt_id, closing);
             }
-            return attemptsClosing.get(attempt.attempt_id);
+            return closing;
         }
 
-        /* Runs `step` for the attempt again, with backoff, until the attempt
-         * is retired: a page that stays online gets no reconnect to drive it. */
+        /** Runs `step` for the attempt again, with backoff, until the attempt
+         * is retired: a page that stays online gets no reconnect to drive it.
+         * @param {PrksMergeAttempt} attempt
+         * @param {(attempt: PrksMergeAttempt) => Promise<boolean>} step
+         */
         function retryAttempt(attempt, step) {
             const id = attempt.attempt_id;
             if (!openAttempts.has(id) || !setTimer || attemptTimers.has(id)) return;
@@ -3344,7 +3837,12 @@
             }, PROBE_BACKOFF_MS[Math.min(tries, PROBE_BACKOFF_MS.length - 1)]));
         }
 
+        /**
+         * @param {PrksMergeAttempt} attempt
+         * @returns {Promise<boolean>}
+         */
         async function closeMergeAttempt(attempt) {
+            if (!requestImpl) return false;
             let body = null;
             try {
                 const response = await requestImpl('/api/merge-attempts/' + encodeURIComponent(attempt.attempt_id) +
@@ -3364,13 +3862,15 @@
             openAttempts.forEach(function (attempt) { void resolveMergeAttempt(attempt); });
         }
 
-        /* Before this page serves a cached copy: every durable record not
+        /** Before this page serves a cached copy: every durable record not
          * seen yet is acted on. A merge an earlier page could not repair is
          * fenced again (synchronously, in reconcileMergedWork) and retried;
          * an attempt is opened, and one no longer listed was resolved
          * elsewhere. Resolves true once that is done; false while the listing
          * is still running after the watermark timeout, or failed. The cache
-         * is not served on false. Null when there is no record store. */
+         * is not served on false. Null when there is no record store.
+         * @returns {Promise<boolean> | null}
+         */
         function checkMergeRepairs() {
             const repairs = mergeRepairs();
             if (!repairs || typeof repairs.list !== 'function') return null;
@@ -3409,7 +3909,9 @@
                     return false;
                 });
             }
+            /** @type {number | null} */
             let timer = null;
+            /** @type {Promise<boolean>} */
             const late = new Promise(resolve => {
                 timer = setTimer ? setTimer(() => resolve(false), WATERMARK_TIMEOUT_MS) : null;
             });
@@ -3426,6 +3928,7 @@
          * + recently-added always, playlists when construction carried a
          * playlist, people / person-groups when it carried roles. Recent is
          * deliberately untouched (last_opened_at is still NULL).
+         * @param {PrksWorkAck | null | undefined} result
          */
         async function reconcileCreatedWork(result) {
             if (!result || !result.work_id) return false;
@@ -3441,7 +3944,7 @@
             if (result.playlist_id && typeof prksOfflineMarkPlaylistsChanged === 'function') {
                 prksOfflineMarkPlaylistsChanged();
             }
-            if (result.role_count > 0) {
+            if (typeof result.role_count === 'number' && result.role_count > 0) {
                 if (typeof prksOfflineMarkPeopleChanged === 'function') {
                     prksOfflineMarkPeopleChanged();
                 }
@@ -3456,43 +3959,67 @@
 
         /** The cached Group catalogue, or null when this device holds none. */
         async function cachedGroupRows() {
-            const cached = await store.getList(PERSON_GROUPS_LIST_KEY)
+            const cached = await requireStore().getList(PERSON_GROUPS_LIST_KEY)
                 .catch(function () { return null; });
             if (!cached) return null;
-            return Array.isArray(cached.value) ? reconcileCore.observe(cached.value, readOrderOf(cached)) : null;
+            return isRows(cached.value) ? reconcileCore.observe(cached.value, readOrderOf(cached)) : null;
         }
 
-        /* `from` as for writeFolderRows. */
+        /** `from` as for writeFolderRows.
+         * @param {unknown[]} rows
+         * @param {unknown} from
+         */
         async function writeGroupRows(rows, from) {
             const token = advanceDomainGeneration(DOMAIN_PERSON_GROUPS);
             return cacheListForDomain(PERSON_GROUPS_LIST_KEY, rows,
                 DOMAIN_PERSON_GROUPS, token, reconcileCore.observedOrder(from));
         }
 
-        /* A created record's catalogue row. A row the catalogue holds was
+        /** A created record's catalogue row. A row the catalogue holds was
          * read from the server and is kept as read: a ledger replay answers
          * with the row as it was at creation. A missing row is added only for
          * a create that made it, into a catalogue read before the create was
          * queued. A later read that lacks the row may have seen it deleted,
-         * so that catalogue is dropped rather than given the row back. */
+         * so that catalogue is dropped rather than given the row back.
+         * @param {PrksRow[] | null} rows
+         * @param {PrksRow} record
+         * @param {PrksAckBase} result
+         * @param {PrksSyncOperation} op
+         * @param {string} listKey
+         * @param {string} domain
+         * @param {(rows: PrksRow[]) => boolean | Promise<boolean>} add
+         * @returns {Promise<boolean>}
+         */
         async function placeCreatedRow(rows, record, result, op, listKey, domain, add) {
             if (rows && !rows.some(row => row && row.id === record.id) &&
-                createdRowProven(rows, result, op)) return add();
+                createdRowProven(rows, result, op)) return add(rows);
             /* A read begun before the create committed lacks the row. */
             advanceDomainGeneration(domain);
             if (!rows || rows.some(row => row && row.id === record.id)) return true;
             return dropUnprovenList(listKey);
         }
 
+        /**
+         * @param {unknown} rows
+         * @param {PrksAckBase} result
+         * @param {PrksSyncOperation} op
+         */
         function createdRowProven(rows, result, op) {
             return !!result.changed && reconcileCore.readBefore(
                 reconcileCore.observedOrder(rows), operationOrderOf(op));
         }
 
+        /**
+         * @template {string} K
+         * @param {K} kind
+         * @param {string} id
+         * @param {(value: PrksCachedEntity<K>) => unknown} mutate
+         * @returns {Promise<boolean>}
+         */
         async function patchEntity(kind, id, mutate) {
             const token = currentEntityGeneration(kind, id) + 1;
             entityCoherence.set(entityKey(kind, id), token);
-            const snapshot = await store.getEntity(kind, id).catch(function () { return null; });
+            const snapshot = await requireStore().getEntity(kind, id).catch(function () { return null; });
             const value = snapshot && snapshot.value;
             if (!value) return true;
             const next = mutate(value);
@@ -3500,15 +4027,24 @@
             return cacheEntityIfCurrent(kind, id, next, token, readOrderOf(snapshot));
         }
 
-        /* Patch a cached record that carries no revision for the acknowledged
+        /** Patch a cached record that carries no revision for the acknowledged
          * target, under the shared ordering rule (`prksSyncReconcile.planAck`,
          * #1425): written only when it already agrees or its read predates
          * `op`; otherwise dropped for the next read to refetch. `agrees` and
-         * `mutate` see the cached value; `mutate` returns null for no write. */
+         * `mutate` see the cached value; `mutate` returns null for no write.
+         * @template {string} K
+         * @param {K} kind
+         * @param {string} id
+         * @param {number} ackRevision
+         * @param {PrksSyncOperation} op
+         * @param {(value: PrksCachedEntity<K>) => boolean} agrees
+         * @param {(value: PrksCachedEntity<K>) => unknown} mutate
+         * @returns {Promise<boolean>}
+         */
         async function patchProvenEntity(kind, id, ackRevision, op, agrees, mutate) {
             const token = currentEntityGeneration(kind, id) + 1;
             entityCoherence.set(entityKey(kind, id), token);
-            const snapshot = await store.getEntity(kind, id).catch(function () { return null; });
+            const snapshot = await requireStore().getEntity(kind, id).catch(function () { return null; });
             const value = snapshot && snapshot.value;
             if (!value) return true;
             const plan = reconcileCore.planAck({
@@ -3527,14 +4063,22 @@
             return cacheEntityIfCurrent(kind, id, next, token, readOrderOf(snapshot));
         }
 
-        /* The list form of patchProvenEntity: one cached list snapshot whose
+        /** The list form of patchProvenEntity: one cached list snapshot whose
          * rows carry no revision. An unproven snapshot is dropped and its
          * domain generation advanced, so a GET already in flight cannot
-         * republish it. Returns false only when a required write failed. */
+         * republish it. Returns false only when a required write failed.
+         * @param {string} listKey
+         * @param {string} domain
+         * @param {number} ackRevision
+         * @param {PrksSyncOperation} op
+         * @param {(rows: PrksRow[]) => boolean} agrees
+         * @param {(rows: PrksRow[]) => unknown} mutate
+         * @returns {Promise<boolean>}
+         */
         async function patchProvenList(listKey, domain, ackRevision, op, agrees, mutate) {
             const token = advanceDomainGeneration(domain);
-            const cached = await store.getList(listKey).catch(function () { return null; });
-            if (!cached || !Array.isArray(cached.value)) return true;
+            const cached = await requireStore().getList(listKey).catch(function () { return null; });
+            if (!cached || !isRows(cached.value)) return true;
             const plan = reconcileCore.planAck({
                 ackRevision, agrees: !!agrees(cached.value),
                 observedOrder: readOrderOf(cached), operationOrder: operationOrderOf(op),
@@ -3559,15 +4103,23 @@
          * unproven one is, rather than written with a guess. */
         const UNSTATED_PATCH = Object.freeze({});
 
-        /* The revision `pick` finds in a cached revision projection, or null. */
+        /** The revision `pick` finds in a cached revision projection, or null.
+         * @template {string} K
+         * @param {K} kind
+         * @param {string} id
+         * @param {(value: PrksCachedEntity<K>) => unknown} pick
+         */
         async function heldRevision(kind, id, pick) {
-            const held = await store.getEntity(kind, id).catch(function () { return null; });
+            const held = await requireStore().getEntity(kind, id).catch(function () { return null; });
             const entry = held && held.value ? pick(held.value) : null;
-            if (entry && typeof entry === 'object') return entry.revision;
+            if (entry && typeof entry === 'object' && 'revision' in entry) return entry.revision;
             return entry;
         }
 
-        /* True when a revision projection proves the ACK older than it holds. */
+        /** True when a revision projection proves the ACK older than it holds.
+         * @param {unknown} ackRevision
+         * @param {unknown} heldRevision
+         */
         function superseded(ackRevision, heldRevision) {
             return reconcileCore.isRevision(heldRevision) && reconcileCore.decideAck({
                 ackRevision, heldRevision,
@@ -3584,22 +4136,25 @@
          * just been created has every field at revision 0 and no members, which
          * is KNOWN rather than assumed, and is what lets the next edit be made
          * before anything else is read.
+         * @param {PrksPersonGroupAck} result
+         * @param {PrksSyncOperation} op
          */
         async function reconcileCreatedPersonGroup(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const group = result && result.group;
-            if (!group || group.id !== result.group_id) return false;
+            if (!isRecordOf(group, result.group_id)) return false;
             const rows = await cachedGroupRows();
             /* A create of an existing Group answers with the row as it is
              * now, whose member count may already include memberships
              * committed after this catalogue was read (which a later
              * membership ACK would then count again). */
             if (!await placeCreatedRow(rows, group, result, op, PERSON_GROUPS_LIST_KEY,
-                DOMAIN_PERSON_GROUPS, () => writeGroupRows(rows.concat([group]), rows))) return false;
-            if (result.changed && typeof root.prksNewPersonGroupState === 'function') {
+                DOMAIN_PERSON_GROUPS, current => writeGroupRows(current.concat([group]), current))) return false;
+            const newState = root.prksNewPersonGroupState;
+            if (result.changed && typeof newState === 'function') {
                 if (!await patchEntity('person-group-state', group.id,
                     held => (seededState(held, group.id, 'prksIsPersonGroupStateShape')
-                        ? null : root.prksNewPersonGroupState(group.id)))) return false;
+                        ? null : newState(group.id)))) return false;
             }
             if (result.changed && !await seedEditBase('person-group-edit-base', 'group_id', group,
                 root.PRKS_PERSON_GROUP_FIELDS)) return false;
@@ -3613,6 +4168,8 @@
          * no length bound worth echoing into a ledger with no retention policy,
          * so the acknowledgement omits it and the client reads the
          * authoritative copy out of its own immutable payload.
+         * @param {PrksRevisioned<PrksPersonGroupAck>} result
+         * @param {PrksSyncOperation} op
          */
         async function reconcilePersonGroupField(result, op) {
             if (!store || !await store.isAvailable()) return false;
@@ -3650,6 +4207,7 @@
                 return next;
             })) return false;
             if (!await moveEditBase()) return false;
+            /** @param {PrksRow} row */
             const sameValue = row => (field === 'parent_id' ? (row[field] || null) : row[field]) === value;
             if (!await patchProvenList(PERSON_GROUPS_LIST_KEY, DOMAIN_PERSON_GROUPS, ackRevision, op,
                 rows => rows.every(row => !row || row.id !== id || sameValue(row)),
@@ -3695,14 +4253,17 @@
                                 ? Object.assign({}, g, { name: canonical }) : g)),
                         });
                     }))) return false;
-                await production.markDomainChanged(DOMAIN_PEOPLE, {
+                markDomainChanged(DOMAIN_PEOPLE, {
                     entityKinds: ['person'], listKeys: [],
                 });
             }
             return true;
         }
 
-        /** One membership the server has applied, in both directions. */
+        /** One membership the server has applied, in both directions.
+         * @param {PrksPersonGroupMemberAck} result
+         * @param {PrksSyncOperation} op
+         */
         async function reconcilePersonGroupMember(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const groupId = result.group_id;
@@ -3726,6 +4287,7 @@
             /* A pair already at this revision and presence was reconciled
              * before (a ledger replay) or read after the change: either way a
              * count patched since may already include it. */
+            /** @param {{ revision: number, present: boolean } | null | undefined} pair */
             const sameRevision = pair => !!pair && pair.revision === ackRevision && pair.present === present;
             /* With neither projection cached, nothing records that this ACK
              * was counted: a retry after a later failure would count it again. */
@@ -3736,6 +4298,7 @@
              * write. A projection already past this ACK is not regressed, and
              * then nothing further moves: that read already counts it. */
             let overtaken = false;
+            /** @param {{ revision: number } | null | undefined} pair */
             const newer = pair => {
                 if (pair && superseded(ackRevision, pair.revision)) { overtaken = true; return true; }
                 return false;
@@ -3766,7 +4329,7 @@
             if (overtaken || !result.changed) return true;
             const people = await store.getList(PEOPLE_LIST_KEY)
                 .catch(function () { return null; });
-            const peopleRows = people && Array.isArray(people.value) ? people.value : null;
+            const peopleRows = people && isRows(people.value) ? people.value : null;
             const person = peopleRows
                 ? peopleRows.find(row => row && row.id === personId) : null;
             const rows = await cachedGroupRows();
@@ -3786,7 +4349,8 @@
                             Number(row.member_count || 0) + (present ? 1 : -1)),
                     });
                 }))) return false;
-            const hasChip = row => Array.isArray(row.groups) && row.groups.some(g => g && g.id === groupId);
+            /** @param {PrksRow} row */
+            const hasChip = row => isList(row.groups) && row.groups.some(g => isRow(g) && g.id === groupId);
             /* The chip names the group as the server stored it when it
              * applied this membership, at the name's own revision. The name
              * is revisioned apart from the membership, so it is used only
@@ -3812,7 +4376,7 @@
                 !(heldName && superseded(result.group_name_revision, heldName.revision)) &&
                 nameEvidence.every(entry => reconcileCore.planAck({
                     ackRevision: result.group_name_revision,
-                    agrees: entry.value.name === result.group_name,
+                    agrees: !!entry.value && entry.value.name === result.group_name,
                     observedOrder: entry.observedOrder, operationOrder: operationOrderOf(op),
                 }) !== 'unproven');
             const chip = nameKnown ? { id: groupId, name: result.group_name } : null;
@@ -3878,6 +4442,7 @@
          * canonical delete does -- the effective hierarchy the user was already
          * looking at becomes the acknowledged one, rather than briefly growing
          * an orphan.
+         * @param {PrksPersonGroupAck} result
          */
         async function reconcileDeletedPersonGroup(result) {
             if (!store || !await store.isAvailable()) return false;
@@ -3896,7 +4461,7 @@
                 ['person-group-edit-base', id]])) return false;
             const people = await store.getList(PEOPLE_LIST_KEY)
                 .catch(function () { return null; });
-            const peopleRows = people && Array.isArray(people.value) ? people.value : null;
+            const peopleRows = people && isRows(people.value) ? people.value : null;
             if (peopleRows && peopleRows.some(row => row && Array.isArray(row.groups) &&
                     row.groups.some(g => g && g.id === id))) {
                 const token = advanceDomainGeneration(DOMAIN_PEOPLE);
@@ -3911,7 +4476,7 @@
             }
             /* Every cached Person detail may carry this group's chip, and there
              * is no list of them to walk. */
-            await production.markDomainChanged(DOMAIN_PEOPLE, {
+            markDomainChanged(DOMAIN_PEOPLE, {
                 entityKinds: ['person'], listKeys: [],
             });
             return true;
@@ -3922,13 +4487,21 @@
          * whether the deletion COMMITTED. False keeps the operation, so a
          * replay deletes it again; retiring it instead would let a reload
          * serve the stale value with nothing left to overlay or retry. */
-        /* Until the page ends, no read serves or rewrites this entity's cached value. */
+        /** Until the page ends, no read serves or rewrites this entity's cached value.
+         * @param {string} kind
+         * @param {string} id
+         */
         function fenceEntity(kind, id) {
             const key = entityKey(kind, id);
             entityCoherence.set(key, currentEntityGeneration(kind, id) + 1);
             ineligibleEntities.add(key);
         }
 
+        /**
+         * @param {string} kind
+         * @param {string} id
+         * @returns {Promise<boolean>}
+         */
         function dropUnprovenEntity(kind, id) {
             fenceEntity(kind, id);
             return invalidateEntity(kind, id).then(function (ok) {
@@ -3937,10 +4510,14 @@
             });
         }
 
-        /* A value the ACK made stale MUST be gone before the operation
+        /** A value the ACK made stale MUST be gone before the operation
          * retires (#1509). One that could not be deleted stays unservable
          * until a read replaces it, and the operation stays queued for a
-         * replay to delete it. */
+         * replay to delete it.
+         * @param {string} kind
+         * @param {string} id
+         * @returns {Promise<boolean>}
+         */
         function dropStaleEntity(kind, id) {
             return invalidateEntity(kind, id).then(function (ok) {
                 if (ok === true) return true;
@@ -3949,25 +4526,29 @@
             });
         }
 
-        /* Every cached record of `kinds`, for a change that stales records
+        /** Every cached record of `kinds`, for a change that stales records
          * this device cannot name. True only when every sweep committed.
          * Each kind is fenced first: a read started before the sweep cannot
          * publish after it, and a kind whose sweep failed is served by no
-         * reader until a later sweep of it commits. */
+         * reader until a later sweep of it commits.
+         * @param {readonly string[]} kinds
+         */
         async function dropStaleKinds(kinds) {
             let dropped = true;
             for (let i = 0; i < kinds.length; i += 1) {
                 const kind = String(kinds[i]);
                 raiseKindFloor(kind);
                 ineligibleKinds.add(kind);
-                if (await Promise.resolve(store.deleteEntitiesByKind(kind))
+                if (await Promise.resolve(requireStore().deleteEntitiesByKind(kind))
                     .catch(function () { return false; })) ineligibleKinds.delete(kind);
                 else dropped = false;
             }
             return dropped;
         }
 
-        /* dropStaleEntity for every pair; true only when all of them went. */
+        /** dropStaleEntity for every pair; true only when all of them went.
+         * @param {ReadonlyArray<readonly [string, string]>} pairs
+         */
         async function dropStaleEntities(pairs) {
             let dropped = true;
             for (let i = 0; i < pairs.length; i += 1) {
@@ -3976,17 +4557,22 @@
             return dropped;
         }
 
-        /* A dropped Work is re-read at once while the server is reachable,
+        /** A dropped Work is re-read at once while the server is reachable,
          * so a Work this device was showing stays available offline: no
          * open owner may be left to re-read it. The read starts after the
          * drop and is fenced like any other; a later unproven ACK drops and
-         * refills it again. */
+         * refills it again.
+         * @param {string} kind
+         * @param {string} id
+         * @param {number} [attempt]
+         * @returns {void}
+         */
         function refillDroppedWork(kind, id, attempt) {
             if (kind !== 'work' || state === STATE_OFFLINE) return;
             const tries = attempt || 0;
             const generation = currentEntityGeneration(kind, id);
             void readThroughEntity('work', id, '/api/works/' + encodeURIComponent(id), {
-                validate: value => !!value && value.id === id, requestPolicy: { dedupe: false },
+                validate: value => isRow(value) && value.id === id, requestPolicy: { dedupe: false },
             }).then(function (read) {
                 /* A later change to this Work fenced the read's write: read
                  * again, a few times at most, so the Work is not left out. */
@@ -3997,7 +4583,11 @@
             }).catch(function () { return null; });
         }
 
-        /** Remove a disposable entity snapshot. Never changes connectivity or server state. */
+        /** Remove a disposable entity snapshot. Never changes connectivity or server state.
+         * @param {string} kind
+         * @param {string} id
+         * @returns {Promise<boolean>}
+         */
         function invalidateEntity(kind, id) {
             if (!store || typeof store.deleteEntity !== 'function') return Promise.resolve(false);
             try {
@@ -4015,6 +4605,9 @@
          * later complete Work GET so an older response cannot undo a newer
          * invalidation. `options.refill`: the page still shows this Work and
          * no owner will read it again, so it is re-read like a dropped one.
+         * @param {string} kind
+         * @param {string} id
+         * @param {{ refill?: boolean }} [options]
          */
         function markEntityChanged(kind, id, options) {
             const key = entityKey(kind, id);
@@ -4028,9 +4621,12 @@
             return next;
         }
 
-        /* The list form of dropUnprovenEntity: unservable at once, and the
+        /** The list form of dropUnprovenEntity: unservable at once, and the
          * result is whether the deletion committed. A failed deletion keeps
-         * the snapshot unservable for this session. */
+         * the snapshot unservable for this session.
+         * @param {string} listKey
+         * @returns {Promise<boolean>}
+         */
         function dropUnprovenList(listKey) {
             ineligibleLists.add(listKey);
             return invalidateList(listKey).then(function (ok) {
@@ -4040,7 +4636,10 @@
             });
         }
 
-        /** Remove a disposable list snapshot. Never changes connectivity or server state. */
+        /** Remove a disposable list snapshot. Never changes connectivity or server state.
+         * @param {string} listKey
+         * @returns {Promise<boolean>}
+         */
         function invalidateList(listKey) {
             if (!store || typeof store.deleteList !== 'function') return Promise.resolve(false);
             try {
@@ -4058,6 +4657,14 @@
          * invalidation swept the store could otherwise survive as a stale row
          * that becomes servable again the moment cleanup unblocks the domain,
          * so such a write is removed again rather than published.
+         * @param {string} kind
+         * @param {string} id
+         * @param {unknown} value
+         * @param {number} coherenceToken
+         * @param {string} domain
+         * @param {number} domainToken
+         * @param {PrksSyncOrder | null} readOrder
+         * @returns {Promise<boolean>}
          */
         function cacheEntityForDomain(kind, id, value, coherenceToken, domain, domainToken, readOrder) {
             if (!domainCacheEligible(domain, domainToken)) return Promise.resolve(false);
@@ -4070,7 +4677,14 @@
             });
         }
 
-        /** Same publication gate as cacheEntityForDomain, for a named list snapshot. */
+        /** Same publication gate as cacheEntityForDomain, for a named list snapshot.
+         * @param {string} listKey
+         * @param {unknown} value
+         * @param {string} domain
+         * @param {number} domainToken
+         * @param {PrksSyncOrder | null} [readOrder]
+         * @returns {Promise<boolean>}
+         */
         function cacheListForDomain(listKey, value, domain, domainToken, readOrder) {
             if (!store || typeof store.putList !== 'function') return Promise.resolve(false);
             if (!domainCacheEligible(domain, domainToken)) return Promise.resolve(false);
@@ -4102,6 +4716,8 @@
          * for this same generation completes successfully; a failed sweep
          * leaves it conservatively blocked (unavailable beats known-stale) and
          * a superseded generation may never settle a newer one.
+         * @param {string} domain
+         * @param {PrksDomainSpec} [spec]
          */
         function markDomainChanged(domain, spec) {
             const key = String(domain);
@@ -4111,6 +4727,7 @@
             blockedDomains.add(key);
             const kinds = Array.isArray(options3.entityKinds) ? options3.entityKinds : [];
             const listKeys = Array.isArray(options3.listKeys) ? options3.listKeys : [];
+            /** @type {Array<Promise<boolean>>} */
             const jobs = [];
             kinds.forEach(function (kind) {
                 if (!store || typeof store.deleteEntitiesByKind !== 'function') {
@@ -4154,12 +4771,25 @@
             return next;
         }
 
+        /** Whether the pending sweep of `domain` committed; true when none is pending.
+         * @param {string} domain
+         */
+        function domainSweep(domain) {
+            const pending = domainInvalidation.get(String(domain));
+            return pending ? pending.promise : Promise.resolve(true);
+        }
+
         /**
          * Publish a list snapshot without delaying the caller.
          * A same-generation sweep still in progress must finish its delete
          * first, or the write is refused and Recent stays empty. An older
          * generation does not wait and cannot write over the newer sweep.
          * Paint never waits on this.
+         * @param {string} listKey
+         * @param {unknown} raw
+         * @param {string} domain
+         * @param {number} domainToken
+         * @param {PrksSyncOrder | null} readOrder
          */
         async function publishListAfterSameGenerationSweep(listKey, raw, domain, domainToken, readOrder) {
             const pending = domain ? domainInvalidation.get(domain) : null;
@@ -4169,7 +4799,12 @@
             await cacheListForDomain(listKey, raw, domain, domainToken, readOrder);
         }
 
-        /** Same policy as readThroughEntity but for a named list snapshot. */
+        /** Same policy as readThroughEntity but for a named list snapshot.
+         * @param {string} listKey
+         * @param {string} path
+         * @param {PrksOfflineReadOptions} [opts]
+         * @returns {Promise<PrksOfflineRead>}
+         */
         async function readThroughList(listKey, path, opts) {
             const options2 = opts && typeof opts === 'object' ? opts : {};
             const domain = options2.domain ? String(options2.domain) : '';
@@ -4202,7 +4837,7 @@
                     try { valid = !!options2.validate(cached.value); }
                     catch (_e) { /* Corrupt snapshots never take the fast path. */ }
                 }
-                if (valid && state === STATE_OFFLINE &&
+                if (cached && valid && state === STATE_OFFLINE &&
                     connectivityGeneration === connectionToken &&
                     currentDomainGeneration(domain) === domainToken &&
                     !ineligibleLists.has(listKey) &&
@@ -4221,9 +4856,8 @@
             try {
                 raw = await fetchJsonStrict(path, options2);
             } catch (err) {
-                const kindOfError = classifyError(err);
-                if (kindOfError === 'abort') throw err;
-                if (kindOfError === 'domain') {
+                if (isAbort(root, err)) throw err;
+                if (isDomainError(err)) {
                     noteRequestSuccess(networkToken);
                     if (err.status === 404) {
                         return { value: null, source: 'server', cachedAt: null };
@@ -4279,6 +4913,7 @@
          * surfaces the standard message) when the mutation must be blocked.
          * Never queues or fakes success. Durable local-first ops use
          * `local-store.js` instead of this guard.
+         * @param {string} [message]
          */
         function guardMutation(message) {
             if (!isMutationBlocked()) return false;
@@ -4404,6 +5039,7 @@
             reconcileMergedTag,
             reconcileCreatedWork,
             reconcileDeletedWork,
+            /** @param {PrksMergeRepair} result */
             reconcileMergedWork: result => { announceMerge(result); return reconcileMergedWork(result); },
             settleMergedWork,
             settleMergedPerson,
@@ -4415,6 +5051,7 @@
             reconcileCreatedPerson,
             reconcilePersonField,
             reconcileDeletedPerson,
+            /** @param {PrksMergeRepair} result */
             reconcileMergedPerson: result => { announceMerge(result); return reconcileMergedPerson(result); },
             reconcileCreatedPersonGroup,
             reconcilePersonGroupField,
@@ -4439,13 +5076,11 @@
             clearCache: clearCache,
             /* test/inspection hooks */
             _runProbe: runProbe,
-            _domainCleanup: function (domain) {
-                const rec = domainInvalidation.get(String(domain));
-                return rec ? rec.promise : Promise.resolve(true);
-            },
+            _domainCleanup: domainSweep,
         };
     }
 
+    /** @param {number | null | undefined} ms */
     function formatCachedAt(ms) {
         if (!ms) return '';
         try {
@@ -4466,53 +5101,107 @@
     function prksOfflineRuntimeGeneration() {
         return production.getConnectivityGeneration();
     }
+    /** @param {(state: string) => void} fn */
     function prksOfflineRuntimeSubscribe(fn) {
         return production.subscribe(fn);
     }
+    /** @param {unknown} [issuedAtGeneration] */
     function prksOfflineNoteRequestSuccess(issuedAtGeneration) {
         production.noteRequestSuccess(issuedAtGeneration);
     }
     function prksOfflineNoteRequestFailure() {
         production.noteRequestFailure();
     }
+    /**
+     * @param {string} kind
+     * @param {string} id
+     * @param {string} path
+     * @param {PrksOfflineReadOptions} [opts]
+     */
     function prksOfflineReadEntity(kind, id, path, opts) {
         return production.readThroughEntity(kind, id, path, opts);
     }
+    /**
+     * @param {string} listKey
+     * @param {string} path
+     * @param {PrksOfflineReadOptions} [opts]
+     */
     function prksOfflineReadList(listKey, path, opts) {
         return production.readThroughList(listKey, path, opts);
     }
+    /**
+     * @param {string} kind
+     * @param {string} id
+     * @param {unknown} value
+     */
     function prksOfflineCacheEntity(kind, id, value) {
         return production.cacheEntity(kind, id, value);
     }
+    /**
+     * @param {string} kind
+     * @param {string} id
+     * @param {unknown} value
+     */
     function prksOfflineCacheServerEntity(kind, id, value) {
         return production.cacheServerEntity(kind, id, value);
     }
+    /**
+     * @param {string} kind
+     * @param {string} id
+     * @param {(held: PrksRecord | null) => unknown} merge
+     * @param {number} [since]
+     */
     function prksOfflineMergeEntity(kind, id, merge, since) {
         return production.mergeEntity(kind, id, merge, since);
     }
-    /* The coherence generation of a cached entity, for a later `since` merge. */
+    /** The coherence generation of a cached entity, for a later `since` merge.
+     * @param {string} kind
+     * @param {string} id
+     */
     function prksOfflineEntityGeneration(kind, id) {
         return production.currentEntityGeneration(kind, id);
     }
+    /**
+     * @param {string} kind
+     * @param {string} id
+     */
     function prksOfflinePeekEntity(kind, id) {
         return production.peekEntity(kind, id);
     }
+    /**
+     * @param {string} kind
+     * @param {string} id
+     * @param {unknown} value
+     * @param {number} coherenceToken
+     */
     function prksOfflineCacheEntityIfCurrent(kind, id, value, coherenceToken) {
         return production.cacheEntityIfCurrent(kind, id, value, coherenceToken,
             reconcileCore.observedOrder(value));
     }
+    /**
+     * @param {string} kind
+     * @param {string} id
+     */
     function prksOfflineInvalidateEntity(kind, id) {
         return production.invalidateEntity(kind, id);
     }
+    /** @param {string} listKey */
     function prksOfflineInvalidateList(listKey) {
         return production.invalidateList(listKey);
     }
+    /**
+     * @param {string} kind
+     * @param {string} id
+     * @param {{ refill?: boolean }} [options]
+     */
     function prksOfflineMarkEntityChanged(kind, id, options) {
         return production.markEntityChanged(kind, id, options);
     }
+    /** @param {string} domain */
     function prksOfflineDomainGeneration(domain) {
         return production.currentDomainGeneration(domain);
     }
+    /** @param {string} domain */
     function prksOfflineIsDomainBlocked(domain) {
         return production.isDomainBlocked(domain);
     }
@@ -4621,6 +5310,7 @@
             entityKinds: [DOMAIN_RESEARCH_GRAPH_PEOPLE], listKeys: [],
         });
     }
+    /** @param {string} [message] */
     function prksOfflineGuardMutation(message) {
         return production.guardMutation(message);
     }
@@ -4648,86 +5338,61 @@
         prksOfflineReadList: prksOfflineReadList,
         prksOfflineCacheEntity: prksOfflineCacheEntity,
         prksOfflineCacheServerEntity: prksOfflineCacheServerEntity,
-        prksOfflineOperationOrder: op => production.operationOrder(op),
+        prksOfflineOperationOrder: production.operationOrder,
         prksOfflineMergeEntity: prksOfflineMergeEntity,
         prksOfflineEntityGeneration: prksOfflineEntityGeneration,
         prksOfflinePeekEntity: prksOfflinePeekEntity,
-        prksOfflineReconcileWorkTag: (result, op) => production.reconcileWorkTag(result, op),
-        prksOfflineReconcileFolderTag: (result, op) => production.reconcileFolderTag(result, op),
-        prksOfflineReconcileWorkField: (result, op) => production.reconcileWorkField(result, op),
-        prksOfflineReconcileWorkSource: (result, op) => production.reconcileWorkSource(result, op),
-        prksOfflineReconcileWorkNote: (result, op) => production.reconcileWorkNote(result, op),
-        prksOfflineReconcilePrivateNote: (result, op) =>
-            production.reconcilePrivateNote(result, op),
-        prksOfflineReconcileWorkRole: (result, op) => production.reconcileWorkRole(result, op),
-        prksOfflineReconcilePdfAnnotation: (result, op) => production.reconcilePdfAnnotation(result, op),
-        prksOfflineReconcileRecentOpen: (result, op) => production.reconcileRecentOpen(result, op),
-        prksOfflineReconcileCreatedFolder: (result, op) => production.reconcileCreatedFolder(result, op),
-        prksOfflineReconcileFolderField: (result, op) =>
-            production.reconcileFolderField(result, op),
-        prksOfflineReconcileWorkFolder: (result, op) =>
-            production.reconcileWorkFolder(result, op),
-        prksOfflineReconcileDeletedFolder: result => production.reconcileDeletedFolder(result),
-        prksOfflineReconcileCreatedPlaylist: (result, op) =>
-            production.reconcileCreatedPlaylist(result, op),
-        prksOfflineReconcilePlaylistField: (result, op) =>
-            production.reconcilePlaylistField(result, op),
-        prksOfflineReconcileWorkPlaylist: (result, op) =>
-            production.reconcileWorkPlaylist(result, op),
-        prksOfflineReconcilePlaylistOrder: (result, op) =>
-            production.reconcilePlaylistOrder(result, op),
-        prksOfflineReconcileDeletedPlaylist: result =>
-            production.reconcileDeletedPlaylist(result),
-        prksOfflineReconcileCreatedConcept: (result, op) =>
-            production.reconcileCreatedConcept(result, op),
-        prksOfflineReconcileConceptField: (result, op) =>
-            production.reconcileConceptField(result, op),
-        prksOfflineReconcileConceptIdentity: (result, op) =>
-            production.reconcileConceptIdentity(result, op),
-        prksOfflineReconcileConceptParents: (result, op) =>
-            production.reconcileConceptParents(result, op),
-        prksOfflineReconcileDeletedConcept: result =>
-            production.reconcileDeletedConcept(result),
-        prksOfflineReconcileCreatedPosition: (result, op) =>
-            production.reconcileCreatedPosition(result, op),
-        prksOfflineReconcilePositionField: (result, op) =>
-            production.reconcilePositionField(result, op),
-        prksOfflineReconcileDeletedPosition: result =>
-            production.reconcileDeletedPosition(result),
-        prksOfflineReconcileCreatedArgument: result =>
-            production.reconcileCreatedArgument(result),
-        prksOfflineReconcileArgumentField: (result, op) =>
-            production.reconcileArgumentField(result, op),
-        prksOfflineReconcileArgumentSources: (result, op) =>
-            production.reconcileArgumentSources(result, op),
-        prksOfflineReconcileArgumentTargets: (result, op) =>
-            production.reconcileArgumentTargets(result, op),
-        prksOfflineReconcileDeletedArgument: result =>
-            production.reconcileDeletedArgument(result),
-        prksOfflineReconcileCreatedTag: (result, op) => production.reconcileCreatedTag(result, op),
-        prksOfflineReconcileDeletedTag: result => production.reconcileDeletedTag(result),
-        prksOfflineReconcileMergedTag: result => production.reconcileMergedTag(result),
-        prksOfflineReconcileCreatedWork: result => production.reconcileCreatedWork(result),
-        prksOfflineReconcileDeletedWork: result => production.reconcileDeletedWork(result),
-        prksOfflineReconcileMergedWork: result => production.reconcileMergedWork(result),
-        prksOfflineSettleMergedWork: result => production.settleMergedWork(result),
-        prksOfflineSettleMergedPerson: result => production.settleMergedPerson(result),
-        prksOfflineBeginMerge: repair => production.beginMerge(repair),
-        prksOfflineAbandonMerge: repair => production.abandonMerge(repair),
-        prksOfflineCommitMerge: repair => production.commitMerge(repair),
-        prksOfflineHoldMerge: repair => production.holdMerge(repair),
-        prksOfflineReconcileCreatedPerson: (result, op) => production.reconcileCreatedPerson(result, op),
-        prksOfflineReconcilePersonField: (result, op) => production.reconcilePersonField(result, op),
-        prksOfflineReconcileDeletedPerson: result => production.reconcileDeletedPerson(result),
-        prksOfflineReconcileMergedPerson: result => production.reconcileMergedPerson(result),
-        prksOfflineReconcileCreatedPersonGroup: (result, op) =>
-            production.reconcileCreatedPersonGroup(result, op),
-        prksOfflineReconcilePersonGroupField: (result, op) =>
-            production.reconcilePersonGroupField(result, op),
-        prksOfflineReconcilePersonGroupMember: (result, op) =>
-            production.reconcilePersonGroupMember(result, op),
-        prksOfflineReconcileDeletedPersonGroup: result =>
-            production.reconcileDeletedPersonGroup(result),
+        prksOfflineReconcileWorkTag: production.reconcileWorkTag,
+        prksOfflineReconcileFolderTag: production.reconcileFolderTag,
+        prksOfflineReconcileWorkField: production.reconcileWorkField,
+        prksOfflineReconcileWorkSource: production.reconcileWorkSource,
+        prksOfflineReconcileWorkNote: production.reconcileWorkNote,
+        prksOfflineReconcilePrivateNote: production.reconcilePrivateNote,
+        prksOfflineReconcileWorkRole: production.reconcileWorkRole,
+        prksOfflineReconcilePdfAnnotation: production.reconcilePdfAnnotation,
+        prksOfflineReconcileRecentOpen: production.reconcileRecentOpen,
+        prksOfflineReconcileCreatedFolder: production.reconcileCreatedFolder,
+        prksOfflineReconcileFolderField: production.reconcileFolderField,
+        prksOfflineReconcileWorkFolder: production.reconcileWorkFolder,
+        prksOfflineReconcileDeletedFolder: production.reconcileDeletedFolder,
+        prksOfflineReconcileCreatedPlaylist: production.reconcileCreatedPlaylist,
+        prksOfflineReconcilePlaylistField: production.reconcilePlaylistField,
+        prksOfflineReconcileWorkPlaylist: production.reconcileWorkPlaylist,
+        prksOfflineReconcilePlaylistOrder: production.reconcilePlaylistOrder,
+        prksOfflineReconcileDeletedPlaylist: production.reconcileDeletedPlaylist,
+        prksOfflineReconcileCreatedConcept: production.reconcileCreatedConcept,
+        prksOfflineReconcileConceptField: production.reconcileConceptField,
+        prksOfflineReconcileConceptIdentity: production.reconcileConceptIdentity,
+        prksOfflineReconcileConceptParents: production.reconcileConceptParents,
+        prksOfflineReconcileDeletedConcept: production.reconcileDeletedConcept,
+        prksOfflineReconcileCreatedPosition: production.reconcileCreatedPosition,
+        prksOfflineReconcilePositionField: production.reconcilePositionField,
+        prksOfflineReconcileDeletedPosition: production.reconcileDeletedPosition,
+        prksOfflineReconcileCreatedArgument: production.reconcileCreatedArgument,
+        prksOfflineReconcileArgumentField: production.reconcileArgumentField,
+        prksOfflineReconcileArgumentSources: production.reconcileArgumentSources,
+        prksOfflineReconcileArgumentTargets: production.reconcileArgumentTargets,
+        prksOfflineReconcileDeletedArgument: production.reconcileDeletedArgument,
+        prksOfflineReconcileCreatedTag: production.reconcileCreatedTag,
+        prksOfflineReconcileDeletedTag: production.reconcileDeletedTag,
+        prksOfflineReconcileMergedTag: production.reconcileMergedTag,
+        prksOfflineReconcileCreatedWork: production.reconcileCreatedWork,
+        prksOfflineReconcileDeletedWork: production.reconcileDeletedWork,
+        prksOfflineReconcileMergedWork: production.reconcileMergedWork,
+        prksOfflineSettleMergedWork: production.settleMergedWork,
+        prksOfflineSettleMergedPerson: production.settleMergedPerson,
+        prksOfflineBeginMerge: production.beginMerge,
+        prksOfflineAbandonMerge: production.abandonMerge,
+        prksOfflineCommitMerge: production.commitMerge,
+        prksOfflineHoldMerge: production.holdMerge,
+        prksOfflineReconcileCreatedPerson: production.reconcileCreatedPerson,
+        prksOfflineReconcilePersonField: production.reconcilePersonField,
+        prksOfflineReconcileDeletedPerson: production.reconcileDeletedPerson,
+        prksOfflineReconcileMergedPerson: production.reconcileMergedPerson,
+        prksOfflineReconcileCreatedPersonGroup: production.reconcileCreatedPersonGroup,
+        prksOfflineReconcilePersonGroupField: production.reconcilePersonGroupField,
+        prksOfflineReconcilePersonGroupMember: production.reconcilePersonGroupMember,
+        prksOfflineReconcileDeletedPersonGroup: production.reconcileDeletedPersonGroup,
         prksOfflineMarkTagsChanged: () => production.markDomainChanged('tags', { entityKinds: [], listKeys: ['tags:index'] }),
         prksOfflineCacheEntityIfCurrent: prksOfflineCacheEntityIfCurrent,
         prksOfflineInvalidateEntity: prksOfflineInvalidateEntity,
@@ -4777,9 +5442,7 @@
         prksOfflineMarkRecentlyAddedChanged: prksOfflineMarkRecentlyAddedChanged,
     };
 
-    Object.keys(api).forEach(function (k) {
-        root[k] = api[k];
-    });
+    Object.assign(root, api);
 
     if (typeof module !== 'undefined' && module.exports) {
         module.exports = api;

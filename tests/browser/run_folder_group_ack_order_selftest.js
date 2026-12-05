@@ -181,6 +181,22 @@ async function groupField() {
     }
 }
 
+/* A Group rename or delete stales the People domain of the runtime that
+ * took the ACK: each cached Person detail may carry the chip. */
+async function groupChipStalesOwnPeople() {
+    for (const run of [
+        offline => offline.reconcilePersonGroupField({ code: 'ACKNOWLEDGED', group_id: 'G', field: 'name',
+            server_revision: 2 }, createdNow({ base_revision: 1, payload: { value: 'After' } })),
+        offline => offline.reconcileDeletedPersonGroup({ group_id: 'G' }),
+    ]) {
+        const { cache, offline } = setup();
+        await cache.putEntity('person', 'P', { id: 'P', name: 'Ada', groups: [{ id: 'G', name: 'Before' }] });
+        assert(await run(offline));
+        assert(await offline._domainCleanup('people'), 'the People sweep commits');
+        assert.equal(await cache.getEntity('person', 'P'), null, 'this runtime drops the Person detail');
+    }
+}
+
 async function groupMembership() {
     const ack = (revision, present) => ({ code: 'ACKNOWLEDGED', group_id: 'G', person_id: 'P',
         present, changed: true, server_revision: revision, group_name: 'G', group_name_revision: 0 });
@@ -629,6 +645,7 @@ async function main() {
     await folderField();
     await workFiling();
     await groupField();
+    await groupChipStalesOwnPeople();
     await groupMembership();
     await personField();
     await failuresAndReplays();

@@ -6,7 +6,12 @@
   "files": [
     "classic-sync-globals.d.ts",
     "classic-sync-types.d.ts",
+    "classic-offline-types.d.ts",
     "classic-sync-page-globals.d.ts",
-    "../frontend/js/sync-runtime.js"
+    "classic-sync-modules/sync-reconcile.d.ts",
+    "../frontend/js/sync-runtime.js",
+    "../frontend/js/offline-runtime.js",
+    "src/sync/reconcile.ts",
+    "src/sync/reconcile-entry.ts"
   ]
 }

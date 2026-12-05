@@ -1,10 +1,10 @@
-/* Page globals the sync runtime reads without a guard. frontend/index.html
- * loads each defining script before sync-runtime.js, which reads them only
- * when a document exists. Checked by tsconfig.classic-sync-strict.json. */
+/* Page globals the sync and offline runtimes read without a guard.
+ * frontend/index.html loads each defining script before the runtime reads
+ * it. Checked by tsconfig.classic-sync-strict.json. */
 /* eslint-disable no-var -- only a `declare var` global is a property of globalThis, which these scripts read through `root`. */
 
 /* request-coordinator.js, browser-scope.js, offline-runtime.js, local-store.js. */
-declare var prksRequest: (url: string, init?: RequestInit, policy?: unknown) => Promise<Response>
+declare var prksRequest: (url: string, init?: RequestInit, policy?: PrksRequestPolicy) => Promise<Response>
 declare var prksBrowserScope: PrksBrowserScope
 declare var prksOfflineRuntimeState: () => string
 declare var prksOfflineRuntimeSubscribe: (fn: (state: string) => void) => () => void
@@ -70,3 +70,25 @@ declare var prksMergeRepairs: {
   clear: PrksPageLocalStore['clearMergeRepair']
 }
 declare var prksSyncDiagnostics: () => Promise<object>
+
+/* Read by offline-runtime.js reconcilers. A reconciler runs only for an ACK
+ * sync-runtime.js sends, after every script has loaded. A `typeof` check of
+ * one of these serves a Node self-test that loads part of the page. */
+declare var PRKS_BYTE_LIMITED_WORK_FIELDS: ReadonlySet<string>
+declare var PRKS_PERSON_DISPLAY_FIELDS: readonly string[] | undefined
+declare var PRKS_PERSON_GROUP_FIELDS: readonly string[] | undefined
+declare var PRKS_PLAYLIST_FIELDS: readonly string[] | undefined
+declare var PRKS_POSITION_FIELDS: readonly string[] | undefined
+declare var PRKS_SYNCED_WORK_FIELD_PROJECTIONS: Readonly<Record<string, readonly string[]>> | undefined
+declare var PRKS_WORK_REFERENCE_KINDS: readonly string[] | undefined
+declare var PRKS_WORK_SUMMARY_FIELDS: readonly string[] | undefined
+declare var prksCanonicalFolderFieldValue: (field: string, value: string) => string
+declare var prksIsWorkMetadataStateShape: (value: unknown, id: string) => value is PrksFieldRevisions
+declare var prksIsWorkTagOptionsShape: (value: unknown, id: string) => value is PrksTagOptions
+declare var prksIsFolderTagOptionsShape: (value: unknown, id: string) => value is PrksTagOptions
+declare var prksWorkFieldToEntity: (field: string, wire: unknown) => unknown
+declare var prksWorkFieldPatch: (work: PrksRecord, field: string, entityValue: unknown, revision: number) => PrksRecord
+declare var prksMetadataStateAckPatch: (field: string, revision: number, value: unknown) => { value: string; revision: number }
+declare var prksWorkReferencePatches: (kind: string, field: string, wireValue: unknown) => PrksWorkReferencePatch[]
+declare var prksProjectionFieldPatch: (projection: string, field: string, value: unknown) => PrksRecord | null
+declare var prksWorkDetailFieldRevision: (work: PrksRecord, field: string) => number | null

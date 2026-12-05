@@ -29,6 +29,8 @@ interface PrksSyncOperation {
   readonly last_error: string | null
   readonly acknowledged_at: string | null
   readonly server_revision: number | null
+  /** What the page knew when it queued the operation; each reader checks the fields it uses. */
+  readonly local_context?: Readonly<Record<string, unknown>>
   /** Why a conflict or a consumed refusal settled; absent after a success. */
   readonly server_result?: PrksSyncAnswer | null
   /** The sender that claimed a syncing row without Web Locks, and until when. */
