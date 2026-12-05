@@ -10,6 +10,8 @@
  * plan that changed since is refused and previewed again.
  */
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import I18nText from '../../i18n/I18nText'
+import { t } from '../../i18n'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
@@ -196,7 +198,7 @@ async function onMerge(): Promise<void> {
   if (!await (runtime().prksOfflineBeginMerge?.(attempt) ?? Promise.resolve(true)).catch(() => false)) {
     if (mine === opening) {
       busy.value = false
-      error.value = 'This browser could not prepare its offline copy for the merge. Nothing was merged. Try again.'
+      error.value = t('workMerge.offlineCopy')
     }
     return
   }
@@ -337,12 +339,10 @@ defineExpose({ openFor, prepare, loadPreview })
 
 <template>
   <div class="form-pane prks-work-merge">
-    <p class="modal-helper">
-      Merge <strong>{{ source?.title || preview?.source.title || 'this file' }}</strong> into another file. Its Versions, PDFs,
-      annotations, tags, people and citations move there, and this file goes away. Links to it open the
-      file you keep.
-    </p>
-    <label for="work-merge-target-search">File to keep</label>
+    <I18nText tag="p" class="modal-helper" keypath="workMerge.intro">
+      <template #file><strong>{{ source?.title || preview?.source.title || t('workMerge.thisFile') }}</strong></template>
+    </I18nText>
+    <label for="work-merge-target-search">{{ t('workMerge.keep') }}</label>
     <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
       <div class="tag-add-shell__field">
         <span class="tag-add-shell__icon"><i data-lucide="search" class="prks-icon" aria-hidden="true"></i></span>
@@ -350,7 +350,7 @@ defineExpose({ openFor, prepare, loadPreview })
           id="work-merge-target-search"
           type="text"
           class="tag-add-shell__input"
-          placeholder="Search file…"
+:placeholder="t('workMerge.search')"
           autocomplete="off"
           :readonly="busy"
           @focus="onSearchFocus"
@@ -363,7 +363,7 @@ defineExpose({ openFor, prepare, loadPreview })
         class="combobox-results combobox-results--tag-panel"
         :class="{ hidden: targets.hidden.value, 'is-open': targets.open.value }"
       >
-        <div v-if="targetRows.length === 0" class="result-item no-results">No results found</div>
+        <div v-if="targetRows.length === 0" class="result-item no-results">{{ t('workMerge.noResults') }}</div>
         <div
           v-for="row in targetRows"
           :key="row.key"
@@ -377,17 +377,17 @@ defineExpose({ openFor, prepare, loadPreview })
       </div>
     </div>
 
-    <PrksInlineMessage v-if="loading">Reading what the merge would change…</PrksInlineMessage>
+    <PrksInlineMessage v-if="loading">{{ t('workMerge.reading') }}</PrksInlineMessage>
     <PrksInlineMessage v-if="notice" tone="warning">{{ notice }}</PrksInlineMessage>
 
     <template v-if="preview">
       <dl class="prks-work-merge__pair" data-prks-role="work-merge-pair">
-        <dt>Goes away</dt>
+        <dt>{{ t('workMerge.goesAway') }}</dt>
         <dd data-merge-side="source">
           <span class="prks-work-merge__label">{{ pairRow(preview.source).title }}</span>
           <span class="prks-work-merge__detail">{{ pairRow(preview.source).detail }}</span>
         </dd>
-        <dt>Kept</dt>
+        <dt>{{ t('workMerge.kept') }}</dt>
         <dd data-merge-side="target">
           <span class="prks-work-merge__label">{{ pairRow(preview.target).title }}</span>
           <span class="prks-work-merge__detail">{{ pairRow(preview.target).detail }}</span>
@@ -397,7 +397,7 @@ defineExpose({ openFor, prepare, loadPreview })
         <li v-for="line in summary()" :key="line">{{ line }}</li>
       </ul>
       <PrksInlineMessage v-for="reason in preview.blocked" :key="reason" tone="error" data-prks-role="work-merge-blocked">
-        These files cannot be merged yet: a person is credited differently on each.
+        {{ t('workMerge.blocked') }}
       </PrksInlineMessage>
       <fieldset
         v-for="decision in decisionList()"
@@ -417,10 +417,10 @@ defineExpose({ openFor, prepare, loadPreview })
           <span v-if="option.detail" class="prks-work-merge__detail">{{ option.detail }}</span>
         </label>
         <details v-if="decision.compare" class="prks-work-merge__compare" data-merge-compare>
-          <summary>Compare the whole notes</summary>
-          <p class="prks-field__label">{{ preview.target.title || 'The target' }}’s</p>
+          <summary>{{ t('workMerge.compare') }}</summary>
+          <p class="prks-field__label">{{ preview.target.title ? t('workMerge.notesOf', { title: preview.target.title }) : t('workMerge.targetNotes') }}</p>
           <pre class="prks-work-merge__note" data-merge-note="target">{{ decision.compare.target }}</pre>
-          <p class="prks-field__label">{{ preview.source.title || 'This file' }}’s</p>
+          <p class="prks-field__label">{{ preview.source.title ? t('workMerge.notesOf', { title: preview.source.title }) : t('workMerge.sourceNotes') }}</p>
           <pre class="prks-work-merge__note" data-merge-note="source">{{ decision.compare.source }}</pre>
         </details>
       </fieldset>
@@ -449,9 +449,9 @@ defineExpose({ openFor, prepare, loadPreview })
       id="work-merge-confirm-btn"
       variant="danger"
       :busy="busy"
-      busy-label="Merging…"
+      :busy-label="t('workMerge.merging')"
       :disabled="!ready()"
       @click="onMerge"
-    >Merge</PrksButton>
+    >{{ t('workMerge.merge') }}</PrksButton>
   </div>
 </template>

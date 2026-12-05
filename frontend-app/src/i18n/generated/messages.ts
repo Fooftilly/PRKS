@@ -1564,6 +1564,62 @@ export interface MessageParams {
   'work.surface.resize': never
   'work.surface.untitled': never
   'work.surface.videoPlayer': never
+  'workMerge.blocked': never
+  'workMerge.compare': never
+  'workMerge.excerpt': { count: string | number; shown: string | number; start: string | number }
+  'workMerge.field.abstract': never
+  'workMerge.field.title': never
+  'workMerge.goesAway': never
+  'workMerge.inherit': { field: string | number; value: string | number }
+  'workMerge.intro': { file: string | number }
+  'workMerge.keep': never
+  'workMerge.keepBoth': never
+  'workMerge.keepBothDetail': never
+  'workMerge.keepOwn': { field: string | number; value: string | number }
+  'workMerge.keepSide': { title: string | number }
+  'workMerge.kept': never
+  'workMerge.label.authorText': never
+  'workMerge.label.folder': never
+  'workMerge.label.playlist': never
+  'workMerge.label.reminders': never
+  'workMerge.label.researchNotes': never
+  'workMerge.label.status': never
+  'workMerge.merge': never
+  'workMerge.merging': never
+  'workMerge.noResults': never
+  'workMerge.none': never
+  'workMerge.notesOf': { title: string | number }
+  'workMerge.offlineCopy': never
+  'workMerge.quoted': { value: string | number }
+  'workMerge.reading': never
+  'workMerge.refusal.blocked': never
+  'workMerge.refusal.choiceRequired': never
+  'workMerge.refusal.closed': never
+  'workMerge.refusal.failed': never
+  'workMerge.refusal.merged': never
+  'workMerge.refusal.notFound': never
+  'workMerge.refusal.noteTooLong': never
+  'workMerge.refusal.planChanged': never
+  'workMerge.refusal.same': never
+  'workMerge.search': never
+  'workMerge.sourceNotes': never
+  'workMerge.summary.argument': { id: string | number; name: string | number }
+  'workMerge.summary.arguments': { count: number }
+  'workMerge.summary.collapsedNoPages': { argument: string | number }
+  'workMerge.summary.collapsedPages': { argument: string | number; pages: string | number }
+  'workMerge.summary.imported': { count: number }
+  'workMerge.summary.links': { source: string | number }
+  'workMerge.summary.moved': { count: number; target: string | number; versions: string | number }
+  'workMerge.summary.people': { people: string | number }
+  'workMerge.summary.person': { name: string | number; role: string | number }
+  'workMerge.summary.showsTarget': { field: string | number; value: string | number }
+  'workMerge.summary.tags': { tags: string | number }
+  'workMerge.targetNotes': never
+  'workMerge.theTarget': never
+  'workMerge.thisFile': never
+  'workMerge.title': never
+  'workMerge.version': { id: string | number }
+  'workMerge.versionCount': { count: number }
   'workspaces.allArchived': never
   'workspaces.archiveLabel': { name: string | number }
   'workspaces.archived': { count: string | number }
