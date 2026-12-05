@@ -53,21 +53,21 @@ export function beginPageLabelsRead(): number {
 /**
  * The Work's labels as PRKS holds them: every watcher of it shows them.
  * `read` is the token of the read that gave them; the answer of a save has none.
- * An answer shows when its read began after the shown labels were read or saved,
- * or when it holds a later revision of the same document.
+ * Within one document the revision decides: an earlier one never shows, a later one always does.
+ * Otherwise an answer shows when its read began after the shown labels were read or saved.
  */
 export function publishPageLabels(state: PageLabelsState, read?: number): void {
   const workId = state.work_id
   if (!watchers.has(workId)) return
   const held = states.get(workId)
   const sameDocument = held !== undefined && held.document_version === state.document_version
+  if (sameDocument && state.revision < held.revision) return
   if (read === undefined) {
-    if (sameDocument && held.revision > state.revision) return
     sequence += 1
     latest.set(workId, sequence)
   } else if (read > (latest.get(workId) ?? 0)) {
     latest.set(workId, read)
-  } else if (!sameDocument || state.revision <= held.revision) {
+  } else if (!sameDocument || state.revision === held.revision) {
     return
   }
   states.set(workId, state)

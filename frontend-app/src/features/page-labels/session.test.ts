@@ -167,6 +167,20 @@ describe('page labels session', () => {
     expect(shown.at(-1)).toEqual(['', 'i', 'ii'])
   })
 
+  it('keeps a later revision of the document over an earlier one from a read that began later', async () => {
+    answering(state({ revision: 0, source: 'none', ranges: [] }))
+    const shown: Array<string[] | null> = []
+    watchPageLabels(WORK, (labels) => shown.push(labels))
+    await settle()
+    const older = beginPageLabelsRead()
+    const newer = beginPageLabelsRead()
+    publishPageLabels(state({ revision: 2, ranges: [{ ...BODY, style: 'roman_lower' }] }), older)
+    publishPageLabels(state({ revision: 1 }), newer)
+    expect(shown).toEqual([null, ['', 'i', 'ii']])
+    publishPageLabels(state({ revision: 0, document_version: 'fedcba9876543210', source: 'none', ranges: [] }), newer)
+    expect(shown.at(-1)).toBeNull()
+  })
+
   it('shows the answer of a read when a later read got no answer', async () => {
     answering(state({ revision: 0, source: 'none', ranges: [] }), 'offline')
     const first: Array<string[] | null> = []
