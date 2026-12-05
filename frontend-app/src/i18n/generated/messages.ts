@@ -120,6 +120,7 @@ export interface MessageParams {
   'common.status.working': never
   'common.unnamed': never
   'common.unnamedPerson': never
+  'common.untitled': never
   'common.workStatus.completed': never
   'common.workStatus.inProgress': never
   'common.workStatus.notStarted': never
@@ -561,6 +562,65 @@ export interface MessageParams {
   'editorRecovery.review.whenLeftAt': { revision: string | number; state: string | number }
   'editorRecovery.review.why': never
   'editorRecovery.unknownTime': never
+  'people.detail.about': never
+  'people.detail.aboutHeading': never
+  'people.detail.addGroup': never
+  'people.detail.aliases': never
+  'people.detail.alsoKnownAs': never
+  'people.detail.biography': never
+  'people.detail.birthDate': never
+  'people.detail.born': { date: string | number }
+  'people.detail.browseGroups': never
+  'people.detail.couldNotSave': never
+  'people.detail.datePlaceholder': never
+  'people.detail.dates': never
+  'people.detail.deathDate': never
+  'people.detail.died': { date: string | number }
+  'people.detail.editProfile': never
+  'people.detail.editRelationships': never
+  'people.detail.firstName': never
+  'people.detail.groupSearch': never
+  'people.detail.groupSearchLabel': never
+  'people.detail.groups': never
+  'people.detail.groupsAdd': never
+  'people.detail.groupsHelp': { add: string | number; browse: string | number }
+  'people.detail.identity': never
+  'people.detail.iep': never
+  'people.detail.lastName': never
+  'people.detail.lastNameRequired': never
+  'people.detail.linkedFiles': never
+  'people.detail.noWorks': never
+  'people.detail.notFound': never
+  'people.detail.otherLinks': never
+  'people.detail.otherLinksPlaceholder': never
+  'people.detail.portrait': never
+  'people.detail.portraitUrl': never
+  'people.detail.references': never
+  'people.detail.removing': never
+  'people.detail.saveProfile': never
+  'people.detail.sep': never
+  'people.detail.unavailable': never
+  'people.detail.unlink': { role: string | number; title: string | number }
+  'people.detail.wikipedia': never
+  'people.index.empty': never
+  'people.index.filter': never
+  'people.index.linkAction': never
+  'people.index.newPerson': never
+  'people.index.noMatch': never
+  'people.index.person': never
+  'people.index.roleEmpty': { action: string | number; role: string | number }
+  'people.index.rolePlural.afterword': never
+  'people.index.rolePlural.author': never
+  'people.index.rolePlural.editor': never
+  'people.index.rolePlural.foreword': never
+  'people.index.rolePlural.introduction': never
+  'people.index.rolePlural.reviewer': never
+  'people.index.rolePlural.translator': never
+  'people.index.search': never
+  'people.index.title': never
+  'people.index.titleRole': { role: string | number }
+  'people.index.unavailable': never
+  'people.index.unknownRole': never
   'processing.card.author': never
   'processing.card.folder': never
   'processing.card.hidePreview': never
