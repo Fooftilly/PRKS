@@ -1,0 +1,206 @@
+"""The read-only Library consistency check (``backend/domain/maintenance/consistency.py``; #1461).
+
+Each test plants one synthetic inconsistency with SQL, as no command can,
+and reads the report: the invariant, the entity id, and whether a queued job
+makes it pending. The check itself changes no row.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+from typing import Any
+
+import psycopg
+import psycopg.rows
+
+from backend.db.config import DatabaseConfig
+from backend.db.database import Database
+from backend.domain.entity_ids import generate
+from backend.domain.identity import admin
+from backend.domain.maintenance import consistency
+from backend.domain.maintenance.consistency import Finding
+from backend.domain.research import reindex
+from backend.domain.search import rebuild
+from tests.pg.facade_context import provision_actor
+from tests.pg.test_root_pairing import RootPairingTestCase
+from tests.pg.test_work_interactions import InteractionTestCase
+
+_EMPTY_SEARCH_ROW = ("INSERT INTO derived.work_search (library_id, work_id, doc, title_norm, people_norm, text_norm)"
+                     " VALUES (%s, %s, ''::tsvector, '', '', '')")
+
+
+class ReportTests(InteractionTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.scene_ = self.scene()
+        self.run_jobs()
+        self.work = self.scene_.subject
+
+    def report(self) -> consistency.Report:
+        return consistency.check(self.db, self.actor.library_id)
+
+    def findings(self) -> list[tuple[str, str, bool]]:
+        return [(f.invariant, f.entity_id, f.pending) for f in self.report().findings]
+
+    def queue(self, kind: str, payload: dict[str, Any], state: str = "queued") -> None:
+        self.sql("INSERT INTO prks.jobs (library_id, library_epoch, kind, payload, state)"
+                 " SELECT id, epoch, %s, %s::jsonb, %s FROM prks.libraries WHERE id = %s",
+                 (kind, json.dumps(payload), state, self.actor.library_id))
+
+    def test_a_settled_library_has_no_finding(self) -> None:
+        self.assertEqual(self.report(), consistency.Report(()))
+
+    def test_the_check_changes_nothing(self) -> None:
+        self.sql("UPDATE derived.work_search SET title_norm = 'other' WHERE work_id = %s", (self.work,))
+        found, effect = self.observe(self.report)
+        self.assertEqual(len(found.confirmed), 1)
+        self.assert_untouched(effect)
+
+    def test_a_search_row_that_a_refresh_would_change_is_stale(self) -> None:
+        self.sql("UPDATE derived.work_search SET title_norm = 'other' WHERE work_id = %s", (self.work,))
+        self.assertEqual(self.findings(), [("search_row_stale", self.work, False)])
+        self.queue(rebuild.KIND, {"scopes": ["research"]})
+        self.assertEqual(self.findings(), [("search_row_stale", self.work, False)])
+        self.queue(rebuild.KIND, {"scopes": ["search", "text"]})
+        self.assertEqual(self.findings(), [("search_row_stale", self.work, True)])
+
+    def test_a_due_folding_rebuild_makes_stale_rows_pending(self) -> None:
+        self.sql("UPDATE derived.work_search SET title_norm = 'other' WHERE work_id = %s", (self.work,))
+        self.sql("UPDATE prks.libraries SET search_folding = 'older' WHERE id = %s", (self.actor.library_id,))
+        self.assertEqual(self.findings(), [("search_row_stale", self.work, True)])
+
+    def test_a_missing_and_an_orphaned_search_row(self) -> None:
+        gone = generate("W")
+        self.sql("DELETE FROM derived.work_search WHERE work_id = %s", (self.work,))
+        self.sql(_EMPTY_SEARCH_ROW, (self.actor.library_id, gone))
+        self.assertEqual(self.findings(), [("search_row_missing", self.work, False),
+                                           ("search_row_orphaned", gone, False)])
+        self.queue(rebuild.REPAIR_KIND, {})
+        self.assertEqual(self.findings(), [("search_row_missing", self.work, True),
+                                           ("search_row_orphaned", gone, True)])
+
+    def test_a_note_ahead_of_its_index_is_pending_only_while_its_job_is_queued(self) -> None:
+        self.acked(self.world().op("SET_WORK_RESEARCH_NOTE", self.work, {"text": "Other text."}, 0))
+        self.assertEqual(self.findings(), [("research_index_stale", self.work, True)])
+        self.sql("UPDATE prks.jobs SET state = 'failed' WHERE kind = %s AND state = 'queued'", (reindex.KIND,))
+        self.assertEqual(self.findings(), [("research_index_stale", self.work, False)])
+
+    def test_a_reindex_job_of_another_work_or_an_older_epoch_makes_nothing_pending(self) -> None:
+        self.sql("UPDATE derived.work_note_state SET content_hash = 'other' WHERE work_id = %s", (self.work,))
+        self.queue(reindex.KIND, {"work_id": self.scene_.bystander})
+        self.assertEqual(self.findings(), [("research_index_stale", self.work, False)])
+        self.queue(reindex.KIND, {"work_id": self.work})
+        self.assertEqual(self.findings(), [("research_index_stale", self.work, True)])
+        self.sql("UPDATE prks.jobs SET library_epoch = library_epoch + 1")
+        self.assertEqual(self.findings(), [("research_index_stale", self.work, False)])
+
+    def test_index_rows_of_no_work(self) -> None:
+        gone = generate("W")
+        self.sql("INSERT INTO derived.work_note_state (library_id, work_id, content_hash) VALUES (%s, %s, 'x')",
+                 (self.actor.library_id, gone))
+        self.sql("INSERT INTO derived.concept_mentions (library_id, work_id, concept_id, start_offset, end_offset)"
+                 " VALUES (%s, %s, %s, 0, 1)", (self.actor.library_id, gone, self.scene_.concept))
+        self.assertEqual(self.findings(), [("research_index_orphaned", gone, False)])
+        self.queue(reindex.KIND, {"work_id": gone}, "running")
+        self.assertEqual(self.findings(), [("research_index_orphaned", gone, True)])
+
+    def test_extracted_text_of_no_asset(self) -> None:
+        asset = generate("AS")
+        self.sql("INSERT INTO derived.asset_text (library_id, asset_id, content_sha256, extractor_version, status, doc)"
+                 " VALUES (%s, %s, %s, 1, 'empty', ''::tsvector)", (self.actor.library_id, asset, "0" * 64))
+        self.assertEqual(self.findings(), [("asset_text_orphaned", asset, False)])
+        self.queue(rebuild.KIND, {"scopes": ["text"]})
+        self.assertEqual(self.findings(), [("asset_text_orphaned", asset, True)])
+
+    def test_a_merged_id_that_is_a_live_work(self) -> None:
+        self.sql("INSERT INTO prks.sync_work_lifecycle (library_id, work_id, state, target_work_id)"
+                 " VALUES (%s, %s, 'merged', %s)", (self.actor.library_id, self.work, self.scene_.bystander))
+        self.assertEqual(self.findings(), [("merged_work_id_live", self.work, False)])
+
+    def test_a_primary_asset_that_is_not_active(self) -> None:
+        self.sql("UPDATE prks.assets a SET state = 'trashed' FROM prks.manifestations m"
+                 " WHERE m.primary_asset_id = a.id AND m.work_id = %s", (self.work,))
+        self.assertEqual([(f.invariant, f.pending) for f in self.report().findings],
+                         [("primary_asset_not_active", False)])
+
+    def test_another_librarys_rows_are_not_reported(self) -> None:
+        other = provision_actor(self.db)
+        self.sql(_EMPTY_SEARCH_ROW, (other.library_id, generate("W")))
+        self.assertEqual(self.report(), consistency.Report(()))
+        self.assertEqual([f.invariant for f in consistency.check(self.db, other.library_id).findings],
+                         ["search_row_orphaned"])
+
+    def test_counts_name_invariants_only(self) -> None:
+        report = consistency.Report((Finding("search_row_stale", "W-1", False),
+                                     Finding("search_row_stale", "W-2", False),
+                                     Finding("research_index_stale", "W-1", True)))
+        self.assertEqual(report.counts(pending=False), {"search_row_stale": 2})
+        self.assertEqual(report.counts(pending=True), {"research_index_stale": 1})
+        self.assertLessEqual({f.invariant for f in report.findings}, set(consistency.INVARIANTS))
+
+
+class CheckConsistencyCommandTests(RootPairingTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.name, self.root = self.database(), self.new_root("lib")
+        self.bootstrap(self.name, self.root)
+
+    def run_cli(self, *argv: str, name: str | None = None, root: str | None = None) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        config = DatabaseConfig(conninfo=self.harness.conninfo(name or self.name), role="test", pool_min=0)
+        code = admin.main(["check-consistency", *argv, "--root", root or self.root, "--testing"],
+                          environ={}, stdout=out, stderr=err, open_database=lambda _env: Database(config))
+        return code, out.getvalue(), err.getvalue()
+
+    def sql(self, statement: str, params: Any = None) -> list[dict[str, Any]]:
+        with psycopg.connect(self.harness.fixture_conninfo(self.name), autocommit=True) as conn, \
+                conn.cursor(row_factory=psycopg.rows.dict_row) as cur:
+            cur.execute(statement.encode(), params)
+            return cur.fetchall() if cur.description else []
+
+    def library_id(self) -> str:
+        return str(self.sql("SELECT id FROM prks.libraries")[0]["id"])
+
+    def state(self) -> list[dict[str, Any]]:
+        return self.sql("SELECT (SELECT start_generation FROM prks.instance) AS generation,"
+                        " (SELECT count(*) FROM prks.jobs) AS jobs,"
+                        " (SELECT count(*) FROM derived.work_search) AS search_rows")
+
+    def test_a_consistent_library_exits_ok_and_the_command_writes_nothing(self) -> None:
+        before = self.state()
+        code, out, err = self.run_cli()
+        self.assertEqual((code, err), (admin.EXIT_OK, ""))
+        self.assertIn(f"{self.library_id()}: consistent.", out)
+        self.assertIn("Stored files: 0 referenced, 0 missing, 0 waiting for cleanup, 0 held.", out)
+        self.assertEqual(self.state(), before)
+
+    def test_a_confirmed_finding_exits_refused_and_is_left_in_place(self) -> None:
+        library_id = self.library_id()
+        self.sql(_EMPTY_SEARCH_ROW, (library_id, generate("W")))
+        before = self.state()
+        code, out, err = self.run_cli("--library", library_id)
+        self.assertEqual(code, admin.EXIT_REFUSED)
+        self.assertIn(f"{library_id}: search_row_orphaned: 1 confirmed.", out)
+        self.assertIn("1 confirmed finding(s). Nothing was changed.", err)
+        self.assertEqual(self.state(), before)
+
+    def test_a_pending_finding_exits_ok(self) -> None:
+        library_id = self.library_id()
+        self.sql(_EMPTY_SEARCH_ROW, (library_id, generate("W")))
+        self.sql("INSERT INTO prks.jobs (library_id, library_epoch, kind) SELECT id, epoch, %s FROM prks.libraries",
+                 (rebuild.REPAIR_KIND,))
+        code, out, err = self.run_cli()
+        self.assertEqual((code, err), (admin.EXIT_OK, ""))
+        self.assertIn(f"{library_id}: search_row_orphaned: 1 pending (a queued job corrects it).", out)
+
+    def test_an_unknown_library_is_refused(self) -> None:
+        code, out, err = self.run_cli("--library", "no-such-library")
+        self.assertEqual((code, out), (admin.EXIT_REFUSED, ""))
+        self.assertIn("No Library has that id.", err)
+
+    def test_a_root_whose_setup_is_pending_is_refused(self) -> None:
+        name, root = self.database(), self.new_root("pending")
+        code, out, err = self.run_cli(name=name, root=root)
+        self.assertEqual((code, out), (admin.EXIT_REFUSED, ""))
+        self.assertTrue(err.startswith("check-consistency: "))
