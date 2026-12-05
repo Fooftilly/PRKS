@@ -35,224 +35,196 @@
         if (value.length <= PREVIEW_CHARS) return '';
         const bytes = typeof root.prksWorkFieldUtf8Bytes === 'function'
             ? root.prksWorkFieldUtf8Bytes(value) : value.length;
-        return ' · ' + Math.ceil(bytes / 1024) + ' KB';
+        return ' · ' + root.prksI18n.t('sync.sizeKb', { size: Math.ceil(bytes / 1024) });
     }
 
     function status(op) {
-        if (op.status === 'conflict') return 'Needs a decision';
-        if (op.status === 'syncing') return 'Syncing…';
-        if (op.last_error) return 'Sync failed · retry scheduled';
-        return root.prksOfflineRuntimeState() === 'online' ? 'Waiting to sync' : 'Offline · saved locally';
+        const t = root.prksI18n.t;
+        if (op.status === 'conflict') return t('sync.status.conflict');
+        if (op.status === 'syncing') return t('sync.status.syncing');
+        if (op.last_error) return t('sync.status.failed');
+        return root.prksOfflineRuntimeState() === 'online' ? t('sync.status.waiting') : t('sync.status.offline');
     }
 
+    const DELETION_KEYS = {
+        folder: ['sync.op.deleteFolder', 'sync.op.deleteFolderUnnamed'],
+        position: ['sync.op.deletePosition', 'sync.op.deletePositionUnnamed'],
+        argument: ['sync.op.deleteArgument', 'sync.op.deleteArgumentUnnamed'],
+        concept: ['sync.op.deleteConcept', 'sync.op.deleteConceptUnnamed'],
+        playlist: ['sync.op.deletePlaylist', 'sync.op.deletePlaylistUnnamed'],
+        tag: ['sync.op.deleteTag', 'sync.op.deleteTagUnnamed'],
+        person: ['sync.op.deletePerson', 'sync.op.deletePersonUnnamed'],
+        group: ['sync.op.deleteGroup', 'sync.op.deleteGroupUnnamed'],
+    };
+
     /** What the user actually changed, in their words rather than the protocol's. */
-    function deletion(op, noun, unnamed) {
+    function deletion(op, kind) {
         const label = op.local_context && op.local_context.label;
-        return label ? 'Delete ' + noun + ' "' + bounded(label) + '"' : 'Delete ' + unnamed;
+        const keys = DELETION_KEYS[kind];
+        return label ? root.prksI18n.t(keys[0], { name: bounded(label) }) : root.prksI18n.t(keys[1]);
+    }
+
+    function fieldValue(label, value) {
+        return root.prksI18n.t('sync.op.fieldValue', { field: label, value: bounded(value) });
+    }
+
+    function roleText(role) {
+        return typeof root.prksRoleLabel === 'function' ? root.prksRoleLabel(role) : role;
     }
 
     function describe(op) {
+        const t = root.prksI18n.t;
         const context = op.local_context || {};
+        const length = (list) => (Array.isArray(list) ? list.length : 0);
         if (op.operation === 'MARK_WORK_OPENED') {
-            return 'Opened ' + ((context.recent_item && context.recent_item.title) || 'a file');
+            const title = context.recent_item && context.recent_item.title;
+            return title ? t('sync.op.opened', { title }) : t('sync.op.openedUnnamed');
         }
         if (op.operation === 'SET_WORK_METADATA_FIELD') {
             const labels = root.PRKS_SYNCED_WORK_FIELD_LABELS || {};
             const field = op.payload.field;
             // Bounded: an Abstract may be a megabyte, and Diagnostics is a
             // status list, not a place to render -- or log -- a whole value.
-            return (labels[field] || field) + ' = "' + bounded(op.payload.value) + '"';
+            return fieldValue(labels[field] || field, op.payload.value);
         }
-        if (op.operation === 'SET_WORK_SOURCE') {
-            return 'Video source = "' + bounded(payloadValue(op)) + '"';
-        }
-        if (op.operation === 'SET_WORK_RESEARCH_NOTE') {
-            return 'Research notes = "' + bounded(payloadValue(op)) + '"';
-        }
-        if (op.operation === 'SET_WORK_PRIVATE_NOTE') {
-            return 'Reminders = "' + bounded(payloadValue(op)) + '"';
-        }
+        if (op.operation === 'SET_WORK_SOURCE') return fieldValue(t('sync.field.videoSource'), payloadValue(op));
+        if (op.operation === 'SET_WORK_RESEARCH_NOTE') return fieldValue(t('sync.field.researchNotes'), payloadValue(op));
+        if (op.operation === 'SET_WORK_PRIVATE_NOTE') return fieldValue(t('sync.field.reminders'), payloadValue(op));
         if (root.PRKS_WORK_ROLE_OPERATION_TYPES &&
             root.PRKS_WORK_ROLE_OPERATION_TYPES.indexOf(op.operation) !== -1) {
             const who = (context.person && context.person.canonical_name) || op.payload.person_id;
-            const role = op.payload.role_type;
-            if (op.operation === 'REMOVE_WORK_PERSON_ROLE') return 'Unlink ' + who + ' (' + role + ')';
+            const role = roleText(op.payload.role_type);
+            if (op.operation === 'REMOVE_WORK_PERSON_ROLE') return t('sync.op.unlink', { who, role });
             if (op.operation === 'SET_WORK_PERSON_ROLE_CREDIT') {
-                return 'Credit ' + who + ' (' + role + ') as "' +
-                    bounded(op.payload.credit_name) + '"';
+                return t('sync.op.credit', { who, role, name: bounded(op.payload.credit_name) });
             }
-            return 'Link ' + who + ' as ' + role;
+            return t('sync.op.link', { who, role });
         }
         if (root.PRKS_PDF_ANNOTATION_OPERATION_TYPES &&
             root.PRKS_PDF_ANNOTATION_OPERATION_TYPES.indexOf(op.operation) !== -1) {
-            const annId = op.payload.annotation_id || '?';
-            if (op.operation === 'DELETE_PDF_ANNOTATION') return 'Delete PDF annotation ' + annId;
-            if (op.operation === 'CREATE_PDF_ANNOTATION') return 'Create PDF annotation ' + annId;
-            return 'Edit PDF annotation ' + annId;
+            const id = op.payload.annotation_id || '?';
+            if (op.operation === 'DELETE_PDF_ANNOTATION') return t('sync.op.deleteAnnotation', { id });
+            if (op.operation === 'CREATE_PDF_ANNOTATION') return t('sync.op.createAnnotation', { id });
+            return t('sync.op.editAnnotation', { id });
         }
         if (op.operation === 'SET_PERSON_METADATA_FIELD') {
             const labels = root.PRKS_PERSON_FIELD_LABELS || {};
             const field = op.payload.field;
             // Bounded: a Biography has no length limit, and Diagnostics is a
             // status list, not a place to render -- or log -- a whole value.
-            return (labels[field] || field) + ' = "' + bounded(op.payload.value) + '"';
+            return fieldValue(labels[field] || field, op.payload.value);
         }
         if (op.operation === 'CREATE_PERSON') {
             const who = [op.payload.first_name, op.payload.last_name].filter(Boolean).join(' ') ||
                 op.entity_id;
-            return 'Create ' + who;
+            return t('sync.op.createPerson', { who });
         }
-        if (op.operation === 'CREATE_FOLDER') {
-            return 'Create folder "' + bounded(op.payload.title) + '"';
-        }
+        if (op.operation === 'CREATE_FOLDER') return t('sync.op.createFolder', { name: bounded(op.payload.title) });
         if (op.operation === 'SET_FOLDER_FIELD') {
             const labels = root.PRKS_FOLDER_FIELD_LABELS || {};
             const field = op.payload.field;
             if (field === 'parent_id') {
                 return op.payload.value
-                    ? 'Move folder into ' + op.payload.value : 'Move folder to the top level';
+                    ? t('sync.op.moveFolderInto', { id: op.payload.value }) : t('sync.op.moveFolderTop');
             }
-            return (labels[field] || field) + ' = "' + bounded(op.payload.value) + '"';
+            return fieldValue(labels[field] || field, op.payload.value);
         }
-        if (op.operation === 'DELETE_FOLDER') {
-            return deletion(op, 'folder', 'a folder');
-        }
+        if (op.operation === 'DELETE_FOLDER') return deletion(op, 'folder');
         if (op.operation === 'SET_WORK_FOLDER') {
             const where = (context.folder && context.folder.title) || op.payload.folder_id;
-            return op.payload.folder_id ? 'File in ' + where : 'Remove from its folder';
+            return op.payload.folder_id ? t('sync.op.fileIn', { where }) : t('sync.op.removeFromFolder');
         }
-        if (op.operation === 'CREATE_POSITION') {
-            return 'Create position "' + bounded(op.payload.name) + '"';
-        }
+        if (op.operation === 'CREATE_POSITION') return t('sync.op.createPosition', { name: bounded(op.payload.name) });
         if (op.operation === 'SET_POSITION_FIELD') {
             const labels = root.PRKS_POSITION_FIELD_LABELS || {};
             const field = op.payload.field;
-            return (labels[field] || field) + ' = "' + bounded(op.payload.value) + '"';
+            return fieldValue(labels[field] || field, op.payload.value);
         }
-        if (op.operation === 'DELETE_POSITION') {
-            return deletion(op, 'position', 'a position');
-        }
+        if (op.operation === 'DELETE_POSITION') return deletion(op, 'position');
         if (op.operation === 'CREATE_ARGUMENT') {
-            const kind = op.payload.kind === 'stance' ? 'stance' : 'argument';
-            const sources = Array.isArray(op.payload.sources) ? op.payload.sources.length : 0;
-            const targets = Array.isArray(op.payload.targets) ? op.payload.targets.length : 0;
-            return 'Create ' + kind + ' "' + bounded(op.payload.name) + '" with ' +
-                sources + (sources === 1 ? ' source and ' : ' sources and ') +
-                targets + (targets === 1 ? ' target' : ' targets');
+            const params = {
+                name: bounded(op.payload.name),
+                sources: t('sync.count.sources', { count: length(op.payload.sources) }),
+                targets: t('sync.count.targets', { count: length(op.payload.targets) }),
+            };
+            return op.payload.kind === 'stance' ? t('sync.op.createStance', params) : t('sync.op.createArgument', params);
         }
         if (op.operation === 'SET_ARGUMENT_FIELD') {
             const labels = root.PRKS_ARGUMENT_FIELD_LABELS || {};
             const field = op.payload.field;
-            return (labels[field] || field) + ' = "' + bounded(op.payload.value) + '"';
+            return fieldValue(labels[field] || field, op.payload.value);
         }
         if (op.operation === 'SET_ARGUMENT_SOURCES') {
-            const count = Array.isArray(op.payload.sources) ? op.payload.sources.length : 0;
-            return 'Replace ordered source list with ' + count +
-                (count === 1 ? ' source' : ' sources');
+            return t('sync.op.replaceSources', { count: length(op.payload.sources) });
         }
         if (op.operation === 'SET_ARGUMENT_TARGETS') {
-            const count = Array.isArray(op.payload.targets) ? op.payload.targets.length : 0;
-            return 'Replace ordered target list with ' + count +
-                (count === 1 ? ' target' : ' targets');
+            return t('sync.op.replaceTargets', { count: length(op.payload.targets) });
         }
-        if (op.operation === 'DELETE_ARGUMENT') {
-            return deletion(op, 'argument or stance', 'an argument or stance');
-        }
-        if (op.operation === 'CREATE_CONCEPT') {
-            return 'Create concept "' + bounded(op.payload.name) + '"';
-        }
+        if (op.operation === 'DELETE_ARGUMENT') return deletion(op, 'argument');
+        if (op.operation === 'CREATE_CONCEPT') return t('sync.op.createConcept', { name: bounded(op.payload.name) });
         if (op.operation === 'SET_CONCEPT_FIELD') {
             const labels = root.PRKS_CONCEPT_FIELD_LABELS || {};
             const field = op.payload.field;
-            return (labels[field] || field) + ' = "' + bounded(op.payload.value) + '"';
+            return fieldValue(labels[field] || field, op.payload.value);
         }
         if (op.operation === 'SET_CONCEPT_IDENTITY') {
             /* Named together, because they ARE one decision -- a rename writes
              * an alias, so reporting them apart would describe two changes the
              * user never made separately. */
-            const aliases = Array.isArray(op.payload.aliases) ? op.payload.aliases.length : 0;
-            return 'Name = "' + bounded(op.payload.name) + '" with ' + aliases +
-                (aliases === 1 ? ' alias' : ' aliases');
+            return t('sync.op.conceptIdentity', { name: bounded(op.payload.name), count: length(op.payload.aliases) });
         }
         if (op.operation === 'SET_CONCEPT_PARENTS') {
-            const count = Array.isArray(op.payload.parent_ids) ? op.payload.parent_ids.length : 0;
-            return count
-                ? 'Put under ' + count + (count === 1 ? ' concept' : ' concepts')
-                : 'Move concept to the top level';
+            const count = length(op.payload.parent_ids);
+            return count ? t('sync.op.conceptParents', { count }) : t('sync.op.conceptTop');
         }
-        if (op.operation === 'DELETE_CONCEPT') {
-            return deletion(op, 'concept', 'a concept');
-        }
-        if (op.operation === 'CREATE_PLAYLIST') {
-            return 'Create playlist "' + bounded(op.payload.title) + '"';
-        }
+        if (op.operation === 'DELETE_CONCEPT') return deletion(op, 'concept');
+        if (op.operation === 'CREATE_PLAYLIST') return t('sync.op.createPlaylist', { name: bounded(op.payload.title) });
         if (op.operation === 'SET_PLAYLIST_FIELD') {
             const labels = root.PRKS_PLAYLIST_FIELD_LABELS || {};
             const field = op.payload.field;
-            return (labels[field] || field) + ' = "' + bounded(op.payload.value) + '"';
+            return fieldValue(labels[field] || field, op.payload.value);
         }
         if (op.operation === 'REORDER_PLAYLIST_ITEMS') {
             /* The COUNT, not the ids: an order is one decision, and listing
              * thirty video ids says nothing a user can act on. */
-            const count = Array.isArray(op.payload.work_ids) ? op.payload.work_ids.length : 0;
-            return 'Reorder ' + count + (count === 1 ? ' video' : ' videos') + ' in a playlist';
+            return t('sync.op.reorderPlaylist', { count: length(op.payload.work_ids) });
         }
-        if (op.operation === 'DELETE_PLAYLIST') {
-            return deletion(op, 'playlist', 'a playlist');
-        }
+        if (op.operation === 'DELETE_PLAYLIST') return deletion(op, 'playlist');
         if (op.operation === 'SET_WORK_PLAYLIST') {
             const where = (context.playlist && context.playlist.title) || op.payload.playlist_id;
-            return op.payload.playlist_id
-                ? 'Add to ' + where : 'Remove from its playlist';
+            return op.payload.playlist_id ? t('sync.op.addToPlaylist', { where }) : t('sync.op.removeFromPlaylist');
         }
-        if (op.operation === 'CREATE_TAG') {
-            return 'Create tag "' + bounded(op.payload.name) + '"';
-        }
-        if (op.operation === 'DELETE_TAG') {
-            return deletion(op, 'tag', 'a tag');
-        }
-        if (op.operation === 'MERGE_TAG') {
-            return 'Merge a tag into ' + bounded(op.payload.target_tag_id);
-        }
+        if (op.operation === 'CREATE_TAG') return t('sync.op.createTag', { name: bounded(op.payload.name) });
+        if (op.operation === 'DELETE_TAG') return deletion(op, 'tag');
+        if (op.operation === 'MERGE_TAG') return t('sync.op.mergeTag', { id: bounded(op.payload.target_tag_id) });
         if (op.operation === 'CREATE_WORK') {
-            return 'Create file "' + bounded(op.payload.title || 'Untitled') + '"';
+            return t('sync.op.createWork', { name: bounded(op.payload.title || t('common.untitled')) });
         }
-        if (op.operation === 'DELETE_WORK') {
-            return 'Delete a file';
-        }
-        if (op.operation === 'DELETE_PERSON') {
-            return deletion(op, 'person', 'a person');
-        }
-        if (op.operation === 'CREATE_PERSON_GROUP') {
-            return 'Create group "' + bounded(op.payload.name) + '"';
-        }
+        if (op.operation === 'DELETE_WORK') return t('sync.op.deleteWork');
+        if (op.operation === 'DELETE_PERSON') return deletion(op, 'person');
+        if (op.operation === 'CREATE_PERSON_GROUP') return t('sync.op.createGroup', { name: bounded(op.payload.name) });
         if (op.operation === 'SET_PERSON_GROUP_FIELD') {
             const labels = root.PRKS_PERSON_GROUP_FIELD_LABELS || {};
             const field = op.payload.field;
             if (field === 'parent_id') {
                 return op.payload.value
-                    ? 'Move group into ' + op.payload.value : 'Move group to the top level';
+                    ? t('sync.op.moveGroupInto', { id: op.payload.value }) : t('sync.op.moveGroupTop');
             }
-            return (labels[field] || field) + ' = "' + bounded(op.payload.value) + '"';
+            return fieldValue(labels[field] || field, op.payload.value);
         }
         if (op.operation === 'ADD_PERSON_GROUP_MEMBER' ||
             op.operation === 'REMOVE_PERSON_GROUP_MEMBER') {
             const who = (context.person && context.person.canonical_name) ||
                 op.payload.person_id;
-            return (op.operation === 'ADD_PERSON_GROUP_MEMBER' ? 'Add ' : 'Remove ') +
-                who + (op.operation === 'ADD_PERSON_GROUP_MEMBER' ? ' to' : ' from') +
-                ' a group';
+            return op.operation === 'ADD_PERSON_GROUP_MEMBER'
+                ? t('sync.op.addToGroup', { who }) : t('sync.op.removeFromGroup', { who });
         }
-        if (op.operation === 'DELETE_PERSON_GROUP') {
-            return deletion(op, 'group', 'a group');
-        }
-        if (op.operation === 'ADD_WORK_TAG' || op.operation === 'REMOVE_WORK_TAG') {
-            return (op.operation === 'ADD_WORK_TAG' ? 'Add ' : 'Remove ') +
-                ((context.tag && context.tag.name) || 'Tag');
-        }
-        if (op.operation === 'ADD_FOLDER_TAG' || op.operation === 'REMOVE_FOLDER_TAG') {
-            return (op.operation === 'ADD_FOLDER_TAG' ? 'Add ' : 'Remove ') +
-                ((context.tag && context.tag.name) || 'Tag');
+        if (op.operation === 'DELETE_PERSON_GROUP') return deletion(op, 'group');
+        if (op.operation === 'ADD_WORK_TAG' || op.operation === 'REMOVE_WORK_TAG' ||
+            op.operation === 'ADD_FOLDER_TAG' || op.operation === 'REMOVE_FOLDER_TAG') {
+            const tag = (context.tag && context.tag.name) || t('sync.op.tagFallback');
+            return op.operation === 'ADD_WORK_TAG' || op.operation === 'ADD_FOLDER_TAG'
+                ? t('sync.op.addTag', { tag }) : t('sync.op.removeTag', { tag });
         }
         /* Never a guess. Describing an unknown family as a Tag edit is how a
          * source operation came to be labelled "Remove Tag" -- and to

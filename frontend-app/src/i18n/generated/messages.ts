@@ -1792,6 +1792,73 @@ export interface MessageParams {
   'sidebar.types.lede': never
   'sidebar.types.title': never
   'sidebar.types.typeCount': { count: number }
+  'sync.count.sources': { count: number }
+  'sync.count.targets': { count: number }
+  'sync.field.reminders': never
+  'sync.field.researchNotes': never
+  'sync.field.videoSource': never
+  'sync.op.addTag': { tag: string | number }
+  'sync.op.addToGroup': { who: string | number }
+  'sync.op.addToPlaylist': { where: string | number }
+  'sync.op.conceptIdentity': { count: number; name: string | number }
+  'sync.op.conceptParents': { count: number }
+  'sync.op.conceptTop': never
+  'sync.op.createAnnotation': { id: string | number }
+  'sync.op.createArgument': { name: string | number; sources: string | number; targets: string | number }
+  'sync.op.createConcept': { name: string | number }
+  'sync.op.createFolder': { name: string | number }
+  'sync.op.createGroup': { name: string | number }
+  'sync.op.createPerson': { who: string | number }
+  'sync.op.createPlaylist': { name: string | number }
+  'sync.op.createPosition': { name: string | number }
+  'sync.op.createStance': { name: string | number; sources: string | number; targets: string | number }
+  'sync.op.createTag': { name: string | number }
+  'sync.op.createWork': { name: string | number }
+  'sync.op.credit': { name: string | number; role: string | number; who: string | number }
+  'sync.op.deleteAnnotation': { id: string | number }
+  'sync.op.deleteArgument': { name: string | number }
+  'sync.op.deleteArgumentUnnamed': never
+  'sync.op.deleteConcept': { name: string | number }
+  'sync.op.deleteConceptUnnamed': never
+  'sync.op.deleteFolder': { name: string | number }
+  'sync.op.deleteFolderUnnamed': never
+  'sync.op.deleteGroup': { name: string | number }
+  'sync.op.deleteGroupUnnamed': never
+  'sync.op.deletePerson': { name: string | number }
+  'sync.op.deletePersonUnnamed': never
+  'sync.op.deletePlaylist': { name: string | number }
+  'sync.op.deletePlaylistUnnamed': never
+  'sync.op.deletePosition': { name: string | number }
+  'sync.op.deletePositionUnnamed': never
+  'sync.op.deleteTag': { name: string | number }
+  'sync.op.deleteTagUnnamed': never
+  'sync.op.deleteWork': never
+  'sync.op.editAnnotation': { id: string | number }
+  'sync.op.fieldValue': { field: string | number; value: string | number }
+  'sync.op.fileIn': { where: string | number }
+  'sync.op.link': { role: string | number; who: string | number }
+  'sync.op.mergeTag': { id: string | number }
+  'sync.op.moveFolderInto': { id: string | number }
+  'sync.op.moveFolderTop': never
+  'sync.op.moveGroupInto': { id: string | number }
+  'sync.op.moveGroupTop': never
+  'sync.op.opened': { title: string | number }
+  'sync.op.openedUnnamed': never
+  'sync.op.removeFromFolder': never
+  'sync.op.removeFromGroup': { who: string | number }
+  'sync.op.removeFromPlaylist': never
+  'sync.op.removeTag': { tag: string | number }
+  'sync.op.reorderPlaylist': { count: number }
+  'sync.op.replaceSources': { count: number }
+  'sync.op.replaceTargets': { count: number }
+  'sync.op.tagFallback': never
+  'sync.op.unlink': { role: string | number; who: string | number }
+  'sync.sizeKb': { size: string | number }
+  'sync.status.conflict': never
+  'sync.status.failed': never
+  'sync.status.offline': never
+  'sync.status.syncing': never
+  'sync.status.waiting': never
   'tags.aliasHelp': never
   'tags.aliasTitle': never
   'tags.deleteConfirm.message': never

@@ -179,8 +179,8 @@ const uuid = () => '00000000-0000-4000-8000-' + (++n).toString(16).padStart(12, 
 
     def test_diagnostics_describes_both_note_families(self):
         source = (FRONTEND / 'sync-diagnostics.js').read_text()
-        self.assertIn("'Research notes = \"'", source)
-        self.assertIn("'Reminders = \"'", source)
+        self.assertIn("t('sync.field.researchNotes')", source)
+        self.assertIn("t('sync.field.reminders')", source)
         self.assertIn("SET_WORK_RESEARCH_NOTE: 'work-notes-state'", source)
         self.assertIn("SET_WORK_PRIVATE_NOTE: 'work-notes-state'", source)
 
