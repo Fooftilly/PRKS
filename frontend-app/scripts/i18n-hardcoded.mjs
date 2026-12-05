@@ -310,7 +310,7 @@ export function scannedFiles(root = repoRoot) {
     const r = rel(p)
     return (
       /\.(ts|vue)$/.test(r) &&
-      !/\.(test|stories|d)\.ts$/.test(r) &&
+      !/\.(test|stories|fixtures|d)\.ts$/.test(r) &&
       !r.includes('/test-support/') &&
       !r.startsWith('frontend-app/src/i18n/') &&
       !r.startsWith('frontend-app/src/api/generated/')

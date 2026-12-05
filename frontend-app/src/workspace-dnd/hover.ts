@@ -2,6 +2,7 @@
  * Ephemeral hover / preview DOM for workspace DnD (#256). Never touches WorkspaceState.
  * Cleanup is idempotent; safe after cancel, drop, or unmount.
  */
+import { t } from '../i18n'
 
 export interface HoverController {
   showReorderMarker(list: HTMLElement, beforeTabId: string | null): void
@@ -79,7 +80,7 @@ export function createHoverController(doc: Document = document): HoverController
           'repeating-linear-gradient(135deg, transparent, transparent 5px, rgba(0,0,0,0.12) 5px, rgba(0,0,0,0.12) 10px)'
         const label = doc.createElement('span')
         label.className = 'prks-drag-edge-overlay__reason'
-        label.textContent = reason === 'route' ? 'Cannot split' : 'Pane limit'
+        label.textContent = reason === 'route' ? t('shell.split.cannotSplit') : t('shell.split.paneLimit')
         overlay.appendChild(label)
       }
       overlay.style.left = Math.round(rect.left) + 'px'
@@ -95,7 +96,7 @@ export function createHoverController(doc: Document = document): HoverController
       overlay.id = 'prks-drag-empty-overlay'
       overlay.className = 'prks-drag-empty-overlay'
       overlay.setAttribute('aria-hidden', 'true')
-      overlay.textContent = 'Open in split view'
+      overlay.textContent = t('shell.split.openInSplit')
       overlay.style.left = Math.round(rect.left + rect.width * 0.6) + 'px'
       overlay.style.top = Math.round(rect.top) + 'px'
       overlay.style.width = Math.round(rect.width * 0.4) + 'px'

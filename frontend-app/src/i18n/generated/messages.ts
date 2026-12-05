@@ -73,6 +73,17 @@ export interface MessageParams {
   'arguments.kind.argument': never
   'arguments.kind.position': never
   'arguments.kind.stance': never
+  'citations.failed': never
+  'citations.formatting': never
+  'citations.heading': never
+  'citations.importedStyle': never
+  'citations.style.apa': never
+  'citations.style.chicagoAuthorDate': never
+  'citations.style.chicagoNotes': never
+  'citations.style.harvard': never
+  'citations.style.ieee': never
+  'citations.style.mla': never
+  'citations.style.vancouver': never
   'common.action.archive': never
   'common.action.back': never
   'common.action.cancel': never
@@ -155,6 +166,9 @@ export interface MessageParams {
   'components.editStatus.error': never
   'components.palette.placeholder': never
   'components.palette.title': never
+  'components.refusedChanges.more': { count: number }
+  'components.refusedChanges.notSaved': never
+  'components.refusedChanges.review': never
   'components.scopeLine.matching': { shown: string | number; total: string | number }
   'components.scopeLine.matchingOnly': { count: string | number }
   'components.scopeLine.total': { count: string | number; label: string | number }
@@ -1083,6 +1097,9 @@ export interface MessageParams {
   'processing.queue.upload': never
   'processing.queue.uploadFailed': never
   'processing.queue.uploadingFile': { file: string | number }
+  'progress.empty': never
+  'progress.files': { count: number }
+  'progress.pageTitle': { status: string | number }
   'publishers.add': never
   'publishers.aliasCount': { count: number }
   'publishers.aliasHelp': never
@@ -1106,8 +1123,10 @@ export interface MessageParams {
   'publishers.title': never
   'publishers.tryAgain': never
   'publishers.viewFiles': { name: string | number }
+  'recent.empty': never
   'recent.lastOpened': { when: string | number }
   'recent.lastOpenedUnknown': never
+  'recent.title': never
   'routes.argumentDetail.title': never
   'routes.arguments.title': never
   'routes.conceptDetail.title': never
@@ -1254,6 +1273,7 @@ export interface MessageParams {
   'settings.backup.verifiedWithWarnings': { warnings: string | number }
   'settings.backup.verify': never
   'settings.backup.verifying': never
+  'settings.categories': never
   'settings.category.backup': never
   'settings.category.deployment': never
   'settings.category.diagnostics': never
@@ -1269,7 +1289,9 @@ export interface MessageParams {
   'settings.deployment.checkHint': { command: string | number }
   'settings.deployment.heading': never
   'settings.deployment.hint': { envFile: string | number }
+  'settings.deployment.loadFailed': never
   'settings.deployment.loading': never
+  'settings.deployment.ownerOnly': never
   'settings.deployment.someSet': { count: number; total: string | number }
   'settings.deployment.source.default': never
   'settings.deployment.source.environment': never
@@ -1404,6 +1426,7 @@ export interface MessageParams {
   'settings.storage.intro': never
   'settings.storage.libraryDatabase': never
   'settings.storage.libraryFiles': never
+  'settings.storage.loadFailed': never
   'settings.storage.loading': never
   'settings.storage.managedByDeployment': never
   'settings.storage.missingFiles': { count: number }
@@ -1417,6 +1440,7 @@ export interface MessageParams {
   'settings.storage.normalization.normalized': never
   'settings.storage.normalization.preserved': never
   'settings.storage.notMeasured': never
+  'settings.storage.ownerOnly': never
   'settings.storage.row.caseNames': never
   'settings.storage.row.couldNotRead': never
   'settings.storage.row.differentFiles': never
@@ -1581,6 +1605,9 @@ export interface MessageParams {
   'shell.ribbon.searchOrJumpTitle': never
   'shell.settingsTitle': never
   'shell.setupTitle': never
+  'shell.split.cannotSplit': never
+  'shell.split.openInSplit': never
+  'shell.split.paneLimit': never
   'shell.tabs.hideSplit': never
   'shell.tabs.hideSplitView': never
   'shell.tabs.moreTabs': never
@@ -1616,6 +1643,12 @@ export interface MessageParams {
   'tags.noMatch': never
   'tags.searchTags': never
   'tags.title': never
+  'types.empty': never
+  'types.emptyType': never
+  'types.fileCount': { count: number }
+  'types.files': never
+  'types.intro': never
+  'types.title': never
   'work.annotations.comment': never
   'work.annotations.commentPlaceholder': never
   'work.annotations.copyLink': never

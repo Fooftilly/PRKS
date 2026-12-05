@@ -5,6 +5,7 @@
  */
 /** `text` as an escaped empty-state paragraph for `researchMarkdownHtml`. */
 export function emptyParagraphHtml(text: string): string {
+  // i18n-exempt: markup around translated text
   return `<p class="meta-row">${escapeText(text)}</p>`
 }
 
@@ -26,5 +27,6 @@ export function researchMarkdownHtml(
   const fn = window.prksResearchMarkdownHtml
   if (typeof fn === 'function') return fn(raw)
   if (!raw.trim()) return emptyHtml
+  // i18n-exempt: markup around user text
   return `<p>${escapeText(raw)}</p>`
 }

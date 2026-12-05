@@ -49,7 +49,7 @@ onMounted(() => {
       class="prks-settings-nav"
       role="tablist"
       :aria-orientation="settingsNavOrientation"
-      aria-label="Settings categories"
+      :aria-label="t('settings.categories')"
       @keydown="onNavKeydown"
     >
       <button

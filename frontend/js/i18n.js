@@ -123,6 +123,21 @@ var prksI18nRuntime = (function() {
 				"pickSource": "Source work"
 			}
 		},
+		"./locales/en/citations.json": {
+			heading: "Citation",
+			failed: "The citation could not be shown. It needs a connection to PRKS.",
+			formatting: "Formatting…",
+			importedStyle: "Imported style",
+			style: {
+				"apa": "APA (7th edition)",
+				"chicagoAuthorDate": "Chicago author-date (18th edition)",
+				"chicagoNotes": "Chicago notes and bibliography (18th edition)",
+				"mla": "MLA (9th edition)",
+				"harvard": "Harvard (Cite Them Right, 12th edition)",
+				"ieee": "IEEE",
+				"vancouver": "Vancouver (NLM)"
+			}
+		},
 		"./locales/en/common.json": {
 			workStatus: {
 				"notStarted": "Not Started",
@@ -261,6 +276,12 @@ var prksI18nRuntime = (function() {
 				"saveError": "Save error",
 				"saving": "Saving",
 				"drafting": "Drafting"
+			},
+			refusedChanges: {
+				"notSaved": "Not saved",
+				"more_one": "{{count}} more change was not saved.",
+				"more_other": "{{count}} more changes were not saved.",
+				"review": "Review in Diagnostics"
 			}
 		},
 		"./locales/en/concepts.json": {
@@ -1363,6 +1384,12 @@ var prksI18nRuntime = (function() {
 				"untitledFolder": "(Untitled folder)"
 			}
 		},
+		"./locales/en/progress.json": {
+			files_one: "{{count}} file",
+			files_other: "{{count}} files",
+			pageTitle: "Files · {{status}}",
+			empty: "No files with this progress status yet."
+		},
 		"./locales/en/publishers.json": {
 			title: "Publishers",
 			intro: "Canonical names and alternate spellings for search. Files still store whatever publisher string each book has; search matches a substring on that field, or treats exact matches as the same publisher when you define aliases (e.g. “OUP” and “Oxford University Press”). Click row to view files; use {{aliases}} to edit variants.",
@@ -1396,7 +1423,9 @@ var prksI18nRuntime = (function() {
 		},
 		"./locales/en/recent.json": {
 			lastOpened: "Last opened: {{when}}",
-			lastOpenedUnknown: "Last opened: Unknown"
+			lastOpenedUnknown: "Last opened: Unknown",
+			title: "Recently Opened",
+			empty: "No recently opened documents found."
 		},
 		"./locales/en/routes.json": {
 			folders: { "title": "Folders" },
@@ -1729,7 +1758,9 @@ var prksI18nRuntime = (function() {
 				"free": "{{free}} free",
 				"freeOfTotal": "{{free}} free of {{total}}",
 				"database": "PostgreSQL",
-				"databaseAt": "PostgreSQL · {{where}}"
+				"databaseAt": "PostgreSQL · {{where}}",
+				"ownerOnly": "Only the Library owner can see where the Library is stored.",
+				"loadFailed": "Could not load the storage status."
 			},
 			reading: {
 				"title": "Reading & layout",
@@ -1835,8 +1866,11 @@ var prksI18nRuntime = (function() {
 				"tryAgain": "Try again",
 				"apiHeading": "API reference",
 				"apiHint": "Every PRKS HTTP route, with its parameters, request bodies and replies. Only the Library owner can open it.",
-				"apiLink": "Open the API reference"
-			}
+				"apiLink": "Open the API reference",
+				"ownerOnly": "Only the Library owner can see how this PRKS is deployed.",
+				"loadFailed": "Could not load deployment settings."
+			},
+			categories: "Settings categories"
 		},
 		"./locales/en/setup.json": {
 			checking: "Checking this PRKS…",
@@ -2007,7 +2041,12 @@ var prksI18nRuntime = (function() {
 				"details": "Details"
 			},
 			settingsTitle: "Settings",
-			close: "Close"
+			close: "Close",
+			split: {
+				"cannotSplit": "Cannot split",
+				"paneLimit": "Pane limit",
+				"openInSplit": "Open in split view"
+			}
 		},
 		"./locales/en/tags.json": {
 			title: "All tags",
@@ -2037,6 +2076,15 @@ var prksI18nRuntime = (function() {
 				"delete": "Could not delete tag.",
 				"refresh": "Could not refresh tags."
 			}
+		},
+		"./locales/en/types.json": {
+			title: "File types",
+			intro: "Browse files by BibTeX document type. Click row to open matching files.",
+			empty: "No files in library yet. Add file to start grouping by BibTeX type.",
+			files: "Files",
+			emptyType: "No files in this type yet.",
+			fileCount_one: "{{count}} file",
+			fileCount_other: "{{count}} files"
 		},
 		"./locales/en/work.json": {
 			meta: {

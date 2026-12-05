@@ -3,6 +3,7 @@
  * `prksTypesIndexModel` / `prksTypesDetailModel`. This projection does not
  * regroup, sort, or read the durable queue.
  */
+import { t } from '../../i18n'
 
 export interface TypesIndexRow {
   readonly value: string
@@ -66,7 +67,7 @@ export function typeDetailHref(value: string): string {
 /** Matches the legacy "N file(s)" line. */
 export function typeFileCountLabel(count: number): string {
   const n = Number(count) || 0
-  return `${n} file${n === 1 ? '' : 's'}`
+  return t('types.fileCount', { count: n })
 }
 
 export function buildTypesIndexProjection(input: {
