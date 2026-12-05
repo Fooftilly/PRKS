@@ -208,16 +208,18 @@ async function onSave(): Promise<void> {
       runtime().closeModals?.()
     }
   } catch (failure) {
-    if (mine !== opening) return
     const refusal = failure instanceof PrksApiError ? failure : null
-    if (refusal?.code === 'PAGE_LABELS_STALE') {
+    if (!refusal || refusal.code === 'invalid_response' || refusal.status >= 500) {
+      // The save may be stored: the readers and the cached Work need it after this dialog closed too.
+      await afterUnansweredSave(target.id, held, next, mine, refusal?.message ?? PRKS_API_FALLBACK_ERROR)
+    } else if (mine !== opening) {
+      return
+    } else if (refusal.code === 'PAGE_LABELS_STALE') {
       await load()
       if (mine !== opening) return
       notice.value = STALE_NOTICE
-    } else if (refusal && refusal.code !== 'invalid_response' && refusal.status < 500) {
-      error.value = refusal.message
     } else {
-      await afterUnansweredSave(target.id, held, next, mine, refusal?.message ?? PRKS_API_FALLBACK_ERROR)
+      error.value = refusal.message
     }
   } finally {
     if (mine === opening) busy.value = false

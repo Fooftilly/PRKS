@@ -292,6 +292,45 @@ describe('PageLabelsForm', () => {
     expect(workChanged.mock.calls).toEqual([['work', WORK.id, { refill: true }]])
   })
 
+  it.each([
+    ['a gateway failure', new Response('', { status: 502 })],
+    ['an empty answer', new Response('', { status: 200 })],
+  ])('reads back a save answered with %s after the dialog closed', async (_name, answer) => {
+    answers.push({ status: 200, body: state() })
+    const shown: Array<string[] | null> = []
+    const stop = pageLabelsBridge().watch(WORK.id, (labels) => shown.push(labels))
+    await flush()
+    await open(state())
+    await click('page-labels-number-here-btn')
+    let release: (value: Response) => void = () => {}
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { release = resolve }))
+    byId<HTMLButtonElement>('page-labels-save-btn').click()
+    await flush()
+    closeModals()
+    closeModals.mockClear()
+    answers.push({ status: 200, body: state({ source: 'custom', revision: 1, ranges: [BODY], pdf_current: false }) })
+    release(answer)
+    await flush()
+    expect(shown.at(-1)).toEqual(['', '', '', '', '1', '2', '3', '4'])
+    expect(workChanged.mock.calls).toEqual([['work', WORK.id, { refill: true }]])
+    expect(closeModals).not.toHaveBeenCalled()
+    stop()
+  })
+
+  it('makes no read for a refusal that arrives after the dialog closed', async () => {
+    await open(state())
+    await click('page-labels-number-here-btn')
+    let release: (value: Response) => void = () => {}
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { release = resolve }))
+    byId<HTMLButtonElement>('page-labels-save-btn').click()
+    await flush()
+    closeModals()
+    release(new Response(JSON.stringify({ error: 'The page labels changed.', code: 'PAGE_LABELS_STALE' }), { status: 409 }))
+    await flush()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(workChanged).not.toHaveBeenCalled()
+  })
+
   it('says nothing was saved when a gateway failure stored nothing', async () => {
     await open(state())
     await click('page-labels-number-here-btn')
