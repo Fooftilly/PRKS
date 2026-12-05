@@ -1,0 +1,29 @@
+{
+  "title": "All tags",
+  "intro": "Tags currently used on at least one file or folder. Click a name to list matching files. Use the alias control for alternate names (e.g. other languages). Use the merge control to merge this tag into another; the merged name becomes an alias and no longer appears as its own tag.",
+  "empty": "No tags in use yet. Add tags to files or folders from the details panel.",
+  "mergeNamed": "Merge {{name}} into another tag",
+  "mergeInto": "Merge into another tag",
+  "aliasTitle": "Tag aliases",
+  "aliasHelp": "Alternate names for this tag (same file set). Not shown as separate tags in the list.",
+  "deleteTag": "Delete tag",
+  "mergeTitle": "Merge tag",
+  "mergeHelp": "Pick the tag that should stay. The tag you started from will be removed from the list; its name will resolve to the same files as the target.",
+  "merging": "Merging: {{name}}",
+  "mergeTarget": "Merge into",
+  "searchTags": "Search tags…",
+  "filterTargets": "Filter tags to merge into",
+  "noMatch": "No other tags match. Try another search.",
+  "mergeConfirm": "{{source}} will become an alias of {{target}}. It will no longer appear as a separate tag; searches and links using that name will use the same files as the target tag.",
+  "mergingBusy": "Merging…",
+  "merge": "Merge",
+  "deleteConfirm": {
+    "title": "Delete tag “{{name}}”?",
+    "message": "Files and folders will no longer have this tag. Alternate names (aliases) for this tag will be removed."
+  },
+  "error": {
+    "merge": "Could not merge tags.",
+    "delete": "Could not delete tag.",
+    "refresh": "Could not refresh tags."
+  }
+}

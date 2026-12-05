@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import type { PublisherInUse } from '../../api/publishers'
 
 /**
@@ -16,9 +17,9 @@ export interface PublisherRow {
 }
 
 export function publisherStatsLabel(workCount: number, aliasCount: number): string {
-  const files = `${workCount} file${workCount === 1 ? '' : 's'}`
+  const files = t('publishers.files', { count: workCount })
   if (!aliasCount) return files
-  return `${files} · ${aliasCount} alias${aliasCount === 1 ? '' : 'es'}`
+  return t('publishers.stats', { files, aliases: t('publishers.aliasCount', { count: aliasCount }) })
 }
 
 export function publisherSearchHash(name: string): string {

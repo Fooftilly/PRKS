@@ -2,6 +2,16 @@
 
 /** Every message key and the parameters it takes. `never` means no parameters. */
 export interface MessageParams {
+  'aliases.add': never
+  'aliases.aliases': never
+  'aliases.canonical': { name: string | number }
+  'aliases.editFor': { name: string | number }
+  'aliases.error.add': never
+  'aliases.error.remove': never
+  'aliases.new': never
+  'aliases.newPlaceholder': never
+  'aliases.none': never
+  'aliases.remove': never
   'arguments.detail.back': never
   'arguments.detail.mainText': never
   'arguments.detail.mentions': never
@@ -1060,6 +1070,29 @@ export interface MessageParams {
   'processing.queue.upload': never
   'processing.queue.uploadFailed': never
   'processing.queue.uploadingFile': { file: string | number }
+  'publishers.add': never
+  'publishers.aliasCount': { count: number }
+  'publishers.aliasHelp': never
+  'publishers.aliasTitle': never
+  'publishers.deleteConfirm.message': never
+  'publishers.deleteConfirm.title': { name: string | number }
+  'publishers.deletePublisher': never
+  'publishers.empty': never
+  'publishers.error.create': never
+  'publishers.error.delete': never
+  'publishers.error.load': never
+  'publishers.error.offline': never
+  'publishers.error.refresh': never
+  'publishers.files': { count: number }
+  'publishers.intro': { aliases: string | number }
+  'publishers.loading': never
+  'publishers.newLabel': never
+  'publishers.newName': never
+  'publishers.newPlaceholder': never
+  'publishers.stats': { aliases: string | number; files: string | number }
+  'publishers.title': never
+  'publishers.tryAgain': never
+  'publishers.viewFiles': { name: string | number }
   'recent.lastOpened': { when: string | number }
   'recent.lastOpenedUnknown': never
   'settings.backup.choose': never
@@ -1436,6 +1469,29 @@ export interface MessageParams {
   'shell.tabs.showSplitView': never
   'shell.tabs.split': never
   'shell.tabs.splitUnavailable': never
+  'tags.aliasHelp': never
+  'tags.aliasTitle': never
+  'tags.deleteConfirm.message': never
+  'tags.deleteConfirm.title': { name: string | number }
+  'tags.deleteTag': never
+  'tags.empty': never
+  'tags.error.delete': never
+  'tags.error.merge': never
+  'tags.error.refresh': never
+  'tags.filterTargets': never
+  'tags.intro': never
+  'tags.merge': never
+  'tags.mergeConfirm': { source: string | number; target: string | number }
+  'tags.mergeHelp': never
+  'tags.mergeInto': never
+  'tags.mergeNamed': { name: string | number }
+  'tags.mergeTarget': never
+  'tags.mergeTitle': never
+  'tags.merging': { name: string | number }
+  'tags.mergingBusy': never
+  'tags.noMatch': never
+  'tags.searchTags': never
+  'tags.title': never
   'work.annotations.comment': never
   'work.annotations.commentPlaceholder': never
   'work.annotations.copyLink': never
