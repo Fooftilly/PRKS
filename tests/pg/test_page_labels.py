@@ -715,7 +715,9 @@ class ReplacementTests(PageLabelTestCase):
         self.save(work_id, [rule(1, "roman_lower"), rule(4)])
         self.write_labels(work_id)
         self.replace(work_id, pdf(3, text="second edition"), keep_page_labels=True)
-        self.assertEqual(self.row(work_id)["custom_ranges"], [rule(1, "roman_lower")])
+        kept = self.row(work_id)
+        assert kept is not None
+        self.assertEqual(kept["custom_ranges"], [rule(1, "roman_lower")])
         self.replace(work_id, pdf(6, native((0, "A", "", 1)), text="third edition"), keep_page_labels=True)
         shown = self.read_labels(work_id)
         self.assertEqual((shown["ranges"], shown["native_ranges"], shown["page_count"], shown["pdf_current"]),
