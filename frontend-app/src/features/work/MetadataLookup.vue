@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -63,12 +64,12 @@ async function run(): Promise<void> {
     if (mine.signal.aborted) return
     result.value = found
     chosen.value = new Set(rows.value.filter((row) => row.preselected).map((row) => row.field))
-    if (!rows.value.length) error.value = `${service.value.name} found nothing that differs from this file.`
+    if (!rows.value.length) error.value = t('work.lookup.nothing', { service: service.value.name })
   } catch (caught) {
     if (mine.signal.aborted) return
     error.value = caught instanceof PrksApiError && caught.status > 0 && caught.message
       ? caught.message
-      : 'The lookup needs a connection to PRKS. Nothing was changed.'
+      : t('work.lookup.offline')
   } finally {
     if (controller === mine) busy.value = false
   }
@@ -114,23 +115,23 @@ onBeforeUnmount(() => controller?.abort())
       size="sm"
       :disabled="disabled || !value.trim()"
       :busy="busy"
-      busy-label="Looking up…"
+      :busy-label="t('work.lookup.busy')"
       :aria-describedby="`${idPrefix}-lookup-${kind}-note`"
       :data-metadata-lookup-run="kind"
       @click="run"
-    >Look up {{ label }}</PrksButton>
+    >{{ t('work.lookup.run', { kind: label }) }}</PrksButton>
     <span :id="`${idPrefix}-lookup-${kind}-note`" class="prks-field__help prks-metadata-lookup__note">
-      Asks {{ service.name }} ({{ service.host }}) once, from PRKS.
+      {{ t('work.lookup.note', service) }}
     </span>
     <PrksInlineMessage v-if="error" tone="error" status data-metadata-lookup-error>{{ error }}</PrksInlineMessage>
     <div
       v-if="result && rows.length"
       class="prks-metadata-lookup__review"
       role="group"
-      :aria-label="`${service.name} record for this ${label}`"
+      :aria-label="t('work.lookup.review', { service: service.name, kind: label })"
       data-metadata-lookup-review
     >
-      <p class="meta-row">{{ service.name }} has this record. Choose the fields to copy into the form; nothing is saved until you save the form.</p>
+      <p class="meta-row">{{ t('work.lookup.intro', { service: service.name }) }}</p>
       <ul class="prks-metadata-lookup__rows">
         <li v-for="row in rows" :key="row.field" class="prks-metadata-lookup__row" :data-metadata-lookup-field="row.field">
           <label class="prks-metadata-lookup__choice">
@@ -138,15 +139,15 @@ onBeforeUnmount(() => controller?.abort())
             <span class="prks-metadata-lookup__name">{{ row.label }}</span>
           </label>
           <span class="prks-metadata-lookup__found">{{ row.found }}</span>
-          <span class="prks-metadata-lookup__current">{{ row.current ? `Now: ${row.current}` : 'Now empty' }}</span>
+          <span class="prks-metadata-lookup__current">{{ row.current ? t('work.lookup.now', { value: row.current }) : t('work.lookup.nowEmpty') }}</span>
         </li>
       </ul>
       <PrksInlineMessage v-if="dateConflict" tone="warning" status data-metadata-lookup-conflict>
-        This choice leaves Year {{ dateConflict.year || 'empty' }} and Published Date {{ dateConflict.published_date || 'empty' }}, which disagree. Choose a matching pair to copy.
+        {{ t('work.lookup.conflict', { year: dateConflict.year || t('work.lookup.empty'), date: dateConflict.published_date || t('work.lookup.empty') }) }}
       </PrksInlineMessage>
       <div class="prks-form-actions form-actions">
-        <PrksButton variant="primary" size="sm" :disabled="disabled || !chosen.size || !!dateConflict" data-metadata-lookup-apply @click="apply">Copy {{ chosen.size }} {{ chosen.size === 1 ? 'field' : 'fields' }}</PrksButton>
-        <PrksButton size="sm" data-metadata-lookup-discard @click="close">Discard</PrksButton>
+        <PrksButton variant="primary" size="sm" :disabled="disabled || !chosen.size || !!dateConflict" data-metadata-lookup-apply @click="apply">{{ t('work.lookup.copy', { count: chosen.size }) }}</PrksButton>
+        <PrksButton size="sm" data-metadata-lookup-discard @click="close">{{ t('work.lookup.discard') }}</PrksButton>
       </div>
     </div>
   </div>

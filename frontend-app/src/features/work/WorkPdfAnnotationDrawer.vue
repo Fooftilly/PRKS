@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import {
@@ -195,7 +196,7 @@ async function deleteAnnotation(event: MouseEvent, annId: string) {
   // this focused button first would move focus away and capture the wrong opener.
   const pending = props.onDelete(annId, ticket())
   if (button instanceof HTMLButtonElement && typeof busy === 'function') {
-    busy(button, true, { busyLabel: 'Deleting…' })
+    busy(button, true, { busyLabel: t('work.annotations.deleting') })
   }
   try {
     await pending
@@ -224,7 +225,7 @@ async function copyLink(event: MouseEvent, annId: string) {
     ) => void
   }).prksFlashButtonLabel
   if (typeof flash === 'function') {
-    flash(button, ok, { successLabel: 'Copied', errorLabel: 'Copy failed', restoreMs: 1200 })
+    flash(button, ok, { successLabel: t('common.status.copied'), errorLabel: t('common.status.copyFailed'), restoreMs: 1200 })
   }
 }
 
@@ -277,7 +278,7 @@ onBeforeUnmount(() => {
     ref="panelRef"
     class="pdf-annotation-drawer"
     :role="state.placement === 'pinned' ? 'complementary' : 'dialog'"
-    aria-label="PDF annotations"
+    :aria-label="t('work.annotations.drawer')"
     data-prks-role="pdf-annotation-drawer"
     data-no-interaction=""
     :data-prks-owner-tab-id="tabId"
@@ -292,27 +293,27 @@ onBeforeUnmount(() => {
       class="pdf-annotation-drawer__resize"
     />
     <header class="pdf-annotation-drawer__header">
-      <h3 class="pdf-annotation-drawer__title">Annotations</h3>
+      <h3 class="pdf-annotation-drawer__title">{{ t('work.annotations.heading') }}</h3>
       <PrksButton
         size="sm"
         :aria-pressed="actuallyPinned() ? 'true' : 'false'"
         :disabled="!actuallyPinned() && !state.pinEnabled"
-        :title="actuallyPinned() ? 'Unpin annotations' : (state.pinEnabled ? 'Pin annotations' : 'Pin needs a wider pane')"
+        :title="actuallyPinned() ? t('work.annotations.unpinTitle') : (state.pinEnabled ? t('work.annotations.pinTitle') : t('work.annotations.pinNarrow'))"
         @click="pinDrawer()"
       >
-        {{ actuallyPinned() ? 'Unpin' : 'Pin' }}
+        {{ actuallyPinned() ? t('work.annotations.unpin') : t('work.annotations.pin') }}
       </PrksButton>
       <PrksButton
         ref="closeRef"
         size="sm"
         @click="onClose(ticket())"
       >
-        Close
+        {{ t('common.action.close') }}
       </PrksButton>
     </header>
     <div class="annotation-list-status">{{ state.status }}</div>
     <div class="pdf-annotation-drawer__list annotation-fallback-list" role="list">
-      <p v-if="state.items.length === 0" class="pdf-annotation-drawer__empty">No annotations loaded yet.</p>
+      <p v-if="state.items.length === 0" class="pdf-annotation-drawer__empty">{{ t('work.annotations.empty') }}</p>
       <div
         v-for="item in state.items"
         :key="item.id"
@@ -329,14 +330,14 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="annotation-row__copy-link"
-            title="Copy link to this PDF annotation for your notes"
+            :title="t('work.annotations.copyLinkTitle')"
             @click="copyLink($event, item.id)"
-          >Copy link</button>
+          >{{ t('work.annotations.copyLink') }}</button>
           <button type="button" class="annotation-row__edit-comment" @click="onEdit(item.id, ticket())">
-            Edit/Add comment
+            {{ t('work.annotations.editComment') }}
           </button>
           <button type="button" class="annotation-row__delete" @click="deleteAnnotation($event, item.id)">
-            Delete
+            {{ t('work.annotations.delete') }}
           </button>
         </div>
         <button type="button" class="annotation-row__jump" @click="onJump(item.id, ticket())">

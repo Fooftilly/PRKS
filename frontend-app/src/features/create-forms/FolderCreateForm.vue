@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import PrksField from '../../components/PrksField.vue'
+import { t } from '../../i18n'
 import { useDialogLifecycle, type DialogOpening } from '../../modal/dialogs'
 import { useComboboxPanel } from './combobox-panel'
 import { fieldValue, setFieldValue } from './dom'
 import { finishFolderCreate, type FolderDraft, type PendingAttach } from './folder-effects'
-import { FOLDER_TITLE_CONFLICT, folderTitleConflicts, type FolderTitleRow } from './folder-rules'
+import { folderTitleConflicts, type FolderTitleRow } from './folder-rules'
 import { createFolderSaveGate } from './folder-save'
 import { serverRuleRefusal } from './server-rules'
 import { bindComboboxKeys, createSubmitKeyHandler, focusField, markComboboxRendered } from './keyboard'
@@ -24,7 +25,7 @@ const descriptionError = ref<string | null>(null)
 const parentError = ref<string | null>(null)
 const folderBusy = ref(false)
 const folderBlocked = ref(false)
-const folderLabel = ref('Save Folder')
+const folderLabel = computed(() => (folderBusy.value ? t('createForms.folder.creating') : t('createForms.folder.save')))
 const parentRows = ref<Array<{ id: string; label: string }>>([])
 const { hidden: parentHidden, open: parentOpen, show: showParent, hide: hideParent, hideNow: hideParentNow } =
   useComboboxPanel()
@@ -32,8 +33,6 @@ const { hidden: parentHidden, open: parentOpen, show: showParent, hide: hidePare
 let folders: FolderTitleRow[] = []
 const gate = createFolderSaveGate()
 
-/** Typed parent text that was never picked is a query, not a parent (#467). */
-const PARENT_NOT_PICKED = 'Pick a parent folder from the list, or clear this field.'
 
 function runtime(): FolderWindow {
   return window as unknown as FolderWindow
@@ -54,17 +53,16 @@ function readDraft(): FolderDraft {
 function rowLabel(folder: FolderTitleRow): string {
   const label = runtime().prksFolderRowLabel
   if (typeof label === 'function') return label(folder, folders)
-  return String(folder.title || 'Folder')
+  return String(folder.title || t('createForms.folder.fallbackName'))
 }
 
 function applyChrome(): void {
   const draft = readDraft()
   const duplicate = folderTitleConflicts(draft.title, folders, draft.parentId)
-  folderError.value = duplicate ? FOLDER_TITLE_CONFLICT : serverRuleRefusal('CREATE_FOLDER', { title: draft.title.trim() })
+  folderError.value = duplicate ? t('createForms.folder.titleConflict') : serverRuleRefusal('CREATE_FOLDER', { title: draft.title.trim() })
   descriptionError.value = serverRuleRefusal('CREATE_FOLDER', { description: draft.description.trim() })
   const block = !!folderError.value || !!descriptionError.value || folderBusy.value
   folderBlocked.value = block
-  folderLabel.value = folderBusy.value ? 'Creating…' : 'Save Folder'
   const button = document.getElementById('save-folder-btn')
   if (button instanceof HTMLButtonElement) {
     button.disabled = block
@@ -138,7 +136,7 @@ function onParentBlur(): void {
     blurTimer = null
     hideParent()
   }, 200)
-  parentError.value = parentNotPicked() ? PARENT_NOT_PICKED : null
+  parentError.value = parentNotPicked() ? t('createForms.folder.parentNotPicked') : null
 }
 
 function pickParent(row: { id: string; label: string }): void {
@@ -175,7 +173,7 @@ function onSave(): void {
     return
   }
   if (parentNotPicked()) {
-    parentError.value = PARENT_NOT_PICKED
+    parentError.value = t('createForms.folder.parentNotPicked')
     focusField('folder-parent-search')
     return
   }
@@ -195,7 +193,7 @@ function onSave(): void {
     },
     readDraft,
     createFolder: (title, description, parentId) => {
-      if (typeof w.createFolder !== 'function') return Promise.reject(new Error('Could not create folder'))
+      if (typeof w.createFolder !== 'function') return Promise.reject(new Error(t('createForms.folder.createFailed')))
       return w.createFolder(title, description, { parent_id: parentId })
     },
     alert: async (message, title) => {
@@ -273,12 +271,12 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="form-pane" @keydown="onKeydown">
-    <p class="modal-helper">Folders can nest. Pick a parent to create a subfolder, or leave blank for top-level.</p>
-    <PrksField v-slot="{ labelledBy, describedBy }" label="Title" for-id="folder-title" :error="folderError">
+    <p class="modal-helper">{{ t('createForms.folder.intro') }}</p>
+    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.title')" for-id="folder-title" :error="folderError">
       <input
         id="folder-title"
         type="text"
-        placeholder="Folder title"
+        :placeholder="t('createForms.folder.titlePlaceholder')"
         autocomplete="off"
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
@@ -288,9 +286,9 @@ onBeforeUnmount(() => {
     </PrksField>
     <PrksField
       v-slot="{ labelledBy, describedBy }"
-      label="Parent folder (optional)"
+      :label="t('createForms.folder.parent')"
       for-id="folder-parent-search"
-      help="Search and choose a parent folder to create this one as a subfolder."
+      :help="t('createForms.folder.parentHelp')"
       :error="parentError"
     >
       <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
@@ -300,9 +298,9 @@ onBeforeUnmount(() => {
             id="folder-parent-search"
             class="tag-add-shell__input"
             type="text"
-            placeholder="Search parent folder…"
+            :placeholder="t('createForms.folder.parentPlaceholder')"
             autocomplete="off"
-            aria-label="Search parent folder"
+            :aria-label="t('createForms.folder.parentSearch')"
             :aria-labelledby="labelledBy"
             :aria-describedby="describedBy"
             :aria-invalid="parentError ? 'true' : undefined"
@@ -317,7 +315,7 @@ onBeforeUnmount(() => {
           class="combobox-results combobox-results--tag-panel"
           :class="{ hidden: parentHidden, 'is-open': parentOpen }"
         >
-          <div v-if="parentRows.length === 0" class="result-item no-results">No folders found</div>
+          <div v-if="parentRows.length === 0" class="result-item no-results">{{ t('createForms.folder.noResults') }}</div>
           <div
             v-for="row in parentRows"
             :key="row.id"
@@ -329,13 +327,13 @@ onBeforeUnmount(() => {
     </PrksField>
     <PrksField
       v-slot="{ labelledBy, describedBy }"
-      label="Description"
+      :label="t('common.field.description')"
       for-id="folder-description"
       :error="descriptionError"
     >
       <textarea
         id="folder-description"
-        placeholder="Optional description…"
+        :placeholder="t('common.field.optionalDescription')"
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
         :aria-invalid="descriptionError ? 'true' : undefined"

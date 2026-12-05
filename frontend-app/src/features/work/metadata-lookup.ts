@@ -1,21 +1,22 @@
+import { t, type PlainMessageKey } from '../../i18n'
 import { LOOKUP_FIELDS, type ImportedFields, type LookupField } from '../../api/metadata-lookup'
 
-export const LOOKUP_LABELS: Record<LookupField, string> = {
-  title: 'Title',
-  author_text: 'Author (text)',
-  doc_type: 'Document type',
-  year: 'Year',
-  published_date: 'Published Date',
-  journal: 'Journal',
-  publisher: 'Publisher',
-  location: 'Location',
-  edition: 'Edition',
-  volume: 'Volume',
-  issue: 'Issue',
-  pages: 'Pages',
-  isbn: 'ISBN',
-  doi: 'DOI',
-  abstract: 'Abstract',
+const LOOKUP_LABELS: Record<LookupField, PlainMessageKey> = {
+  title: 'work.lookup.field.title',
+  author_text: 'work.lookup.field.authorText',
+  doc_type: 'work.lookup.field.docType',
+  year: 'work.lookup.field.year',
+  published_date: 'work.lookup.field.publishedDate',
+  journal: 'work.lookup.field.journal',
+  publisher: 'work.lookup.field.publisher',
+  location: 'work.lookup.field.location',
+  edition: 'work.lookup.field.edition',
+  volume: 'work.lookup.field.volume',
+  issue: 'work.lookup.field.issue',
+  pages: 'work.lookup.field.pages',
+  isbn: 'work.lookup.field.isbn',
+  doi: 'work.lookup.field.doi',
+  abstract: 'work.lookup.field.abstract',
 }
 
 export interface LookupRow {
@@ -120,7 +121,7 @@ export function lookupRows(
     const value = lookupFormValue(field, raw.trim())
     const now = (current[field] ?? '').trim()
     if (value === now) continue
-    rows.push({ field, label: LOOKUP_LABELS[field], found: value, current: now, preselected: !now })
+    rows.push({ field, label: t(LOOKUP_LABELS[field]), found: value, current: now, preselected: !now })
   }
   // Year and Published Date are one choice: a preselection that would leave them disagreeing waits for the user.
   const preselected = new Set(rows.filter((row) => row.preselected).map((row) => row.field))

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -13,7 +14,6 @@ import {
 } from './submit'
 import { createSubmitKeyHandler, focusField } from './keyboard'
 
-const TITLE_REQUIRED = 'Playlist title is required.'
 const playlistError = ref('')
 const descriptionError = ref<string | null>(null)
 // A failed create is not a Title problem, so it is shown for the form.
@@ -48,7 +48,7 @@ function resetFields(): void {
 
 function checkTitle(): void {
   const title = fieldValue('playlist-title').trim()
-  if (!title && playlistError.value === TITLE_REQUIRED) return
+  if (!title && playlistError.value === t('createForms.playlist.titleRequired')) return
   playlistError.value = serverRuleRefusal('CREATE_PLAYLIST', { title }) ?? ''
 }
 
@@ -62,7 +62,7 @@ async function onSave(): Promise<void> {
   // A new attempt replaces the last failure, whatever this one finds.
   saveError.value = ''
   if (!title) {
-    playlistError.value = TITLE_REQUIRED
+    playlistError.value = t('createForms.playlist.titleRequired')
     return
   }
   checkTitle()
@@ -87,7 +87,7 @@ async function onSave(): Promise<void> {
     },
     readDraft: () => ({ title, description }),
     createPlaylist: (nextTitle, nextDescription) => {
-      if (typeof w.createPlaylist !== 'function') return Promise.reject(new Error('Could not create playlist.'))
+      if (typeof w.createPlaylist !== 'function') return Promise.reject(new Error(t('createForms.playlist.createFailed')))
       return w.createPlaylist(nextTitle, nextDescription)
     },
     pendingAttach: readPendingPlaylistAttach,
@@ -125,17 +125,17 @@ useDialogLifecycle({ opened: resetFields, focusInitial })
 
 <template>
   <div class="form-pane" @keydown="onKeydown">
-    <p class="modal-helper">Playlists group related videos (e.g. course lectures) and keep an ordered sequence.</p>
+    <p class="modal-helper">{{ t('createForms.playlist.intro') }}</p>
     <PrksField
       v-slot="{ labelledBy, describedBy }"
-      label="Title"
+      :label="t('common.field.title')"
       for-id="playlist-title"
       :error="playlistError || null"
     >
       <input
         id="playlist-title"
         type="text"
-        placeholder="e.g. Philosophy Lectures"
+        :placeholder="t('createForms.playlist.titlePlaceholder')"
         autocomplete="off"
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
@@ -145,14 +145,14 @@ useDialogLifecycle({ opened: resetFields, focusInitial })
     </PrksField>
     <PrksField
       v-slot="{ labelledBy, describedBy }"
-      label="Description"
+      :label="t('common.field.description')"
       for-id="playlist-description"
       :error="descriptionError"
     >
       <textarea
         id="playlist-description"
         class="textarea-sm"
-        placeholder="Optional description…"
+        :placeholder="t('common.field.optionalDescription')"
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
         :aria-invalid="descriptionError ? 'true' : undefined"
@@ -163,9 +163,9 @@ useDialogLifecycle({ opened: resetFields, focusInitial })
       id="save-playlist-btn"
       variant="primary"
       :busy="playlistBusy"
-      busy-label="Creating…"
+      :busy-label="t('createForms.playlist.creating')"
       @click="onSave"
-    >Create playlist</PrksButton>
+    >{{ t('createForms.playlist.save') }}</PrksButton>
     <p
       id="playlist-error"
       class="folder-field-error"

@@ -5,7 +5,7 @@ import {
   formatPersonTemplate,
   parsePersonTemplate,
   PERSON_TEMPLATE_FIELDS,
-  PERSON_TEMPLATE_HELP_TEXT,
+  personTemplateHelpText,
   templateFromPerson,
 } from './template'
 
@@ -89,9 +89,9 @@ describe('person template', () => {
   })
 
   it('keeps the field guide rules', () => {
-    expect(PERSON_TEMPLATE_HELP_TEXT.startsWith('Fill this template according to the provided rules:\n\n')).toBe(true)
-    for (const key of KEYS) expect(PERSON_TEMPLATE_HELP_TEXT).toContain(key)
-    expect(PERSON_TEMPLATE_HELP_TEXT).toContain('- Keep all values as JSON strings.')
+    expect(personTemplateHelpText().startsWith('Fill this template according to the provided rules:\n\n')).toBe(true)
+    for (const key of KEYS) expect(personTemplateHelpText()).toContain(key)
+    expect(personTemplateHelpText()).toContain('- Keep all values as JSON strings.')
   })
 
   it('copies through the clipboard, else the selection fallback', async () => {
@@ -127,4 +127,13 @@ describe('person template', () => {
     expect(await copyText('e')).toBe(false)
     expect(document.querySelector('textarea')).toBeNull()
   })
+})
+
+it('keeps exact keys and literal syntax in the pseudo-localized guide', () => {
+  window.prksI18n!.setPreference('en-XA')
+  onTestFinished(() => window.prksI18n!.setPreference('en'))
+  const guide = personTemplateHelpText()
+  expect(guide).toContain('⟦')
+  for (const key of KEYS) expect(guide).toContain(key)
+  for (const literal of ['https://', 'dd/mm/yyyy', '-428', '[Title](https://...)']) expect(guide).toContain(literal)
 })

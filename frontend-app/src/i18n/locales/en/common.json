@@ -13,5 +13,46 @@
     "gigabytes": "{{size}} GB",
     "terabytes": "{{size}} TB",
     "petabytes": "{{size}} PB"
-  }
+  },
+  "action": {
+    "close": "Close",
+    "back": "Back",
+    "cancel": "Cancel",
+    "remove": "Remove",
+    "done": "Done"
+  },
+  "status": {
+    "loading": "Loading…",
+    "copied": "Copied",
+    "copyFailed": "Copy failed"
+  },
+  "dialogTitle": {
+    "error": "Error",
+    "couldNotSave": "Could not save",
+    "validation": "Validation",
+    "notice": "Notice"
+  },
+  "field": {
+    "title": "Title",
+    "name": "Name",
+    "description": "Description",
+    "optional": "Optional",
+    "optionalDescription": "Optional description…"
+  },
+  "role": {
+    "author": "Author",
+    "editor": "Editor",
+    "reviewer": "Reviewer",
+    "mentioned": "Mentioned",
+    "translator": "Translator",
+    "introduction": "Introduction",
+    "foreword": "Foreword",
+    "afterword": "Afterword",
+    "linked": "Linked"
+  },
+  "unnamed": "(Unnamed)",
+  "noResults": "No results found",
+  "countSet": "{{count}} set",
+  "required": "Required",
+  "unnamedPerson": "Unnamed person"
 }

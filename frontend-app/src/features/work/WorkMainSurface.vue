@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { computed } from 'vue'
 import PrksRelSummary from '../../components/PrksRelSummary.vue'
 import type { RelSummaryPart } from '../../components/relSummary'
@@ -37,16 +38,16 @@ const notesEditorId = computed(() => `${props.editorRegionId}-field`)
             <div data-prks-role="pdf-annotation-popup-host"></div>
           </div>
           <div v-else-if="kind === 'pdf'" class="work-pdf-pane work-pdf-pane--empty">
-            <p class="work-pdf-empty">No PDF file attached.</p>
+            <p class="work-pdf-empty">{{ t('work.surface.noPdf') }}</p>
           </div>
           <WorkVideoPane v-else-if="kind === 'video'" :source="video" />
           <div v-else class="work-pdf-pane work-pdf-pane--empty">
-            <p class="work-pdf-empty">No file attached.</p>
+            <p class="work-pdf-empty">{{ t('work.surface.noFile') }}</p>
           </div>
           <div
             class="work-split-handle"
             role="separator"
-            aria-label="Resize between document and research notes"
+            :aria-label="t('work.surface.resize')"
             tabindex="0"
           >
             <span class="work-split-handle-grip" aria-hidden="true"></span>
@@ -55,7 +56,7 @@ const notesEditorId = computed(() => `${props.editorRegionId}-field`)
             <div class="work-notes-pane">
               <div class="work-notes-pane-header">
                 <h3 class="work-notes-title">
-                  <label :for="notesEditorId">Research Notes</label>
+                  <label :for="notesEditorId">{{ t('work.surface.researchNotes') }}</label>
                 </h3>
                 <div class="work-notes-pane-header-actions">
                   <button
@@ -64,8 +65,8 @@ const notesEditorId = computed(() => `${props.editorRegionId}-field`)
                     data-prks-role="work-notes-collapse-btn"
                     aria-expanded="true"
                     :aria-controls="editorRegionId"
-                    aria-label="Collapse research notes editor"
-                    title="Collapse notes"
+                    :aria-label="t('work.surface.collapse')"
+                    :title="t('work.surface.collapseTitle')"
                   >
                     <span class="work-notes-toggle-btn__icon" aria-hidden="true">
                       <svg class="work-notes-toggle-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.65" stroke-linecap="round" stroke-linejoin="round">
@@ -82,7 +83,7 @@ const notesEditorId = computed(() => `${props.editorRegionId}-field`)
                 <textarea
                   :id="notesEditorId"
                   data-prks-role="research-notes-editor"
-                  aria-label="Research Notes"
+                  :aria-label="t('work.surface.researchNotes')"
                 ></textarea>
               </div>
             </div>

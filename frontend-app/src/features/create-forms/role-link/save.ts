@@ -6,6 +6,7 @@
  * module owns what the dialog does with the outcome: which message to show,
  * and closing only while this opening may still settle UI.
  */
+import { t } from '../../../i18n'
 
 /** Work role types a link may take. Mentioned is a Work role, not a People role. */
 export const LINK_ROLES = [
@@ -18,8 +19,6 @@ export const LINK_ROLES = [
   'Foreword',
   'Afterword',
 ] as const
-
-export const ROLE_LINK_NEEDS_BOTH = 'Choose a person and a file.'
 
 export interface RoleLinkInput {
   person_id: string
@@ -50,15 +49,15 @@ export type RoleLinkOutcome = 'invalid' | 'stale' | 'duplicate' | 'saved' | 'fai
 export function roleLinkFailureMessage(code: string): string {
   switch (code) {
     case 'unavailable':
-      return 'This file’s linked people cannot be changed right now. Open it once while connected to PRKS so its link state is prepared.'
+      return t('createForms.roleLink.failure.unavailable')
     case 'too-long':
-      return 'That name is too long for this file.'
+      return t('createForms.roleLink.failure.tooLong')
     case 'busy':
-      return 'This link is syncing or needs a decision. Try again shortly.'
+      return t('createForms.roleLink.failure.busy')
     case 'dependency-failed':
-      return 'This person could not be created on PRKS, so they cannot be linked to a file. Discard that creation in Sync Diagnostics and add them again.'
+      return t('createForms.roleLink.failure.dependencyFailed')
     default:
-      return 'Could not create link.'
+      return t('createForms.roleLink.failure.other')
   }
 }
 

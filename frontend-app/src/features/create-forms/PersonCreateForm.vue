@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -66,21 +67,21 @@ async function onSave(): Promise<void> {
   const parse = w.parsePersonBirthDeathField
   const help = w.PERSON_DATE_HELP || ''
   if (typeof parse !== 'function') {
-    await w.prksAlertMessage?.('Could not save this person locally. Please retry.', 'Could not save')
+    await w.prksAlertMessage?.(t('createForms.person.saveFailed'), t('common.dialogTitle.couldNotSave'))
     return
   }
   const birth = parse(fieldValue('person-birth-date'))
   if (birth === null) {
-    await w.prksAlertMessage?.(`Birth:\n${help}`, 'Validation')
+    await w.prksAlertMessage?.(t('createForms.person.birthInvalid', { help }), t('common.dialogTitle.validation'))
     return
   }
   const death = parse(fieldValue('person-death-date'))
   if (death === null) {
-    await w.prksAlertMessage?.(`Date of death:\n${help}`, 'Validation')
+    await w.prksAlertMessage?.(t('createForms.person.deathInvalid', { help }), t('common.dialogTitle.validation'))
     return
   }
   if (!fieldValue('person-lname')) {
-    await w.prksAlertMessage?.('Last name is required.', 'Validation')
+    await w.prksAlertMessage?.(t('createForms.person.lastNameRequired'), t('common.dialogTitle.validation'))
     return
   }
   checkImage()
@@ -153,60 +154,60 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
 
 <template>
   <div class="form-pane" @keydown="onKeydown">
-    <PrksField v-slot="{ labelledBy, describedBy }" label="First name" for-id="person-fname">
+    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.firstName')" for-id="person-fname">
       <input
         id="person-fname"
         type="text"
-        placeholder="First name"
+        :placeholder="t('createForms.person.firstName')"
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
         @input="onNameInput"
       >
     </PrksField>
-    <PrksField v-slot="{ labelledBy, describedBy }" label="Last name" for-id="person-lname">
+    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.lastName')" for-id="person-lname">
       <input
         id="person-lname"
         type="text"
-        placeholder="Required"
+        :placeholder="t('createForms.person.required')"
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
         @input="onNameInput"
       >
     </PrksField>
-    <PrksField v-slot="{ labelledBy, describedBy }" label="Aliases" for-id="person-aliases">
+    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.aliases')" for-id="person-aliases">
       <input
         id="person-aliases"
         type="text"
-        placeholder="Filled from names as you type; edit anytime"
+        :placeholder="t('createForms.person.aliasesPlaceholder')"
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
         @input="onAliasesInput"
       >
     </PrksField>
-    <PrksField v-slot="{ labelledBy, describedBy }" label="About / expertise" for-id="person-about">
+    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.about')" for-id="person-about">
       <textarea
         id="person-about"
-        placeholder="Optional…"
+        :placeholder="t('createForms.person.optional')"
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
       ></textarea>
     </PrksField>
     <div class="form-grid-2">
-      <PrksField v-slot="{ labelledBy, describedBy }" label="Birth date" for-id="person-birth-date">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.birthDate')" for-id="person-birth-date">
         <input
           id="person-birth-date"
           type="text"
-          placeholder="dd/mm/yyyy, yyyy, or -428"
+          :placeholder="t('createForms.person.datePlaceholder')"
           autocomplete="off"
           :aria-labelledby="labelledBy"
           :aria-describedby="describedBy"
         >
       </PrksField>
-      <PrksField v-slot="{ labelledBy, describedBy }" label="Date of death" for-id="person-death-date">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.deathDate')" for-id="person-death-date">
         <input
           id="person-death-date"
           type="text"
-          placeholder="dd/mm/yyyy, yyyy, or -428"
+          :placeholder="t('createForms.person.datePlaceholder')"
           autocomplete="off"
           :aria-labelledby="labelledBy"
           :aria-describedby="describedBy"
@@ -215,7 +216,7 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
     </div>
     <PrksField
       v-slot="{ labelledBy, describedBy }"
-      label="Portrait image URL"
+      :label="t('createForms.person.portrait')"
       for-id="person-image-url"
       :error="imageError"
     >
@@ -223,48 +224,52 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
         id="person-image-url"
         type="url"
         placeholder="https://…"
+        translate="no"
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
         :aria-invalid="imageError ? 'true' : undefined"
         @input="checkImage"
       >
     </PrksField>
-    <PrksField v-slot="{ labelledBy, describedBy }" label="Wikipedia" for-id="person-link-wikipedia">
+    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.wikipedia')" for-id="person-link-wikipedia">
       <input
         id="person-link-wikipedia"
         type="url"
         placeholder="https://en.wikipedia.org/wiki/…"
+        translate="no"
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
       >
     </PrksField>
     <PrksField
       v-slot="{ labelledBy, describedBy }"
-      label="Stanford Encyclopedia of Philosophy"
+      :label="t('createForms.person.sep')"
       for-id="person-link-stanford"
     >
       <input
         id="person-link-stanford"
         type="url"
         placeholder="https://plato.stanford.edu/entries/…"
+        translate="no"
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
       >
     </PrksField>
-    <PrksField v-slot="{ labelledBy, describedBy }" label="Internet Encyclopedia of Philosophy" for-id="person-link-iep">
+    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.iep')" for-id="person-link-iep">
       <input
         id="person-link-iep"
         type="url"
         placeholder="https://iep.utm.edu/…"
+        translate="no"
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
       >
     </PrksField>
-    <PrksField v-slot="{ labelledBy, describedBy }" label="Other links" for-id="person-links-other">
+    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.otherLinks')" for-id="person-links-other">
       <textarea
         id="person-links-other"
         class="textarea-sm"
-        placeholder="One URL per line, or [Title](https://...)"
+        :placeholder="t('createForms.person.otherLinksPlaceholder')"
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
       ></textarea>
@@ -273,8 +278,8 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
       id="save-person-btn"
       variant="primary"
       :busy="personBusy"
-      busy-label="Saving…"
+      :busy-label="t('createForms.person.saving')"
       @click="onSave"
-    >Save Person</PrksButton>
+    >{{ t('createForms.person.save') }}</PrksButton>
   </div>
 </template>

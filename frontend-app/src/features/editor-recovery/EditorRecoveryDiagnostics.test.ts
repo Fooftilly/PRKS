@@ -168,6 +168,21 @@ describe('EditorRecoveryDiagnostics', () => {
     click.mockRestore()
   })
 
+  it('repaints a shown copy result after a language change', async () => {
+    install([inventory({ drafts: [draft()] })])
+    const wrapper = await open()
+    await wrapper.find('[data-prks-role="editor-recovery-diag-copy"]').trigger('click')
+    await flushPromises()
+    const message = () => wrapper.find('[data-prks-role="editor-recovery-diag-row-message"]').text()
+    const english = message()
+    window.prksI18n!.setPreference('en-XA')
+    await flushPromises()
+    expect(message()).toContain('⟦')
+    window.prksI18n!.setPreference('en')
+    await flushPromises()
+    expect(message()).toBe(english)
+  })
+
   it('offers no text and no discard for a draft an editor holds', async () => {
     install([inventory({ drafts: [draft({ lineage: 'other-live' })] })])
     const wrapper = await open()

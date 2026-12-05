@@ -8,13 +8,13 @@
 import { computed, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
-import { noticeText, unprotectedText } from './labels'
+import { t } from '../../i18n'
+import { noticeText, unprotectedText, type RecoverySubject } from './labels'
 import type { RecoveryNoticeView } from './types'
 
 const props = defineProps<{
   view: RecoveryNoticeView | null
-  /** What the drafts are, e.g. "Research Notes". */
-  subject: string
+  subject: RecoverySubject
 }>()
 
 const emit = defineEmits<{
@@ -51,8 +51,8 @@ function onReview(event: MouseEvent): void {
     </PrksInlineMessage>
     <div v-if="draftsText && !hidden" class="editor-recovery-notice__row" data-prks-role="editor-recovery-drafts">
       <PrksInlineMessage status class="editor-recovery-notice__message">{{ draftsText }}</PrksInlineMessage>
-      <PrksButton size="sm" variant="secondary" data-prks-role="editor-recovery-open-review" @click="onReview">Review</PrksButton>
-      <PrksButton size="sm" variant="ghost" data-prks-role="editor-recovery-hide" @click="hidden = true">Hide</PrksButton>
+      <PrksButton size="sm" variant="secondary" data-prks-role="editor-recovery-open-review" @click="onReview">{{ t('editorRecovery.notice.review') }}</PrksButton>
+      <PrksButton size="sm" variant="ghost" data-prks-role="editor-recovery-hide" @click="hidden = true">{{ t('editorRecovery.notice.hide') }}</PrksButton>
     </div>
   </div>
 </template>

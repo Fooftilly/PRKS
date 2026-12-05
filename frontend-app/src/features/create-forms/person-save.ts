@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import type { PersonPayload } from './submit'
 
 export interface PersonSaveDeps {
@@ -58,7 +59,7 @@ export function createPersonSaveGate() {
         created = await deps.createPerson(payload)
       } catch (error) {
         if (!isLiveOpening()) return
-        await deps.alert(storeRefusal(error) ?? 'Could not save this person locally. Please retry.', 'Could not save')
+        await deps.alert(storeRefusal(error) ?? t('createForms.person.saveFailed'), t('common.dialogTitle.couldNotSave'))
         return
       } finally {
         if (inFlight === saveToken) {
