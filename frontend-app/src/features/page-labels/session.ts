@@ -30,7 +30,7 @@ export interface PageLabelsBridge {
 
 const states = new Map<string, PageLabelsState>()
 const watchers = new Map<string, Set<ShowPageLabels>>()
-/** The newest read or published save of each Work; an older read never shows. */
+/** When the labels each Work shows were read or saved, or when its watch began. */
 const latest = new Map<string, number>()
 let sequence = 0
 let opener: OpenPageLabels | null = null
@@ -44,27 +44,30 @@ function notify(workId: string): void {
   for (const show of watchers.get(workId) ?? []) show(labels)
 }
 
-/** Marks the start of a read of the Work's labels. Its answer goes to `publishPageLabels` with this token. */
-export function beginPageLabelsRead(workId: string): number {
+/** Marks the start of a read of labels. Its answer goes to `publishPageLabels` with this token. */
+export function beginPageLabelsRead(): number {
   sequence += 1
-  if (watchers.has(workId)) latest.set(workId, sequence)
   return sequence
 }
 
 /**
  * The Work's labels as PRKS holds them: every watcher of it shows them.
- * The answer of a read shows only when no read began and no save was published after that read began.
- * The answer of a save has no `read`. It does not replace a later revision of the same document.
+ * `read` is the token of the read that gave them; the answer of a save has none.
+ * An answer shows when its read began after the shown labels were read or saved,
+ * or when it holds a later revision of the same document.
  */
 export function publishPageLabels(state: PageLabelsState, read?: number): void {
   const workId = state.work_id
   if (!watchers.has(workId)) return
+  const held = states.get(workId)
+  const sameDocument = held !== undefined && held.document_version === state.document_version
   if (read === undefined) {
-    const held = states.get(workId)
-    if (held && held.document_version === state.document_version && held.revision > state.revision) return
+    if (sameDocument && held.revision > state.revision) return
     sequence += 1
     latest.set(workId, sequence)
-  } else if (latest.get(workId) !== read) {
+  } else if (read > (latest.get(workId) ?? 0)) {
+    latest.set(workId, read)
+  } else if (!sameDocument || state.revision <= held.revision) {
     return
   }
   states.set(workId, state)
@@ -72,23 +75,29 @@ export function publishPageLabels(state: PageLabelsState, read?: number): void {
 }
 
 async function refresh(workId: string): Promise<void> {
-  const mine = beginPageLabelsRead(workId)
+  const mine = beginPageLabelsRead()
   try {
     publishPageLabels(await readPageLabels(workId), mine)
   } catch {
-    if (latest.get(workId) === mine && !states.has(workId)) notify(workId)
+    if (watchers.has(workId) && mine > (latest.get(workId) ?? 0) && !states.has(workId)) notify(workId)
   }
 }
 
 export function watchPageLabels(workId: string, show: ShowPageLabels): () => void {
-  const set = watchers.get(workId) ?? new Set<ShowPageLabels>()
-  watchers.set(workId, set)
-  set.add(show)
+  let set = watchers.get(workId)
+  if (!set) {
+    set = new Set<ShowPageLabels>()
+    watchers.set(workId, set)
+    // A read that began for an earlier watch of the Work never shows.
+    latest.set(workId, sequence)
+  }
+  const mine = set
+  mine.add(show)
   if (states.has(workId)) show(labelsOf(states.get(workId)))
   void refresh(workId)
   return () => {
-    set.delete(show)
-    if (set.size === 0 && watchers.get(workId) === set) {
+    mine.delete(show)
+    if (mine.size === 0 && watchers.get(workId) === mine) {
       watchers.delete(workId)
       states.delete(workId)
       latest.delete(workId)

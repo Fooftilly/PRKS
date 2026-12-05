@@ -178,6 +178,32 @@ class PdfPageLabelTests(unittest.TestCase):
         self._wait_box(viewer, "#3", "PDF 2 / 2")
         self.assertEqual(viewer.locator(_MENU).count(), 0)
 
+    def test_labels_that_arrive_while_the_page_box_has_focus_do_not_move_an_untouched_box(self):
+        server, page = self._start()
+        held = []
+
+        def hold(route):
+            held.append(route)
+
+        page.route("**/api/works/*/page-labels", hold)
+        viewer = self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
+        box = viewer.locator(_INPUT)
+        self._wait_box(viewer, "1", "5")
+        self._type(viewer, "2")
+        self._wait_box(viewer, "2", "5")
+        box.click()
+        page.wait_for_function("(el) => document.activeElement === el", arg=box.element_handle())
+        page.unroute("**/api/works/*/page-labels", hold)
+        for route in held:
+            route.continue_()
+        # The labels are here: 2 is now the label of PDF page 4.
+        page.wait_for_function(
+            "(root) => root.querySelector('%s').textContent === 'PDF 2 / 5'" % _POSITION,
+            arg=viewer.element_handle(),
+        )
+        viewer.locator(".prks-pdf-toolbar__title").click()
+        self._wait_box(viewer, "ii", "PDF 2 / 5")
+
     def test_a_reader_beside_the_notes_fits_its_toolbar_and_opens_page_numbering(self):
         server, page = self._start()
         page.set_viewport_size({"width": 1400, "height": 900})

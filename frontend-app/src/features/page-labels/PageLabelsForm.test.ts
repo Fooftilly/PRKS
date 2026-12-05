@@ -344,6 +344,31 @@ describe('PageLabelsForm', () => {
     stop()
   })
 
+  it('shows a stored read-back when the read of a reader opened after it got no answer', async () => {
+    answers.push({ status: 200, body: state() })
+    const first: Array<string[] | null> = []
+    const second: Array<string[] | null> = []
+    const stop = pageLabelsBridge().watch(WORK.id, (labels) => first.push(labels))
+    await flush()
+    await open(state())
+    await click('page-labels-number-here-btn')
+    let release: (value: Response) => void = () => {}
+    fetchMock.mockImplementationOnce(async () => new Response('', { status: 200 }))
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { release = resolve }))
+    await click('page-labels-save-btn')
+    answers.push({ status: 0, body: null })
+    const stopSecond = pageLabelsBridge().watch(WORK.id, (labels) => second.push(labels))
+    await flush()
+    release(new Response(JSON.stringify(state({ source: 'custom', revision: 1, ranges: [BODY] })), { status: 200 }))
+    await flush()
+    const stored = ['', '', '', '', '1', '2', '3', '4']
+    expect(first.at(-1)).toEqual(stored)
+    expect(second.at(-1)).toEqual(stored)
+    expect(closeModals).toHaveBeenCalledTimes(1)
+    stop()
+    stopSecond()
+  })
+
   it('makes no read for a refusal that arrives after the dialog closed', async () => {
     await open(state())
     await click('page-labels-number-here-btn')

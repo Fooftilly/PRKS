@@ -109,6 +109,7 @@ function PageField({
     const inputRef = useRef<HTMLInputElement | null>(null);
     const wrapRef = useRef<HTMLSpanElement | null>(null);
     const editingRef = useRef(false);
+    const focusedText = useRef(shown);
     const hintId = useId();
     const digits = Math.max(2, String(total || 0).length);
     const width = labels ? Math.min(12, Math.max(3, (editing ? draft : shown).length)) : digits;
@@ -134,8 +135,8 @@ function PageField({
     const commit = (ask: boolean) => {
         if (!editingRef.current) return;
         const raw = draft.trim();
-        // A label can read as a position: a box left as it was shown must not navigate.
-        if (!raw || (!ask && raw === shown)) {
+        // The page or the labels can change under a box that has focus: its text then names another page.
+        if (!raw || (!ask && raw === focusedText.current)) {
             close();
             if (ask) inputRef.current?.blur();
             return;
@@ -193,6 +194,7 @@ function PageField({
                 onFocus={(event) => {
                     if (editingRef.current) return;
                     editingRef.current = true;
+                    focusedText.current = shown;
                     setEditing(true);
                     setDraft(shown);
                     const el = event.currentTarget;

@@ -137,7 +137,7 @@ describe('page labels session', () => {
     const shown: Array<string[] | null> = []
     watchPageLabels(WORK, (labels) => shown.push(labels))
     await settle()
-    const read = beginPageLabelsRead(WORK)
+    const read = beginPageLabelsRead()
     publishPageLabels(state({ revision: 2, ranges: [{ ...BODY, style: 'roman_lower' }] }))
     publishPageLabels(state(), read)
     expect(shown.at(-1)).toEqual(['', 'i', 'ii'])
@@ -148,11 +148,37 @@ describe('page labels session', () => {
     const shown: Array<string[] | null> = []
     watchPageLabels(WORK, (labels) => shown.push(labels))
     await settle()
-    const older = beginPageLabelsRead(WORK)
-    const newer = beginPageLabelsRead(WORK)
-    publishPageLabels(state({ revision: 2, ranges: [{ ...BODY, style: 'roman_lower' }] }), newer)
-    publishPageLabels(state({ revision: 3, source: 'none', ranges: [] }), older)
+    const older = beginPageLabelsRead()
+    const newer = beginPageLabelsRead()
+    publishPageLabels(state({ ranges: [{ ...BODY, style: 'roman_lower' }] }), newer)
+    publishPageLabels(state({ source: 'none', ranges: [] }), older)
     expect(shown.at(-1)).toEqual(['', 'i', 'ii'])
+  })
+
+  it('shows a later revision of the document from a read that began earlier', async () => {
+    answering(state())
+    const shown: Array<string[] | null> = []
+    watchPageLabels(WORK, (labels) => shown.push(labels))
+    await settle()
+    const older = beginPageLabelsRead()
+    const newer = beginPageLabelsRead()
+    publishPageLabels(state(), newer)
+    publishPageLabels(state({ revision: 2, ranges: [{ ...BODY, style: 'roman_lower' }] }), older)
+    expect(shown.at(-1)).toEqual(['', 'i', 'ii'])
+  })
+
+  it('shows the answer of a read when a later read got no answer', async () => {
+    answering(state({ revision: 0, source: 'none', ranges: [] }), 'offline')
+    const first: Array<string[] | null> = []
+    const second: Array<string[] | null> = []
+    watchPageLabels(WORK, (labels) => first.push(labels))
+    await settle()
+    const read = beginPageLabelsRead()
+    watchPageLabels(WORK, (labels) => second.push(labels))
+    await settle()
+    publishPageLabels(state(), read)
+    expect(first.at(-1)).toEqual(['', '1', '2'])
+    expect(second.at(-1)).toEqual(['', '1', '2'])
   })
 
   it('keeps a newer revision of the document over the answer of an older save', async () => {

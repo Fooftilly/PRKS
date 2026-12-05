@@ -169,7 +169,7 @@ async function load(): Promise<void> {
   const mine = opening
   loading.value = true
   loadError.value = ''
-  const read = beginPageLabelsRead(target.id)
+  const read = beginPageLabelsRead()
   try {
     const next = await readPageLabels(target.id)
     publishPageLabels(next, read)
@@ -236,7 +236,7 @@ async function afterUnansweredSave(
   failure: string,
 ): Promise<void> {
   let now: PageLabelsState
-  const read = beginPageLabelsRead(workId)
+  const read = beginPageLabelsRead()
   try {
     now = await readPageLabels(workId)
   } catch {
