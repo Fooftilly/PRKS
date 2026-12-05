@@ -11,6 +11,7 @@ import {
   allNavTargets,
   peopleRoleLinks,
   progressLinks,
+  navLinkLabel,
 } from './catalog'
 import {
   activeNavHref,
@@ -22,6 +23,7 @@ import {
   type NavFamily,
 } from './chrome'
 import ShellIcon from './ShellIcon.vue'
+import { t } from '../i18n'
 
 const chrome = useAppChrome()
 
@@ -60,7 +62,7 @@ const peopleLabel = computed(() => peopleToggleLabel(peopleOpen.value))
 const processingBadge = computed(() => {
   const count = chrome.value.processingCount
   if (count == null || !Number.isFinite(count)) return ''
-  const ariaLabel = count + (count === 1 ? ' file for processing' : ' files for processing')
+  const ariaLabel = t('shell.nav.processingCount', { count })
   return window.prksNavAttentionBadgeHtml?.({ count, ariaLabel }) ?? ''
 })
 
@@ -94,17 +96,17 @@ function toggleSidebar(forceOpen?: boolean): void {
       <img class="logo sidebar-logo" :src="'/logo.svg'" alt="" width="32" height="32" fetchpriority="high" decoding="async">
       <div>
         <h2>PRKS</h2>
-        <p>Personal Research</p>
-        <p class="sidebar-caption-sm">Knowledge System</p>
+        <p>{{ t('shell.brand.tagline') }}</p>
+        <p class="sidebar-caption-sm">{{ t('shell.brand.taglineSecond') }}</p>
       </div>
-      <span class="prks-sr-only">Home, Folder Library</span>
+      <span class="prks-sr-only">{{ t('shell.brand.home') }}</span>
     </a>
     <div class="sidebar-header__actions">
       <PrksIconButton
         id="prks-sidebar-expand-btn"
         variant="ghost"
-        label="Expand navigation"
-        title="Expand navigation"
+        :label="t('shell.nav.expand')"
+        :title="t('shell.nav.expand')"
         @click="toggleSidebar(true)"
       >
         <ShellIcon class="ribbon-btn__icon" name="panel-left-open" size="ribbon" />
@@ -112,8 +114,8 @@ function toggleSidebar(forceOpen?: boolean): void {
       <PrksIconButton
         id="prks-sidebar-collapse-btn"
         variant="ghost"
-        label="Collapse navigation"
-        title="Collapse navigation"
+        :label="t('shell.nav.collapse')"
+        :title="t('shell.nav.collapse')"
         @click="toggleSidebar(false)"
       >
         <ShellIcon class="ribbon-btn__icon" name="panel-left-close" size="ribbon" />
@@ -121,8 +123,8 @@ function toggleSidebar(forceOpen?: boolean): void {
       <PrksIconButton
         class="settings-btn"
         variant="ghost"
-        label="Settings"
-        title="Settings"
+        :label="t('shell.nav.settings')"
+        :title="t('shell.nav.settings')"
         @click="openSettings"
       >
         <ShellIcon class="ribbon-btn__icon" name="settings" size="ribbon" />
@@ -131,17 +133,17 @@ function toggleSidebar(forceOpen?: boolean): void {
   </div>
 
   <ul class="nav-menu">
-    <li class="nav-section">Library</li>
+    <li class="nav-section">{{ t('shell.nav.library') }}</li>
     <li v-for="link in LIBRARY_LINKS" :key="link.href">
       <a
         :href="link.href"
         class="nav-link"
         :class="{ active: isCurrent(link.href) }"
         :aria-current="currentAttr(link.href)"
-        :title="link.label"
+        :title="navLinkLabel(link)"
       >
         <ShellIcon class="nav-link__icon" :name="link.icon" size="nav" />
-        <span class="nav-link__label">{{ link.label }}</span>
+        <span class="nav-link__label">{{ navLinkLabel(link) }}</span>
       </a>
     </li>
 
@@ -151,9 +153,9 @@ function toggleSidebar(forceOpen?: boolean): void {
       data-nav-disclosure="people"
     >
       <div class="nav-disclosure__row">
-        <a href="#/people" class="nav-link nav-disclosure__link" :class="{ active: isCurrent(PEOPLE_INDEX.href) }" :aria-current="currentAttr(PEOPLE_INDEX.href)" title="People">
+        <a href="#/people" class="nav-link nav-disclosure__link" :class="{ active: isCurrent(PEOPLE_INDEX.href) }" :aria-current="currentAttr(PEOPLE_INDEX.href)" :title="t('shell.nav.people')">
           <ShellIcon class="nav-link__icon" name="users" size="nav" />
-          <span class="nav-link__label">People</span>
+          <span class="nav-link__label">{{ t('shell.nav.people') }}</span>
         </a>
         <button
           type="button"
@@ -176,7 +178,7 @@ function toggleSidebar(forceOpen?: boolean): void {
             :aria-current="currentAttr(link.href)"
           >
             <ShellIcon class="nav-link__icon" :role="link.role" />
-            <span class="nav-link__label">{{ link.label }}</span>
+            <span class="nav-link__label">{{ navLinkLabel(link) }}</span>
           </a>
         </li>
         <li>
@@ -187,7 +189,7 @@ function toggleSidebar(forceOpen?: boolean): void {
             :aria-current="currentAttr(GROUP_LINK.href)"
           >
             <ShellIcon class="nav-link__icon" name="folders" size="navSub" />
-            <span class="nav-link__label">Groups</span>
+            <span class="nav-link__label">{{ t('shell.nav.groups') }}</span>
           </a>
         </li>
       </ul>
@@ -205,11 +207,11 @@ function toggleSidebar(forceOpen?: boolean): void {
           data-nav-disclosure-toggle="research"
           :aria-expanded="researchOpen ? 'true' : 'false'"
           aria-controls="prks-nav-research-children"
-          title="Research"
+          :title="t('shell.nav.research')"
           @click="onToggle('research', $event)"
         >
           <ShellIcon class="nav-link__icon" name="network" size="nav" />
-          <span class="nav-link__label">Research</span>
+          <span class="nav-link__label">{{ t('shell.nav.research') }}</span>
           <ShellIcon name="chevron-down" size="navSub" extra-class="nav-disclosure__chevron" />
         </button>
       </div>
@@ -222,23 +224,23 @@ function toggleSidebar(forceOpen?: boolean): void {
             :aria-current="currentAttr(link.href)"
           >
             <ShellIcon class="nav-link__icon" :name="link.icon" size="navSub" />
-            <span class="nav-link__label">{{ link.label }}</span>
+            <span class="nav-link__label">{{ navLinkLabel(link) }}</span>
           </a>
         </li>
       </ul>
     </li>
 
-    <li class="nav-section">Organize</li>
+    <li class="nav-section">{{ t('shell.nav.organize') }}</li>
     <li v-for="link in ORGANIZE_LINKS" :key="link.href">
       <a
         :href="link.href"
         class="nav-link"
         :class="{ active: isCurrent(link.href) }"
         :aria-current="currentAttr(link.href)"
-        :title="link.label"
+        :title="navLinkLabel(link)"
       >
         <ShellIcon class="nav-link__icon" :name="link.icon" size="nav" />
-        <span class="nav-link__label">{{ link.label }}</span>
+        <span class="nav-link__label">{{ navLinkLabel(link) }}</span>
       </a>
     </li>
 
@@ -254,11 +256,11 @@ function toggleSidebar(forceOpen?: boolean): void {
           data-nav-disclosure-toggle="progress"
           :aria-expanded="progressOpen ? 'true' : 'false'"
           aria-controls="prks-nav-progress-children"
-          title="Progress"
+          :title="t('shell.nav.progress')"
           @click="onToggle('progress', $event)"
         >
           <ShellIcon class="nav-link__icon" name="list" size="nav" />
-          <span class="nav-link__label">Progress</span>
+          <span class="nav-link__label">{{ t('shell.nav.progress') }}</span>
           <ShellIcon name="chevron-down" size="navSub" extra-class="nav-disclosure__chevron" />
         </button>
       </div>
@@ -272,7 +274,7 @@ function toggleSidebar(forceOpen?: boolean): void {
             :aria-current="currentAttr(link.href)"
           >
             <ShellIcon class="nav-link__icon" :status="link.status" />
-            {{ link.label }}
+            {{ navLinkLabel(link) }}
           </a>
         </li>
       </ul>
@@ -285,10 +287,10 @@ function toggleSidebar(forceOpen?: boolean): void {
         data-prks-role="nav-processing"
         :class="{ active: isCurrent(PROCESSING_LINK.href) }"
         :aria-current="currentAttr(PROCESSING_LINK.href)"
-        :title="PROCESSING_LINK.label"
+        :title="navLinkLabel(PROCESSING_LINK)"
       >
         <ShellIcon class="nav-link__icon" name="inbox" size="nav" />
-        <span class="nav-link__label">Files for Processing</span>
+        <span class="nav-link__label">{{ navLinkLabel(PROCESSING_LINK) }}</span>
         <!-- Badge markup is the classic attention primitive. Count text is numeric. -->
         <span data-prks-role="nav-processing-badge" v-html="processingBadge"></span>
       </a>

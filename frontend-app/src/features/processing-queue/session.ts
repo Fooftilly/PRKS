@@ -6,6 +6,7 @@
  * folder catalogue and the document types the cards pick from; the page reads
  * the queue itself. The nav badge follows the ready items the page holds.
  */
+import { t } from '../../i18n'
 import { createVNode } from 'vue'
 import {
   presentRouteSurface,
@@ -70,8 +71,8 @@ export async function assessProcessingQueueLeave(ctx: unknown): Promise<LeaveAss
   const confirm = (globalThis as QueueRoot).prksConfirmUnsavedRouteLeave
   if (typeof confirm !== 'function') return blocked
   const ok = await confirm({
-    title: 'Discard draft changes?',
-    message: 'Your unsaved Processing draft changes will be discarded.',
+    title: t('processing.queue.leaveTitle'),
+    message: t('processing.queue.leaveMessage'),
   })
   return ok ? null : blocked
 }
@@ -99,7 +100,7 @@ export function folderOptions(value: unknown): ProcessingQueueOption[] {
     const record = row as Record<string, unknown>
     const id = text(record.id)
     if (!id) continue
-    options.push({ value: id, label: text(record.title) || text(record.name) || '(Untitled folder)' })
+    options.push({ value: id, label: text(record.title) || text(record.name) || t('processing.queue.untitledFolder') })
   }
   return options.sort((a, b) => a.label.localeCompare(b.label))
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { t } from '../i18n'
 import PrksButton from '../components/PrksButton.vue'
 import {
   beginOpening,
@@ -376,16 +377,16 @@ onBeforeUnmount(() => {
         @click="onUnsavedScrim"
       ></div>
       <div ref="unsavedPanel" class="prks-modal-unsaved-confirm__panel">
-        <h3 id="prks-modal-unsaved-confirm-title" class="prks-modal-unsaved-confirm__title">Close without saving?</h3>
+        <h3 id="prks-modal-unsaved-confirm-title" class="prks-modal-unsaved-confirm__title">{{ t('components.dialog.unsavedTitle') }}</h3>
         <p id="prks-modal-unsaved-confirm-desc" class="prks-modal-unsaved-confirm__desc">
-          Are you sure you want to close this window without saving the changes?
+          {{ t('components.dialog.unsavedBody') }}
         </p>
         <div class="prks-modal-unsaved-confirm__actions">
           <PrksButton id="prks-modal-unsaved-confirm-cancel" variant="secondary" @click="hideUnsavedConfirm()">
-            Cancel
+            {{ t('components.dialog.cancel') }}
           </PrksButton>
           <PrksButton id="prks-modal-unsaved-confirm-discard" variant="danger" @click="discardUnsaved">
-            Close without saving
+            {{ t('components.dialog.discard') }}
           </PrksButton>
         </div>
       </div>

@@ -1,0 +1,39 @@
+{
+  "saveView": "Save View",
+  "all": "All",
+  "allPlaceholder": "Title, notes, people, publisher…",
+  "allLabel": "Search all fields",
+  "keywords": "Keywords",
+  "keywordsPlaceholder": "Title, notes, abstract, numbers…",
+  "keywordsLabel": "Search keywords",
+  "author": "Author",
+  "authorPlaceholder": "Name in metadata or linked person…",
+  "authorLabel": "Search by author",
+  "publisher": "Publisher",
+  "publisherPlaceholder": "Publisher field; alternate names from Publishers page…",
+  "publisherLabel": "Search by publisher",
+  "search": "Search",
+  "result_one": "result",
+  "result_other": "results",
+  "noResults": "No results found matching your query.",
+  "noTaggedFiles": "No files have this tag yet.",
+  "title": {
+    "tag": "Files tagged “{{tag}}”",
+    "queryAuthorPublisher": "Search: “{{q}}” · author “{{author}}” · publisher “{{publisher}}”",
+    "authorPublisher": "Author “{{author}}” · publisher “{{publisher}}”",
+    "queryPublisher": "Search: “{{q}}” · publisher “{{publisher}}”",
+    "publisher": "Files with publisher matching “{{publisher}}”",
+    "queryAuthor": "Search: “{{q}}” · author “{{author}}”",
+    "author": "Files with author matching “{{author}}”",
+    "query": "Search results for “{{q}}”"
+  },
+  "summary": {
+    "all": "All: {{q}}",
+    "tag": "Tag: {{tag}}",
+    "author": "Author: {{author}}",
+    "publisher": "Publisher: {{publisher}}",
+    "keywords": "Keywords: {{q}}",
+    "separator": " · "
+  },
+  "unsavable": "This search combination cannot be saved as a view."
+}

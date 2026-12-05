@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { PaletteView } from './types'
+import { t } from '../i18n'
 
 const CLOSED: PaletteView = {
   open: false,
-  title: 'Search or jump',
-  placeholder: 'Search or jump…',
+  title: t('components.palette.title'),
+  placeholder: t('components.palette.placeholder'),
   query: '',
   scope: 'all',
   navigationTarget: 'current',

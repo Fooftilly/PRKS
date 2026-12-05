@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { computed, onMounted, ref, type ShallowRef } from 'vue'
 import EditorRecoveryNotice from '../editor-recovery/EditorRecoveryNotice.vue'
 import type { RecoveryNoticeView } from '../editor-recovery/types'
@@ -28,7 +29,7 @@ onMounted(() => {
   <div class="work-notes-pane">
     <div class="work-notes-pane-header">
       <h3 class="work-notes-title">
-        <label :for="notesEditorId">Research Notes</label>
+        <label :for="notesEditorId">{{ t('work.surface.researchNotes') }}</label>
       </h3>
       <div class="work-notes-pane-header-actions">
         <button
@@ -37,8 +38,8 @@ onMounted(() => {
           data-prks-role="work-notes-collapse-btn"
           aria-expanded="true"
           :aria-controls="editorRegionId"
-          aria-label="Collapse research notes editor"
-          title="Collapse notes"
+          :aria-label="t('work.surface.collapse')"
+          :title="t('work.surface.collapseTitle')"
         >
           <span class="work-notes-toggle-btn__icon" aria-hidden="true">
             <svg class="work-notes-toggle-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.65" stroke-linecap="round" stroke-linejoin="round">
@@ -53,7 +54,7 @@ onMounted(() => {
     </div>
     <EditorRecoveryNotice
       :view="recoveryView"
-      subject="Research Notes"
+      subject="researchNotes"
       @review="(opener) => emit('reviewRecovery', opener)"
     />
     <div class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">

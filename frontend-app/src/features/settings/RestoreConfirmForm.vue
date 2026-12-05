@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { computed } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
 import { focusField } from '../create-forms/keyboard'
-import { confirmReady, requestRestore, resetRestoreConfirm, restoreSession } from './restore-session'
+import { RESTORE_CONFIRM_WORD, confirmReady, requestRestore, resetRestoreConfirm, restoreSession } from './restore-session'
 
 /**
  * Body of the "Replace library?" dialog (#1036). Typing RESTORE enables the
@@ -22,9 +23,9 @@ useDialogLifecycle({
 </script>
 
 <template>
-  <p class="prks-settings-hint">Restoring will replace the current PRKS library with the contents of this backup.</p>
-  <p class="prks-settings-hint">Before restoring, download a backup of the current library if you may want to return to it.</p>
-  <label for="prks-restore-confirm-input" class="prks-settings-section__title">Type RESTORE to confirm</label>
+  <p class="prks-settings-hint">{{ t('settings.restore.replaces') }}</p>
+  <p class="prks-settings-hint">{{ t('settings.restore.backupFirst') }}</p>
+  <label for="prks-restore-confirm-input" class="prks-settings-section__title">{{ t('settings.restore.typeToConfirm', { word: RESTORE_CONFIRM_WORD }) }}</label>
   <input
     id="prks-restore-confirm-input"
     v-model="restoreSession.confirmText"
@@ -32,9 +33,9 @@ useDialogLifecycle({
     class="prks-settings-text-input"
     autocomplete="off"
     spellcheck="false"
-    placeholder="RESTORE"
+    :placeholder="RESTORE_CONFIRM_WORD"
     :disabled="restoreSession.busy"
   >
   <p id="prks-restore-confirm-status" class="prks-settings-hint" aria-live="polite">{{ restoreSession.confirmStatus }}</p>
-  <PrksButton id="prks-restore-confirm-submit" :disabled="!ready" @click="onSubmit">Restore this backup</PrksButton>
+  <PrksButton id="prks-restore-confirm-submit" :disabled="!ready" @click="onSubmit">{{ t('settings.restore.submit') }}</PrksButton>
 </template>

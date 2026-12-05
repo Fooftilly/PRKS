@@ -1,3 +1,4 @@
+import { t, type PlainMessageKey } from '../../i18n'
 import type { ArgumentIndexItem, ArgumentKind, ArgumentKindFilter } from './types'
 
 /** Normalize an Argument index search query (lowercase, trimmed). */
@@ -45,20 +46,31 @@ export function normalizeArgumentKindFilter(kind: string | null | undefined): Ar
 export function argumentKindUi(kind: string | null | undefined): {
   plural: string
   empty: string
+  noMatch: (query: string) => string
   creationKinds: ArgumentKind[]
 } {
   const filter = normalizeArgumentKindFilter(kind)
-  if (filter === 'argument') {
-    return { plural: 'Arguments', empty: 'No Arguments yet.', creationKinds: ['argument'] }
-  }
-  if (filter === 'stance') {
-    return { plural: 'Stances', empty: 'No Stances yet.', creationKinds: ['stance'] }
-  }
+  const keys = KIND_UI_KEYS[filter]
   return {
-    plural: 'Arguments or Stances',
-    empty: 'No Arguments or Stances yet.',
-    creationKinds: ['argument', 'stance'],
+    plural: t(keys.plural),
+    empty: t(keys.empty),
+    noMatch: (query) =>
+      t(
+        filter === 'argument'
+          ? 'arguments.index.noMatch.argument'
+          : filter === 'stance'
+            ? 'arguments.index.noMatch.stance'
+            : 'arguments.index.noMatch.all',
+        { query },
+      ),
+    creationKinds: filter === 'all' ? ['argument', 'stance'] : [filter],
   }
+}
+
+const KIND_UI_KEYS: Record<ArgumentKindFilter, { plural: PlainMessageKey; empty: PlainMessageKey }> = {
+  all: { plural: 'arguments.index.scope.all', empty: 'arguments.index.empty.all' },
+  argument: { plural: 'arguments.index.scope.argument', empty: 'arguments.index.empty.argument' },
+  stance: { plural: 'arguments.index.scope.stance', empty: 'arguments.index.empty.stance' },
 }
 
 /** Canonical index hash. Kind filters are real routes, not local-only state. */

@@ -1,0 +1,103 @@
+{
+  "documentTitle": "PRKS - Personal Research Knowledge System",
+  "setupTitle": "Set up PRKS",
+  "brand": {
+    "tagline": "Personal Research",
+    "taglineSecond": "Knowledge System",
+    "home": "Home, Folder Library"
+  },
+  "nav": {
+    "library": "Library",
+    "organize": "Organize",
+    "folders": "Folders",
+    "recent": "Recent",
+    "savedViews": "Saved Views",
+    "fileTypes": "File Types",
+    "playlists": "Playlists",
+    "people": "People",
+    "groups": "Groups",
+    "research": "Research",
+    "concepts": "Concepts",
+    "positions": "Positions",
+    "arguments": "Arguments & Stances",
+    "graph": "Graph",
+    "tags": "Tags",
+    "publishers": "Publishers",
+    "progress": "Progress",
+    "processing": "Files for Processing",
+    "processingCount_one": "{{count}} file for processing",
+    "processingCount_other": "{{count}} files for processing",
+    "showPeople": "Show People shortcuts",
+    "hidePeople": "Hide People shortcuts",
+    "expand": "Expand navigation",
+    "collapse": "Collapse navigation",
+    "settings": "Settings",
+    "roleShortcut": {
+      "author": "Authors",
+      "editor": "Editors",
+      "reviewer": "Reviewers",
+      "translator": "Translators",
+      "introduction": "Introduction writers",
+      "foreword": "Foreword writers",
+      "afterword": "Afterword writers"
+    }
+  },
+  "ribbon": {
+    "openNavigation": "Open navigation",
+    "menu": "Menu",
+    "quickActions": "Quick actions",
+    "searchOrJump": "Search or jump…",
+    "searchOrJumpTitle": "Search or jump",
+    "searchOrJumpLabel": "Search or jump {{shortcut}}",
+    "newFile": "New File",
+    "more": "More",
+    "moreCreate": "More create actions",
+    "create": "Create",
+    "offline": "Offline",
+    "reconnecting": "Reconnecting…",
+    "queuedChanges": "Queued changes",
+    "openDiagnostics": "Open Settings → Diagnostics",
+    "changesQueued_one": "{{count}} change queued",
+    "changesQueued_other": "{{count}} changes queued",
+    "changesNeedAttention_one": "{{count}} change needs attention",
+    "changesNeedAttention_other": "{{count}} changes need attention",
+    "openDetails": "Open details panel",
+    "details": "Details",
+    "paletteShortcutMac": "⌘ K",
+    "paletteShortcut": "Ctrl K"
+  },
+  "create": {
+    "newFile": "New File",
+    "newFolder": "New Folder",
+    "newPerson": "New Person",
+    "newGroup": "New Group",
+    "newAuthor": "New Author",
+    "linkPersonToWork": "Link Person to Work",
+    "chooserTitle": "Create New Entity"
+  },
+  "tabs": {
+    "savedWorkspaces": "Saved workspaces",
+    "overview": "Workspace overview",
+    "moreTabs": "More tabs",
+    "openSplit": "Open split view",
+    "openSplitTitle": "Open a page beside the Main tab",
+    "split": "Split",
+    "newTab": "Open a new tab",
+    "showSplit": "Show split",
+    "showSplitView": "Show split view",
+    "hideSplit": "Hide split",
+    "hideSplitView": "Hide split view",
+    "splitUnavailable": "Split unavailable at this width"
+  },
+  "panel": {
+    "closeDetails": "Close details",
+    "details": "Details"
+  },
+  "settingsTitle": "Settings",
+  "close": "Close",
+  "split": {
+    "cannotSplit": "Cannot split",
+    "paneLimit": "Pane limit",
+    "openInSplit": "Open in split view"
+  }
+}

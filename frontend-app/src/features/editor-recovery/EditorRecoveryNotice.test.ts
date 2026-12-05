@@ -7,11 +7,11 @@ const view = (over: Partial<RecoveryNoticeView> = {}): RecoveryNoticeView => ({ 
 
 describe('EditorRecoveryNotice', () => {
   it('renders nothing without drafts or a warning', () => {
-    expect(mount(EditorRecoveryNotice, { props: { view: null, subject: 'Research Notes' } }).html()).not.toContain('editor-recovery-notice')
+    expect(mount(EditorRecoveryNotice, { props: { view: null, subject: 'researchNotes' } }).html()).not.toContain('editor-recovery-notice')
   })
 
   it('says drafts are available, offers Review, and hides only until the Work changes', async () => {
-    const wrapper = mount(EditorRecoveryNotice, { props: { view: view(), subject: 'Research Notes' } })
+    const wrapper = mount(EditorRecoveryNotice, { props: { view: view(), subject: 'researchNotes' } })
     expect(wrapper.text()).toContain('Unsaved Research Notes from an earlier session are available.')
     await wrapper.get('[data-prks-role="editor-recovery-open-review"]').trigger('click')
     expect(wrapper.emitted('review')).toHaveLength(1)
@@ -22,24 +22,24 @@ describe('EditorRecoveryNotice', () => {
   })
 
   it('distinguishes incomplete drafts', () => {
-    const one = mount(EditorRecoveryNotice, { props: { view: view({ incomplete: 1 }), subject: 'Research Notes' } })
+    const one = mount(EditorRecoveryNotice, { props: { view: view({ incomplete: 1 }), subject: 'researchNotes' } })
     expect(one.text()).toContain('Incomplete unsaved Research Notes')
-    const some = mount(EditorRecoveryNotice, { props: { view: view({ drafts: 3, incomplete: 1 }), subject: 'Research Notes' } })
+    const some = mount(EditorRecoveryNotice, { props: { view: view({ drafts: 3, incomplete: 1 }), subject: 'researchNotes' } })
     expect(some.text()).toContain('3 unsaved Research Notes drafts from earlier sessions are available. 1 of them is incomplete.')
   })
 
   it('says when other changes are waiting to sync, never that anything is saved', () => {
-    const queued = mount(EditorRecoveryNotice, { props: { view: view({ pendingSync: 'queued' }), subject: 'Research Notes' } })
+    const queued = mount(EditorRecoveryNotice, { props: { view: view({ pendingSync: 'queued' }), subject: 'researchNotes' } })
     expect(queued.text()).toContain('Other changes to this note are waiting to sync.')
-    const unknown = mount(EditorRecoveryNotice, { props: { view: view({ pendingSync: 'unknown' }), subject: 'Research Notes' } })
+    const unknown = mount(EditorRecoveryNotice, { props: { view: view({ pendingSync: 'unknown' }), subject: 'researchNotes' } })
     expect(unknown.text()).toContain('Changes waiting to sync could not be checked.')
-    const none = mount(EditorRecoveryNotice, { props: { view: view({ pendingSync: 'none' }), subject: 'Research Notes' } })
+    const none = mount(EditorRecoveryNotice, { props: { view: view({ pendingSync: 'none' }), subject: 'researchNotes' } })
     expect(none.text()).not.toContain('sync')
     for (const w of [queued, unknown, none]) expect(w.text()).not.toMatch(/\bsaved\b/i)
   })
 
   it('keeps the unprotected warning visible; it cannot be hidden', async () => {
-    const wrapper = mount(EditorRecoveryNotice, { props: { view: view({ unprotected: 'quota' }), subject: 'Research Notes' } })
+    const wrapper = mount(EditorRecoveryNotice, { props: { view: view({ unprotected: 'quota' }), subject: 'researchNotes' } })
     const warning = wrapper.get('[data-prks-role="editor-recovery-unprotected"]')
     expect(warning.classes()).toContain('prks-inline-message--warning')
     expect(warning.attributes('role')).toBe('status')

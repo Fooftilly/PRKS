@@ -3,6 +3,8 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import I18nText from '../../i18n/I18nText'
+import { t } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
 import { registerTagsAliasCloser, registerTagsMergeCloser } from './closers'
 import type { TagsIntents } from './intents'
@@ -303,19 +305,15 @@ onUnmounted(() => {
 <template>
   <div ref="rootEl" class="tags-page" data-prks-tags-page>
     <div class="prks-page-header page-header tags-page__header">
-      <h2 class="prks-page-title">All tags</h2>
-      <p class="tags-page__sub">
-        Tags currently used on at least one file or folder. Click a name to list matching files. Use the alias control
-        for alternate names (e.g. other languages). Use the merge control to merge this tag into another; the merged
-        name becomes an alias and no longer appears as its own tag.
-      </p>
+      <h2 class="prks-page-title">{{ t('tags.title') }}</h2>
+      <p class="tags-page__sub">{{ t('tags.intro') }}</p>
     </div>
     <PrksInlineMessage v-if="refreshError" tone="error" status data-tags-refresh-error>
       {{ refreshError }}
     </PrksInlineMessage>
     <div id="tags-page-cloud" class="tag-cloud tag-cloud--page">
       <p v-if="!rows.length" class="tags-page__empty">
-        No tags in use yet. Add tags to files or folders from the details panel.
+        {{ t('tags.empty') }}
       </p>
       <span
         v-for="row in rows"
@@ -334,8 +332,8 @@ onUnmounted(() => {
         >{{ row.name }}</span>
         <PrksIconButton
           size="sm"
-          :label="`Edit aliases for ${row.name}`"
-          title="Aliases"
+          :label="t('aliases.editFor', { name: row.name })"
+          :title="t('aliases.aliases')"
           :data-tag-alias-edit="row.id"
           @click="openAlias(row, $event)"
         >
@@ -343,8 +341,8 @@ onUnmounted(() => {
         </PrksIconButton>
         <PrksIconButton
           size="sm"
-          :label="`Merge ${row.name} into another tag`"
-          title="Merge into another tag"
+          :label="t('tags.mergeNamed', { name: row.name })"
+          :title="t('tags.mergeInto')"
           :data-tag-merge="row.id"
           @click="openMerge(row, $event)"
         >
@@ -369,23 +367,23 @@ onUnmounted(() => {
         tabindex="-1"
       >
         <div class="modal-header">
-          <h3 id="tags-page-alias-heading">Tag aliases</h3>
+          <h3 id="tags-page-alias-heading">{{ t('tags.aliasTitle') }}</h3>
           <PrksIconButton
             id="tags-page-alias-modal-close"
             class="close-btn"
-            label="Close"
+            :label="t('common.action.close')"
             @click="closeAlias"
           >
             <span v-if="closeIcon" class="work-html-slot" v-html="closeIcon"></span>
           </PrksIconButton>
         </div>
         <div class="modal-body tags-page-alias-modal__body">
-          <p class="modal-helper">Alternate names for this tag (same file set). Not shown as separate tags in the list.</p>
-          <p class="tags-page-alias-panel__for">
-            Canonical name: <strong id="tags-page-alias-canonical">{{ aliasTag.name }}</strong>
-          </p>
+          <p class="modal-helper">{{ t('tags.aliasHelp') }}</p>
+          <I18nText tag="p" class="tags-page-alias-panel__for" keypath="aliases.canonical">
+            <template #name><strong id="tags-page-alias-canonical">{{ aliasTag.name }}</strong></template>
+          </I18nText>
           <ul id="tags-page-alias-list" class="tags-page-alias-list">
-            <li v-if="!aliasTag.aliases.length" class="tags-page-alias-list__none">No aliases yet.</li>
+            <li v-if="!aliasTag.aliases.length" class="tags-page-alias-list__none">{{ t('aliases.none') }}</li>
             <li v-for="alias in aliasTag.aliases" :key="alias" class="tags-page-alias-list__item">
               <span class="tags-page-alias-list__text">{{ alias }}</span>
               <PrksIconButton
@@ -393,10 +391,10 @@ onUnmounted(() => {
                 size="sm"
                 :class="{ 'tags-page-alias-remove--busy': actionBusy(`alias-remove:${alias}`) }"
                 :data-alias-remove="alias"
-                label="Remove alias"
+                :label="t('aliases.remove')"
                 :busy="actionBusy(`alias-remove:${alias}`)"
                 :disabled="actionBlocked(`alias-remove:${alias}`)"
-                busy-label="Removing…"
+                :busy-label="t('common.status.removing')"
                 @click="removeAlias(alias)"
               >
                 <span v-if="closeIcon" class="work-html-slot" v-html="closeIcon"></span>
@@ -419,9 +417,9 @@ onUnmounted(() => {
               type="text"
               class="prks-input"
               maxlength="120"
-              placeholder="New alias…"
+              :placeholder="t('aliases.newPlaceholder')"
               autocomplete="off"
-              aria-label="New alias"
+              :aria-label="t('aliases.new')"
               @keydown.enter="onAliasInputEnter"
               :aria-invalid="aliasAddError ? 'true' : undefined"
               :aria-describedby="aliasAddError ? 'tags-page-alias-add-error' : undefined"
@@ -432,10 +430,10 @@ onUnmounted(() => {
               size="sm"
               :busy="actionBusy('alias-add')"
               :disabled="actionBlocked('alias-add')"
-              busy-label="Adding…"
+              :busy-label="t('common.status.adding')"
               @click="addAlias"
             >
-              Add alias
+              {{ t('aliases.add') }}
             </PrksButton>
           </div>
           <PrksInlineMessage
@@ -453,10 +451,10 @@ onUnmounted(() => {
               variant="danger"
               :busy="actionBusy('alias-delete')"
               :disabled="actionBlocked('alias-delete')"
-              busy-label="Deleting…"
+              :busy-label="t('common.status.deleting')"
               @click="removeTag"
             >
-              Delete tag
+              {{ t('tags.deleteTag') }}
             </PrksButton>
             <PrksInlineMessage
               v-if="aliasDeleteError"
@@ -488,39 +486,36 @@ onUnmounted(() => {
         tabindex="-1"
       >
         <div class="modal-header">
-          <h3 id="tags-page-merge-heading">Merge tag</h3>
+          <h3 id="tags-page-merge-heading">{{ t('tags.mergeTitle') }}</h3>
           <PrksIconButton
             id="tags-page-merge-modal-close"
             class="close-btn"
-            label="Close"
+            :label="t('common.action.close')"
             @click="closeMerge"
           >
             <span v-if="closeIcon" class="work-html-slot" v-html="closeIcon"></span>
           </PrksIconButton>
         </div>
         <div class="modal-body tags-page-merge-modal__body">
-          <p class="modal-helper">
-            Pick the tag that should stay. The tag you started from will be removed from the list; its name will
-            resolve to the same files as the target.
-          </p>
-          <p id="tags-page-merge-source-label" class="tags-page-merge-source-label">
-            Merging: <strong>{{ mergeSource.name }}</strong>
-          </p>
+          <p class="modal-helper">{{ t('tags.mergeHelp') }}</p>
+          <I18nText id="tags-page-merge-source-label" tag="p" class="tags-page-merge-source-label" keypath="tags.merging">
+            <template #name><strong>{{ mergeSource.name }}</strong></template>
+          </I18nText>
           <div v-if="!mergeTarget" id="tags-page-merge-pick">
-            <label class="tags-page-merge-filter-label" for="tags-page-merge-filter">Merge into</label>
+            <label class="tags-page-merge-filter-label" for="tags-page-merge-filter">{{ t('tags.mergeTarget') }}</label>
             <input
               id="tags-page-merge-filter"
               v-model="mergeFilter"
               type="search"
               class="prks-input tags-page-merge-filter"
               maxlength="120"
-              placeholder="Search tags…"
+              :placeholder="t('tags.searchTags')"
               autocomplete="off"
-              aria-label="Filter tags to merge into"
+              :aria-label="t('tags.filterTargets')"
             >
             <ul id="tags-page-merge-target-list" class="tags-page-merge-list">
               <li v-if="!mergeCandidates.length" class="tags-page-merge-list__none">
-                No other tags match. Try another search.
+                {{ t('tags.noMatch') }}
               </li>
               <li v-for="candidate in mergeCandidates" :key="candidate.id" class="tags-page-merge-list__item">
                 <PrksButton
@@ -536,11 +531,10 @@ onUnmounted(() => {
             </ul>
           </div>
           <div v-else id="tags-page-merge-confirm" class="tags-page-merge-confirm">
-            <p id="tags-page-merge-confirm-text" class="tags-page-merge-confirm-text">
-              <strong>{{ mergeSource.name }}</strong> will become an alias of <strong>{{ mergeTarget.name }}</strong>.
-              It will no longer appear as a separate tag; searches and links using that name will use the same files
-              as the target tag.
-            </p>
+            <I18nText id="tags-page-merge-confirm-text" tag="p" class="tags-page-merge-confirm-text" keypath="tags.mergeConfirm">
+              <template #source><strong>{{ mergeSource.name }}</strong></template>
+              <template #target><strong>{{ mergeTarget.name }}</strong></template>
+            </I18nText>
             <PrksInlineMessage
               v-if="mergeError"
               id="tags-page-merge-error"
@@ -557,17 +551,17 @@ onUnmounted(() => {
                 :disabled="actionBusy('merge') || actionBlocked('merge')"
                 @click="backToMergePick"
               >
-                Back
+                {{ t('common.action.back') }}
               </PrksButton>
               <PrksButton
                 id="tags-page-merge-confirm-btn"
                 variant="primary"
                 :busy="actionBusy('merge')"
                 :disabled="actionBlocked('merge')"
-                busy-label="Merging…"
+                :busy-label="t('tags.mergingBusy')"
                 @click="confirmMerge"
               >
-                Merge
+                {{ t('tags.merge') }}
               </PrksButton>
             </div>
           </div>

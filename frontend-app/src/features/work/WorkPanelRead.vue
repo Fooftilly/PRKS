@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
+import I18nText from '../../i18n/I18nText'
+import { roleLabel, workStatusLabel } from '../../domain/labels'
+import { isWorkStatus } from '../../domain/work-status'
 import { computed } from 'vue'
 import WorkCitation from '../citations/WorkCitation.vue'
 import { workPanelBibFields, type WorkPanelPerson, type WorkPanelReadModel } from './panel-read'
@@ -57,6 +61,10 @@ function statusClass(status: string): string {
   return status.replace(/[^A-Za-z0-9 ]+/g, ' ').trim().replace(/\s+/g, ' ')
 }
 
+function statusText(status: string): string {
+  return isWorkStatus(status) ? workStatusLabel(status) : status
+}
+
 function peopleGroups(people: readonly WorkPanelPerson[]): { role: string; people: WorkPanelPerson[] }[] {
   const order: string[] = []
   const groups = new Map<string, WorkPanelPerson[]>()
@@ -102,40 +110,40 @@ function publisherHref(value: string): string {
   <Teleport v-if="slots.identity" to="[data-prks-role='work-panel-identity']">
     <p class="card-title">{{ model.display.title }}</p>
     <div class="card-heading-row card-heading-row--wrap">
-      <span class="meta-row">Status</span>
+      <span class="meta-row">{{ t('work.panel.status') }}</span>
       <span class="status-badge" :class="statusClass(model.display.status)">
         <span
           v-if="model.display.statusIcon"
           class="prks-icon prks-icon--sm status-badge__icon"
           :data-lucide="model.display.statusIcon"
         ></span>
-        {{ model.display.status }}
+        {{ statusText(model.display.status) }}
       </span>
     </div>
     <div class="card-heading-row card-heading-row--wrap">
-      <span class="meta-row">Document type</span>
+      <span class="meta-row">{{ t('work.panel.docType') }}</span>
       <span
         class="doc-type-badge"
         :style="{
           '--doc-type-color': model.display.docType.color,
           '--doc-type-border': model.display.docType.border,
         }"
-        :title="`BibTeX type: @${model.display.docType.value}`"
+        :title="t('work.panel.bibtexType', { type: model.display.docType.value })"
         >{{ model.display.docType.label }}</span
       >
     </div>
   </Teleport>
 
   <Teleport v-if="slots.dates" to="[data-prks-role='work-panel-dates']">
-    <p v-if="model.display.year" class="meta-row"><strong>Year:</strong> {{ model.display.year }}</p>
+    <p v-if="model.display.year" class="meta-row"><strong>{{ t('work.panel.year') }}</strong> {{ model.display.year }}</p>
     <p v-if="model.display.showPublishedDate && model.display.publishedDisplay" class="meta-row">
-      <strong>Published:</strong> {{ model.display.publishedDisplay }}
+      <strong>{{ t('work.panel.published') }}</strong> {{ model.display.publishedDisplay }}
     </p>
   </Teleport>
 
   <Teleport v-if="slots.bib" to="[data-prks-role='work-bib-rows']">
     <p v-for="field in workPanelBibFields(model.display)" :key="field.field" class="meta-row">
-      <strong>{{ field.label }}:</strong>
+      <strong>{{ t('work.panel.fieldLabel', { label: field.label }) }}</strong>
       <a v-if="field.field === 'publisher'" class="route-sidebar__link" :href="publisherHref(field.value)">{{
         field.value
       }}</a>
@@ -145,17 +153,17 @@ function publisherHref(value: string): string {
 
   <Teleport v-if="slots.source" to="[data-prks-role='work-panel-source']">
     <p v-if="model.display.showOriginalUrl" class="meta-row">
-      <strong>Original URL:</strong>
+      <strong>{{ t('work.panel.sourceUrlLabel') }}</strong>
       <a v-if="model.display.sourceUrlHref" :href="model.display.sourceUrlHref" target="_blank" rel="noopener noreferrer">{{ model.display.sourceUrl }}</a>
       <template v-else> {{ model.display.sourceUrl }}</template>
     </p>
-    <p v-if="model.display.abstract" class="meta-row"><strong>Abstract:</strong> {{ model.display.abstract }}</p>
+    <p v-if="model.display.abstract" class="meta-row"><strong>{{ t('work.panel.abstract') }}</strong> {{ model.display.abstract }}</p>
     <p
       v-if="!model.display.hasBibliographicText"
       class="meta-row meta-row--muted-italic"
       data-prks-role="work-meta-empty"
     >
-      No metadata available.
+      {{ t('work.panel.noMetadata') }}
     </p>
   </Teleport>
 
@@ -164,9 +172,9 @@ function publisherHref(value: string): string {
   </Teleport>
 
   <Teleport v-if="slots.people" to="[data-prks-role='work-people-read']">
-    <p v-if="model.display.people.length === 0" class="meta-row work-linked-persons__empty">No persons linked.</p>
+    <p v-if="model.display.people.length === 0" class="meta-row work-linked-persons__empty">{{ t('work.panel.noPeople') }}</p>
     <div v-for="group in peopleGroups(model.display.people)" :key="group.role" class="work-linked-persons__role">
-      <h4 class="work-linked-persons__role-title">{{ group.role }}</h4>
+      <h4 class="work-linked-persons__role-title">{{ roleLabel(group.role) }}</h4>
       <div class="tag-cloud">
         <span
           v-for="person in group.people"
@@ -176,7 +184,7 @@ function publisherHref(value: string): string {
           <a
             class="work-linked-persons__chip-link"
             :href="personHref(person.personId)"
-            :title="person.displayName !== person.canonicalName ? `Profile: ${person.canonicalName}` : undefined"
+            :title="person.displayName !== person.canonicalName ? t('work.panel.profile', { name: person.canonicalName }) : undefined"
           >
             <span class="prks-icon prks-icon--sm" data-lucide="user"></span>
             {{ person.displayName }}
@@ -187,7 +195,7 @@ function publisherHref(value: string): string {
   </Teleport>
 
   <Teleport v-if="slots.tags" to="[data-prks-role='work-tags-read']">
-    <span v-if="model.display.tags.length === 0" class="work-tags-empty">No tags yet.</span>
+    <span v-if="model.display.tags.length === 0" class="work-tags-empty">{{ t('work.panel.noTags') }}</span>
     <span
       v-for="tag in model.display.tags"
       :key="tag.id || tag.name"
@@ -200,14 +208,14 @@ function publisherHref(value: string): string {
 
   <Teleport v-if="slots.folder" to="[data-prks-role='work-folder-read']">
     <template v-if="model.display.folder && model.display.folder.id">
-      <span class="meta-row">Folder:</span>
+      <span class="meta-row">{{ t('work.panel.folder') }}</span>
       <a class="route-sidebar__link" :href="folderHref(model.display.folder.id)">{{ model.display.folder.title }}</a>
     </template>
-    <span v-else class="meta-row">Not in a folder</span>
+    <span v-else class="meta-row">{{ t('work.panel.noFolder') }}</span>
   </Teleport>
 
   <Teleport v-if="slots.playlist" to="[data-prks-role='work-playlist-read']">
-    <template v-if="model.display.playlist">Current: <strong>{{ model.display.playlist.title }}</strong></template>
-    <template v-else>Not in a playlist.</template>
+    <I18nText v-if="model.display.playlist" keypath="work.panel.playlist"><template #title><strong>{{ model.display.playlist.title }}</strong></template></I18nText>
+    <template v-else>{{ t('work.panel.noPlaylist') }}</template>
   </Teleport>
 </template>

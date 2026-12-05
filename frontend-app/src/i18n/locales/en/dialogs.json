@@ -1,0 +1,21 @@
+{
+  "notice": "Notice",
+  "ok": "OK",
+  "confirm": "Confirm",
+  "help": "Help",
+  "alreadyLinked": {
+    "title": "Already linked",
+    "message": "This person is already linked as {{role}}."
+  },
+  "deleteAnnotation": {
+    "title": "Delete annotation?",
+    "message": "This annotation and any comment on it will be permanently deleted.",
+    "fallback": "Delete this annotation and any comment on it?"
+  },
+  "discard": {
+    "title": "Discard unsaved changes?",
+    "message": "Your unsaved changes will be discarded.",
+    "confirm": "Discard changes",
+    "keep": "Keep editing"
+  }
+}

@@ -49,7 +49,7 @@ function actions(over: Partial<ReviewActions> = {}, loads: RecoveryDetails[] = [
 }
 
 async function open(a: ReviewActions) {
-  const wrapper = mount(EditorRecoveryReview, { props: { subject: 'Research Notes', entityTitle: 'A Work', actions: a }, attachTo: document.body })
+  const wrapper = mount(EditorRecoveryReview, { props: { subject: 'researchNotes', entityTitle: 'A Work', actions: a }, attachTo: document.body })
   await flushPromises()
   return wrapper
 }

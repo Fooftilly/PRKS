@@ -5,6 +5,8 @@ import shutil
 import subprocess
 import unittest
 
+from tests.english_messages import with_english
+
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _FRONTEND = os.path.join(_PROJECT_DIR, "frontend")
 _INDEX = os.path.join(_FRONTEND, "index.html")
@@ -273,9 +275,9 @@ class FrontendWorkspaceTabsTests(unittest.TestCase):
         self.assertIn("exact 720px stacked uses drawer", proc.stdout)
         self.assertIn("exact 720px stacked is not side", proc.stdout)
 
-        reading = _read(os.path.join(
+        reading = with_english(_read(os.path.join(
             _PROJECT_DIR, "frontend-app", "src", "features", "settings", "SettingsReading.vue"
-        ))
+        )))
         self.assertIn("Research notes beside PDF when narrow", reading)
         self.assertNotIn("Research notes beside PDF on mobile", reading)
         self.assertNotIn("Research notes beside PDF on mobile", index)
@@ -354,7 +356,7 @@ class FrontendWorkspaceTabsTests(unittest.TestCase):
         self.assertIn("prksWorkspaceOpenTabMenu", _read(
             os.path.join(_PROJECT_DIR, "frontend-app", "src", "workspace-shell", "intents.ts")
         ))
-        self.assertIn("Pane actions", header)
+        self.assertIn("Pane actions", with_english(header))
         menu = _read(os.path.join(_FRONTEND, "js", "workspace-tab-menu.js"))
         self.assertNotIn("type: 'split'", menu)
         self.assertIn("Open in split view", menu)
@@ -453,10 +455,11 @@ class FrontendWorkspaceTabsTests(unittest.TestCase):
         confirm = ui.split("function prksConfirmUnsavedRouteLeave(options)", 1)[1].split(
             "const PRKS_STANDALONE_PAGE_MODAL_CLOSERS", 1
         )[0]
-        self.assertIn("cancelLabel: 'Keep editing'", confirm)
-        self.assertIn("confirmLabel: 'Discard changes'", confirm)
+        confirm = with_english(confirm)
+        self.assertIn("cancelLabel: prksI18n.t('Keep editing')", confirm)
+        self.assertIn("confirmLabel: prksI18n.t('Discard changes')", confirm)
         self.assertNotIn("window.confirm", confirm)
-        person = _read(os.path.join(_FRONTEND, "js", "components", "people.js"))
+        person = with_english(_read(os.path.join(_FRONTEND, "js", "components", "people.js")))
         self.assertIn("function prksAssessPersonProfileLeave", person)
         self.assertIn("prksPersonProfileDraftIsDirty(ctx, person)", person)
         self.assertIn("id: 'person-profile'", person)
@@ -464,7 +467,7 @@ class FrontendWorkspaceTabsTests(unittest.TestCase):
         self.assertIn("function prksAssessWorkMetadataLeave", ui)
         self.assertIn("prksWorkMetaDraftIsDirty(ctx, work)", ui)
         self.assertIn("id: 'work-metadata'", ui)
-        self.assertIn("Discard metadata changes?", ui)
+        self.assertIn("Discard metadata changes?", with_english(ui))
 
         ws = _read(_WS)
         self.assertIn("function runLeave(", ws)

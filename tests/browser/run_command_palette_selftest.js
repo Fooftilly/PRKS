@@ -507,6 +507,7 @@ function runScript(rel) {
     vm.runInNewContext(code, sandbox, { filename: file });
 }
 
+runScript('frontend/js/i18n.js');
 runScript('frontend/js/route-model.js');
 runScript('frontend/js/navigation.js');
 runScript('frontend/js/search-query-codec.js');

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
+import I18nText from '../../i18n/I18nText'
 import { computed, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { deploymentSettingsErrorMessage, getDeploymentSettings } from '../../api/deployment-settings'
@@ -42,32 +44,30 @@ const settings = computed(() => query.data.value?.settings ?? [])
 const changed = computed(() => settings.value.filter((setting) => setting.source !== 'default').length)
 
 function sourceLabel(source: string): string {
-  if (source === 'default') return 'Default'
-  if (source === 'environment') return 'Set'
-  return `Set by ${source}`
+  if (source === 'default') return t('settings.deployment.source.default')
+  if (source === 'environment') return t('settings.deployment.source.environment')
+  return t('settings.deployment.source.other', { source })
 }
 const errorText = computed(() => (query.error.value ? deploymentSettingsErrorMessage(query.error.value) : ''))
 </script>
 
 <template>
-  <h4 class="prks-settings-panel__title">Deployment</h4>
+  <h4 class="prks-settings-panel__title">{{ t('settings.deployment.title') }}</h4>
   <section class="prks-settings-section" aria-labelledby="prks-settings-deployment-heading">
     <PrksSectionHeader id="prks-settings-deployment-heading">
-      How this PRKS runs <span class="prks-settings-scope">Whole installation</span>
+      {{ t('settings.deployment.heading') }} <span class="prks-settings-scope">{{ t('settings.scope.installation') }}</span>
     </PrksSectionHeader>
-    <p class="prks-settings-hint">
-      Whoever runs PRKS sets these on the computer or container that runs it: in its environment, the Compose
-      <code>.env</code> file or a secret file. PRKS reads them once at start, so a change needs a restart, and
-      nothing here can be changed in the browser. Secrets and paths on that computer show only that they are set.
-    </p>
-    <p class="prks-settings-hint">
-      To check a change before restarting, run <code>python prks_app.py config check</code> there.
-    </p>
+    <I18nText tag="p" class="prks-settings-hint" keypath="settings.deployment.hint">
+      <template #envFile><code translate="no">.env</code></template>
+    </I18nText>
+    <I18nText tag="p" class="prks-settings-hint" keypath="settings.deployment.checkHint">
+      <template #command><code translate="no">python prks_app.py config check</code></template>
+    </I18nText>
     <PrksInlineMessage v-if="errorText" tone="error" status>{{ errorText }}</PrksInlineMessage>
-    <p v-else-if="query.isPending.value" class="prks-settings-hint" aria-live="polite">Loading deployment settings…</p>
+    <p v-else-if="query.isPending.value" class="prks-settings-hint" aria-live="polite">{{ t('settings.deployment.loading') }}</p>
     <template v-else>
       <p id="prks-deployment-summary" class="prks-settings-hint">
-        {{ changed === 0 ? 'Every setting has its default.' : `${changed} of ${settings.length} settings are set; the rest have their defaults.` }}
+        {{ changed === 0 ? t('settings.deployment.allDefault') : t('settings.deployment.someSet', { count: changed, total: settings.length }) }}
       </p>
       <ul id="prks-deployment-settings" class="prks-deployment-list">
         <li v-for="setting in settings" :key="setting.key" class="prks-deployment-list__item" :data-prks-setting="setting.key">
@@ -81,7 +81,7 @@ const errorText = computed(() => (query.error.value ? deploymentSettingsErrorMes
       </ul>
     </template>
     <div v-if="errorText" class="prks-form-actions">
-      <PrksButton @click="query.refetch()">Try again</PrksButton>
+      <PrksButton @click="query.refetch()">{{ t('settings.deployment.tryAgain') }}</PrksButton>
     </div>
   </section>
   <section
@@ -89,12 +89,10 @@ const errorText = computed(() => (query.error.value ? deploymentSettingsErrorMes
     class="prks-settings-section prks-settings-section--sep"
     aria-labelledby="prks-settings-api-docs-heading"
   >
-    <PrksSectionHeader id="prks-settings-api-docs-heading">API reference</PrksSectionHeader>
+    <PrksSectionHeader id="prks-settings-api-docs-heading">{{ t('settings.deployment.apiHeading') }}</PrksSectionHeader>
+    <p class="prks-settings-hint">{{ t('settings.deployment.apiHint') }}</p>
     <p class="prks-settings-hint">
-      Every PRKS HTTP route, with its parameters, request bodies and replies. Only the Library owner can open it.
-    </p>
-    <p class="prks-settings-hint">
-      <a id="prks-api-docs-link" href="/api/docs" target="_blank" rel="noopener noreferrer">Open the API reference</a>
+      <a id="prks-api-docs-link" href="/api/docs" target="_blank" rel="noopener noreferrer">{{ t('settings.deployment.apiLink') }}</a>
     </p>
   </section>
 </template>

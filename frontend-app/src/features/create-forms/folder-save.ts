@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import type { FolderDraft, PendingAttach } from './folder-effects'
 
 export interface FolderSaveDeps {
@@ -51,8 +52,8 @@ export function createFolderSaveGate() {
       } catch (error) {
         if (!isCurrentOpening()) return
         if (!deps.guardRefusal(error)) {
-          const message = error instanceof Error && error.message ? error.message : 'Could not create folder'
-          await deps.alert(message, 'Could not save')
+          const message = error instanceof Error && error.message ? error.message : t('createForms.folder.createFailed')
+          await deps.alert(message, t('common.dialogTitle.couldNotSave'))
         }
         return
       } finally {

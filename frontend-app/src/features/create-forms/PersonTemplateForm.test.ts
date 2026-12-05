@@ -2,7 +2,7 @@ import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import PersonTemplateForm from './PersonTemplateForm.vue'
-import { PERSON_TEMPLATE_FIELDS, PERSON_TEMPLATE_HELP_TEXT } from './person-template/template'
+import { PERSON_TEMPLATE_FIELDS, personTemplateHelpText } from './person-template/template'
 
 interface StubWindow {
   openModal?: (id: string) => void
@@ -175,13 +175,13 @@ describe('Edit Profile Using Template form', () => {
     expect(guide.getAttribute('aria-label')).toBe('Copy template field guide')
     guide.click()
     await flush()
-    expect(writeText).toHaveBeenLastCalledWith(PERSON_TEMPLATE_HELP_TEXT)
+    expect(writeText).toHaveBeenLastCalledWith(personTemplateHelpText())
     expect(feedback().textContent).toBe('Template field guide copied.')
     expect(guide.getAttribute('aria-label')).toBe('Copied')
     expect(guide.classList.contains('inline-action-btn--copied')).toBe(true)
     both.click()
     await flush()
-    expect(writeText).toHaveBeenLastCalledWith(`${area().value.trim()}\n\n${PERSON_TEMPLATE_HELP_TEXT}`)
+    expect(writeText).toHaveBeenLastCalledWith(`${area().value.trim()}\n\n${personTemplateHelpText()}`)
     expect(feedback().textContent).toBe('Template + field guide copied.')
     expect(guide.getAttribute('aria-label')).toBe('Copy template field guide')
     vi.advanceTimersByTime(1500)

@@ -153,7 +153,7 @@ class CitationExportLimitTests(unittest.TestCase):
 class CitationStyleRegistryTests(unittest.TestCase):
     def test_the_vue_registry_lists_the_same_styles_in_the_same_order(self):
         source = (_ROOT / "frontend-app" / "src" / "features" / "citations" / "styles.ts").read_text(encoding="utf-8")
-        self.assertEqual(re.findall(r"\{ id: '([^']+)', label:", source), list(CITATION_STYLES))
+        self.assertEqual(re.findall(r"\{ id: '([^']+)', (?:label:|get label)", source), list(CITATION_STYLES))
         self.assertIn(f"DEFAULT_CITATION_STYLE = '{DEFAULT_CITATION_STYLE}'", source)
 
     def test_every_style_is_vendored_and_registered(self):

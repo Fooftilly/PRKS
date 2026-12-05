@@ -3,14 +3,14 @@
 export const SETTINGS_NARROW_MEDIA_QUERY = '(max-width: 640px)'
 
 export const SETTINGS_CATEGORIES = [
-  { id: 'general', label: 'General' },
-  { id: 'reading', label: 'Reading & layout' },
-  { id: 'export', label: 'Export' },
-  { id: 'backup', label: 'Backup' },
-  { id: 'storage', label: 'Storage' },
-  { id: 'maintenance', label: 'Maintenance' },
-  { id: 'diagnostics', label: 'Diagnostics' },
-  { id: 'deployment', label: 'Deployment' },
+  { id: 'general', labelKey: 'settings.category.general' },
+  { id: 'reading', labelKey: 'settings.category.reading' },
+  { id: 'export', labelKey: 'settings.category.export' },
+  { id: 'backup', labelKey: 'settings.category.backup' },
+  { id: 'storage', labelKey: 'settings.category.storage' },
+  { id: 'maintenance', labelKey: 'settings.category.maintenance' },
+  { id: 'diagnostics', labelKey: 'settings.category.diagnostics' },
+  { id: 'deployment', labelKey: 'settings.category.deployment' },
 ] as const
 
 export type SettingsCategoryId = (typeof SETTINGS_CATEGORIES)[number]['id']

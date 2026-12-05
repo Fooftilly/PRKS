@@ -1,3 +1,5 @@
+import { formatters, t } from '../i18n'
+
 export type ScopeLineOptions = {
   shown?: number | null
   total?: number | null
@@ -16,14 +18,14 @@ export function scopeLineParts(options: ScopeLineOptions): string[] {
   const filterOn = !!(options.filter && String(options.filter).trim())
 
   if (shownKnown && totalKnown && filterOn) {
-    parts.push(`${Number(options.shown)} of ${Number(options.total)} matching`)
+    parts.push(t('components.scopeLine.matching', { shown: Number(options.shown), total: Number(options.total) }))
   } else if (totalKnown) {
     const total = Number(options.total)
-    parts.push(label ? `${total} ${label}` : String(total))
+    parts.push(label ? t('components.scopeLine.total', { count: total, label }) : formatters().number(total))
   } else if (shownKnown && filterOn) {
-    parts.push(`${Number(options.shown)} matching`)
+    parts.push(t('components.scopeLine.matchingOnly', { count: Number(options.shown) }))
   } else if (options.unavailable) {
-    parts.push(options.unavailableText || 'Not available offline')
+    parts.push(options.unavailableText || t('components.scopeLine.unavailable'))
   }
 
   return parts

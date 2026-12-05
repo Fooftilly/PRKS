@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import unittest
 
-from tests.e2e.fixtures import seed_library
+from tests.e2e.fixtures import WORK_A_TITLE, seed_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium
 
 
@@ -54,6 +54,7 @@ class LanguageWorkflowTests(unittest.TestCase):
         page, context, collector = open_app_page(_BROWSER, server.origin)
         self.addCleanup(context.close)
         self.addCleanup(collector.assert_clean)
+        self.server = server
         return page
 
     def reload(self, page):
@@ -87,10 +88,50 @@ class LanguageWorkflowTests(unittest.TestCase):
         self.open_settings(page)
         self.assertEqual(page.locator("#prks-settings-language").input_value(), "en-XA")
         self.assertIn("⟦", page.locator("#prks-settings-language-help").inner_text())
-        self.assertEqual(page.evaluate(_UNSEEN, _LAYOUT_SELECTORS), [])
-        self.assertEqual(page.evaluate(_OVERFLOW, _LAYOUT_SELECTORS), [])
+        for surface in ("#sidebar", "#prks-top-ribbon", "#prks-settings-nav"):
+            self.assertIn("⟦", page.locator(surface).inner_text(), surface)
+        tabs = page.locator("#prks-settings-nav .prks-settings-nav__item")
+        for index in range(tabs.count()):
+            tabs.nth(index).click()
+            self.assertEqual(page.evaluate(_UNSEEN, _LAYOUT_SELECTORS[:-1]), [], tabs.nth(index).inner_text())
+            self.assertEqual(page.evaluate(_OVERFLOW, _LAYOUT_SELECTORS), [], tabs.nth(index).inner_text())
+        self.assertIn("⟦", page.locator(".prks-workspace-split-btn__label").inner_text())
+        tabs.first.click()
+        page.locator("#prks-settings-language").select_option("en")
+        self.assertEqual(page.locator(".prks-workspace-split-btn__label").inner_text(), "Split")
+        page.evaluate("() => localStorage.setItem('prks.locale', 'en-XA')")
         page.set_viewport_size({"width": 390, "height": 844})
         self.reload(page)
         narrow = ["#prks-top-ribbon", ".prks-workspace-tabs-shell"]
         self.assertEqual(page.evaluate(_UNSEEN, narrow), [])
         self.assertEqual(page.evaluate(_OVERFLOW, narrow), [])
+
+    def test_pseudo_locale_keeps_the_create_dialogs_readable(self):
+        page = self.start()
+        page.evaluate("() => localStorage.setItem('prks.locale', 'en-XA')")
+        self.reload(page)
+        for modal in ("work-modal", "folder-modal", "playlist-modal", "group-modal", "person-modal"):
+            page.evaluate("(id) => window.openModal(id)", modal)
+            dialog = page.locator(f"#{modal}")
+            dialog.wait_for(state="visible")
+            self.assertIn("⟦", dialog.locator(".modal-header").inner_text(), modal)
+            self.assertIn("⟦", dialog.locator("label").first.inner_text(), modal)
+            parts = [f"#{modal} .modal-header", f"#{modal} label", f"#{modal} button"]
+            self.assertEqual(page.evaluate(_OVERFLOW, parts), [], modal)
+            page.keyboard.press("Escape")
+            dialog.wait_for(state="hidden")
+
+    def test_language_change_keeps_route_title_and_repaints_shortcut(self):
+        page = self.start()
+        page.goto(self.server.origin + "/#/works/" + self.server.ids["work_a"])
+        page.wait_for_function("(title) => document.title.includes(title)", arg=WORK_A_TITLE)
+        title = page.evaluate("() => document.title")
+        hint = page.locator("[data-palette-shortcut-hint]")
+        english_hint = hint.inner_text()
+        page.evaluate("() => window.prksI18n.setPreference('en-XA')")
+        self.assertEqual(page.evaluate("() => document.title"), title)
+        page.wait_for_function("() => document.querySelector('[data-palette-shortcut-hint]').textContent.includes('⟦')")
+        page.evaluate("() => window.prksI18n.setPreference('en')")
+        self.assertEqual(page.evaluate("() => document.title"), title)
+        page.wait_for_function("(hint) => document.querySelector('[data-palette-shortcut-hint]').textContent === hint", arg=english_hint)
+        self.assertIn(english_hint, page.locator("#prks-command-palette-launch").get_attribute("aria-label"))

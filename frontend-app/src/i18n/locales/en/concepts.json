@@ -1,0 +1,67 @@
+{
+  "index": {
+    "unavailable": "Concepts not available offline",
+    "title": "Concepts",
+    "new": "New Concept",
+    "search": "Search concepts…",
+    "empty": "No Concepts yet.",
+    "autoHint": "Concepts are also created automatically when you type {{syntax}} in research notes.",
+    "noMatch": "No Concepts match “{{query}}”."
+  },
+  "row": {
+    "parent": "Parent: {{names}}",
+    "topLevel": "Top-level concept",
+    "subconcepts_one": "{{count}} subconcept",
+    "subconcepts_other": "{{count}} subconcepts",
+    "mentions_one": "{{count}} note mention",
+    "mentions_other": "{{count}} note mentions"
+  },
+  "detail": {
+    "unavailable": "Concept not available offline",
+    "notFound": "Concept not found.",
+    "back": "Back to Concepts",
+    "definition": "Definition",
+    "noDefinition": "No definition yet.",
+    "aliases": "Search keys / aliases",
+    "aliasCount_one": "{{count}} alias",
+    "aliasCount_other": "{{count}} aliases",
+    "noAliases": "No aliases.",
+    "parents": "Parent concepts",
+    "parentCount_one": "{{count}} parent",
+    "parentCount_other": "{{count}} parents",
+    "topLevel": "Top-level concept.",
+    "subconcepts": "Subconcepts",
+    "noSubconcepts": "No subconcepts.",
+    "mentions": "Mentioned in research notes",
+    "noMentions": "No research-note references."
+  },
+  "notice": {
+    "definition": "Not saved: this definition changed in another tab or on another device after you started editing. It now reads: {{current}}. Your text is below. Save replaces the current definition with it; Cancel keeps the current definition.",
+    "quoted": "“{{text}}”",
+    "empty": "(empty)",
+    "none": "(none)",
+    "aliases": "Not saved: this concept name or its aliases changed in another tab or on another device after you started editing. The current name is “{{name}}”; current aliases: {{aliases}}. Your aliases are below. Save again deliberately replaces the current alias list; Cancel keeps the latest aliases, including any old-name alias added by Rename.",
+    "nameAndAliases": "Not saved: this concept name and its aliases changed in another tab or on another device after you started editing. The current name is “{{name}}”; current aliases: {{aliases}}. Your name is below. Save renames the concept to it deliberately and keeps the current aliases; Cancel keeps the current name.",
+    "aliasesOnly": "Not saved: this concept’s aliases changed in another tab or on another device after you started editing. The current name is “{{name}}”; current aliases: {{aliases}}. Your name is below. Save renames the concept to it deliberately and keeps the current aliases; Cancel keeps the current name.",
+    "name": "Not saved: this concept name changed in another tab or on another device after you started editing. The current name is “{{name}}”. Your name is below. Save renames the concept to it deliberately; Cancel keeps the current name.",
+    "other": "Not saved: this concept changed in another tab or on another device after you started editing. The current name is “{{name}}”. Your name is below. Save renames the concept to it deliberately; Cancel keeps the current name."
+  },
+  "dialog": {
+    "couldNotRename": "Could not rename",
+    "renameTitle": "Rename Concept",
+    "deleteTitle": "Delete Concept?",
+    "deleteMessage": "Delete this Concept? Notes that still mention it will recreate a similarly named Concept on save.",
+    "stillReferenced": "This Concept is still referenced in research notes. Remove or replace those references before deleting it.",
+    "couldNotDelete": "Could not delete Concept.",
+    "cannotDelete": "Cannot delete Concept",
+    "couldNotEditDefinition": "Could not edit the definition",
+    "markdown": "Markdown",
+    "couldNotSaveDefinition": "Could not save the definition",
+    "couldNotEditAliases": "Could not edit these aliases",
+    "aliasHint": "One alias per line",
+    "couldNotSaveAliases": "Could not save these aliases",
+    "parentHint": "Parent Concept IDs, comma-separated",
+    "couldNotSaveParents": "Could not save these parents",
+    "offline": "This concept cannot be edited offline yet. Open it once while connected to PRKS so its synchronization state is prepared."
+  }
+}

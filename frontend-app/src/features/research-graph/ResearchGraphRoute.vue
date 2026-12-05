@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksDisclosureButton from '../../components/PrksDisclosureButton.vue'
@@ -35,7 +36,7 @@ onBeforeUnmount(() => {
       <div class="page-header__title-row">
         <h2 class="prks-page-title">
           <span v-if="headerIcon" class="work-html-slot" v-html="headerIcon"></span>
-          Research Graph
+          {{ t('graph.title') }}
         </h2>
       </div>
     </div>
@@ -43,31 +44,31 @@ onBeforeUnmount(() => {
       <label
         class="research-graph__find-label"
         :for="chrome?.findId || undefined"
-      >Find node</label>
+      >{{ t('graph.find') }}</label>
       <input
         :id="chrome?.findId || undefined"
         class="prks-input"
         type="search"
         autocomplete="off"
-        placeholder="Find node…"
+        :placeholder="t('graph.findPlaceholder')"
         data-prks-role="graph-find"
         role="combobox"
         aria-autocomplete="list"
         aria-expanded="false"
         :aria-controls="chrome?.resultsId || undefined"
       >
-      <PrksButton data-prks-role="graph-fit">Fit</PrksButton>
-      <PrksButton data-prks-role="graph-reset">Reset layout</PrksButton>
+      <PrksButton data-prks-role="graph-fit">{{ t('graph.fit') }}</PrksButton>
+      <PrksButton data-prks-role="graph-reset">{{ t('graph.reset') }}</PrksButton>
       <PrksDisclosureButton
         :expanded="false"
         :controls="chrome?.filtersPanelId"
         data-prks-role="graph-filters-toggle"
-      >Filters</PrksDisclosureButton>
+      >{{ t('graph.filters') }}</PrksDisclosureButton>
       <PrksDisclosureButton
         :expanded="false"
         :controls="chrome?.legendPanelId"
         data-prks-role="graph-legend-toggle"
-      >Legend</PrksDisclosureButton>
+      >{{ t('graph.legend') }}</PrksDisclosureButton>
     </div>
     <div
       :id="chrome?.resultsId || undefined"
@@ -89,52 +90,52 @@ onBeforeUnmount(() => {
       hidden
     >
       <div class="research-graph__filters">
-        <span class="research-graph__filter-group">Nodes</span>
-        <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="concepts" checked> <span>Concepts</span></label>
-        <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="positions" checked> <span>Positions</span></label>
-        <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="arguments" checked> <span>Arguments</span></label>
-        <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="works" checked> <span>Works</span></label>
-        <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="people" :checked="includePeople"> <span>People</span></label>
+        <span class="research-graph__filter-group">{{ t('graph.nodes') }}</span>
+        <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="concepts" checked> <span>{{ t('graph.filter.concepts') }}</span></label>
+        <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="positions" checked> <span>{{ t('graph.filter.positions') }}</span></label>
+        <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="arguments" checked> <span>{{ t('graph.filter.arguments') }}</span></label>
+        <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="works" checked> <span>{{ t('graph.filter.works') }}</span></label>
+        <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="people" :checked="includePeople"> <span>{{ t('graph.filter.people') }}</span></label>
       </div>
       <div class="research-graph__filters">
-        <span class="research-graph__filter-group">Relations</span>
-        <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="hierarchy" checked> <span>Hierarchy</span></label>
-        <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="responds" checked> <span>Responses</span></label>
-        <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="sources" checked> <span>Sources</span></label>
-        <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="mentions" checked> <span>Note mentions</span></label>
+        <span class="research-graph__filter-group">{{ t('graph.relations') }}</span>
+        <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="hierarchy" checked> <span>{{ t('graph.filter.hierarchy') }}</span></label>
+        <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="responds" checked> <span>{{ t('graph.filter.responses') }}</span></label>
+        <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="sources" checked> <span>{{ t('graph.filter.sources') }}</span></label>
+        <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="mentions" checked> <span>{{ t('graph.filter.mentions') }}</span></label>
       </div>
     </div>
     <div
       :id="chrome?.legendPanelId || undefined"
       class="research-graph__aux-panel research-graph__legend"
       data-prks-role="graph-legend-panel"
-      aria-label="Graph legend"
+      :aria-label="t('graph.legendLabel')"
       hidden
     >
       <div class="research-graph__legend-group">
-        <span class="research-graph__filter-group">Nodes</span>
+        <span class="research-graph__filter-group">{{ t('graph.nodes') }}</span>
         <ul>
-          <li><span class="research-graph__legend-icon research-graph__legend-icon--concept" aria-hidden="true"><span class="work-html-slot" v-html="legendIcon('network')"></span></span> Concept</li>
-          <li><span class="research-graph__legend-icon research-graph__legend-icon--position" aria-hidden="true"><span class="work-html-slot" v-html="legendIcon('flag')"></span></span> Position</li>
-          <li><span class="research-graph__legend-icon research-graph__legend-icon--argument" aria-hidden="true"><span class="work-html-slot" v-html="legendIcon('messages-square')"></span></span> Argument</li>
-          <li><span class="research-graph__legend-icon research-graph__legend-icon--stance" aria-hidden="true"><span class="work-html-slot" v-html="legendIcon('messages-square')"></span></span> Stance</li>
-          <li><span class="research-graph__legend-icon research-graph__legend-icon--work" aria-hidden="true"><span class="work-html-slot" v-html="legendIcon('file-text')"></span></span> Work</li>
-          <li><span class="research-graph__legend-icon research-graph__legend-icon--person" aria-hidden="true"><span class="work-html-slot" v-html="legendIcon('user')"></span></span> Person</li>
+          <li><span class="research-graph__legend-icon research-graph__legend-icon--concept" aria-hidden="true"><span class="work-html-slot" v-html="legendIcon('network')"></span></span> {{ t('graph.kind.concept') }}</li>
+          <li><span class="research-graph__legend-icon research-graph__legend-icon--position" aria-hidden="true"><span class="work-html-slot" v-html="legendIcon('flag')"></span></span> {{ t('graph.kind.position') }}</li>
+          <li><span class="research-graph__legend-icon research-graph__legend-icon--argument" aria-hidden="true"><span class="work-html-slot" v-html="legendIcon('messages-square')"></span></span> {{ t('graph.kind.argument') }}</li>
+          <li><span class="research-graph__legend-icon research-graph__legend-icon--stance" aria-hidden="true"><span class="work-html-slot" v-html="legendIcon('messages-square')"></span></span> {{ t('graph.kind.stance') }}</li>
+          <li><span class="research-graph__legend-icon research-graph__legend-icon--work" aria-hidden="true"><span class="work-html-slot" v-html="legendIcon('file-text')"></span></span> {{ t('graph.kind.work') }}</li>
+          <li><span class="research-graph__legend-icon research-graph__legend-icon--person" aria-hidden="true"><span class="work-html-slot" v-html="legendIcon('user')"></span></span> {{ t('graph.kind.person') }}</li>
         </ul>
       </div>
       <div class="research-graph__legend-group">
-        <span class="research-graph__filter-group">Relations</span>
+        <span class="research-graph__filter-group">{{ t('graph.relations') }}</span>
         <ul>
-          <li><span class="research-graph__line research-graph__line--hierarchy"></span> Hierarchy</li>
-          <li><span class="research-graph__line research-graph__line--responds"></span> Response</li>
-          <li><span class="research-graph__line research-graph__line--source"></span> Source</li>
-          <li><span class="research-graph__line research-graph__line--mentions"></span> Note mention</li>
-          <li><span class="research-graph__line research-graph__line--author"></span> Author</li>
+          <li><span class="research-graph__line research-graph__line--hierarchy"></span> {{ t('graph.relation.hierarchy') }}</li>
+          <li><span class="research-graph__line research-graph__line--responds"></span> {{ t('graph.relation.response') }}</li>
+          <li><span class="research-graph__line research-graph__line--source"></span> {{ t('graph.relation.source') }}</li>
+          <li><span class="research-graph__line research-graph__line--mentions"></span> {{ t('graph.relation.mention') }}</li>
+          <li><span class="research-graph__line research-graph__line--author"></span> {{ t('graph.relation.author') }}</li>
         </ul>
       </div>
     </div>
     <div data-prks-role="graph-body">
-      <PrksInlineMessage v-if="graphUnavailable" status>Graph UI unavailable.</PrksInlineMessage>
+      <PrksInlineMessage v-if="graphUnavailable" status>{{ t('graph.unavailable') }}</PrksInlineMessage>
       <template v-else>
         <div class="research-graph__stage" data-prks-role="graph-stage">
           <div class="prks-panel research-graph__canvas-wrap">
@@ -142,12 +143,12 @@ onBeforeUnmount(() => {
               class="research-graph__canvas"
               data-prks-role="graph-canvas"
               role="img"
-              aria-label="Research relationship graph"
+              :aria-label="t('graph.canvas')"
             ></div>
           </div>
         </div>
         <p class="meta-row" role="status" data-prks-role="graph-derived-off" hidden>
-          Note-mention edges unavailable. Canonical relationships still shown.
+          {{ t('graph.derivedOff') }}
         </p>
       </template>
     </div>

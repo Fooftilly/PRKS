@@ -3,6 +3,7 @@
  * The pdf runtime owns the session. This module only mounts the surface
  * and forwards intents.
  */
+import { t } from '../../i18n'
 import { h, reactive, render } from 'vue'
 import {
   intentCloseWorkPdfAnnotationPopup,
@@ -203,8 +204,8 @@ export async function assessAnnotationCommentLeave(ctx: unknown): Promise<LeaveA
   const confirm = window.prksConfirmUnsavedRouteLeave
   if (typeof confirm !== 'function') return blocked
   const ok = await confirm({
-    title: 'Discard comment?',
-    message: 'Your unsaved annotation comment will be discarded.',
+    title: t('work.annotations.discardTitle'),
+    message: t('work.annotations.discardBody'),
   })
   return ok ? null : blocked
 }

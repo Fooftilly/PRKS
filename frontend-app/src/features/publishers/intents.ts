@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import { MutationObserver, type QueryClient } from '@tanstack/vue-query'
 import { PRKS_API_FALLBACK_ERROR, PrksApiError } from '../../api/http'
 import {
@@ -30,11 +31,11 @@ export interface PublishersIntents {
   remove(publisherId: string, name: string): Promise<PublishersActionOutcome>
 }
 
-const CREATE_FAILURE = 'Could not add publisher.'
-const ADD_FAILURE = 'Could not add alias.'
-const REMOVE_ALIAS_FAILURE = 'Could not remove alias.'
-const DELETE_FAILURE = 'Could not delete publisher.'
-const OFFLINE_MESSAGE = 'Publishers require a connection to PRKS.'
+const CREATE_FAILURE = (): string => t('publishers.error.create')
+const ADD_FAILURE = (): string => t('aliases.error.add')
+const REMOVE_ALIAS_FAILURE = (): string => t('aliases.error.remove')
+const DELETE_FAILURE = (): string => t('publishers.error.delete')
+const OFFLINE_MESSAGE = (): string => t('publishers.error.offline')
 
 function quiet(): PublishersActionOutcome {
   return { status: 'quiet' }
@@ -58,7 +59,7 @@ function actionMessage(err: unknown, fallback: string): string {
 
 /** True when the offline runtime refused the write and already told the user. */
 function offlineBlocked(): boolean {
-  return window.prksOfflineGuardMutation?.(OFFLINE_MESSAGE) === true
+  return window.prksOfflineGuardMutation?.(OFFLINE_MESSAGE()) === true
 }
 
 export function ownsPublishers(
@@ -117,18 +118,18 @@ export function browserPublishersIntents(
     async create(name) {
       const next = String(name || '').trim()
       if (!ownsPublishers(owner, generation) || !next) return quiet()
-      return write(() => createPublisher(next), CREATE_FAILURE)
+      return write(() => createPublisher(next), CREATE_FAILURE())
     },
 
     async addAlias(publisherId, alias) {
       const next = String(alias || '').trim()
       if (!ownsPublishers(owner, generation) || !publisherId || !next) return quiet()
-      return write(() => addPublisherAlias(publisherId, next), ADD_FAILURE)
+      return write(() => addPublisherAlias(publisherId, next), ADD_FAILURE())
     },
 
     async removeAlias(publisherId, alias) {
       if (!ownsPublishers(owner, generation) || !publisherId || !alias) return quiet()
-      return write(() => removePublisherAlias(publisherId, alias), REMOVE_ALIAS_FAILURE)
+      return write(() => removePublisherAlias(publisherId, alias), REMOVE_ALIAS_FAILURE())
     },
 
     async remove(publisherId, name) {
@@ -137,12 +138,12 @@ export function browserPublishersIntents(
       if (typeof confirm !== 'function') return quiet()
       const label = name || publisherId
       const confirmed = await confirm({
-        title: `Delete publisher “${label}”?`,
-        message: 'Works are not changed. Alternate spellings (aliases) for this publisher group will be removed.',
-        confirmLabel: 'Delete publisher',
+        title: t('publishers.deleteConfirm.title', { name: label }),
+        message: t('publishers.deleteConfirm.message'),
+        confirmLabel: t('publishers.deletePublisher'),
       })
       if (!confirmed || !ownsPublishers(owner, generation)) return quiet()
-      return write(() => deletePublisher(publisherId), DELETE_FAILURE)
+      return write(() => deletePublisher(publisherId), DELETE_FAILURE())
     },
   }
 }

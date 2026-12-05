@@ -5,6 +5,8 @@ import os
 import re
 import unittest
 
+from tests.english_messages import with_english
+
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _FRONTEND = os.path.join(_PROJECT_DIR, "frontend")
 _INDEX = os.path.join(_FRONTEND, "index.html")
@@ -39,6 +41,10 @@ def _panel_source(name: str) -> str:
     return _read(os.path.join(_SETTINGS, name))
 
 
+def _panel_english(name: str) -> str:
+    return with_english(_panel_source(name))
+
+
 class SettingsCategoryStructureTests(unittest.TestCase):
     def test_shell_is_a_host_and_vue_owns_the_categories(self):
         html = _read(_INDEX)
@@ -47,7 +53,9 @@ class SettingsCategoryStructureTests(unittest.TestCase):
         self.assertNotIn('id="prks-restore-confirm-modal"', html)
         self.assertNotIn('id="prks-restore-confirm-input"', html)
         dialogs = _read(os.path.join(_SETTINGS, "SettingsDialogs.vue"))
-        self.assertIn('<ModalDialog id="prks-restore-confirm-modal" title="Replace library?">', dialogs)
+        self.assertIn(
+            '<ModalDialog id="prks-restore-confirm-modal" title="Replace library?">', with_english(dialogs)
+        )
         confirm = _read(os.path.join(_SETTINGS, "RestoreConfirmForm.vue"))
         self.assertIn('id="prks-restore-confirm-input"', confirm)
         self.assertIn('id="prks-restore-confirm-submit"', confirm)
@@ -70,15 +78,9 @@ class SettingsCategoryStructureTests(unittest.TestCase):
         self.assertIn("aria-labelledby", vue)
 
     def test_category_labels(self):
-        categories = _read(_CATEGORIES)
-        self.assertIn("label: 'General'", categories)
-        self.assertIn("label: 'Reading & layout'", categories)
-        self.assertIn("label: 'Export'", categories)
-        self.assertIn("label: 'Backup'", categories)
-        self.assertIn("label: 'Maintenance'", categories)
-        self.assertIn("label: 'Diagnostics'", categories)
-        self.assertIn("label: 'Storage'", categories)
-        self.assertIn("label: 'Deployment'", categories)
+        categories = with_english(_read(_CATEGORIES))
+        for label in ("General", "Reading & layout", "Export", "Backup", "Maintenance", "Diagnostics", "Storage", "Deployment"):
+            self.assertIn(f"labelKey: '{label}'", categories)
 
     def test_inactive_panels_stay_hidden_and_inert(self):
         panel = _read(_PANEL)
@@ -128,7 +130,7 @@ class SettingsCategoryStructureTests(unittest.TestCase):
         )
 
     def test_general_category_is_calm_first_impression(self):
-        general = _panel_source("SettingsGeneral.vue")
+        general = _panel_english("SettingsGeneral.vue")
         for noisy in ("Backup", "Restore", "Maintenance", "Diagnostics", "Linearize", "Rebuild"):
             self.assertNotIn(noisy, general)
         self.assertIn("Appearance", general)
@@ -139,13 +141,13 @@ class SettingsCategoryStructureTests(unittest.TestCase):
         self.assertIn('id="prks-bibtex-export-summary"', _panel_source("SettingsExport.vue"))
 
     def test_backup_separates_create_and_restore_headings(self):
-        backup = _panel_source("SettingsBackup.vue")
+        backup = _panel_english("SettingsBackup.vue")
         self.assertIn("Create backup", backup)
         self.assertIn("Restore backup", backup)
         self.assertLess(backup.index("Create backup"), backup.index("Restore backup"))
 
     def test_maintenance_has_non_alarming_intro(self):
-        maintenance = _panel_source("SettingsMaintenance.vue")
+        maintenance = _panel_english("SettingsMaintenance.vue")
         self.assertIn("normally unnecessary", maintenance)
         self.assertNotIn("danger", maintenance.lower())
         self.assertNotIn("delete", maintenance.lower())
@@ -156,14 +158,14 @@ class SettingsCategoryStructureTests(unittest.TestCase):
             self.assertNotIn(forbidden, maintenance.lower())
 
     def test_scope_badges_present(self):
-        vue = _vue_settings()
+        vue = with_english(_vue_settings())
         self.assertIn("Library-wide", vue)
         self.assertIn("This device", vue)
         backup = _panel_source("SettingsBackup.vue")
         self.assertNotIn("prks-settings-scope", backup)
 
     def test_reading_layout_clarifies_conditional_setting(self):
-        reading = _panel_source("SettingsReading.vue")
+        reading = _panel_english("SettingsReading.vue")
         self.assertIn("Research notes beside PDF when narrow", reading)
         self.assertIn("notes expand as a drawer by default", reading)
         self.assertIn("side-by-side sidecar", reading)
@@ -295,7 +297,7 @@ class SettingsCategoryJsTests(unittest.TestCase):
         self.assertNotIn("prksGetFocusedTabContext", nav)
 
     def test_bibtex_export_summary_derives_from_toggle_flags(self):
-        summary = _read(os.path.join(_SETTINGS, "bibtex-summary.ts"))
+        summary = with_english(_read(os.path.join(_SETTINGS, "bibtex-summary.ts")))
         export = _panel_source("SettingsExport.vue")
         self.assertIn("export function bibtexExportSummary(", summary)
         self.assertIn("fields included", summary)

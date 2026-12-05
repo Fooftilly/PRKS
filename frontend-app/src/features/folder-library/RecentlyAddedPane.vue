@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { useEventListener } from '@vueuse/core'
 import { computed, inject, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
@@ -46,14 +47,14 @@ const collectionClass = computed(() => {
   const fn = window.prksWorkBrowseCollectionClass
   return typeof fn === 'function'
     ? fn('prks-folder-library__grid')
-    : 'prks-folder-library__grid card-grid'
+    : 'prks-folder-library__grid card-grid' // i18n-exempt: CSS classes
 })
 
 const waitingFirstFetch = computed(() => props.loading && !props.works)
 
 function cardSubtitle(work: RecentlyAddedWork): string {
   const dateLabel = recentlyAddedDateLabel(work.created_at)
-  return dateLabel ? `Added ${dateLabel}` : ''
+  return dateLabel ? t('folders.recent.added', { date: dateLabel }) : ''
 }
 
 const { release } = useWorkCardCollection(collectionEl, {
@@ -83,7 +84,7 @@ defineExpose({ releaseThumbs: () => release() })
       ref="collectionEl"
       :class="collectionClass"
     >
-      <PrksInlineMessage v-if="unavailable">Recently added is not available offline.</PrksInlineMessage>
+      <PrksInlineMessage v-if="unavailable">{{ t('folders.recent.unavailable') }}</PrksInlineMessage>
       <template v-else-if="!waitingFirstFetch">
         <PrksWorkCard
           v-for="work in filtered"
@@ -92,19 +93,19 @@ defineExpose({ releaseThumbs: () => release() })
           :options="workCardThumbOptions(offlineCached, { subtitle: cardSubtitle(work) })"
         />
         <PrksInlineMessage v-if="!filtered.length && filterQuery.trim()">
-          No files match your search.
+          {{ t('folders.recent.noMatch') }}
         </PrksInlineMessage>
         <div v-else-if="!filtered.length" class="prks-folder-tree__empty-state">
-          <PrksInlineMessage>No files in the library yet.</PrksInlineMessage>
+          <PrksInlineMessage>{{ t('folders.recent.empty') }}</PrksInlineMessage>
           <p class="prks-folder-tree__empty-hint">
-            Add a PDF or a reference with New File. PDFs to sort later can wait in Processing.
+            {{ t('folders.recent.hint') }}
           </p>
           <PrksButton
             variant="primary"
             class="prks-folder-tree__create-btn"
             data-prks-role="new-work-from-recently-added"
           >
-            New File
+            {{ t('folders.recent.newFile') }}
           </PrksButton>
         </div>
       </template>

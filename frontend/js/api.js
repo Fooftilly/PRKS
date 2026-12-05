@@ -12,6 +12,20 @@ function prksEscapeHtml(s) {
 
 window.prksEscapeHtml = prksEscapeHtml;
 
+/**
+ * Message `key` as escaped HTML. Each `html` value is markup the caller built
+ * and escaped; it fills its placeholder unchanged. Plain `params` are text.
+ */
+function prksTHtml(key, html, params) {
+    const marks = {};
+    for (const name of Object.keys(html || {})) marks[name] = `\u0001${name}\u0001`;
+    let out = prksEscapeHtml(window.prksI18n.t(key, Object.assign({}, params, marks)));
+    for (const name of Object.keys(marks)) out = out.split(marks[name]).join(html[name]);
+    return out;
+}
+
+window.prksTHtml = prksTHtml;
+
 const PRKS_API_ERROR_SOURCES = {
     works: 'works.fetch',
     folders: 'folders.fetch',
@@ -811,7 +825,7 @@ async function mergeTags(sourceTagId, targetTagId) {
         await prksMergeTagDurably(sourceTagId, targetTagId);
     } catch (error) {
         if (typeof prksTagVocabularyMessage === 'function') {
-            throw new Error(prksTagVocabularyMessage(error, 'merge these tags'));
+            throw new Error(prksTagVocabularyMessage(error, 'merge'));
         }
         throw error;
     }

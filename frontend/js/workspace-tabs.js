@@ -2482,30 +2482,31 @@
         const visual =
             typeof production.visualTiled === 'function' ? production.visualTiled() : snap.mode === MODE_TILED;
         const labelEl = btn.querySelector('.prks-workspace-split-btn__label');
+        const t = window.prksI18n.t;
         const narrowBlocked = hasTree && snap.mode === MODE_TILED && !visual;
         btn.classList.toggle('is-active', visual);
         btn.setAttribute('aria-pressed', visual ? 'true' : 'false');
         if (narrowBlocked) {
-            if (labelEl) labelEl.textContent = 'Show split';
-            btn.setAttribute('aria-label', 'Split unavailable at this width');
+            if (labelEl) labelEl.textContent = t('shell.tabs.showSplit');
+            btn.setAttribute('aria-label', t('shell.tabs.splitUnavailable'));
             btn.setAttribute('title', NARROW_SPLIT_MESSAGE);
             return;
         }
         if (visual) {
-            if (labelEl) labelEl.textContent = 'Hide split';
-            btn.setAttribute('aria-label', 'Hide split view');
-            btn.setAttribute('title', 'Hide split view');
+            if (labelEl) labelEl.textContent = t('shell.tabs.hideSplit');
+            btn.setAttribute('aria-label', t('shell.tabs.hideSplitView'));
+            btn.setAttribute('title', t('shell.tabs.hideSplitView'));
             return;
         }
         if (hasTree) {
-            if (labelEl) labelEl.textContent = 'Show split';
-            btn.setAttribute('aria-label', 'Show split view');
-            btn.setAttribute('title', 'Show split view');
+            if (labelEl) labelEl.textContent = t('shell.tabs.showSplit');
+            btn.setAttribute('aria-label', t('shell.tabs.showSplitView'));
+            btn.setAttribute('title', t('shell.tabs.showSplitView'));
             return;
         }
-        if (labelEl) labelEl.textContent = 'Split';
-        btn.setAttribute('aria-label', 'Open split view');
-        btn.setAttribute('title', 'Open a page beside the Main tab');
+        if (labelEl) labelEl.textContent = t('shell.tabs.split');
+        btn.setAttribute('aria-label', t('shell.tabs.openSplit'));
+        btn.setAttribute('title', t('shell.tabs.openSplitTitle'));
     }
 
     function announce(title, kind) {
@@ -2676,6 +2677,8 @@
         const list = document.getElementById('prks-workspace-tabs');
         if (!list || list.getAttribute('data-workspace-overflow-bound') === '1') return;
         list.setAttribute('data-workspace-overflow-bound', '1');
+        // The Split label depends on workspace state, so it repaints after a language change.
+        window.prksI18n.subscribe(paintSplitControl);
         list.addEventListener(
             'wheel',
             function (e) {

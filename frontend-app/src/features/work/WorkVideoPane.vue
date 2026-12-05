@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { computed } from 'vue'
 import {
   resolveWorkVideoEmbed,
@@ -17,9 +18,7 @@ const presentation = computed(() =>
 )
 const embedSrc = computed(() => (presentation.value.state === 'embed' ? presentation.value.src : ''))
 const linkHref = computed(() => (presentation.value.state === 'link' ? presentation.value.href : ''))
-const lead = computed(() =>
-  presentation.value.state === 'link' ? 'No embeddable video URL. ' : 'No embeddable video URL.',
-)
+const lead = computed(() => t('work.surface.noEmbed'))
 </script>
 
 <template>
@@ -29,14 +28,14 @@ const lead = computed(() =>
         :src="embedSrc"
         :allow="VIDEO_IFRAME_ALLOW"
         :referrerpolicy="VIDEO_IFRAME_REFERRER_POLICY"
-        :title="VIDEO_IFRAME_TITLE"
+        :title="VIDEO_IFRAME_TITLE()"
         allowfullscreen
       ></iframe>
     </div>
   </div>
   <div v-else class="work-pdf-pane work-pdf-pane--empty">
     <p class="work-pdf-empty">
-      {{ lead }}<a v-if="linkHref" :href="linkHref" target="_blank" rel="noopener">Open link</a>
+      {{ lead }}<template v-if="linkHref">{{ ' ' }}<a :href="linkHref" target="_blank" rel="noopener">{{ t('work.surface.openLink') }}</a></template>
     </p>
   </div>
 </template>

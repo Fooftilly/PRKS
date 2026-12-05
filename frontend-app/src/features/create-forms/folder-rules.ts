@@ -15,7 +15,7 @@ export function folderParentNormKey(parentId: string): string {
 /** Empty titles are stored as Untitled Folder, so the duplicate check uses that name. */
 export function effectiveFolderTitle(raw: string): string {
   const title = (raw || '').trim()
-  return title || 'Untitled Folder'
+  return title || 'Untitled Folder' // i18n-exempt: the stored default title
 }
 
 export function folderTitleConflicts(
@@ -31,5 +31,3 @@ export function folderTitleConflicts(
       folderParentNormKey(String(folder.parent_id || '')) === parentKey,
   )
 }
-
-export const FOLDER_TITLE_CONFLICT = 'A folder with this name already exists in this location.'

@@ -3,6 +3,8 @@ import os
 import re
 import unittest
 
+from tests.english_messages import with_english
+
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _FRONTEND = os.path.join(_PROJECT_DIR, "frontend")
 _INDEX = os.path.join(_FRONTEND, "index.html")
@@ -30,18 +32,19 @@ _AGENTS = os.path.join(_PROJECT_DIR, "frontend", "AGENTS.md")
 
 def _read(path: str) -> str:
     with open(path, encoding="utf-8") as fh:
-        return fh.read()
+        text = fh.read()
+    return with_english(text) if "frontend-app" in path else text
 
 
 class FrontendSavedViewsTests(unittest.TestCase):
     def test_module_and_chrome(self):
         html = _read(_INDEX)
-        catalog = _read(os.path.join(_PROJECT_DIR, "frontend-app", "src", "app-shell", "catalog.ts"))
+        catalog = (_read(os.path.join(_PROJECT_DIR, "frontend-app", "src", "app-shell", "catalog.ts")))
         sidebar = _read(os.path.join(_PROJECT_DIR, "frontend-app", "src", "app-shell", "SidebarNav.vue"))
         self.assertNotIn('/js/saved-views.js', html)
         self.assertFalse(os.path.exists(os.path.join(_FRONTEND, "js", "saved-views.js")))
         self.assertIn("href: '#/views'", catalog)
-        self.assertIn("label: 'Saved Views'", catalog)
+        self.assertIn("labelKey: 'Saved Views'", catalog)
         self.assertIn("LIBRARY_LINKS", sidebar)
         self.assertLess(catalog.find("href: '#/recent'"), catalog.find("href: '#/views'"))
         self.assertEqual(catalog.count("href: '#/views'"), 1)
@@ -56,7 +59,7 @@ class FrontendSavedViewsTests(unittest.TestCase):
         self.assertIn("'saved-views'", model)
         self.assertIn("'saved-view-detail'", model)
         self.assertIn("#/views", model)
-        search = _read(_SEARCH)
+        search = (_read(_SEARCH))
         self.assertIn("prks-save-view-btn", search)
         self.assertIn("Save View", search)
         api = _read(_API)
@@ -94,7 +97,7 @@ class FrontendSavedViewsTests(unittest.TestCase):
             self.assertNotIn(name, src)
         self.assertNotIn("prksDeleteSavedViewFromDetail", src)
         detail = _read(_SV_DETAIL)
-        search = _read(_SEARCH)
+        search = (_read(_SEARCH))
         for vue in (detail, search):
             self.assertIn("SearchResultsCollection", vue)
         self.assertNotIn("prksDeleteSavedViewFromDetail", _read(_SV_INTENTS))
@@ -110,7 +113,7 @@ class FrontendSavedViewsTests(unittest.TestCase):
         self.assertNotIn('style="display: contents"', detail)
         self.assertNotIn('style="display: contents"', search)
         self.assertIn("work-html-slot", search)
-        self.assertIn("confirmLabel: 'Delete Saved View'", _read(_SV_INTENTS))
+        self.assertIn("confirmLabel: t('Delete Saved View')", _read(_SV_INTENTS))
         self.assertIn("data-sv-delete-error", detail)
         self.assertIn("data-prks-saved-view-load-error", detail)
         policy = _read(os.path.join(_PROJECT_DIR, "tests", "e2e", "policy.py"))

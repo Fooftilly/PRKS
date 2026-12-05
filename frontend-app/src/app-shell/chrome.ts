@@ -1,4 +1,5 @@
 import { inject, type InjectionKey, type Ref } from 'vue'
+import { t, type PlainMessageKey } from '../i18n'
 
 /**
  * Published shell snapshot. `navigation.js` (`prksNoteShellChrome`) is the
@@ -17,7 +18,8 @@ export interface ShellChromeRoute {
 
 export interface ShellSyncQueue {
   count: number
-  ariaLabel: string
+  queued: number
+  conflicts: number
 }
 
 export interface ShellChromeSnapshot {
@@ -41,16 +43,16 @@ export type NavFamily = 'people' | 'research' | 'progress'
 
 export interface CreateAction {
   id: string
-  label: string
+  labelKey: PlainMessageKey
   icon: string
   modalId: string
 }
 
 export const CREATE_ACTIONS: readonly CreateAction[] = [
-  { id: 'new-file', label: 'New File', icon: 'file-plus', modalId: 'work-modal' },
-  { id: 'new-folder', label: 'New Folder', icon: 'folder', modalId: 'folder-modal' },
-  { id: 'new-person', label: 'New Person', icon: 'user', modalId: 'person-modal' },
-  { id: 'new-group', label: 'New Group', icon: 'users', modalId: 'group-modal' },
+  { id: 'new-file', labelKey: 'shell.create.newFile', icon: 'file-plus', modalId: 'work-modal' },
+  { id: 'new-folder', labelKey: 'shell.create.newFolder', icon: 'folder', modalId: 'folder-modal' },
+  { id: 'new-person', labelKey: 'shell.create.newPerson', icon: 'user', modalId: 'person-modal' },
+  { id: 'new-group', labelKey: 'shell.create.newGroup', icon: 'users', modalId: 'group-modal' },
 ]
 
 export const chromeKey: InjectionKey<Ref<ShellChromeSnapshot>> = Symbol('prks-app-chrome')
@@ -94,13 +96,13 @@ export function paletteShortcutHint(): string {
   try {
     const nav = navigator
     const platform = String(nav.platform || nav.userAgent || '')
-    return /Mac|iPhone|iPad|iPod/.test(platform) ? '⌘ K' : 'Ctrl K'
+    return t(/Mac|iPhone|iPad|iPod/.test(platform) ? 'shell.ribbon.paletteShortcutMac' : 'shell.ribbon.paletteShortcut')
   } catch {
-    return 'Ctrl K'
+    return t('shell.ribbon.paletteShortcut')
   }
 }
 
-function disclosureSpec(which: NavFamily): { prefKey: string; show?: string; hide?: string } | null {
+function disclosureSpec(which: NavFamily): { prefKey: string } | null {
   const spec = window.PRKS_NAV_DISCLOSURES?.[which]
   if (!spec || !spec.prefKey) return null
   return spec
@@ -115,9 +117,15 @@ export function disclosureContainsCurrent(which: NavFamily, route: ShellChromeRo
 }
 
 export function peopleToggleLabel(expanded: boolean): string {
-  const spec = disclosureSpec('people')
-  if (spec?.show && spec.hide) return expanded ? spec.hide : spec.show
-  return expanded ? 'Hide People shortcuts' : 'Show People shortcuts'
+  return expanded ? t('shell.nav.hidePeople') : t('shell.nav.showPeople')
+}
+
+/** The sync cue's accessible name, from the queued and conflicting counts. */
+export function syncQueueLabel(queue: ShellSyncQueue): string {
+  const parts: string[] = []
+  if (queue.queued > 0) parts.push(t('shell.ribbon.changesQueued', { count: queue.queued }))
+  if (queue.conflicts > 0) parts.push(t('shell.ribbon.changesNeedAttention', { count: queue.conflicts }))
+  return parts.join('; ')
 }
 
 /**

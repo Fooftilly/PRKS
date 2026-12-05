@@ -1,0 +1,41 @@
+{
+  "title": "Research Graph",
+  "find": "Find node",
+  "findPlaceholder": "Find node…",
+  "fit": "Fit",
+  "reset": "Reset layout",
+  "filters": "Filters",
+  "legend": "Legend",
+  "nodes": "Nodes",
+  "relations": "Relations",
+  "filter": {
+    "concepts": "Concepts",
+    "positions": "Positions",
+    "arguments": "Arguments",
+    "works": "Works",
+    "people": "People",
+    "hierarchy": "Hierarchy",
+    "responses": "Responses",
+    "sources": "Sources",
+    "mentions": "Note mentions"
+  },
+  "kind": {
+    "concept": "Concept",
+    "position": "Position",
+    "argument": "Argument",
+    "stance": "Stance",
+    "work": "Work",
+    "person": "Person"
+  },
+  "relation": {
+    "hierarchy": "Hierarchy",
+    "response": "Response",
+    "source": "Source",
+    "mention": "Note mention",
+    "author": "Author"
+  },
+  "legendLabel": "Graph legend",
+  "unavailable": "Graph UI unavailable.",
+  "canvas": "Research relationship graph",
+  "derivedOff": "Note-mention edges unavailable. Canonical relationships still shown."
+}

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '../../../i18n'
+import { roleLabel } from '../../../domain/labels'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { fieldValue, setFieldValue } from '../dom'
 import { PEOPLE_ROLES } from '../../../domain/people-roles'
@@ -72,7 +74,7 @@ function profileName(personId: string, fallback: string): string {
   const w = runtime()
   const person = typeof w.prksFindPersonInCache === 'function' ? w.prksFindPersonInCache(personId) : null
   const canonical = person && typeof w.prksPersonCanonicalName === 'function' ? w.prksPersonCanonicalName(person) : ''
-  return canonical || fallback.trim() || 'Unnamed person'
+  return canonical || fallback.trim() || t('common.unnamedPerson')
 }
 
 function refreshPicker(person: PersonRow | null): void {
@@ -84,12 +86,12 @@ function addPicked(): boolean {
   const personId = fieldValue('upload-person-id').trim()
   const typed = fieldValue('upload-person-search')
   if (!personId) {
-    state.peopleError.value = 'Choose a person from the list, or quick-create one.'
+    state.peopleError.value = t('createForms.people.pickPerson')
     return false
   }
   const roleType = roleLabels().find((label) => !hasRole(state.roles.value, personId, label)) || ''
   if (!roleType) {
-    state.peopleError.value = `${typed || 'This person'} already holds every role on this file.`
+    state.peopleError.value = typed ? t('createForms.people.allRoles', { name: typed }) : t('createForms.people.allRolesUnnamed')
     return false
   }
   const w = runtime()
@@ -139,7 +141,7 @@ function quickCreate(): void {
         typedName,
         'upload-person-search',
         'upload-person-id',
-        'Quick-created from upload',
+        'Quick-created from upload', // i18n-exempt: stored as the new person's note
         { stillApplies },
       )
     } finally {
@@ -179,7 +181,10 @@ function changeRole(idx: number, event: Event): void {
   const others = state.roles.value.filter((_role, i) => i !== idx)
   if (hasRole(others, row.person_id, next)) {
     select.value = row.role_type
-    state.peopleError.value = `${row.profile_name || row.person_name || 'This person'} is already on this file as ${next}.`
+    const name = row.profile_name || row.person_name
+    state.peopleError.value = name
+      ? t('createForms.people.alreadyAs', { name, role: roleLabel(next) })
+      : t('createForms.people.alreadyAsUnnamed', { role: roleLabel(next) })
     return
   }
   row.role_type = next
@@ -292,7 +297,7 @@ defineExpose({ reset, close })
 
 <template>
   <div id="upload-people-field" class="prks-field prks-upload-people">
-    <label for="upload-person-search">People</label>
+    <label for="upload-person-search">{{ t('createForms.people.label') }}</label>
     <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
       <div class="tag-add-shell__field">
         <span class="tag-add-shell__icon"><i data-lucide="user-plus" class="prks-icon" aria-hidden="true"></i></span>
@@ -300,7 +305,7 @@ defineExpose({ reset, close })
           id="upload-person-search"
           type="text"
           class="tag-add-shell__input"
-          placeholder="Add a person…"
+          :placeholder="t('createForms.people.placeholder')"
           autocomplete="off"
           aria-describedby="upload-people-help upload-people-error"
           :readonly="state.personLocked.value"
@@ -321,15 +326,15 @@ defineExpose({ reset, close })
           v-if="createLabel"
           class="result-item result-item--create"
           @mousedown.prevent="quickCreate"
-        >Quick-create person "{{ createLabel }}"</div>
-        <div v-if="rows.length === 0 && !createLabel" class="result-item no-results">No results found</div>
+        >{{ t('createForms.roleLink.quickCreate', { name: createLabel }) }}</div>
+        <div v-if="rows.length === 0 && !createLabel" class="result-item no-results">{{ t('common.noResults') }}</div>
         <div
           v-for="row in rows"
           :key="row.key"
           class="result-item result-item--person-pick"
           @mousedown.prevent="pick(row)"
         >
-          <div class="result-item__primary">{{ row.label || '(Unnamed)' }}</div>
+          <div class="result-item__primary">{{ row.label || t('common.unnamed') }}</div>
           <div v-if="row.subtitle" class="result-item__secondary">{{ row.subtitle }}</div>
         </div>
       </div>
@@ -344,7 +349,7 @@ defineExpose({ reset, close })
     <ul
       id="upload-roles-list"
       class="prks-upload-people-list"
-      aria-label="People on this file"
+      :aria-label="t('createForms.people.list')"
       :hidden="state.roles.value.length === 0"
     >
       <li
@@ -356,9 +361,9 @@ defineExpose({ reset, close })
         <span class="prks-upload-person-row__icon" aria-hidden="true" v-html="userIcon()"></span>
         <span class="prks-upload-person-row__name">
           <span class="prks-upload-person-row__profile">{{ role.profile_name || role.person_name }}</span>
-          <template v-if="role.credit_name.trim()"> <span class="prks-upload-person-row__credit">as “{{ role.credit_name.trim() }}”</span></template>
+          <template v-if="role.credit_name.trim()"> <span class="prks-upload-person-row__credit">{{ t('createForms.people.creditAs', { name: role.credit_name.trim() }) }}</span></template>
         </span>
-        <label class="prks-sr-only" :for="`upload-role-row-${idx}`">Role for {{ role.profile_name || role.person_name }}</label>
+        <label class="prks-sr-only" :for="`upload-role-row-${idx}`">{{ t('createForms.people.roleFor', { name: role.profile_name || role.person_name }) }}</label>
         <select
           :id="`upload-role-row-${idx}`"
           class="prks-select prks-upload-person-row__role"
@@ -366,7 +371,7 @@ defineExpose({ reset, close })
           :value="role.role_type"
           @change="changeRole(idx, $event)"
         >
-          <option v-for="label in optionsFor(role)" :key="label" :value="label">{{ label }}</option>
+          <option v-for="label in optionsFor(role)" :key="label" :value="label">{{ roleLabel(label) }}</option>
         </select>
         <button
           type="button"
@@ -374,21 +379,21 @@ defineExpose({ reset, close })
           :data-upload-role-credit="idx"
           :aria-expanded="state.creditIdx.value === idx ? 'true' : 'false'"
           aria-controls="upload-role-credit-panel"
-          :aria-label="`Name on this file for ${role.profile_name || role.person_name}`"
+          :aria-label="t('createForms.people.creditFor', { name: role.profile_name || role.person_name })"
           @click="toggleCredit(idx)"
-        >Name on file</button>
+        >{{ t('createForms.people.nameOnFile') }}</button>
         <button
           type="button"
           class="prks-icon-btn prks-icon-btn--ghost prks-icon-btn--sm"
           :data-upload-role-remove="idx"
-          :aria-label="`Remove ${role.profile_name || role.person_name} (${role.role_type})`"
+          :aria-label="t('createForms.people.remove', { name: role.profile_name || role.person_name, role: roleLabel(role.role_type) })"
           @click="removeRole(idx)"
         >&times;</button>
         <div :id="`upload-role-credit-slot-${idx}`" class="prks-upload-person-row__credit-slot"></div>
       </li>
     </ul>
     <p id="upload-people-help" class="meta-row meta-row--hint meta-row--compact" :hidden="state.roles.value.length > 0">
-      Choosing a person adds them as Author. Change the role on their row.
+      {{ t('createForms.people.help') }}
     </p>
     <div id="upload-role-credit-parking" hidden>
       <Teleport defer :to="creditTarget" :disabled="state.creditIdx.value < 0">
@@ -401,21 +406,21 @@ defineExpose({ reset, close })
           @keydown="onCreditKeydown"
         >
           <div id="upload-role-credit-wrap" class="prks-role-credit-picker" hidden>
-            <label class="prks-role-credit-picker__heading" for="upload-role-credit-input">Name on this file</label>
+            <label class="prks-role-credit-picker__heading" for="upload-role-credit-input">{{ t('createForms.roleLink.credit') }}</label>
             <p id="upload-role-credit-profile" class="prks-role-credit-picker__profile meta-row meta-row--hint"></p>
             <div id="upload-role-credit-shell" class="tag-add-shell tag-add-shell--flush prks-role-credit-picker__shell prks-role-credit-picker__shell--off">
               <div class="tag-add-shell__field prks-role-credit-picker__field">
-                <label class="prks-role-credit-picker__check" for="upload-role-credit-enable" title="Use a different name on this file">
-                  <input id="upload-role-credit-enable" type="checkbox" class="prks-role-credit-picker__enable-input" aria-label="Use a different name on this file">
+                <label class="prks-role-credit-picker__check" for="upload-role-credit-enable" :title="t('createForms.roleLink.creditEnable')">
+                  <input id="upload-role-credit-enable" type="checkbox" class="prks-role-credit-picker__enable-input" :aria-label="t('createForms.roleLink.creditEnable')">
                 </label>
-                <input id="upload-role-credit-input" type="text" class="tag-add-shell__input prks-role-credit-picker__input" disabled placeholder="Uses profile name" autocomplete="off" aria-label="Name shown on this file">
+                <input id="upload-role-credit-input" type="text" class="tag-add-shell__input prks-role-credit-picker__input" disabled :placeholder="t('createForms.roleLink.creditPlaceholder')" autocomplete="off" :aria-label="t('createForms.roleLink.creditInput')">
               </div>
             </div>
-            <div id="upload-role-credit-aliases" class="prks-role-credit-picker__aliases" hidden role="group" aria-label="Known aliases"></div>
-            <p class="meta-row meta-row--hint meta-row--compact">Check the box to override; pick an alias or type a name.</p>
+            <div id="upload-role-credit-aliases" class="prks-role-credit-picker__aliases" hidden role="group" :aria-label="t('createForms.roleLink.aliases')"></div>
+            <p class="meta-row meta-row--hint meta-row--compact">{{ t('createForms.roleLink.creditHint') }}</p>
           </div>
           <div class="prks-upload-credit-panel__actions">
-            <button id="upload-role-credit-done" type="button" class="prks-btn prks-btn--secondary prks-btn--sm" @click="closeCredit()">Done</button>
+            <button id="upload-role-credit-done" type="button" class="prks-btn prks-btn--secondary prks-btn--sm" @click="closeCredit()">{{ t('common.action.done') }}</button>
           </div>
         </div>
       </Teleport>

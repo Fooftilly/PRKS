@@ -110,7 +110,7 @@ describe('Tags intents', () => {
     const reload = vi.fn()
     window.prksReloadTagsVocabulary = reload
     const outcome = await browserTagsIntents(owner({ generation: 1 }), 1).remove('t1', 'Alpha')
-    expect(outcome).toEqual({ status: 'error', message: 'Could not delete this tag locally.' })
+    expect(outcome).toEqual({ status: 'error', message: 'Could not delete locally.' })
     expect(reload).not.toHaveBeenCalled()
   })
 

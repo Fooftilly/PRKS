@@ -6,6 +6,7 @@
  * the editor base. #291 measures saves against `editor`. #294 reads
  * `display` people, tags, folder, and playlist.
  */
+import { t } from '../../i18n'
 
 export interface WorkPanelTag {
   readonly id: string
@@ -173,7 +174,7 @@ function personName(role: Record<string, unknown>): string {
   const named = text(role.name).trim()
   if (named) return named
   const combined = `${text(role.first_name).trim()} ${text(role.last_name).trim()}`.trim()
-  return combined || 'Person'
+  return combined || t('work.panel.person')
 }
 
 function canonicalName(role: Record<string, unknown>, displayName: string): string {
@@ -192,7 +193,7 @@ function peopleFrom(source: Record<string, unknown> | null): WorkPanelPerson[] {
     people.push(
       Object.freeze({
         personId,
-        roleType: text(role.role_type).trim() || 'Linked',
+        roleType: text(role.role_type).trim() || 'Linked', // i18n-exempt: role value; roleLabel shows it
         displayName,
         canonicalName: canonicalName(role, displayName),
         orderIndex: role.order_index == null || role.order_index === '' ? '0' : text(role.order_index),
@@ -287,7 +288,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
     thumbPage ||
     sourceUrl
   )
-  const status = text(effective?.status).trim() || 'Not Started'
+  const status = text(effective?.status).trim() || 'Not Started' // i18n-exempt: stored status value
   const display: WorkPanelDisplay = Object.freeze({
     title: text(effective?.title),
     status,
@@ -341,30 +342,30 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
 
 export function workPanelBibFields(display: WorkPanelDisplay): readonly { field: string; label: string; value: string }[] {
   const labels: Record<(typeof BIB_FIELDS)[number], string> = {
-    publisher: 'Publisher',
-    location: 'Location',
-    edition: 'Edition',
-    journal: 'Journal',
-    volume: 'Volume',
-    issue: 'Issue',
-    pages: 'Pages',
-    isbn: 'ISBN',
-    doi: 'DOI',
+    publisher: t('work.meta.publisher'),
+    location: t('work.lookup.field.location'),
+    edition: t('work.meta.edition'),
+    journal: t('work.meta.journal'),
+    volume: t('work.meta.volume'),
+    issue: t('work.meta.issue'),
+    pages: t('work.meta.pages'),
+    isbn: t('work.meta.isbn'),
+    doi: t('work.meta.doi'),
   }
   const rows: { field: string; label: string; value: string }[] = []
   // Same order as `PRKS_SYNCED_WORK_FIELDS` inside `prksWorkBibRowsHtml`.
   // Title, status, type, year, published date, and abstract already have their own slots.
   const thumbPage = text(display.thumbPage).trim()
-  if (thumbPage) rows.push(Object.freeze({ field: 'thumb_page', label: 'Thumbnail page', value: thumbPage }))
+  if (thumbPage) rows.push(Object.freeze({ field: 'thumb_page', label: t('work.panel.thumbPage'), value: thumbPage }))
   const authorText = text(display.authorText).trim()
-  if (authorText) rows.push(Object.freeze({ field: 'author_text', label: 'Author', value: authorText }))
+  if (authorText) rows.push(Object.freeze({ field: 'author_text', label: t('work.panel.author'), value: authorText }))
   for (const field of BIB_FIELDS) {
     const value = text(display[field]).trim()
     if (value) rows.push(Object.freeze({ field, label: labels[field], value }))
   }
   // Listed for every source kind. The PDF card still renders the same value as the link.
   const sourceUrl = text(display.sourceUrl).trim()
-  if (sourceUrl) rows.push(Object.freeze({ field: 'source_url', label: 'Original URL', value: sourceUrl }))
+  if (sourceUrl) rows.push(Object.freeze({ field: 'source_url', label: t('work.panel.sourceUrl'), value: sourceUrl }))
   return rows
 }
 

@@ -1676,12 +1676,6 @@
         return here ? here + '   ·   ' + keys : keys;
     }
 
-    function syncShortcutHint() {
-        const d = doc();
-        const hint = d && d.querySelector('[data-palette-shortcut-hint]');
-        if (hint) hint.textContent = isMacPlatform() ? '⌘ K' : 'Ctrl K';
-    }
-
     function onPaletteKeydown(e) {
         if (!state.open) return;
         const key = e.key;
@@ -1812,7 +1806,6 @@
                 openPalette({ scope: 'all' });
             });
         }
-        syncShortcutHint();
     }
 
     function init() {

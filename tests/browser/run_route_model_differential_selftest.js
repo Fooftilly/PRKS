@@ -17,6 +17,7 @@ const util = require('util');
 
 const rootDir = path.resolve(__dirname, '../..');
 const oracle = require(path.join(rootDir, 'tests/browser/fixtures/route-parser-legacy-oracle.js'));
+require(path.join(rootDir, 'frontend/js/i18n.js'));
 const model = require(path.join(rootDir, 'frontend/js/route-model.js'));
 const nav = require(path.join(rootDir, 'frontend/js/navigation.js'));
 

@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import type { InjectionKey } from 'vue'
 import type { ConceptAliasesEdit, ConceptDefinitionEdit, ConceptDetail } from './types'
 
@@ -96,8 +97,7 @@ function refreshDetail(owner: ConceptIntentOwner | null | undefined, generation:
   })
 }
 
-const BASE_UNAVAILABLE =
-  'This concept cannot be edited offline yet. Open it once while connected to PRKS so its synchronization state is prepared.'
+const baseUnavailable = (): string => t('concepts.dialog.offline')
 
 const NOTICE_PREVIEW_CHARS = 280
 
@@ -112,28 +112,21 @@ export function changedElsewhereNotice(current: string): string {
   const text = current.trim()
   const preview =
     text.length > NOTICE_PREVIEW_CHARS ? `${text.slice(0, NOTICE_PREVIEW_CHARS)}…` : text
-  return (
-    'Not saved: this definition changed in another tab or on another device after you ' +
-    `started editing. It now reads: ${preview ? `“${preview}”` : '(empty)'}. ` +
-    'Your text is below. Save replaces the current definition with it; Cancel keeps the current definition.'
-  )
+  return t('concepts.notice.definition', {
+    current: preview ? t('concepts.notice.quoted', { text: preview }) : t('concepts.notice.empty'),
+  })
 }
 
 /** A stale alias prompt shows both the newer set and a possible rename. */
 export function changedAliasesNotice(name: string, aliases: readonly string[]): string {
-  const raw = aliases.join(', ') || '(none)'
+  const raw = aliases.join(', ') || t('concepts.notice.none')
   const shown = raw.length > NOTICE_PREVIEW_CHARS
     ? raw.slice(0, NOTICE_PREVIEW_CHARS) + '…'
     : raw
   const label = name.length > NOTICE_PREVIEW_CHARS
     ? name.slice(0, NOTICE_PREVIEW_CHARS) + '…'
     : name
-  return (
-    'Not saved: this concept name or its aliases changed in another tab or on another device ' +
-    'after you started editing. The current name is “' + label + '”; current aliases: ' + shown +
-    '. Your aliases are below. Save again deliberately replaces the current alias list; ' +
-    'Cancel keeps the latest aliases, including any old-name alias added by Rename.'
-  )
+  return t('concepts.notice.aliases', { name: label, aliases: shown })
 }
 
 /** A stale Rename prompt shows the name another tab or device gave. */
@@ -146,17 +139,10 @@ export function changedNameNotice(
   const nameMoved = shown.name !== current.name
   const aliasesMoved = shown.value.length !== current.value.length ||
     shown.value.some((alias, i) => alias !== current.value[i])
-  const what = nameMoved && aliasesMoved
-    ? 'this concept name and its aliases'
-    : nameMoved ? 'this concept name' : aliasesMoved ? 'this concept’s aliases' : 'this concept'
-  const aliases = clip(current.value.join(', ')) || '(none)'
-  return (
-    `Not saved: ${what} changed in another tab or on another device after you started ` +
-    'editing. The current name is “' + clip(current.name) + '”' +
-    (aliasesMoved ? '; current aliases: ' + aliases : '') + '. Your name is below. Save renames ' +
-    'the concept to it deliberately' + (aliasesMoved ? ' and keeps the current aliases' : '') +
-    '; Cancel keeps the current name.'
-  )
+  const params = { name: clip(current.name), aliases: clip(current.value.join(', ')) || t('concepts.notice.none') }
+  if (nameMoved && aliasesMoved) return t('concepts.notice.nameAndAliases', params)
+  if (aliasesMoved) return t('concepts.notice.aliasesOnly', params)
+  return nameMoved ? t('concepts.notice.name', params) : t('concepts.notice.other', params)
 }
 
 /** Fail closed when a required durable Concept API is not on window. */
@@ -230,11 +216,11 @@ export function browserConceptIntents(
         const begin = requireDurableApi(window.prksBeginConceptAliasesEdit, 'prksBeginConceptAliasesEdit')
         session = await begin(concept.id)
       } catch (err) {
-        await reportFailure(owner, generation, concept.id, err, 'Could not rename')
+        await reportFailure(owner, generation, concept.id, err, t('concepts.dialog.couldNotRename'))
         return
       }
       if (!session) {
-        await reportFailure(owner, generation, concept.id, new Error(BASE_UNAVAILABLE), 'Could not rename')
+        await reportFailure(owner, generation, concept.id, new Error(baseUnavailable()), t('concepts.dialog.couldNotRename'))
         return
       }
       if (!ownsDetail(owner, generation, concept.id)) return
@@ -243,10 +229,10 @@ export function browserConceptIntents(
       let submitted = false
       for (;;) {
         const next = await promptText(current, {
-          title: 'Rename Concept',
+          title: t('concepts.dialog.renameTitle'),
           message: notice || undefined,
           defaultValue: draft,
-          okLabel: 'Save',
+          okLabel: t('common.action.save'),
         }, submitted)
         if (!ownsDetail(owner, generation, concept.id)) return
         if (next == null || !String(next).trim()) {
@@ -260,7 +246,7 @@ export function browserConceptIntents(
           break
         } catch (err) {
           if (errorCode(err) !== 'changed_elsewhere') {
-            await reportFailure(owner, generation, concept.id, err, 'Could not rename')
+            await reportFailure(owner, generation, concept.id, err, t('concepts.dialog.couldNotRename'))
             return
           }
         }
@@ -268,7 +254,7 @@ export function browserConceptIntents(
         const fresh = await window.prksBeginConceptAliasesEdit?.(concept.id)
         if (!ownsDetail(owner, generation, concept.id)) return
         if (!fresh) {
-          await reportFailure(owner, generation, concept.id, new Error(BASE_UNAVAILABLE), 'Could not rename')
+          await reportFailure(owner, generation, concept.id, new Error(baseUnavailable()), t('concepts.dialog.couldNotRename'))
           return
         }
         notice = changedNameNotice(session, fresh)
@@ -284,10 +270,10 @@ export function browserConceptIntents(
       const ok =
         typeof confirmFn === 'function' && !anotherDialogOpen()
           ? await confirmFn({
-              title: 'Delete Concept?',
+              title: t('concepts.dialog.deleteTitle'),
               message:
-                'Delete this Concept? Notes that still mention it will recreate a similarly named Concept on save.',
-              confirmLabel: 'Delete',
+                t('concepts.dialog.deleteMessage'),
+              confirmLabel: t('common.action.delete'),
             })
           : false
       if (!ok) return
@@ -306,14 +292,14 @@ export function browserConceptIntents(
             : ''
         const msg =
           code === 'concept_in_use'
-            ? 'This Concept is still referenced in research notes. Remove or replace those references before deleting it.'
+            ? t('concepts.dialog.stillReferenced')
             : (err && typeof err === 'object' && 'message' in err
-                ? String((err as { message?: unknown }).message || 'Could not delete Concept.')
-                : 'Could not delete Concept.')
+                ? String((err as { message?: unknown }).message || t('concepts.dialog.couldNotDelete'))
+                : t('concepts.dialog.couldNotDelete'))
         const alertFn = window.prksAlertDialog
         if (typeof alertFn === 'function') {
           await openWhenFree(() => owner.isCurrent?.(generation) === true,
-            () => alertFn({ title: 'Cannot delete Concept', message: msg }))
+            () => alertFn({ title: t('concepts.dialog.cannotDelete'), message: msg }))
         }
       }
     },
@@ -331,7 +317,7 @@ export function browserConceptIntents(
         )
         session = await begin(concept.id)
       } catch (err) {
-        await reportFailure(owner, generation, concept.id, err, 'Could not edit the definition')
+        await reportFailure(owner, generation, concept.id, err, t('concepts.dialog.couldNotEditDefinition'))
         return
       }
       if (!session) {
@@ -339,8 +325,8 @@ export function browserConceptIntents(
           owner,
           generation,
           concept.id,
-          new Error(BASE_UNAVAILABLE),
-          'Could not edit the definition',
+          new Error(baseUnavailable()),
+          t('concepts.dialog.couldNotEditDefinition'),
         )
         return
       }
@@ -350,11 +336,11 @@ export function browserConceptIntents(
       let submitted = false
       for (;;) {
         const next = await promptText(current, {
-          title: 'Definition',
-          message: notice || 'Markdown',
+          title: t('concepts.detail.definition'),
+          message: notice || t('concepts.dialog.markdown'),
           defaultValue: draft,
           multiline: true,
-          okLabel: 'Save',
+          okLabel: t('common.action.save'),
         }, submitted)
         if (!ownsDetail(owner, generation, concept.id)) return
         if (next == null) {
@@ -370,7 +356,7 @@ export function browserConceptIntents(
           break
         } catch (err) {
           if (errorCode(err) !== 'changed_elsewhere') {
-            await reportFailure(owner, generation, concept.id, err, 'Could not save the definition')
+            await reportFailure(owner, generation, concept.id, err, t('concepts.dialog.couldNotSaveDefinition'))
             return
           }
         }
@@ -385,8 +371,8 @@ export function browserConceptIntents(
             owner,
             generation,
             concept.id,
-            new Error(BASE_UNAVAILABLE),
-            'Could not save the definition',
+            new Error(baseUnavailable()),
+            t('concepts.dialog.couldNotSaveDefinition'),
           )
           return
         }
@@ -409,12 +395,12 @@ export function browserConceptIntents(
         )
         session = await begin(concept.id)
       } catch (err) {
-        await reportFailure(owner, generation, concept.id, err, 'Could not edit these aliases')
+        await reportFailure(owner, generation, concept.id, err, t('concepts.dialog.couldNotEditAliases'))
         return
       }
       if (!session) {
         await reportFailure(owner, generation, concept.id,
-          new Error(BASE_UNAVAILABLE), 'Could not edit these aliases')
+          new Error(baseUnavailable()), t('concepts.dialog.couldNotEditAliases'))
         return
       }
       if (!ownsDetail(owner, generation, concept.id)) return
@@ -423,11 +409,11 @@ export function browserConceptIntents(
       let submitted = false
       for (;;) {
         const next = await promptText(current, {
-          title: 'Search keys / aliases',
-          message: notice || 'One alias per line',
+          title: t('concepts.detail.aliases'),
+          message: notice || t('concepts.dialog.aliasHint'),
           defaultValue: draft,
           multiline: true,
-          okLabel: 'Save',
+          okLabel: t('common.action.save'),
         }, submitted)
         if (!ownsDetail(owner, generation, concept.id)) return
         if (next == null) {
@@ -443,7 +429,7 @@ export function browserConceptIntents(
           break
         } catch (err) {
           if (errorCode(err) !== 'changed_elsewhere') {
-            await reportFailure(owner, generation, concept.id, err, 'Could not save these aliases')
+            await reportFailure(owner, generation, concept.id, err, t('concepts.dialog.couldNotSaveAliases'))
             return
           }
         }
@@ -452,7 +438,7 @@ export function browserConceptIntents(
         if (!ownsDetail(owner, generation, concept.id)) return
         if (!fresh) {
           await reportFailure(owner, generation, concept.id,
-            new Error(BASE_UNAVAILABLE), 'Could not save these aliases')
+            new Error(baseUnavailable()), t('concepts.dialog.couldNotSaveAliases'))
           return
         }
         session = fresh
@@ -465,10 +451,10 @@ export function browserConceptIntents(
     async editParents(concept) {
       const current = () => ownsDetail(owner, generation, concept.id)
       const next = await promptText(current, {
-        title: 'Parent concepts',
-        message: 'Parent Concept IDs, comma-separated',
+        title: t('concepts.detail.parents'),
+        message: t('concepts.dialog.parentHint'),
         defaultValue: (concept.parents || []).map((p) => p.id).join(', '),
-        okLabel: 'Save',
+        okLabel: t('common.action.save'),
       })
       if (next == null) return
       if (!ownsDetail(owner, generation, concept.id)) return
@@ -480,7 +466,7 @@ export function browserConceptIntents(
         const put = requireDurableApi(window.putConceptParents, 'putConceptParents')
         await put(concept.id, ids)
       } catch (err) {
-        await reportFailure(owner, generation, concept.id, err, 'Could not save these parents')
+        await reportFailure(owner, generation, concept.id, err, t('concepts.dialog.couldNotSaveParents'))
         return
       }
       refreshDetail(owner, generation, concept.id)

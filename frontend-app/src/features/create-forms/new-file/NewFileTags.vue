@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../../i18n'
 import { nextTick, ref } from 'vue'
 import { fieldValue, setFieldValue } from '../dom'
 import { useInlineCombobox } from './combobox'
@@ -81,7 +82,7 @@ function create(): void {
     (async () => {
       try {
         const known = await loadList(w.fetchTags)
-        if (typeof w.prksCreateTagDurably !== 'function') throw new Error('Could not create tag')
+        if (typeof w.prksCreateTagDurably !== 'function') throw new Error(t('createForms.tags.createFailed'))
         const created = await w.prksCreateTagDurably({ name, color: '#6d6cf7' }, known)
         if (!stillApplies()) return false
         attach(created.entity_id, name)
@@ -92,9 +93,9 @@ function create(): void {
         if (!stillApplies()) return false
         const message =
           typeof w.prksTagVocabularyMessage === 'function'
-            ? w.prksTagVocabularyMessage(error, 'create this tag')
-            : 'Could not create this tag.'
-        await alertMessage(message, 'Could not save')
+            ? w.prksTagVocabularyMessage(error, 'create')
+            : t('createForms.tags.createFailed')
+        await alertMessage(message, t('common.dialogTitle.couldNotSave'))
         return false
       } finally {
         if (stillApplies()) creating.delete(key)
@@ -121,7 +122,7 @@ defineExpose({ reset, close: combobox.close })
 
 <template>
   <div id="work-upload-tags-block" class="prks-field">
-    <p class="tag-add-field__caption">Tags</p>
+    <p class="tag-add-field__caption">{{ t('createForms.tags.label') }}</p>
     <div class="tag-add-shell combobox-container tag-add-shell--flush">
       <div class="tag-add-shell__field">
         <span class="tag-add-shell__icon"><i data-lucide="plus" class="prks-icon" aria-hidden="true"></i></span>
@@ -129,10 +130,10 @@ defineExpose({ reset, close: combobox.close })
           id="upload-tag-search"
           type="text"
           class="tag-add-shell__input"
-          placeholder="Search or create tag…"
+          :placeholder="t('createForms.tags.placeholder')"
           maxlength="300"
           autocomplete="off"
-          aria-label="Add tag for new file"
+          :aria-label="t('createForms.tags.search')"
           @focus="combobox.cancelBlur(); render()"
           @input="render()"
           @blur="combobox.onBlur"
@@ -147,7 +148,7 @@ defineExpose({ reset, close: combobox.close })
           v-if="createName"
           class="result-item result-item--create"
           @mousedown.prevent="create"
-        >Create tag "{{ createName }}"</div>
+        >{{ t('createForms.tags.createRow', { name: createName }) }}</div>
         <div
           v-for="row in rows"
           :key="row.key"
@@ -157,14 +158,14 @@ defineExpose({ reset, close: combobox.close })
       </div>
     </div>
     <div id="upload-tags-list" class="tag-cloud work-tags-list">
-      <span v-if="state.tags.value.length === 0" class="status-chip-list__empty">No tags selected</span>
+      <span v-if="state.tags.value.length === 0" class="status-chip-list__empty">{{ t('createForms.tags.none') }}</span>
       <span v-for="(tag, idx) in state.tags.value" :key="tag.id" class="tag work-tag-chip">{{ tag.name }}
         <input type="hidden" data-prks-count data-upload-tag-id :value="tag.id">
         <button
           type="button"
           class="work-tag-remove"
-          title="Remove"
-          :aria-label="`Remove tag ${tag.name}`"
+          :title="t('common.action.remove')"
+          :aria-label="t('createForms.tags.remove', { name: tag.name })"
           @click="remove(idx)"
         >&times;</button></span>
     </div>

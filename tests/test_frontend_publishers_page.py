@@ -3,6 +3,8 @@ import os
 import re
 import unittest
 
+from tests.english_messages import with_english
+
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _APP = os.path.join(_PROJECT_DIR, "frontend", "js", "app.js")
 _FEATURE = os.path.join(_PROJECT_DIR, "frontend-app", "src", "features", "publishers")
@@ -10,7 +12,7 @@ _FEATURE = os.path.join(_PROJECT_DIR, "frontend-app", "src", "features", "publis
 
 def _read(*parts: str) -> str:
     with open(os.path.join(*parts), encoding="utf-8") as fh:
-        return fh.read()
+        return with_english(fh.read())
 
 
 class FrontendPublishersPageTests(unittest.TestCase):

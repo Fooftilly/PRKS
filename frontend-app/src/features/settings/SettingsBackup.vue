@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { NO_TEXT, t, type LiveText } from '../../i18n'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import {
@@ -12,13 +13,13 @@ import { RESTORE_CONFIRM_WORD, restoreSession, setRestoreHandler } from './resto
 const downloadBusy = ref(false)
 const progressVisible = ref(false)
 const progressPercent = ref(0)
-const progressLabel = ref('')
+const progressLabel = shallowRef<LiveText>(NO_TEXT)
 const progressBusy = ref(false)
-const downloadStatus = ref('')
-const fileLabel = ref('No file selected')
+const downloadStatus = shallowRef<LiveText>(NO_TEXT)
+const fileLabel = ref<string | null>(null)
 /** Shared with the restore confirmation dialog, which ModalHost renders. */
 const restoreBusy = computed(() => restoreSession.busy)
-const restoreStatus = ref('')
+const restoreStatus = shallowRef<LiveText>(NO_TEXT)
 const verified = ref(false)
 const summaryRows = ref<Array<{ label: string; value: string }>>([])
 
@@ -27,7 +28,7 @@ let backupAbort: AbortController | null = null
 
 function setBackupProgress(event: BackupProgressEvent): void {
   progressPercent.value = Math.max(0, Math.min(100, Number(event.percent) || 0))
-  progressLabel.value = backupPhaseLabel(event)
+  progressLabel.value = () => backupPhaseLabel(event)
   progressVisible.value = true
   progressBusy.value = event.phase !== 'ready'
 }
@@ -36,7 +37,7 @@ function hideBackupProgress(): void {
   progressVisible.value = false
   progressBusy.value = false
   progressPercent.value = 0
-  progressLabel.value = ''
+  progressLabel.value = NO_TEXT
 }
 
 function hideVerified(): void {
@@ -101,35 +102,35 @@ async function downloadBackup(): Promise<void> {
   downloadBusy.value = true
   hideBackupProgress()
   setBackupProgress({ phase: 'snapshot', percent: 1 })
-  downloadStatus.value = ''
+  downloadStatus.value = NO_TEXT
   backupAbort = new AbortController()
   try {
     if (typeof window.prksStartBackupProgress !== 'function') {
-      throw new Error('Backup API unavailable.')
+      throw new Error(t('settings.backup.unavailable'))
     }
     const reader = await window.prksStartBackupProgress(backupAbort.signal)
     const last = await readBackupProgress(reader)
     if (!last || last.phase === 'cancelled') {
-      downloadStatus.value = 'Backup cancelled.'
+      downloadStatus.value = () => t('settings.backup.phase.cancelled')
       hideBackupProgress()
       return
     }
     if (last.phase === 'failed') {
       hideBackupProgress()
-      downloadStatus.value = last.error || 'Backup could not be created.'
+      downloadStatus.value = () => last.error || t('settings.backup.phase.failed')
       return
     }
     hideBackupProgress()
     const extra = Array.isArray(last.warnings) && last.warnings.length ? ` ${last.warnings.join(' ')}` : ''
-    downloadStatus.value = 'Download starting…' + extra
+    downloadStatus.value = () => t('settings.backup.phase.ready') + extra
   } catch (error) {
     const name = error && typeof error === 'object' && 'name' in error ? String(error.name) : ''
     if (name === 'AbortError') {
-      downloadStatus.value = 'Backup cancelled.'
+      downloadStatus.value = () => t('settings.backup.phase.cancelled')
       hideBackupProgress()
     } else {
       const message = error instanceof Error ? error.message : ''
-      downloadStatus.value = message || 'Backup could not be created.'
+      downloadStatus.value = () => message || t('settings.backup.phase.failed')
     }
   } finally {
     backupAbort = null
@@ -146,8 +147,8 @@ function onFileChange(event: Event): void {
   hideVerified()
   const input = event.target
   const file = input instanceof HTMLInputElement ? input.files?.[0] : undefined
-  fileLabel.value = file ? file.name : 'No file selected'
-  restoreStatus.value = ''
+  fileLabel.value = file ? file.name : null
+  restoreStatus.value = NO_TEXT
 }
 
 function chooseFile(): void {
@@ -160,25 +161,27 @@ async function verifyBackup(): Promise<void> {
   const input = document.getElementById('prks-backup-file-input')
   const file = input instanceof HTMLInputElement ? input.files?.[0] : undefined
   if (!file) {
-    restoreStatus.value = 'Choose a backup file first.'
+    restoreStatus.value = () => t('settings.backup.chooseFirst')
     return
   }
   setRestoreBusy(true)
   hideVerified()
-  restoreStatus.value = 'Uploading backup… Verifying backup…'
+  restoreStatus.value = () => t('settings.backup.verifying')
   try {
-    if (typeof window.prksStageBackup !== 'function') throw new Error('Backup API unavailable.')
+    if (typeof window.prksStageBackup !== 'function') throw new Error(t('settings.backup.unavailable'))
     const out = await window.prksStageBackup(file)
     stagedToken = String(out.token || '')
     const summary = out.summary && typeof out.summary === 'object' ? out.summary : {}
     summaryRows.value = backupSummaryRows(summary)
     verified.value = true
     const warnings = Array.isArray(out.warnings) ? out.warnings : []
-    restoreStatus.value = warnings.length ? `Backup verified. ${warnings.join(' ')}` : 'Backup verified'
+    restoreStatus.value = () => warnings.length
+      ? t('settings.backup.verifiedWithWarnings', { warnings: warnings.join(' ') })
+      : t('settings.backup.verified')
   } catch (error) {
     hideVerified()
     const message = error instanceof Error ? error.message : ''
-    restoreStatus.value = message || 'Backup could not be verified. Current PRKS data was not changed.'
+    restoreStatus.value = () => message || t('settings.backup.notVerified')
   } finally {
     setRestoreBusy(false)
   }
@@ -190,25 +193,25 @@ function openRestoreConfirm(): void {
   window.openModal?.('prks-restore-confirm-modal')
 }
 
-function reportRestore(message: string): void {
-  restoreSession.confirmStatus = message
+function reportRestore(message: LiveText): void {
+  restoreSession.confirmStatus = message()
   restoreStatus.value = message
 }
 
 async function submitRestore(): Promise<void> {
   if (restoreSession.confirmText.trim() !== RESTORE_CONFIRM_WORD || !stagedToken || restoreBusy.value) return
   setRestoreBusy(true)
-  reportRestore('Restoring library… Rebuilding search index…')
+  reportRestore(() => t('settings.backup.restoring'))
   try {
-    if (typeof window.prksRestoreBackup !== 'function') throw new Error('Backup API unavailable.')
+    if (typeof window.prksRestoreBackup !== 'function') throw new Error(t('settings.backup.unavailable'))
     const out = await window.prksRestoreBackup(stagedToken)
     stagedToken = ''
     const extra = Array.isArray(out.warnings) && out.warnings.length ? ` ${out.warnings.join(' ')}` : ''
-    reportRestore('Restore complete — reloading…' + extra)
+    reportRestore(() => t('settings.backup.restored') + extra)
     window.location.reload()
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
-    reportRestore(message || 'Restore failed. Current PRKS data was not changed.')
+    reportRestore(() => message || t('settings.backup.restoreFailed'))
     setRestoreBusy(false)
   }
 }
@@ -223,44 +226,44 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <h4 class="prks-settings-panel__title">Backup</h4>
+  <h4 class="prks-settings-panel__title">{{ t('settings.backup.title') }}</h4>
   <section class="prks-settings-section" aria-labelledby="prks-settings-backup-create-heading">
-    <PrksSectionHeader id="prks-settings-backup-create-heading">Create backup</PrksSectionHeader>
-    <p class="prks-settings-hint">Create a verified backup of your PRKS library. Includes database, PDFs and managed person files. Search index and thumbnails are rebuilt automatically.</p>
+    <PrksSectionHeader id="prks-settings-backup-create-heading">{{ t('settings.backup.createHeading') }}</PrksSectionHeader>
+    <p class="prks-settings-hint">{{ t('settings.backup.createHint') }}</p>
     <div class="prks-backup-restore-row">
-      <PrksButton id="prks-backup-download-btn" :disabled="downloadBusy" @click="downloadBackup">Download backup</PrksButton>
-      <PrksButton id="prks-backup-cancel-btn" :class="{ hidden: !downloadBusy }" :disabled="!downloadBusy" @click="cancelBackup">Stop backup</PrksButton>
+      <PrksButton id="prks-backup-download-btn" :disabled="downloadBusy" @click="downloadBackup">{{ t('settings.backup.download') }}</PrksButton>
+      <PrksButton id="prks-backup-cancel-btn" :class="{ hidden: !downloadBusy }" :disabled="!downloadBusy" @click="cancelBackup">{{ t('settings.backup.stop') }}</PrksButton>
     </div>
     <div id="prks-backup-progress" class="prks-backup-progress" :class="{ hidden: !progressVisible }" :aria-busy="progressBusy ? 'true' : 'false'">
       <progress id="prks-backup-progress-bar" max="100" :value="progressPercent"></progress>
-      <p id="prks-backup-progress-label" class="prks-settings-hint">{{ progressLabel }}</p>
+      <p id="prks-backup-progress-label" class="prks-settings-hint">{{ progressLabel() }}</p>
     </div>
-    <p id="prks-backup-download-status" class="prks-settings-hint" aria-live="polite">{{ downloadStatus }}</p>
+    <p id="prks-backup-download-status" class="prks-settings-hint" aria-live="polite">{{ downloadStatus() }}</p>
   </section>
   <section class="prks-settings-section prks-settings-section--sep" aria-labelledby="prks-settings-backup-restore-heading">
-    <PrksSectionHeader id="prks-settings-backup-restore-heading">Restore backup</PrksSectionHeader>
-    <p class="prks-settings-hint">Choose a PRKS backup and verify it before restoring. Before restoring, download a backup of the current library if you may want to return to it.</p>
+    <PrksSectionHeader id="prks-settings-backup-restore-heading">{{ t('settings.backup.restoreHeading') }}</PrksSectionHeader>
+    <p class="prks-settings-hint">{{ t('settings.backup.restoreHint') }}</p>
     <div class="prks-backup-restore-row">
       <input
         id="prks-backup-file-input"
         class="prks-backup-file-input"
         type="file"
         accept=".prks-backup,application/octet-stream,application/zip"
-        aria-label="PRKS backup file"
+        :aria-label="t('settings.backup.fileLabel')"
         :disabled="restoreBusy"
         @change="onFileChange"
       >
-      <PrksButton id="prks-backup-choose-btn" :disabled="restoreBusy" @click="chooseFile">Choose backup…</PrksButton>
-      <span id="prks-backup-file-label" class="prks-settings-hint">{{ fileLabel }}</span>
+      <PrksButton id="prks-backup-choose-btn" :disabled="restoreBusy" @click="chooseFile">{{ t('settings.backup.choose') }}</PrksButton>
+      <span id="prks-backup-file-label" class="prks-settings-hint">{{ fileLabel ?? t('settings.backup.noFile') }}</span>
     </div>
-    <PrksButton id="prks-backup-verify-btn" :disabled="restoreBusy" @click="verifyBackup">Verify backup</PrksButton>
-    <p id="prks-backup-restore-status" class="prks-settings-hint" aria-live="polite">{{ restoreStatus }}</p>
+    <PrksButton id="prks-backup-verify-btn" :disabled="restoreBusy" @click="verifyBackup">{{ t('settings.backup.verify') }}</PrksButton>
+    <p id="prks-backup-restore-status" class="prks-settings-hint" aria-live="polite">{{ restoreStatus() }}</p>
     <div id="prks-backup-verified-panel" class="prks-backup-verified-panel" :class="{ hidden: !verified }">
-      <p class="prks-backup-verified-title">Backup verified</p>
+      <p class="prks-backup-verified-title">{{ t('settings.backup.verified') }}</p>
       <ul id="prks-backup-summary" class="prks-backup-summary">
-        <li v-for="row in summaryRows" :key="row.label">{{ row.label }}: {{ row.value }}</li>
+        <li v-for="row in summaryRows" :key="row.label">{{ t('settings.backup.summaryRow', { label: row.label, value: row.value }) }}</li>
       </ul>
-      <PrksButton id="prks-backup-restore-btn" :disabled="restoreBusy" @click="openRestoreConfirm">Restore this backup</PrksButton>
+      <PrksButton id="prks-backup-restore-btn" :disabled="restoreBusy" @click="openRestoreConfirm">{{ t('settings.restore.submit') }}</PrksButton>
     </div>
   </section>
 </template>

@@ -9,6 +9,7 @@
  * after an import or a delete. A Work may name one that is gone, or one not
  * read yet: until the list says it exists, it is cited in the Library's style.
  */
+import { t } from '../../i18n'
 import { ref } from 'vue'
 import { IMPORTED_STYLE_ID, listImportedStyles, type ImportedStyleSummary } from '../../api/citation-styles'
 
@@ -18,13 +19,13 @@ export interface CitationStyle {
 }
 
 export const CITATION_STYLES: readonly CitationStyle[] = [
-  { id: 'apa', label: 'APA (7th edition)' },
-  { id: 'chicago-author-date', label: 'Chicago author-date (18th edition)' },
-  { id: 'chicago-notes-bibliography', label: 'Chicago notes and bibliography (18th edition)' },
-  { id: 'modern-language-association', label: 'MLA (9th edition)' },
-  { id: 'harvard-cite-them-right', label: 'Harvard (Cite Them Right, 12th edition)' },
-  { id: 'ieee', label: 'IEEE' },
-  { id: 'nlm-citation-sequence', label: 'Vancouver (NLM)' },
+  { id: 'apa', get label() { return t('citations.style.apa') } },
+  { id: 'chicago-author-date', get label() { return t('citations.style.chicagoAuthorDate') } },
+  { id: 'chicago-notes-bibliography', get label() { return t('citations.style.chicagoNotes') } },
+  { id: 'modern-language-association', get label() { return t('citations.style.mla') } },
+  { id: 'harvard-cite-them-right', get label() { return t('citations.style.harvard') } },
+  { id: 'ieee', get label() { return t('citations.style.ieee') } },
+  { id: 'nlm-citation-sequence', get label() { return t('citations.style.vancouver') } },
 ]
 
 export const DEFAULT_CITATION_STYLE = 'apa'
@@ -99,7 +100,7 @@ export function isCitationStyle(id: unknown): id is string {
 export function citationStyleLabel(id: string): string {
   return CITATION_STYLES.find((style) => style.id === id)?.label
     ?? importedStyles.value.find((style) => style.id === id)?.label
-    ?? (isImportedStyleId(id) ? 'Imported style' : id)
+    ?? (isImportedStyleId(id) ? t('citations.importedStyle') : id)
 }
 
 /** Fired on `window` by the classic `prksSetCitationStyleCache` when the Library style changes. */

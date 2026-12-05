@@ -243,7 +243,7 @@ export function keyUsageFiles(root = repoRoot) {
   return [...app, ...classic, ...pages].map((p) => posixPath(relative(root, p)))
 }
 
-const CALL_KEY = /\b(?:t|prksT|\$t)\s*\(\s*(['"`])([^'"`$]+)\1/g
+const CALL_KEY = /\b(?:t|prksT|prksTHtml|\$t)\s*\(\s*(['"`])([^'"`$]+)\1/g
 const DATA_TEXT = /data-i18n=["']([^"']+)["']/g
 const DATA_ATTR = /data-i18n-attr=["']([^"']+)["']/g
 const QUOTED = /(['"`])([a-z][A-Za-z0-9]*(?:\.[a-z][A-Za-z0-9]*)+)\1/g

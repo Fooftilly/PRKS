@@ -11,6 +11,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
+import { t } from '../../i18n'
 import { fetchCslItems } from '../../api/citations'
 import { PrksApiError, isAbortError } from '../../api/http'
 import { formatCitations, type CitationEntry } from './engine'
@@ -132,7 +133,7 @@ onBeforeUnmount(() => {
 <template>
   <div ref="root" class="work-citation" data-prks-role="work-citation">
     <p class="meta-row work-citation__heading">
-      <strong>Citation</strong>
+      <strong>{{ t('citations.heading') }}</strong>
       <span class="work-citation__style" data-prks-role="work-citation-style">{{ styleLabel }}</span>
     </p>
     <p class="work-citation__text" data-prks-role="work-citation-text" aria-live="polite">
@@ -142,8 +143,8 @@ onBeforeUnmount(() => {
           <template v-else>{{ run.text }}</template>
         </template>
       </template>
-      <span v-else-if="state === 'error'" class="meta-row--muted-italic">The citation could not be shown. It needs a connection to PRKS.</span>
-      <span v-else class="meta-row--muted-italic">Formatting…</span>
+      <span v-else-if="state === 'error'" class="meta-row--muted-italic">{{ t('citations.failed') }}</span>
+      <span v-else class="meta-row--muted-italic">{{ t('citations.formatting') }}</span>
     </p>
     <PrksButton
       size="sm"

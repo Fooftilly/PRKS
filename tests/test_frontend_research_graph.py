@@ -4,6 +4,8 @@ import shutil
 import subprocess
 import unittest
 
+from tests.english_messages import with_english
+
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _FRONTEND = os.path.join(_PROJECT_DIR, "frontend")
 _INDEX = os.path.join(_FRONTEND, "index.html")
@@ -44,7 +46,8 @@ _GRAPH_SESSION = os.path.join(
 
 def _read(path: str) -> str:
     with open(path, encoding="utf-8") as fh:
-        return fh.read()
+        text = fh.read()
+    return with_english(text) if "frontend-app" in str(path) else text
 
 
 class FrontendResearchGraphTests(unittest.TestCase):
@@ -79,10 +82,10 @@ class FrontendResearchGraphTests(unittest.TestCase):
         self.assertLess(cy, graph)
         self.assertLess(graph, app)
         self.assertNotIn("cdn.jsdelivr.net/npm/cytoscape", html)
-        catalog = _read(os.path.join(_PROJECT_DIR, "frontend-app", "src", "app-shell", "catalog.ts"))
+        catalog = with_english(_read(os.path.join(_PROJECT_DIR, "frontend-app", "src", "app-shell", "catalog.ts")))
         sidebar = _read(os.path.join(_PROJECT_DIR, "frontend-app", "src", "app-shell", "SidebarNav.vue"))
         self.assertIn("href: '#/graph'", catalog)
-        self.assertIn("label: 'Graph'", catalog)
+        self.assertIn("labelKey: 'Graph'", catalog)
         self.assertIn("RESEARCH_LINKS", sidebar)
 
     def test_no_cdn_cytoscape_in_graph_module(self):

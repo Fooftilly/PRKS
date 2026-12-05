@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import type { SavedView } from '../../api/saved-views'
 import { summaryText } from '../search/codec'
 import { buildSearchResultsProjection, SEARCH_NO_RESULTS } from '../search/projection'
@@ -27,7 +28,7 @@ export function acceptSavedViewRecord(value: unknown): SavedViewRecord | null {
   if (!id || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) return null
   return {
     id,
-    name: text(record.name) || 'Saved View',
+    name: text(record.name) || t('savedViews.one'),
     search: acceptSavedViewDefinition(record.search),
     revision,
   }
@@ -43,8 +44,8 @@ export interface SavedViewDetailProjection {
   readonly generation: number
 }
 
-export const SAVED_VIEWS_EMPTY = 'No Saved Views yet.'
-export const SAVED_VIEWS_EMPTY_HINT = 'Run a search and choose “Save View” to keep it here.'
+export const SAVED_VIEWS_EMPTY = (): string => t('savedViews.empty')
+export const SAVED_VIEWS_EMPTY_HINT = (): string => t('savedViews.emptyHint')
 
 export interface SavedViewIndexRow {
   readonly id: string
@@ -62,7 +63,7 @@ export function savedViewSummary(search: unknown): string {
 export function savedViewIndexRows(views: readonly SavedView[]): SavedViewIndexRow[] {
   return views.map((view) => ({
     id: view.id,
-    name: view.name || 'Saved View',
+    name: view.name || t('savedViews.one'),
     summary: savedViewSummary(view.search),
     href: `#/views/${encodeURIComponent(view.id)}`,
   }))
@@ -87,7 +88,7 @@ export function buildSavedViewDetailProjection(input: {
     searchHash: hash.startsWith('#/search') ? hash : '#/search',
     results: buildSearchResultsProjection({
       rows: availability === 'ready' ? input.rows : [],
-      emptyMessage: SEARCH_NO_RESULTS,
+      emptyMessage: SEARCH_NO_RESULTS(),
       generation: input.generation,
     }),
     generation: input.generation,
