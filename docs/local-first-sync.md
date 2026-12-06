@@ -1300,20 +1300,25 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   moment (`reconcileRecentOpen`). Live
   owners' values carry it in memory through patches.
 - Tabs of one browser share the cache. A cache write (`putList`, `putEntity`)
-  of a server read compares its `readOrder` with the held one inside the
-  write transaction. A value whose read provably predates the held value is
-  not written. Two orders that do not compare prove nothing, and the write
-  goes through. The read order is taken when the answer arrives, so it does
-  not prove which answer the server made later. A value with a server
-  `revision` (`work-source-state`, `work-folder-state`,
-  `work-playlist-state`, `playlist-order-base`) is ordered by that revision
-  first: the lower revision is not written.
+  of a server read compares itself with the held value inside the write
+  transaction. The `readOrder` is taken when the answer arrives, so it does
+  not prove which answer the server made later: two requests can overlap.
+  - A value with a server `revision` (`work-source-state`,
+    `work-folder-state`, `work-playlist-state`, `playlist-order-base`) is
+    ordered by that revision first: the lower revision is not written.
+  - Otherwise an envelope also holds `readStart`, a queue position that the
+    page had read before it sent the request. A read is not written only
+    when its `readOrder` is provably before the `readStart` of the held
+    value: it was answered before the held read was requested.
+  - Reads that overlap, and orders that do not compare, prove nothing, and
+    the write goes through.
 - A value derived from a cached envelope (an ACK patch) MUST name that
   envelope as the `basis` of its write. Each stored envelope has a `writeId`.
   The write is made only while the held envelope is still the `basis`.
   Otherwise nothing is written and the write reports failure: the ACK is not
   reconciled, the operation stays queued, and the next attempt reads the
-  envelope that is held. A held envelope without a `writeId` is deleted by
+  envelope that is held. The derived value keeps the `readStart` of its
+  basis. A held envelope without a `writeId` is deleted by
   such a write, because it cannot be told from its replacement.
 - A value that already shows the ACK needs no proof.
 - An ACK with no revision that places a row (a create, a Recent open) writes

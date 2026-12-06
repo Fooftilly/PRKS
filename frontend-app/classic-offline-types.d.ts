@@ -65,7 +65,7 @@ interface PrksCacheBasis {
 interface PrksOfflineStore {
   isAvailable(): Promise<boolean>
   getEntity<K extends string>(kind: K, id: string): Promise<PrksEntityEnvelope<PrksCachedEntity<K>> | null>
-  putEntity(kind: string, id: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, basis?: PrksCacheBasis | null): Promise<boolean>
+  putEntity(kind: string, id: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, basis?: PrksCacheBasis | null, readStart?: PrksSyncOrder | null): Promise<boolean>
   /** Writes `merge(held)` in the transaction that read `held`; null writes nothing. */
   updateEntity?<K extends string>(
     kind: K,
@@ -78,7 +78,7 @@ interface PrksOfflineStore {
   getEntitiesByKind?<K extends string>(kind: K): Promise<PrksEntityEnvelope<PrksCachedEntity<K>>[] | null>
   deleteEntitiesByKind(kind: string): Promise<boolean>
   getList<T = unknown>(listKey: string): Promise<PrksListEnvelope<T> | null>
-  putList?(listKey: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, basis?: PrksCacheBasis | null): Promise<boolean>
+  putList?(listKey: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, basis?: PrksCacheBasis | null, readStart?: PrksSyncOrder | null): Promise<boolean>
   deleteList?(listKey: string): Promise<boolean>
   clearAll(): Promise<boolean>
   stats(): Promise<{ available: boolean; entityCount: number; listCount: number; approxBytes: number }>

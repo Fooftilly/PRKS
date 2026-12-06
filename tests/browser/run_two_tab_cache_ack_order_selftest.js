@@ -25,51 +25,55 @@ function twoTabs() {
     return [tab(), tab()];
 }
 
+/* A read holds the queue position at its request and at its answer. */
+const putRead = (tab, value, from, to) => tab.putList(LIST, value, '', to, null, from);
+
 async function lists() {
-    /* Tab A read first and writes last: tab B's later read stays. */
+    /* Tab A's read was answered before tab B's read began. A writes last: B's read stays. */
     {
         const [a, b] = twoTabs();
-        assert.equal(await b.putList(LIST, ['later'], '', order(7)), true);
-        assert.equal(await a.putList(LIST, ['earlier'], '', order(3)), true,
+        assert.equal(await putRead(b, ['later'], order(5), order(7)), true);
+        assert.equal(await putRead(a, ['earlier'], order(1), order(3)), true,
             'the cache holds a list at least as late as the one offered');
         const held = await a.getList(LIST);
         assert.deepEqual(held.value, ['later']);
-        assert.deepEqual(held.readOrder, order(7));
+        assert.deepEqual([held.readStart, held.readOrder], [order(5), order(7)]);
     }
     /* A later read replaces an earlier one, from either tab. */
     {
         const [a, b] = twoTabs();
-        await a.putList(LIST, ['earlier'], '', order(3));
-        await b.putList(LIST, ['later'], '', order(7));
+        await putRead(a, ['earlier'], order(1), order(3));
+        await putRead(b, ['later'], order(5), order(7));
         assert.deepEqual((await a.getList(LIST)).value, ['later']);
     }
-    /* Two reads at one queue position cannot be ordered: the last write stays. */
-    {
+    /* Two reads that overlap cannot be ordered, whichever was answered
+     * later: the last write stays. */
+    for (const [held, offered] of [
+        [[order(3), order(7)], [order(1), order(3)]],
+        [[order(2), order(7)], [order(1), order(3)]],
+        [[order(1), order(3)], [order(2), order(7)]],
+        [[order(4), order(4)], [order(4), order(4)]],
+        [[null, order(7)], [order(1), order(3)]],
+        [[order(5), order(7)], [order(1), null]],
+    ]) {
         const [a, b] = twoTabs();
-        await b.putList(LIST, ['one'], '', order(4));
-        await a.putList(LIST, ['other'], '', order(4));
-        assert.deepEqual((await b.getList(LIST)).value, ['other']);
+        await putRead(b, ['held'], ...held);
+        await putRead(a, ['offered'], ...offered);
+        assert.deepEqual((await b.getList(LIST)).value, ['offered'], JSON.stringify([held, offered]));
     }
     /* Orders that do not compare prove nothing: the write goes through. */
-    for (const incoming of [null, { ...order(1), device: 'another-device' }, { ...order(1), epoch: '2' },
+    for (const incoming of [{ ...order(1), device: 'another-device' }, { ...order(1), epoch: '2' },
         { ...order(1), scope: 'prks-local-v2:other' }]) {
         const [a, b] = twoTabs();
-        await b.putList(LIST, ['held'], '', order(7));
-        await a.putList(LIST, ['offered'], '', incoming);
+        await putRead(b, ['held'], order(5), order(7));
+        await putRead(a, ['offered'], incoming, incoming);
         assert.deepEqual((await b.getList(LIST)).value, ['offered'], JSON.stringify(incoming));
-    }
-    /* A held list without an order is replaced. */
-    {
-        const [a, b] = twoTabs();
-        await b.putList(LIST, ['held'], '', null);
-        await a.putList(LIST, ['offered'], '', order(1));
-        assert.deepEqual((await b.getList(LIST)).value, ['offered']);
     }
     /* A list of another key is not compared. */
     {
         const [a, b] = twoTabs();
-        await b.putList('tags:index', ['tags'], '', order(7));
-        await a.putList(LIST, ['recent'], '', order(3));
+        await b.putList('tags:index', ['tags'], '', order(7), null, order(5));
+        await putRead(a, ['recent'], order(1), order(3));
         assert.deepEqual((await b.getList(LIST)).value, ['recent']);
         assert.deepEqual((await a.getList('tags:index')).value, ['tags']);
     }
@@ -77,15 +81,16 @@ async function lists() {
 
 async function entities() {
     const [a, b] = twoTabs();
-    assert.equal(await b.putEntity('work', 'W-1', { title: 'later' }, '', order(7)), true);
-    assert.equal(await a.putEntity('work', 'W-1', { title: 'earlier' }, '', order(3)), true);
+    const put = (tab, id, title, from, to) => tab.putEntity('work', id, { title }, '', to, null, from);
+    assert.equal(await put(b, 'W-1', 'later', order(5), order(7)), true);
+    assert.equal(await put(a, 'W-1', 'earlier', order(1), order(3)), true);
     const held = await a.getEntity('work', 'W-1');
     assert.deepEqual(held.value, { title: 'later' });
-    assert.deepEqual(held.readOrder, order(7));
-    await a.putEntity('work', 'W-2', { title: 'other Work' }, '', order(3));
+    assert.deepEqual([held.readStart, held.readOrder], [order(5), order(7)]);
+    await put(a, 'W-2', 'other Work', order(1), order(3));
     assert.deepEqual((await b.getEntity('work', 'W-2')).value, { title: 'other Work' });
-    await a.putEntity('work', 'W-1', { title: 'latest' }, '', order(9));
-    assert.deepEqual((await b.getEntity('work', 'W-1')).value, { title: 'latest' });
+    await put(a, 'W-1', 'overlapping', order(4), order(6));
+    assert.deepEqual((await b.getEntity('work', 'W-1')).value, { title: 'overlapping' });
 }
 
 const recentRow = (id, at) => ({ id, title: id, status: 'Not Started', doc_type: 'pdf', last_opened_at: at });
@@ -144,11 +149,13 @@ async function derivedWrites() {
     /* An earlier read that was not written leaves the envelope in place. */
     {
         const [a, b] = twoTabs();
-        await a.putList(LIST, ['read'], '', order(3));
+        await a.putList(LIST, ['read'], '', order(4), null, order(3));
         const basis = await a.getList(LIST);
-        await b.putList(LIST, ['earlier read'], '', order(2));
-        assert.equal(await a.putList(LIST, ['patched'], '', order(3), basis), true);
-        assert.deepEqual((await b.getList(LIST)).value, ['patched']);
+        await b.putList(LIST, ['earlier read'], '', order(2), null, order(1));
+        assert.equal(await a.putList(LIST, ['patched'], '', order(4), basis), true);
+        const held = await b.getList(LIST);
+        assert.deepEqual(held.value, ['patched']);
+        assert.deepEqual(held.readStart, order(3), 'the patch keeps the request position of its read');
     }
     {
         const [a, b] = twoTabs();
@@ -265,8 +272,8 @@ async function revisions() {
     /* One revision: the read orders decide, as for any value. */
     {
         const [a, b] = twoTabs();
-        await a.putEntity('work-source-state', 'W', { ...state(2), read: 'later' }, '', order(7));
-        await b.putEntity('work-source-state', 'W', { ...state(2), read: 'earlier' }, '', order(3));
+        await a.putEntity('work-source-state', 'W', { ...state(2), read: 'later' }, '', order(7), null, order(5));
+        await b.putEntity('work-source-state', 'W', { ...state(2), read: 'earlier' }, '', order(3), null, order(1));
         assert.equal((await a.getEntity('work-source-state', 'W')).value.read, 'later');
     }
 }
@@ -306,6 +313,101 @@ async function overlappingReads() {
     assert.equal(await written, true);
     const kept = (await fast.cache.getEntity('work-source-state', 'W')).value;
     assert.deepEqual([kept.revision, kept.provider_id], [2, 'BBB'], 'the later revision is cached');
+}
+
+/* Two Recent reads overlap. The first is answered late, after an unrelated
+ * claim, so it has the later answer position. The second holds a Work that
+ * another device opened meanwhile, and is written last. */
+async function overlappingRecentReads() {
+    readOrder.install();
+    const answers = [];
+    const request = () => new Promise(resolve => { answers.push(body => resolve(json(body))); });
+    const [first, second] = twoRuntimes([request, request]);
+    const read = tab => tab.offline.readThroughList(LIST, '/api/recent', { domain: 'recent', validate: Array.isArray });
+    const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise(resolve => setTimeout(resolve, 0)); };
+    const older = [recentRow('W1', '2026-01-01 09:00:00.000')];
+    const newer = [recentRow('W2', '2026-01-01 10:00:00.000'), ...older];
+    readOrder.operation();
+    const delayed = read(first);
+    await settle();
+    assert.equal(answers.length, 1, 'the first read reached the network');
+    readOrder.operation();
+    let release;
+    const paused = new Promise(resolve => { release = resolve; });
+    const putList = second.cache.putList.bind(second.cache);
+    let written = null;
+    second.cache.putList = (...args) => { written = paused.then(() => putList(...args)); return written; };
+    const later = read(second);
+    await settle();
+    answers[1](newer);
+    assert.deepEqual((await later).value, newer);
+    await settle();
+    assert(written, 'the second read is waiting to be written');
+    readOrder.operation();
+    answers[0](older);
+    assert.deepEqual((await delayed).value, older);
+    await settle();
+    assert.deepEqual((await first.cache.getList(LIST)).value, older);
+    release();
+    assert.equal(await written, true);
+    assert.deepEqual((await first.cache.getList(LIST)).value.map(row => row.id), ['W2', 'W1'],
+        'the read with the newer Work is cached');
+}
+
+/* A read that was answered before another tab sent its request is still
+ * refused when it is written last. */
+async function readAnsweredBeforeTheNextRequest() {
+    readOrder.install();
+    const older = [recentRow('W1', '2026-01-01 09:00:00.000')];
+    const newer = [recentRow('W2', '2026-01-01 10:00:00.000'), ...older];
+    const bodies = [newer, newer];
+    const [slow, fast] = twoRuntimes([async () => json(older), async () => json(bodies.shift())]);
+    const read = tab => tab.offline.readThroughList(LIST, '/api/recent', { domain: 'recent', validate: Array.isArray });
+    const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise(resolve => setTimeout(resolve, 0)); };
+    let release;
+    const paused = new Promise(resolve => { release = resolve; });
+    const putList = slow.cache.putList.bind(slow.cache);
+    let written = null;
+    slow.cache.putList = (...args) => { written = paused.then(() => putList(...args)); return written; };
+    await read(slow);
+    await settle();
+    assert(written, 'the first read is waiting to be written');
+    readOrder.operation();
+    await read(fast);
+    await read(fast);
+    await settle();
+    release();
+    assert.equal(await written, true);
+    assert.deepEqual((await slow.cache.getList(LIST)).value.map(row => row.id), ['W2', 'W1']);
+}
+
+/* Another tab stored a playlist detail that already shows the acknowledged
+ * value, between the handler's read and its write. The detail stays. */
+async function playlistDetailDuringAckPatch() {
+    readOrder.install();
+    require('../../frontend/js/playlist-state.js');
+    const [one, two] = twoRuntimes([null, null]);
+    const detail = description => ({ id: 'PL', title: 'T', description, items: [] });
+    await one.cache.putEntity('playlist', 'PL', detail('before'), '', readOrder.watermark());
+    const op = readOrder.operation({ payload: { field: 'description', value: 'mine' } });
+    const getEntity = one.cache.getEntity.bind(one.cache);
+    let write = detail('mine');
+    one.cache.getEntity = async (kind, id) => {
+        const held = await getEntity(kind, id);
+        if (kind === 'playlist' && write) {
+            const next = write;
+            write = null;
+            assert.equal(await two.cache.putEntity('playlist', id, next, '', readOrder.watermark()), true);
+        }
+        return held;
+    };
+    const ack = { playlist_id: 'PL', field: 'description', server_revision: 1, changed: true };
+    assert.equal(await one.offline.reconcilePlaylistField(ack, op), false, 'the operation stays queued');
+    assert.deepEqual((await two.cache.getEntity('playlist', 'PL')).value, detail('mine'), 'the replacement stays');
+    assert.equal(await one.offline.reconcilePlaylistField(ack, op), true);
+    assert.deepEqual((await two.cache.getEntity('playlist', 'PL')).value, detail('mine'));
+    assert.deepEqual((await one.offline.peekEntity('playlist', 'PL')), detail('mine'),
+        'the detail is served offline');
 }
 
 /* The revision projections of a Work are ACK patches too: another tab's
@@ -367,6 +469,9 @@ async function main() {
     await delayedReadDuringAckPatch();
     await revisions();
     await overlappingReads();
+    await overlappingRecentReads();
+    await readAnsweredBeforeTheNextRequest();
+    await playlistDetailDuringAckPatch();
     await projectionsDuringAckPatch();
     console.log('All ' + checks + ' two-tab cache ACK ordering checks passed');
 }

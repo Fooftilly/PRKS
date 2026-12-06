@@ -656,6 +656,7 @@
             // Capture reachability at real network start, after optional
             // IndexedDB cache lookup. The earlier connectionToken still
             // guards a stale cached result across offline transitions.
+            const started = lastWatermark;
             const networkToken = connectivityGeneration;
             let raw;
             try {
@@ -706,7 +707,7 @@
             assertAcceptableShape(options2.validate, raw);
             const readAt = now();
             const order = await readWatermark();
-            void cacheEntityForDomain(kind, id, raw, coherenceToken, domain, domainToken, order);
+            void cacheEntityForDomain(kind, id, raw, coherenceToken, domain, domainToken, order, started);
             reconcileCore.observe(raw, order);
             return { value: raw, source: 'server', cachedAt: readAt };
         }
@@ -787,6 +788,13 @@
             return root.prksSyncOrder || null;
         }
 
+        /* The newest queue position this page has read. A request sent now
+         * is not older than it, and taking it does not delay the request.
+         * It can be behind the queue: a read is then ordered against fewer
+         * others, never wrongly. */
+        /** @type {PrksSyncOrder | null} */
+        let lastWatermark = null;
+
         /** Taken after a validated server response; null when the queue cannot fence one.
          * @returns {Promise<PrksSyncOrder | null>}
          */
@@ -799,8 +807,11 @@
             const late = new Promise(resolve => {
                 timer = setTimer ? setTimer(() => resolve(null), WATERMARK_TIMEOUT_MS) : null;
             });
-            try { return await Promise.race([Promise.resolve(order.readWatermark()), late]); }
-            catch (_e) { return null; }
+            try {
+                const mark = await Promise.race([Promise.resolve(order.readWatermark()), late]);
+                if (mark) lastWatermark = mark;
+                return mark;
+            } catch (_e) { return null; }
             finally { if (timer !== null && clearTimer) clearTimer(timer); }
         }
 
@@ -822,14 +833,15 @@
          * @param {number} coherenceToken
          * @param {PrksSyncOrder | null} [readOrder]
          * @param {PrksCacheBasis | null} [basis]
+         * @param {PrksSyncOrder | null} [readStart] taken before the request of a server read
          * @returns {Promise<boolean>}
          */
-        function cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrder, basis) {
+        function cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrder, basis, readStart) {
             if (value == null || !store || typeof store.putEntity !== 'function') return Promise.resolve(false);
             const key = entityKey(kind, id);
             if (coherenceToken !== currentEntityGeneration(kind, id)) return Promise.resolve(false);
             try {
-                return Promise.resolve(store.putEntity(kind, id, value, coherenceToken, readOrder || null, basis)).then(function (ok) {
+                return Promise.resolve(store.putEntity(kind, id, value, coherenceToken, readOrder || null, basis, readStart || null)).then(function (ok) {
                     if (ok && coherenceToken === currentEntityGeneration(kind, id)) {
                         ineligibleEntities.delete(key);
                         return true;
@@ -841,6 +853,16 @@
             } catch (_e) {
                 return Promise.resolve(false);
             }
+        }
+
+        /** True when the cache no longer holds `envelope` under its key.
+         * @param {string} kind
+         * @param {string} id
+         * @param {PrksCacheBasis} envelope
+         */
+        async function replaced(kind, id, envelope) {
+            const now = await requireStore().getEntity(kind, id).catch(function () { return null; });
+            return !!now && now.writeId !== envelope.writeId;
         }
 
         /** Merge into a cached entity in one store transaction (`store.updateEntity`).
@@ -3119,8 +3141,11 @@
             /* The revisions already moved: a body left at the older value
              * would be paired with them, so it goes. Only a stale body retires
              * the ACK once it is gone. */
-            if (!bodyWritten) return await dropUnprovenEntity('playlist', id) && stale;
-            return true;
+            if (bodyWritten) return true;
+            /* A body another tab stored since the read above is not judged
+             * yet: it stays for the retry. */
+            if (!stale && held && await replaced('playlist', id, held)) return false;
+            return await dropUnprovenEntity('playlist', id) && stale;
         }
 
         /** Which playlist a Work is in, as the server now has it.
@@ -4669,11 +4694,12 @@
          * @param {string} domain
          * @param {number} domainToken
          * @param {PrksSyncOrder | null} readOrder
+         * @param {PrksSyncOrder | null} readStart
          * @returns {Promise<boolean>}
          */
-        function cacheEntityForDomain(kind, id, value, coherenceToken, domain, domainToken, readOrder) {
+        function cacheEntityForDomain(kind, id, value, coherenceToken, domain, domainToken, readOrder, readStart) {
             if (!domainCacheEligible(domain, domainToken)) return Promise.resolve(false);
-            return cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrder).then(function (ok) {
+            return cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrder, null, readStart).then(function (ok) {
                 if (!ok) return false;
                 if (domainCacheEligible(domain, domainToken)) return true;
                 ineligibleEntities.add(entityKey(kind, id));
@@ -4690,13 +4716,14 @@
          * @param {number} domainToken
          * @param {PrksSyncOrder | null} [readOrder]
          * @param {PrksCacheBasis | null} [basis]
+         * @param {PrksSyncOrder | null} [readStart] taken before the request of a server read
          * @returns {Promise<boolean>}
          */
-        function cacheListForDomain(listKey, value, domain, domainToken, readOrder, basis) {
+        function cacheListForDomain(listKey, value, domain, domainToken, readOrder, basis, readStart) {
             if (!store || typeof store.putList !== 'function') return Promise.resolve(false);
             if (!domainCacheEligible(domain, domainToken)) return Promise.resolve(false);
             try {
-                return Promise.resolve(store.putList(listKey, value, '', readOrder || null, basis))
+                return Promise.resolve(store.putList(listKey, value, '', readOrder || null, basis, readStart || null))
                     .then(function (ok) {
                         if (!ok) return false;
                         if (domainCacheEligible(domain, domainToken)) {
@@ -4927,13 +4954,14 @@
          * @param {string} domain
          * @param {number} domainToken
          * @param {PrksSyncOrder | null} readOrder
+         * @param {PrksSyncOrder | null} readStart
          */
-        async function publishListAfterSameGenerationSweep(listKey, raw, domain, domainToken, readOrder) {
+        async function publishListAfterSameGenerationSweep(listKey, raw, domain, domainToken, readOrder, readStart) {
             const pending = domain ? domainInvalidation.get(domain) : null;
             if (pending && pending.generation === domainToken && pending.promise) {
                 await pending.promise;
             }
-            await cacheListForDomain(listKey, raw, domain, domainToken, readOrder);
+            await cacheListForDomain(listKey, raw, domain, domainToken, readOrder, null, readStart);
         }
 
         /** Same policy as readThroughEntity but for a named list snapshot.
@@ -4988,6 +5016,7 @@
             // Capture reachability at real network start, after optional
             // IndexedDB cache lookup. The earlier connectionToken still
             // guards a stale cached result across offline transitions.
+            const started = lastWatermark;
             const networkToken = connectivityGeneration;
             let raw;
             try {
@@ -5036,7 +5065,7 @@
             // delete, then stores the list. A skipped write stays skipped.
             const readAt = now();
             const order = await readWatermark();
-            void publishListAfterSameGenerationSweep(listKey, raw, domain, domainToken, order);
+            void publishListAfterSameGenerationSweep(listKey, raw, domain, domainToken, order, started);
             reconcileCore.observe(raw, order);
             return { value: raw, source: 'server', cachedAt: readAt };
         }

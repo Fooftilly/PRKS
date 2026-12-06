@@ -680,13 +680,14 @@
                 reconcileCore.isRevision(value.revision) ? value.revision : null;
         }
 
-        /* A read order is taken when the answer arrives, so it orders two
-         * reads only when no server revision does. */
+        /* A server revision orders two reads. Without one, a read is older
+         * only when it was answered before the other was requested: the
+         * answer of a request that overlaps another can be the older one. */
         function olderRead(envelope, held) {
             const offered = revisionOf(envelope.value);
             const kept = revisionOf(held.value);
             if (offered !== null && kept !== null && offered !== kept) return offered < kept;
-            return reconcileCore.readBefore(envelope.readOrder, held.readOrder);
+            return reconcileCore.readBefore(envelope.readOrder, held.readStart);
         }
 
         /**
@@ -695,11 +696,12 @@
          *
          * Without `basis` the envelope holds a server read. Another tab may
          * have stored `key` from a later read: an envelope with a lower
-         * server `revision` than the held one, or else one whose read
-         * provably predates the held one, is not written, and the call still
-         * resolves true.
+         * server `revision` than the held one, or else one whose read was
+         * provably answered before the held read was requested, is not
+         * written, and the call still resolves true.
          *
          * With `basis` the envelope is derived from that cached envelope. It
+         * keeps the `readStart` of `basis`, and it
          * is written only while `basis` is still the held write; otherwise
          * nothing is written and the call resolves false. A held envelope
          * without a `writeId` (stored by an older page) cannot be told from
@@ -717,6 +719,7 @@
                     } else if (current(held) && olderRead(envelope, held)) {
                         return undefined;
                     }
+                    if (basis) envelope.readStart = held.readStart || null;
                     envelope.libraryEpoch = epoch;
                     envelope.writeId = nextWriteId();
                     return store.put(envelope);
@@ -743,11 +746,12 @@
         }
 
         /* `readOrder` is the durable-queue watermark taken after the server
-         * read behind `value` (offline-runtime). There is no default: a value
+         * read behind `value` (offline-runtime), and `readStart` the one
+         * taken before its request. There is no default: a value
          * stored without one proves nothing to the sync reconcile core.
          * `basis` is the cached envelope `value` was derived from, when it
          * was not read from the server (putCurrent). */
-        function putEntity(kind, id, value, sourceRevision, readOrder, basis) {
+        function putEntity(kind, id, value, sourceRevision, readOrder, basis, readStart) {
             const cachedAt = now();
             const envelope = {
                 kind: String(kind),
@@ -755,6 +759,7 @@
                 value: value,
                 cachedAt: cachedAt,
                 readOrder: orderRecord(readOrder),
+                readStart: orderRecord(readStart),
                 sourceRevision: sourceRevision != null ? String(sourceRevision) : '',
                 libraryEpoch: null,
             };
@@ -779,6 +784,7 @@
                         value: next,
                         cachedAt: cachedAt,
                         readOrder: readOrder || null,
+                        readStart: current(row) ? row.readStart || null : null,
                         sourceRevision: '',
                         libraryEpoch: epoch,
                         writeId: nextWriteId(),
@@ -839,14 +845,15 @@
                 });
         }
 
-        /* `readOrder` and `basis` as for putEntity. */
-        function putList(listKey, value, sourceRevision, readOrder, basis) {
+        /* `readOrder`, `basis` and `readStart` as for putEntity. */
+        function putList(listKey, value, sourceRevision, readOrder, basis, readStart) {
             const cachedAt = now();
             const envelope = {
                 listKey: String(listKey),
                 value: value,
                 cachedAt: cachedAt,
                 readOrder: orderRecord(readOrder),
+                readStart: orderRecord(readStart),
                 sourceRevision: sourceRevision != null ? String(sourceRevision) : '',
                 libraryEpoch: null,
             };
