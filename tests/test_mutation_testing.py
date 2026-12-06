@@ -304,12 +304,13 @@ class PlantedDefectTests(unittest.TestCase):
     def test_known_equivalent_defects_record_their_reason(self):
         reasons = {d.name: d.equivalent for d in DEFECTS if d.equivalent}
         self.assertEqual(sorted(reasons), [
-            "auth-session-other-library", "backup-any-library-rows", "iso-folder-exists-foreign",
+            "auth-session-other-library", "auth-worker-not-running", "backup-any-library-rows",
+            "iso-folder-exists-foreign",
             "iso-folder-row-foreign", "iso-set-opened-foreign", "iso-tag-color-foreign",
             "iso-tag-share-foreign", "iso-work-opened-lock-foreign",
         ])
         for reason in reasons.values():
-            self.assertRegex(reason, "Library-scoped query|row-level security")
+            self.assertRegex(reason, "Library-scoped query|row-level security|constraint")
 
     def test_a_defect_that_does_not_apply_or_compile_is_invalid(self):
         self.assertEqual(apply_defect(_SOURCE, _DEFECT),

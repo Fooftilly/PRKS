@@ -203,8 +203,8 @@ class FencingTests(RunnerTestCase):
                 self.expire_while_blocked(library)
             # Settle it either way, so the next case does not reclaim it.
             self.run_sql(
-                "UPDATE prks.jobs SET state = 'cancelled', lease_id = NULL, finished_at = now() "
-                "WHERE state = 'running'"
+                "UPDATE prks.jobs SET state = 'cancelled', lease_id = NULL, locked_by = NULL, "
+                "locked_until = NULL, finished_at = now() WHERE state = 'running'"
             )
 
     def expire_while_blocked(self, library: bool) -> None:
@@ -261,8 +261,8 @@ class FencingTests(RunnerTestCase):
         # R4: the epoch moves on and the Library's jobs are cancelled.
         self.restore()
         self.run_sql(
-            "UPDATE prks.jobs SET state = 'cancelled', lease_id = NULL, last_error = 'restore_superseded', "
-            "finished_at = now() WHERE library_id = %s AND state IN ('queued', 'running')", (self.lib_a,),
+            "UPDATE prks.jobs SET state = 'cancelled', lease_id = NULL, locked_by = NULL, locked_until = NULL, "
+            "last_error = 'restore_superseded', finished_at = now() WHERE library_id = %s AND state IN ('queued', 'running')", (self.lib_a,),
         )
         go.set()
         thread.join(30)
