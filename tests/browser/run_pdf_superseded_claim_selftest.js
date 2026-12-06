@@ -151,17 +151,15 @@ function settlingAnOlderExportKeepsTheNewerClaim() {
     assert.equal(global.prksPdfAnnotationBytesBehind(runtime), false);
 }
 
-function aSnapshotThatHoldsTheClaimEndsIt() {
+function aSnapshotNeverEndsTheClaim() {
     const runtime = runtimeWith({ coherent: 6, materialized: 4, claim: 6 });
     global.prksNotePdfAnnotationSnapshot(runtime, {
         canonical_annotation_set_revision: 6, materialized_pdf_annotation_revision: 6,
     });
-    assert.equal(global.prksPdfAnnotationExportClaim(runtime), null, 'another page wrote the PDF');
-    const behind = runtimeWith({ coherent: 6, materialized: 4, claim: 6 });
-    global.prksNotePdfAnnotationSnapshot(behind, {
-        canonical_annotation_set_revision: 6, materialized_pdf_annotation_revision: 5,
-    });
-    assert.equal(global.prksPdfAnnotationExportClaim(behind), 6);
+    assert.equal(global.prksPdfAnnotationExportClaim(runtime), 6, 'the local install still owes the claim');
+    assert.equal(global.prksPdfAnnotationBytesBehind(runtime), false);
+    global.prksSettlePdfAnnotationExport(runtime, 6);
+    assert.equal(global.prksPdfAnnotationExportClaim(runtime), null, 'only the settled install ends it');
 }
 
 function droppingAStaleClaimKeepsTheNewerClaim() {
@@ -178,7 +176,7 @@ function droppingAStaleClaimKeepsTheNewerClaim() {
     aClaimIsTakenOnlyWhenThePdfIsBehind();
     settlingAnOlderExportKeepsTheNewerClaim();
     droppingAStaleClaimKeepsTheNewerClaim();
-    aSnapshotThatHoldsTheClaimEndsIt();
+    aSnapshotNeverEndsTheClaim();
     await theStaleErrorNamesItsClaim();
     await aNewerAckSkipsThePost();
     await aNewerSnapshotSkipsThePost();

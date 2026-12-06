@@ -536,11 +536,9 @@
             held.snapshot = canonical;
             held.coherent = canonical;
         }
-        if (isSetRevision(materialized)) {
-            held.materialized = materialized;
-            // The PDF already holds this claim: another page wrote it.
-            if (isSetRevision(held.claim) && held.claim <= materialized) held.claim = null;
-        }
+        // The claim stays: this page's export can be committed on the server
+        // and still owe the local cache and path install.
+        if (isSetRevision(materialized)) held.materialized = materialized;
     }
 
     function ackPredatesRuntimeSnapshot(runtime, setRevision) {
