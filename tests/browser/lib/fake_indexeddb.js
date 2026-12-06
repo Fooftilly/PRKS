@@ -471,6 +471,15 @@ function createFakeIndexedDBFactory() {
     // can createPrksOfflineStore without repeating the polyfill.
     installFakeIdbGlobals(globalThis);
     const databases = new Map();
+    const blockedDeletes = new Map();
+    function finishBlockedDelete(name) {
+        const db = databases.get(name);
+        const waiting = blockedDeletes.get(name);
+        if (!waiting || (db && db._openConnections > 0)) return;
+        blockedDeletes.delete(name);
+        databases.delete(name);
+        for (const req of waiting) req._emit('success', { target: req, type: 'success' });
+    }
     return {
         open: function (name, version) {
             const req = makeRequest();
@@ -504,6 +513,7 @@ function createFakeIndexedDBFactory() {
                     if (closed) return;
                     closed = true;
                     db.close();
+                    finishBlockedDelete(name);
                 };
                 req.result = handle;
                 db._openConnections += 1;
@@ -521,6 +531,8 @@ function createFakeIndexedDBFactory() {
                 }
                 if (db && db._openConnections > 0) {
                     // A caller that never closed its own handle blocks itself.
+                    // The delete stays pending until the last handle closes.
+                    blockedDeletes.set(name, (blockedDeletes.get(name) || []).concat(req));
                     req._emit('blocked', { target: req, type: 'blocked' });
                     return;
                 }

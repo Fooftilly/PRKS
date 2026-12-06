@@ -1657,6 +1657,19 @@ async function aLaterReadOfTheSameWorkAdvancesTheBase() {
             ['three', 3, 'server'], 'the later read is the research base');
         assert.deepEqual([base.private.value, base.private.revision, base.private.source],
             ['kept', 7, 'cache'], 'a note held at a higher revision stays');
+        globalThis.prksRememberWorkNotesCanonical(ctx, { id: 'W-R', text_content: 'three', private_notes: 'other',
+            research_note_revision: 3, private_note_revision: 7 }, 'server');
+        globalThis.prksRememberWorkNotesCanonical(ctx, { id: 'W-R', text_content: 'three', private_notes: 'kept',
+            research_note_revision: 3, private_note_revision: 7 }, 'cache');
+        assert.deepEqual([resources.workNotesCanonical.private_notes, resources.workNotesCanonical.sources.private],
+            ['kept', 'cache'], 'a read with another body at the held revision changes nothing');
+        globalThis.prksRememberWorkNotesCanonical(ctx, { id: 'W-R', text_content: 'three', private_notes: 'kept',
+            research_note_revision: 3, private_note_revision: 7 }, 'server');
+        assert.equal(resources.workNotesCanonical.sources.private, 'server',
+            'a server read of the held pair verifies it');
+        globalThis.prksRememberWorkNotesCanonical(ctx, { id: 'W-R', text_content: 'three', private_notes: 'kept',
+            research_note_revision: 3, private_note_revision: 7 }, 'cache');
+        assert.equal(resources.workNotesCanonical.sources.private, 'server', 'a cache read does not lower it');
     } finally {
         delete globalThis.prksSync;
     }

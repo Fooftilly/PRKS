@@ -538,7 +538,8 @@ async function run() {
         assertEq('the delete is blocked', idb.__databases.has('prks-offline-v2:K'), true);
         held.close();
         held.close();
-        assertEq('and the previous page reads its cache', (await previous.getEntity('work', 'W-1')).value, { id: 'W-1' });
+        assertEq('the delete completes at the last close', idb.__databases.has('prks-offline-v2:K'), false);
+        assertEq('and the previous page starts an empty cache', await previous.getEntity('work', 'W-1'), null);
     }
 
     /* ---- Library epoch (#629): a cache of an earlier Library is never read, and is dropped ---- */
