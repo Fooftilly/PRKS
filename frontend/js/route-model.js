@@ -167,8 +167,15 @@ var prksRouteModel = (function(exports) {
 		unknown: {
 			"title": "Page not found",
 			"loading": "Loading",
-			"back": "Folders"
-		}
+			"back": "Folders",
+			"goToFolders": "Go to Folders",
+			"noPage": "PRKS has no page at {{hash}}. Check the link, or go back.",
+			"loadFailed": "Could not load this view.",
+			"partialData": "Some data could not be loaded.",
+			"notFound": "Not found",
+			"loadFailedTitle": "Could not load this view"
+		},
+		loadingView: "Loading view..."
 	};
 	// src/routing/route-model.ts
 	/**

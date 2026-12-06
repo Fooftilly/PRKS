@@ -7,6 +7,7 @@ const path = require('path');
 
 const root = path.join(__dirname, '..', '..');
 globalThis.window = globalThis;
+require(path.join(root, 'frontend/js/i18n.js'))
 ;(0, eval)(fs.readFileSync(path.join(root, 'frontend/js/doc-types.js'), 'utf8'))
 ;(0, eval)(fs.readFileSync(path.join(root, 'frontend/js/components/types.js'), 'utf8'))
 

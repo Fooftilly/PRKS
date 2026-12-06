@@ -275,14 +275,14 @@ async function prksCollectFolderLibraryGlanceExtras(options) {
         for (let i = 0; i < slice.length; i += 1) {
             const w = slice[i];
             if (!w || !w.id) continue;
-            const title = String(w.title || 'Untitled').trim() || 'Untitled';
+            const title = String(w.title || '').trim() || prksI18n.t('common.untitled');
             parts.push({
                 text: title,
                 href: '#/works/' + encodeURIComponent(String(w.id)),
             });
         }
         if (recentRows.length > CONTINUE_CAP) {
-            parts.push({ text: 'More recent', href: '#/recent' });
+            parts.push({ text: prksI18n.t('folders.glance.moreRecent'), href: '#/recent' });
         }
     }
 
@@ -296,7 +296,7 @@ async function prksCollectFolderLibraryGlanceExtras(options) {
         }).length;
         if (inProgressN > 0) {
             parts.push({
-                text: inProgressN + ' in progress',
+                text: prksI18n.t('folders.glance.inProgress', { count: inProgressN }),
                 href: '#/progress?status=' + encodeURIComponent('In Progress'),
             });
         }
@@ -315,7 +315,7 @@ async function prksCollectFolderLibraryGlanceExtras(options) {
     /* Only reuse an already-loaded Recently-added RAM copy. Do not warm
      * recently-added:index from Home glance — that domain is independent. */
     if (Array.isArray(raRows) && raRows.length) {
-        parts.push(raRows.length + ' recently added');
+        parts.push(prksI18n.t('folders.glance.recentlyAdded', { count: raRows.length }));
     }
 
     const procCount =
@@ -324,7 +324,7 @@ async function prksCollectFolderLibraryGlanceExtras(options) {
             : null;
     if (procCount != null && procCount > 0) {
         parts.push({
-            text: procCount + ' for processing',
+            text: prksI18n.t('folders.glance.processing', { count: procCount }),
             href: '#/processing-files',
         });
     }
@@ -666,7 +666,7 @@ async function prksRemoveFolderTag(folderId, tagId, btn) {
         if (btn && typeof prksSetButtonBusy === 'function') prksSetButtonBusy(btn, false);
         if (typeof prksOfflineWasGuardRefusal === 'function' && prksOfflineWasGuardRefusal(e)) return;
         console.error(e);
-        await prksAlertMessage('Could not remove tag.', 'Error');
+        await prksAlertMessage(prksI18n.t('folders.tagRemoveFailed'), prksI18n.t('common.dialogTitle.error'));
     }
 }
 
@@ -675,20 +675,19 @@ async function prksRemoveFolderTag(folderId, tagId, btn) {
  * `reminders` is every copy seen (saved, queued, typed); `savedKnown` is false unless the server and the queue were both read.
  */
 function prksFolderDeleteMessage(reminders, savedKnown, tagCount) {
-    const parts = ['This folder has no files or subfolders.'];
+    const parts = [prksI18n.t('folders.delete.empty')];
     const copies = Array.from(new Set((reminders || []).map(text => String(text || '').trim()).filter(Boolean)));
     if (copies.length === 1 && savedKnown) {
         const length = Array.from(copies[0]).length;
-        parts.push(`Its Reminders (${length} ${length === 1 ? 'character' : 'characters'}) will be permanently deleted.`);
+        parts.push(prksI18n.t('folders.delete.remindersLength', { count: length }));
     } else if (copies.length) {
-        parts.push('Its Reminders will be permanently deleted.');
+        parts.push(prksI18n.t('folders.delete.reminders'));
     } else {
-        parts.push('Any Reminders it has will be permanently deleted.');
+        parts.push(prksI18n.t('folders.delete.anyReminders'));
     }
-    if (tagCount === 1) parts.push('Its tag will be removed from it.');
-    else if (tagCount > 1) parts.push(`Its ${tagCount} tags will be removed from it.`);
-    else parts.push('Any tags will be removed from it.');
-    parts.push('This cannot be undone.');
+    if (tagCount > 0) parts.push(prksI18n.t('folders.delete.tags', { count: tagCount }));
+    else parts.push(prksI18n.t('folders.delete.anyTags'));
+    parts.push(prksI18n.t('folders.delete.final'));
     return parts.join(' ');
 }
 
@@ -757,9 +756,9 @@ async function prksAskToDeleteFolder(f_id, still) {
         /* The read can outlast the click: a confirm must not appear over work the user has moved on to. */
         if (prksFocusedTabForConfirm() !== owner || prksModalSessionOpen()) return null;
         const confirmed = await prksConfirmDestructive({
-            title: 'Delete folder?',
+            title: prksI18n.t('folders.delete.title'),
             message: prksFolderDeleteMessage(contents.reminders, contents.savedKnown, contents.tagCount),
-            confirmLabel: 'Delete folder',
+            confirmLabel: prksI18n.t('folders.delete.confirm'),
         });
         return confirmed ? contents.title : null;
     } finally {
@@ -777,7 +776,9 @@ async function deleteFolder(f_id, still) {
         if (typeof prksNavigate === 'function') prksNavigate('#/folders');
     } catch (e) {
         if (prksOfflineWasGuardRefusal(e)) return;
-        await prksAlertMessage('Error deleting folder: ' + ((e && e.message) || 'unknown error'), 'Error');
+        await prksAlertMessage(
+            prksI18n.t('folders.delete.failed', { reason: (e && e.message) || prksI18n.t('folders.delete.unknownError') }),
+            prksI18n.t('common.dialogTitle.error'));
     }
 }
 
@@ -804,15 +805,17 @@ function renderFolderAttachControlsHtml(work, ownerCtx) {
     const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
     const editing = !!(ctx && ctx.ui && ctx.ui.workFolderEditing);
     const currentSummary = current
-        ? `<span class="meta-row">Folder:</span> <a href="#/folders/${encodeURIComponent(
+        ? `<span class="meta-row">${prksWorkFolderEsc(prksI18n.t('folders.attach.folderLabel'))}</span> <a href="#/folders/${encodeURIComponent(
               current
           )}" class="route-sidebar__link">${prksWorkFolderEsc(currentTitle || current)}</a>`
-        : '<span class="meta-row">Not in a folder</span>';
+        : '<span class="meta-row">' + prksWorkFolderEsc(prksI18n.t('folders.attach.none')) + '</span>';
     const currentLineExpanded = current
-        ? `Now in <a href="#/folders/${encodeURIComponent(current)}" class="route-sidebar__link">${prksWorkFolderEsc(
-              currentTitle || current
-          )}</a>. Choose another folder below or clear.`
-        : 'Search for a folder, then set or leave cleared.';
+        ? prksTHtml('folders.attach.nowIn', {
+              link: `<a href="#/folders/${encodeURIComponent(current)}" class="route-sidebar__link">${prksWorkFolderEsc(
+                  currentTitle || current
+              )}</a>`,
+          })
+        : prksWorkFolderEsc(prksI18n.t('folders.attach.searchHint'));
 
     const summaryTitleAttr = current ? ` title="${prksWorkFolderEsc(currentTitle || current)}"` : '';
 
@@ -823,7 +826,7 @@ function renderFolderAttachControlsHtml(work, ownerCtx) {
                 <span class="prks-work-folder-summary" data-prks-role="work-folder-read"${summaryTitleAttr}>
                     ${currentSummary}
                 </span>
-                <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" id="prks-work-folder-edit-btn" aria-expanded="false">Edit</button>
+                <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" id="prks-work-folder-edit-btn" aria-expanded="false">${prksWorkFolderEsc(prksI18n.t('common.action.edit'))}</button>
             </div>
         </div>
     `;
@@ -832,22 +835,22 @@ function renderFolderAttachControlsHtml(work, ownerCtx) {
     return `
         <div class="doc-meta-card prks-work-folder-card">
             <div class="card-heading-row">
-                <h3>Folder</h3>
-                <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" id="prks-work-folder-edit-btn" aria-expanded="true">Done</button>
+                <h3>${prksWorkFolderEsc(prksI18n.t('folders.nav.untitled'))}</h3>
+                <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" id="prks-work-folder-edit-btn" aria-expanded="true">${prksWorkFolderEsc(prksI18n.t('common.action.done'))}</button>
             </div>
             <p class="meta-row meta-row--spaced">${currentLineExpanded}</p>
             <div class="tag-add-shell combobox-container">
                 <div class="tag-add-shell__field">
                     ${typeof prksTagPlusIconHtml === 'function' ? prksTagPlusIconHtml() : ''}
-                    <input type="text" id="prks-work-folder-search" class="tag-add-shell__input" placeholder="Search folders…" maxlength="300" autocomplete="off" aria-label="Search folders">
+                    <input type="text" id="prks-work-folder-search" class="tag-add-shell__input" placeholder="${prksWorkFolderEsc(prksI18n.t('folders.attach.searchPlaceholder'))}" maxlength="300" autocomplete="off" aria-label="${prksWorkFolderEsc(prksI18n.t('folders.attach.search'))}">
                     <input type="hidden" id="prks-work-folder-id" value="${prksWorkFolderEsc(current)}">
                 </div>
                 <div id="prks-work-folder-results" class="combobox-results combobox-results--tag-panel hidden"></div>
             </div>
             <div class="prks-work-folder-controls">
-                <button type="button" class="prks-btn prks-btn--primary" id="prks-work-folder-set-btn">Set folder</button>
-                <button type="button" class="prks-btn prks-btn--secondary" id="prks-work-folder-clear-btn">Clear</button>
-                <button type="button" class="prks-btn prks-btn--secondary" id="prks-work-folder-new-btn">New...</button>
+                <button type="button" class="prks-btn prks-btn--primary" id="prks-work-folder-set-btn">${prksWorkFolderEsc(prksI18n.t('folders.attach.set'))}</button>
+                <button type="button" class="prks-btn prks-btn--secondary" id="prks-work-folder-clear-btn">${prksWorkFolderEsc(prksI18n.t('bulk.clear'))}</button>
+                <button type="button" class="prks-btn prks-btn--secondary" id="prks-work-folder-new-btn">${prksWorkFolderEsc(prksI18n.t('folders.attach.new'))}</button>
             </div>
             <p id="prks-work-folder-status" class="meta-row meta-row--spaced" aria-live="polite"></p>
         </div>
@@ -940,7 +943,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
         if (!folderStill()) return;
         folderRows = await fetchFolders();
         if (!Array.isArray(folderRows)) folderRows = [];
-        if (status) status.textContent = message || 'Folder set.';
+        if (status) status.textContent = message || prksI18n.t('folders.attach.setDone');
         if (typeof fetchWorkDetails === 'function') {
             const _fw = await fetchWorkDetails(wid, { coherenceToken });
             if (typeof prksApplyOwnedWorkEntity === 'function' && prksApplyOwnedWorkEntity(ctx, wid, _fw)) {
@@ -972,16 +975,16 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
         if (keyQ && !exactExists) {
             const c = document.createElement('div');
             c.className = 'result-item result-item--create';
-            c.textContent = 'Create folder "' + rawQ + '"';
+            c.textContent = prksI18n.t('folders.attach.createNamed', { name: rawQ });
             c.onmousedown = (ev) => {
                 ev.preventDefault();
                 void (async () => {
                     try {
                         if (typeof createFolder !== 'function') return;
                         const newId = await createFolder(rawQ, '');
-                        await assignToNewFolderAndRefresh(newId, 'Folder created and set.');
+                        await assignToNewFolderAndRefresh(newId, prksI18n.t('folders.attach.createdAndSet'));
                     } catch (e) {
-                        if (status) status.textContent = String((e && e.message) || 'Could not create folder.');
+                        if (status) status.textContent = String((e && e.message) || prksI18n.t('folders.attach.createFailed'));
                     }
                 })();
             };
@@ -991,7 +994,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
             if (!keyQ || exactExists) {
                 const empty = document.createElement('div');
                 empty.className = 'result-item no-results';
-                empty.textContent = 'No folders found';
+                empty.textContent = prksI18n.t('createForms.folder.noResults');
                 results.appendChild(empty);
             }
         } else {
@@ -1030,7 +1033,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
             if (!folderStill()) return;
             const coherenceToken = await patchWorkFolder(wid, pid, folderStill);
             if (!folderStill()) return;
-            if (status) status.textContent = 'Folder updated.';
+            if (status) status.textContent = prksI18n.t('folders.attach.updated');
             if (typeof fetchWorkDetails === 'function') {
                 const _uw = await fetchWorkDetails(wid, { coherenceToken });
                 if (typeof prksApplyOwnedWorkEntity === 'function' && prksApplyOwnedWorkEntity(ctx, wid, _uw)) {
@@ -1042,7 +1045,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
                 }
             }
         } catch (e) {
-            if (status) status.textContent = String((e && e.message) || 'Could not set folder.');
+            if (status) status.textContent = String((e && e.message) || prksI18n.t('folders.attach.setFailed'));
         }
     };
 
@@ -1053,7 +1056,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
             if (!folderStill()) return;
             input.value = '';
             hidden.value = '';
-            if (status) status.textContent = 'Removed from folder.';
+            if (status) status.textContent = prksI18n.t('folders.attach.removed');
             if (typeof fetchWorkDetails === 'function') {
                 const _rw = await fetchWorkDetails(wid, { coherenceToken });
                 if (typeof prksApplyOwnedWorkEntity === 'function' && prksApplyOwnedWorkEntity(ctx, wid, _rw)) {
@@ -1064,7 +1067,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
                 }
             }
         } catch (e) {
-            if (status) status.textContent = String((e && e.message) || 'Could not clear.');
+            if (status) status.textContent = String((e && e.message) || prksI18n.t('folders.attach.clearFailed'));
         }
     };
 }

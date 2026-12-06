@@ -81,6 +81,7 @@ function load(rel) {
     (0, eval)(fs.readFileSync(path.join(rootDir, rel), 'utf8'));
 }
 
+require(path.join(rootDir, 'frontend/js/i18n.js'));
 global.prksOwnerResource = require(path.join(rootDir, 'frontend/js/owner-resource.js'));
 global.prksSyncReconcile = require(path.join(rootDir, 'frontend/js/sync-reconcile.js'));
 load('frontend/js/tab-context.js');

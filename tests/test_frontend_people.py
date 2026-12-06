@@ -113,7 +113,7 @@ class FrontendPeopleTests(unittest.TestCase):
         self.assertNotIn("${credit} (${roleList.join(', ')})", view)
 
     def test_sidebar_demotes_advanced_actions_and_edit_form_is_grouped(self):
-        src = _read(_PEOPLE)
+        src = with_english(_read(_PEOPLE))
         vue = _read(os.path.join(
             _PROJECT_DIR, "frontend-app", "src", "features", "people", "PersonDetailRoute.vue"
         ))

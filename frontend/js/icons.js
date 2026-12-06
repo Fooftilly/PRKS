@@ -164,7 +164,7 @@
             return '';
         }
         if (!svg || !svg.outerHTML) return '';
-        return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.outerHTML);
+        return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.outerHTML); // i18n-exempt: data URI
     }
 
     /**

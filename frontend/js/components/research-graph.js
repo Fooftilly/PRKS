@@ -6,6 +6,8 @@
 (function (root) {
     'use strict';
 
+    const T = (key, params) => root.prksI18n.t(key, params);
+
     const NODE_FILTER_KEYS = ['concepts', 'positions', 'arguments', 'works', 'people'];
     const EDGE_FILTER_KEYS = ['hierarchy', 'responds', 'sources', 'mentions'];
     const DEFAULT_FILTERS = {
@@ -47,30 +49,30 @@
 
     function inspectorLabelForEdge(edge) {
         const t = edge && edge.type;
-        if (t === 'concept_parent') return 'Subconcept of';
+        if (t === 'concept_parent') return T('graph.edge.subconceptOf');
         if (t === 'argument_position' || t === 'argument_argument') {
-            return String(edge.verdict_label || edge.verdict_id || 'Responds to');
+            return String(edge.verdict_label || edge.verdict_id || T('graph.edge.respondsTo'));
         }
-        if (t === 'argument_source') return 'Made/taken in';
+        if (t === 'argument_source') return T('graph.edge.madeIn');
         if (t === 'mentions_concept' || t === 'mentions_argument') {
-            return 'Mentioned in research notes';
+            return T('graph.edge.mentionedInNotes');
         }
-        if (t === 'work_author') return 'Author';
+        if (t === 'work_author') return T('graph.relation.author');
         return t || '';
     }
 
     function canvasLabelForEdge(edge) {
         const t = edge && edge.type;
-        if (t === 'concept_parent') return 'Subconcept';
+        if (t === 'concept_parent') return T('graph.edge.subconcept');
         if (t === 'argument_position' || t === 'argument_argument') {
-            return String(edge.verdict_label || edge.verdict_id || 'Responds to');
+            return String(edge.verdict_label || edge.verdict_id || T('graph.edge.respondsTo'));
         }
-        if (t === 'argument_source') return 'Source';
+        if (t === 'argument_source') return T('graph.relation.source');
         if (t === 'mentions_concept' || t === 'mentions_argument') {
             const n = Number(edge.count) || 0;
-            return n > 1 ? 'Note mention ×' + n : 'Note mention';
+            return n > 1 ? T('graph.edge.mentionCount', { count: n }) : T('graph.relation.mention');
         }
-        if (t === 'work_author') return 'Author';
+        if (t === 'work_author') return T('graph.relation.author');
         return t || '';
     }
 
@@ -322,19 +324,18 @@
     }
 
     function typeLabel(node) {
-        if (!node) return 'Record';
-        if (node.type === 'argument' && node.kind === 'stance') return 'Stance';
-        if (node.type === 'concept') return 'Concept';
-        if (node.type === 'position') return 'Position';
-        if (node.type === 'argument') return 'Argument';
-        if (node.type === 'work') return 'Work';
-        if (node.type === 'person') return 'Person';
-        return node.type || 'Record';
+        if (!node) return T('graph.kind.record');
+        if (node.type === 'argument' && node.kind === 'stance') return T('graph.kind.stance');
+        if (node.type === 'concept') return T('graph.kind.concept');
+        if (node.type === 'position') return T('graph.kind.position');
+        if (node.type === 'argument') return T('graph.kind.argument');
+        if (node.type === 'work') return T('graph.kind.work');
+        if (node.type === 'person') return T('graph.kind.person');
+        return node.type || T('graph.kind.record');
     }
 
     function openLabel(node) {
-        const t = typeLabel(node);
-        return 'Open ' + t;
+        return T('graph.open', { kind: typeLabel(node) });
     }
 
     function inspectorModel(data, nodeId) {
@@ -343,24 +344,24 @@
         const g = neighborGroups(data, nodeId);
         const stats = [];
         if (node.type === 'concept') {
-            stats.push({ label: 'Parents', value: g.parents.length });
-            stats.push({ label: 'Subconcepts', value: g.subconcepts.length });
-            stats.push({ label: 'Note-linked works', value: g.noteLinkedWorks.length });
+            stats.push({ label: T('graph.inspector.parents'), value: g.parents.length });
+            stats.push({ label: T('graph.inspector.subconcepts'), value: g.subconcepts.length });
+            stats.push({ label: T('graph.inspector.noteLinkedWorks'), value: g.noteLinkedWorks.length });
         } else if (node.type === 'argument') {
-            stats.push({ label: 'Targets', value: g.respondsTo.length });
-            stats.push({ label: 'Sources', value: g.sources.length });
-            stats.push({ label: 'Responses', value: g.responses.length });
+            stats.push({ label: T('graph.inspector.targets'), value: g.respondsTo.length });
+            stats.push({ label: T('graph.inspector.sources'), value: g.sources.length });
+            stats.push({ label: T('graph.inspector.responses'), value: g.responses.length });
         } else if (node.type === 'position') {
-            stats.push({ label: 'Arguments', value: g.responses.length });
+            stats.push({ label: T('graph.inspector.arguments'), value: g.responses.length });
         } else if (node.type === 'work') {
             const researchConnections =
                 g.sources.length +
                 g.mentionedConcepts.length +
                 g.mentionedArguments.length +
                 g.authors.length;
-            stats.push({ label: 'Research connections', value: researchConnections });
+            stats.push({ label: T('graph.inspector.researchConnections'), value: researchConnections });
         } else if (node.type === 'person') {
-            stats.push({ label: 'Authored works', value: g.authoredWorks.length });
+            stats.push({ label: T('graph.inspector.authoredWorks'), value: g.authoredWorks.length });
         }
         const lists = [];
         function pushList(title, items) {
@@ -377,16 +378,16 @@
                 }),
             });
         }
-        pushList('Parents', g.parents);
-        pushList('Subconcepts', g.subconcepts);
-        pushList('Responds to', g.respondsTo);
-        pushList('Sources', g.sources);
-        pushList('Mentioned concepts', g.mentionedConcepts);
-        pushList('Mentioned arguments', g.mentionedArguments);
-        pushList('Responses', g.responses);
-        pushList('Mentioned in research notes', g.noteLinkedWorks);
-        pushList('Authors', g.authors);
-        pushList('Authored works', g.authoredWorks);
+        pushList(T('graph.inspector.parents'), g.parents);
+        pushList(T('graph.inspector.subconcepts'), g.subconcepts);
+        pushList(T('graph.edge.respondsTo'), g.respondsTo);
+        pushList(T('graph.inspector.sources'), g.sources);
+        pushList(T('graph.inspector.mentionedConcepts'), g.mentionedConcepts);
+        pushList(T('graph.inspector.mentionedArguments'), g.mentionedArguments);
+        pushList(T('graph.inspector.responses'), g.responses);
+        pushList(T('graph.edge.mentionedInNotes'), g.noteLinkedWorks);
+        pushList(T('graph.inspector.authors'), g.authors);
+        pushList(T('graph.inspector.authoredWorks'), g.authoredWorks);
         return {
             id: node.id,
             type: node.type,
@@ -406,14 +407,14 @@
         const source = nodeById(data, edge.source);
         const target = nodeById(data, edge.target);
         const relation = inspectorLabelForEdge(edge);
-        let kicker = 'Relation';
-        if (edge.type === 'argument_source') kicker = 'Source';
+        let kicker = T('graph.inspector.relation');
+        if (edge.type === 'argument_source') kicker = T('graph.relation.source');
         const stats = [];
         if (edge.type === 'mentions_concept' || edge.type === 'mentions_argument') {
-            stats.push({ label: 'Occurrences', value: Number(edge.count) || 1 });
+            stats.push({ label: T('graph.inspector.occurrences'), value: Number(edge.count) || 1 });
         }
         if (edge.pages) {
-            stats.push({ label: 'Pages', value: edge.pages });
+            stats.push({ label: T('graph.inspector.pages'), value: edge.pages });
         }
         return {
             id: edge.id,
@@ -480,6 +481,7 @@
             {
                 selector: 'node',
                 style: {
+                    // i18n-exempt: Cytoscape data mapper
                     label: 'data(label)',
                     color: text,
                     'font-size': 11,
@@ -591,6 +593,7 @@
             },
             {
                 selector: 'edge.graph-edge--label-on',
+                // i18n-exempt: Cytoscape data mapper
                 style: { label: 'data(canvasLabel)' },
             },
             {
@@ -646,7 +649,7 @@
             '<p class="saved-view-detail__kicker">' +
             esc(kicker) +
             '</p>' +
-            '<button type="button" class="prks-btn prks-btn--ghost prks-btn--sm research-graph__clear-selection" data-graph-clear-selection>Clear selection</button>' +
+            '<button type="button" class="prks-btn prks-btn--ghost prks-btn--sm research-graph__clear-selection" data-graph-clear-selection>' + esc(T('graph.inspector.clearSelection')) + '</button>' +
             '</div>'
         );
     }
@@ -669,9 +672,9 @@
 
     function reloadGraphFailureMessage(err) {
         if (err && err.code === 'graph_too_large') {
-            return 'Graph is too large to render as a single snapshot.';
+            return T('graph.failure.tooLargeShort');
         }
-        return 'Could not load Research Graph.';
+        return T('graph.failure.load');
     }
 
     function queryGraphRole(scope, role) {
@@ -1151,7 +1154,7 @@
             }
             box.hidden = !shown;
             if (!findQuery || !findHits.length) {
-                box.innerHTML = findQuery ? '<p class="meta-row">No matching nodes.</p>' : '';
+                box.innerHTML = findQuery ? '<p class="meta-row">' + esc(T('graph.noMatches')) + '</p>' : '';
                 return;
             }
             box.innerHTML = findHits
@@ -1378,29 +1381,29 @@
         function graphStageMarkup() {
             return (
                 '<div class="research-graph__stage" data-prks-role="graph-stage">' +
-                '<div class="prks-panel research-graph__canvas-wrap"><div class="research-graph__canvas" data-prks-role="graph-canvas" role="img" aria-label="Research relationship graph"></div></div>' +
+                '<div class="prks-panel research-graph__canvas-wrap"><div class="research-graph__canvas" data-prks-role="graph-canvas" role="img" aria-label="' + esc(T('graph.canvas')) + '"></div></div>' +
                 '</div>'
             );
         }
 
         function graphDerivedMarkup() {
-            return '<p class="meta-row" role="status" data-prks-role="graph-derived-off">Note-mention edges unavailable. Canonical relationships still shown.</p>';
+            return '<p class="meta-row" role="status" data-prks-role="graph-derived-off">' + esc(T('graph.derivedOff')) + '</p>';
         }
 
         function graphFailureMarkup(opts) {
             if (opts && opts.tooLarge) {
-                return '<p class="prks-inline-message" role="status">This graph is too large to render as a single snapshot.</p>';
+                return '<p class="prks-inline-message" role="status">' + esc(T('graph.failure.tooLarge')) + '</p>';
             }
             if (opts && opts.offlineUnavailable) {
                 return (
                     '<div class="prks-inline-message" data-prks-role="offline-unavailable" role="status">' +
                     '<p>' +
-                    (includePeople ? 'Research Graph variant unavailable offline' : 'Research Graph not available offline') +
+                    esc(T(includePeople ? 'graph.failure.variantOffline' : 'graph.failure.offline')) +
                     '</p>' +
-                    '<p>Open the Research Graph while connected to cache this snapshot.</p></div>'
+                    '<p>' + esc(T('graph.failure.offlineHint')) + '</p></div>'
                 );
             }
-            return '<p class="prks-inline-message" role="status">Could not load Research Graph.</p>';
+            return '<p class="prks-inline-message" role="status">' + esc(T('graph.failure.load')) + '</p>';
         }
 
         function usesAdoptedShell(host) {

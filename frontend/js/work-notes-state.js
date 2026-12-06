@@ -158,7 +158,8 @@
      * overlay mutates the Work object. `source` is where the Work was read
      * from. A later read of the same Work (a `source` is given) replaces a
      * note only with a higher revision, body and revision together: the
-     * retained copy can hold an ACK the read predates.
+     * retained copy can hold an ACK the read predates. A server read of
+     * the held pair verifies it.
      */
     function rememberCanonical(ctx, work, source) {
         if (!ctx || typeof ctx.setResource !== 'function') return null;
@@ -167,8 +168,14 @@
             if (typeof source !== 'string') return existing;
             const read = canonicalFrom(work, source);
             for (const [body, revision, kind] of NOTE_FIELDS) {
-                if (isRevision(read[revision]) &&
-                    (!isRevision(existing[revision]) || read[revision] > existing[revision])) {
+                if (!isRevision(read[revision])) continue;
+                if (read[revision] === existing[revision]) {
+                    if (read.sources[kind] === 'server' && read[body] === existing[body] && existing.sources) {
+                        existing.sources[kind] = 'server';
+                    }
+                    continue;
+                }
+                if (!isRevision(existing[revision]) || read[revision] > existing[revision]) {
                     existing[body] = read[body];
                     existing[revision] = read[revision];
                     if (existing.sources) existing.sources[kind] = read.sources[kind];

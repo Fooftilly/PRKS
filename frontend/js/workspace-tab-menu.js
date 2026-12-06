@@ -4,6 +4,8 @@
 (function (root) {
     'use strict';
 
+    const T = (key, params) => root.prksI18n.t(key, params);
+
     let bound = false;
     let menuEl = null;
     let menuItems = [];
@@ -232,12 +234,12 @@
     function moveSpecs(snap, tabId, idx) {
         return [
             {
-                label: 'Move tab left',
+                label: T('workspaces.tabMenu.moveLeft'),
                 action: { kind: 'move-left', tabId: tabId },
                 disabled: idx <= 0,
             },
             {
-                label: 'Move tab right',
+                label: T('workspaces.tabMenu.moveRight'),
                 action: { kind: 'move-right', tabId: tabId },
                 disabled: idx < 0 || idx >= snap.tabs.length - 1,
             },
@@ -252,24 +254,24 @@
         const idx = tabIndexOf(snap, tabId);
         const specs = [];
         if (role === 'parked') {
-            specs.push({ label: 'Make main', icon: 'arrow-left', action: { kind: 'activate', tabId: tabId } });
+            specs.push({ label: T('workspaces.tabMenu.makeMain'), icon: 'arrow-left', action: { kind: 'activate', tabId: tabId } });
             if (canSplitRoute(tab)) {
                 specs.push({
-                    label: 'Open in split view',
+                    label: T('workspaces.tabMenu.openInSplit'),
                     icon: 'columns-2',
                     action: { kind: 'tile', tabId: tabId },
                 });
             }
-            specs.push({ label: 'Close', icon: 'x', action: { kind: 'close', tabId: tabId } });
+            specs.push({ label: T('workspaces.tabMenu.close'), icon: 'x', action: { kind: 'close', tabId: tabId } });
             if (snap.tabs.length > 1) {
                 specs.push({
-                    label: 'Close other tabs',
+                    label: T('workspaces.tabMenu.closeOthers'),
                     action: { kind: 'close-others', tabId: tabId },
                 });
             }
             if (idx >= 0 && idx < snap.tabs.length - 1) {
                 specs.push({
-                    label: 'Close tabs to the right',
+                    label: T('workspaces.tabMenu.closeRight'),
                     action: { kind: 'close-right', tabId: tabId },
                 });
             }
@@ -278,45 +280,45 @@
         }
         if (role === 'secondary') {
             const canSplit = typeof root.prksWorkspaceCanAddSecondaryLeaf !== 'function' || root.prksWorkspaceCanAddSecondaryLeaf();
-            const capTitle = 'Maximum of 4 visible panes. Close or hide a pane to split again.';
+            const capTitle = T('workspaces.tabMenu.paneCap');
             if (snap.focusedTabId !== tabId) {
-                specs.push({ label: 'Focus', action: { kind: 'focus', tabId: tabId } });
+                specs.push({ label: T('workspaces.tabMenu.focus'), action: { kind: 'focus', tabId: tabId } });
             }
-            specs.push({ label: 'Make main', icon: 'arrow-left', action: { kind: 'make-main', tabId: tabId } });
+            specs.push({ label: T('workspaces.tabMenu.makeMain'), icon: 'arrow-left', action: { kind: 'make-main', tabId: tabId } });
             specs.push({
-                label: 'Split right',
+                label: T('workspaces.tabMenu.splitRight'),
                 icon: 'columns-2',
                 action: { kind: 'split-right', tabId: tabId },
                 disabled: !canSplit,
                 disabledTitle: capTitle,
             });
             specs.push({
-                label: 'Split down',
+                label: T('workspaces.tabMenu.splitDown'),
                 icon: 'rows-2',
                 action: { kind: 'split-down', tabId: tabId },
                 disabled: !canSplit,
                 disabledTitle: capTitle,
             });
-            specs.push({ label: 'Hide from split', icon: 'eye-off', action: { kind: 'hide-leaf', tabId: tabId } });
-            specs.push({ label: 'Close', action: { kind: 'close', tabId: tabId } });
+            specs.push({ label: T('workspaces.tabMenu.hideFromSplit'), icon: 'eye-off', action: { kind: 'hide-leaf', tabId: tabId } });
+            specs.push({ label: T('workspaces.tabMenu.close'), action: { kind: 'close', tabId: tabId } });
             specs.push.apply(specs, moveSpecs(snap, tabId, idx));
             return specs;
         }
         specs.push({
-            label: 'Open another tab in split view',
+            label: T('workspaces.tabMenu.splitPicker'),
             icon: 'columns-2',
             action: { kind: 'split-picker', tabId: tabId },
         });
-        specs.push({ label: 'Close', icon: 'x', action: { kind: 'close', tabId: tabId } });
+        specs.push({ label: T('workspaces.tabMenu.close'), icon: 'x', action: { kind: 'close', tabId: tabId } });
         if (snap.tabs.length > 1) {
             specs.push({
-                label: 'Close other tabs',
+                label: T('workspaces.tabMenu.closeOthers'),
                 action: { kind: 'close-others', tabId: tabId },
             });
         }
         if (idx >= 0 && idx < snap.tabs.length - 1) {
             specs.push({
-                label: 'Close tabs to the right',
+                label: T('workspaces.tabMenu.closeRight'),
                 action: { kind: 'close-right', tabId: tabId },
             });
         }
@@ -351,7 +353,7 @@
         if (!menu) return;
         menu.replaceChildren();
         menuItems = [];
-        menu.setAttribute('aria-label', label || 'Workspace tab');
+        menu.setAttribute('aria-label', label || T('workspaces.tabMenu.tab'));
         for (let i = 0; i < specs.length; i++) addItem(menu, specs[i]);
         if (typeof root.prksRefreshIcons === 'function') root.prksRefreshIcons(menu);
         positionMenu(anchorRect, clientX, clientY);
@@ -377,14 +379,14 @@
             trigger.setAttribute('aria-expanded', 'true');
             expandedTrigger = trigger;
             const rect = typeof trigger.getBoundingClientRect === 'function' ? trigger.getBoundingClientRect() : null;
-            fillAndShow(specs, rect, null, null, 'Pane actions');
+            fillAndShow(specs, rect, null, null, T('workspaces.tabMenu.paneActions'));
             return;
         }
         clearExpandedTrigger();
         const rect = wrap ? wrap.getBoundingClientRect() : null;
         const x = ev && typeof ev.clientX === 'number' && ev.clientX ? ev.clientX : null;
         const y = ev && typeof ev.clientY === 'number' && ev.clientY ? ev.clientY : null;
-        fillAndShow(specs, rect, x, y, 'Tab actions');
+        fillAndShow(specs, rect, x, y, T('workspaces.tabMenu.tabActions'));
     }
 
     function overflowSpecs() {
@@ -397,7 +399,7 @@
             out.push({
                 tab: tab,
                 role: role,
-                mark: role === 'main' ? 'Main' : role === 'secondary' ? 'Split' : '',
+                mark: role === 'main' ? T('workspaces.tabMenu.markMain') : role === 'secondary' ? T('workspaces.tabMenu.markSplit') : '',
             });
         }
         return out;
@@ -416,7 +418,7 @@
         const rows = overflowSpecs();
         menu.replaceChildren();
         menuItems = [];
-        menu.setAttribute('aria-label', 'Open tabs');
+        menu.setAttribute('aria-label', T('palette.section.openTabs'));
         menu.setAttribute('data-kind', 'overflow');
         restoreTarget = btn;
         btn.setAttribute('aria-expanded', 'true');
@@ -433,7 +435,7 @@
             ic.innerHTML = iconHtml(row.tab.icon || 'file-text');
             const label = d.createElement('span');
             label.className = 'prks-workspace-menu__label';
-            label.textContent = row.tab.title || 'Page';
+            label.textContent = row.tab.title || T('palette.untitledPage');
             item.appendChild(ic);
             item.appendChild(label);
             if (row.mark) {
@@ -455,8 +457,10 @@
                 split.type = 'button';
                 split.className = 'prks-workspace-menu__overflow-close';
                 split.setAttribute('role', 'menuitem');
-                split.setAttribute('aria-label', 'Open ' + (row.tab.title || 'page') + ' in split view');
-                split.title = 'Open in split view';
+                split.setAttribute('aria-label', row.tab.title
+                    ? T('workspaces.tabMenu.openNamedInSplit', { title: row.tab.title })
+                    : T('workspaces.tabMenu.openPageInSplit'));
+                split.title = T('workspaces.tabMenu.openInSplit');
                 split.innerHTML = iconHtml('columns-2');
                 split.addEventListener('click', function (e) {
                     e.preventDefault();
@@ -470,8 +474,10 @@
             close.type = 'button';
             close.className = 'prks-workspace-menu__overflow-close';
             close.setAttribute('role', 'menuitem');
-            close.setAttribute('aria-label', 'Close ' + (row.tab.title || 'tab'));
-            close.title = 'Close';
+            close.setAttribute('aria-label', row.tab.title
+                ? T('workspaces.tabMenu.closeNamed', { title: row.tab.title })
+                : T('workspaces.tabMenu.closeTab'));
+            close.title = T('workspaces.tabMenu.close');
             close.innerHTML = iconHtml('x');
             close.addEventListener('click', function (e) {
                 e.preventDefault();

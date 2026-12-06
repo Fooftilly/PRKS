@@ -550,16 +550,7 @@ function createFakeIndexedDBFactory(options) {
                         newVersion: version,
                     });
                 }
-                // One handle per open: a handle closed twice releases the
-                // database once.
-                const handle = Object.create(db);
-                let closed = false;
-                handle.close = function () {
-                    if (closed) return;
-                    closed = true;
-                    db.close();
-                };
-                req.result = handle;
+                req.result = db;
                 db._openConnections += 1;
                 req._emit('success', { target: req, type: 'success' });
             });
@@ -569,10 +560,6 @@ function createFakeIndexedDBFactory(options) {
             const req = makeRequest();
             fireAsync(function () {
                 const db = databases.get(name);
-                if (db && db._openConnections > 0) {
-                    db._emit('versionchange', { target: db, type: 'versionchange',
-                        oldVersion: db.version, newVersion: null });
-                }
                 if (db && db._openConnections > 0) {
                     // A caller that never closed its own handle blocks itself.
                     req._emit('blocked', { target: req, type: 'blocked' });

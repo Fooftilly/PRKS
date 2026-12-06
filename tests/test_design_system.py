@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import re
 import unittest
+from tests.english_messages import with_english
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _DESIGN = os.path.join(_PROJECT_DIR, "DESIGN.md")
@@ -383,8 +384,9 @@ class DesignSystemContractTests(unittest.TestCase):
         )
         self.assertEqual(len(conflict), 2)
         self.assertIn("var(--warning", conflict[1].split("}", 1)[0])
-        self.assertIn("Keep server", _read(os.path.join(_FRONTEND_JS, "components", "works-pdf.js")))
-        self.assertIn("Apply mine", _read(os.path.join(_FRONTEND_JS, "components", "works-pdf.js")))
+        works_pdf = with_english(_read(os.path.join(_FRONTEND_JS, "components", "works-pdf.js")))
+        self.assertIn("Keep server", works_pdf)
+        self.assertIn("Apply mine", works_pdf)
         self.assertIn("Saved locally", _read(os.path.join(_FRONTEND_JS, "components", "works-pdf.js")))
         self.assertIn("Materialization pending", _read(os.path.join(_FRONTEND_JS, "components", "works-pdf.js")))
         self.assertIn("Offline · editable", _read(os.path.join(_FRONTEND_JS, "components", "works-pdf.js")))

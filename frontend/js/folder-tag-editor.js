@@ -6,7 +6,7 @@
             ? require('./sync-reconcile.js') : null);
     const operationOrder = op => typeof root.prksOfflineOperationOrder === 'function'
         ? root.prksOfflineOperationOrder(op) : null;
-    const unavailable = 'Tag editing not available offline for this Folder yet. Connect once and open the Tags panel to prepare it.';
+    const unavailableKey = 'sync.tagEditor.unavailableFolder';
     function live(ctx, state) {
         return ctx && !ctx.destroyed && ctx.generation === state.generation &&
             ctx.getEntity('folder') && ctx.getEntity('folder').id === state.folderId &&
@@ -14,11 +14,12 @@
     }
     function owns(ctx, state) { return live(ctx, state) && root.prksRightPanelOwnedBy(ctx) && root.prksOwnerTabIsFocused(ctx); }
     function statusText(ops) {
-        if (ops.some(o => o.status === 'conflict')) return 'Conflict';
-        if (ops.some(o => o.status === 'syncing')) return 'Syncing…';
-        if (ops.some(o => o.last_error)) return 'Sync failed · retry scheduled';
-        if (ops.length) return root.prksOfflineRuntimeState() === 'online' ? 'Waiting to sync' : 'Offline · saved locally';
-        return 'All changes synced';
+        const t = root.prksI18n.t;
+        if (ops.some(o => o.status === 'conflict')) return t('sync.editor.conflict');
+        if (ops.some(o => o.status === 'syncing')) return t('sync.editor.syncing');
+        if (ops.some(o => o.last_error)) return t('sync.editor.failed');
+        if (ops.length) return t(root.prksOfflineRuntimeState() === 'online' ? 'sync.status.waiting' : 'sync.status.offline');
+        return t('sync.editor.allSynced');
     }
     function blocked(state, tagId) {
         return state.operations.some(o => o.payload.tag_id === tagId && (o.status !== 'pending' || o.attempt_count > 0));
@@ -44,7 +45,7 @@
         if (list.innerHTML !== chips) list.innerHTML = chips;
         list.querySelectorAll('[data-tag-id]').forEach(button => {
             button.disabled = !state.options || blocked(state, button.dataset.tagId);
-            if (button.disabled) button.title = state.options ? 'This change is syncing or needs resolution.' : unavailable;
+            if (button.disabled) button.title = root.prksI18n.t(state.options ? 'sync.tagEditor.busy' : unavailableKey);
         });
         let status = panel.querySelector('[data-folder-tag-sync]');
         if (!status) {
@@ -52,20 +53,25 @@
             status.className = 'meta-row'; status.setAttribute('aria-live', 'polite');
             list.after(status);
         }
-        status.textContent = state.error || (editable && !state.options ? unavailable : statusText(state.operations));
+        status.textContent = state.error || (editable && !state.options ? root.prksI18n.t(unavailableKey) : statusText(state.operations));
         for (const op of state.operations.filter(o => o.status === 'conflict')) {
             const result = op.server_result || {};
-            const name = op.local_context && op.local_context.tag ? op.local_context.tag.name : 'Tag';
+            const name = op.local_context && op.local_context.tag ? op.local_context.tag.name : root.prksI18n.t('bulk.tag');
             const item = document.createElement('div');
-            const intent = (op.operation === 'ADD_FOLDER_TAG' ? 'Add ' : 'Remove ') + name;
+            const t = root.prksI18n.t;
             let message;
-            if (result.code === 'REVISION_CONFLICT') message = 'Local: ' + intent + '. Server: currently ' + (result.current_state ? 'present.' : 'absent.');
-            else if (result.code === 'TAG_MERGED') {
+            if (result.code === 'REVISION_CONFLICT') {
+                const adding = op.operation === 'ADD_FOLDER_TAG';
+                const key = result.current_state
+                    ? (adding ? 'sync.tagEditor.addPresent' : 'sync.tagEditor.removePresent')
+                    : (adding ? 'sync.tagEditor.addAbsent' : 'sync.tagEditor.removeAbsent');
+                message = t(key, { name: name });
+            } else if (result.code === 'TAG_MERGED') {
                 const target = (state.catalog || []).find(t => t.id === result.target_tag_id);
-                message = 'Tag ' + name + ' was merged into ' + (target ? target.name : result.target_tag_id) + '.';
-            } else if (result.code === 'TAG_DELETED') message = 'Tag ' + name + ' was deleted on the server.';
-            else if (result.code === 'ENTITY_NOT_FOUND') message = 'This Folder or Tag no longer exists on the server.';
-            else message = 'This change could not synchronize (' + (result.code || 'protocol error') + ').';
+                message = t('sync.tagEditor.merged', { name: name, target: target ? target.name : result.target_tag_id });
+            } else if (result.code === 'TAG_DELETED') message = t('sync.tagEditor.deleted', { name: name });
+            else if (result.code === 'ENTITY_NOT_FOUND') message = t('sync.tagEditor.notFoundFolder');
+            else message = t('sync.editor.protocol', { code: result.code || t('sync.editor.protocolError') });
             item.textContent = message + ' ';
             function action(label, apply) {
                 const button = document.createElement('button'); button.type = 'button';
@@ -97,20 +103,20 @@
                         state.error = null; root.prksSync.changed();
                     } catch (_) {
                         if (!live(ctx, state)) return;
-                        state.error = 'Could not save the resolution locally. Please retry.';
+                        state.error = root.prksI18n.t('sync.editor.resolutionFailed');
                     }
                     await paint(ctx, state);
                 };
                 item.appendChild(button);
             }
-            action(result.code === 'REVISION_CONFLICT' ? 'Use server state' : 'Discard local change', false);
-            if (result.code === 'REVISION_CONFLICT') action('Apply my change', true);
+            action(root.prksI18n.t(result.code === 'REVISION_CONFLICT' ? 'sync.tagEditor.useServer' : 'sync.discardLocal'), false);
+            if (result.code === 'REVISION_CONFLICT') action(root.prksI18n.t('sync.tagEditor.applyMine'), true);
             status.appendChild(item);
         }
         const input = panel.querySelector('#folder-tag-search');
         if (input) {
             input.disabled = !state.options || !state.catalog;
-            input.placeholder = input.disabled ? 'Tags unavailable' : 'Search tags or add…';
+            input.placeholder = root.prksI18n.t(input.disabled ? 'sync.tagEditor.tagsUnavailable' : 'sync.tagEditor.search');
         }
     }
     /* One Tag-link ACK into this owner's Folder, under the shared ordering
@@ -229,7 +235,7 @@
             state.catalogGeneration = root.prksOfflineDomainGeneration('tags');
         } catch (_) {
             if (!live(ctx, state)) return;
-            state.error = unavailable;
+            state.error = root.prksI18n.t(unavailableKey);
         }
         await paint(ctx, state);
     }
@@ -291,7 +297,7 @@
                  * with or without a server: the Tag's id is minted on this
                  * device, so it is a real Tag the moment it is written, and the
                  * attachment that follows is ordered behind its creation. */
-                item('Create tag "' + value + '"',
+                item(root.prksI18n.t('sync.tagEditor.create', { name: value }),
                     () => root.prksSubmitNewTag('folder', state.folderId, value, ctx, input),
                     false, 'result-item--create');
             }
@@ -397,8 +403,8 @@
         } catch (_) {
             if (!live(ctx, state)) return queued;
             state.error = queued
-                ? 'Tag change saved locally, but the panel could not refresh.'
-                : 'Could not save this Tag change locally. Please retry.';
+                ? root.prksI18n.t('sync.tagEditor.refreshFailed')
+                : root.prksI18n.t('sync.tagEditor.saveFailed');
             await paint(ctx, state);
             return queued;
         }

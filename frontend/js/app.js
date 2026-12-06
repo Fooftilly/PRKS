@@ -2227,8 +2227,8 @@ function prksOfflineProvenanceBannerHtml(offlineResult) {
         '<span class="prks-offline-banner__icon" aria-hidden="true">' +
         (typeof prksIcon === 'function' ? prksIcon('wifi-off', { size: 'sm' }) : '') +
         '</span>' +
-        '<span>Offline' +
-        (at ? ' · cached ' + prksEscapeHtmlLite(at) : '') +
+        '<span>' +
+        prksEscapeHtmlLite(at ? prksI18n.t('shell.offlineBanner.cachedAt', { at: at }) : prksI18n.t('shell.offlineBanner.offline')) +
         '</span>' +
         '</div>'
     );
@@ -2266,9 +2266,10 @@ function prksOfflineRenderUnavailable(container, label) {
     if (!container) return;
     container.innerHTML =
         '<div class="prks-page-header page-header"><h2 class="prks-page-title">' +
-        prksEscapeHtmlLite(label || 'Not available offline') +
+        prksEscapeHtmlLite(label || prksI18n.t('components.scopeLine.unavailable')) +
         '</h2></div>' +
-        '<p class="prks-inline-message" data-prks-role="offline-unavailable">This item is not available offline.</p>';
+        '<p class="prks-inline-message" data-prks-role="offline-unavailable">' +
+        prksEscapeHtmlLite(prksI18n.t('common.offline.itemUnavailable')) + '</p>';
 }
 
 /* How long a reconnect refresh waits for the queue to send its offline edits. */
@@ -2324,9 +2325,9 @@ function initPrksConnectivityIndicator() {
 
 function prksFormatBytesApprox(n) {
     const num = Number(n) || 0;
-    if (num < 1024) return num + ' B';
-    if (num < 1024 * 1024) return Math.round(num / 1024) + ' KB';
-    return (num / (1024 * 1024)).toFixed(1) + ' MB';
+    if (num < 1024) return prksI18n.t('common.fileSize.bytes', { size: num });
+    if (num < 1024 * 1024) return prksI18n.t('common.fileSize.kilobytes', { size: Math.round(num / 1024) });
+    return prksI18n.t('common.fileSize.megabytes', { size: (num / (1024 * 1024)).toFixed(1) });
 }
 
 async function prksLoadOfflineCacheStatus() {
@@ -2336,36 +2337,36 @@ async function prksLoadOfflineCacheStatus() {
         const diag = await prksOfflineDiagnostics();
         if (!summaryEl) return;
         if (!diag.available) {
-            summaryEl.textContent = 'Offline cache is unavailable in this browser. PRKS still works normally online.';
+            summaryEl.textContent = prksI18n.t('settings.offlineCache.unavailable');
             return;
         }
-        summaryEl.textContent =
-            'Cached items: ' +
-            String((diag.entityCount || 0) + (diag.listCount || 0)) +
-            '. Cached PDFs: ' +
-            String(diag.pdfCount || 0) +
-            // navigator.storage.estimate() reports usage for the WHOLE origin
-            // -- the precached app shell and anything else this browser stores
-            // for PRKS, not only the rows and PDFs counted above. Labelling it
-            // as the size of those items would overstate what Clear removes.
-            '. Approx. PRKS browser storage on this device: ' +
-            (diag.approxBytes != null ? prksFormatBytesApprox(diag.approxBytes) : '—') +
-            '.';
+        // navigator.storage.estimate() reports usage for the WHOLE origin
+        // -- the precached app shell and anything else this browser stores
+        // for PRKS, not only the rows and PDFs counted above. Labelling it
+        // as the size of those items would overstate what Clear removes.
+        summaryEl.textContent = prksI18n.t('settings.offlineCache.summary', {
+            items: String((diag.entityCount || 0) + (diag.listCount || 0)),
+            pdfs: String(diag.pdfCount || 0),
+            storage: diag.approxBytes != null ? prksFormatBytesApprox(diag.approxBytes) : '—',
+        });
         if (typeof prksSyncDiagnostics === 'function') {
             const sync = await prksSyncDiagnostics();
-            summaryEl.textContent += ' Unsynchronized changes: ' + sync.pendingTotal +
-                ' (waiting: ' + sync.byStatus.pending + ', syncing: ' + sync.byStatus.syncing +
-                ', conflicts: ' + sync.byStatus.conflict + '). Clearing the cache preserves these changes.';
+            summaryEl.textContent += ' ' + prksI18n.t('settings.offlineCache.unsynchronized', {
+                total: sync.pendingTotal,
+                pending: sync.byStatus.pending,
+                syncing: sync.byStatus.syncing,
+                conflicts: sync.byStatus.conflict,
+            });
             // Activity events the server refused have no resolution to offer,
             // so they are consumed rather than parked -- but they are still
             // worth seeing here rather than vanishing without trace.
             if (sync.discarded && sync.discarded.length) {
-                summaryEl.textContent += ' Open events dropped this session: ' + sync.discarded.length + '.';
+                summaryEl.textContent += ' ' + prksI18n.t('settings.offlineCache.dropped', { count: sync.discarded.length });
             }
             if (typeof prksRenderSyncDiagnostics === 'function') await prksRenderSyncDiagnostics(summaryEl);
         }
     } catch (e) {
-        if (summaryEl) summaryEl.textContent = (e && e.message) || 'Could not load offline cache status.';
+        if (summaryEl) summaryEl.textContent = (e && e.message) || prksI18n.t('settings.offlineCache.loadFailed');
     }
 }
 window.prksLoadOfflineCacheStatus = prksLoadOfflineCacheStatus;
@@ -2380,7 +2381,7 @@ function initRouter() {
 
 function prksRouteTitleFromHash(hash) {
     if (typeof prksRouteLoadingTitle === 'function') return prksRouteLoadingTitle(hash);
-    return 'Loading';
+    return prksI18n.t('routes.unknown.loading');
 }
 
 /**
@@ -2545,7 +2546,7 @@ function prksRenderRouteLoading(contentDiv, hash) {
     contentDiv.innerHTML = `
         <div class="prks-page-header page-header"><h2 class="prks-page-title">${title}</h2></div>
         <div class="prks-route-loading" role="status" aria-live="polite">
-            <p class="meta-row">Loading view...</p>
+            <p class="meta-row">${prksEscapeHtmlLite(prksI18n.t('routes.loadingView'))}</p>
             <div class="prks-route-loading__bar"></div>
         </div>
     `;
@@ -3142,7 +3143,8 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     titleOpts = { skipPageEnter: samePlaylistsWorkspace };
                 } else {
                     contentDiv.innerHTML =
-                        '<div class="prks-page-header page-header"><h2 class="prks-page-title">Playlists</h2></div><p class="meta-row">Playlist UI unavailable.</p>';
+                        '<div class="prks-page-header page-header"><h2 class="prks-page-title">' + prksEscapeHtmlLite(prksI18n.t('playlists.index.title')) +
+                        '</h2></div><p class="meta-row">' + prksEscapeHtmlLite(prksI18n.t('playlists.index.uiUnavailable')) + '</p>';
                 }
                 break;
             }
@@ -3229,11 +3231,12 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     renderPlaylistDetail(ctx, pl, contentDiv);
                     prksOfflinePrependBanner(contentDiv, offlinePlaylist);
                     titleOpts = pl
-                        ? { entityTitle: pl.title || 'Playlist', skipPageEnter: samePlaylistsWorkspace }
-                        : { notFound: true, notFoundTitle: 'Playlist not found', skipPageEnter: samePlaylistsWorkspace };
+                        ? { entityTitle: pl.title || prksI18n.t('playlists.index.fallbackTitle'), skipPageEnter: samePlaylistsWorkspace }
+                        : { notFound: true, notFoundTitle: prksI18n.t('playlists.detail.notFound'), skipPageEnter: samePlaylistsWorkspace };
                 } else {
                     contentDiv.innerHTML =
-                        '<div class="prks-page-header page-header"><h2 class="prks-page-title">Playlists</h2></div><p class="meta-row">Playlist UI unavailable.</p>';
+                        '<div class="prks-page-header page-header"><h2 class="prks-page-title">' + prksEscapeHtmlLite(prksI18n.t('playlists.index.title')) +
+                        '</h2></div><p class="meta-row">' + prksEscapeHtmlLite(prksI18n.t('playlists.index.uiUnavailable')) + '</p>';
                 }
                 break;
             }
@@ -4807,11 +4810,12 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     updatePanelContent('details');
                 }
                 contentDiv.innerHTML =
-                    '<div class="prks-page-header page-header"><h2 class="prks-page-title">Page not found</h2></div>' +
+                    '<div class="prks-page-header page-header"><h2 class="prks-page-title">' +
+                    prksEscapeHtmlLite(prksI18n.t('routes.unknown.title')) + '</h2></div>' +
                     '<div class="prks-state prks-state--empty"><p class="prks-not-found-path"></p>' +
-                    '<p><a href="#/folders">Go to Folders</a></p></div>';
+                    '<p><a href="#/folders">' + prksEscapeHtmlLite(prksI18n.t('routes.unknown.goToFolders')) + '</a></p></div>';
                 const pathEl = contentDiv.querySelector('.prks-not-found-path');
-                if (pathEl) pathEl.textContent = `PRKS has no page at ${route.hash}. Check the link, or go back.`;
+                if (pathEl) pathEl.textContent = prksI18n.t('routes.unknown.noPage', { hash: route.hash });
                 break;
             }
         }
@@ -4839,7 +4843,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
         if (typeof prksRenderRouteError === 'function') {
             prksRenderRouteError(contentDiv, ctx, route.canonicalHash || route.hash, generation);
         }
-        else contentDiv.innerHTML = '<p class="prks-inline-message">Could not load this view.</p>';
+        else contentDiv.innerHTML = '<p class="prks-inline-message">' + prksEscapeHtmlLite(prksI18n.t('routes.unknown.loadFailed')) + '</p>';
         if (typeof prksFinishRouteRender === 'function') {
             prksFinishRouteRender(ctx, route, generation, contentDiv, titleOpts);
         } else {
@@ -4871,7 +4875,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
         const bar = document.createElement('div');
         bar.className = 'api-warning-banner';
         bar.setAttribute('role', 'status');
-        bar.textContent = apiErr.message || 'Some data could not be loaded.';
+        bar.textContent = apiErr.message || prksI18n.t('routes.unknown.partialData');
         contentDiv.prepend(bar);
     }
 
@@ -4987,8 +4991,8 @@ async function prksWaitForTagsOnServer(tagIds, timeoutMs) {
 
 /** A refused (4xx) create says plainly that no Work exists, so a retry is safe. */
 function prksWorkCreateFailureText(errText) {
-    const text = String(errText || '').trim() || 'Could not create the file.';
-    return (/[.!?]$/.test(text) ? text : text + '.') + ' Nothing was saved.';
+    const text = String(errText || '').trim() || prksI18n.t('createForms.newFile.createFailed');
+    return (/[.!?]$/.test(text) ? text : text + '.') + ' ' + prksI18n.t('createForms.newFile.error.nothingSaved');
 }
 
 function initForms() {
@@ -5029,7 +5033,7 @@ function initForms() {
         }
         function effectiveFolderTitleFromInput(raw) {
             const t = (raw || '').trim();
-            return t || 'Untitled Folder';
+            return t || 'Untitled Folder'; // i18n-exempt: the stored default title
         }
         function folderTitleConflicts(raw, folders, parentId) {
             const key = folderTitleNormKey(effectiveFolderTitleFromInput(raw));
@@ -5044,7 +5048,7 @@ function initForms() {
             const parentId = folderParentHidden ? folderParentHidden.value : '';
             const dup = folderTitleConflicts(folderTitleInput.value, folderModalFolders, parentId);
             if (dup) {
-                folderTitleError.textContent = 'A folder with this name already exists in this location.';
+                folderTitleError.textContent = prksI18n.t('createForms.folder.titleConflict');
                 folderTitleError.classList.remove('hidden');
                 folderTitleInput.setAttribute('aria-invalid', 'true');
                 folderBtn.disabled = true;
@@ -5072,7 +5076,8 @@ function initForms() {
             });
             folderParentResults.innerHTML = '';
             if (filtered.length === 0) {
-                folderParentResults.innerHTML = '<div class="result-item no-results">No folders found</div>';
+                folderParentResults.innerHTML = '<div class="result-item no-results">' +
+                    prksEscapeHtmlLite(prksI18n.t('createForms.folder.noResults')) + '</div>';
             } else {
                 filtered.slice(0, 80).forEach((f) => {
                     const div = document.createElement('div');
@@ -5143,7 +5148,7 @@ function initForms() {
             const saveToken = { opening };
             folderCreateInFlight = saveToken;
             if (typeof prksSetButtonBusy === 'function') {
-                prksSetButtonBusy(folderBtn, true, { busyLabel: 'Creating…' });
+                prksSetButtonBusy(folderBtn, true, { busyLabel: prksI18n.t('common.status.creating') });
             }
             try {
                 /* No offline guard: a folder is created durably, under an id this
@@ -5166,7 +5171,8 @@ function initForms() {
                 } catch (e) {
                     if (!isCurrentOpening()) return;
                     if (!prksOfflineWasGuardRefusal(e)) {
-                        await prksAlertMessage((e && e.message) || 'Could not create folder', 'Could not save');
+                        await prksAlertMessage((e && e.message) || prksI18n.t('createForms.folder.createFailed'),
+                            prksI18n.t('common.dialogTitle.couldNotSave'));
                     }
                     return;
                 } finally {
@@ -5200,8 +5206,8 @@ function initForms() {
                     } catch (e) {
                         if (still()) {
                             await prksAlertMessage(
-                                (e && e.message) || 'Folder created but could not assign this file.',
-                                'Error'
+                                (e && e.message) || prksI18n.t('createForms.folder.assignFailed'),
+                                prksI18n.t('common.dialogTitle.error')
                             );
                         }
                     }
@@ -5269,7 +5275,7 @@ function initForms() {
             const description = descEl ? String(descEl.value || '').trim() : '';
             if (!title) {
                 if (errEl) {
-                    errEl.textContent = 'Playlist title is required.';
+                    errEl.textContent = prksI18n.t('createForms.playlist.titleRequired');
                     errEl.classList.remove('hidden');
                 }
                 return;
@@ -5280,7 +5286,7 @@ function initForms() {
             }
             playlistBtn.disabled = true;
             const old = playlistBtn.textContent;
-            playlistBtn.textContent = 'Creating…';
+            playlistBtn.textContent = prksI18n.t('common.status.creating');
             try {
                 // The durable boundary: it mints the id and enqueues the
                 // creation. The reconciler owns the cache once the server
@@ -5323,7 +5329,7 @@ function initForms() {
                     errEl.textContent = message;
                     errEl.classList.remove('hidden');
                 } else {
-                    await prksAlertMessage(message, 'Error');
+                    await prksAlertMessage(message, prksI18n.t('common.dialogTitle.error'));
                 }
             } finally {
                 playlistBtn.disabled = false;

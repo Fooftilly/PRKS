@@ -68,6 +68,7 @@ require('../../frontend/js/argument-state.js');
 require('../../frontend/js/concept-state.js');
 globalThis.window = globalThis;
 const { updatePlaylist, reorderPlaylist } = require('../../frontend/js/components/playlists.js');
+require('../../frontend/js/i18n.js');
 require('../../frontend/js/components/people-groups.js');
 const { loadFrontendFunctions } = require('./lib/top_level_function.js');
 loadFrontendFunctions('js/api.js',

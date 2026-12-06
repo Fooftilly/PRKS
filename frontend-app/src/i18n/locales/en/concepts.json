@@ -6,7 +6,9 @@
     "search": "Search concepts…",
     "empty": "No Concepts yet.",
     "autoHint": "Concepts are also created automatically when you type {{syntax}} in research notes.",
-    "noMatch": "No Concepts match “{{query}}”."
+    "noMatch": "No Concepts match “{{query}}”.",
+    "couldNotCreate": "Could not create Concept",
+    "couldNotCreateFallback": "Could not create Concept."
   },
   "row": {
     "parent": "Parent: {{names}}",

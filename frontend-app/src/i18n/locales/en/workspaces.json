@@ -43,5 +43,69 @@
     "unavailable": "Workspaces can’t be saved because this browser blocks local storage.",
     "writeFailed": "The workspace was not saved. The browser’s local storage may be full.",
     "archived": "That workspace is archived. Restore it first."
+  },
+  "tabMenu": {
+    "moveLeft": "Move tab left",
+    "moveRight": "Move tab right",
+    "makeMain": "Make main",
+    "openInSplit": "Open in split view",
+    "close": "Close",
+    "closeOthers": "Close other tabs",
+    "closeRight": "Close tabs to the right",
+    "focus": "Focus",
+    "splitRight": "Split right",
+    "splitDown": "Split down",
+    "hideFromSplit": "Hide from split",
+    "splitPicker": "Open another tab in split view",
+    "paneCap": "Maximum of 4 visible panes. Close or hide a pane to split again.",
+    "tab": "Workspace tab",
+    "paneActions": "Pane actions",
+    "tabActions": "Tab actions",
+    "markMain": "Main",
+    "markSplit": "Split",
+    "openNamedInSplit": "Open {{title}} in split view",
+    "openPageInSplit": "Open page in split view",
+    "closeNamed": "Close {{title}}",
+    "closeTab": "Close tab"
+  },
+  "overview": {
+    "title": "Workspace overview",
+    "close": "Close overview",
+    "notReady": "Workspace not ready.",
+    "split": "Split view",
+    "stacked": "Stacked",
+    "open": "Open",
+    "parked": "Parked · {{count}}",
+    "role": {
+      "main": "Main",
+      "split": "Split",
+      "parked": "Parked"
+    },
+    "visible_one": "{{count}} visible pane",
+    "visible_other": "{{count}} visible panes",
+    "remaining": "{{remaining}} of {{max}} remaining",
+    "capReached": "pane cap reached",
+    "tabs_one": "{{count}} tab",
+    "tabs_other": "{{count}} tabs"
+  },
+  "split": {
+    "ratio": "Main {{main}}%, secondary {{secondary}}%",
+    "reset": "Split size reset.",
+    "resizeView": "Resize split view",
+    "resizePane": "Resize split pane",
+    "annotationWidth": "Annotation list width",
+    "narrow": "Split view needs a wider workspace. The tab remains open.",
+    "promoted": "Opened as main because this view is not available in split view yet.",
+    "cap": "Maximum of 4 visible panes. Close or hide a pane to split again.",
+    "ambiguous": "Focus a split pane, then use Split right or Split down.",
+    "hidden": "Hid {{label}} from split view. It remains open as a tab.",
+    "opened": "Opened {{label}} in split view",
+    "openedTab": "Opened {{label}} in a new PRKS tab",
+    "page": "page"
+  },
+  "tabStatus": {
+    "error": "Save error",
+    "saving": "Saving",
+    "drafting": "Drafting"
   }
 }

@@ -11,6 +11,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / 'frontend' / 'js'
 
 _REASON_JS = """
+require(process.argv[1].replace(/sync-diagnostics\\.js$/, 'i18n.js'));
 require(process.argv[1]);
 const [entity_type, operation, code] = process.argv.slice(2);
 const change = globalThis.prksRefusedChange({ operation, entity_type, entity_id: 'X-1', payload: {},

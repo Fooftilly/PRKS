@@ -15,7 +15,7 @@ function prksTypesNormalize(raw) {
 function prksTypesDocTypeLabel(value) {
     if (typeof prksDocTypeMeta === 'function') {
         const meta = prksDocTypeMeta(value);
-        return (meta && meta.label) || value || 'Misc';
+        return (meta && meta.label) || value || prksI18n.t('types.docType.misc');
     }
     return value || 'misc';
 }

@@ -132,7 +132,7 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
 
     def test_mutation_guard_never_queues(self):
         src = _read(_RUNTIME)
-        self.assertIn("This change requires a connection to PRKS.", src)
+        self.assertIn("This change requires a connection to PRKS.", with_english(src))
         # guardMutation blocks server-bound ops only; durable intent uses local-store.js.
         self.assertIn("local-store.js", src)
         self.assertNotIn("queueMutation", src)

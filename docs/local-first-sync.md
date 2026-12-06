@@ -1334,11 +1334,9 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   pair. A cached Work without the revision is dropped. An ACK older than the
   revision held by the mounted Work, its acknowledged copy or the edit base
   changes none of them.
-- The cache name marks the envelope format (`prks-offline-v3`). A page that
-  runs an older bundle keeps a cache of its own under the older name, so
-  the two bundles never share a row and that page's ACKs still reconcile. A
-  current page deletes the older cache when it opens its own; the older
-  page then starts an empty one.
+- The cache name marks the envelope format (`prks-offline-v3`). A page
+  that runs another bundle has a cache of its own, and no page reconciles
+  the cache of another bundle. Reload every open page after an update.
 - An ACK with no revision that places a row (a create, a Recent open) writes
   it only into a list read before the operation. A list that already holds
   the row keeps it as read; its read was later. A later list that lacks the

@@ -37,10 +37,6 @@
     'use strict';
 
     const DB_VERSION = 1;
-    /* Base names of earlier cache formats (the current one is in
-     * browser-scope.js). A page of an older bundle keeps the cache it knows,
-     * so the two never share a row. */
-    const RETIRED_BASES = ['prks-offline-v2'];
     const STORE_ENTITIES = 'entities';
     const STORE_LISTS = 'lists';
     const STORE_METADATA = 'metadata';
@@ -365,7 +361,6 @@
                             return;
                         }
                         openDbHandle = raw;
-                        if (!options.dbName) dropRetiredCaches(dbName);
                         attachVersionChange(raw, function onVersionChange() {
                             try {
                                 if (raw) raw.close();
@@ -380,22 +375,6 @@
                     .catch(markUnavailable);
             }); });
             return dbPromise;
-        }
-
-        /* Best effort. A page that still has a retired cache open closes
-         * it on `versionchange` and opens an empty one at its next use. */
-        function dropRetiredCaches(dbName) {
-            const at = dbName.indexOf(':');
-            if (at < 0) return;
-            for (const base of RETIRED_BASES) {
-                const retired = base + dbName.slice(at);
-                if (retired === dbName) continue;
-                try {
-                    idbFactory.deleteDatabase(retired);
-                } catch (_e) {
-                    /* the retired cache stays until a later open */
-                }
-            }
         }
 
         function runRequest(storeName, fn) {
@@ -489,20 +468,22 @@
             return row && isClock(row.fence) ? row.fence : 0;
         }
 
-        /* Each deletion in a row appends its sweep and the fence it
-         * replaced. Older links fall off: a read that names one is refused,
-         * which is safe. */
-        function chained(chain, sweep, prior) {
+        /* Each deletion in a row appends its sweep, its own clock and the
+         * fence it replaced. Older links fall off: a read that names one is
+         * refused, which is safe. */
+        function chained(chain, sweep, prior, clock) {
             const held = Array.isArray(chain) ? chain : [];
-            return held.concat([{ sweep: String(sweep), prior: prior }]).slice(-SWEEP_CHAIN);
+            return held.concat([{ sweep: String(sweep), at: clock, prior: prior }]).slice(-SWEEP_CHAIN);
         }
 
         /* A GET sent after this page began deletions is newer than them: only
-         * the fence before the first of them counts for it. */
+         * the fence before the first of them counts for it. Peeling stops at
+         * a fence that another write set between two of those deletions. */
         function peeled(chain, fence, sweeps) {
             const held = Array.isArray(chain) ? chain : [];
             let at = fence;
-            for (let i = held.length - 1; i >= 0 && sweeps.indexOf(held[i].sweep) !== -1; i -= 1) {
+            for (let i = held.length - 1; i >= 0; i -= 1) {
+                if (sweeps.indexOf(held[i].sweep) === -1 || held[i].at !== at) break;
                 at = isClock(held[i].prior) ? held[i].prior : 0;
             }
             return at;
@@ -620,7 +601,7 @@
                         }
                         await sweepKind(entities, op.kind);
                         await meta.put({ key: kindFenceKey(op.kind), value: clock,
-                            sweeps: op.sweep ? chained(prior && prior.sweeps, op.sweep, before) : [] });
+                            sweeps: op.sweep ? chained(prior && prior.sweeps, op.sweep, before, clock) : [] });
                         return true;
                     }
                     if (op.type === 'clear') {
@@ -654,7 +635,7 @@
                         const base = op.type === 'merge' && live(held) ? held : null;
                         if (op.type === 'merge') envelope.readStart = base ? base.readStart || null : null;
                         envelope.readClock = base ? (isClock(base.readClock) ? base.readClock : null) : clock;
-                        if (op.sweep) envelope.sweeps = chained(held && held.sweeps, op.sweep, fenceOf(held));
+                        if (op.sweep) envelope.sweeps = chained(held && held.sweeps, op.sweep, fenceOf(held), clock);
                         envelope.fence = clock;
                     }
                     envelope.version = clock;

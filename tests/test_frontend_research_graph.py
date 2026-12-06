@@ -47,7 +47,7 @@ _GRAPH_SESSION = os.path.join(
 def _read(path: str) -> str:
     with open(path, encoding="utf-8") as fh:
         text = fh.read()
-    return with_english(text) if "frontend-app" in str(path) else text
+    return with_english(text)
 
 
 class FrontendResearchGraphTests(unittest.TestCase):
@@ -89,7 +89,7 @@ class FrontendResearchGraphTests(unittest.TestCase):
         self.assertIn("RESEARCH_LINKS", sidebar)
 
     def test_no_cdn_cytoscape_in_graph_module(self):
-        src = _read(_GRAPH)
+        src = with_english(_read(_GRAPH))
         self.assertNotIn("cdn.jsdelivr.net", src)
         self.assertNotIn("unpkg.com", src)
         self.assertNotIn("https://cdn", src)
@@ -136,7 +136,7 @@ class FrontendResearchGraphTests(unittest.TestCase):
         self.assertIn("prksGraphFocusHash", _read(_CONCEPTS_VUE_INTENTS))
         self.assertIn("prksGraphFocusHash('person'", _read(_PEOPLE))
         self.assertIn("navigate-research-graph", _read(_PALETTE))
-        self.assertIn("View this record in graph", _read(_PALETTE))
+        self.assertIn("View this record in graph", with_english(_read(_PALETTE)))
         self.assertIn("fetchResearchGraph", _read(_API))
         self.assertIn("/api/research-graph", _read(_API))
 
@@ -243,7 +243,7 @@ class FrontendResearchGraphTests(unittest.TestCase):
         self.assertIn(".research-graph__legend[hidden]", css)
 
     def test_selection_driven_inspector_contract(self):
-        graph = _read(_GRAPH)
+        graph = with_english(_read(_GRAPH))
         # No empty "Select a node or edge" placeholder card any more.
         self.assertNotIn("Select a node or edge", graph)
         self.assertIn("hasSelection", graph)
