@@ -44,6 +44,7 @@
 const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
 const { createPrksLocalStore } = require('../../frontend/js/local-store.js');
 const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
+const { hookCacheMethods } = require('./lib/cache_faults.js');
 /* The page has one offline runtime, and the domain sweeps a reconciler starts
  * (prksOfflineMarkPlaylistsChanged and the like) run on it. Its store is the
  * cache of the device the current sequence runs on. */
@@ -598,10 +599,8 @@ async function createDevice(server) {
     const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory }));
     /* Writes and deletes of `device.failingKind` report failure, as an
      * aborted IndexedDB transaction does. */
-    for (const method of ['putEntity', 'updateEntity', 'deleteEntity', 'putList', 'deleteList', 'deleteEntitiesByKind']) {
-        const real = cache[method].bind(cache);
-        cache[method] = (kind, ...rest) => (device.failingKind === kind ? Promise.resolve(false) : real(kind, ...rest));
-    }
+    hookCacheMethods(cache, ['putEntity', 'updateEntity', 'deleteEntity', 'putList', 'deleteList', 'deleteEntitiesByKind'],
+        (_method, [kind]) => (device.failingKind === kind ? false : undefined));
     currentCache = cache;
     const offline = createPrksOfflineRuntime({ store: cache, window: null,
         prksRequest: async () => { throw new Error('reads are seeded by read steps'); } });

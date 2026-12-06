@@ -1319,6 +1319,13 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   replaces the patch, whatever its read order (#1675). A GET without a known
   clock is written only where nothing fenced the key. A read begun after the
   fence is written as usual.
+- An ACK reconciles every cache entry it touches as one unit (#1681). Its
+  reads record what they saw; its writes commit in one transaction, and only
+  if no entry it read changed meanwhile. When another tab wrote one, the
+  handler runs again from fresh reads, so its patch lands on the newer read
+  instead of replacing it. A failed attempt writes nothing, and the operation
+  stays queued: a retry, a reload or another tab starts from the cache as it
+  was.
 - A cached Work holds each note body with the revision it was read with
   (`research_note_revision`, `private_note_revision`; `GET /api/works/:id`
   reads both in the snapshot of the bodies). An edit MUST take its base body

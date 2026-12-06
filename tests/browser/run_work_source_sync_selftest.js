@@ -6,6 +6,7 @@ const assert = new Proxy(function (...args) { checks += 1; return strict(...args
 const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
 const { createPrksLocalStore } = require('../../frontend/js/local-store.js');
 const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
+const { withFailingReads } = require('./lib/cache_faults.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
 const readOrder = require('./lib/read_order.js');
 readOrder.install();
@@ -458,9 +459,7 @@ async function reconciliation() {
     /* An UNREADABLE cache is a different answer: the operation must be
      * replayed rather than retired believing it patched what it could not
      * read. */
-    const unreadable = Object.assign(Object.create(Object.getPrototypeOf(cache)), cache, {
-        getEntitiesByKind: async () => null,
-    });
+    const unreadable = withFailingReads(cache, 'getEntitiesByKind');
     const blocked = createPrksOfflineRuntime({ store: unreadable, window: null,
         prksRequest: async () => { throw new Error('no reads'); } });
     assert.equal(await blocked.reconcileWorkSource({ work_id: 'W-1', server_revision: 7,

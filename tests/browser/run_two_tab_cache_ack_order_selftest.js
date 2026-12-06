@@ -6,6 +6,7 @@ let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },
     { get: (_target, key) => (...args) => { checks += 1; return strict[key](...args); } });
 const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
+const { afterCacheCall } = require('./lib/cache_faults.js');
 globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
 const { createPrksOfflineStore, PRKS_OFFLINE_DB_VERSION } = require('../../frontend/js/offline-store.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
@@ -167,14 +168,11 @@ async function ackWritesAreNotFiltered() {
     const op = readOrder.operation({ payload: { field: 'about', value: 'mine' } });
     const later = readOrder.watermark();
     let between = () => two.putList(people, [{ id: 'P', about: 'before' }], '', later, { start: later });
-    const getList = one.getList.bind(one);
-    one.getList = async key => {
-        const held = await getList(key);
+    afterCacheCall(one, 'getList', async ([key]) => {
         const write = between;
         between = null;
         if (key === people && write) assert.equal(await write(), true);
-        return held;
-    };
+    });
     const offline = createPrksOfflineRuntime({ store: one, window: null,
         prksRequest: async () => { throw new Error('no reads in this scenario'); } });
     const ack = { code: 'ACKNOWLEDGED', person_id: 'P', field: 'about', server_revision: 1 };

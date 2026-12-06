@@ -1021,11 +1021,11 @@
                 if (coherenceToken !== currentEntityGeneration(kind, id)) return Promise.resolve(false);
                 try {
                     return Promise.resolve(store.putEntity(kind, id, value, coherenceToken, readOrder || null, serverRead)).then(function (ok) {
-                        if (ok && coherenceToken === currentEntityGeneration(kind, id)) {
-                            ineligibleEntities.delete(key);
-                            return true;
-                        }
-                        return false;
+                        if (!ok || coherenceToken !== currentEntityGeneration(kind, id)) return false;
+                        afterCommit(function () {
+                            if (coherenceToken === currentEntityGeneration(kind, id)) ineligibleEntities.delete(key);
+                        });
+                        return true;
                     }).catch(function () {
                         return false;
                     });
@@ -1071,7 +1071,7 @@
                 }
                 return mergeEntityIfCurrent(kind, id, function () { return merge(null); },
                     token).then(function (ok) {
-                    if (ok) ineligibleEntities.delete(key);
+                    if (ok) afterCommit(function () { ineligibleEntities.delete(key); });
                     return ok;
                 });
             }
@@ -3946,6 +3946,43 @@
                 return true;
             }
 
+            /** Writes one membership pair into both membership projections. A
+             * projection that holds a later pair keeps it, and `onNewer` is called.
+             * @param {string} groupId
+             * @param {string} personId
+             * @param {number} revision
+             * @param {boolean} present
+             * @param {() => void} [onNewer]
+             * @returns {Promise<boolean[]>}
+             */
+            function writeMembershipPair(groupId, personId, revision, present, onNewer) {
+                /** @param {{ revision: number } | null | undefined} pair */
+                const kept = pair => {
+                    if (!pair || !superseded(revision, pair.revision)) return false;
+                    if (onNewer) onNewer();
+                    return true;
+                };
+                return Promise.all([patchEntity('person-group-state', groupId, function (state) {
+                    if (typeof root.prksIsPersonGroupStateShape === 'function' &&
+                        !root.prksIsPersonGroupStateShape(state, groupId)) return null;
+                    if (kept((state.members || []).find(m => m && m.person_id === personId))) return null;
+                    const members = (state.members || [])
+                        .filter(m => m.person_id !== personId)
+                        .concat([{ person_id: personId, revision: revision, present: present }]);
+                    members.sort((a, b) => a.person_id.localeCompare(b.person_id));
+                    return Object.assign({}, state, { members: members });
+                }), patchEntity('person-group-memberships', personId, function (state) {
+                    if (typeof root.prksIsPersonGroupMembershipStateShape === 'function' &&
+                        !root.prksIsPersonGroupMembershipStateShape(state, personId)) return null;
+                    if (kept((state.groups || []).find(g => g && g.group_id === groupId))) return null;
+                    const groups = (state.groups || [])
+                        .filter(g => g.group_id !== groupId)
+                        .concat([{ group_id: groupId, revision: revision, present: present }]);
+                    groups.sort((a, b) => a.group_id.localeCompare(b.group_id));
+                    return Object.assign({}, state, { groups: groups });
+                })]);
+            }
+
             /** One membership the server has applied, in both directions.
              * @param {PrksPersonGroupMemberAck} result
              * @param {PrksSyncOperation} op
@@ -3958,8 +3995,9 @@
                 if (!reconcileCore.isRevision(result.server_revision)) return false;
                 const ackRevision = result.server_revision;
                 /* Shared ordering rule (#1425, #1079): the pair revision in EITHER
-                 * membership projection proves an older ACK superseded, and then
-                 * nothing moves -- no presence, no count delta, no chip. */
+                 * membership projection proves an older ACK superseded. Then the
+                 * ACK moves no presence, count or chip, and the other projection
+                 * takes the newer pair (#1681). */
                 const [groupState, personState] = await Promise.all([
                     store.getEntity('person-group-state', groupId).catch(function () { return null; }),
                     store.getEntity('person-group-memberships', personId).catch(function () { return null; }),
@@ -3968,8 +4006,15 @@
                     ? groupState.value.members.find(m => m && m.person_id === personId) : null;
                 const personPair = personState && personState.value && Array.isArray(personState.value.groups)
                     ? personState.value.groups.find(g => g && g.group_id === groupId) : null;
-                if ((groupPair && superseded(ackRevision, groupPair.revision)) ||
-                    (personPair && superseded(ackRevision, personPair.revision))) return true;
+                let newest = null;
+                for (const pair of [groupPair, personPair]) {
+                    if (pair && superseded(ackRevision, pair.revision) &&
+                        (!newest || pair.revision > newest.revision)) newest = pair;
+                }
+                if (newest) {
+                    return (await writeMembershipPair(groupId, personId, newest.revision,
+                        newest.present === true)).every(Boolean);
+                }
                 /* A pair already at this revision and presence was reconciled
                  * before (a ledger replay) or read after the change: either way a
                  * count patched since may already include it. */
@@ -3984,32 +4029,8 @@
                  * write. A projection already past this ACK is not regressed, and
                  * then nothing further moves: that read already counts it. */
                 let overtaken = false;
-                /** @param {{ revision: number } | null | undefined} pair */
-                const newer = pair => {
-                    if (pair && superseded(ackRevision, pair.revision)) { overtaken = true; return true; }
-                    return false;
-                };
-                const recorded = await Promise.all([patchEntity('person-group-state', groupId, function (state) {
-                    if (typeof root.prksIsPersonGroupStateShape === 'function' &&
-                        !root.prksIsPersonGroupStateShape(state, groupId)) return null;
-                    if (newer((state.members || []).find(m => m && m.person_id === personId))) return null;
-                    const members = (state.members || [])
-                        .filter(m => m.person_id !== personId)
-                        .concat([{ person_id: personId, revision: result.server_revision,
-                            present: present }]);
-                    members.sort((a, b) => a.person_id.localeCompare(b.person_id));
-                    return Object.assign({}, state, { members: members });
-                }), patchEntity('person-group-memberships', personId, function (state) {
-                    if (typeof root.prksIsPersonGroupMembershipStateShape === 'function' &&
-                        !root.prksIsPersonGroupMembershipStateShape(state, personId)) return null;
-                    if (newer((state.groups || []).find(g => g && g.group_id === groupId))) return null;
-                    const groups = (state.groups || [])
-                        .filter(g => g.group_id !== groupId)
-                        .concat([{ group_id: groupId, revision: result.server_revision,
-                            present: present }]);
-                    groups.sort((a, b) => a.group_id.localeCompare(b.group_id));
-                    return Object.assign({}, state, { groups: groups });
-                })]);
+                const recorded = await writeMembershipPair(groupId, personId, ackRevision, present,
+                    function () { overtaken = true; });
                 /* The count is patched only once a projection records the ACK. */
                 if (recorded.includes(false)) return false;
                 if (overtaken || !result.changed) return true;
@@ -4191,7 +4212,7 @@
             function dropUnprovenEntity(kind, id) {
                 fenceEntity(kind, id);
                 return invalidateEntity(kind, id).then(function (ok) {
-                    if (ok === true) refillDroppedWork(kind, id);
+                    if (ok === true) afterCommit(function () { refillDroppedWork(kind, id); });
                     return ok === true;
                 });
             }
@@ -4205,10 +4226,11 @@
              * @returns {Promise<boolean>}
              */
             function dropStaleEntity(kind, id) {
+                fenceEntity(kind, id);
                 return invalidateEntity(kind, id).then(function (ok) {
-                    if (ok === true) return true;
-                    fenceEntity(kind, id);
-                    return false;
+                    if (ok !== true) return false;
+                    afterCommit(function () { ineligibleEntities.delete(entityKey(kind, id)); });
+                    return true;
                 });
             }
 
@@ -4226,8 +4248,11 @@
                     raiseKindFloor(kind);
                     ineligibleKinds.add(kind);
                     if (await Promise.resolve(requireStore().deleteEntitiesByKind(kind))
-                        .catch(function () { return false; })) ineligibleKinds.delete(kind);
-                    else dropped = false;
+                        .catch(function () { return false; })) {
+                        afterCommit(function () { ineligibleKinds.delete(kind); });
+                    } else {
+                        dropped = false;
+                    }
                 }
                 return dropped;
             }
@@ -4276,7 +4301,9 @@
                 ineligibleEntities.add(key);
                 const dropped = invalidateEntity(kind, id);
                 if (options && options.refill) {
-                    void dropped.then(function (ok) { if (ok === true) refillDroppedWork(kind, id); });
+                    void dropped.then(function (ok) {
+                        if (ok === true) afterCommit(function () { refillDroppedWork(kind, id); });
+                    });
                 }
                 return next;
             }
@@ -4291,7 +4318,7 @@
                 ineligibleLists.add(listKey);
                 return invalidateList(listKey).then(function (ok) {
                     if (ok !== true) return false;
-                    ineligibleLists.delete(listKey);
+                    afterCommit(function () { ineligibleLists.delete(listKey); });
                     return true;
                 });
             }
@@ -4355,7 +4382,7 @@
                         .then(function (ok) {
                             if (!ok) return false;
                             if (domainCacheEligible(domain, domainToken)) {
-                                ineligibleLists.delete(listKey);
+                                afterCommit(function () { ineligibleLists.delete(listKey); });
                                 return true;
                             }
                             void invalidateList(listKey);
@@ -4422,10 +4449,12 @@
                         // Only the current generation may settle the domain: an
                         // older invalidation completing later must never unblock,
                         // reset, or publish eligibility for a newer one.
-                        if (currentDomainGeneration(key) !== next) return ok;
                         if (ok) {
-                            blockedDomains.delete(key);
-                            domainInvalidation.delete(key);
+                            afterCommit(function () {
+                                if (currentDomainGeneration(key) !== next) return;
+                                blockedDomains.delete(key);
+                                domainInvalidation.delete(key);
+                            });
                         }
                         return ok;
                     });
@@ -4658,6 +4687,43 @@
             };
         }
 
+        /** @typedef {ReturnType<typeof cacheScope>} PrksCacheScope */
+
+        /* A conflict means another tab wrote an entry this ACK read: the next
+         * attempt reads it again. Each attempt is short, so a few suffice. */
+        const ACK_UNIT_ATTEMPTS = 4;
+
+        /** Runs the cache work of one ACK as one unit: its writes commit
+         * together, and only if no entry it read changed meanwhile. False
+         * writes nothing and keeps the operation queued.
+         * @param {(scope: PrksCacheScope) => Promise<boolean>} reconcile
+         * @returns {Promise<boolean>}
+         */
+        async function runAckUnit(reconcile) {
+            if (!store || typeof store.unit !== 'function') return reconcile(base);
+            for (let attempt = 0; attempt < ACK_UNIT_ATTEMPTS; attempt += 1) {
+                const unit = store.unit();
+                const ok = await reconcile(cacheScope(unit, function (fn) { unit.afterCommit(fn); }));
+                if (ok !== true) return false;
+                const outcome = await unit.commit();
+                if (outcome === 'committed') return true;
+                if (outcome !== 'conflict') return false;
+            }
+            return false;
+        }
+
+        /**
+         * @template {(...args: any[]) => Promise<boolean>} F
+         * @param {(scope: PrksCacheScope) => F} pick
+         * @returns {F}
+         */
+        function inAckUnit(pick) {
+            return /** @type {F} */ (/** @type {unknown} */ (function () {
+                const args = Array.prototype.slice.call(arguments);
+                return runAckUnit(function (scope) { return pick(scope).apply(null, args); });
+            }));
+        }
+
         const base = cacheScope(store, function (fn) { fn(); });
         const {
             cacheEntityForDomain,
@@ -4684,52 +4750,52 @@
             markWorkRoleDependenciesChanged,
             markWorksBrowseChanged,
             mergeEntity,
-            reconcileArgumentField,
-            reconcileArgumentSources,
-            reconcileArgumentTargets,
-            reconcileConceptField,
-            reconcileConceptIdentity,
-            reconcileConceptParents,
-            reconcileCreatedArgument,
-            reconcileCreatedConcept,
-            reconcileCreatedFolder,
-            reconcileCreatedPerson,
-            reconcileCreatedPersonGroup,
-            reconcileCreatedPlaylist,
-            reconcileCreatedPosition,
-            reconcileCreatedTag,
-            reconcileCreatedWork,
-            reconcileDeletedArgument,
-            reconcileDeletedConcept,
-            reconcileDeletedFolder,
-            reconcileDeletedPerson,
-            reconcileDeletedPersonGroup,
-            reconcileDeletedPlaylist,
-            reconcileDeletedPosition,
-            reconcileDeletedTag,
-            reconcileDeletedWork,
-            reconcileFolderField,
-            reconcileFolderTag,
-            reconcileMergedPerson,
-            reconcileMergedTag,
-            reconcileMergedWork,
-            reconcilePdfAnnotation,
-            reconcilePersonField,
-            reconcilePersonGroupField,
-            reconcilePersonGroupMember,
-            reconcilePlaylistField,
-            reconcilePlaylistOrder,
-            reconcilePositionField,
-            reconcilePrivateNote,
-            reconcileRecentOpen,
-            reconcileWorkField,
-            reconcileWorkFolder,
-            reconcileWorkNote,
-            reconcileWorkPlaylist,
-            reconcileWorkRole,
-            reconcileWorkSource,
-            reconcileWorkTag,
         } = base;
+        const reconcileArgumentField = inAckUnit(scope => scope.reconcileArgumentField);
+        const reconcileArgumentSources = inAckUnit(scope => scope.reconcileArgumentSources);
+        const reconcileArgumentTargets = inAckUnit(scope => scope.reconcileArgumentTargets);
+        const reconcileConceptField = inAckUnit(scope => scope.reconcileConceptField);
+        const reconcileConceptIdentity = inAckUnit(scope => scope.reconcileConceptIdentity);
+        const reconcileConceptParents = inAckUnit(scope => scope.reconcileConceptParents);
+        const reconcileCreatedArgument = inAckUnit(scope => scope.reconcileCreatedArgument);
+        const reconcileCreatedConcept = inAckUnit(scope => scope.reconcileCreatedConcept);
+        const reconcileCreatedFolder = inAckUnit(scope => scope.reconcileCreatedFolder);
+        const reconcileCreatedPerson = inAckUnit(scope => scope.reconcileCreatedPerson);
+        const reconcileCreatedPersonGroup = inAckUnit(scope => scope.reconcileCreatedPersonGroup);
+        const reconcileCreatedPlaylist = inAckUnit(scope => scope.reconcileCreatedPlaylist);
+        const reconcileCreatedPosition = inAckUnit(scope => scope.reconcileCreatedPosition);
+        const reconcileCreatedTag = inAckUnit(scope => scope.reconcileCreatedTag);
+        const reconcileCreatedWork = inAckUnit(scope => scope.reconcileCreatedWork);
+        const reconcileDeletedArgument = inAckUnit(scope => scope.reconcileDeletedArgument);
+        const reconcileDeletedConcept = inAckUnit(scope => scope.reconcileDeletedConcept);
+        const reconcileDeletedFolder = inAckUnit(scope => scope.reconcileDeletedFolder);
+        const reconcileDeletedPerson = inAckUnit(scope => scope.reconcileDeletedPerson);
+        const reconcileDeletedPersonGroup = inAckUnit(scope => scope.reconcileDeletedPersonGroup);
+        const reconcileDeletedPlaylist = inAckUnit(scope => scope.reconcileDeletedPlaylist);
+        const reconcileDeletedPosition = inAckUnit(scope => scope.reconcileDeletedPosition);
+        const reconcileDeletedTag = inAckUnit(scope => scope.reconcileDeletedTag);
+        const reconcileDeletedWork = inAckUnit(scope => scope.reconcileDeletedWork);
+        const reconcileFolderField = inAckUnit(scope => scope.reconcileFolderField);
+        const reconcileFolderTag = inAckUnit(scope => scope.reconcileFolderTag);
+        const reconcileMergedPerson = inAckUnit(scope => scope.reconcileMergedPerson);
+        const reconcileMergedTag = inAckUnit(scope => scope.reconcileMergedTag);
+        const reconcileMergedWork = inAckUnit(scope => scope.reconcileMergedWork);
+        const reconcilePdfAnnotation = inAckUnit(scope => scope.reconcilePdfAnnotation);
+        const reconcilePersonField = inAckUnit(scope => scope.reconcilePersonField);
+        const reconcilePersonGroupField = inAckUnit(scope => scope.reconcilePersonGroupField);
+        const reconcilePersonGroupMember = inAckUnit(scope => scope.reconcilePersonGroupMember);
+        const reconcilePlaylistField = inAckUnit(scope => scope.reconcilePlaylistField);
+        const reconcilePlaylistOrder = inAckUnit(scope => scope.reconcilePlaylistOrder);
+        const reconcilePositionField = inAckUnit(scope => scope.reconcilePositionField);
+        const reconcilePrivateNote = inAckUnit(scope => scope.reconcilePrivateNote);
+        const reconcileRecentOpen = inAckUnit(scope => scope.reconcileRecentOpen);
+        const reconcileWorkField = inAckUnit(scope => scope.reconcileWorkField);
+        const reconcileWorkFolder = inAckUnit(scope => scope.reconcileWorkFolder);
+        const reconcileWorkNote = inAckUnit(scope => scope.reconcileWorkNote);
+        const reconcileWorkPlaylist = inAckUnit(scope => scope.reconcileWorkPlaylist);
+        const reconcileWorkRole = inAckUnit(scope => scope.reconcileWorkRole);
+        const reconcileWorkSource = inAckUnit(scope => scope.reconcileWorkSource);
+        const reconcileWorkTag = inAckUnit(scope => scope.reconcileWorkTag);
 
         if (mergeChannel) {
             mergeChannel.subscribe(function (pair) {
