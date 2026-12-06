@@ -977,6 +977,35 @@ async function aReplayAfterACommitKeepsTheCutoff() {
     assert.equal(kept && kept.value[0].target_name, 'Newer', 'the fresh index stays');
 }
 
+/* Reads of a missing index and detail begin between two reconciles of the
+ * same ACK and answer after the second: they include the change, so the
+ * replay's sweep does not refuse them. */
+async function aReplayAdmitsReadsBegunAfterTheFirstReconcile() {
+    readOrder.install();
+    const world = browser();
+    const [a, b] = [world.tab(), world.tab()];
+    const newer = root.prksNewPositionState('P');
+    newer.fields.name.revision = 2;
+    await storeRead(a, 'position-state', 'P', newer);
+    const op = readOrder.operation({ op_id: 'rename-P-late-reads', base_revision: 0,
+        payload: { field: 'name', value: 'New' } });
+    const ack = { position_id: 'P', field: 'name', server_revision: 1, changed: true };
+    assert.equal(await a.offline.reconcilePositionField(ack, op), true, 'the first reconcile commits');
+    await new Promise(resolve => setTimeout(resolve, 50));
+    await b.cache.putEntity('folder', 'Y', { id: 'Y' }, '', null);
+    const listMark = await b.offline.readMark();
+    const detailMark = await b.offline.readMark();
+    assert.equal(await a.offline.reconcilePositionField(ack, op), true, 'the replay retires');
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(await b.cache.putList('arguments:index', [{ id: 'A' }], '', readOrder.watermark(), listMark), true,
+        'the index read is stored');
+    assert.equal(await b.cache.putEntity('argument', 'A', { id: 'A' }, '', readOrder.watermark(), detailMark), true,
+        'and so is the detail read');
+    const fresh = world.tab();
+    assert.notEqual(await fresh.cache.getList('arguments:index'), null, 'a new tab reads the index');
+    assert.notEqual(await fresh.cache.getEntity('argument', 'A'), null, 'and the detail');
+}
+
 /* A replay keeps its cutoff only when the ACK unit learns its op_id, so
  * every queue handler passes its operation on. */
 async function everyHandlerNamesItsOperation() {
@@ -1032,6 +1061,7 @@ async function main() {
     await aFailedUnitsCleanupKeepsItsCutoff();
     await aRetryKeepsTheFirstAttemptsCutoff();
     await aReplayAfterACommitKeepsTheCutoff();
+    await aReplayAdmitsReadsBegunAfterTheFirstReconcile();
     await everyHandlerNamesItsOperation();
     console.log('All ' + checks + ' ACK unit: ACK ordering checks passed');
 }

@@ -1331,8 +1331,9 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   run, in their own unit: a sweep only deletes, so a retry, a reload or
   another tab reads less from the cache, never a value the ACK did not
   prove. A domain sweep of an ACK unit keeps a server read that began after
-  a commit later than the first reconcile of that ACK in the page: that read
-  already includes the ACK. A retry or a replay of the same operation keeps
+  a commit later than the first reconcile of that ACK in the page, and its
+  fence does not refuse such a read still in flight: that read already
+  includes the ACK. A retry or a replay of the same operation keeps
   that cutoff, also after its unit committed, since the server returns the
   same ACK.
 - A cached Work holds each note body with the revision it was read with

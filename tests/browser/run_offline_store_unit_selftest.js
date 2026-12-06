@@ -330,6 +330,34 @@ async function aSweepKeepsReadsBegunAfterItsClock() {
     assert.notEqual(await b.getList('recent:index'), null, 'and so does such a list');
 }
 
+/* A read begun after the sweep's clock but answered after its commit
+ * already includes the change: the sweep does not refuse it. A write after
+ * the read began still does. */
+async function aSweepAdmitsReadsBegunAfterItsClock() {
+    const { a, b } = twoTabs();
+    await a.putEntity('work', 'W-old', { id: 'W-old' }, '', null, { start: null, cacheStart: await a.readClock() });
+    const since = await a.readClock();
+    await a.putEntity('folder', 'X', { id: 'X' }, '', null);
+    const begun = await b.readClock();
+    const unit = a.unit();
+    await unit.deleteEntitiesByKind('work', 'sweep:t:2', since);
+    await unit.deleteList('arguments:index', 'sweep:t:2', since);
+    await unit.deleteList('folders:index', 'sweep:t:2', since);
+    assert.equal(await unit.commit(), 'committed');
+    assert.equal(await b.getEntity('work', 'W-old'), null, 'the read before the clock is swept');
+    const read = { start: null, cacheStart: begun };
+    assert.equal(await b.putEntity('work', 'W-new', { id: 'W-new' }, '', null, read), true,
+        'a missing entity read after the clock is stored');
+    assert.equal(await b.putList('arguments:index', [{ id: 'A' }], '', null, read), true,
+        'and so is a missing list');
+    const early = { start: null, cacheStart: since };
+    assert.equal(await b.putList('folders:index', [{ id: 'F' }], '', null, early), false,
+        'a read begun at the clock is refused');
+    await a.deleteList('arguments:index');
+    assert.equal(await b.putList('arguments:index', [{ id: 'A' }], '', null, read), false,
+        'a later deletion still fences the read');
+}
+
 async function main() {
     await commitsAllOrNothing();
     await anotherTabsWriteIsAConflict();
@@ -340,6 +368,7 @@ async function main() {
     await updateEntityMergesWhatTheUnitRead();
     await aSecondPatchInAUnitKeepsTheReadClock();
     await aSweepKeepsReadsBegunAfterItsClock();
+    await aSweepAdmitsReadsBegunAfterItsClock();
     await aNewerEpochRefusesTheUnit();
     await versionsAndFences();
     await aNamedSweepKeepsTheFencesOfTheRowsItDeletes();

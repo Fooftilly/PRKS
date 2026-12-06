@@ -589,6 +589,12 @@
                     return !!held && !held.tombstone && olderRead(op.envelope, held);
                 }
 
+                /* A sweep with a cutoff fences only reads begun up to it: a
+                 * later read already includes the change it stands for. */
+                function sweepFence(op, prior, clock) {
+                    return isClock(op.since) ? Math.min(clock, Math.max(prior, op.since + 1)) : clock;
+                }
+
                 async function apply(op, clock) {
                     if (op.type === 'sweep') {
                         const prior = await meta.get(kindFenceKey(op.kind));
@@ -601,14 +607,15 @@
                          * fence of each row it deletes, and only for that row. */
                         for (const row of rows) {
                             const mark = deletionMark(entityEnvelope(row.kind, row.id, null, '', null));
-                            mark.sweeps = chained(row.sweeps, op.sweep, fenceOf(row), clock);
-                            mark.fence = clock;
+                            mark.fence = sweepFence(op, fenceOf(row), clock);
+                            mark.sweeps = chained(row.sweeps, op.sweep, fenceOf(row), mark.fence);
                             mark.version = clock;
                             mark.libraryEpoch = epoch;
                             await entities.put(mark);
                         }
-                        await meta.put({ key: kindFenceKey(op.kind), value: clock,
-                            sweeps: op.sweep ? chained(prior && prior.sweeps, op.sweep, clockOf(prior), clock) : [] });
+                        const fenced = sweepFence(op, clockOf(prior), clock);
+                        await meta.put({ key: kindFenceKey(op.kind), value: fenced,
+                            sweeps: op.sweep ? chained(prior && prior.sweeps, op.sweep, clockOf(prior), fenced) : [] });
                         return true;
                     }
                     if (op.type === 'clear') {
@@ -645,8 +652,8 @@
                         if (op.type === 'merge') envelope.readStart = base ? base.readStart || null : null;
                         envelope.readClock = base ? (isClock(base.readClock) ? base.readClock : null)
                             : op.readClock !== undefined ? op.readClock : clock;
-                        if (op.sweep) envelope.sweeps = chained(held && held.sweeps, op.sweep, fenceOf(held), clock);
-                        envelope.fence = clock;
+                        envelope.fence = envelope.tombstone ? sweepFence(op, fenceOf(held), clock) : clock;
+                        if (op.sweep) envelope.sweeps = chained(held && held.sweeps, op.sweep, fenceOf(held), envelope.fence);
                     }
                     envelope.version = clock;
                     envelope.libraryEpoch = epoch;
