@@ -88,8 +88,8 @@ async function workFiling() {
         assert.equal(await offline.reconcileWorkFolder(ack(1), op), true);
         assert.equal((await cache.getEntity('work', 'W')).value.folder_id, 'F-NEW', 'the Work keeps its newer filing');
         assert.equal((await cache.getEntity('work-folder-state', 'W')).value.revision, 2);
-        assert.equal(offline.currentDomainGeneration('folders'), foldersBefore,
-            'a superseded filing ACK does not stale the Folder projections');
+        assert.notEqual(offline.currentDomainGeneration('folders'), foldersBefore,
+            'a superseded filing ACK still stales the Folder projections: a replay cannot tell the first sweep ran');
     }
     {
         const { cache, offline } = setup();

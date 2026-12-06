@@ -583,6 +583,20 @@ async function aSupersededFilingRetryDropsADisagreeingWork() {
     assert.notEqual(await c.cache.getEntity('work', 'W'), null, 'a Work in the newer Folder is kept');
 }
 
+/* A filing replay in a fresh tab knows nothing of the first attempt. It
+ * MUST still sweep the Folder details that list the moved Work. */
+async function aFilingReplayInAFreshTabSweepsFolderDetails() {
+    readOrder.install();
+    const world = browser();
+    const c = world.tab();
+    await storeRead(c, 'folder', 'F0', { id: 'F0', title: 'Zero', works: [{ id: 'W', title: 'Paper' }] });
+    await storeRead(c, 'work-folder-state', 'W', { work_id: 'W', folder_id: 'F2', revision: 2 });
+    const op = readOrder.operation({ operation: 'SET_WORK_FOLDER', entity_id: 'W' });
+    assert.equal(await c.offline.reconcileWorkFolder({ code: 'ACKNOWLEDGED', work_id: 'W', changed: true,
+        server_revision: 1, folder_id: 'F1', folder_title: 'One' }, op), true, 'the replay retires');
+    assert.equal(await world.tab().cache.getEntity('folder', 'F0'), null, 'the Folder that listed W is swept');
+}
+
 /* The same for a Playlist membership: the retry keeps B's newer membership
  * and MUST NOT keep a Work detail that names the older Playlist. */
 async function aSupersededPlaylistRetryDropsADisagreeingWork() {
@@ -723,6 +737,7 @@ async function main() {
     await aReplayInAFreshTabStillSweeps();
     await aSupersededTagRetryDropsADisagreeingDetail();
     await aSupersededFilingRetryDropsADisagreeingWork();
+    await aFilingReplayInAFreshTabSweepsFolderDetails();
     await aSupersededPlaylistRetryDropsADisagreeingWork();
     await aSupersededRoleRetryDropsADisagreeingWork();
     await aSupersededCreditRetryDropsAnUnprovenWork();

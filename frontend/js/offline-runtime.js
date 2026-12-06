@@ -2537,9 +2537,12 @@
                 const stateEnvelope = await store.getEntity('work-folder-state', workId).catch(function () { return null; });
                 const newer = stateEnvelope && stateEnvelope.value;
                 if (newer && superseded(result.server_revision, newer.revision)) {
-                    return await dropDisagreeingWork(workId, work => (work.folder_id || null) === (newer.folder_id || null)) &&
-                        (!result.changed || dropOlderThanState('work-folder-state', workId, [],
-                            [FOLDERS_LIST_KEY, RECENTLY_ADDED_LIST_KEY]));
+                    if (!await dropDisagreeingWork(workId,
+                        work => (work.folder_id || null) === (newer.folder_id || null))) return false;
+                    if (!result.changed) return true;
+                    markFoldersChanged();
+                    markRecentlyAddedChanged();
+                    return true;
                 }
                 if (!await patchEntity('work-folder-state', workId, function (state) {
                     if (typeof root.prksIsWorkFolderStateShape === 'function' &&
