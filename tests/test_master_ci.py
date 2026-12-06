@@ -334,6 +334,33 @@ class RunAllTests(unittest.TestCase):
             "::error title=Master CI workflow::e2e-gate.yml: failure at aaaaaaaa https://example.test/runs/1",
         ])
 
+    def test_a_failure_is_annotated_before_the_other_workflows_finish(self):
+        class Stuck(Several):
+            def request(self, method, path, body=None):
+                if path == "actions/runs/2":
+                    return _run(2, HEAD, status="in_progress", conclusion=None)
+                return super().request(method, path, body)
+
+        class TimedOut(Exception):
+            pass
+
+        sleeps = []
+
+        def sleep(seconds):
+            sleeps.append(seconds)
+            if len(sleeps) > 2:
+                raise TimedOut
+
+        gh = Stuck({"e2e-gate.yml": [_run(1, HEAD, status="in_progress", conclusion=None)],
+                    "test-gate.yml": [_run(2, HEAD, status="in_progress", conclusion=None)]},
+                   conclusions={"e2e-gate.yml": "failure"})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(TimedOut):
+            master_ci.run_all(gh, ("e2e-gate.yml", "test-gate.yml"), sleep=sleep)
+        annotations = [line for line in out.getvalue().splitlines() if line.startswith("::error")]
+        self.assertEqual(annotations, [
+            "::error title=Master CI workflow::e2e-gate.yml: failure at aaaaaaaa https://example.test/runs/1"])
+
     def test_an_annotation_keeps_a_message_on_one_line(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):

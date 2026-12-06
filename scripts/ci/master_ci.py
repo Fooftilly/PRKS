@@ -233,7 +233,20 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
     head = master_head(client)
     messages: list[str] = []
     pending: dict[str, dict[str, Any]] = {}
+    finished: dict[str, str] = {}
     passed = True
+
+    def finish(workflow: str, run: dict[str, Any]) -> None:
+        # Annotated as soon as it is seen: the job may time out waiting for the others.
+        nonlocal passed
+        conclusion = run.get("conclusion")
+        tested = str(run.get("head_sha"))
+        note = "" if tested == head else f" (master moved from {head[:8]} during the dispatch)"
+        finished[workflow] = f"{workflow}: {conclusion} at {tested[:8]} {run.get('html_url')}{note}"
+        if conclusion != "success":
+            passed = False
+            annotate(finished[workflow])
+
     for workflow in workflows:
         try:
             run, message = begin(client, workflow, head, dry_run=dry_run, sleep=sleep, now=now)
@@ -246,23 +259,19 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
             messages.append(message)
         else:
             pending[workflow] = run
-    while any(run.get("status") != "completed" for run in pending.values()):
+            if run.get("status") == "completed":
+                finish(workflow, run)
+    while len(finished) < len(pending):
         sleep(POLL_SECONDS)
         for workflow, run in pending.items():
-            if run.get("status") != "completed":
+            if workflow not in finished:
                 try:
                     pending[workflow] = client.request("GET", f"actions/runs/{run['id']}")
                 except Exception as error:  # noqa: BLE001 - one workflow's failure must not stop the others
                     pending[workflow] = dict(run, status="completed", conclusion=f"unknown ({error})")
-    for workflow, run in pending.items():
-        conclusion = run.get("conclusion")
-        tested = str(run.get("head_sha"))
-        note = "" if tested == head else f" (master moved from {head[:8]} during the dispatch)"
-        message = f"{workflow}: {conclusion} at {tested[:8]} {run.get('html_url')}{note}"
-        if conclusion != "success":
-            passed = False
-            annotate(message)
-        messages.append(message)
+                if pending[workflow].get("status") == "completed":
+                    finish(workflow, pending[workflow])
+    messages += [finished[workflow] for workflow in pending]
     return passed, messages
 
 
