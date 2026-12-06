@@ -950,6 +950,33 @@ async function aRetryKeepsTheFirstAttemptsCutoff() {
     assert.equal(kept && kept.value[0].target_name, 'Newer', 'the fresh index stays');
 }
 
+/* A Position rename ACK commits, but the queue fails to record it, so the
+ * same operation replays after another tab stored a newer name, swept
+ * Arguments and stored a fresh index. The replay keeps the first cutoff. */
+async function aReplayAfterACommitKeepsTheCutoff() {
+    readOrder.install();
+    const world = browser();
+    const [a, b] = [world.tab(), world.tab()];
+    await storeRead(a, 'position-state', 'P', root.prksNewPositionState('P'));
+    await storeListRead(a, 'arguments:index', [{ id: 'A', target_name: 'Old' }]);
+    const op = readOrder.operation({ op_id: 'rename-P-twice', base_revision: 0,
+        payload: { field: 'name', value: 'New' } });
+    const ack = { position_id: 'P', field: 'name', server_revision: 1, changed: true };
+    assert.equal(await a.offline.reconcilePositionField(ack, op), true, 'the first reconcile commits');
+    await new Promise(resolve => setTimeout(resolve, 50));
+    const newer = root.prksNewPositionState('P');
+    newer.fields.name.revision = 2;
+    await storeRead(b, 'position-state', 'P', newer);
+    b.offline.markDomainChanged('arguments', { entityKinds: [], listKeys: ['arguments:index'] });
+    await new Promise(resolve => setTimeout(resolve, 50));
+    await storeListRead(b, 'arguments:index', [{ id: 'A', target_name: 'Newer' }]);
+    await b.cache.putEntity('folder', 'Y', { id: 'Y' }, '', null);
+    assert.equal(await a.offline.reconcilePositionField(ack, op), true, 'the replay retires');
+    await new Promise(resolve => setTimeout(resolve, 50));
+    const kept = await world.tab().cache.getList('arguments:index');
+    assert.equal(kept && kept.value[0].target_name, 'Newer', 'the fresh index stays');
+}
+
 /* A replay keeps its cutoff only when the ACK unit learns its op_id, so
  * every queue handler passes its operation on. */
 async function everyHandlerNamesItsOperation() {
@@ -1004,6 +1031,7 @@ async function main() {
     await anInheritedSweepKeepsItsOwnCutoff();
     await aFailedUnitsCleanupKeepsItsCutoff();
     await aRetryKeepsTheFirstAttemptsCutoff();
+    await aReplayAfterACommitKeepsTheCutoff();
     await everyHandlerNamesItsOperation();
     console.log('All ' + checks + ' ACK unit: ACK ordering checks passed');
 }

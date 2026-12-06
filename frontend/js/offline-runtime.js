@@ -5091,8 +5091,8 @@
          * only once they are swept. */
         /** @type {Map<string, Set<string>>} */
         const heldSweeps = new Map();
-        /* Freshness cutoffs of ACKs not yet retired, by op_id: a replay
-         * reconciles the same server change. */
+        /* Freshness cutoffs of ACKs, by op_id, also after a commit: the queue
+         * may fail to record it and replay the same server change. */
         /** @type {Map<string, number | null>} */
         const heldCutoffs = new Map();
 
@@ -5129,13 +5129,13 @@
                 if (abandoned.length) hold(heldReleases, opId, abandoned);
                 const outstanding = Array.from(unswept).filter(domain => unsweptDomains.has(domain));
                 if (outstanding.length) hold(heldSweeps, opId, new Set(outstanding));
-                hold(heldCutoffs, opId, since);
             };
             const swept = () => !Array.from(unswept).some(domain => unsweptDomains.has(domain));
             /* The ACK arrived before this clock: a read begun after a later commit
              * includes it. Taken once, since a retry reconciles the same change. */
             const since = heldCutoff !== undefined ? heldCutoff : typeof store.readClock === 'function'
                 ? await Promise.resolve(store.readClock()).catch(function () { return null; }) : null;
+            if (opId) hold(heldCutoffs, opId, since);
             try {
                 for (let attempt = 0; attempt < ACK_UNIT_ATTEMPTS; attempt += 1) {
                     const unit = store.unit();
