@@ -484,6 +484,41 @@ async function run() {
         assertEq('and keeps its Work', (await current.getEntity('work', 'W-1')).value.research_note_revision, 4);
     }
 
+    /* ---- A page of the previous bundle acknowledged an operation ----
+     * It reconciled only its own cache and retired the operation from the
+     * shared queue. Its cache is the evidence, also after a reload: the
+     * current cache is dropped before it is read again. */
+    {
+        const idb = createFakeIndexedDBFactory();
+        const scope = {
+            dbName: function () { return Promise.resolve('prks-offline-v3:K'); },
+            pageEpoch: function () { return '1'; },
+            subscribe: function () { return function () {}; },
+        };
+        const current = mod.createPrksOfflineStore({ idb: idbApi, indexedDB: idb, scope: scope });
+        await current.putEntity('work', 'W-1', { id: 'W-1' }, '');
+        await current.putList('recent', [{ id: 'W-1' }], '');
+        const untouched = mod.createPrksOfflineStore({ idb: idbApi, indexedDB: idb, scope: scope });
+        assertEq('a reload without a previous-bundle page keeps the cache', (await untouched.getEntity('work', 'W-1')).value, { id: 'W-1' });
+
+        const previous = mod.createPrksOfflineStore({ idb: idbApi, indexedDB: idb, dbName: 'prks-offline-v2:K' });
+        assertEq('the previous bundle reconciles its own cache', await previous.deleteEntity('work', 'W-1'), true);
+        const reloaded = mod.createPrksOfflineStore({ idb: idbApi, indexedDB: idb, scope: scope });
+        assertEq('a reloaded current page does not serve the Work', await reloaded.getEntity('work', 'W-1'), null);
+        assertEq('nor the list', await reloaded.getList('recent'), null);
+        await new Promise(function (r) { setTimeout(r, 5); });
+        assertEq('and the evidence is consumed', idb.__databases.has('prks-offline-v2:K'), false);
+
+        await reloaded.putEntity('work', 'W-2', { id: 'W-2' }, '');
+        await previous.deleteEntity('work', 'W-2');
+        assertEq('an open page keeps its cache until it is told', (await reloaded.getEntity('work', 'W-2')).value, { id: 'W-2' });
+        await reloaded.dropAfterRetiredSender();
+        assertEq('a relayed ACK drops the cache of an open page', await reloaded.getEntity('work', 'W-2'), null);
+        await reloaded.putEntity('work', 'W-3', { id: 'W-3' }, '');
+        await reloaded.dropAfterRetiredSender();
+        assertEq('a relayed ACK of a current page drops nothing', (await reloaded.getEntity('work', 'W-3')).value, { id: 'W-3' });
+    }
+
     /* ---- A connection that stays open keeps the retired cache ---- */
     {
         const idb = createFakeIndexedDBFactory();

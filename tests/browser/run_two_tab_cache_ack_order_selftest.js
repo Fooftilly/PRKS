@@ -388,6 +388,26 @@ async function joinedRequest() {
         'the read with the newer Work is cached');
 }
 
+/* A page of the previous bundle sends DELETE_WORK. Its ACK reconciles only
+ * the cache of that bundle, and the operation retires from the queue both
+ * bundles share. A current page that opens later must not serve the Work
+ * or the Recent row from its own cache. */
+async function aPreviousBundleAckDropsTheCurrentCache() {
+    readOrder.install();
+    const indexedDB = createFakeIndexedDBFactory();
+    const scope = { dbName: async () => 'prks-offline-v3:test', pageEpoch: () => '1', subscribe: () => () => {} };
+    const current = createPrksOfflineStore({ indexedDB, scope });
+    await current.putEntity('work', 'W-1', { id: 'W-1', title: 'Paper' }, '', readOrder.watermark());
+    await current.putList(LIST, [recentRow('W-1', '2026-01-01 09:00:00.000')], '', readOrder.watermark());
+    const previous = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB });
+    const sender = createPrksOfflineRuntime({ store: previous, window: null,
+        prksRequest: async () => { throw new Error('no reads in this scenario'); } });
+    assert.equal(await sender.reconcileDeletedWork({ work_id: 'W-1' }), true, 'the operation retires');
+    const reopened = createPrksOfflineStore({ indexedDB, scope });
+    assert.equal(await reopened.getEntity('work', 'W-1'), null, 'the deleted Work is not served');
+    assert.equal(await reopened.getList(LIST), null, 'nor its Recent row');
+}
+
 /* Two panes of one tab ask for Recent at once: the second joins the GET of
  * the first. Both store the answer with the request position of that GET,
  * so an earlier read from another tab, written last, does not replace it. */
@@ -448,6 +468,7 @@ const SCENARIOS = [
     readAnsweredBeforeTheNextRequest,
     joinedRequest,
     joinedReadKeepsTheRequestStart,
+    aPreviousBundleAckDropsTheCurrentCache,
 ];
 
 async function main() {

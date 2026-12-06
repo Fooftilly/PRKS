@@ -735,6 +735,13 @@
         lock: root.navigator.locks ? fn => root.navigator.locks.request('prks-sync', { ifAvailable: true }, lock => lock ? fn() : undefined) : null,
     });
     root.prksSync = runtime;
+    // A relayed ACK can come from a page of an older bundle, which did not
+    // reconcile this page's cache.
+    runtime.subscribe(event => {
+        if (event && event.relayed && typeof root.prksOfflineDropAfterRetiredSender === 'function') {
+            void root.prksOfflineDropAfterRetiredSender();
+        }
+    });
     root.addEventListener('focus', () => runtime.changed());
     // Durable rows, including conflicts, are discoverable after cache clearing.
     root.prksSyncDiagnostics = async () => Object.assign(await store.stats(),

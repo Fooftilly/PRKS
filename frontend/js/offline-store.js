@@ -40,7 +40,9 @@
     const DB_VERSION = 1;
     /* Base names of earlier cache formats (the current one is in
      * browser-scope.js). A page of an older bundle keeps the cache it knows,
-     * so the two never share a row. */
+     * so the two never share a row. That page retires operations from the
+     * shared queue and reconciles only its own cache, so its cache existing
+     * means this one can be stale. */
     const RETIRED_BASES = ['prks-offline-v2'];
     const STORE_ENTITIES = 'entities';
     const STORE_LISTS = 'lists';
@@ -543,7 +545,6 @@
                             return;
                         }
                         openDbHandle = raw;
-                        if (!options.dbName) dropRetiredCaches(dbName);
                         attachVersionChange(raw, function onVersionChange() {
                             try {
                                 if (raw) raw.close();
@@ -553,27 +554,73 @@
                             if (openDbHandle === raw) openDbHandle = null;
                             dbPromise = null;
                         });
-                        finish(db);
+                        if (options.dbName) {
+                            finish(db);
+                            return;
+                        }
+                        const ready = function () { finish(db); };
+                        settleRetiredCaches(db, dbName).then(ready, ready);
                     })
                     .catch(markUnavailable);
             }); });
             return dbPromise;
         }
 
-        /* Best effort. A page that still has a retired cache open closes
-         * it on `versionchange` and opens an empty one at its next use. */
-        function dropRetiredCaches(dbName) {
+        function retiredNames(dbName) {
             const at = dbName.indexOf(':');
-            if (at < 0) return;
-            for (const base of RETIRED_BASES) {
-                const retired = base + dbName.slice(at);
-                if (retired === dbName) continue;
-                try {
-                    idbFactory.deleteDatabase(retired);
-                } catch (_e) {
-                    /* the retired cache stays until a later open */
+            if (at < 0) return [];
+            return RETIRED_BASES.map(function (base) { return base + dbName.slice(at); })
+                .filter(function (name) { return name !== dbName; });
+        }
+
+        function dropCached(db) {
+            let tx;
+            try {
+                tx = db.transaction([STORE_ENTITIES, STORE_LISTS], 'readwrite');
+            } catch (_e) {
+                return Promise.resolve(false);
+            }
+            const done = tx.done.then(function () { return true; }, function () { return false; });
+            return Promise.all([
+                tx.objectStore(STORE_ENTITIES).clear(),
+                tx.objectStore(STORE_LISTS).clear(),
+            ]).then(function () { return done; }, function () { return done.then(function () { return false; }); });
+        }
+
+        /* A retired cache that exists drops this one, then is deleted: the
+         * evidence goes only after the drop commits. The page that has it
+         * open closes it on `versionchange` and starts an empty one at its
+         * next use. A browser that cannot list databases only deletes. */
+        function settleRetiredCaches(db, dbName) {
+            const names = retiredNames(dbName);
+            function remove(list) {
+                for (const name of list) {
+                    try {
+                        idbFactory.deleteDatabase(name);
+                    } catch (_e) {
+                        /* the retired cache stays until a later open */
+                    }
                 }
             }
+            if (!names.length) return Promise.resolve();
+            if (typeof idbFactory.databases !== 'function') {
+                remove(names);
+                return Promise.resolve();
+            }
+            return Promise.resolve().then(function () { return idbFactory.databases(); }).then(function (rows) {
+                const held = (rows || []).map(function (row) { return row && row.name; });
+                const present = names.filter(function (name) { return held.indexOf(name) !== -1; });
+                if (!present.length) return undefined;
+                return dropCached(db).then(function (dropped) { if (dropped) remove(present); });
+            }).catch(function () { /* checked again at the next open */ });
+        }
+
+        /** Another page retired an operation: if it runs an older bundle, this cache missed the ACK. */
+        function dropAfterRetiredSender() {
+            if (options.dbName) return Promise.resolve();
+            return Promise.all([openDb(), resolveDbName()]).then(function (opened) {
+                return opened[0] && opened[1] ? settleRetiredCaches(opened[0], opened[1]) : undefined;
+            }).catch(function () { /* checked again at the next open */ });
         }
 
         function runRequest(storeName, mode, fn) {
@@ -998,6 +1045,7 @@
             deleteList: deleteList,
             clearAll: clearAll,
             deleteDatabase: deleteDatabase,
+            dropAfterRetiredSender: dropAfterRetiredSender,
             stats: stats,
         };
     }

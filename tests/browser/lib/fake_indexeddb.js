@@ -529,6 +529,11 @@ function createFakeIndexedDBFactory() {
             });
             return req;
         },
+        databases: function () {
+            return Promise.resolve(Array.from(databases, function (entry) {
+                return { name: entry[0], version: entry[1].version };
+            }));
+        },
         __databases: databases,
     };
 }

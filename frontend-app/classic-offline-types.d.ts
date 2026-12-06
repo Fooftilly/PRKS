@@ -82,6 +82,7 @@ interface PrksOfflineStore {
   putList?(listKey: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, serverRead?: PrksServerRead): Promise<boolean>
   deleteList?(listKey: string): Promise<boolean>
   clearAll(): Promise<boolean>
+  dropAfterRetiredSender?(): Promise<void>
   stats(): Promise<{ available: boolean; entityCount: number; listCount: number; approxBytes: number }>
 }
 
