@@ -549,7 +549,7 @@ async function verifyFolderFieldAckDispatch() {
     }
 }
 
-async function verifyReadThroughAsksForFastOfflineFailure() {
+async function verifyReadThroughPassesTheCallersPolicy() {
     const policies = [];
     const runtime = mod.createPrksOfflineRuntime({
         store: makeFakeStore({ isAvailable: async () => true }),
@@ -560,16 +560,16 @@ async function verifyReadThroughAsksForFastOfflineFailure() {
         setTimeout: noopSetTimeout, clearTimeout: noopClearTimeout,
         window: null, caches: null, navigator: null,
     });
-    await runtime.readThroughEntity('work', '1', '/api/works/1', { requestPolicy: { dedupe: false } });
-    await runtime.readThroughList('folders:index', '/api/folders', { domain: 'folders' });
-    assert('read-through reads ask the coordinator for a fast offline failure',
-        policies.length === 2 && policies.every(policy => policy && policy.offlineFallback === true),
-        JSON.stringify(policies));
-    assert('read-through keeps the caller\'s own request policy', policies[0].dedupe === false);
+    await runtime.readThroughEntity('work', '1', '/api/works/1', { requestPolicy: { offlineFallback: true } });
+    await runtime.readThroughEntity('work', '1', '/api/works/1');
+    assert('read-through passes the caller\'s fast offline failure on',
+        policies.length === 2 && policies[0].offlineFallback === true, JSON.stringify(policies));
+    assert('read-through adds no fast offline failure of its own',
+        !(policies[1] && policies[1].offlineFallback), JSON.stringify(policies[1]));
 }
 
 async function run() {
-    await verifyReadThroughAsksForFastOfflineFailure();
+    await verifyReadThroughPassesTheCallersPolicy();
     await verifyCanonicalFolderFieldAcknowledgements();
     await verifyFolderAckCacheFootprint();
     await verifyFolderFieldAckDispatch();

@@ -572,12 +572,12 @@
             }
             /* `requestPolicy` reaches the request coordinator unchanged; a
              * caller that must read after an earlier answer passes
-             * `{ dedupe: false }` so it never joins a flight already started.
-             * Every caller here falls back to the offline store. */
+             * `{ dedupe: false }` so it never joins a flight already started. */
             const init = { signal: opts && opts.signal };
-            const policy = Object.assign({}, opts && opts.requestPolicy, { offlineFallback: true },
-                evidence ? { startEvidence: evidence.mark } : null);
-            const res = await requestImpl(path, init, policy);
+            const policy = evidence
+                ? Object.assign({}, opts && opts.requestPolicy, { startEvidence: evidence.mark })
+                : opts && opts.requestPolicy;
+            const res = await (policy ? requestImpl(path, init, policy) : requestImpl(path, init));
             if (evidence && typeof root.prksResponseIsShared === 'function' && root.prksResponseIsShared(res)) {
                 const started = typeof root.prksSharedResponseStart === 'function' ? root.prksSharedResponseStart(res) : null;
                 evidence.mark = isReadMark(started) ? started : UNKNOWN_READ;

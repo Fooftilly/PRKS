@@ -785,6 +785,7 @@ function initSidebarBrandHome() {
  * handling (prksRenderRouteError) takes over instead of a wrong "not
  * found" page. See AGENTS.md "Offline / PWA".
  */
+// Route reads show the offline copy, so offline they skip the retries (`offlineFallback`).
 async function prksOfflineDetailFetch(kind, id, path, signal, options) {
     if (typeof prksOfflineReadEntity !== 'function') {
         return { value: null, source: 'unavailable', cachedAt: null };
@@ -795,6 +796,7 @@ async function prksOfflineDetailFetch(kind, id, path, signal, options) {
         domain: opts.domain,
         validate: opts.validate,
         preferCacheWhenOffline: opts.preferCacheWhenOffline === true,
+        requestPolicy: { offlineFallback: true },
     });
 }
 
@@ -821,6 +823,7 @@ async function prksOfflineListFetch(listKey, path, signal, options) {
         domain: opts.domain,
         validate: opts.validate,
         preferCacheWhenOffline: opts.preferCacheWhenOffline === true,
+        requestPolicy: { offlineFallback: true },
     });
 }
 
@@ -1334,7 +1337,7 @@ async function prksEffectiveFolderCatalogue(ops, options) {
     let source = 'unavailable';
     try {
         const result = await prksOfflineReadList(PRKS_FOLDERS_LIST_KEY, '/api/folders', {
-            domain: PRKS_FOLDERS_DOMAIN, validate: prksIsFoldersIndexShape,
+            domain: PRKS_FOLDERS_DOMAIN, validate: prksIsFoldersIndexShape, requestPolicy: { offlineFallback: true },
         });
         /* The offline reader validates network publication, but an older
          * cached snapshot may predate that rule. A malformed catalogue must
@@ -1364,7 +1367,7 @@ async function prksEffectivePositionRows(rows, ops) {
 async function prksEffectivePositionCatalogue(ops) {
     let rows = [];
     try {
-        const cached = await prksOfflineReadList(PRKS_POSITIONS_LIST_KEY, '/api/positions', {});
+        const cached = await prksOfflineReadList(PRKS_POSITIONS_LIST_KEY, '/api/positions', { requestPolicy: { offlineFallback: true } });
         rows = cached && Array.isArray(cached.value) ? cached.value : [];
     } catch (_e) { rows = []; }
     return await prksEffectivePositionRows(rows, ops);
@@ -1380,7 +1383,7 @@ async function prksEffectiveArgumentRows(rows, ops) {
 async function prksEffectiveArgumentCatalogue(ops) {
     let rows = [];
     try {
-        const cached = await prksOfflineReadList(PRKS_ARGUMENTS_LIST_KEY, '/api/arguments', {});
+        const cached = await prksOfflineReadList(PRKS_ARGUMENTS_LIST_KEY, '/api/arguments', { requestPolicy: { offlineFallback: true } });
         rows = cached && Array.isArray(cached.value) ? cached.value : [];
     } catch (_e) { rows = []; }
     return await prksEffectiveArgumentRows(rows, ops);
@@ -1412,7 +1415,7 @@ async function prksEffectiveConceptRows(rows, ops) {
 async function prksEffectiveConceptCatalogue(ops) {
     let rows = [];
     try {
-        const cached = await prksOfflineReadList(PRKS_CONCEPTS_LIST_KEY, '/api/concepts', {});
+        const cached = await prksOfflineReadList(PRKS_CONCEPTS_LIST_KEY, '/api/concepts', { requestPolicy: { offlineFallback: true } });
         rows = cached && Array.isArray(cached.value) ? cached.value : [];
     } catch (_e) { rows = []; }
     return await prksEffectiveConceptRows(rows, ops);
@@ -1442,7 +1445,7 @@ async function prksEffectivePlaylistRows(rows, ops) {
 async function prksEffectivePlaylistCatalogue(ops) {
     let rows = [];
     try {
-        const cached = await prksOfflineReadList(PRKS_PLAYLISTS_LIST_KEY, '/api/playlists', {});
+        const cached = await prksOfflineReadList(PRKS_PLAYLISTS_LIST_KEY, '/api/playlists', { requestPolicy: { offlineFallback: true } });
         rows = cached && Array.isArray(cached.value) ? cached.value : [];
     } catch (_e) { rows = []; }
     return await prksEffectivePlaylistRows(rows, ops);
@@ -1482,7 +1485,7 @@ async function prksPendingCreatedFolder(folderId) {
 /** The People index rows this device holds, or an empty list. */
 async function prksCachedPeopleRows() {
     try {
-        const cached = await prksOfflineReadList(PRKS_PEOPLE_LIST_KEY, '/api/persons', {});
+        const cached = await prksOfflineReadList(PRKS_PEOPLE_LIST_KEY, '/api/persons', { requestPolicy: { offlineFallback: true } });
         return cached && Array.isArray(cached.value) ? cached.value : [];
     } catch (_e) { return []; }
 }
@@ -1499,7 +1502,7 @@ async function prksEffectivePersonGroupCatalogue(ops) {
     try {
         const cached = await prksOfflineReadList(
             PRKS_PERSON_GROUPS_LIST_KEY, '/api/person-groups',
-            { domain: PRKS_PERSON_GROUPS_DOMAIN, validate: prksIsPersonGroupsIndexShape });
+            { domain: PRKS_PERSON_GROUPS_DOMAIN, validate: prksIsPersonGroupsIndexShape, requestPolicy: { offlineFallback: true } });
         rows = cached && Array.isArray(cached.value) ? cached.value : [];
     } catch (_e) { rows = []; }
     return await prksEffectivePersonGroupRows(rows, ops);
@@ -1574,7 +1577,7 @@ async function prksPersonRecordFor(personId) {
         try {
             const result = await prksOfflineReadEntity('person', personId,
                 '/api/persons/' + encodeURIComponent(personId),
-                { validate: value => prksIsPersonShape(value, personId) });
+                { validate: value => prksIsPersonShape(value, personId), requestPolicy: { offlineFallback: true } });
             cached = result && result.value;
         } catch (_e) { cached = null; }
     }
@@ -1609,7 +1612,7 @@ async function prksPersonGroupRecordFor(groupId) {
         try {
             const result = await prksOfflineReadEntity('person-group', groupId,
                 '/api/person-groups/' + encodeURIComponent(groupId),
-                { validate: value => prksIsPersonGroupShape(value, groupId) });
+                { validate: value => prksIsPersonGroupShape(value, groupId), requestPolicy: { offlineFallback: true } });
             cached = result && result.value;
         } catch (_e) { cached = null; }
     }
