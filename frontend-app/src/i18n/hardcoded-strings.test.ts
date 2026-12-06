@@ -95,8 +95,11 @@ prksConfirmDialog({ title: '<Draft>', message: '<No title>', messageHtml: '<stro
 function a() { return "<button aria-label='Delete file'></button>"; }
 function b() { return '<button aria-label="Rename file"></button>'; }
 function c() { return '<img alt=Cover>'; }
+function d() { return '<div role=slider aria-valuetext=Muted></div>'; }
+function e() { return '<button ARIA-LABEL="Close file"></button>'; }
+el.innerHTML = "<span data-title='internal-id' data-alt=x></span>";
 `
-    expect(texts(scanner.scanScript(js, { fileName: 'x.js' }))).toEqual(['Delete file', 'Rename file', 'Cover'])
+    expect(texts(scanner.scanScript(js, { fileName: 'x.js' }))).toEqual(['Delete file', 'Rename file', 'Cover', 'Muted', 'Close file'])
   })
 
   it('find untranslated page text and honour data-i18n hosts', () => {

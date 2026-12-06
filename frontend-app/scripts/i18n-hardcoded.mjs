@@ -96,7 +96,20 @@ const USER_OBJECT_KEYS = new Set([
 ])
 const DIALOG_CALL = /^(alert|confirm|prompt|prks\w*(Alert|Confirm|Prompt|Announce)\w*)$/
 const MARKUP = /<\/?[a-z][a-z0-9-]*[\s>/]/i
-const HTML_ATTRIBUTE = /\b(title|aria-label|aria-description|placeholder|alt)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g
+const HTML_TAG = /<[a-z][^>]*>/gi
+const HTML_ATTRIBUTE = /([^\s"'<>/=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g
+/** HTML attributes whose value a person reads or hears. */
+const HTML_USER_ATTRIBUTES = new Set([
+  'alt',
+  'title',
+  'placeholder',
+  'label',
+  'aria-label',
+  'aria-description',
+  'aria-placeholder',
+  'aria-roledescription',
+  'aria-valuetext',
+])
 
 function kebab(name) {
   return name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
@@ -113,7 +126,11 @@ function isUserText(text, { prose }) {
 /** The text a person would see in an HTML string, with `\0` where an expression goes. */
 function htmlTextPieces(html) {
   const pieces = []
-  for (const m of html.matchAll(HTML_ATTRIBUTE)) pieces.push(m[2] ?? m[3] ?? m[4])
+  for (const [tag] of html.matchAll(HTML_TAG)) {
+    for (const m of tag.matchAll(HTML_ATTRIBUTE)) {
+      if (HTML_USER_ATTRIBUTES.has(m[1].toLowerCase())) pieces.push(m[2] ?? m[3] ?? m[4])
+    }
+  }
   const text = html.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[^>]*>/g, '\0')
   for (const chunk of text.split('\0')) pieces.push(chunk)
   return pieces
