@@ -145,7 +145,10 @@ async function sweepsAndDeletionsInAUnit() {
     assert.equal(await drop.commit(), 'committed');
     assert.equal(await b.getEntity('work', 'W-3'), null);
     assert.deepEqual(await b.getEntitiesByKind('work'), [], 'a deletion mark is never served');
-    assert.equal((await b.stats()).entityCount >= 0, true);
+    await a.putList('folders:index', [], '', null);
+    await a.deleteList('folders:index');
+    const counts = await b.stats();
+    assert.deepEqual([counts.entityCount, counts.listCount], [0, 0], 'a deletion mark is not a cached item');
 }
 
 async function updateEntityMergesWhatTheUnitRead() {

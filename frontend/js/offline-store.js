@@ -1148,41 +1148,30 @@
             }); });
         }
 
-        function countAll(storeName) {
-            return runRequest(storeName, function (store) {
-                return store.count();
-            }).then(function (r) {
-                return r.ok && typeof r.value === 'number' ? r.value : 0;
-            });
-        }
-
-        function approxBytes(storeName) {
+        /* Deletion marks take space but are not cached items. */
+        function tally(storeName) {
             return runRequest(storeName, function (store) {
                 return store.getAll ? store.getAll() : null;
             }).then(function (r) {
-                if (!r.ok || !Array.isArray(r.value)) return 0;
-                let total = 0;
-                r.value.forEach(function (row) {
-                    total += approxJsonBytes(row);
+                const rows = r.ok && Array.isArray(r.value) ? r.value : [];
+                let count = 0;
+                let bytes = 0;
+                rows.forEach(function (row) {
+                    if (live(row)) count += 1;
+                    bytes += approxJsonBytes(row);
                 });
-                return total;
+                return { count: count, bytes: bytes };
             });
         }
 
         /** Aggregate, privacy-safe: counts and an approximate byte size only. */
         function stats() {
-            return Promise.all([
-                countAll(STORE_ENTITIES),
-                countAll(STORE_LISTS),
-                approxBytes(STORE_ENTITIES),
-                approxBytes(STORE_LISTS),
-                isAvailable(),
-            ]).then(function (results) {
+            return Promise.all([tally(STORE_ENTITIES), tally(STORE_LISTS), isAvailable()]).then(function (results) {
                 return {
-                    available: results[4],
-                    entityCount: results[0],
-                    listCount: results[1],
-                    approxBytes: results[2] + results[3],
+                    available: results[2],
+                    entityCount: results[0].count,
+                    listCount: results[1].count,
+                    approxBytes: results[0].bytes + results[1].bytes,
                 };
             });
         }
