@@ -4267,8 +4267,12 @@
             function dropUnprovenEntity(kind, id) {
                 fenceEntity(kind, id);
                 return invalidateEntity(kind, id).then(function (ok) {
-                    if (ok === true) afterCommit(function () { refillDroppedWork(kind, id); });
-                    return ok === true;
+                    if (ok !== true) return false;
+                    /* The deletion fences the key in the shared cache: a value
+                     * written there later comes from a read begun after it. */
+                    afterCommit(function () { ineligibleEntities.delete(entityKey(kind, id)); });
+                    afterCommit(function () { refillDroppedWork(kind, id); });
+                    return true;
                 });
             }
 

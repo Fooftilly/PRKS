@@ -1349,7 +1349,9 @@ which classic code reaches as `prksSyncReconcile` (#1425):
 - Anything else is **unproven**: the disposable cache drops the value so the
   next read refetches it, and a live owner applies the ACK (the user's own
   change must not vanish) and re-reads, adopting the server's answer only if
-  nothing else replaced the value meanwhile.
+  nothing else replaced the value meanwhile. The deletion fences the key in
+  the shared cache, so a value another tab caches from a later read is
+  served again, also offline (#1676).
 
 A sibling projection's revision can prove an ACK superseded for a detail, but
 never proves the detail current: the detail may have been read later. The

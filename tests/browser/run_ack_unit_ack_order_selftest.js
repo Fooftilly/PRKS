@@ -16,6 +16,7 @@ globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
 const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
 require('../../frontend/js/folder-state.js');
+require('../../frontend/js/playlist-state.js');
 const readOrder = require('./lib/read_order.js');
 
 const FOLDER = 'F-1';
@@ -191,11 +192,40 @@ async function anUncommittedSweepKeepsTheDomainBlocked() {
     assert.equal(a.offline.isDomainBlocked('recent'), false, 'and then unblocks the domain');
 }
 
+/* #1676: a Playlist ACK finds a newer state and drops the detail. The
+ * deletion fences the key in the shared cache, so this tab need not hide it
+ * for the session: a detail another tab reads afterwards is served offline
+ * here. A read this tab began before the drop is still refused. */
+async function aDroppedDetailComesBackFromALaterRead() {
+    readOrder.install();
+    const world = browser();
+    const [a, b] = [world.tab(), world.tab()];
+    const state = root.prksNewPlaylistState('L');
+    state.fields.title.revision = 2;
+    await storeRead(a, 'playlist-state', 'L', state);
+    const playlist = title => ({ id: 'L', title, description: '', original_url: null, item_count: 0, items: [] });
+    await storeRead(a, 'playlist', 'L', playlist('Old'));
+    const before = await a.offline.readMark();
+    const op = readOrder.operation({ payload: { field: 'title', value: 'Mine' } });
+    assert.equal(await a.offline.reconcilePlaylistField({ playlist_id: 'L', field: 'title', server_revision: 1,
+        changed: false }, op), true, 'the superseded ACK retires');
+    assert.equal(await a.cache.getEntity('playlist', 'L'), null, 'the detail it cannot vouch for is gone');
+    assert.equal(await a.cache.putEntity('playlist', 'L', playlist('Old'), '', readOrder.watermark(), before), true);
+    assert.equal(await a.cache.getEntity('playlist', 'L'), null, 'a read begun before the drop is refused');
+    await storeRead(b, 'playlist', 'L', playlist('Newer'));
+    a.offline.noteRequestFailure();
+    const read = await a.offline.readThroughEntity('playlist', 'L', '/api/playlists/L',
+        { preferCacheWhenOffline: true }).catch(() => null);
+    assert.equal(read && read.source, 'cache', 'this tab serves the later read offline');
+    assert.equal(read.value.title, 'Newer');
+}
+
 async function main() {
     await aFailedAttemptWritesNothing();
     await aReadStoredMeanwhileIsKept();
     await aSupersededRetryDropsAnUnpairedBody();
     await anUncommittedSweepKeepsTheDomainBlocked();
+    await aDroppedDetailComesBackFromALaterRead();
     console.log('All ' + checks + ' ACK unit: ACK ordering checks passed');
 }
 
