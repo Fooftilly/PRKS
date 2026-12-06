@@ -34,6 +34,7 @@ WORK_DELETED = "IMPORTED_WORK_DELETED"
 REVISION_CONFLICT = "REVISION_CONFLICT"
 FOLDER_NOT_FOUND = "FOLDER_NOT_FOUND"
 PERSON_NOT_FOUND = "PERSON_NOT_FOUND"
+TAG_NOT_FOUND = "TAG_NOT_FOUND"
 
 TEXT_FIELDS: tuple[LiteralString, ...] = (
     "title", "published_date", "abstract", "source_url", "author_text", "year", "publisher",
@@ -395,7 +396,7 @@ def _wanted_roles(scope: LibraryScope, item_id: str, roles: list[Any]) -> list[t
     return normalized
 
 
-def _wanted_tags(scope: LibraryScope, tags: list[Any]) -> list[str]:
+def _wanted_tags(scope: LibraryScope, item_id: str, tags: list[Any]) -> list[str]:
     """The Tags to stage, in payload order, each once."""
     candidates = [str(entry.get("id") or entry.get("tag_id") or "").strip()
                   for entry in tags if isinstance(entry, dict)]
@@ -406,7 +407,7 @@ def _wanted_tags(scope: LibraryScope, tags: list[Any]) -> list[str]:
         if tag_id in wanted:
             continue
         if tag_id not in found:
-            raise ValueError(f"Unknown tag id: {tag_id}")
+            raise Refused(TAG_NOT_FOUND, item(scope, item_id))
         wanted.append(tag_id)
     return wanted
 
@@ -418,8 +419,8 @@ def update(scope: LibraryScope, item_id: str, revision: int, request: Update) ->
     (``__init__``): a target Folder ``FOR KEY SHARE``, the item ``FOR NO KEY
     UPDATE``, then the named Persons and Tags ``FOR KEY SHARE``. Refused with
     ``NOT_FOUND``, a marker's code whatever the revision,
-    ``REVISION_CONFLICT``, or ``FOLDER_NOT_FOUND`` / ``PERSON_NOT_FOUND``
-    for a target Folder or Person that does not exist (with the current item). Adding a tag link writes
+    ``REVISION_CONFLICT``, or ``FOLDER_NOT_FOUND`` / ``PERSON_NOT_FOUND`` /
+    ``TAG_NOT_FOUND`` for a Folder, Person or Tag that does not exist (with the current item). Adding a tag link writes
     a peer table of the Tag merge, so the caller runs the edit SERIALIZABLE
     when ``request.tags`` is given (§7.1).
     """
@@ -437,7 +438,7 @@ def update(scope: LibraryScope, item_id: str, revision: int, request: Update) ->
     if not folder_held:
         raise Refused(FOLDER_NOT_FOUND, item(scope, item_id))
     roles = _wanted_roles(scope, item_id, request.roles) if request.roles is not None else None
-    tags = _wanted_tags(scope, request.tags) if request.tags is not None else None
+    tags = _wanted_tags(scope, item_id, request.tags) if request.tags is not None else None
     for field in sorted(request.fields):
         scope.execute(_FIELD_SQL[field], {"item_id": item_id, "value": request.fields[field]})
     if roles is not None:

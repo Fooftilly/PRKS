@@ -456,8 +456,10 @@ CASES.update({
         Case(path={"argument_id": "@argument"}, body={"targets": [_POSITION_TARGET]}),
         Case(path={"argument_id": "@argument"}, body={"targets": [_ARGUMENT_TARGET]})),
     "POST /api/processing-items/{item_id}/import": (Case(
-        path={"item_id": "@item"}, body={"target_folder_id": "@folder", "person_ids": ["@person"]}, ok=(201,),
-        setup=_link("PATCH", "/api/processing-items/@item", {"revision": 0, "roles": [_ROLE]})),),
+        path={"item_id": "@item"}, body={"target_folder_id": "@folder", "person_ids": ["@person"],
+                                         "tag_ids": ["@tag"]}, ok=(201,),
+        setup=_link("PATCH", "/api/processing-items/@item", {"revision": 0, "roles": [_ROLE],
+                                                             "tags": [{"id": "@tag"}]})),),
     "PATCH /api/processing-items/{item_id}": (Case(path={"item_id": "@item"}, body={
         "revision": 0, "target_folder_id": "@folder",
         "roles": [{"person_id": "@person", "person_name": "@person.name", "role_type": "Author", "order_index": 0}],
@@ -631,8 +633,8 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "PATCH /api/positions/{position_id}": {"path.position_id": (404, "not_found")},
     "PATCH /api/processing-items/{item_id}": {
         "body.roles[].person_id": (409, "PERSON_NOT_FOUND"),
-        "body.tags[].id": (400, "VALIDATION_ERROR"),
-        "body.tags[].tag_id": (400, "VALIDATION_ERROR"),
+        "body.tags[].id": (409, "TAG_NOT_FOUND"),
+        "body.tags[].tag_id": (409, "TAG_NOT_FOUND"),
         "body.target_folder_id": (409, "FOLDER_NOT_FOUND"),
         "path.item_id": (404, "ENTITY_NOT_FOUND"),
     },
@@ -678,6 +680,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "POST /api/processing-items/import": {"body.item_ids": (200, None)},
     "POST /api/processing-items/{item_id}/import": {
         "body.person_ids": (409, "PERSON_NOT_FOUND"),
+        "body.tag_ids": (409, "TAG_NOT_FOUND"),
         "body.target_folder_id": (409, "FOLDER_NOT_FOUND"),
         "path.item_id": (404, "ENTITY_NOT_FOUND"),
     },

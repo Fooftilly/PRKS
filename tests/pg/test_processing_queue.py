@@ -430,13 +430,14 @@ class EditTests(QueueTestCase):
         tag = tag_commands.create(self.db, self.ctx, "logic")["id"]
         for fields in ({"status_draft": "Done"}, {"title": "a\x00b"},
                        {"title": "x", "roles": [{"person_id": "P-NONE", "role_type": "Mentioned"}]},
-                       {"title": "x", "tags": [{"id": tag}, {"id": "T-NONE"}]}, {"roles": {}}):
+                       {"roles": {}}):
             with self.subTest(fields=fields), self.assertRaises(ValueError):
                 self.edit(item["id"], 0, fields)
         # A Folder or Person deleted meanwhile is named, so a form can point at its field.
         for code, fields in ((items.FOLDER_NOT_FOUND, {"title": "x", "target_folder_id": "F-NONE"}),
                              (items.PERSON_NOT_FOUND, {"title": "x", "roles": [{"person_id": "P-NONE",
-                                                                                "role_type": "Author"}]})):
+                                                                                "role_type": "Author"}]}),
+                             (items.TAG_NOT_FOUND, {"title": "x", "tags": [{"id": tag}, {"id": "T-NONE"}]})):
             with self.subTest(code=code):
                 refused = self.assert_refused(code, lambda fields=fields: self.edit(item["id"], 0, fields))
                 self.assertEqual(refused.item, item)

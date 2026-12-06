@@ -319,7 +319,7 @@ describe('saveNewFile', () => {
     expect(body.doi).toBe(' 10.1/x ')
     expect(body.target_folder_id).toBe('F-1')
     expect(body.author_text).toBe('')
-    expect(r.requests[2].body).toEqual({ revision: 2, target_folder_id: 'F-1', person_ids: ['P1'] })
+    expect(r.requests[2].body).toEqual({ revision: 2, target_folder_id: 'F-1', person_ids: ['P1'], tag_ids: ['T1'] })
     expect(marked).toBe(1)
     expect(r.opened).toEqual(['W-PI-1'])
     expect(r.busy).toEqual([true, false])

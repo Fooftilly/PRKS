@@ -79,6 +79,7 @@ class Chosen:
     revision: Optional[int] = None
     folder_id: Optional[str] = None  # "": "Uncategorized"; None: the draft's target
     person_ids: Sequence[str] = ()
+    tag_ids: Sequence[str] = ()
 
 
 @dataclass(frozen=True)
@@ -126,7 +127,8 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
 
     A chosen Folder files the Work, and refuses with ``FOLDER_NOT_FOUND``
     when it is gone; without one, the draft's target is used. A chosen
-    Person whose staged role is gone refuses with ``PERSON_NOT_FOUND``. A
+    Person whose staged role is gone refuses with ``PERSON_NOT_FOUND``, a
+    chosen Tag whose staged link is gone with ``TAG_NOT_FOUND``. A
     chosen revision refuses ``REVISION_CONFLICT`` when the draft changed
     since, also for an item imported from another revision.
 
@@ -165,9 +167,12 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
     filed = target if target and (folder_id or folders.share(scope, target)) else folders.ensure_uncategorized(
         scope, ids.folder_id)
     staged = scope.execute(_ROLES_SQL, {"item_id": item_id}).fetchall()
-    # Deleting a Person deletes their staged roles with them.
+    staged_tags = scope.execute(_TAGS_SQL, {"item_id": item_id}).fetchall()
+    # Deleting a Person or Tag deletes what is staged for it, without a new draft revision.
     if not set(chosen.person_ids) <= {str(role["person_id"]) for role in staged}:
         raise items.Refused(items.PERSON_NOT_FOUND, items.item(scope, item_id))
+    if not set(chosen.tag_ids) <= {str(tag["tag_id"]) for tag in staged_tags}:
+        raise items.Refused(items.TAG_NOT_FOUND, items.item(scope, item_id))
     work_id = commands.create_work(scope, _new_work(ids, dict(row), dict(draft)), objects=storage)
     if work_id is None:  # pragma: no cover - only an ``if_absent`` create returns None
         raise RuntimeError("the Work create returned no id")
@@ -176,7 +181,7 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
                           str(role["credit_name"]))
         for role in staged
     ], skip_invalid=True)
-    for tag in scope.execute(_TAGS_SQL, {"item_id": item_id}).fetchall():
+    for tag in staged_tags:
         links.edit(scope, links.WORK, work_id, str(tag["tag_id"]), True)
     folders.file_new_work(scope, work_id, filed)
     scope.execute(items.DROP_DRAFT_SQL, {"item_id": item_id})

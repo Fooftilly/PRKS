@@ -75,6 +75,7 @@ _MESSAGES = {
     "REVISION_CONFLICT": "The item changed since that revision.",
     "FOLDER_NOT_FOUND": "The chosen folder no longer exists.",
     "PERSON_NOT_FOUND": "A person on this file no longer exists.",
+    "TAG_NOT_FOUND": "A tag on this file no longer exists.",
     "PROCESSING_NOT_A_PDF": "The upload is not a PDF.",
     "PROCESSING_UPLOAD_TOO_LARGE": "The upload is larger than the upload limit.",
     "PROCESSING_UPLOAD_INCOMPLETE": "The upload ended before Content-Length bytes.",
@@ -273,10 +274,14 @@ def import_one(req: Request) -> Response:
     person_ids = req.data.get("person_ids", [])
     if not isinstance(person_ids, list) or not all(isinstance(one, str) for one in person_ids):
         return _invalid(req, "person_ids must be an array of Person ids.")
+    tag_ids = req.data.get("tag_ids", [])
+    if not isinstance(tag_ids, list) or not all(isinstance(one, str) for one in tag_ids):
+        return _invalid(req, "tag_ids must be an array of Tag ids.")
     revision = req.data.get("revision")
     if revision is not None and (isinstance(revision, bool) or not isinstance(revision, int) or revision < 0):
         return _invalid(req, "revision must be a non-negative integer.")
-    chosen = imports.Chosen(revision, None if folder_id is None else folder_id.strip(), tuple(person_ids))
+    chosen = imports.Chosen(revision, None if folder_id is None else folder_id.strip(), tuple(person_ids),
+                            tuple(tag_ids))
     library = _library(req)
     try:
         done = commands.import_one(library.database, req.ctx, _storage(library), _item_id(req), chosen)
@@ -374,7 +379,7 @@ ROUTES = (
          400: _refusal("No or a bad revision, or a refused draft value, tag or role type (VALIDATION_ERROR)."),
          404: _NOT_FOUND,
          409: _refusal("A stale revision (REVISION_CONFLICT), a target Folder or Person that does not exist "
-                       "(FOLDER_NOT_FOUND, PERSON_NOT_FOUND), or a marker (PROCESSING_ITEM_IMPORTED, "
+                       "(FOLDER_NOT_FOUND, PERSON_NOT_FOUND, TAG_NOT_FOUND), or a marker (PROCESSING_ITEM_IMPORTED, "
                        "PROCESSING_ITEM_DELETED); `item` is the item as it now is.")},
         request=body(ProcessingItemUpdateRequest))),
     route("DELETE", COLLECTION + "/{item_id}", delete, outcome=Outcome.IDEMPOTENT, contract=Operation(
@@ -392,13 +397,16 @@ ROUTES = (
          404: _NOT_FOUND,
          409: _refusal("A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted "
                        "(IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a "
-                       "named Person whose role is gone (PERSON_NOT_FOUND), a draft changed since the "
-                       "named revision (REVISION_CONFLICT), or missing bytes (PROCESSING_OBJECT_MISSING).")},
+                       "named Person or Tag whose role or link is gone (PERSON_NOT_FOUND, TAG_NOT_FOUND), a "
+                       "draft changed since the named revision (REVISION_CONFLICT), or missing bytes "
+                       "(PROCESSING_OBJECT_MISSING).")},
         request=body({"type": "object", "properties": {"target_folder_id": {
             "type": "string", "description": "File the Work in this Folder (\"\": Uncategorized) instead of "
             "the draft's target; refused when the Folder is gone."}, "person_ids": {
             "type": "array", "items": {"type": "string"}, "description": "People the draft's roles must "
-            "still credit; refused when a Person was deleted."}, "revision": {
+            "still credit; refused when a Person was deleted."}, "tag_ids": {
+            "type": "array", "items": {"type": "string"}, "description": "Tags the draft must still link; "
+            "refused when a Tag was deleted."}, "revision": {
             "type": "integer", "minimum": 0, "description": "The draft revision the caller wrote; refused "
             "when the draft changed since, also for an item imported from another revision."}}},
             "A JSON object; may be left out.", required=False),

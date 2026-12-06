@@ -105,11 +105,12 @@ export async function createWorkFromPdf(file: File, keys: PdfUploadKeys, draft: 
       const written = await fill(item, keys, draft)
       if (typeof written === 'string') return written
       try {
-        // The form's draft, Folder and People: a change to any of them meanwhile refuses.
+        // The form's draft, Folder, People and Tags: a change to any of them meanwhile refuses.
         return (await importProcessingItem(item.id, {
           revision: written,
           targetFolderId: draft.target_folder_id,
           personIds: draft.roles.map((role) => role.person_id),
+          tagIds: draft.tags.map((tag) => tag.id),
         })).workId
       } catch (error) {
         const now = refusedItem(error, 'REVISION_CONFLICT')

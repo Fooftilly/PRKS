@@ -393,6 +393,18 @@ class ImportAndDeleteTests(ProcessingHttpTestCase):
         work = self.ok(self.send("POST", f"{path}/import", {"person_ids": [kept]}), 201)["work_id"]
         self.assertEqual([one["id"] for one in self.ok(self.get(f"/api/works/{work}"))["roles"]], [kept])
 
+    def test_an_import_refuses_when_a_named_tag_is_gone(self) -> None:
+        kept = self.ok(self.add_tag(self.cookies, "kept"))["id"]
+        gone = self.ok(self.add_tag(self.cookies, "gone"))["id"]
+        item = self.upload()
+        path = f"/api/processing-items/{item['id']}"
+        self.ok(self.send("PATCH", path, {"revision": item["revision"], "tags": [{"id": kept}, {"id": gone}]}))
+        self.ok(self.send("DELETE", f"/api/tags/{gone}"))
+        refused = self.refused(self.send("POST", f"{path}/import", {"tag_ids": [kept, gone]}), 409, "TAG_NOT_FOUND")
+        self.assertEqual(refused["item"]["status"], "ready")
+        work = self.ok(self.send("POST", f"{path}/import", {"tag_ids": [kept]}), 201)["work_id"]
+        self.assertEqual([one["id"] for one in self.ok(self.get(f"/api/works/{work}"))["tags"]], [kept])
+
     def test_an_import_refuses_a_draft_changed_since_the_named_revision(self) -> None:
         item = self.upload()
         path = f"/api/processing-items/{item['id']}"
