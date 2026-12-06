@@ -42,7 +42,7 @@ class PGHelperShardsTests(unittest.TestCase):
         shards = [shard_modules(["a", "b", "c", "new"], index, 2, seconds) for index in (1, 2)]
         self.assertEqual(shards, [["a"], ["b", "c", "new"]])
 
-    def test_every_module_has_a_positive_measure_or_the_median(self):
+    def test_the_measures_load_and_invalid_measures_are_refused(self):
         seconds = load_seconds()
         self.assertTrue(set(seconds) & set(discover_modules()))
         with tempfile.TemporaryDirectory() as root:
