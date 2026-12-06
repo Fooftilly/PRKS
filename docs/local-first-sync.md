@@ -2180,6 +2180,11 @@ the same `canonical_new_source` / `canonical_source` path as ordinary
 `POST /api/works` and `SET_WORK_SOURCE`. PDF / binary construction is refused —
 that stays intentionally online-only until durable Blob storage exists.
 
+The scalars follow the one new-Work rule (`backend/domain/works/new_work.py`)
+that `POST /api/works`, BibTeX/RIS import and the Processing import also use:
+text is stored stripped, a blank title is "Untitled", and a value the metadata
+edit refuses (size, status, NUL) is `INVALID_ENVELOPE`.
+
 Filing into Uncategorized (when `folder_id` is blank) and attaching playlist /
 roles are construction, not mutation: no folder/playlist/role revisions advance.
 Missing folder / playlist / person targets are named refusals

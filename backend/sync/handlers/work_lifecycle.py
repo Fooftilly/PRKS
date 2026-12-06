@@ -32,7 +32,7 @@ and ledgered: the client previews again and sends a new operation.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, LiteralString, Optional
+from typing import Any, LiteralString
 
 from backend.domain.works import lifecycle_rules as rules
 from backend.db.database import Isolation
@@ -44,35 +44,19 @@ from backend.sync.families import Environment, FamilyHandler, Result
 _EXISTS: LiteralString = "SELECT 1 FROM prks.works WHERE library_id = %(library_id)s AND id = %(work_id)s"
 
 
-def _text(value: Optional[str]) -> Optional[str]:
-    return (value or "").strip() or None
-
-
 def new_work(work_id: str, fields: dict[str, Any], identity: dict[str, Any]) -> commands.NewWork:
-    """The Work ``insert_work_on_conn`` writes, as Work, Manifestation and stream Asset."""
-    from backend.domain.entity_ids import generate
+    """The Work ``CREATE_WORK`` writes, as Work, Manifestation and stream Asset."""
+    from backend.domain.works import new_work as rules
 
-    return commands.NewWork(
-        work_id=work_id,
-        manifestation_id=generate("MF"),
-        title=(fields["title"] or "").strip() or "Untitled",
-        status=fields["status"],
-        abstract=fields["abstract"] or None,
-        author_text=fields["author_text"] or None,
-        bibliographic={
-            "doc_type": fields["doc_type"],
-            "year": _text(fields["year"]),
-            "published_date": _text(fields["published_date"]),
-            "urldate": _text(fields["urldate"]),
-        },
-        asset_id=generate("AS"),
-        asset=commands.NewAsset(
-            source=commands.Stream(url=identity["source_url"], provider=identity["provider"],
-                                   provider_id=identity["provider_id"]),
-            thumb_url=_text(fields["thumb_url"]),
-        ),
-        private_note=_text(fields["private_notes"]),
+    created = rules.new_work_fields(**{name: fields[name] for name in (
+        "title", "status", "abstract", "author_text", "doc_type", "year", "published_date", "urldate",
+        "private_notes")})
+    asset = commands.NewAsset(
+        source=commands.Stream(url=identity["source_url"], provider=identity["provider"],
+                               provider_id=identity["provider_id"]),
+        thumb_url=(fields["thumb_url"] or "").strip() or None,
     )
+    return rules.record(created, asset=asset, work_id=work_id)
 
 
 def apply_create(scope: LibraryScope, op: dict[str, Any], received_at: datetime,
