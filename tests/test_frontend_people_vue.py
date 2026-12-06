@@ -22,10 +22,10 @@ class PeopleVueContracts(unittest.TestCase):
         index = app[app.index("case 'people': {") : app.index("case 'people-role': {")]
         role = app[app.index("case 'people-role': {") : app.index("case 'people-groups': {")]
         detail = app[app.index("case 'person': {") : app.index("default: {", app.index("case 'person': {"))]
-        self.assertIn("prksOfflinePeopleFetch(routeSignal)", index)
+        self.assertIn("prksOfflinePeopleFetch(routeSignal, { routeDisplay: true })", index)
         self.assertIn("renderPeopleList(ctx, persons, contentDiv)", index)
         self.assertIn("prksOfflinePrependBanner(contentDiv, null)", index)
-        self.assertIn("prksOfflinePeopleFetch(routeSignal)", role)
+        self.assertIn("prksOfflinePeopleFetch(routeSignal, { routeDisplay: true })", role)
         self.assertIn("unknownRole: true", role)
         self.assertIn("renderPeopleList(ctx, rolePersons, contentDiv, { roleFilter })", role)
         self.assertLess(detail.index("prksDurableOperationsOrNone()"), detail.index("prksPendingPersonDeletions"))

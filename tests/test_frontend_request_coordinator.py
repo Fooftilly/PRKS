@@ -251,9 +251,14 @@ class FrontendRequestCoordinatorTests(unittest.TestCase):
                        if "offlineFallback" in _read(path))
         self.assertEqual(users, ["app.js", "request-coordinator.js"])
         app = _read(os.path.join(_FRONTEND, "js", "app.js"))
-        sites = app.count("requestPolicy: { offlineFallback: true }")
-        self.assertEqual(sites, 11)
-        self.assertEqual(app.count("offlineFallback"), sites + 1)  # plus the comment
+        self.assertEqual(
+            app.count("requestPolicy: opts.routeDisplay === true ? { offlineFallback: true } : undefined,"), 2)
+        self.assertEqual(app.count("offlineFallback"), 2)
+        start = app.index("\nasync function prksCommitTabRouteRender(")
+        end = app.index("\n}\n", start)
+        route_render = app[start:end]
+        self.assertGreater(route_render.count("routeDisplay: true"), 0)
+        self.assertEqual(app.count("routeDisplay: true"), route_render.count("routeDisplay: true"))
 
     def test_node_selftest(self):
         node = shutil.which("node")

@@ -549,6 +549,56 @@ async function verifyFolderFieldAckDispatch() {
     }
 }
 
+/* A shipped function, sliced from its file, so the test runs the real code. */
+function productionFunction(file, name) {
+    const fs = require('fs');
+    const source = fs.readFileSync(path.join(rootDir, file), 'utf8');
+    const at = source.search(new RegExp('^(async )?function ' + name + '\\(', 'm'));
+    if (at < 0) throw new Error('missing production function: ' + name);
+    const end = source.indexOf('\n}', at);
+    return source.slice(at, end + 2);
+}
+
+/* A Group parent typed by name decides whether a save creates a Group. A
+ * short disconnect with no usable catalogue must keep the read's retries, or
+ * the resolver sees no Group and queues a duplicate. */
+async function verifyGroupParentReadKeepsItsRetries() {
+    const { createPrksRequestCoordinator } = require(path.join(rootDir, 'frontend/js/request-coordinator.js'));
+    let failures = 1;
+    const coordinator = createPrksRequestCoordinator({
+        fetchImpl: function () {
+            if (failures > 0) {
+                failures -= 1;
+                return Promise.reject(new TypeError('network'));
+            }
+            return Promise.resolve(new Response(JSON.stringify([{ id: 'PG-EXISTING', name: 'Existing', parent_id: null }]),
+                { status: 200, headers: { 'content-type': 'application/json' } }));
+        },
+        sleep: () => Promise.resolve(),
+        random: () => 0.5,
+        origin: 'http://127.0.0.1',
+        online: () => false,
+    });
+    const runtime = mod.createPrksOfflineRuntime({
+        store: makeFakeStore({ isAvailable: async () => true }),
+        prksRequest: coordinator.prksRequest,
+        setTimeout: noopSetTimeout, clearTimeout: noopClearTimeout,
+        window: null, caches: null, navigator: null,
+    });
+    const resolve = new Function('prksOfflineReadList', [
+        "const PRKS_PERSON_GROUPS_LIST_KEY = 'person-groups:index';",
+        "const PRKS_PERSON_GROUPS_DOMAIN = 'person-groups';",
+        'const prksIsPersonGroupsIndexShape = Array.isArray;',
+        'const prksGroupRowLabel = row => row.name;',
+        productionFunction('frontend/js/app.js', 'prksEffectivePersonGroupRows'),
+        productionFunction('frontend/js/app.js', 'prksEffectivePersonGroupCatalogue'),
+        productionFunction('frontend/js/components/people-groups.js', 'prksMatchPersonGroupParent'),
+        'return prksMatchPersonGroupParent;',
+    ].join('\n'))(runtime.readThroughList);
+    assertEq('a Group parent read after one lost request still finds the existing Group',
+        await resolve('', 'Existing', 'PG-CHILD'), { id: 'PG-EXISTING' });
+}
+
 async function verifyReadThroughPassesTheCallersPolicy() {
     const policies = [];
     const runtime = mod.createPrksOfflineRuntime({
@@ -570,6 +620,7 @@ async function verifyReadThroughPassesTheCallersPolicy() {
 
 async function run() {
     await verifyReadThroughPassesTheCallersPolicy();
+    await verifyGroupParentReadKeepsItsRetries();
     await verifyCanonicalFolderFieldAcknowledgements();
     await verifyFolderAckCacheFootprint();
     await verifyFolderFieldAckDispatch();
