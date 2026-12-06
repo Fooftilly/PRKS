@@ -51,7 +51,7 @@ from backend.api_contract.processing_items import (
 )
 from backend.runtime.log_safety import safe_log_label
 from backend.web.http import Request, RequestBody, Response, json_response
-from backend.web.routing import Body, route
+from backend.web.routing import Body, Outcome, route
 
 if TYPE_CHECKING:
     from backend.library import PostgresLibrary
@@ -365,7 +365,7 @@ ROUTES = (
          400: _refusal("A limit out of range or a malformed cursor (VALIDATION_ERROR).")},
         params=(Param("limit", schema={"type": "integer", "minimum": 1, "maximum": 500, "default": 100}),
                 Param("cursor", description="The previous page's `next_cursor`.")))),
-    route("POST", COLLECTION, upload, Body.STREAM, contract=Operation(
+    route("POST", COLLECTION, upload, Body.STREAM, outcome=Outcome.UNPROTECTED, contract=Operation(
         "uploadProcessingItem", "Upload one PDF into the queue", _TAG,
         {200: ok(ProcessingItemUploaded, "The key was used: its item."),
          201: ok(ProcessingItemUploaded, "The item was created."),
@@ -390,7 +390,7 @@ ROUTES = (
         description="The body is the PDF. A used `Idempotency-Key` answers with its item without reading "
                     "the body. Any answer sent before the whole body was read carries "
                     "`Connection: close`. Duplicates by content are a warning only.")),
-    route("POST", BATCH_IMPORT, import_batch, contract=Operation(
+    route("POST", BATCH_IMPORT, import_batch, outcome=Outcome.UNPROTECTED, contract=Operation(
         "importProcessingItems", "Import several items, each in its own transaction", _TAG,
         {200: ok(ProcessingImportResults, "A result per item, in order."),
          400: _refusal("item_ids missing, empty, not strings, or more than 500, or another key sent "
@@ -400,7 +400,7 @@ ROUTES = (
     route("GET", COLLECTION + "/{item_id}", item, contract=Operation(
         "getProcessingItem", "An item, or the marker an import or delete left", _TAG,
         {200: ok(ProcessingItem, "The item."), 404: _NOT_FOUND})),
-    route("PATCH", COLLECTION + "/{item_id}", edit, contract=Operation(
+    route("PATCH", COLLECTION + "/{item_id}", edit, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "updateProcessingItem", "Edit a ready item's draft at its revision", _TAG,
         {200: ok(ProcessingItem, "The item, one revision on."),
          400: _refusal("No or a bad revision, or a refused draft value, folder, person, tag or role type "
@@ -409,13 +409,13 @@ ROUTES = (
          409: _refusal("A stale revision (REVISION_CONFLICT), or a marker (PROCESSING_ITEM_IMPORTED, "
                        "PROCESSING_ITEM_DELETED); `item` is the item as it now is.")},
         request=body(ProcessingItemUpdateRequest))),
-    route("DELETE", COLLECTION + "/{item_id}", delete, contract=Operation(
+    route("DELETE", COLLECTION + "/{item_id}", delete, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deleteProcessingItem", "Remove a ready item; deleting it again changes nothing", _TAG,
         {200: ok(ProcessingItem, "The deleted marker."), 404: _NOT_FOUND,
          409: _refusal("The item was imported (PROCESSING_ITEM_IMPORTED).")})),
     route("GET", COLLECTION + "/{item_id}/pdf", pdf, contract=_PDF),
     route("HEAD", COLLECTION + "/{item_id}/pdf", pdf, contract=_PDF.head()),
-    route("POST", COLLECTION + "/{item_id}/import", import_one, contract=Operation(
+    route("POST", COLLECTION + "/{item_id}/import", import_one, outcome=Outcome.UNPROTECTED, contract=Operation(
         "importProcessingItem", "Turn a ready item into a Work, in one transaction", _TAG,
         {200: ok(ProcessingItemImported, "Imported before: its Work."),
          201: ok(ProcessingItemImported, "Imported."),

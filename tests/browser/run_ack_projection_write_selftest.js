@@ -938,10 +938,10 @@ function attemptWorld() {
             mergeRepairs: { record: held.recordMergeRepair, list: held.listMergeRepairs,
                 clear: held.clearMergeRepair },
             prksRequest: async (path, init) => {
-                const closing = /^\/api\/merge-attempts\/([^/]+)\/close$/.exec(path);
+                const closing = /^\/api\/request-outcomes\/([^/]+)\/close$/.exec(path);
                 if (closing && init && init.method === 'POST' && world.outcomes[closing[1]]) {
                     world.asked.push(closing[1]);
-                    const body = { attempt_id: closing[1], outcome: world.outcomes[closing[1]] };
+                    const body = { request_key: closing[1], outcome: world.outcomes[closing[1]] };
                     return { ok: true, status: 200, json: async () => body };
                 }
                 if (world.reads[path]) {
@@ -993,7 +993,7 @@ async function mergeAnswerLostBeforeReload() {
     assert.equal(await servedOffline(world.page(), 'work', 'W'), false, 'a refill before the merge commits is not served');
 
     world.clock += 3 * 60 * 1000;
-    world.outcomes = { 'a-person': 'merged', 'a-work': 'closed' };
+    world.outcomes = { 'a-person': 'committed', 'a-work': 'closed' };
     await world.page().peekEntity('work', 'W');
     await world.settled();
     assert.deepEqual(world.asked.sort(), ['a-person', 'a-work'], 'an old attempt is closed on the server');
@@ -1005,7 +1005,7 @@ async function mergeAnswerLostBeforeReload() {
  * made before the merge commits must not be served offline later. The
  * outcome comes from the server when the page is back online. */
 async function openAttemptHidesARefillInTheSamePage() {
-    for (const outcome of ['merged', 'closed']) {
+    for (const outcome of ['committed', 'closed']) {
         const world = attemptWorld();
         const { cache } = world;
         const attempt = { person_id: 'S', target_person_id: 'T', attempt_id: 'live-' + outcome };
@@ -1029,7 +1029,7 @@ async function openAttemptHidesARefillInTheSamePage() {
         await world.settled();
         assert.deepEqual(world.asked, [attempt.attempt_id], 'the reconnect closes the attempt');
         assert.deepEqual(await world.listed(), []);
-        if (outcome === 'merged') {
+        if (outcome === 'committed') {
             for (let i = 0; i < 20 && await cache.getEntity('work', 'W'); i += 1) await later();
             assert.equal(await value(cache, 'work', 'W'), null, 'a merge that committed drops the refill');
         } else {
@@ -1150,14 +1150,14 @@ async function failedCloseIsRetriedOnline() {
     world.clock += 3 * 60 * 1000;
     const timers = [];
     const answers = [{ ok: false, status: 503 }, { ok: true, status: 200, json: async () => 'not an outcome' },
-        { ok: true, status: 200, json: async () => ({ attempt_id: 'retried', outcome: 'merged' }) }];
+        { ok: true, status: 200, json: async () => ({ request_key: 'retried', outcome: 'committed' }) }];
     const held = world.local();
     const page = createPrksOfflineRuntime({ store: world.cache, window: null, now: () => world.clock,
         setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: () => {},
         mergeRepairs: { record: held.recordMergeRepair, list: held.listMergeRepairs,
             clear: held.clearMergeRepair },
         prksRequest: async path => {
-            if (!/^\/api\/merge-attempts\/retried\/close$/.test(path)) throw new Error('no network for ' + path);
+            if (!/^\/api\/request-outcomes\/retried\/close$/.test(path)) throw new Error('no network for ' + path);
             world.asked.push(path);
             return answers.shift();
         } });

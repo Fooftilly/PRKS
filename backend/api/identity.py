@@ -24,7 +24,7 @@ from backend.api_contract.identity import (
 from backend.api_contract.errors import ApiErrorEnvelope
 from backend.api_contract.operation import Header, Operation, Reply, Schema, body, error, ok
 from backend.web.http import Request, Response
-from backend.web.routing import Body, route
+from backend.web.routing import Body, Outcome, route
 
 
 def _answered_by_admission(req: Request) -> Response:  # pragma: no cover - never routed
@@ -68,7 +68,7 @@ _SETUP_READ = Operation(
     session="none")
 
 IDENTITY_ROUTES = (
-    route("POST", "/api/login", _answered_by_admission, contract=Operation(
+    route("POST", "/api/login", _answered_by_admission, outcome=Outcome.UNPROTECTED, contract=Operation(
         "login", "Sign in to the Library this server serves", _TAG,
         {200: ok(SignedIn, "Signed in: sets the session and login device cookies and replaces this "
                            "browser's earlier session.",
@@ -80,7 +80,7 @@ IDENTITY_ROUTES = (
          429: _throttled("Too many attempts (too_many_attempts)."),
          503: _SIGN_IN_UNAVAILABLE},
         request=body(LoginRequest), session="none")),
-    route("POST", "/api/logout", _answered_by_admission, Body.NONE, contract=Operation(
+    route("POST", "/api/logout", _answered_by_admission, Body.NONE, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "logout", "Sign out: revoke the presented session", _TAG,
         {200: ok(SignedOut, "Signed out (also without a session): clears the session cookie.",
                  headers={"Set-Cookie": _SET_COOKIE}),
@@ -92,7 +92,7 @@ IDENTITY_ROUTES = (
     route("HEAD", "/api/session", _answered_by_admission, contract=_SESSION_READ.head()),
     route("GET", "/api/setup", _answered_by_admission, contract=_SETUP_READ),
     route("HEAD", "/api/setup", _answered_by_admission, contract=_SETUP_READ.head()),
-    route("POST", "/api/setup", _answered_by_admission, contract=Operation(
+    route("POST", "/api/setup", _answered_by_admission, outcome=Outcome.UNPROTECTED, contract=Operation(
         "completeSetup", "Create the owner and the Library with the bootstrap token", _TAG,
         {200: ok(SetupDone, "Setup is complete; signed_in: a session cookie for the owner is set.",
                  headers={"Set-Cookie": Header("The owner's session cookie, when signed_in.")}),
@@ -102,7 +102,7 @@ IDENTITY_ROUTES = (
                     "and message).", SetupRefusal),
          429: _SETUP_429, 503: _UNAVAILABLE},
         request=body(SetupRequest), session="none")),
-    route("POST", "/api/setup/storage", _answered_by_admission, contract=Operation(
+    route("POST", "/api/setup/storage", _answered_by_admission, outcome=Outcome.UNPROTECTED, contract=Operation(
         "chooseSetupStorage", "Choose the storage folder before setup completes", _TAG,
         {200: ok(StorageChosen, "The folder is recorded; the server must restart to use it."),
          400: _SETUP_400, 403: _SETUP_403,

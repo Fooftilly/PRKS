@@ -269,7 +269,7 @@
             return;
         }
         if (op === 'SET_WORK_FOLDER') {
-            if (typeof root.prksApplyWorkFolderEntityAck === 'function') root.prksApplyWorkFolderEntityAck(ctx, ack, event.op);
+            if (typeof root.prksApplyWorkFolderEntityAck === 'function') void root.prksApplyWorkFolderEntityAck(ctx, ack, event.op);
             return;
         }
         if (op === 'SET_WORK_SOURCE') {

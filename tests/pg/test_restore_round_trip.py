@@ -34,6 +34,7 @@ from tests.acting_context import current_context
 from backend.domain.people import group_commands
 from backend.domain.people import publisher_commands
 from backend.domain.people import role_commands
+from tests.request_keys import test_key
 from tests import people_fixtures
 from backend.domain.research import argument_commands
 from backend.domain.research import concept_commands
@@ -76,9 +77,10 @@ class EveryTableRoundTripTests(RestoreTestCase):
         low, high = sorted((first, second))
         self.sql("INSERT INTO prks.duplicate_decisions (library_id, entity_type, low_id, high_id, decision) "
                  "VALUES (%s, 'work', %s, %s, 'not_duplicate')", (self.actor.library_id, low, high))
-        self.sql("INSERT INTO prks.work_imports (library_id, user_id, import_key, request_sha256, created) "
-                 "VALUES (%s, %s, %s, %s, %s)", (self.actor.library_id, self.actor.user_id, str(uuid.uuid4()),
-                                                 "0" * 64, f'[{{"number": 1, "work_id": "{second}"}}]'))
+        self.sql("INSERT INTO prks.request_outcomes (library_id, request_key, user_id, outcome, route, "
+                 "request_sha256, response) VALUES (%s, %s, %s, 'committed', 'POST /api/works/import', %s, %s)",
+                 (self.actor.library_id, str(uuid.uuid4()), self.actor.user_id, "0" * 64,
+                  f'{{"created": [{{"number": 1, "work_id": "{second}"}}]}}'))
         gone = self.create(self.put(b"%PDF deleted"))
         work_commands.delete(lib.database, current_context(), gone)  # its object is claimed for cleanup
         self.sql("INSERT INTO prks.sync_work_lifecycle (library_id, work_id, state) VALUES (%s, %s, 'deleted')",
@@ -90,8 +92,8 @@ class EveryTableRoundTripTests(RestoreTestCase):
         role_commands.add(lib.database, current_context(), ada, first, "Author")
         self.sql("INSERT INTO prks.person_merges (library_id, person_id, target_person_id) VALUES (%s, %s, %s)",
                  (self.actor.library_id, "P-" + uuid.uuid4().hex.upper(), ada))
-        self.sql("INSERT INTO prks.merge_attempts (library_id, attempt_id, outcome) VALUES (%s, %s, 'closed')",
-                 (self.actor.library_id, str(uuid.uuid4())))
+        self.sql("INSERT INTO prks.request_outcomes (library_id, request_key, user_id, outcome) "
+                 "VALUES (%s, %s, %s, 'closed')", (self.actor.library_id, str(uuid.uuid4()), self.actor.user_id))
         group = group_commands.create(lib.database, current_context(), "Analysts")
         group_commands.add_member(lib.database, current_context(), group, ada)
         publisher = publisher_commands.create(lib.database, current_context(), "Penguin")["id"]
@@ -204,7 +206,8 @@ class EveryTableRoundTripTests(RestoreTestCase):
         annotation_commands.save(self.db, self.ctx, source, json.dumps([HIGHLIGHT]), base_set_revision=0)
         preview = work_commands.merge_preview(self.db, self.ctx, source, target)
         work_commands.merge_works(self.db, self.ctx, source, target, preview["plan_token"],
-                                  {name: "target" for name in preview["choices"]}, str(uuid.uuid4()))
+                                  {name: "target" for name in preview["choices"]},
+                                  test_key("POST /api/works/{work_id}/merge"))
         before = self.snapshot()
         result = self.backup()
         work_commands.delete(self.db, self.ctx, target)

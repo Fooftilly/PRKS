@@ -65,8 +65,9 @@ describe('Work merge client', () => {
     expect(JSON.parse(String(previewInit.body))).toEqual({ target_work_id: 'W-BBBBBBBB' })
     expect(mergeUrl).toBe('/api/works/W-AAAAAAAA/merge')
     expect(JSON.parse(String(mergeInit.body))).toEqual({
-      target_work_id: 'W-BBBBBBBB', plan_token: 'a'.repeat(64), choices: { folder: 'target' }, attempt_id: ATTEMPT,
+      target_work_id: 'W-BBBBBBBB', plan_token: 'a'.repeat(64), choices: { folder: 'target' },
     })
+    expect((mergeInit.headers as Record<string, string>)['PRKS-Request-Key']).toBe(ATTEMPT)
   })
 
   it('keeps a refusal code and the names it carries', async () => {

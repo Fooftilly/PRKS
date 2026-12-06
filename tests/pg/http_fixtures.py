@@ -21,6 +21,7 @@ from typing import Any, Optional
 
 from backend.domain.identity.login_limiter import LoginLimits, TrustedProxies
 from backend.domain.identity.web_start import AuthMode, WebAuth, WebAuthSettings
+from backend.web.routing import MUTATION_METHODS
 from tests.contract_check import ContractCheck
 from tests.pg.identity_fixtures import PASSWORD, IdentityTestCase
 from tests.tls_certificate import client_context, temporary_pair
@@ -234,7 +235,11 @@ class HttpAuthTestCase(IdentityTestCase):
             out.append(("Cookie", "; ".join(f"{k}={v}" for k, v in cookies.items())))
         if epoch is not None:
             out.append(("PRKS-Library-Epoch", str(epoch)))
-        return out + list(headers or [])
+        extra = list(headers or [])
+        if method in MUTATION_METHODS and not any(name.lower() == "prks-request-key" for name, _ in extra):
+            # A fresh key per request, as a client sends; a test that names its own key keeps it.
+            out.append(("PRKS-Request-Key", str(uuid.uuid4())))
+        return out + extra
 
     def sign_in(self, login: str = "Owner", password: str = PASSWORD, **kwargs: Any) -> Response:
         return self.call("POST", "/api/login", body={"login": login, "password": password}, **kwargs)

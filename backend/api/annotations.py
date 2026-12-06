@@ -46,7 +46,7 @@ from backend.api_contract.operation import revalidated as revalidated_read
 from backend.pdf.pdf_annotations import WorkAnnotationError
 from backend.pdf.work_pdf_replace import stale_materialization_body
 from backend.web.http import Request, Response, json_response
-from backend.web.routing import route
+from backend.web.routing import Outcome, route
 
 
 
@@ -219,7 +219,7 @@ ROUTES = (
     route("GET", _WORK + "/annotations", annotation_list, contract=Operation(
         "listAnnotations", "A Work's annotations as one JSON text", _TAG,
         {200: ok(AnnotationList, "The list (``[]`` for a missing Work).")})),
-    route("POST", _WORK + "/annotations", replace_all, contract=Operation(
+    route("POST", _WORK + "/annotations", replace_all, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "replaceAnnotations", "Replace a Work's whole annotation list at a set revision", _TAG,
         {200: ok(AnnotationsReplaced, "Saved; the new set revision."),
          400: error("No list or no set revision, or a malformed one (malformed_annotation_payload)."),
@@ -228,13 +228,13 @@ ROUTES = (
                     "annotation used (ANNOTATION_ID_REUSED).")},
         request=body(AnnotationsReplaceRequest),
         description="The legacy full-list path; the sync operations are the product's writes.")),
-    route("POST", _WORK + "/annotations/adopt", adopt, contract=Operation(
+    route("POST", _WORK + "/annotations/adopt", adopt, outcome=Outcome.UNPROTECTED, contract=Operation(
         "adoptAnnotations", "Store the user markup only the PDF bytes hold", _TAG,
         {200: ok(Adopted, "Adopted, with what was skipped."), 400: _REFUSED,
          404: error("No such Work, or it has no managed PDF."),
          409: error("The bytes are known stale (ANNOTATION_MATERIALIZATION_STALE).")},
         request=body(AdoptRequest))),
-    route("POST", _WORK + "/pdf", post_pdf, contract=Operation(
+    route("POST", _WORK + "/pdf", post_pdf, outcome=Outcome.UNPROTECTED, contract=Operation(
         "writeWorkPdf", "Replace a Work's PDF, or store its annotated rendering", _TAG,
         {200: ok(PdfWritten, "Stored; what the Asset now holds."),
          400: error("No or invalid file_b64, an invalid materialization revision, a keep_page_labels that is not "

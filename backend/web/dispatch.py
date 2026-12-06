@@ -28,7 +28,7 @@ import json
 import logging
 import math
 import re
-from typing import Any, NoReturn, Optional, Union
+from typing import TYPE_CHECKING, Any, NoReturn, Optional, Union
 from urllib.parse import unquote
 
 from backend.runtime.log_safety import safe_error_type, safe_log_id, safe_log_label, safe_route
@@ -43,8 +43,11 @@ from backend.runtime.performance import (
 )
 from backend.web.hosts import is_trusted_request_host, json_content_type_allowed, parse_request_host, parse_request_origin
 from backend.web.http import Request, Response, error_response, json_response, reply_response
-from backend.web.routing import Body, Match
+from backend.web.routing import REQUEST_KEY_HEADER, Body, Match, Outcome
 from backend.web.static import serve_frontend
+
+if TYPE_CHECKING:
+    from backend.domain.request_outcomes import RequestKey
 
 LOGGER = logging.getLogger("prks.server")
 
@@ -281,10 +284,10 @@ def dispatch(request: Request) -> Response:
         return refused
     if not request.path.startswith("/api/"):
         return _public(request)
-    admitted = _admit(request)
+    found = request.app.routes.resolve(request.method, request.path)
+    admitted = _admit(request, isinstance(found, Match) and found.route.recalls_outcome)
     if admitted is not None:
         return admitted
-    found = request.app.routes.resolve(request.method, request.path)
     if not isinstance(found, Match):
         if found.allowed:
             answer = error_response(405, "Method Not Allowed")
@@ -314,7 +317,7 @@ def _is_api_pattern(pattern: str) -> bool:
     return pattern == "/api" or pattern.startswith("/api/")
 
 
-def _admit(request: Request) -> Optional[Response]:
+def _admit(request: Request, recalls_outcome: bool = False) -> Optional[Response]:
     """Authentication admission for an ``/api/`` request (L-ID-1 #626).
 
     ``None`` to run the route, with ``request.context`` and the epoch set;
@@ -355,6 +358,7 @@ def _admit(request: Request) -> Optional[Response]:
         parse_origin=parse_request_origin,
         read_json=read_json,
         route_fences_epoch=True,
+        recalls_outcome=recalls_outcome,
     )
     app = request.app
     if app.setup is not None:
@@ -387,11 +391,53 @@ def _run(request: Request, found: Match) -> Response:
     try:
         if found.route.body_kind is Body.JSON:
             read_json_object(request)
-        return found.route.handler(request)
+        if found.route.outcome is Outcome.KEYED:
+            answer = run_keyed(request, found)
+        else:
+            answer = found.route.handler(request)
     except BodyRefused as exc:
         return exc.response
     except Exception as exc:
         return internal_error(request, exc)
+    if request.request_key is not None and not request.request_key.claimed and 200 <= answer.status < 300:
+        # A keyed route that succeeded without recording its outcome would let a retry repeat it.
+        return internal_error(request, RuntimeError("keyed route answered without claiming its request key"))
+    return answer
+
+
+def run_keyed(request: Request, found: Match) -> Response:
+    """The keyed route's answer, run while its key is held, so an overlapping duplicate waits and replays.
+
+    Admission left the epoch fence here. A recorded answer is returned
+    before it, in the epoch of the snapshot that read it: a replay validates
+    nothing and prepares nothing, so maintenance or a restore since the commit
+    cannot refuse it. An unused key meets the fence before the route runs.
+    """
+    from backend.domain import request_outcomes
+
+    key = read_request_key(request, found.route.pattern)
+    db, ctx = request.actor
+    with request_outcomes.held(db, ctx, key.key):
+        epoch = request_outcomes.recall(db, ctx, key)
+        if key.recorded is not None:
+            request.library_epoch = epoch
+            return json_response(request, 200, key.recorded)
+        request.library_epoch = request_outcomes.fence(db, ctx)
+        return found.route.handler(request)
+
+
+def read_request_key(request: Request, pattern: str) -> RequestKey:
+    """Read a keyed route's ``PRKS-Request-Key`` into ``request.request_key``; 400 without one UUID."""
+    from backend.domain import request_outcomes
+
+    values = request.headers.get_all(REQUEST_KEY_HEADER)
+    key = request_outcomes.parse_key(values[0].strip()) if len(values) == 1 else None
+    if key is None:
+        _invalid_request(f"{REQUEST_KEY_HEADER} must be one UUID")
+    route = f"{request.method} {pattern}"
+    request.request_key = request_outcomes.RequestKey(
+        key, route, request_outcomes.request_sha256(route, request.params, request.json))
+    return request.request_key
 
 
 def internal_error(request: Request, exc: Optional[BaseException] = None) -> Response:

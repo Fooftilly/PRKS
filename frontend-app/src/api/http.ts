@@ -5,6 +5,8 @@
  * URL, body, or library field.
  */
 
+import { PRKS_REQUEST_KEY_HEADER } from './request-id'
+
 export class PrksApiError extends Error {
   readonly status: number
   readonly code: string | null
@@ -278,6 +280,8 @@ export async function prksCoordinatedMutation(
     method?: 'POST' | 'PATCH' | 'PUT' | 'DELETE'
     body?: string
     readError?: (payload: unknown) => unknown
+    /** The `PRKS-Request-Key` of a keyed route. */
+    requestKey?: string
   } = {},
 ): Promise<unknown> {
   const apiPath = resolvePrksApiPath(path)
@@ -288,7 +292,10 @@ export async function prksCoordinatedMutation(
   const response = await send(apiPath, {
     method: init.method ?? 'POST',
     body: init.body,
-    headers: { Accept: 'application/json', ...contentType(init.body) },
+    headers: {
+      Accept: 'application/json', ...contentType(init.body),
+      ...(init.requestKey ? { [PRKS_REQUEST_KEY_HEADER]: init.requestKey } : {}),
+    },
   })
   return readAnswer(response, init.readError)
 }

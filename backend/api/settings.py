@@ -16,7 +16,7 @@ from __future__ import annotations
 from backend.api_contract.operation import Operation, body, error, ok
 from backend.api_contract.settings import AppSettings, AppSettingsPatch
 from backend.web.http import Request, Response, json_response
-from backend.web.routing import route
+from backend.web.routing import Outcome, route
 
 PATH = "/api/settings"
 
@@ -41,7 +41,7 @@ ROUTES = (
     route("GET", PATH, read, contract=Operation(
         "getSettings", "The Library's settings", "settings",
         {200: ok(AppSettings, "Every setting, its default when unset.")})),
-    route("PATCH", PATH, patch, contract=Operation(
+    route("PATCH", PATH, patch, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "updateSettings", "Change some of the Library's settings", "settings",
         {200: ok(AppSettings, "The settings as they now are."),
          400: error("A refused value; nothing was written.")},
