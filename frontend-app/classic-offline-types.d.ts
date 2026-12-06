@@ -14,8 +14,8 @@ type PrksRecord = { [key: string]: unknown }
 interface PrksServerRead {
   readonly start: PrksSyncOrder | null
   readonly cacheStart: number | null
-  /** A domain sweep this page began before the request: its fence does not refuse the answer. */
-  readonly afterSweep?: string | null
+  /** Deletions this page began before the request: their own fences do not refuse the answer. */
+  readonly afterSweeps?: readonly string[]
 }
 
 /** An entity snapshot as offline-store.js keeps it. */
@@ -84,7 +84,7 @@ interface PrksOfflineStore {
     merge: (held: PrksCachedEntity<K> | null) => unknown,
     readOrder: PrksSyncOrder | null | undefined,
   ): Promise<unknown>
-  deleteEntity?(kind: string, id: string): Promise<boolean>
+  deleteEntity?(kind: string, id: string, sweep?: string): Promise<boolean>
   /** Null when the read failed. */
   getEntitiesByKind?<K extends string>(kind: K): Promise<PrksEntityEnvelope<PrksCachedEntity<K>>[] | null>
   deleteEntitiesByKind(kind: string, sweep?: string): Promise<boolean>
@@ -120,7 +120,7 @@ interface PrksCacheUnit {
     merge: (held: PrksCachedEntity<K> | null) => unknown,
     readOrder: PrksSyncOrder | null | undefined,
   ): Promise<unknown>
-  deleteEntity(kind: string, id: string): Promise<boolean>
+  deleteEntity(kind: string, id: string, sweep?: string): Promise<boolean>
   deleteEntitiesByKind(kind: string, sweep?: string): Promise<boolean>
   putList(listKey: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null): Promise<boolean>
   deleteList(listKey: string, sweep?: string): Promise<boolean>

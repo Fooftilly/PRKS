@@ -14,7 +14,7 @@
  * (browser-scope.js). Without a scope the cache is unavailable.
  *
  * Schema (version 1):
- *   entities  -- keyPath ["kind", "id"]    envelope: { kind, id, value, cachedAt, readOrder, readStart, readClock, sourceRevision, libraryEpoch, version, fence, tombstone? }
+ *   entities  -- keyPath ["kind", "id"]    envelope: { kind, id, value, cachedAt, readOrder, readStart, readClock, sourceRevision, libraryEpoch, version, fence, tombstone?, sweep?, priorFence? }
  *   lists     -- keyPath "listKey"          envelope: { listKey, value, cachedAt, readOrder, readStart, readClock, sourceRevision, libraryEpoch, version, fence, tombstone?, sweep?, priorFence? }
  *   metadata  -- keyPath "key"               small operational key/value (no private content):
  *                                            library_epoch, cache_clock, cleared_fence, kind_fence:<kind>
@@ -488,17 +488,17 @@
             return row && isClock(row.fence) ? row.fence : 0;
         }
 
-        /* A GET sent after a domain sweep began is newer than that sweep:
-         * only the fence the sweep replaced counts for it. */
-        function fenceBefore(row, sweep) {
-            if (sweep && row && row.sweep === sweep) {
+        /* A GET sent after this page began a deletion is newer than it: only
+         * the fence the deletion replaced counts for it. */
+        function fenceBefore(row, sweeps) {
+            if (row && row.sweep && sweeps.indexOf(row.sweep) !== -1) {
                 return isClock(row.priorFence) ? row.priorFence : 0;
             }
             return fenceOf(row);
         }
 
-        function kindFenceBefore(row, sweep) {
-            if (sweep && row && row.sweep === sweep) return isClock(row.prior) ? row.prior : 0;
+        function kindFenceBefore(row, sweeps) {
+            if (row && row.sweep && sweeps.indexOf(row.sweep) !== -1) return isClock(row.prior) ? row.prior : 0;
             return clockOf(row);
         }
 
@@ -583,10 +583,10 @@
                  * fenced its key after the request began, or when the held
                  * read is provably later (#1658). */
                 async function refuses(op, held) {
-                    const sweep = op.serverRead.afterSweep || null;
-                    let fenced = Math.max(fenceBefore(held, sweep), clockOf(await meta.get(META_CLEARED)));
+                    const sweeps = Array.isArray(op.serverRead.afterSweeps) ? op.serverRead.afterSweeps : [];
+                    let fenced = Math.max(fenceBefore(held, sweeps), clockOf(await meta.get(META_CLEARED)));
                     if (!op.list) {
-                        fenced = Math.max(fenced, kindFenceBefore(await meta.get(kindFenceKey(op.envelope.kind)), sweep));
+                        fenced = Math.max(fenced, kindFenceBefore(await meta.get(kindFenceKey(op.envelope.kind)), sweeps));
                     }
                     const start = op.serverRead.cacheStart;
                     if (fenced > 0 && !(isClock(start) && start >= fenced)) return true;
@@ -752,8 +752,10 @@
             return putOp(false, [envelope.kind, envelope.id], envelope, serverRead);
         }
 
-        function entityDelete(kind, id) {
+        /* `sweep` names the deletion for reads sent after it. */
+        function entityDelete(kind, id, sweep) {
             const envelope = deletionMark(entityEnvelope(kind, id, null, '', null));
+            if (sweep) envelope.sweep = String(sweep);
             return putOp(false, [envelope.kind, envelope.id], envelope, null);
         }
 
@@ -819,8 +821,8 @@
             });
         }
 
-        function deleteEntity(kind, id) {
-            return commitOne(entityDelete(kind, id), true);
+        function deleteEntity(kind, id, sweep) {
+            return commitOne(entityDelete(kind, id, sweep), true);
         }
 
         function kindKeyRange(kind) {
@@ -1044,9 +1046,9 @@
                     });
                 },
 
-                deleteEntity(kind, id) {
+                deleteEntity(kind, id, sweep) {
                     open();
-                    return buffer(entityName(kind, id), entityDelete(kind, id), null);
+                    return buffer(entityName(kind, id), entityDelete(kind, id, sweep), null);
                 },
 
                 deleteEntitiesByKind(kind, sweep) {

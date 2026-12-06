@@ -292,6 +292,33 @@ async function aReadAfterThisTabsSweepIsCached() {
     assert.equal(await a.cache.getList(RECENT), null, 'a sweep begun after the read still refuses it');
 }
 
+/* "Use server" drops a Work and reads it again at once. The read is newer
+ * than the drop, so its answer is cached once the drop commits. A drop made
+ * after the read began still refuses it. */
+async function aReadAfterThisTabsEntityDropIsCached() {
+    const world = await browser();
+    const path = '/api/works/' + WORK;
+    world.server.routes[path] = workBody('A', 1);
+    const a = world.fastTab();
+    await a.offline.readThroughEntity('work', WORK, path);
+    await settle();
+    world.server.routes[path] = workBody('B', 2);
+    a.offline.markEntityChanged('work', WORK);
+    assert.equal((await a.offline.readThroughEntity('work', WORK, path)).source, 'server');
+    await settle();
+    assert.equal(((await a.cache.getEntity('work', WORK)) || { value: {} }).value.text_content, 'B',
+        'the answer of a read sent after the drop is cached');
+
+    const b = world.slowTab();
+    const reading = b.offline.readThroughEntity('work', WORK, path);
+    await settle();
+    a.offline.markEntityChanged('work', WORK);
+    await settle();
+    await world.release();
+    await reading;
+    assert.equal(await a.cache.getEntity('work', WORK), null, 'a drop made after the read still refuses it');
+}
+
 async function main() {
     await entityPatchSurvivesAnOlderRead();
     await refusalDoesNotDependOnReadOrder();
@@ -299,6 +326,7 @@ async function main() {
     await deletionsFenceOlderReads();
     await joinedReadTakesTheStartersMark();
     await aReadAfterThisTabsSweepIsCached();
+    await aReadAfterThisTabsEntityDropIsCached();
     console.log('All ' + checks + ' cache publication ACK ordering checks passed');
 }
 
