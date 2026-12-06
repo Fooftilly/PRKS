@@ -2097,7 +2097,6 @@ export interface MessageParams {
   'shell.panel.details': never
   'shell.ribbon.changesNeedAttention': { count: number }
   'shell.ribbon.changesQueued': { count: number }
-  'shell.ribbon.create': never
   'shell.ribbon.details': never
   'shell.ribbon.menu': never
   'shell.ribbon.more': never

@@ -12932,6 +12932,30 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         page.wait_for_selector("#folder-modal:not(.hidden)")
         self.assertTrue(page.locator("#work-modal").evaluate("el => el.classList.contains('hidden')"))
 
+    def test_create_menu_tab_and_shift_tab_follow_the_chevron(self):
+        _server, page, _collector = self._start_app()
+        chevron = page.locator("#prks-ribbon-new-more")
+        chevron.focus()
+        page.keyboard.press("Tab")
+        mark = "() => { const el = document.activeElement; el.dataset.prksTabProbe = '1'; return el !== document.body; }"
+        self.assertTrue(page.evaluate(mark))
+
+        chevron.click()
+        page.wait_for_selector("#prks-create-menu [data-create-id='new-file']:focus")
+        page.keyboard.press("Shift+Tab")
+        page.locator("#prks-create-menu").wait_for(state="detached")
+        self.assertTrue(page.evaluate("() => document.activeElement && document.activeElement.id === 'prks-ribbon-new-more'"))
+        self.assertEqual(chevron.get_attribute("aria-expanded"), "false")
+
+        chevron.click()
+        page.wait_for_selector("#prks-create-menu [data-create-id='new-file']:focus")
+        page.keyboard.press("Tab")
+        page.locator("#prks-create-menu").wait_for(state="detached")
+        self.assertTrue(
+            page.evaluate("() => !!(document.activeElement && document.activeElement.dataset.prksTabProbe === '1')"),
+            "Tab from the menu moves to the element after the chevron",
+        )
+
     def test_modal_hierarchy_source_state_and_sticky_footer(self):
         _server, page, _collector = self._start_app()
         page.locator("#prks-ribbon-new-file").click()
