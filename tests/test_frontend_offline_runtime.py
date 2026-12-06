@@ -1421,7 +1421,8 @@ class FrontendBrowseProjectionTests(unittest.TestCase):
         api = _read(os.path.join(_FRONTEND, "js", "api.js"))
         body = api[api.index("async function fetchWorkDetails("):]
         body = body[: body.index("\n}\n")]
-        self.assertLess(body.index("prksOfflineReadMark()"), body.index("prksRequest("))
+        self.assertLess(body.index("prksOfflineReadMark("), body.index("prksRequest("))
+        self.assertIn("{ kind: 'work', id, token: options.coherenceToken }", body)
         self.assertIn("marks ? prksRequest(path, init, { startEvidence: mark })", body)
         self.assertNotIn("options.coherenceToken != null && typeof prksOfflineReadMark", body)
         self.assertIn("prksSharedResponseStart(res)", body)

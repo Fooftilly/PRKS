@@ -283,7 +283,9 @@ async function fetchWorkDetails(id, options = {}) {
     const caches = marks && options.coherenceToken != null && typeof prksOfflineCacheEntityIfCurrent === 'function';
     try {
         /* Every flight carries a mark: a read that joins it is cached with it. */
-        let mark = marks ? await prksOfflineReadMark() : null;
+        let mark = marks
+            ? await prksOfflineReadMark(caches ? { kind: 'work', id, token: options.coherenceToken } : undefined)
+            : null;
         const init = { signal: prksApiSignal(options) };
         const path = '/api/works/' + encodeURIComponent(id);
         const res = await (marks ? prksRequest(path, init, { startEvidence: mark }) : prksRequest(path, init));
