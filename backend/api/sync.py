@@ -73,5 +73,6 @@ ROUTES = (
         {200: ok(RequestOutcome, "``committed`` with the answer when the request committed first, else ``closed``."),
          400: error("Not a UUID (invalid_request)."),
          409: error("Another user's key (REQUEST_KEY_REUSED).")},
-         description="A keyed request that names this key later is refused REQUEST_CLOSED and changes nothing.")),
+         description=("After ``closed``, a keyed request that names this key is refused REQUEST_CLOSED and "
+                      "changes nothing. After ``committed``, the same request answers the recorded outcome."))),
 )

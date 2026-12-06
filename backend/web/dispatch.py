@@ -405,13 +405,20 @@ def _run(request: Request, found: Match) -> Response:
 
 
 def run_keyed(request: Request, found: Match) -> Response:
-    """The keyed route's answer, run while its key is held, so an overlapping duplicate waits and replays."""
+    """The keyed route's answer, run while its key is held, so an overlapping duplicate waits and replays.
+
+    A recorded answer is returned before the route runs: a replay validates
+    nothing and prepares nothing, so a state change since the commit (such as
+    maintenance) cannot refuse it.
+    """
     from backend.domain import request_outcomes
 
     key = read_request_key(request, found.route.pattern)
     db, ctx = request.actor
     with request_outcomes.held(db, ctx, key.key):
         request_outcomes.recall(db, ctx, key)
+        if key.recorded is not None:
+            return json_response(request, 200, key.recorded)
         return found.route.handler(request)
 
 

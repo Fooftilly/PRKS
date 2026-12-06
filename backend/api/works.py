@@ -264,8 +264,6 @@ def create(req: Request) -> Response:
     from backend.api import work_roles as work_roles_api
     from backend.domain.works import work_commands
 
-    if req.keyed.recorded is not None:
-        return json_response(req, 200, {"id": str(req.keyed.recorded["id"])})
     data = dict(req.data)
     raw_file_path = data.get("file_path", "")
     file_path = raw_file_path if isinstance(raw_file_path, str) else ""

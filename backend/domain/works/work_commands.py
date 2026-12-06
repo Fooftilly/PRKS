@@ -421,8 +421,6 @@ def create(db: Database, ctx: RequestContext, objects: StorageBackend,
     stored_key = fields["stored_key"]
     if upload is not None and stored_key:
         raise TypeError("the uploaded PDF is the Work's file")
-    if key is not None and key.recorded is not None:
-        return str(key.recorded["id"])
     _authorize_edit(db, ctx)
     # An upload has a file before it has a key: classified as one.
     kind, url, provider, provider_id = canonical_new_source(

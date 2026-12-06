@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import uuid
 from typing import Any
+from unittest import mock
 
 from tests import acting_context as facade_context
 from tests import works_fixtures
@@ -147,7 +148,10 @@ class ImportRouteTests(ServerApiTestCase):
         text = "@misc{a, title = {No identifier}}\n@misc{b, title = {None either}}\n"
         first = self.ok(self.commit([1, 2], text, key=key))["created"]
         self.assertEqual(self.work_count(), 2)
-        self.assertEqual(self.ok(self.commit([1, 2], text, key=key.upper()))["created"], first)
+        with mock.patch("backend.domain.works.bib_import._parsed", side_effect=AssertionError("parsed")), \
+                mock.patch("backend.domain.works.work_commands.prepare_without_files",
+                           side_effect=AssertionError("prepared")):
+            self.assertEqual(self.ok(self.commit([1, 2], text, key=key.upper()))["created"], first)
         self.assertEqual(self.work_count(), 2)
         # The answer stays the first import's after its Works are gone.
         self.ok(self.send("DELETE", f"/api/works/{first[0]['work_id']}"))

@@ -1307,7 +1307,7 @@ export interface paths {
         put?: never;
         /**
          * Learn a keyed request's final outcome; it can no longer run
-         * @description A keyed request that names this key later is refused REQUEST_CLOSED and changes nothing.
+         * @description After ``closed``, a keyed request that names this key is refused REQUEST_CLOSED and changes nothing. After ``committed``, the same request answers the recorded outcome.
          */
         post: operations["closeRequest"];
         delete?: never;

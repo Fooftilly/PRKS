@@ -298,6 +298,18 @@ class KeyedDispatchTests(unittest.TestCase):
         _res, again = self.run_keyed(claim, key.key)
         self.assertEqual(again.keyed.request_sha256, key.request_sha256)
 
+    def test_a_recorded_answer_is_returned_before_the_route_runs(self) -> None:
+        from backend.domain import request_outcomes
+
+        def recorded(_db: Any, _ctx: Any, key: Any) -> None:
+            key.claimed, key.replayed, key.recorded = True, True, {"id": "W1"}
+
+        handler = mock.Mock(side_effect=AssertionError("the route ran on a replay"))
+        with mock.patch.object(request_outcomes, "recall", side_effect=recorded):
+            res, _request = self.run_keyed(handler, "00000000-0000-4000-8000-000000000001")
+        self.assertEqual((res.status, json.loads(res.body)), (200, {"id": "W1"}))
+        handler.assert_not_called()
+
     def test_the_key_names_the_path_parameters(self) -> None:
         from backend.domain.request_outcomes import request_sha256
 

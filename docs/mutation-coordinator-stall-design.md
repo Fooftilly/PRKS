@@ -32,15 +32,16 @@ Every mutation route (POST, PUT, PATCH, DELETE) declares `outcome` in its route 
 
 - The dispatcher reads `PRKS-Request-Key` for a keyed route. A missing key, a key that is not a UUID or two keys are refused `400 invalid_request`. The key names the route (`METHOD /pattern`) and a SHA-256 of the route, its path parameters and the JSON body.
 - The dispatcher holds the key while the route runs (`held()`: a session advisory lock on the Library and key, on a dedicated connection outside the pool). A duplicate that overlaps the first request waits for it, so it never prepares files beside it.
-- Inside the lock, the dispatcher reads the key's row (`recall()`) before the route runs. Another user's key is refused `REQUEST_KEY_REUSED` before its state is told. A closed key is refused `REQUEST_CLOSED`. A recorded answer is loaded into `RequestKey.recorded`. A route MUST answer it before it validates current state or writes files: a replay MUST NOT store a file again or fail because state changed after the commit.
+- Inside the lock, the dispatcher reads the key's row (`recall()`) before the route runs. Another user's key is refused `REQUEST_KEY_REUSED` before its state is told. A closed key is refused `REQUEST_CLOSED`. A recorded answer is returned as a `200` before the route runs: a replay does not store a file again and does not fail because state changed after the commit (for example, maintenance during a restore).
 - The command calls `keyed()` inside its own transaction. `keyed()` inserts the key's row first. The effect runs, and its answer is stored in the same row. The effect and its outcome commit or roll back together.
 - A concurrent duplicate waits on the row's primary key. When the first transaction commits, the duplicate answers the recorded outcome and runs nothing.
 - The same key with the same user, route and body answers the recorded outcome and changes nothing. This holds after a server restart: the row is in PostgreSQL.
 - The same key with another user, route or body is refused `409 REQUEST_KEY_REUSED`.
 - A refused or failed request rolls back its row. The key stays unused.
+- The key lock uses one PostgreSQL connection outside the pool for each keyed request that runs. PostgreSQL `max_connections` MUST cover `PRKS_DB_POOL_MAX` plus `PRKS_HTTP_THREADS` for each web process, plus the worker pools.
 - `POST /api/request-outcomes/{request_key}/close` decides the outcome. It waits for a request that holds the key, before it borrows a pooled connection. The first writer of the row wins. A close that comes first makes a later request refuse `409 REQUEST_CLOSED` and commit nothing. A request that comes first makes the close answer `committed` with the route and the recorded answer. After a close, the outcome is final.
 - The dispatcher refuses (500, logged by type and route) a keyed route that answers 2xx without recording its outcome.
-- The recorded answer is the route's whole 2xx body. A close returns it as the original request did.
+- The recorded answer is the route's whole `200` body. A replay and a close return it as the original request did.
 - Every user-visible effect of a keyed route commits in the keyed transaction. Example: `POST /api/works` puts the Work in its Playlist there. Work outside the transaction is limited to derived files (thumbnails), and it does not run on a replay (`RequestKey.replayed`).
 
 Keyed routes: `POST /api/works`, `POST /api/works/import`, `POST /api/works/{work_id}/merge`, `POST /api/persons/{person_id}/merge`.
@@ -61,7 +62,9 @@ Not built yet, per family: a deadline per operation class, a visible unknown sta
 
 | Observation | What is known | Client behavior |
 | --- | --- | --- |
-| HTTP answer, any status | The outcome is in the answer | Settle. A 4xx or 5xx is not a transport failure. |
+| HTTP 2xx | Success | Settle with the answer. |
+| HTTP 4xx | Confirmed failure: the transaction rolled back | Settle as refused. |
+| HTTP 5xx | Unknown: the commit may have succeeded before the error (for example, `503 DATABASE_UNAVAILABLE` when the COMMIT acknowledgement is lost) | A keyed request resends with the same key or closes its key. Other classes follow their class. |
 | Canceled before dispatch | Nothing was sent | Cancel. |
 | Transport error after dispatch | The server may have committed | Unknown. A keyed request closes its key or resends it with the same key. Other classes follow their class. |
 | Deadline with no answer | Unknown | As above. Dependent writes wait. |
