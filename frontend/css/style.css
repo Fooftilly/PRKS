@@ -982,7 +982,8 @@ body {
 
 .prks-workspace-menu__item:hover,
 .prks-workspace-menu__item:focus-visible,
-.prks-workspace-menu__item.is-active {
+.prks-workspace-menu__item.is-active,
+.prks-workspace-menu__item[data-highlighted] {
     background: var(--hover-overlay);
     outline: none;
 }

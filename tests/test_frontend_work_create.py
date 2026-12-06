@@ -142,7 +142,7 @@ class FrontendWorkCreateTests(unittest.TestCase):
         self.assertIn('id="prks-ribbon-new-more"', center)
         self.assertIn("openModal?.('work-modal')", ribbon)
         self.assertNotIn("New…", center)
-        self.assertIn('aria-haspopup="menu"', center)
+        self.assertIn("<DropdownMenuTrigger as-child>", center)
         self.assertEqual(center.count('id="prks-ribbon-new-file"'), 1)
         self.assertEqual(center.count('id="prks-ribbon-new-more"'), 1)
         self.assertNotIn("ribbon-create.js", _read(_INDEX))

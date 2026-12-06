@@ -63,7 +63,7 @@ class FrontendCommandPaletteTests(unittest.TestCase):
         self.assertIn('id="prks-ribbon-new-file"', ribbon)
         self.assertIn("openModal?.('work-modal')", ribbon)
         self.assertIn('id="prks-ribbon-new-more"', ribbon)
-        self.assertIn('aria-haspopup="menu"', ribbon)
+        self.assertIn("<DropdownMenuTrigger as-child>", ribbon)
         center = ribbon.split("top-ribbon__center", 1)[1].split("top-ribbon__right", 1)[0]
         self.assertNotIn("New…", center)
         self.assertIn("New File", center)

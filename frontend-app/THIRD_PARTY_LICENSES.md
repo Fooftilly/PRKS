@@ -19,10 +19,17 @@ Conservative list of the installed lockfile production graph (which includes som
 | `@floating-ui/core` | `1.8.0` | `MIT` |
 | `@floating-ui/dom` | `1.8.0` | `MIT` |
 | `@floating-ui/utils` | `0.2.12` | `MIT` |
+| `@floating-ui/vue` | `2.0.1` | `MIT` |
+| `@internationalized/date` | `3.12.4` | `Apache-2.0` |
+| `@internationalized/number` | `3.6.10` | `Apache-2.0` |
 | `@jridgewell/sourcemap-codec` | `1.6.0` | `MIT` |
+| `@swc/helpers` | `0.5.24` | `Apache-2.0` |
 | `@tanstack/match-sorter-utils` | `9.1.2` | `MIT` |
 | `@tanstack/query-core` | `5.108.3` | `MIT` |
+| `@tanstack/virtual-core` | `3.19.17` | `MIT` |
 | `@tanstack/vue-query` | `5.108.3` | `MIT` |
+| `@tanstack/vue-virtual` | `3.13.58` | `MIT` |
+| `@types/web-bluetooth` | `0.0.21` | `MIT` |
 | `@types/web-bluetooth` | `0.0.22` | `MIT` |
 | `@vue/compiler-core` | `3.5.46` | `MIT` |
 | `@vue/compiler-dom` | `3.5.46` | `MIT` |
@@ -34,21 +41,29 @@ Conservative list of the installed lockfile production graph (which includes som
 | `@vue/runtime-dom` | `3.5.46` | `MIT` |
 | `@vue/server-renderer` | `3.5.46` | `MIT` |
 | `@vue/shared` | `3.5.46` | `MIT` |
+| `@vueuse/core` | `14.4.0` | `MIT` |
 | `@vueuse/core` | `15.1.0` | `MIT` |
+| `@vueuse/metadata` | `14.4.0` | `MIT` |
 | `@vueuse/metadata` | `15.1.0` | `MIT` |
+| `@vueuse/shared` | `14.4.0` | `MIT` |
 | `@vueuse/shared` | `15.1.0` | `MIT` |
+| `aria-hidden` | `1.2.6` | `MIT` |
 | `bind-event-listener` | `3.0.0` | `MIT` |
 | `csstype` | `3.2.4` | `MIT` |
+| `defu` | `6.1.7` | `MIT` |
 | `entities` | `7.0.1` | `BSD-2-Clause` |
 | `estree-walker` | `2.0.2` | `MIT` |
 | `i18next` | `27.2.8` | `MIT` |
 | `magic-string` | `0.30.21` | `MIT` |
 | `nanoid` | `3.3.20` | `MIT` |
+| `ohash` | `2.0.12` | `MIT` |
 | `picocolors` | `1.1.1` | `ISC` |
 | `postcss` | `8.5.32` | `MIT` |
 | `raf-schd` | `4.0.3` | `MIT` |
+| `reka-ui` | `2.12.0` | `MIT` |
 | `remove-accents` | `0.5.0` | `MIT` |
 | `source-map-js` | `1.2.4` | `BSD-3-Clause` |
+| `tslib` | `2.8.1` | `0BSD` |
 | `typescript` | `5.9.3` | `Apache-2.0` |
 | `vue` | `3.5.46` | `MIT` |
 | `vue-demi` | `0.14.10` | `MIT` |
@@ -141,12 +156,68 @@ SOFTWARE.
 
 ### Floating UI
 
-Packages: @floating-ui/dom, @floating-ui/core, @floating-ui/utils.
+Packages: @floating-ui/dom, @floating-ui/core, @floating-ui/utils, @floating-ui/vue.
 
 ```text
 MIT License
 
 Copyright (c) 2021 Floating UI contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### Reka UI
+
+Package: reka-ui. Its NOTICE names Apache-2.0 material only in `src/agent`, which the PRKS bundle does not import.
+
+```text
+MIT License
+
+Copyright (c) 2023 UnoVue <https://github.com/unovue>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### aria-hidden
+
+Package: aria-hidden (a Reka UI dependency).
+
+```text
+MIT License
+
+Copyright (c) 2017 Anton Korzunov
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
