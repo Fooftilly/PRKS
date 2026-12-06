@@ -9650,7 +9650,7 @@
       },
       "post": {
         "operationId": "createWork",
-        "summary": "Create a Work from an upload, a managed PDF, a video URL or no file",
+        "summary": "Create a Work from a managed PDF, a video URL or no file",
         "tags": [
           "works"
         ],
@@ -9701,7 +9701,7 @@
             }
           },
           "400": {
-            "description": "An invalid YouTube URL, file_b64, upload or field value. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "An invalid YouTube URL, file_path or field value. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -20975,13 +20975,19 @@
           "order_index": {
             "title": "Order Index",
             "type": "integer"
+          },
+          "credit_name": {
+            "description": "The name as credited on the Work; empty when none.",
+            "title": "Credit Name",
+            "type": "string"
           }
         },
         "required": [
           "person_id",
           "person_name",
           "role_type",
-          "order_index"
+          "order_index",
+          "credit_name"
         ],
         "type": "object"
       },
@@ -21046,6 +21052,19 @@
             "default": null,
             "description": "A People role type (domain-checked).",
             "title": "Role Type"
+          },
+          "credit_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The name as credited; at most 500 UTF-8 bytes.",
+            "title": "Credit Name"
           }
         },
         "type": "object"
@@ -25141,7 +25160,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null: none (the New File form sends null for no date).",
+            "description": "Null: none.",
             "title": "Published Date"
           },
           "publisher": {
@@ -25184,30 +25203,6 @@
             "description": "A managed PDF (its ``/api/assets/<id>/content?v=<version>`` URL) the new Work adopts.",
             "title": "File Path",
             "type": "string"
-          },
-          "file_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The uploaded file's name; sent with file_b64. Null: no upload.",
-            "title": "File Name"
-          },
-          "file_b64": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The uploaded PDF, base64 encoded. Null: no upload.",
-            "title": "File B64"
           },
           "source_kind": {
             "description": "``pdf`` or ``video``; inferred when left out.",

@@ -8,10 +8,10 @@ those PDFs. Idempotent: skips create if Public domain library already exists.
 from __future__ import annotations
 
 import argparse
-import base64
 import json
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
@@ -211,6 +211,21 @@ class Client:
     def delete(self, path: str):
         return self.json("DELETE", path)
 
+    def pdf_work(self, pdf: bytes, file_name: str, draft: dict[str, Any]) -> str:
+        """Create a Work from ``pdf`` as New File does: upload to Files for Processing, fill the draft, import."""
+        req = urllib.request.Request(self.base + "/api/processing-items", data=pdf, method="POST", headers={
+            "Content-Type": "application/pdf",
+            "Idempotency-Key": str(uuid.uuid4()),
+            "PRKS-Filename": urllib.parse.quote(file_name),
+        })
+        try:
+            with urllib.request.urlopen(req, timeout=120) as res:
+                item = json.loads(res.read().decode())["item"]
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"POST /api/processing-items -> {e.code}: {e.read().decode()}") from e
+        self.json("PATCH", f"/api/processing-items/{item['id']}", {"revision": item["revision"], **draft})
+        return self.create(f"/api/processing-items/{item['id']}/import", {})["work_id"]
+
 
 def _folder_by_title(folders, title: str):
     for f in folders or []:
@@ -295,26 +310,20 @@ def ensure_demo_note(api: Client) -> None:
         print("Cannot attach commonplace PDF: missing folder, Darwin, or biology tag.", file=sys.stderr)
         return
 
-    pdf = _excerpt_pdf()
-    created = api.create(
-        "/api/works",
-        {
-            "title": NOTE_TITLE,
-            "status": "In Progress",
-            "abstract": "Excerpt from Origin of Species (public domain).",
-            "text_content": NOTE_EXCERPT,
-            "author_text": "Charles Darwin",
-            "year": "1859",
-            "doc_type": "misc",
-            "folder_id": notes_folder["id"],
-            "file_b64": base64.b64encode(pdf).decode(),
-            "file_name": "darwin-variation-excerpt.pdf",
-            "roles": [{"person_id": darwin["id"], "role_type": "Author"}],
-        },
-    )
-    api.post(f"/api/works/{created['id']}/tags", {"tag_id": biology["id"]})
+    work_id = api.pdf_work(_excerpt_pdf(), "darwin-variation-excerpt.pdf", {
+        "title": NOTE_TITLE,
+        "status": "In Progress",
+        "abstract": "Excerpt from Origin of Species (public domain).",
+        "author_text": "Charles Darwin",
+        "year": "1859",
+        "doc_type": "misc",
+        "target_folder_id": notes_folder["id"],
+        "roles": [{"person_id": darwin["id"], "role_type": "Author"}],
+        "tags": [{"id": biology["id"]}],
+    })
+    api.json("PATCH", f"/api/works/{work_id}", {"text_content": NOTE_EXCERPT})
     try:
-        api.get_bytes(f"/api/works/{created['id']}/thumbnail?page=1")
+        api.get_bytes(f"/api/works/{work_id}/thumbnail?page=1")
     except Exception:
         pass
     print("Attached commonplace PDF.")
@@ -399,21 +408,17 @@ def seed(base_url: str) -> dict:
         raw = _download(spec["url"])
         pdf = _clip_pdf(raw, pages=8, start_page=spec.get("start_page"))
         folder_id = library_id if spec["folder"] == "library" else notes_id
-        payload = {
+        wid = api.pdf_work(pdf, spec["file_name"], {
             "title": spec["title"],
             "status": spec["status"],
             "abstract": spec["abstract"],
             "year": spec["year"],
             "author_text": spec["author"],
             "doc_type": spec["doc_type"],
-            "folder_id": folder_id,
-            "file_b64": base64.b64encode(pdf).decode(),
-            "file_name": spec["file_name"],
+            "target_folder_id": folder_id,
             "roles": [{"person_id": person_ids[spec["person"]], "role_type": spec["role"]}],
-        }
-        created = api.create("/api/works", payload)
-        wid = created["id"]
-        api.post(f"/api/works/{wid}/tags", {"tag_id": tags[spec["tag"]]})
+            "tags": [{"id": tags[spec["tag"]]}],
+        })
         if spec.get("hero"):
             hero_id = wid
         try:

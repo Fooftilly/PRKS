@@ -3489,6 +3489,12 @@
           "type": "integer"
         },
         {
+          "default": "''::text",
+          "name": "credit_name",
+          "not_null": true,
+          "type": "text"
+        },
+        {
           "identity": "d",
           "name": "seq",
           "not_null": true,
@@ -3496,6 +3502,8 @@
         }
       ],
       "constraints": {
+        "processing_item_roles_credit_name_check": "CHECK (octet_length(credit_name) <= 500)",
+        "processing_item_roles_credit_name_not_null": "NOT NULL credit_name",
         "processing_item_roles_draft_fkey": "FOREIGN KEY (library_id, item_id) REFERENCES prks.processing_item_drafts(library_id, item_id) ON DELETE CASCADE",
         "processing_item_roles_item_id_not_null": "NOT NULL item_id",
         "processing_item_roles_library_id_not_null": "NOT NULL library_id",

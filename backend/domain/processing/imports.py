@@ -33,7 +33,7 @@ SELECT original_filename, object_locator, sha256, byte_size FROM prks.processing
 WHERE library_id = %(library_id)s AND id = %(item_id)s
 """
 _ROLES_SQL: LiteralString = """
-SELECT person_id, role_type, order_index FROM prks.processing_item_roles
+SELECT person_id, role_type, order_index, credit_name FROM prks.processing_item_roles
 WHERE library_id = %(library_id)s AND item_id = %(item_id)s
 ORDER BY order_index, seq
 """
@@ -144,7 +144,8 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
         raise RuntimeError("the Work create returned no id")
     staged = scope.execute(_ROLES_SQL, {"item_id": item_id}).fetchall()
     roles.insert_initial_roles(scope, work_id, [
-        roles.InitialRole(str(role["person_id"]), str(role["role_type"]), int(role["order_index"]))
+        roles.InitialRole(str(role["person_id"]), str(role["role_type"]), int(role["order_index"]),
+                          str(role["credit_name"]))
         for role in staged
     ], skip_invalid=True)
     for tag in scope.execute(_TAGS_SQL, {"item_id": item_id}).fetchall():

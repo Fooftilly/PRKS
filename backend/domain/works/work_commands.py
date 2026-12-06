@@ -31,7 +31,7 @@ from backend.domain.request_outcomes import RequestKey
 from backend.domain.objects.content_url import is_current_version
 from backend.domain.works import projection, queries
 from backend.runtime.log_safety import safe_error_type, safe_log_id
-from backend.storage.objects import StorageBackend, Writer
+from backend.storage.objects import StorageBackend
 
 if TYPE_CHECKING:
     from backend.domain.works.commands import NewWork
@@ -380,8 +380,7 @@ class FolderGone(ValueError):
 
 
 def create(db: Database, ctx: RequestContext, objects: StorageBackend,
-           fields: dict[str, Any], upload: Optional[tuple[str, Writer]] = None,
-           filing: Optional[Filing] = None, key: Optional[RequestKey] = None) -> str:
+           fields: dict[str, Any], filing: Optional[Filing] = None, key: Optional[RequestKey] = None) -> str:
     """Create a Work; its id.
 
     ``fields`` are :func:`new_work_fields`. The source is decided by SQLite's
@@ -391,11 +390,8 @@ def create(db: Database, ctx: RequestContext, objects: StorageBackend,
     - a ``stored_key`` is the name of an existing object in ``objects``
       asset namespace (an Asset of this Library already names it: the route
       finds it from the Asset's content URL), whose SHA-256 and size the new
-      Asset records; an invalid or missing key raises ``ValueError``;
-    - ``upload`` (file name, writer) is a new PDF: ``objects.ingest.store_pdf``
-      writes the source key (and a linearized working key) and the create
-      adopts them; with ``upload``, ``stored_key`` must be empty. Bytes a
-      refused or failed create leaves behind are the orphan sweep's (§11.2);
+      Asset records; an invalid or missing key raises ``ValueError``. A new
+      PDF comes in through Files for Processing (``processing.imports``);
     - a video becomes an ``external_stream`` Asset, and a video with a file
       is refused (a stream stores no bytes);
     - source presentation fields (``source_mime``, ``thumb_*``) belong to the
@@ -408,31 +404,21 @@ def create(db: Database, ctx: RequestContext, objects: StorageBackend,
     :class:`FolderGone`; a missing Person raises ``MissingPersonError``.
 
     With ``key`` the create is a keyed request: a retry answers the first
-    create's id and stores no file.
+    create's id.
 
-    The caller's edit right is checked before any file is read or written.
+    The caller's edit right is checked before any file is read.
     """
     from backend.domain import request_outcomes
-    from backend.domain.objects import ingest
     from backend.domain.works import commands
     from backend.domain.works.rules import canonical_new_source
     from backend.domain.entity_ids import generate
 
     stored_key = fields["stored_key"]
-    if upload is not None and stored_key:
-        raise TypeError("the uploaded PDF is the Work's file")
     _authorize_edit(db, ctx)
-    # An upload has a file before it has a key: classified as one.
     kind, url, provider, provider_id = canonical_new_source(
-        fields["source_kind"], fields["source_url"], fields["provider"], fields["provider_id"],
-        upload[0] if upload is not None else stored_key)
-    managed: Optional[commands.ManagedFile] = None
-    if upload is not None:
-        if kind == "video":
-            raise ValueError("a video Work has no managed file")
-        managed = ingest.store_pdf(objects, *upload).managed_file()
+        fields["source_kind"], fields["source_url"], fields["provider"], fields["provider_id"], stored_key)
     asset = _new_asset(objects, kind, stored_key, url, provider, provider_id, fields["source_mime"],
-                       fields["thumb_url"], fields["thumb_page"], managed)
+                       fields["thumb_url"], fields["thumb_page"])
     new = _new_work_record(fields, url, asset)
     adopting = objects if asset is not None and isinstance(asset.source, commands.ManagedFile) else None
     uncategorized_id = generate("F")
@@ -552,7 +538,7 @@ def _file_new(scope: LibraryScope, work_id: str, folder_id: str, initial_roles: 
 
 def _new_asset(objects: StorageBackend, kind: Optional[str], stored_key: str, url: Optional[str],
                provider: Optional[str], provider_id: Optional[str], source_mime: str,
-               thumb_url: str, thumb_page: Any, managed: Any = None) -> Any:
+               thumb_url: str, thumb_page: Any) -> Any:
     from backend.domain.works import commands, metadata_rules
 
     presentation: dict[str, Any] = {
@@ -560,7 +546,7 @@ def _new_asset(objects: StorageBackend, kind: Optional[str], stored_key: str, ur
         "thumb_url": (thumb_url or "").strip() or None,
         "thumb_page": metadata_rules.thumb_page_or_none(thumb_page),
     }
-    has_file = managed is not None or bool((stored_key or "").strip())
+    has_file = bool((stored_key or "").strip())
     if kind == "video":
         if has_file:
             raise ValueError("a video Work has no managed file")
@@ -570,7 +556,7 @@ def _new_asset(objects: StorageBackend, kind: Optional[str], stored_key: str, ur
         )
     if not has_file:
         return None
-    return commands.NewAsset(source=managed or _managed_file(objects, stored_key), **presentation)
+    return commands.NewAsset(source=_managed_file(objects, stored_key), **presentation)
 
 
 def _managed_file(objects: StorageBackend, name: str) -> Any:

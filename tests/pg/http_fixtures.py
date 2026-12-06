@@ -18,6 +18,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any, Optional
+from urllib.parse import quote
 
 from backend.domain.identity.login_limiter import LoginLimits, TrustedProxies
 from backend.domain.identity.web_start import AuthMode, WebAuth, WebAuthSettings
@@ -255,6 +256,39 @@ class HttpAuthTestCase(IdentityTestCase):
                 "epoch"
             ]
         )
+
+    def upload_pdf(self, data: bytes, name: str = "paper.pdf") -> dict[str, Any]:
+        """``POST /api/processing-items`` as ``self.cookies``: ``data`` into Files for Processing; the new item."""
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        try:
+            conn.putrequest("POST", "/api/processing-items", skip_host=True, skip_accept_encoding=True)
+            conn.putheader("Host", f"127.0.0.1:{self.port}")
+            for header, value in self._request_headers("POST", self.cookies, [], self.origin, self.library_epoch()):
+                conn.putheader(header, value)
+            conn.putheader("Idempotency-Key", uuid.uuid4().hex)
+            conn.putheader("PRKS-Filename", quote(name))
+            conn.putheader("Content-Type", "application/pdf")
+            conn.putheader("Content-Length", str(len(data)))
+            conn.endheaders(data)
+            res = conn.getresponse()
+            answer = Response(res.status, list(res.getheaders()), res.read())
+        finally:
+            conn.close()
+        self.assertEqual(answer.status, 201, answer.raw[:2000])
+        return answer.body["item"]
+
+    def create_pdf_work(self, title: str, text: str, name: str = "paper.pdf", *, data: Optional[bytes] = None,
+                        **draft: Any) -> dict[str, Any]:
+        """A Work with a PDF, as New File creates it: uploaded, its draft written, imported. ``{"id": ...}``."""
+        from tests.pg.test_search_text import pdf_bytes
+
+        item = self.upload_pdf(pdf_bytes(text) if data is None else data, name)
+        for method, path, body in (
+                ("PATCH", f"/api/processing-items/{item['id']}", {"revision": item["revision"], "title": title, **draft}),
+                ("POST", f"/api/processing-items/{item['id']}/import", {})):
+            res = self.call(method, path, body=body, cookies=self.cookies, epoch=self.library_epoch())
+            self.assertIn(res.status, (200, 201), res.raw[:2000])
+        return {"id": res.body["work_id"]}
 
     def add_tag(self, cookies: Optional[dict[str, str]], name: str = "T", **kwargs: Any) -> Response:
         kwargs.setdefault("epoch", self.library_epoch())

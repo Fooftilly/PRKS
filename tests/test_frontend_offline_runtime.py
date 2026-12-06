@@ -499,13 +499,11 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         form = _read(_NEW_FILE_FORM)
         create_at = form.index("if (changes.people) {")
         self.assertIn("w.prksMarkPersonGroupsDomainChanged?.()", form[create_at : create_at + 400])
-        # ... and only after the PDF create was acknowledged.
+        # ... and only after the PDF import answered with the Work.
         save = _read(_NEW_FILE_SAVE)
-        # (a 2xx: the success path, or one whose body cannot be read).
-        self.assertLess(save.index("created = await deps.createPdfWork(payload)"), save.index("deps.markCreated("))
-        # The success-path mark follows the whole catch, so no refusal reaches it.
-        self.assertIn("\n  deps.markCreated({ people: roles.length > 0 })\n\n  const newId", save)
-        self.assertIn("if (isInvalidCreateAnswer(error)) deps.markCreated(", save)
+        self.assertLess(save.index("workId = await deps.createPdfWork("), save.index("deps.markCreated("))
+        # The mark follows the whole catch, so no failure reaches it.
+        self.assertIn("    return\n  }\n  deps.markCreated({ people: roles.length > 0 })", save)
         # Every Person mutation is durable now, so their Group coherence hooks
         # moved to the reconcilers: a deleted Person disappears from the member
         # lists embedded in cached Group details, and that happens when the
@@ -660,8 +658,8 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         # Only a YouTube file can join a Playlist when it is created, and that
         # create is durable (CREATE_WORK): the PDF request never asks for one.
         save = _read(_NEW_FILE_SAVE)
-        pdf_payload = save[save.index("const payload: PdfWorkCreateRequest = {") :]
-        self.assertIn("playlist_id: '',", pdf_payload[: pdf_payload.index("\n  }\n")])
+        pdf_draft = save[save.index("const fill: ProcessingDraftFill = {") :]
+        self.assertNotIn("playlist", pdf_draft[: pdf_draft.index("\n  }\n")])
         self.assertNotIn("Playlists", _read(_NEW_FILE_FORM))
         # The Playlist inline Work rename no longer invalidates anything: a
         # Work Title is local-first, so the rename enqueues a durable

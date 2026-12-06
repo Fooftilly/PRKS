@@ -26,7 +26,7 @@ from tests.pg.test_search_text import pdf_bytes
 
 class ManagedPdfTestCase(ServerApiTestCase):
     def upload(self, title: str, text: str, name: str) -> dict[str, Any]:
-        work = self.create_work(title, status="Planned", **self.upload_fields(text, name))
+        work = self.create_pdf_work(title, text, name, status="Planned")
         return self.ok(self.get(f"/api/works/{work['id']}"))
 
     def found(self, term: str, mode: str = "any=1&") -> list[str]:

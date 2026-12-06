@@ -1611,7 +1611,7 @@ export interface paths {
         /** Every Work, as summaries or browse rows */
         get: operations["listWorks"];
         put?: never;
-        /** Create a Work from an upload, a managed PDF, a video URL or no file */
+        /** Create a Work from a managed PDF, a video URL or no file */
         post: operations["createWork"];
         delete?: never;
         options?: never;
@@ -5219,6 +5219,11 @@ export interface components {
         };
         /** @description A staged person role, in inbox order. */
         ProcessingFileRole: {
+            /**
+             * Credit Name
+             * @description The name as credited on the Work; empty when none.
+             */
+            credit_name: string;
             /** Order Index */
             order_index: number;
             /** Person Id */
@@ -5235,6 +5240,12 @@ export interface components {
          *     person/role pair keeps its first position.
          */
         ProcessingFileRoleInput: {
+            /**
+             * Credit Name
+             * @description The name as credited; at most 500 UTF-8 bytes.
+             * @default null
+             */
+            credit_name?: string | null;
             /**
              * Person Id
              * @default null
@@ -6664,16 +6675,6 @@ export interface components {
             /** Edition */
             edition?: string;
             /**
-             * File B64
-             * @description The uploaded PDF, base64 encoded. Null: no upload.
-             */
-            file_b64?: string | null;
-            /**
-             * File Name
-             * @description The uploaded file's name; sent with file_b64. Null: no upload.
-             */
-            file_name?: string | null;
-            /**
              * File Path
              * @description A managed PDF (its ``/api/assets/<id>/content?v=<version>`` URL) the new Work adopts.
              */
@@ -6707,7 +6708,7 @@ export interface components {
             provider_id?: string;
             /**
              * Published Date
-             * @description Null: none (the New File form sends null for no date).
+             * @description Null: none.
              */
             published_date?: string | null;
             /** Publisher */
@@ -13226,7 +13227,7 @@ export interface operations {
                     "application/json": components["schemas"]["WorkCreated"];
                 };
             };
-            /** @description An invalid YouTube URL, file_b64, upload or field value. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description An invalid YouTube URL, file_path or field value. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;

@@ -63,14 +63,22 @@ def add_work(database: Database, ctx: RequestContext, storage: Optional[StorageC
 
 
 def add_work_with_pdf(database: Database, ctx: RequestContext, storage: Optional[StorageConfig],
-                      file_name: str, write: Callable[[Any], None], **fields: Any) -> str:
-    """A new Work's id, from an uploaded PDF as ``POST /api/works`` with ``file_b64`` creates it."""
-    from backend.domain.works import work_commands
+                      file_name: str, write: Callable[[Any], None], **draft: Any) -> str:
+    """A new Work's id, from a PDF uploaded to Files for Processing and imported with ``draft``."""
+    import io
+    import uuid
 
-    if "file_path" in fields or "stored_key" in fields:
-        raise TypeError("the uploaded PDF is the Work's file")
-    return work_commands.create(database, ctx, objects(storage),
-                                work_commands.new_work_fields(**fields), (file_name, write))
+    from backend.domain.processing import commands
+
+    data = io.BytesIO()
+    write(data)
+    body = data.getvalue()
+    uploaded = commands.upload(database, ctx, objects(storage), upload_key=str(uuid.uuid4()), filename=file_name,
+                               body=io.BytesIO(body), content_length=len(body), max_bytes=len(body))
+    item = uploaded.item
+    if draft:
+        item = commands.edit(database, ctx, item["id"], item["revision"], draft)
+    return commands.import_one(database, ctx, objects(storage), item["id"]).work_id
 
 
 def summaries(database: Database, ctx: RequestContext, storage: Optional[StorageConfig],

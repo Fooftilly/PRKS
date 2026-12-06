@@ -1,106 +1,75 @@
 /**
- * Typed client for creating a PDF Work over HTTP (`POST /api/works`) and
- * attaching its first Tags (`POST /api/works/:id/tags`).
+ * Create a PDF Work through Files for Processing: stream the PDF to the
+ * queue, replace the item's draft with the form's fields, then import it.
  *
  * A video Work is created through the durable CREATE_WORK operation, not
  * here: PDF bytes have no offline Blob design yet, so a PDF create stays
- * online-only. This module owns the request and response contracts. What a
- * refusal means for the form (which field, which message) stays with the
- * New File submit coordinator.
+ * online-only. What a refusal means for the form stays with the New File
+ * submit coordinator.
  */
-import { PrksApiError, noteFinalPrksTransportFailure, prksApiRequest } from './http'
-import { PRKS_REQUEST_KEY_HEADER, newRequestId } from './request-id'
+import { PrksApiError } from './http'
+import {
+  fillProcessingItem,
+  importProcessingItem,
+  processingRefusal,
+  uploadProcessingItem,
+  type ProcessingDraftFill,
+  type ProcessingItem,
+} from './processing-items'
 
-/** One Person a new Work is born with. */
-export interface WorkCreateRole {
-  person_id: string
-  role_type: string
-  credit_name: string
+/** The upload key a New File submit sends, and a fresh one for a PDF the queue no longer holds. */
+export interface PdfUploadKeys {
+  current: () => string
+  renew: () => string
 }
 
-/** The body of `POST /api/works` for a PDF upload. */
-export interface PdfWorkCreateRequest {
-  title: string
-  status: string
-  doc_type: string
-  abstract: string
-  author_text: string
-  year: string
-  folder_id: string | null
-  /** Base64 of the PDF bytes, without a data-URL prefix. */
-  file_b64: string | null
-  file_name: string | null
-  roles: WorkCreateRole[]
-  source_kind: 'pdf'
-  source_url: string
-  thumb_url: string
-  provider: string
-  published_date: string | null
-  urldate: string
-  playlist_id: string
-  private_notes: string
-  thumb_page: number | null
-  publisher: string
-  location: string
-  edition: string
-  journal: string
-  volume: string
-  issue: string
-  pages: string
-  isbn: string
-  doi: string
+function importedWork(item: ProcessingItem | null): string | null {
+  return item && item.status === 'imported' && item.imported_work_id ? item.imported_work_id : null
 }
 
-export interface WorkCreated {
-  id: string
-}
-
-const CREATE_ERROR = 'PRKS answered the create in an unexpected shape.'
-const ATTACH_ERROR = 'PRKS answered the tag attach in an unexpected shape.'
-
-function invalid(message: string): PrksApiError {
-  return new PrksApiError(message, 200, 'invalid_response')
-}
-
-function asRecord(value: unknown, message: string): Record<string, unknown> {
-  if (value == null || typeof value !== 'object' || Array.isArray(value)) throw invalid(message)
-  return value as Record<string, unknown>
-}
-
-export function parseWorkCreated(payload: unknown): WorkCreated {
-  const record = asRecord(payload, CREATE_ERROR)
-  if (typeof record.id !== 'string' || !record.id.trim()) throw invalid(CREATE_ERROR)
-  return { id: record.id }
-}
-
-export function parseTagAttached(payload: unknown): void {
-  const record = asRecord(payload, ATTACH_ERROR)
-  if (record.status !== 'added') throw invalid(ATTACH_ERROR)
-}
-
-/** A 2xx answer whose body is not the contract: the Work may well exist. */
-export function isInvalidCreateAnswer(error: unknown): boolean {
-  return error instanceof PrksApiError && error.code === 'invalid_response'
-}
-
-/**
- * One mutation outside the Query cache, so nothing retries it: a transport
- * failure is final here and is reported to the offline runtime at once
- * (the classic mutation coordinator did the same).
- */
-async function postOnce(path: string, body: unknown, headers?: Record<string, string>): Promise<unknown> {
+async function upload(file: File, keys: PdfUploadKeys): Promise<ProcessingItem> {
   try {
-    return await prksApiRequest(path, { method: 'POST', body: JSON.stringify(body), headers })
+    const { item } = await uploadProcessingItem(file, keys.current())
+    if (item.status !== 'imported' || item.imported_work_id) return item
   } catch (error) {
-    noteFinalPrksTransportFailure(error)
+    if (!(error instanceof PrksApiError) || error.code !== 'PROCESSING_ITEM_DELETED') throw error
+  }
+  // The item this key named was deleted from the queue, or its Work was:
+  // nothing of this submit is left, so the PDF goes in again.
+  return (await uploadProcessingItem(file, keys.renew())).item
+}
+
+async function readyItem(file: File, keys: PdfUploadKeys): Promise<ProcessingItem | string> {
+  const item = await upload(file, keys)
+  return importedWork(item) ?? item
+}
+
+async function fill(item: ProcessingItem, draft: ProcessingDraftFill): Promise<string | null> {
+  try {
+    await fillProcessingItem(item.id, item.revision, draft)
+    return null
+  } catch (error) {
+    if (!(error instanceof PrksApiError)) throw error
+    const now = processingRefusal(error)?.item ?? null
+    if (error.code === 'PROCESSING_ITEM_IMPORTED' && importedWork(now)) return importedWork(now)
+    // An earlier press of this submit wrote the draft and its answer was lost.
+    if (error.code === 'REVISION_CONFLICT' && now?.status === 'ready') {
+      await fillProcessingItem(now.id, now.revision, draft)
+      return null
+    }
     throw error
   }
 }
 
-export async function createPdfWork(request: PdfWorkCreateRequest): Promise<WorkCreated> {
-  return parseWorkCreated(await postOnce('/api/works', request, { [PRKS_REQUEST_KEY_HEADER]: newRequestId() }))
-}
-
-export async function attachTagToWork(workId: string, tagId: string): Promise<void> {
-  parseTagAttached(await postOnce(`/api/works/${encodeURIComponent(workId)}/tags`, { tag_id: tagId }))
+/**
+ * The new Work's id. Every step repeats safely under the same upload key: a
+ * submit pressed again after an unconfirmed answer finds the item it
+ * uploaded, writes the draft again and gets the Work the first import made.
+ */
+export async function createWorkFromPdf(file: File, keys: PdfUploadKeys, draft: ProcessingDraftFill): Promise<string> {
+  const ready = await readyItem(file, keys)
+  if (typeof ready === 'string') return ready
+  const done = await fill(ready, draft)
+  if (done) return done
+  return (await importProcessingItem(ready.id)).workId
 }

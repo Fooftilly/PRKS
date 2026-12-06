@@ -1756,9 +1756,9 @@ Every managed file goes through `StorageBackend` (#311 Phase B).
   `content_sha256`. Then one transaction adopts the keys (below) and inserts
   the Asset pointing at the working key (and optionally the source key). A
   crash before COMMIT leaves an unreferenced object, collected by the orphan
-  sweep. A Processing upload (§11.5) ingests the same way but writes only
-  the source key: it is not linearized, and its key is adopted by the
-  Processing item instead of an Asset.
+  sweep. A new PDF comes in only as a Processing upload (§11.5), also from
+  New File: it writes only the source key, is not linearized, and its key is
+  adopted by the Processing item, then by the Asset its import creates.
 - **Rewrite** (annotation materialization, re-linearization, replace): write
   the new bytes to a new key, then one transaction locks the Asset row,
   checks the revision it materialized, adopts the new key (below), switches

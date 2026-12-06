@@ -104,7 +104,7 @@ WHERE library_id = %(library_id)s AND id = %(item_id)s
 FOR UPDATE
 """
 _ROLES_SQL: LiteralString = """
-SELECT r.item_id, p.id AS person_id, p.first_name, p.last_name, r.role_type, r.order_index
+SELECT r.item_id, p.id AS person_id, p.first_name, p.last_name, r.role_type, r.order_index, r.credit_name
 FROM prks.processing_item_roles r
 JOIN prks.persons p ON p.library_id = r.library_id AND p.id = r.person_id
 WHERE r.library_id = %(library_id)s AND r.item_id = ANY(%(item_ids)s::text[])
@@ -134,10 +134,10 @@ _CLEAR_ROLES_SQL: LiteralString = """
 DELETE FROM prks.processing_item_roles WHERE library_id = %(library_id)s AND item_id = %(item_id)s
 """
 _INSERT_ROLES_SQL: LiteralString = """
-INSERT INTO prks.processing_item_roles (library_id, item_id, person_id, role_type, order_index)
-SELECT %(library_id)s, %(item_id)s, person_id, role_type, order_index
-FROM unnest(%(persons)s::text[], %(types)s::text[], %(orders)s::integer[])
-     WITH ORDINALITY AS wanted(person_id, role_type, order_index, n)
+INSERT INTO prks.processing_item_roles (library_id, item_id, person_id, role_type, order_index, credit_name)
+SELECT %(library_id)s, %(item_id)s, person_id, role_type, order_index, credit_name
+FROM unnest(%(persons)s::text[], %(types)s::text[], %(orders)s::integer[], %(credits)s::text[])
+     WITH ORDINALITY AS wanted(person_id, role_type, order_index, credit_name, n)
 ORDER BY n
 """
 _CLEAR_TAGS_SQL: LiteralString = """
@@ -178,7 +178,7 @@ def _role_public(row: Any) -> dict[str, Any]:
     last = (row["last_name"] or "").strip()
     name = " ".join(part for part in (first, last) if part).strip() or row["person_id"] or "Unknown"
     return {"person_id": row["person_id"], "person_name": name, "role_type": row["role_type"],
-            "order_index": row["order_index"]}
+            "order_index": row["order_index"], "credit_name": row["credit_name"]}
 
 
 def _tag_public(row: Any) -> dict[str, Any]:
@@ -366,26 +366,30 @@ def _existing(scope: LibraryScope, query: LiteralString, ids: Iterable[str]) -> 
     return {str(row["id"]) for row in scope.execute(query, {"ids": wanted})}
 
 
-def _wanted_roles(scope: LibraryScope, roles: list[Any]) -> list[tuple[str, str, int]]:
-    """The roles to stage, in payload order: (person, role_type, payload index)."""
-    from backend.domain.people.role_rules import PEOPLE_ROLE_TYPE_SET
+def _wanted_roles(scope: LibraryScope, roles: list[Any]) -> list[tuple[str, str, int, str]]:
+    """The roles to stage, in payload order: (person, role_type, payload index, credit name)."""
+    from backend.domain.people.role_rules import PEOPLE_ROLE_TYPE_SET, validate_credit_name
 
-    candidates = [(index, str(role.get("person_id") or "").strip(), str(role.get("role_type") or "").strip())
+    candidates = [(index, str(role.get("person_id") or "").strip(), str(role.get("role_type") or "").strip(),
+                   role.get("credit_name") or "")
                   for index, role in enumerate(roles) if isinstance(role, dict)]
     candidates = [entry for entry in candidates if entry[1] and entry[2]]
-    for _index, _person, role_type in candidates:
+    for _index, _person, role_type, credit in candidates:
         if role_type not in PEOPLE_ROLE_TYPE_SET:
             raise ValueError(f"Unsupported role_type: {role_type}")
-    found = _existing(scope, _PERSONS_SQL, (person for _index, person, _type in candidates))
-    normalized: list[tuple[str, str, int]] = []
+        validate_credit_name(credit)
+        if "\x00" in credit:
+            raise ValueError("Processing item fields cannot contain NUL.")
+    found = _existing(scope, _PERSONS_SQL, (entry[1] for entry in candidates))
+    normalized: list[tuple[str, str, int, str]] = []
     seen: set[tuple[str, str]] = set()
-    for index, person_id, role_type in candidates:
+    for index, person_id, role_type, credit in candidates:
         if person_id not in found:
             raise ValueError(f"Unknown person id: {person_id}")
         if (person_id, role_type) in seen:
             continue
         seen.add((person_id, role_type))
-        normalized.append((person_id, role_type, index))
+        normalized.append((person_id, role_type, index, credit))
     return normalized
 
 
@@ -437,7 +441,8 @@ def update(scope: LibraryScope, item_id: str, revision: int, request: Update) ->
         scope.execute(_CLEAR_ROLES_SQL, {"item_id": item_id})
         if roles:
             scope.execute(_INSERT_ROLES_SQL, {"item_id": item_id, "persons": [r[0] for r in roles],
-                                              "types": [r[1] for r in roles], "orders": [r[2] for r in roles]})
+                                              "types": [r[1] for r in roles], "orders": [r[2] for r in roles],
+                                              "credits": [r[3] for r in roles]})
     if tags is not None:
         scope.execute(_CLEAR_TAGS_SQL, {"item_id": item_id})
         if tags:

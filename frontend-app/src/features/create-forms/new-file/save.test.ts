@@ -1,12 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { attachTagToWork, createPdfWork } from '../../../api/works-create'
+import { createWorkFromPdf } from '../../../api/works-create'
 
 afterEach(() => {
   vi.unstubAllGlobals()
 })
 import {
   BAD_DATE,
-  BAD_PDF_READ,
   BAD_YOUTUBE_URL,
   CHOOSE_PDF,
   EMPTY_PDF,
@@ -14,17 +13,17 @@ import {
   pdfFileProblem,
   ENRICHMENT_NOT_ADDED,
   NOTHING_SAVED,
+  PDF_UNCONFIRMED,
+  PEOPLE_STILL_SAVING,
   PERSON_NOT_ADDED,
-  PERSON_NOT_ON_SERVER,
   PERSON_NOT_PICKED,
-  SERVER_FAILED,
-  UNCONFIRMED_SAVE,
+  TAGS_STILL_SAVING,
   saveNewFile,
   validateDraft,
   type NewFileDraft,
   type NewFileSaveDeps,
 } from './save'
-import { FOLDER_GONE, FOLDER_NOT_PICKED } from './folder'
+import { FOLDER_NOT_PICKED } from './folder'
 
 function draft(overrides: Partial<NewFileDraft> = {}): NewFileDraft {
   return {
@@ -69,9 +68,8 @@ interface Recorder {
   focused: string[]
   status: string[]
   peopleErrors: string[]
-  requests: Array<{ url: string; body: Record<string, unknown> }>
+  requests: Array<{ method: string; url: string; key: string | null; body: Record<string, unknown> | null }>
   opened: string[]
-  alerts: string[]
   durable: Array<{ fields: Record<string, unknown>; tags: unknown[] }>
 }
 
@@ -79,25 +77,65 @@ function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
 
-type FakeRequest = (url: string, init: { body: string }) => Promise<Response>
+type Answer = (method: string, url: string) => Promise<Response> | null
+
+const DRAFT_TEXT = ['abstract', 'author_text', 'doc_type', 'doi', 'edition', 'isbn', 'issue', 'journal', 'location',
+  'pages', 'private_notes', 'published_date', 'publisher', 'source_url', 'status_draft', 'target_folder_id', 'title',
+  'volume', 'year']
+
+function queueItem(id: string, status: 'ready' | 'imported' | 'deleted', revision: number, workId: string | null = null) {
+  const draft = status === 'ready'
+    ? { ...Object.fromEntries(DRAFT_TEXT.map((key) => [key, ''])), status_draft: 'Not Started', thumb_page: null, roles: [], tags: [] }
+    : null
+  return {
+    id, original_filename: 'paper.pdf', sha256: '0'.repeat(64), byte_size: 4, revision, status,
+    created_at: '2026-12-06T00:00:00Z', updated_at: '2026-12-06T00:00:00Z',
+    imported_at: status === 'imported' ? '2026-12-06T00:00:00Z' : null, imported_work_id: workId,
+    deleted_at: status === 'deleted' ? '2026-12-06T00:00:00Z' : null, draft,
+  }
+}
 
 /**
- * The real typed create and tag-attach services, each call answered by a
- * fake `fetch` built from `request` (a rejection is a lost connection).
+ * Files for Processing as the server answers it: an upload key names one
+ * item, a draft write needs its revision, an import answers the same Work
+ * again. `override` answers a call first (null: the queue answers).
  */
-function over(request: FakeRequest): Pick<NewFileSaveDeps, 'createPdfWork' | 'attachTag'> {
-  const answerWith = () =>
-    vi.stubGlobal('fetch', (url: string, init: RequestInit) => request(url, { body: String(init.body ?? '') }))
-  return {
-    createPdfWork: (req) => {
-      answerWith()
-      return createPdfWork(req)
-    },
-    attachTag: (workId, tagId) => {
-      answerWith()
-      return attachTagToWork(workId, tagId)
-    },
-  }
+function fakeQueue(r: Pick<Recorder, 'requests'>, override: Answer = () => null) {
+  const items = new Map<string, { id: string; revision: number; status: 'ready' | 'imported' | 'deleted'; work: string | null }>()
+  let next = 1
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+    const method = init.method ?? 'GET'
+    const key = new Headers(init.headers).get('Idempotency-Key')
+    const body = typeof init.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : null
+    r.requests.push({ method, url, key, body })
+    const answered = override(method, url)
+    if (answered) return answered
+    if (method === 'POST' && url === '/api/processing-items') {
+      const held = items.get(key ?? '') ?? { id: `PI-${next++}`, revision: 1, status: 'ready' as const, work: null }
+      if (held.status === 'deleted') {
+        return Promise.resolve(json(409, { error: 'PROCESSING_ITEM_DELETED', code: 'PROCESSING_ITEM_DELETED',
+          item: queueItem(held.id, 'deleted', held.revision) }))
+      }
+      const created = !items.has(key ?? '')
+      items.set(key ?? '', held)
+      return Promise.resolve(json(created ? 201 : 200, {
+        item: queueItem(held.id, held.status, held.revision, held.work), created, duplicates: { items: [], works: [] },
+      }))
+    }
+    const held = [...items.values()].find((one) => url.startsWith(`/api/processing-items/${one.id}`))
+    if (!held) return Promise.resolve(json(404, { error: 'ENTITY_NOT_FOUND', code: 'ENTITY_NOT_FOUND' }))
+    if (method === 'PATCH') {
+      if (body?.revision !== held.revision) {
+        return Promise.resolve(json(409, { error: 'REVISION_CONFLICT', code: 'REVISION_CONFLICT', item: queueItem(held.id, held.status, held.revision, held.work) }))
+      }
+      held.revision += 1
+      return Promise.resolve(json(200, queueItem(held.id, 'ready', held.revision)))
+    }
+    held.status = 'imported'
+    held.work ??= `W-${held.id}`
+    return Promise.resolve(json(200, { item_id: held.id, work_id: held.work, created: true }))
+  })
+  return items
 }
 
 function recorder(overrides: Partial<NewFileSaveDeps> = {}, input: NewFileDraft = draft()): Recorder {
@@ -110,7 +148,6 @@ function recorder(overrides: Partial<NewFileSaveDeps> = {}, input: NewFileDraft 
     peopleErrors: [],
     requests: [],
     opened: [],
-    alerts: [],
     durable: [],
   }
   let inFlight: string | null = null
@@ -132,7 +169,6 @@ function recorder(overrides: Partial<NewFileSaveDeps> = {}, input: NewFileDraft 
     setStatus: (message) => r.status.push(message),
     isValidYoutubeUrl: (url) => /youtube\.com\/watch\?v=/.test(url),
     parseDate: (raw) => (/^\d\d\/\d\d\/\d{4}$/.test(raw) ? `${raw.slice(6)}-${raw.slice(3, 5)}-${raw.slice(0, 2)}` : ''),
-    readPdfBase64: async () => 'UERG',
     videoMeta: async () => ({ title: 'Lecture', author_name: 'Channel', thumbnail_url: 'https://i.ytimg.com/t.jpg' }),
     today: () => '2026-11-17',
     createVideoDurably: async (fields, tags) => {
@@ -142,16 +178,14 @@ function recorder(overrides: Partial<NewFileSaveDeps> = {}, input: NewFileDraft 
     offlineRefused: () => false,
     waitForPeople: async () => true,
     waitForTags: async () => true,
-    ...over(async (url, init) => {
-      r.requests.push({ url, body: JSON.parse(init.body) as Record<string, unknown> })
-      return url === '/api/works' ? json(200, { id: 'W-PDF' }) : json(200, { status: 'added' })
-    }),
+    uploadKeys: () => ({ current: () => 'key-1', renew: () => 'key-2' }),
+    createPdfWork: createWorkFromPdf,
     markCreated: () => {},
     failureText: (text) => `${text} Nothing was saved.`,
     closeAndOpen: (id) => r.opened.push(id),
-    alert: (message) => r.alerts.push(message),
     ...overrides,
   }
+  fakeQueue(r)
   return { ...r, deps }
 }
 
@@ -188,7 +222,7 @@ describe('validateDraft', () => {
 })
 
 describe('saveNewFile', () => {
-  it('attaches a quick-created Tag only once its creation reached the server', async () => {
+  it('writes a quick-created Tag into the draft only once its creation reached the server', async () => {
     const input = draft({ tags: [{ id: 'T-NEW', name: 'racetag' }] })
     let release: (ready: boolean) => void = () => {}
     const waited: string[][] = []
@@ -205,11 +239,18 @@ describe('saveNewFile', () => {
     )
     const saving = saveNewFile(r.deps)
     await vi.waitFor(() => expect(waited).toEqual([['T-NEW']]))
-    expect(r.requests.map((req) => req.url)).toEqual(['/api/works'])
+    expect(r.requests).toEqual([])
     release(true)
     await saving
-    expect(r.requests.map((req) => req.url)).toEqual(['/api/works', '/api/works/W-PDF/tags'])
-    expect(r.alerts).toEqual([])
+    expect(r.requests.find((req) => req.method === 'PATCH')?.body?.tags).toEqual([{ id: 'T-NEW' }])
+    expect(r.opened).toEqual(['W-PI-1'])
+  })
+
+  it('creates nothing while a Tag is still on its way to the server', async () => {
+    const r = recorder({ waitForTags: async () => false }, draft({ tags: [{ id: 'T-NEW', name: 'racetag' }] }))
+    await saveNewFile(r.deps)
+    expect(r.status.at(-1)).toBe(TAGS_STILL_SAVING())
+    expect(r.requests).toEqual([])
   })
 
   it('does not wait for Tags when the Work has none', async () => {
@@ -219,28 +260,44 @@ describe('saveNewFile', () => {
     expect(waited).toEqual([])
   })
 
-  it('sends one PDF create with the roles, attaches tags, then opens the Work', async () => {
+  it('uploads the PDF, writes the whole draft, imports it, then opens the Work', async () => {
     const input = draft({
       roles: [{ person_id: 'P1', role_type: 'Editor', credit_name: 'A. N.' }],
       tags: [{ id: 'T1', name: 'alpha' }],
       pdfPublished: '01/02/2003',
       thumbPage: '3',
       doi: ' 10.1/x ',
+      folderId: 'F-1',
     })
-    const r = recorder({}, input)
+    let marked = 0
+    const r = recorder({ markCreated: () => (marked += 1) }, input)
     await saveNewFile(r.deps)
-    expect(r.requests.map((req) => req.url)).toEqual(['/api/works', '/api/works/W-PDF/tags'])
-    const body = r.requests[0].body
-    expect(body.file_b64).toBe('UERG')
-    expect(body.file_name).toBe('paper.pdf')
+    expect(r.requests.map((req) => `${req.method} ${req.url}`)).toEqual([
+      'POST /api/processing-items',
+      'PATCH /api/processing-items/PI-1',
+      'POST /api/processing-items/PI-1/import',
+    ])
+    expect(r.requests[0].key).toBe('key-1')
+    const body = r.requests[1].body ?? {}
+    expect(body.revision).toBe(1)
+    expect(body.title).toBe('Paper')
     expect(body.roles).toEqual([{ person_id: 'P1', role_type: 'Editor', credit_name: 'A. N.' }])
+    expect(body.tags).toEqual([{ id: 'T1' }])
     expect(body.published_date).toBe('2003-02-01')
     expect(body.thumb_page).toBe(3)
-    expect(body.doi).toBe('10.1/x')
-    expect(body.folder_id).toBeNull()
-    expect(r.requests[1].body).toEqual({ tag_id: 'T1' })
-    expect(r.opened).toEqual(['W-PDF'])
+    expect(body.doi).toBe(' 10.1/x ')
+    expect(body.target_folder_id).toBe('F-1')
+    expect(body.author_text).toBe('')
+    expect(marked).toBe(1)
+    expect(r.opened).toEqual(['W-PI-1'])
     expect(r.busy).toEqual([true, false])
+  })
+
+  it('creates nothing while a person is still on its way to the server', async () => {
+    const r = recorder({ waitForPeople: async () => false }, draft({ roles: [{ person_id: 'P1', role_type: 'Author', credit_name: '' }] }))
+    await saveNewFile(r.deps)
+    expect(r.status.at(-1)).toBe(PEOPLE_STILL_SAVING())
+    expect(r.requests).toEqual([])
   })
 
   it('stops on validation and focuses the first invalid field', async () => {
@@ -331,106 +388,105 @@ describe('saveNewFile', () => {
   it('leaves a reopened dialog alone when an earlier opening create settles', async () => {
     let current = '3'
     let release: (res: Response) => void = () => {}
-    const r = recorder(
-      {
-        stillOpening: () => current === '3',
-        ...over((url, init) => {
-          r.requests.push({ url, body: JSON.parse(init.body) as Record<string, unknown> })
-          if (url !== '/api/works') return Promise.resolve(json(200, { status: 'added' }))
-          return new Promise<Response>((resolve) => {
-            release = resolve
-          })
-        }),
-      },
-      draft({ tags: [{ id: 'T1', name: 'a' }] }),
-    )
+    const r = recorder({ stillOpening: () => current === '3' })
+    fakeQueue(r, (_method, url) => (url.endsWith('/import') ? new Promise<Response>((resolve) => (release = resolve)) : null))
     const run = saveNewFile(r.deps)
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    // Closed and opened again while the create was in flight.
+    await vi.waitFor(() => expect(r.requests.at(-1)?.url).toBe('/api/processing-items/PI-1/import'))
+    // Closed and opened again while the import was in flight.
     current = '4'
-    release(json(200, { id: 'W-OLD' }))
+    release(json(200, { item_id: 'PI-1', work_id: 'W-OLD', created: true }))
     await run
-    // The Work exists with what was asked for, but the new form is not touched.
-    expect(r.requests.map((req) => req.url)).toEqual(['/api/works', '/api/works/W-OLD/tags'])
     expect(r.opened).toEqual([])
     expect(r.status).toEqual([''])
-    expect(r.alerts).toEqual([])
   })
 
   it('ignores a second press while this opening is creating', async () => {
     let release: (res: Response) => void = () => {}
-    const r = recorder({
-      ...over((url, init) => {
-        r.requests.push({ url, body: JSON.parse(init.body) as Record<string, unknown> })
-        return new Promise<Response>((resolve) => {
-          release = resolve
-        })
-      }),
-    })
+    const r = recorder()
+    fakeQueue(r, (method) => (method === 'POST' ? null : new Promise<Response>((resolve) => (release = resolve))))
     const first = saveNewFile(r.deps)
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await vi.waitFor(() => expect(r.requests).toHaveLength(2))
     await saveNewFile(r.deps)
-    expect(r.requests).toHaveLength(1)
-    release(json(200, { id: 'W-1' }))
+    expect(r.requests).toHaveLength(2)
+    release(json(200, queueItem('PI-1', 'ready', 2)))
     await first
-    expect(r.opened).toEqual(['W-1'])
+    expect(r.opened).toEqual(['W-PI-1'])
   })
 
-  it('says whether a Work may exist after a failure', async () => {
-    const dropped = recorder(over(() => Promise.reject(new Error('offline'))))
+  it('says why a refused step created nothing, and asks for another press when an answer was lost', async () => {
+    const refused = recorder()
+    fakeQueue(refused, (method) => (method === 'PATCH' ? Promise.resolve(json(400, { code: 'VALIDATION_ERROR', error: 'Unknown folder.' })) : null))
+    await saveNewFile(refused.deps)
+    expect(refused.status.at(-1)).toBe('Unknown folder. Nothing was saved.')
+    expect(refused.opened).toEqual([])
+
+    const dropped = recorder()
+    fakeQueue(dropped, (_method, url) => (url.endsWith('/import') ? Promise.reject(new Error('offline')) : null))
     await saveNewFile(dropped.deps)
-    expect(dropped.status.at(-1)).toBe(UNCONFIRMED_SAVE())
+    expect(dropped.status.at(-1)).toBe(PDF_UNCONFIRMED())
 
-    const crashed = recorder(over(async () => json(500, { error: 'boom' })))
+    const crashed = recorder()
+    fakeQueue(crashed, (method) => (method === 'POST' ? Promise.resolve(json(500, { error: 'boom' })) : null))
     await saveNewFile(crashed.deps)
-    expect(crashed.status.at(-1)).toBe(SERVER_FAILED())
+    expect(crashed.status.at(-1)).toBe(PDF_UNCONFIRMED())
 
-    const gone = recorder(over(async () => json(404, { error: 'Folder not found', code: 'FOLDER_NOT_FOUND' })))
-    await saveNewFile(gone.deps)
-    expect(gone.status.at(-1)).toBe('Folder not found Nothing was saved.')
-    expect(gone.errors).toEqual([['folder', FOLDER_GONE()]])
-    expect(gone.focused).toEqual(['folder'])
-
-    const bare = recorder(over(async () => new Response('', { status: 400 })))
-    await saveNewFile(bare.deps)
-    expect(bare.status.at(-1)).toBe('Could not create the file. Nothing was saved.')
-
-    const unsaved = recorder(
-      over(async () => json(409, { error: 'A person on this file has not finished saving yet.', code: 'PERSON_NOT_FOUND' })),
-    )
-    await saveNewFile(unsaved.deps)
-    expect(unsaved.peopleErrors).toEqual([PERSON_NOT_ON_SERVER()])
-    expect(unsaved.opened).toEqual([])
+    const unreadable = recorder()
+    fakeQueue(unreadable, (_method, url) => (url.endsWith('/import') ? Promise.resolve(json(200, { ok: true })) : null))
+    await saveNewFile(unreadable.deps)
+    expect(unreadable.status.at(-1)).toBe(PDF_UNCONFIRMED())
+    expect(unreadable.opened).toEqual([])
   })
 
-  it('treats a create answer it cannot read as unconfirmed, never as created', async () => {
-    let marked = 0
-    const r = recorder({ ...over(async () => json(200, { ok: true })), markCreated: () => (marked += 1) })
+  it('finishes the same Work when Create is pressed again after a lost answer', async () => {
+    const r = recorder()
+    let lose = true
+    const items = fakeQueue(r, (_method, url) => {
+      if (!url.endsWith('/import') || !lose) return null
+      lose = false
+      return Promise.reject(new Error('lost'))
+    })
     await saveNewFile(r.deps)
-    expect(r.status.at(-1)).toBe(UNCONFIRMED_SAVE())
-    // The Work may exist, so the lists it would join are refreshed, but
-    // nothing is opened and no retry is invited.
-    expect(marked).toBe(1)
-    expect(r.opened).toEqual([])
+    expect(r.status.at(-1)).toBe(PDF_UNCONFIRMED())
+    await saveNewFile(r.deps)
+    expect(items.size).toBe(1)
+    expect(r.requests.filter((req) => req.url === '/api/processing-items').map((req) => req.key)).toEqual(['key-1', 'key-1'])
+    expect(r.requests.filter((req) => req.method === 'PATCH').map((req) => req.body?.revision)).toEqual([1, 2])
+    expect(r.opened).toEqual(['W-PI-1'])
   })
 
-  it('reports an unreadable PDF on the drop zone', async () => {
-    const r = recorder({ readPdfBase64: () => Promise.reject(new Error('read')) })
+  it('writes the draft again at the revision a queue edit moved it to', async () => {
+    const r = recorder()
+    let edited = false
+    const items = fakeQueue(r, (method) => {
+      if (method !== 'PATCH' || edited) return null
+      edited = true
+      const held = items.get('key-1')
+      if (held) held.revision = 4
+      return Promise.resolve(json(409, { error: 'REVISION_CONFLICT', code: 'REVISION_CONFLICT', item: queueItem('PI-1', 'ready', 4) }))
+    })
     await saveNewFile(r.deps)
-    expect(r.errors).toEqual([['file', BAD_PDF_READ()]])
-    expect(r.requests).toHaveLength(0)
+    expect(r.requests.filter((req) => req.method === 'PATCH').map((req) => req.body?.revision)).toEqual([1, 4])
+    expect(r.opened).toEqual(['W-PI-1'])
   })
 
-  it('opens the Work even when a tag could not be attached, and says so', async () => {
-    const r = recorder(
-      {
-        ...over(async (url) => (url === '/api/works' ? json(200, { id: 'W-2' }) : json(500, {}))),
-      },
-      draft({ tags: [{ id: 'T1', name: 'a' }, { id: 'T2', name: 'b' }] }),
-    )
+  it('opens the Work an earlier press already imported', async () => {
+    const r = recorder()
+    const items = fakeQueue(r)
+    items.set('key-1', { id: 'PI-9', revision: 3, status: 'imported', work: 'W-DONE' })
     await saveNewFile(r.deps)
-    expect(r.opened).toEqual(['W-2'])
-    expect(r.alerts[0]).toContain('2 tags could not be attached')
+    expect(r.requests.map((req) => req.method)).toEqual(['POST'])
+    expect(r.opened).toEqual(['W-DONE'])
+  })
+
+  it('uploads again under a fresh key when the queue no longer holds the PDF or its Work', async () => {
+    for (const gone of [{ status: 'deleted' as const, work: null }, { status: 'imported' as const, work: null }]) {
+      const r = recorder()
+      const items = fakeQueue(r)
+      items.set('key-1', { id: 'PI-9', revision: 3, ...gone })
+      await saveNewFile(r.deps)
+      expect(r.requests.filter((req) => req.url === '/api/processing-items').map((req) => req.key)).toEqual(['key-1', 'key-2'])
+      expect(r.opened).toEqual(['W-PI-1'])
+    }
   })
 })
 

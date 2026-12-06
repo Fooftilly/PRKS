@@ -856,9 +856,11 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
     def _make_work(self, side: str, kind: str, made: dict[str, Any]) -> None:
         name = made["name"]
         body: dict[str, Any] = {"title": name}
-        if kind != "work":
-            body.update(file_b64=base64.b64encode(pdf_bytes(name)).decode(), file_name="paper.pdf")
-        made["id"] = self.ok(side, "POST", "/api/works", body)["id"]
+        if kind == "work":
+            made["id"] = self.ok(side, "POST", "/api/works", body)["id"]
+        else:
+            with self.on(side):
+                made["id"] = self.create_pdf_work(name, name)["id"]
         notes = {"text_content": f"{name} research note", "private_notes": f"{name} private note"}
         self.ok(side, "PATCH", f"/api/works/{made['id']}", notes)
         detail = self.ok(side, "GET", f"/api/works/{made['id']}")

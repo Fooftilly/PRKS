@@ -1,8 +1,9 @@
 import { t } from '../../../i18n'
 import type { DurableWorkFields, RoleLink, VideoMeta } from './runtime'
-import { FOLDER_GONE, FOLDER_NOT_PICKED } from './folder'
+import { FOLDER_NOT_PICKED } from './folder'
 import { PrksApiError, serverExplanation } from '../../../api/http'
-import { isInvalidCreateAnswer, type PdfWorkCreateRequest, type WorkCreated } from '../../../api/works-create'
+import type { PdfUploadKeys } from '../../../api/works-create'
+import type { ProcessingDraftFill } from '../../../api/processing-items'
 
 export type SourceKind = 'pdf' | 'video'
 
@@ -38,9 +39,8 @@ export const PERSON_NOT_PICKED = (): string => t('createForms.newFile.error.pers
 export const PERSON_NOT_ADDED = (): string => t('createForms.newFile.error.personNotAdded')
 export const ENRICHMENT_NOT_ADDED = (): string => t('createForms.newFile.error.enrichmentNotAdded')
 export const PEOPLE_STILL_SAVING = (): string => t('createForms.newFile.error.peopleStillSaving')
-export const PERSON_NOT_ON_SERVER = (): string => t('createForms.newFile.error.personNotOnServer')
-export const UNCONFIRMED_SAVE = (): string => t('createForms.newFile.error.unconfirmedSave')
-export const SERVER_FAILED = (): string => t('createForms.newFile.error.serverFailed')
+export const PDF_UNCONFIRMED = (): string => t('createForms.newFile.error.pdfUnconfirmed')
+export const TAGS_STILL_SAVING = (): string => t('createForms.newFile.error.tagsStillSaving')
 export const PDF_NEEDS_CONNECTION = (): string => t('createForms.newFile.error.pdfNeedsConnection')
 
 export interface NewFileDraft {
@@ -98,7 +98,6 @@ export interface NewFileSaveDeps {
   isValidYoutubeUrl: (url: string) => boolean
   /** The ISO date for a dd/mm/yyyy entry, '' when it does not parse. */
   parseDate: (raw: string) => string
-  readPdfBase64: (file: File) => Promise<string>
   /** The oEmbed details for a URL, fetching them when this opening has none yet. */
   videoMeta: (url: string) => Promise<VideoMeta | null>
   today: () => string
@@ -110,15 +109,14 @@ export interface NewFileSaveDeps {
   waitForPeople: (personIds: string[]) => Promise<boolean>
   /** Resolves once the Tags' queued creations reached the server (false: timed out). */
   waitForTags: (tagIds: string[]) => Promise<boolean>
-  /** `POST /api/works` for a PDF (src/api/works-create.ts). */
-  createPdfWork: (request: PdfWorkCreateRequest) => Promise<WorkCreated>
-  /** `POST /api/works/:id/tags` for one of the new Work's first Tags. */
-  attachTag: (workId: string, tagId: string) => Promise<void>
+  /** This opening's upload key for `file`: the same key until the PDF or the opening changes. */
+  uploadKeys: (file: File) => PdfUploadKeys
+  /** The new Work's id, through Files for Processing (src/api/works-create.ts). */
+  createPdfWork: (file: File, keys: PdfUploadKeys, draft: ProcessingDraftFill) => Promise<string>
   /** The Work exists: stale the cached projections it joins (never Recent). */
   markCreated: (changes: { people: boolean }) => void
   failureText: (errText: string) => string
   closeAndOpen: (workId: string) => void
-  alert: (message: string, title: string) => void
 }
 
 /** Validation for the fields Create checks, in reading order. */
@@ -242,20 +240,6 @@ export async function saveNewFile(deps: NewFileSaveDeps): Promise<void> {
 async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<void> {
   const { stillOpening } = deps
   const isVideo = draft.kind === 'video'
-  let fileBase64: string | null = null
-  let fileName: string | null = null
-  if (!isVideo && draft.pdf) {
-    fileName = draft.pdf.name
-    try {
-      fileBase64 = await deps.readPdfBase64(draft.pdf)
-    } catch {
-      if (!stillOpening()) return
-      deps.setFieldError('file', BAD_PDF_READ())
-      deps.focusField('file')
-      return
-    }
-  }
-
   const sourceUrl = (isVideo ? draft.videoUrl : draft.pdfSourceUrl).trim()
   let meta: VideoMeta | null = null
   if (isVideo && sourceUrl) {
@@ -313,99 +297,64 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     return
   }
 
-  // PDF binary ingestion stays on POST /api/works until a Blob design exists.
+  // PDF bytes have no offline Blob design: a PDF goes through Files for Processing online.
   if (deps.offlineRefused(PDF_NEEDS_CONNECTION())) return
+  const pdf = draft.pdf
+  if (!pdf) return
   const peopleReady = await deps.waitForPeople(roles.map((role) => role.person_id))
   if (!stillOpening()) return
   if (!peopleReady) {
     deps.setStatus(PEOPLE_STILL_SAVING())
     return
   }
+  // The draft names only Tags the server has: a Tag quick-created a moment
+  // ago may still be queued on this device.
+  const tagIds = draft.tags.map((tag) => tag.id).filter(Boolean)
+  if (tagIds.length && !(await deps.waitForTags(tagIds))) {
+    if (stillOpening()) deps.setStatus(TAGS_STILL_SAVING())
+    return
+  }
+  if (!stillOpening()) return
 
-  const payload: PdfWorkCreateRequest = {
+  const fill: ProcessingDraftFill = {
     title: draft.title,
-    status: draft.status,
+    status_draft: draft.status,
     doc_type: draft.docType || 'article',
     abstract: draft.abstract,
     author_text: '',
     year: draft.year,
-    folder_id: folderId || null,
-    file_b64: fileBase64,
-    file_name: fileName,
-    roles,
-    source_kind: 'pdf',
+    published_date: publishedIso || '',
     source_url: sourceUrl,
-    thumb_url: '',
-    provider: '',
-    published_date: publishedIso || null,
-    urldate: '',
-    playlist_id: '',
+    publisher: draft.publisher,
+    location: draft.location,
+    edition: draft.edition,
+    journal: draft.journal,
+    volume: draft.volume,
+    issue: draft.issue,
+    pages: draft.pages,
+    isbn: draft.isbn,
+    doi: draft.doi,
     private_notes: draft.privateNotes,
     thumb_page: thumbPageOf(draft.thumbPage),
-    publisher: draft.publisher.trim(),
-    location: draft.location,
-    edition: draft.edition.trim(),
-    journal: draft.journal.trim(),
-    volume: draft.volume.trim(),
-    issue: draft.issue.trim(),
-    pages: draft.pages.trim(),
-    isbn: draft.isbn.trim(),
-    doi: draft.doi.trim(),
+    target_folder_id: folderId,
+    roles,
+    tags: tagIds.map((id) => ({ id })),
   }
-  // What this submit asked for, read while the form is frozen.
-  const tagsToAttach = draft.tags.slice()
 
-  let created: WorkCreated
+  let workId: string
   try {
-    created = await deps.createPdfWork(payload)
+    workId = await deps.createPdfWork(pdf, deps.uploadKeys(pdf), fill)
   } catch (error) {
-    if (!(error instanceof PrksApiError) || isInvalidCreateAnswer(error)) {
-      // A dropped response, or a 2xx we cannot read, does not prove the
-      // create failed: the Work may be committed. Never invite a blind retry.
-      if (isInvalidCreateAnswer(error)) deps.markCreated({ people: roles.length > 0 })
-      if (stillOpening()) deps.setStatus(UNCONFIRMED_SAVE())
-      return
-    }
     // A refusal for a form that is gone has no one to tell.
     if (!stillOpening()) return
-    // Only a refusal (4xx) proves nothing was created; a server error may
-    // come after the row was committed.
-    // A refusal without a PRKS error envelope keeps the form's own wording.
-    const refusal = serverExplanation(error) || t('createForms.newFile.createFailed')
-    deps.setStatus(error.status >= 500 ? SERVER_FAILED() : deps.failureText(refusal))
-    if (error.code === 'PERSON_NOT_FOUND') {
-      deps.setPeopleError(PERSON_NOT_ON_SERVER())
-      return
-    }
-    if (error.code === 'FOLDER_NOT_FOUND') {
-      // A stale destination (deleted elsewhere) is a Folder-field problem.
-      deps.setFieldError('folder', FOLDER_GONE())
-      deps.focusField('folder')
-    }
+    // Each step repeats safely under this opening's upload key, so Create
+    // pressed again finishes the same Work: a refusal says why, anything
+    // else asks for that press.
+    const refused = error instanceof PrksApiError && !error.local && error.status >= 400 && error.status < 500
+    deps.setStatus(refused ? deps.failureText(serverExplanation(error) || t('createForms.newFile.createFailed')) : PDF_UNCONFIRMED())
     return
   }
   deps.markCreated({ people: roles.length > 0 })
-
-  const newId = created.id
-  // A Tag quick-created a moment ago may still be queued on this device; its
-  // attach would find no such Tag on the server. A timeout still tries, and
-  // a refused attach is counted and said below.
-  if (tagsToAttach.length) await deps.waitForTags(tagsToAttach.map((tag) => tag.id))
-  let tagsFailed = 0
-  for (const tag of tagsToAttach) {
-    try {
-      await deps.attachTag(newId, tag.id)
-    } catch {
-      tagsFailed += 1
-    }
-  }
-  // Sent before a discard: the Work exists with what was asked for, but the
-  // dialog on screen now (if any) is someone else's.
   if (!stillOpening()) return
-  // The Work exists now: close and open it either way, so a retry can never
-  // create a second one. A partial enrichment is said out loud.
-  deps.closeAndOpen(newId)
-  if (tagsFailed) {
-    deps.alert(t('createForms.newFile.tagsFailed', { count: tagsFailed }), t('createForms.newFile.tagsNotAttached'))
-  }
+  deps.closeAndOpen(workId)
 }

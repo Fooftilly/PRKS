@@ -138,7 +138,7 @@ class CatalogEtagTests(FreshnessTestCase):
         self.assertEqual(self.conditional("/api/folders", etag)[0], 304)
 
     def test_the_works_catalog_follows_a_replaced_pdfs_size(self) -> None:
-        work_id = self.create_work("Works Size ETag", **self.upload_fields("small", "size.pdf"))["id"]
+        work_id = self.create_pdf_work("Works Size ETag", "small", "size.pdf")["id"]
         status, etag, body = self.conditional("/api/works")
         size = self.row(body, work_id)["file_size_bytes"]
         self.assertEqual(self.conditional("/api/works", etag)[0], 304)
@@ -258,7 +258,7 @@ class BrowseTests(FreshnessTestCase):
                      changes=False)
 
     def test_the_works_browse_follows_a_replaced_pdfs_size(self) -> None:
-        work_id = self.create_work("Browse Size Work", **self.upload_fields("small", "browse.pdf"))["id"]
+        work_id = self.create_pdf_work("Browse Size Work", "small", "browse.pdf")["id"]
         self.follows("works-browse", lambda: self.replace_pdf(work_id, "a much longer document body " * 200))
 
     def test_recent_follows_an_open_and_a_listed_works_title(self) -> None:
@@ -332,9 +332,7 @@ class OpenEventTests(FreshnessTestCase):
 
 class ShellTests(FreshnessTestCase):
     def test_every_kind_of_response_carries_the_security_headers(self) -> None:
-        work_id = self.create_work(
-            "<html><body>sniffable</body></html>", **self.upload_fields("framed", "framed.pdf")
-        )["id"]
+        work_id = self.create_pdf_work("<html><body>sniffable</body></html>", "framed", "framed.pdf")["id"]
         file_path = self.ok(self.get(f"/api/works/{work_id}"))["file_path"]
         cases = (
             ("shell", "/", [], 200),

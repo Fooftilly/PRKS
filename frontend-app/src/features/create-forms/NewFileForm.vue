@@ -23,7 +23,8 @@ import NewFileSource from './new-file/NewFileSource.vue'
 import NewFileTags from './new-file/NewFileTags.vue'
 import { defaultFolderId } from './new-file/folder'
 import { loadList, runtime } from './new-file/runtime'
-import { attachTagToWork, createPdfWork } from '../../api/works-create'
+import { createWorkFromPdf, type PdfUploadKeys } from '../../api/works-create'
+import { newUploadKey } from '../../api/processing-items'
 import { BAD_DATE, saveNewFile, type NewFileDraft, type NewFileField, type SourceKind } from './new-file/save'
 import { createNewFileState, FIELD_CONTROL_IDS, NEW_FILE_STATE } from './new-file/state'
 
@@ -197,14 +198,18 @@ function readDraft(): NewFileDraft {
   }
 }
 
-function readPdfBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '')
-    reader.onerror = () => reject(reader.error || new Error(t('createForms.newFile.readError')))
-    reader.onabort = () => reject(new Error(t('createForms.newFile.readAborted')))
-    reader.readAsDataURL(file)
-  })
+// One upload key per opening and PDF, so Create pressed again resumes the same upload.
+let upload: { opening: string; file: File; key: string } | null = null
+
+function uploadKeys(opening: string, file: File): PdfUploadKeys {
+  const renew = (): string => {
+    upload = { opening, file, key: newUploadKey() }
+    return upload.key
+  }
+  return {
+    current: () => (upload && upload.opening === opening && upload.file === file ? upload.key : renew()),
+    renew,
+  }
 }
 
 async function onSave(): Promise<void> {
@@ -235,7 +240,6 @@ async function onSave(): Promise<void> {
     },
     isValidYoutubeUrl: (url) => source.value?.isValidYoutubeUrl(url) ?? false,
     parseDate,
-    readPdfBase64,
     videoMeta: (url) => source.value?.previewVideo(url) ?? Promise.resolve(null),
     today: () => new Date().toISOString().slice(0, 10),
     createVideoDurably: (fields, selectedTags) => {
@@ -245,8 +249,8 @@ async function onSave(): Promise<void> {
     offlineRefused: (message) => w.prksOfflineGuardMutation?.(message) === true,
     waitForPeople: (ids) => (typeof w.prksWaitForPeopleOnServer === 'function' ? w.prksWaitForPeopleOnServer(ids) : Promise.resolve(true)),
     waitForTags: (ids) => (typeof w.prksWaitForTagsOnServer === 'function' ? w.prksWaitForTagsOnServer(ids) : Promise.resolve(true)),
-    createPdfWork,
-    attachTag: attachTagToWork,
+    uploadKeys: (file) => uploadKeys(opening, file),
+    createPdfWork: createWorkFromPdf,
     markCreated: (changes) => {
       if (changes.people) {
         // The create can link people in the same request, bypassing
@@ -265,9 +269,6 @@ async function onSave(): Promise<void> {
     closeAndOpen: (workId) => {
       w.closeModals?.()
       if (workId && typeof w.prksNavigate === 'function') w.prksNavigate(`#/works/${encodeURIComponent(workId)}`)
-    },
-    alert: (message, title) => {
-      void w.prksAlertMessage?.(message, title)
     },
   })
 }
