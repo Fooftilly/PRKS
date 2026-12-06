@@ -360,12 +360,18 @@ async function overlappingReads() {
 async function overlappingRecentReads() {
     readOrder.install();
     const answers = [];
-    const request = () => new Promise(resolve => { answers.push(body => resolve(json(body))); });
+    const request = url => (url === '/api/tags'
+        ? Promise.resolve(json([]))
+        : new Promise(resolve => { answers.push(body => resolve(json(body))); }));
     const [first, second] = twoRuntimes([request, request]);
     const read = tab => tab.offline.readThroughList(LIST, '/api/recent', { domain: 'recent', validate: Array.isArray });
     const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise(resolve => setTimeout(resolve, 0)); };
     const older = [recentRow('W1', '2026-01-01 09:00:00.000')];
     const newer = [recentRow('W2', '2026-01-01 10:00:00.000'), ...older];
+    /* A completed read gives each tab a queue position to start its next read from. */
+    for (const tab of [first, second]) {
+        await tab.offline.readThroughList('tags:index', '/api/tags', { domain: 'tags', validate: Array.isArray });
+    }
     readOrder.operation();
     const delayed = read(first);
     await settle();
@@ -375,7 +381,12 @@ async function overlappingRecentReads() {
     const paused = new Promise(resolve => { release = resolve; });
     const putList = second.cache.putList.bind(second.cache);
     let written = null;
-    second.cache.putList = (...args) => { written = paused.then(() => putList(...args)); return written; };
+    let laterOrder = null;
+    second.cache.putList = (...args) => {
+        if (args[0] === LIST) laterOrder = args[3];
+        written = paused.then(() => putList(...args));
+        return written;
+    };
     const later = read(second);
     await settle();
     answers[1](newer);
@@ -386,7 +397,11 @@ async function overlappingRecentReads() {
     answers[0](older);
     assert.deepEqual((await delayed).value, older);
     await settle();
-    assert.deepEqual((await first.cache.getList(LIST)).value, older);
+    const held = await first.cache.getList(LIST);
+    assert.deepEqual(held.value, older);
+    assert.ok(held.readStart && laterOrder, 'both reads carry a queue position');
+    assert.ok(globalThis.prksSyncReconcile.readBefore(held.readStart, laterOrder),
+        'the reads overlap: the held read started before the later answer');
     release();
     assert.equal(await written, true);
     assert.deepEqual((await first.cache.getList(LIST)).value.map(row => row.id), ['W2', 'W1'],
@@ -414,10 +429,17 @@ async function readAnsweredBeforeTheNextRequest() {
     readOrder.operation();
     await read(fast);
     await read(fast);
-    await settle();
+    /* The fast write commits before the slow one is released. */
+    let fastWrite = null;
+    for (let i = 0; i < 50 && !(fastWrite && fastWrite.value.length === 2); i += 1) {
+        await settle();
+        fastWrite = await fast.cache.getList(LIST);
+    }
+    assert.deepEqual(fastWrite.value.map(row => row.id), ['W2', 'W1']);
     release();
-    assert.equal(await written, true);
-    assert.deepEqual((await slow.cache.getList(LIST)).value.map(row => row.id), ['W2', 'W1']);
+    assert.equal(await written, true, 'a skipped write resolves true');
+    const kept = await slow.cache.getList(LIST);
+    assert.equal(kept.writeId, fastWrite.writeId, 'the fast read stays');
 }
 
 /* The request coordinator joins a second caller to the GET that is already
@@ -452,7 +474,8 @@ async function joinedRequest() {
     readOrder.operation();
     /* Tab B reads the queue position, then asks for Recent again. */
     const tags = b.offline.readThroughList('tags:index', '/api/tags', { domain: 'tags', validate: Array.isArray });
-    await settle();
+    for (let i = 0; i < 50 && pending.length < 2; i += 1) await settle();
+    assert.equal(pending.length, 2, 'the Tags GET is in flight');
     pending.splice(1).forEach(answer => answer([]));
     await tags;
     await settle();
@@ -767,28 +790,42 @@ async function projectionsDuringAckPatch() {
     }
 }
 
+const SCENARIOS = [
+    lists,
+    entities,
+    twoClaimedOpens,
+    derivedWrites,
+    envelopeOfAnOlderPage,
+    olderPageReplacesABasis,
+    delayedReadDuringAckPatch,
+    revisions,
+    overlappingReads,
+    overlappingRecentReads,
+    readAnsweredBeforeTheNextRequest,
+    joinedRequest,
+    playlistDetailDuringAckPatch,
+    playlistDetailDroppedAndReadAgain,
+    playlistRenameRetriedAfterFailedScans,
+    playlistRenameCannotReadTheDetail,
+    playlistRenameRetiredInAnotherTab,
+    unrelatedEditKeepsTheDetailHidden,
+    playlistDetailDeleteFails,
+    playlistRenameWithoutADetail,
+    projectionsDuringAckPatch,
+];
+
 async function main() {
-    await lists();
-    await entities();
-    await twoClaimedOpens();
-    await derivedWrites();
-    await envelopeOfAnOlderPage();
-    await olderPageReplacesABasis();
-    await delayedReadDuringAckPatch();
-    await revisions();
-    await overlappingReads();
-    await overlappingRecentReads();
-    await readAnsweredBeforeTheNextRequest();
-    await joinedRequest();
-    await playlistDetailDuringAckPatch();
-    await playlistDetailDroppedAndReadAgain();
-    await playlistRenameRetriedAfterFailedScans();
-    await playlistRenameCannotReadTheDetail();
-    await playlistRenameRetiredInAnotherTab();
-    await unrelatedEditKeepsTheDetailHidden();
-    await playlistDetailDeleteFails();
-    await playlistRenameWithoutADetail();
-    await projectionsDuringAckPatch();
+    let current = '';
+    /* Node exits with 0 when a scenario waits on something that never settles. */
+    const watchdog = setTimeout(() => {
+        console.error('Stalled in ' + current);
+        process.exit(1);
+    }, 60000);
+    for (const scenario of SCENARIOS) {
+        current = scenario.name;
+        await scenario();
+    }
+    clearTimeout(watchdog);
     console.log('All ' + checks + ' two-tab cache ACK ordering checks passed');
 }
 
