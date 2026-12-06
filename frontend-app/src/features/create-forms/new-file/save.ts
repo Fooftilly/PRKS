@@ -2,7 +2,7 @@ import { t } from '../../../i18n'
 import type { DurableWorkFields, RoleLink, VideoMeta } from './runtime'
 import { FOLDER_GONE, FOLDER_NOT_PICKED } from './folder'
 import { PrksApiError, serverExplanation } from '../../../api/http'
-import { PdfImportedElsewhere, type PdfUploadKeys } from '../../../api/works-create'
+import { PdfCreatedWithOtherDetails, type PdfUploadKeys } from '../../../api/works-create'
 import type { ProcessingDraftFill } from '../../../api/processing-items'
 
 export type SourceKind = 'pdf' | 'video'
@@ -43,7 +43,7 @@ export const PDF_UNCONFIRMED = (): string => t('createForms.newFile.error.pdfUnc
 export const TAGS_STILL_SAVING = (): string => t('createForms.newFile.error.tagsStillSaving')
 export const PDF_NEEDS_CONNECTION = (): string => t('createForms.newFile.error.pdfNeedsConnection')
 export const PERSON_GONE = (): string => t('createForms.newFile.error.personGone')
-export const PDF_IMPORTED_ELSEWHERE = (): string => t('createForms.newFile.error.importedElsewhere')
+export const PDF_CREATED_WITH_OTHER_DETAILS = (): string => t('createForms.newFile.error.createdWithOtherDetails')
 
 export interface NewFileDraft {
   kind: SourceKind
@@ -347,9 +347,9 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
   try {
     workId = await deps.createPdfWork(pdf, deps.uploadKeys(pdf), fill)
   } catch (error) {
-    if (error instanceof PdfImportedElsewhere) {
-      deps.markCreated({ people: false })
-      if (stillOpening()) deps.setStatus(PDF_IMPORTED_ELSEWHERE())
+    if (error instanceof PdfCreatedWithOtherDetails) {
+      deps.markCreated({ people: true })
+      if (stillOpening()) deps.setStatus(PDF_CREATED_WITH_OTHER_DETAILS())
       return
     }
     const refused = error instanceof PrksApiError && !error.local && error.status >= 400 && error.status < 500

@@ -393,6 +393,21 @@ class ImportAndDeleteTests(ProcessingHttpTestCase):
         work = self.ok(self.send("POST", f"{path}/import", {"person_ids": [kept]}), 201)["work_id"]
         self.assertEqual([one["id"] for one in self.ok(self.get(f"/api/works/{work}"))["roles"]], [kept])
 
+    def test_an_import_refuses_a_draft_changed_since_the_named_revision(self) -> None:
+        item = self.upload()
+        path = f"/api/processing-items/{item['id']}"
+        mine = self.ok(self.send("PATCH", path, {"revision": item["revision"], "title": "Mine"}))["revision"]
+        theirs = self.ok(self.send("PATCH", path, {"revision": mine, "title": "Theirs"}))["revision"]
+        refused = self.refused(self.send("POST", f"{path}/import", {"revision": mine}), 409, "REVISION_CONFLICT")
+        self.assertEqual((refused["item"]["status"], refused["item"]["revision"]), ("ready", theirs))
+        self.assertEqual(self.ok(self.send("POST", f"{path}/import", {"revision": True}), 400)["code"],
+                         "VALIDATION_ERROR")
+        done = self.ok(self.send("POST", f"{path}/import", {"revision": theirs}), 201)
+        # A replay names the revision it imported; another one was not its import.
+        self.assertEqual(self.ok(self.send("POST", f"{path}/import", {"revision": theirs}))["work_id"],
+                         done["work_id"])
+        self.refused(self.send("POST", f"{path}/import", {"revision": mine}), 409, "REVISION_CONFLICT")
+
     def test_delete_is_idempotent_and_refuses_import(self) -> None:
         item = self.upload()
         path = f"/api/processing-items/{item['id']}"

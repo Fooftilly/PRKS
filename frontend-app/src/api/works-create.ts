@@ -17,20 +17,27 @@ import {
   type ProcessingItem,
 } from './processing-items'
 
+/** A draft write the server confirmed for one upload key. */
+export interface PdfDrafted {
+  /** The written fields, as `JSON.stringify` gives them. */
+  draft: string
+  revision: number
+}
+
 /** The upload key a New File submit sends, and a fresh one for a PDF the queue no longer holds. */
 export interface PdfUploadKeys {
   current: () => string
   renew: () => string
-  /** The server confirmed this key's draft write. */
-  drafted: () => boolean
-  markDrafted: () => void
+  /** This key's last confirmed draft write, or null. */
+  drafted: () => PdfDrafted | null
+  markDrafted: (drafted: PdfDrafted) => void
 }
 
-/** The queue imported the uploaded PDF before this submit wrote its draft: the Work lacks the form's fields. */
-export class PdfImportedElsewhere extends Error {
+/** The queue imported the PDF from another draft than this press's: the Work lacks these details. */
+export class PdfCreatedWithOtherDetails extends Error {
   constructor(readonly workId: string) {
-    super('The PDF was imported before its draft was written.')
-    this.name = 'PdfImportedElsewhere'
+    super('The PDF was imported from another draft.')
+    this.name = 'PdfCreatedWithOtherDetails'
   }
 }
 
@@ -38,9 +45,17 @@ function importedWork(item: ProcessingItem | null): string | null {
   return item && item.status === 'imported' && item.imported_work_id ? item.imported_work_id : null
 }
 
-/** This submit imports only after its draft write was confirmed, so any earlier import was another one. */
-function ours(workId: string, keys: PdfUploadKeys): string {
-  if (!keys.drafted()) throw new PdfImportedElsewhere(workId)
+/**
+ * The Work of an imported item, when it was imported from the draft this
+ * press confirmed: an import advances the revision once. Anything else was
+ * another tab's import, or an earlier press's with fields changed since.
+ */
+function ours(item: ProcessingItem, keys: PdfUploadKeys, draft: ProcessingDraftFill): string {
+  const workId = importedWork(item) ?? ''
+  const drafted = keys.drafted()
+  if (!drafted || drafted.draft !== JSON.stringify(draft) || item.revision !== drafted.revision + 1) {
+    throw new PdfCreatedWithOtherDetails(workId)
+  }
   return workId
 }
 
@@ -56,26 +71,25 @@ async function upload(file: File, keys: PdfUploadKeys): Promise<ProcessingItem> 
   return (await uploadProcessingItem(file, keys.renew())).item
 }
 
-async function readyItem(file: File, keys: PdfUploadKeys): Promise<ProcessingItem | string> {
-  const item = await upload(file, keys)
-  const workId = importedWork(item)
-  return workId ? ours(workId, keys) : item
+function refusedItem(error: unknown, code: string): ProcessingItem | null {
+  return error instanceof PrksApiError && error.code === code ? processingRefusal(error)?.item ?? null : null
 }
 
-async function fill(item: ProcessingItem, keys: PdfUploadKeys, draft: ProcessingDraftFill): Promise<string | null> {
+/** Write the form's draft: the revision written, or the Work an import of this draft made. */
+async function fill(item: ProcessingItem, keys: PdfUploadKeys, draft: ProcessingDraftFill): Promise<number | string> {
+  let written: ProcessingItem
   try {
-    await fillProcessingItem(item.id, item.revision, draft)
+    written = await fillProcessingItem(item.id, item.revision, draft)
   } catch (error) {
-    if (!(error instanceof PrksApiError)) throw error
-    const now = processingRefusal(error)?.item ?? null
-    const workId = error.code === 'PROCESSING_ITEM_IMPORTED' ? importedWork(now) : null
-    if (workId) return ours(workId, keys)
-    // An earlier press of this submit wrote the draft and its answer was lost.
-    if (error.code !== 'REVISION_CONFLICT' || now?.status !== 'ready') throw error
-    await fillProcessingItem(now.id, now.revision, draft)
+    const imported = refusedItem(error, 'PROCESSING_ITEM_IMPORTED')
+    if (importedWork(imported)) return ours(imported as ProcessingItem, keys, draft)
+    // An earlier press wrote the draft and its answer was lost, or a queue edit moved the revision.
+    const now = refusedItem(error, 'REVISION_CONFLICT')
+    if (now?.status !== 'ready') throw error
+    written = await fillProcessingItem(now.id, now.revision, draft)
   }
-  keys.markDrafted()
-  return null
+  keys.markDrafted({ draft: JSON.stringify(draft), revision: written.revision })
+  return written.revision
 }
 
 /**
@@ -85,13 +99,26 @@ async function fill(item: ProcessingItem, keys: PdfUploadKeys, draft: Processing
  */
 export async function createWorkFromPdf(file: File, keys: PdfUploadKeys, draft: ProcessingDraftFill): Promise<string> {
   try {
-    const ready = await readyItem(file, keys)
-    if (typeof ready === 'string') return ready
-    const done = await fill(ready, keys, draft)
-    if (done) return done
-    // The form's Folder and People, not the queue's fallbacks: one deleted meanwhile refuses.
-    const chosen = { targetFolderId: draft.target_folder_id, personIds: draft.roles.map((role) => role.person_id) }
-    return (await importProcessingItem(ready.id, chosen)).workId
+    let item = await upload(file, keys)
+    if (importedWork(item)) return ours(item, keys, draft)
+    for (let rewrites = 0; ; rewrites += 1) {
+      const written = await fill(item, keys, draft)
+      if (typeof written === 'string') return written
+      try {
+        // The form's draft, Folder and People: a change to any of them meanwhile refuses.
+        return (await importProcessingItem(item.id, {
+          revision: written,
+          targetFolderId: draft.target_folder_id,
+          personIds: draft.roles.map((role) => role.person_id),
+        })).workId
+      } catch (error) {
+        const now = refusedItem(error, 'REVISION_CONFLICT')
+        if (importedWork(now)) throw new PdfCreatedWithOtherDetails(importedWork(now) ?? '')
+        // Another tab edited the draft after this write: write the form's draft again, once.
+        if (now?.status !== 'ready' || rewrites > 0) throw error
+        item = now
+      }
+    }
   } catch (error) {
     noteFinalPrksTransportFailure(error)
     throw error

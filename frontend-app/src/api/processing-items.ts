@@ -240,14 +240,17 @@ export interface ProcessingItemImported {
 }
 
 /** Import one item into a Work. A retry answers with the same Work. */
-/** What a form chose for the import: refused when that Folder or one of those People is gone. */
+/** What a form chose for the import: refused when the draft changed since `revision`, or that Folder or one of those People is gone. */
 export interface ProcessingImportChoice {
+  revision: number
   targetFolderId: string
   personIds: readonly string[]
 }
 
 export async function importProcessingItem(id: string, chosen?: ProcessingImportChoice): Promise<ProcessingItemImported> {
-  const body = JSON.stringify(chosen ? { target_folder_id: chosen.targetFolderId, person_ids: chosen.personIds } : {})
+  const body = JSON.stringify(chosen
+    ? { revision: chosen.revision, target_folder_id: chosen.targetFolderId, person_ids: chosen.personIds }
+    : {})
   const payload = record(await prksApiRequest(itemPath(id, '/import'), { method: 'POST', body, readError: readRefusal }))
   if (!payload || !text(payload.item_id) || !text(payload.work_id) || typeof payload.created !== 'boolean') {
     throw new ProcessingItemsResponseError('import answer')

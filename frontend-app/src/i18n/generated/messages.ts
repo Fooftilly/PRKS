@@ -351,9 +351,9 @@ export interface MessageParams {
   'createForms.newFile.error.badPdfRead': never
   'createForms.newFile.error.badYoutubeUrl': never
   'createForms.newFile.error.choosePdf': never
+  'createForms.newFile.error.createdWithOtherDetails': never
   'createForms.newFile.error.emptyPdf': never
   'createForms.newFile.error.enrichmentNotAdded': never
-  'createForms.newFile.error.importedElsewhere': never
   'createForms.newFile.error.notPdf': never
   'createForms.newFile.error.nothingSaved': never
   'createForms.newFile.error.pdfNeedsConnection': never

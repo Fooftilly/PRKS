@@ -11499,6 +11499,8 @@ export interface operations {
                 "application/json": {
                     /** @description People the draft's roles must still credit; refused when a Person was deleted. */
                     person_ids?: string[];
+                    /** @description The draft revision the caller wrote; refused when the draft changed since, also for an item imported from another revision. */
+                    revision?: number;
                     /** @description File the Work in this Folder ("": Uncategorized) instead of the draft's target; refused when the Folder is gone. */
                     target_folder_id?: string;
                 };
@@ -11543,7 +11545,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted (IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a named Person whose role is gone (PERSON_NOT_FOUND), or missing bytes (PROCESSING_OBJECT_MISSING). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted (IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a named Person whose role is gone (PERSON_NOT_FOUND), a draft changed since the named revision (REVISION_CONFLICT), or missing bytes (PROCESSING_OBJECT_MISSING). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;

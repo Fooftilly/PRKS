@@ -265,7 +265,7 @@ def delete(req: Request) -> Response:
 
 def import_one(req: Request) -> Response:
     from backend.domain.objects.lifecycle import ObjectMissing
-    from backend.domain.processing import commands, items
+    from backend.domain.processing import commands, imports, items
 
     folder_id = req.data.get("target_folder_id")
     if folder_id is not None and not isinstance(folder_id, str):
@@ -273,10 +273,13 @@ def import_one(req: Request) -> Response:
     person_ids = req.data.get("person_ids", [])
     if not isinstance(person_ids, list) or not all(isinstance(one, str) for one in person_ids):
         return _invalid(req, "person_ids must be an array of Person ids.")
+    revision = req.data.get("revision")
+    if revision is not None and (isinstance(revision, bool) or not isinstance(revision, int) or revision < 0):
+        return _invalid(req, "revision must be a non-negative integer.")
+    chosen = imports.Chosen(revision, None if folder_id is None else folder_id.strip(), tuple(person_ids))
     library = _library(req)
     try:
-        done = commands.import_one(library.database, req.ctx, _storage(library), _item_id(req),
-                                   None if folder_id is None else folder_id.strip(), person_ids)
+        done = commands.import_one(library.database, req.ctx, _storage(library), _item_id(req), chosen)
     except items.Refused as exc:
         return _refused(req, exc)
     except ObjectMissing:
@@ -389,13 +392,15 @@ ROUTES = (
          404: _NOT_FOUND,
          409: _refusal("A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted "
                        "(IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a "
-                       "named Person whose role is gone (PERSON_NOT_FOUND), or missing bytes "
-                       "(PROCESSING_OBJECT_MISSING).")},
+                       "named Person whose role is gone (PERSON_NOT_FOUND), a draft changed since the "
+                       "named revision (REVISION_CONFLICT), or missing bytes (PROCESSING_OBJECT_MISSING).")},
         request=body({"type": "object", "properties": {"target_folder_id": {
             "type": "string", "description": "File the Work in this Folder (\"\": Uncategorized) instead of "
             "the draft's target; refused when the Folder is gone."}, "person_ids": {
             "type": "array", "items": {"type": "string"}, "description": "People the draft's roles must "
-            "still credit; refused when a Person was deleted."}}},
+            "still credit; refused when a Person was deleted."}, "revision": {
+            "type": "integer", "minimum": 0, "description": "The draft revision the caller wrote; refused "
+            "when the draft changed since, also for an item imported from another revision."}}},
             "A JSON object; may be left out.", required=False),
         description="A retry of a finished import answers with the same Work and creates nothing.")),
 )

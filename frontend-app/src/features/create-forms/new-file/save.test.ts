@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createWorkFromPdf, type PdfUploadKeys } from '../../../api/works-create'
+import { createWorkFromPdf, type PdfDrafted, type PdfUploadKeys } from '../../../api/works-create'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -13,7 +13,7 @@ import {
   pdfFileProblem,
   ENRICHMENT_NOT_ADDED,
   NOTHING_SAVED,
-  PDF_IMPORTED_ELSEWHERE,
+  PDF_CREATED_WITH_OTHER_DETAILS,
   PDF_UNCONFIRMED,
   PEOPLE_STILL_SAVING,
   PERSON_GONE,
@@ -136,27 +136,34 @@ function fakeQueue(r: Pick<Recorder, 'requests'>, override: Answer = () => null)
       held.revision += 1
       return Promise.resolve(json(200, queueItem(held.id, 'ready', held.revision)))
     }
-    held.status = 'imported'
+    const imported = held.status === 'imported'
+    if (typeof body?.revision === 'number' && body.revision + Number(imported) !== held.revision) {
+      return Promise.resolve(json(409, { error: 'REVISION_CONFLICT', code: 'REVISION_CONFLICT', item: queueItem(held.id, held.status, held.revision, held.work) }))
+    }
+    if (!imported) {
+      held.status = 'imported'
+      held.revision += 1
+    }
     held.work ??= `W-${held.id}`
-    return Promise.resolve(json(200, { item_id: held.id, work_id: held.work, created: true }))
+    return Promise.resolve(json(imported ? 200 : 201, { item_id: held.id, work_id: held.work, created: !imported }))
   })
   return items
 }
 
 /** One opening's upload key, as NewFileForm holds it. */
-function keysOf(drafted = false): PdfUploadKeys {
+function keysOf(): PdfUploadKeys {
   let key = 'key-1'
-  let done = drafted
+  let done: PdfDrafted | null = null
   return {
     current: () => key,
     renew: () => {
       key = 'key-2'
-      done = false
+      done = null
       return key
     },
     drafted: () => done,
-    markDrafted: () => {
-      done = true
+    markDrafted: (drafted) => {
+      done = drafted
     },
   }
 }
@@ -312,7 +319,7 @@ describe('saveNewFile', () => {
     expect(body.doi).toBe(' 10.1/x ')
     expect(body.target_folder_id).toBe('F-1')
     expect(body.author_text).toBe('')
-    expect(r.requests[2].body).toEqual({ target_folder_id: 'F-1', person_ids: ['P1'] })
+    expect(r.requests[2].body).toEqual({ revision: 2, target_folder_id: 'F-1', person_ids: ['P1'] })
     expect(marked).toBe(1)
     expect(r.opened).toEqual(['W-PI-1'])
     expect(r.busy).toEqual([true, false])
@@ -428,11 +435,13 @@ describe('saveNewFile', () => {
   it('ignores a second press while this opening is creating', async () => {
     let release: (res: Response) => void = () => {}
     const r = recorder()
-    fakeQueue(r, (method) => (method === 'POST' ? null : new Promise<Response>((resolve) => (release = resolve))))
+    const items = fakeQueue(r, (method) => (method === 'POST' ? null : new Promise<Response>((resolve) => (release = resolve))))
     const first = saveNewFile(r.deps)
     await vi.waitFor(() => expect(r.requests).toHaveLength(2))
     await saveNewFile(r.deps)
     expect(r.requests).toHaveLength(2)
+    const held = items.get('key-1')
+    if (held) held.revision = 2
     release(json(200, queueItem('PI-1', 'ready', 2)))
     await first
     expect(r.opened).toEqual(['W-PI-1'])
@@ -530,7 +539,7 @@ describe('saveNewFile', () => {
       return null
     })
     await saveNewFile(between.deps)
-    expect(between.status.at(-1)).toBe(PDF_IMPORTED_ELSEWHERE())
+    expect(between.status.at(-1)).toBe(PDF_CREATED_WITH_OTHER_DETAILS())
     expect(between.requests.map((req) => req.method)).toEqual(['POST', 'PATCH'])
     expect(between.opened).toEqual([])
     expect(marked).toBe(1)
@@ -539,7 +548,7 @@ describe('saveNewFile', () => {
     const before = recorder()
     fakeQueue(before).set('key-1', { id: 'PI-9', revision: 3, status: 'imported', work: 'W-BARE' })
     await saveNewFile(before.deps)
-    expect(before.status.at(-1)).toBe(PDF_IMPORTED_ELSEWHERE())
+    expect(before.status.at(-1)).toBe(PDF_CREATED_WITH_OTHER_DETAILS())
     expect(before.opened).toEqual([])
   })
 
@@ -553,13 +562,65 @@ describe('saveNewFile', () => {
     expect(r.status.at(-1)).toBe(PDF_UNCONFIRMED())
   })
 
-  it('opens the Work an earlier press already imported', async () => {
-    const r = recorder({ uploadKeys: () => keysOf(true) })
-    const items = fakeQueue(r)
-    items.set('key-1', { id: 'PI-9', revision: 3, status: 'imported', work: 'W-DONE' })
+  it('opens the Work an earlier press imported when its answer was lost', async () => {
+    const r = recorder()
+    let lose = true
+    const items = fakeQueue(r, (_method, url) => {
+      const held = items.get('key-1')
+      if (!url.endsWith('/import') || !lose || !held) return null
+      lose = false
+      Object.assign(held, { status: 'imported', work: 'W-DONE', revision: held.revision + 1 })
+      return Promise.reject(new Error('lost'))
+    })
     await saveNewFile(r.deps)
-    expect(r.requests.map((req) => req.method)).toEqual(['POST'])
+    expect(r.status.at(-1)).toBe(PDF_UNCONFIRMED())
+    await saveNewFile(r.deps)
+    expect(r.requests.map((req) => req.method)).toEqual(['POST', 'PATCH', 'POST', 'POST'])
     expect(r.opened).toEqual(['W-DONE'])
+  })
+
+  it('never takes the Work of an earlier press as its own once the fields changed', async () => {
+    const input = draft()
+    const r = recorder({}, input)
+    let lose = true
+    const items = fakeQueue(r, (_method, url) => {
+      const held = items.get('key-1')
+      if (!url.endsWith('/import') || !lose || !held) return null
+      lose = false
+      Object.assign(held, { status: 'imported', work: 'W-DONE', revision: held.revision + 1 })
+      return Promise.reject(new Error('lost'))
+    })
+    await saveNewFile(r.deps)
+    input.title = 'Edited after the lost answer'
+    await saveNewFile(r.deps)
+    expect(r.status.at(-1)).toBe(PDF_CREATED_WITH_OTHER_DETAILS())
+    expect(r.opened).toEqual([])
+  })
+
+  it('writes the draft again, once, when a queue edit lands before the import', async () => {
+    const r = recorder()
+    let edits = 0
+    const items = fakeQueue(r, (method, url) => {
+      const held = items.get('key-1')
+      if (method !== 'POST' || !url.endsWith('/import') || !held || edits >= 1) return null
+      edits += 1
+      held.revision += 1
+      return null
+    })
+    await saveNewFile(r.deps)
+    expect(r.requests.map((req) => req.method)).toEqual(['POST', 'PATCH', 'POST', 'PATCH', 'POST'])
+    expect(r.opened).toEqual(['W-PI-1'])
+
+    const twice = recorder()
+    const again = fakeQueue(twice, (method, url) => {
+      const held = again.get('key-1')
+      if (method === 'POST' && url.endsWith('/import') && held) held.revision += 1
+      return null
+    })
+    await saveNewFile(twice.deps)
+    expect(twice.requests.filter((req) => req.url.endsWith('/import'))).toHaveLength(2)
+    expect(twice.opened).toEqual([])
+    expect(twice.status.at(-1)).toContain('Nothing was saved.')
   })
 
   it('uploads again under a fresh key when the queue no longer holds the PDF or its Work', async () => {

@@ -72,6 +72,16 @@ class NewIds:
 
 
 @dataclass(frozen=True)
+class Chosen:
+    """What a form chose for its import. A Folder or Person gone since, or a
+    draft written since ``revision``, refuses the import."""
+
+    revision: Optional[int] = None
+    folder_id: Optional[str] = None  # "": "Uncategorized"; None: the draft's target
+    person_ids: Sequence[str] = ()
+
+
+@dataclass(frozen=True)
 class Imported:
     """The Work an item became; ``created`` is False for a replay of a finished import."""
 
@@ -111,14 +121,14 @@ def _new_work(ids: NewIds, row: dict[str, Any], draft: dict[str, Any]) -> Any:
 
 
 def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids: NewIds,
-                folder_id: Optional[str] = None, person_ids: Sequence[str] = ()) -> Imported:
+                chosen: Chosen = Chosen()) -> Imported:
     """Import the item, or answer for an import already done (§11.5 steps 1-5).
 
-    ``folder_id`` is a Folder the caller chose (``""``: "Uncategorized"). The
-    Work is filed there, and a chosen Folder that is gone refuses with
-    ``FOLDER_NOT_FOUND``. Without it, the draft's target is used.
-    ``person_ids`` are People the caller staged roles for: one whose role is
-    gone refuses with ``PERSON_NOT_FOUND``.
+    A chosen Folder files the Work, and refuses with ``FOLDER_NOT_FOUND``
+    when it is gone; without one, the draft's target is used. A chosen
+    Person whose staged role is gone refuses with ``PERSON_NOT_FOUND``. A
+    chosen revision refuses ``REVISION_CONFLICT`` when the draft changed
+    since, also for an item imported from another revision.
 
     Lock order: the item ``FOR UPDATE``, the target Folder ``FOR KEY SHARE``
     (or "Uncategorized"), then the Work create's, the roles', the Tag links'
@@ -133,16 +143,21 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
     locked = items.lock_for_status(scope, item_id)
     if locked is None:
         raise items.Refused(items.NOT_FOUND)
-    if locked["status"] == items.IMPORTED:
-        if locked["imported_work_id"] is None:
-            raise items.Refused(items.WORK_DELETED, items.item(scope, item_id))
-        return Imported(item_id, str(locked["imported_work_id"]), False)
+    imported = locked["status"] == items.IMPORTED
+    if imported and locked["imported_work_id"] is None:
+        raise items.Refused(items.WORK_DELETED, items.item(scope, item_id))
     if locked["status"] == items.DELETED:
         raise items.Refused(items.ITEM_DELETED, items.item(scope, item_id))
+    # The import itself advanced the revision once.
+    if chosen.revision is not None and locked["revision"] != chosen.revision + imported:
+        raise items.Refused(items.REVISION_CONFLICT, items.item(scope, item_id))
+    if imported:
+        return Imported(item_id, str(locked["imported_work_id"]), False)
     row = scope.execute(_ITEM_SQL, {"item_id": item_id}).fetchone()
     draft = scope.execute(_DRAFT_SQL, {"item_id": item_id}).fetchone()
     if row is None or draft is None:  # pragma: no cover - a ready item has both, under the lock
         raise RuntimeError("a ready item has no draft")
+    folder_id = chosen.folder_id
     if folder_id and not folders.share(scope, folder_id):
         raise items.Refused(items.FOLDER_NOT_FOUND, items.item(scope, item_id))
     target = draft["target_folder_id"] if folder_id is None else folder_id
@@ -151,7 +166,7 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
         scope, ids.folder_id)
     staged = scope.execute(_ROLES_SQL, {"item_id": item_id}).fetchall()
     # Deleting a Person deletes their staged roles with them.
-    if not set(person_ids) <= {str(role["person_id"]) for role in staged}:
+    if not set(chosen.person_ids) <= {str(role["person_id"]) for role in staged}:
         raise items.Refused(items.PERSON_NOT_FOUND, items.item(scope, item_id))
     work_id = commands.create_work(scope, _new_work(ids, dict(row), dict(draft)), objects=storage)
     if work_id is None:  # pragma: no cover - only an ``if_absent`` create returns None

@@ -23,7 +23,7 @@ import NewFileSource from './new-file/NewFileSource.vue'
 import NewFileTags from './new-file/NewFileTags.vue'
 import { defaultFolderId } from './new-file/folder'
 import { loadList, runtime } from './new-file/runtime'
-import { createWorkFromPdf, type PdfUploadKeys } from '../../api/works-create'
+import { createWorkFromPdf, type PdfDrafted, type PdfUploadKeys } from '../../api/works-create'
 import { newUploadKey } from '../../api/processing-items'
 import { BAD_DATE, saveNewFile, type NewFileDraft, type NewFileField, type SourceKind } from './new-file/save'
 import { createNewFileState, FIELD_CONTROL_IDS, NEW_FILE_STATE } from './new-file/state'
@@ -199,21 +199,21 @@ function readDraft(): NewFileDraft {
 }
 
 // One upload key per opening and PDF, so Create pressed again resumes the same upload.
-let upload: { opening: string; file: File; key: string; drafted: boolean } | null = null
+let upload: { opening: string; file: File; key: string; drafted: PdfDrafted | null } | null = null
 
 function uploadKeys(opening: string, file: File): PdfUploadKeys {
   const renew = (): string => {
-    upload = { opening, file, key: newUploadKey(), drafted: false }
+    upload = { opening, file, key: newUploadKey(), drafted: null }
     return upload.key
   }
   const held = () => (upload && upload.opening === opening && upload.file === file ? upload : null)
   return {
     current: () => held()?.key ?? renew(),
     renew,
-    drafted: () => held()?.drafted === true,
-    markDrafted: () => {
+    drafted: () => held()?.drafted ?? null,
+    markDrafted: (drafted) => {
       const one = held()
-      if (one) one.drafted = true
+      if (one) one.drafted = drafted
     },
   }
 }
