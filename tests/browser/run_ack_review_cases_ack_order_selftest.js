@@ -96,7 +96,8 @@ async function aSupersededReorderDropsAnOlderDetail() {
 /* 4816143513: the cached detail still lists a Work that has since moved to
  * another playlist. A rename MUST NOT evict that Work: it was read after the
  * detail and does not show this playlist's title. A Work that does show it is
- * dropped. */
+ * dropped. The kept Work may have moved back since, so a Work GET begun before
+ * the rename is refused for it too. */
 async function aRenameKeepsAWorkThatMovedAway() {
     readOrder.install();
     const world = browser();
@@ -106,8 +107,12 @@ async function aRenameKeepsAWorkThatMovedAway() {
     const op = readOrder.operation({ payload: { field: 'title', value: 'New' } });
     await storeRead(b, 'work', 'MOVED', work('MOVED', 'L2'));
     await storeRead(b, 'work', 'STAYED', work('STAYED', 'L'));
+    const movedBack = await b.offline.readMark();
     assert.equal(await a.offline.reconcilePlaylistField(renameAck, op), true);
     assert.equal((await a.cache.getEntity('work', 'MOVED')).value.playlist_id, 'L2', 'the moved Work stays');
+    assert.equal(await b.cache.putEntity('work', 'MOVED', work('MOVED', 'L'), '', readOrder.watermark(), movedBack),
+        false, 'a GET begun before the rename cannot cache the old title');
+    assert.equal((await a.cache.getEntity('work', 'MOVED')).value.playlist_id, 'L2');
     assert.equal(await a.cache.getEntity('work', 'STAYED'), null, 'a Work with the old title goes');
     assert.equal((await a.cache.getEntity('playlist', 'L')).value.title, 'New');
 }
