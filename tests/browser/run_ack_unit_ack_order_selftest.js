@@ -608,6 +608,63 @@ async function aSupersededPlaylistRetryDropsADisagreeingWork() {
     assert.equal(await c.cache.getEntity('work', 'W'), null, 'the Work in P0 is dropped');
 }
 
+/* Tab A reconciles adding an Author (revision 1) to a Work cached without
+ * it. Meanwhile tab B stores the link as present at revision 2. The retry
+ * MUST NOT keep a Work that lacks the link. */
+async function aSupersededRoleRetryDropsADisagreeingWork() {
+    readOrder.install();
+    const world = browser();
+    const [a, b] = [world.tab(), world.tab()];
+    await storeRead(a, 'work-people-state', 'W', { work_id: 'W', scopes: [] });
+    await storeRead(a, 'work', 'W', { id: 'W', title: 'Paper', roles: [], linked_people: [] });
+    const op = readOrder.operation({ operation: 'ADD_WORK_PERSON_ROLE', entity_id: 'W' });
+    let between = () => storeRead(b, 'work-people-state', 'W', { work_id: 'W',
+        scopes: [{ person_id: 'P', role_type: 'Author', revision: 2, present: true }] });
+    const unhook = afterCacheCall(a.cache, 'getList', async () => {
+        const write = between;
+        if (!write) return;
+        between = null;
+        await write();
+    });
+    assert.equal(await a.offline.reconcileWorkRole({ code: 'ACKNOWLEDGED', work_id: 'W', person_id: 'P',
+        role_type: 'Author', present: true, changed: true, server_revision: 1, credit_name: '',
+        canonical_name: 'Ada', first_name: 'Ada', last_name: '' }, op), true, 'the operation retires');
+    unhook();
+    assert.equal(between, null, 'the first attempt conflicted with the newer link');
+    const c = world.tab();
+    assert.equal((await c.cache.getEntity('work-people-state', 'W')).value.scopes[0].revision, 2);
+    assert.equal(await c.cache.getEntity('work', 'W'), null, 'the Work without the link is dropped');
+}
+
+/* Tab A reconciles removing P from Group G (revision 1). Meanwhile tab B
+ * stores the absence at revision 2. The retry MUST NOT keep a Group detail
+ * or a Person that still shows the membership. */
+async function aSupersededMembershipRetryDropsDisagreeingCopies() {
+    readOrder.install();
+    const world = browser();
+    const [a, b] = [world.tab(), world.tab()];
+    const groupState = (revision, present) => Object.assign(root.prksNewPersonGroupState('G'),
+        { members: [{ person_id: 'P', revision, present }] });
+    await storeRead(a, 'person-group-state', 'G', groupState(0, true));
+    await storeRead(a, 'person-group', 'G', { id: 'G', name: 'G', members: [{ id: 'P' }], member_count: 1 });
+    await storeRead(a, 'person', 'P', { id: 'P', groups: [{ id: 'G', name: 'G' }] });
+    const op = readOrder.operation({ payload: { group_id: 'G', person_id: 'P', present: false } });
+    let between = () => storeRead(b, 'person-group-state', 'G', groupState(2, false));
+    const unhook = afterCacheCall(a.cache, 'getEntity', async ([kind]) => {
+        const write = between;
+        if (kind !== 'person-group' || !write) return;
+        between = null;
+        await write();
+    });
+    assert.equal(await a.offline.reconcilePersonGroupMember({ group_id: 'G', person_id: 'P', present: false,
+        server_revision: 1, changed: true }, op), true, 'the operation retires');
+    unhook();
+    assert.equal(between, null, 'the first attempt conflicted with the newer membership');
+    const c = world.tab();
+    assert.equal(await c.cache.getEntity('person-group', 'G'), null, 'the Group detail with P is dropped');
+    assert.equal(await c.cache.getEntity('person', 'P'), null, 'the Person with the chip is dropped');
+}
+
 async function main() {
     await aFailedAttemptWritesNothing();
     await aReadStoredMeanwhileIsKept();
@@ -620,6 +677,8 @@ async function main() {
     await aSupersededTagRetryDropsADisagreeingDetail();
     await aSupersededFilingRetryDropsADisagreeingWork();
     await aSupersededPlaylistRetryDropsADisagreeingWork();
+    await aSupersededRoleRetryDropsADisagreeingWork();
+    await aSupersededMembershipRetryDropsDisagreeingCopies();
     await aRetryLiftsTheFenceOfAnAttemptThatDidNotCommit();
     await aReplayLiftsTheFencesOfAnAckThatGaveUp();
     await aSupersededRetryLiftsTheDropFence();

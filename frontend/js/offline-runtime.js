@@ -1543,7 +1543,9 @@
                 const state = snapshots[1] && snapshots[1].value;
                 const scope = state && Array.isArray(state.scopes) ? state.scopes.find(entry => entry &&
                     entry.person_id === result.person_id && entry.role_type === result.role_type) : null;
-                if (scope && superseded(result.server_revision, scope.revision)) return true;
+                if (scope && superseded(result.server_revision, scope.revision)) {
+                    return supersededRoleCopies(result, scope.present === true);
+                }
                 /* The Work entity carries BOTH shapes: the browse-style
                  * `linked_people[]` and the detail's `roles[]`. Patch each that
                  * is present, so the panel and the cards cannot disagree. */
@@ -1631,6 +1633,30 @@
                  * honest answer. Deliberately NOT the helper that also evicts the
                  * Work: this pass just patched it with the exact new links, and
                  * invalidating would throw that away. */
+                markWorkRoleDependenciesChanged(result.role_type);
+                return true;
+            }
+
+            /** A superseded role ACK patches nothing. Copies that disagree with
+             * the newer link are dropped, and what the change stales is swept.
+             * @param {PrksRevisioned<PrksWorkRoleAck>} result
+             * @param {boolean} present the newer link's presence
+             */
+            async function supersededRoleCopies(result, present) {
+                const id = result.work_id;
+                /** @param {unknown} link */
+                const ours = link => isRow(link) && String(link.person_id || link.id || '') === result.person_id &&
+                    link.role_type === result.role_type;
+                /** @param {PrksRecord} row */
+                const agrees = function (row) {
+                    const links = Array.isArray(row.linked_people) ? row.linked_people
+                        : (Array.isArray(row.roles) ? row.roles : null);
+                    return !links || links.some(ours) === present;
+                };
+                if (!await dropWorkCopies(id, agrees)) return false;
+                if (!result.changed) return true;
+                markEntityChanged('person', result.person_id);
+                if (result.role_type === 'Author') markResearchGraphPeopleChanged();
                 markWorkRoleDependenciesChanged(result.role_type);
                 return true;
             }
@@ -1787,7 +1813,10 @@
                 if (state && reconcileCore.isRevision(state.revision) && reconcileCore.decideAck({
                     ackRevision: result.server_revision, heldRevision: state.revision,
                 }) === 'superseded') {
-                    return true;
+                    /* No copy takes the older video; one that disagrees with the newer is dropped. */
+                    return dropWorkCopies(id, row => Object.keys(source).every(column =>
+                        !Object.prototype.hasOwnProperty.call(row, column) ||
+                        !Object.prototype.hasOwnProperty.call(state, column) || row[column] === state[column]));
                 }
                 if (work) {
                     const plan = planFor(work, snapshots[0]);
@@ -3278,6 +3307,7 @@
                 if (!await patchEditBase('playlist-edit-base', id, field, canonical, op, result.server_revision)) return false;
                 /** @param {PrksRow} record */
                 const sameValue = record => (field === 'original_url' ? (record[field] || null) : record[field]) === value;
+                if (stateNewer && !await dropOlderThanState('playlist-state', id, [], [PLAYLISTS_LIST_KEY])) return false;
                 if (!stateNewer && !await patchProvenList(PLAYLISTS_LIST_KEY, DOMAIN_PLAYLISTS,
                     result.server_revision, op,
                     rows => rows.every(row => !row || row.id !== id || sameValue(row)),
@@ -3957,16 +3987,58 @@
                 return results.every(Boolean);
             }
 
-            /** Drops the cached Work when it disagrees with a newer state: it
+            /** Drops each cached copy that disagrees with a newer state: it
              * cannot be proven newer than that state.
-             * @param {string} workId
-             * @param {(work: PrksRecord) => boolean} agrees
+             * @param {Array<[string, string, (value: PrksRecord) => boolean]>} entities
+             * @param {Array<[string, (rows: unknown[]) => boolean]>} [lists]
              * @returns {Promise<boolean>}
              */
-            async function dropDisagreeingWork(workId, agrees) {
-                const held = await requireStore().getEntity('work', workId).catch(function () { return null; });
-                if (!held || !held.value || agrees(held.value)) return true;
-                return dropUnprovenEntity('work', workId);
+            async function dropDisagreeing(entities, lists) {
+                const db = requireStore();
+                const results = await Promise.all([
+                    ...entities.map(async function ([kind, id, agrees]) {
+                        const held = await db.getEntity(kind, id).catch(function () { return null; });
+                        return !held || !held.value || agrees(held.value) || dropUnprovenEntity(kind, id);
+                    }),
+                    ...(lists || []).map(async function ([listKey, agrees]) {
+                        const held = await db.getList(listKey).catch(function () { return null; });
+                        return !held || !isRows(held.value) || agrees(held.value) || dropUnprovenList(listKey);
+                    }),
+                ]);
+                return results.every(Boolean);
+            }
+
+            /** @param {string} workId @param {(work: PrksRecord) => boolean} agrees */
+            function dropDisagreeingWork(workId, agrees) {
+                return dropDisagreeing([['work', workId, agrees]]);
+            }
+
+            /** The Work, its browse rows and the summaries that embed it, each
+             * dropped when it disagrees with a newer state.
+             * @param {string} workId
+             * @param {(row: PrksRecord) => boolean} agrees
+             * @returns {Promise<boolean>}
+             */
+            async function dropWorkCopies(workId, agrees) {
+                /** @param {unknown[]} rows */
+                const rowsAgree = rows => rows.every(row => !isRow(row) || row.id !== workId || agrees(row));
+                /** @type {Array<[string, string, (value: PrksRecord) => boolean]>} */
+                const entities = [['work', workId, agrees]];
+                const db = requireStore();
+                for (const spec of SUMMARY_ENTITIES) {
+                    if (typeof db.getEntitiesByKind !== 'function') continue;
+                    const cached = await db.getEntitiesByKind(spec.kind).catch(function () { return null; });
+                    if (!Array.isArray(cached)) return false;
+                    for (const row of cached) {
+                        if (!row || !row.value) continue;
+                        entities.push([spec.kind, row.id, value => {
+                            const summaries = spec.rows(value);
+                            return !isList(summaries) || rowsAgree(summaries);
+                        }]);
+                    }
+                }
+                return dropDisagreeing(entities,
+                    Object.values(FIELD_PROJECTION_LISTS).map(listKey => [listKey, rowsAgree]));
             }
 
             /** True when a revision projection proves the ACK older than it holds.
@@ -4192,8 +4264,23 @@
                         (!newest || pair.revision > newest.revision)) newest = pair;
                 }
                 if (newest) {
-                    return (await writeMembershipPair(groupId, personId, newest.revision,
-                        newest.present === true, null, [groupPair, personPair])).every(Boolean);
+                    if (!(await writeMembershipPair(groupId, personId, newest.revision,
+                        newest.present === true, null, [groupPair, personPair])).every(Boolean)) return false;
+                    /* Copies that disagree with the newer pair are dropped; a count
+                     * cannot be checked, so a catalogue read before it goes too. */
+                    const isMember = newest.present === true;
+                    /** @param {PrksRecord} row */
+                    const chipAgrees = row => !isList(row.groups) ||
+                        row.groups.some(g => isRow(g) && g.id === groupId) === isMember;
+                    return await dropDisagreeing([
+                        ['person-group', groupId, value => !Array.isArray(value.members) ||
+                            value.members.some(m => m && m.id === personId) === isMember],
+                        ['person', personId, chipAgrees],
+                    ], [[PEOPLE_LIST_KEY, rows => rows.every(row => !isRow(row) || row.id !== personId ||
+                        chipAgrees(row))]]) &&
+                        (newest === groupPair
+                            ? dropOlderThanState('person-group-state', groupId, [], [PERSON_GROUPS_LIST_KEY])
+                            : dropOlderThanState('person-group-memberships', personId, [], [PERSON_GROUPS_LIST_KEY]));
                 }
                 /* A pair already at this revision and presence was reconciled
                  * before (a ledger replay) or read after the change: either way a
