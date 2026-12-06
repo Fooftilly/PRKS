@@ -749,6 +749,100 @@ async function laterRenameRetiredInAnotherTab() {
     assert.equal(await run({ otherField: true }), null, 'a write of another field does not release the fence');
 }
 
+/* Tab one fences a rename; tab two retires it. Before tab one checks the
+ * relayed rename, it reconciles its own description edit, which leaves the
+ * body as it is. The rename's relay still releases the fence. */
+async function unrelatedAckBeforeTheRelay() {
+    readOrder.install();
+    const [one, two] = twoRuntimes([null, null]);
+    const detail = title => ({ id: 'PL', title, description: 'D', items: [] });
+    await one.cache.putEntity('playlist', 'PL', detail('Old'), '', readOrder.watermark());
+    await one.cache.putEntity('playlist-state', 'PL', { playlist_id: 'PL', order_revision: 0,
+        fields: { title: { revision: 0 }, description: { revision: 0 }, original_url: { revision: 0 } } },
+    '', readOrder.watermark());
+    const rename = readOrder.operation({ op_id: 'op-rename', operation: 'SET_PLAYLIST_FIELD', entity_id: 'PL',
+        payload: { field: 'title', value: 'New' } });
+    const readEntity = one.cache.readEntity.bind(one.cache);
+    let replaced = false;
+    one.cache.readEntity = async (kind, id) => {
+        const held = await readEntity(kind, id);
+        if (kind === 'playlist' && !replaced) {
+            replaced = true;
+            assert.equal(await two.cache.putEntity('playlist', id, detail('New'), '', readOrder.watermark()), true);
+        }
+        return held;
+    };
+    const getEntitiesByKind = one.cache.getEntitiesByKind.bind(one.cache);
+    one.cache.getEntitiesByKind = async kind => (kind === 'work' ? null : getEntitiesByKind(kind));
+    const renameAck = { playlist_id: 'PL', field: 'title', server_revision: 1, changed: true };
+    assert.equal(await one.offline.reconcilePlaylistField(renameAck, rename), false, 'the operation stays queued');
+    assert.equal(await two.offline.reconcilePlaylistField(renameAck, rename), true);
+    const describe = readOrder.operation({ op_id: 'op-describe', operation: 'SET_PLAYLIST_FIELD', entity_id: 'PL',
+        payload: { field: 'description', value: 'D' } });
+    const describeAck = { playlist_id: 'PL', field: 'description', server_revision: 1, changed: false };
+    assert.equal(await one.offline.reconcilePlaylistField(describeAck, describe), true);
+    assert.equal(await one.offline.peekEntity('playlist', 'PL'), null, 'the rename is not proven yet');
+    await one.offline.settleRelayedPlaylistField({ relayed: { acknowledged: renameAck, operation: rename.operation,
+        op: rename } });
+    assert.deepEqual(await one.offline.peekEntity('playlist', 'PL'), detail('New'), 'the detail is served offline');
+}
+
+/* Tab one's check of a relayed rename cannot read the cache once. A relay
+ * of another field's write then arrives. The rename's check still runs at
+ * the next offline open, and opens that overlap all wait for it. */
+async function pendingRelayCheckSurvives() {
+    const run = async ({ unrelatedRelay }) => {
+        readOrder.install();
+        const [one, two] = twoRuntimes([null, null]);
+        const detail = (title, description) => ({ id: 'PL', title, description, items: [] });
+        await one.cache.putEntity('playlist', 'PL', detail('Old', 'D'), '', readOrder.watermark());
+        await one.cache.putEntity('playlist-state', 'PL', { playlist_id: 'PL', order_revision: 0,
+            fields: { title: { revision: 0 }, description: { revision: 0 }, original_url: { revision: 0 } } },
+        '', readOrder.watermark());
+        const rename = readOrder.operation({ op_id: 'op-rename', operation: 'SET_PLAYLIST_FIELD', entity_id: 'PL',
+            payload: { field: 'title', value: 'New' } });
+        const readEntity = one.cache.readEntity.bind(one.cache);
+        let replaced = false;
+        let failReads = 0;
+        one.cache.readEntity = async (kind, id) => {
+            if (failReads > 0 && kind === 'playlist') {
+                failReads -= 1;
+                throw new Error('aborted');
+            }
+            const held = await readEntity(kind, id);
+            if (kind === 'playlist' && !replaced) {
+                replaced = true;
+                assert.equal(await two.cache.putEntity('playlist', id, detail('New', 'D'), '', readOrder.watermark()),
+                    true);
+            }
+            return held;
+        };
+        const getEntitiesByKind = one.cache.getEntitiesByKind.bind(one.cache);
+        one.cache.getEntitiesByKind = async kind => (kind === 'work' ? null : getEntitiesByKind(kind));
+        const renameAck = { playlist_id: 'PL', field: 'title', server_revision: 1, changed: true };
+        assert.equal(await one.offline.reconcilePlaylistField(renameAck, rename), false, 'the operation stays queued');
+        assert.equal(await two.offline.reconcilePlaylistField(renameAck, rename), true);
+        failReads = 1;
+        await one.offline.settleRelayedPlaylistField({ relayed: { acknowledged: renameAck,
+            operation: rename.operation, op: rename } });
+        if (unrelatedRelay) {
+            const describe = readOrder.operation({ op_id: 'op-describe', operation: 'SET_PLAYLIST_FIELD',
+                entity_id: 'PL', payload: { field: 'description', value: 'E' } });
+            const describeAck = { playlist_id: 'PL', field: 'description', server_revision: 1, changed: true };
+            assert.equal(await two.offline.reconcilePlaylistField(describeAck, describe), true);
+            assert.equal(await one.offline.settleRelayedPlaylistField({ relayed: { acknowledged: describeAck,
+                operation: describe.operation, op: describe } }), false, 'another field does not release it');
+        }
+        return Promise.all([one.offline.peekEntity('playlist', 'PL'), one.offline.peekEntity('playlist', 'PL')]);
+    };
+    for (const opens of [await run({ unrelatedRelay: true }), await run({})]) {
+        assert.equal(opens.length, 2);
+        for (const shown of opens) {
+            assert.ok(shown && shown.title === 'New', 'each offline open serves the renamed detail');
+        }
+    }
+}
+
 /* A description edit: another tab caches the accepted text between the
  * handler's read and write, and the conditional delete then fails. The retry
  * proves the detail, and this tab serves it again. */
@@ -864,6 +958,8 @@ async function main() {
     await playlistRenameRetryCannotReadTheDetail();
     await playlistRenameRetriedInAnotherTab();
     await laterRenameRetiredInAnotherTab();
+    await unrelatedAckBeforeTheRelay();
+    await pendingRelayCheckSurvives();
     await playlistDetailDeleteFails();
     await playlistRenameWithoutADetail();
     await projectionsDuringAckPatch();
