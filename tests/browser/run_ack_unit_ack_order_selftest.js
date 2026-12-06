@@ -17,6 +17,7 @@ const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js')
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
 require('../../frontend/js/folder-state.js');
 require('../../frontend/js/playlist-state.js');
+require('../../frontend/js/position-state.js');
 const readOrder = require('./lib/read_order.js');
 
 const FOLDER = 'F-1';
@@ -220,12 +221,44 @@ async function aDroppedDetailComesBackFromALaterRead() {
     assert.equal(read.value.title, 'Newer');
 }
 
+/* A Position rename sweeps Arguments, whose cards embed the name. The
+ * attempt conflicts with another tab's newer state, and the retry finds the
+ * ACK superseded and sweeps nothing. The server rename stands, so the sweep
+ * MUST still run before the operation retires. */
+async function aSupersededRetryStillSweeps() {
+    readOrder.install();
+    const world = browser();
+    const [a, b] = [world.tab(), world.tab()];
+    const settle = async () => { for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+    await storeRead(a, 'position-state', 'P', root.prksNewPositionState('P'));
+    await storeRead(a, 'position', 'P', { id: 'P', name: 'Old' });
+    await storeListRead(a, 'arguments:index', [{ id: 'A', target_name: 'Old' }]);
+    const newer = root.prksNewPositionState('P');
+    newer.fields.name.revision = 2;
+    let between = () => storeRead(b, 'position-state', 'P', newer);
+    const unhook = afterCacheCall(a.cache, 'getEntity', async ([kind]) => {
+        const write = between;
+        if (kind !== 'research-graph-core' || !write) return;
+        between = null;
+        await write();
+    });
+    const op = readOrder.operation({ base_revision: 0, payload: { field: 'name', value: 'New' } });
+    assert.equal(await a.offline.reconcilePositionField({ position_id: 'P', field: 'name', server_revision: 1,
+        changed: true }, op), true, 'the superseded ACK retires');
+    unhook();
+    assert.equal(between, null, 'the first attempt conflicted with the newer state');
+    await settle();
+    assert.equal(await a.cache.getList('arguments:index'), null, 'the Arguments that show the old name are gone');
+    assert.equal(a.offline.isDomainBlocked('arguments'), false, 'and the domain is unblocked');
+}
+
 async function main() {
     await aFailedAttemptWritesNothing();
     await aReadStoredMeanwhileIsKept();
     await aSupersededRetryDropsAnUnpairedBody();
     await anUncommittedSweepKeepsTheDomainBlocked();
     await aDroppedDetailComesBackFromALaterRead();
+    await aSupersededRetryStillSweeps();
     console.log('All ' + checks + ' ACK unit: ACK ordering checks passed');
 }
 

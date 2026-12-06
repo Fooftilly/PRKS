@@ -4496,6 +4496,7 @@
                 const listKeys = Array.isArray(options3.listKeys) ? options3.listKeys : [];
                 const sweep = SWEEP_PREFIX + (sweepCount += 1);
                 const before = domainInvalidation.get(key);
+                unsweptDomains.delete(key);
                 /** @type {(ok: boolean) => void} */
                 let settleCommitted = function () {};
                 /** @type {Promise<boolean>} */
@@ -4533,8 +4534,10 @@
                 afterCommit(function () {
                     void cleanup.then(function (ok) {
                         settleCommitted(ok);
-                        if (!ok) return;
-                        unsweptDomains.delete(key);
+                        if (!ok) {
+                            unsweptDomains.set(key, options3);
+                            return;
+                        }
                         // Only the current generation may settle the domain: an
                         // older invalidation completing later must never unblock,
                         // reset, or publish eligibility for a newer one.
@@ -4810,14 +4813,17 @@
                     dropped = null;
                     if (!committed) queued.forEach(function (fn) { fn(); });
                 }
-                if (committed) return true;
-                if (outcome !== 'conflict') break;
+                /* A committed retry may no longer sweep what a conflicted attempt did. */
+                if (outcome !== 'conflict') {
+                    await sweepUnswept();
+                    return committed;
+                }
             }
             await sweepUnswept();
             return false;
         }
 
-        /** Sweeps, in one unit, the domains of ACK units that gave up. The
+        /** Sweeps, in one unit, the domains of ACK unit attempts that did not commit. The
          * server changes stand, and a handler that patches a blocked domain
          * before it sweeps it could otherwise never commit.
          * @returns {Promise<unknown>}
