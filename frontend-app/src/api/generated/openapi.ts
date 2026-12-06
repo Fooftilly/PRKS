@@ -6830,6 +6830,11 @@ export interface components {
             primary_asset_id: string | null;
             /** Primary Manifestation Id */
             primary_manifestation_id: string;
+            /**
+             * Private Note Revision
+             * @description The revision of private_notes, read with it.
+             */
+            private_note_revision: number;
             /** Private Notes */
             private_notes: string | null;
             /** Provider */
@@ -6840,6 +6845,11 @@ export interface components {
             published_date: string | null;
             /** Publisher */
             publisher: string | null;
+            /**
+             * Research Note Revision
+             * @description The revision of text_content, read with it.
+             */
+            research_note_revision: number;
             research_refs: components["schemas"]["ResearchRefs"];
             /** Roles */
             roles: components["schemas"]["WorkRole"][];

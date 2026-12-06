@@ -238,6 +238,8 @@ class WorkDetail(BaseModel):
     research_refs: ResearchRefs
     field_revisions: WorkByteLimitedRevisions = Field(
         description="Each byte-limited field's revision, read with the values above.")
+    research_note_revision: int = Field(description="The revision of text_content, read with it.")
+    private_note_revision: int = Field(description="The revision of private_notes, read with it.")
     merged_from: str = omittable("The id asked for, when it was merged into this Work; left out otherwise.")
 
 

@@ -66,7 +66,9 @@ const win = window as unknown as W
 const server = { text: 'Saved note.', revision: 5, source: 'server' as 'server' | 'cache' }
 const sync = createNoteQueue(server)
 /** What the Work detail read returned: the server's body, or an older cached one. */
-const workRead = { text: null as string | null, source: 'server' as 'server' | 'cache' }
+const workRead = { text: null as string | null, revision: null as number | null, source: 'server' as 'server' | 'cache' }
+/** What the server Work read saw: the id it answers with (a merged Work answers with its target) and each call's options. */
+const serverRead = { answersAs: null as string | null, options: [] as unknown[] }
 
 /* ---- one page: runtime, identity and TabContext ---- */
 const browser = createFakeBrowser()
@@ -89,7 +91,7 @@ function mount(tabId = 'tab-1', workId = 'w1'): Ctx {
   win.prksMountTabContext(tabId, host)
   const ctx = win.prksGetTabContext(tabId)
   ctx.root.innerHTML = '<div data-prks-role="editor-status"></div>'
-  ctx.setEntity('work', { id: workId, text_content: server.text, private_notes: '' })
+  ctx.setEntity('work', { id: workId, text_content: server.text, private_notes: '', research_note_revision: server.revision, private_note_revision: 0 })
   return ctx
 }
 
@@ -108,8 +110,10 @@ async function openWork(tabId = 'tab-1', workId = 'w1'): Promise<Ctx> {
   await (window as unknown as { prksRefreshPendingWorkNotes: () => Promise<unknown> }).prksRefreshPendingWorkNotes()
   // As the Work route does: the Work body and where it was read from, then notes-state.
   const body = workRead.text === null ? server.text : workRead.text
-  win.prksRememberWorkNotesCanonical(ctx, { id: workId, text_content: body, private_notes: '' }, workRead.source)
-  await win.prksEnsureWorkNotesBase(ctx, { id: workId, text_content: body, private_notes: '' })
+  const revision = workRead.revision === null ? server.revision : workRead.revision
+  const work = { id: workId, text_content: body, private_notes: '', research_note_revision: revision, private_note_revision: 0 }
+  win.prksRememberWorkNotesCanonical(ctx, work, workRead.source)
+  await win.prksEnsureWorkNotesBase(ctx, { ...work })
   return ctx
 }
 
@@ -206,9 +210,9 @@ async function openAndRestore(tabId = 'tab-1') {
 
 beforeAll(() => {
   win.prksSync = sync
-  win.prksOfflineReadEntity = async (type: string, workId: string) => ({
+  win.prksOfflineReadEntity = async (type: string, workId: string, _path?: string, options?: unknown) => ({
     value: type === 'work'
-      ? { id: workId, text_content: server.text, private_notes: '' }
+      ? { id: (serverRead.options.push(options), serverRead.answersAs || workId), text_content: server.text, private_notes: '', research_note_revision: server.revision, private_note_revision: 0 }
       : { work_id: workId, research_note_revision: server.revision, private_note_revision: 0 },
     source: server.source,
     cachedAt: null,
@@ -231,6 +235,9 @@ beforeEach(() => {
   server.revision = 5
   server.source = 'server'
   workRead.text = null
+  workRead.revision = null
+  serverRead.answersAs = null
+  serverRead.options = []
   workRead.source = 'server'
   startPage()
 })
@@ -520,7 +527,7 @@ describe('same-pane restore after reload', () => {
     const ctx = await typedThenReloaded('Saved note. Stale mount')
     const pending = win.prksRestoreResearchNotesRecovery(ctx, { id: 'w1' })
     ctx.beginRoute({ name: 'work', params: { workId: 'w2' } })
-    ctx.setEntity('work', { id: 'w2', text_content: '', private_notes: '' })
+    ctx.setEntity('work', { id: 'w2', text_content: '', private_notes: '', research_note_revision: 0, private_note_revision: 0 })
     expect(await pending).toBeNull()
     expect(ctx.ui.workResearchNoteSession).toBeNull()
     await settle()
@@ -716,7 +723,7 @@ describe('same-pane restore after reload', () => {
 
     function leaveWork(ctx: Ctx) {
       ctx.beginRoute({ name: 'work', params: { workId: 'w2' } })
-      ctx.setEntity('work', { id: 'w2', text_content: '', private_notes: '' })
+      ctx.setEntity('work', { id: 'w2', text_content: '', private_notes: '', research_note_revision: 0, private_note_revision: 0 })
     }
 
     async function expectKept(body: string) {
@@ -736,10 +743,11 @@ describe('same-pane restore after reload', () => {
 
     it('keeps a draft equal to a cached Work body that the server has since replaced', async () => {
       await revertedThenReloaded()
-      // Another device changed the note; this load paints the cached Work, then reaches notes-state online.
+      // Another device changed the note; this load paints the cached Work.
       server.text = 'Another device wrote this.'
       server.revision = 6
       workRead.text = 'Saved note.'
+      workRead.revision = 5
       workRead.source = 'cache'
       const fresh = await openWork()
       const result = await win.prksRestoreResearchNotesRecovery(fresh, { id: 'w1' })
@@ -750,8 +758,9 @@ describe('same-pane restore after reload', () => {
 
     it('keeps a draft equal to a server Work body read before another device saved', async () => {
       await revertedThenReloaded()
-      // Work GET returns X at r5 from the server; another device saves Y (r6) before notes-state is read.
+      // Work GET returns X at r5 from the server; another device saves Y (r6) before the restore.
       workRead.text = 'Saved note.'
+      workRead.revision = 5
       server.text = 'Another device wrote this.'
       server.revision = 6
       const fresh = await openWork()
@@ -761,11 +770,33 @@ describe('same-pane restore after reload', () => {
       expect(sync.rows()).toEqual([])
     })
 
-    it('does not restore on a base whose body and revision are not one server snapshot', async () => {
-      // Both loads join the older server body to the newer revision, so the record's base matches K.
+    it('verifies the base with a request of its own', async () => {
+      const ctx = await openWork()
+      await type(ctx, 'Saved note. Mine').recovery!.flush()
+      await reload()
+      const fresh = await openWork()
+      serverRead.options = []
+      await win.prksRestoreResearchNotesRecovery(fresh, { id: 'w1' })
+      expect(serverRead.options.length).toBeGreaterThan(0)
+      for (const options of serverRead.options) expect(options).toEqual({ requestPolicy: { dedupe: false } })
+    })
+
+    it('does not restore when the server answers with the Work this one was merged into', async () => {
+      const ctx = await openWork()
+      await type(ctx, 'Saved note. Mine').recovery!.flush()
+      await reload()
+      const fresh = await openWork()
+      serverRead.answersAs = 'w-merged-into'
+      const result = await win.prksRestoreResearchNotesRecovery(fresh, { id: 'w1' })
+      expect(result).toMatchObject({ restored: false, review: [{ reason: 'base-unverified' }] })
+      await expectKept('Saved note. Mine')
+    })
+
+    it('does not restore on a base the server no longer holds', async () => {
       server.text = 'Another device wrote this.'
       server.revision = 6
       workRead.text = 'Saved note.'
+      workRead.revision = 5
       const ctx = await openWork()
       await type(ctx, 'Saved note. Mine').recovery!.flush()
       await reload()
@@ -1326,10 +1357,10 @@ describe('Review (slice 3)', () => {
     const details = await review().details(ctx, 'w1')
     const target = details!.candidates[0]!
     // The pane now shows another Work.
-    ctx.setEntity('work', { id: 'w2', text_content: '', private_notes: '' })
+    ctx.setEntity('work', { id: 'w2', text_content: '', private_notes: '', research_note_revision: 0, private_note_revision: 0 })
     expect(await review().restore(ctx, 'w1', details!.token, target.expect)).toMatchObject({ ok: false, code: 'stale' })
     // Back on the Work, but in a new editor session.
-    ctx.setEntity('work', { id: 'w1', text_content: server.text, private_notes: '' })
+    ctx.setEntity('work', { id: 'w1', text_content: server.text, private_notes: '', research_note_revision: server.revision, private_note_revision: 0 })
     attachEditor(ctx)
     expect(await review().discard(ctx, 'w1', details!.token, target.expect)).toMatchObject({ ok: false, code: 'stale' })
     expect(await records()).toHaveLength(2)

@@ -538,12 +538,16 @@
             win.addEventListener('offline', runProbe);
         }
 
-        /**
+        /** `evidence.start` is the queue position before this request. When
+         * the answer is shared with a request that another caller started
+         * (request-coordinator.js), it becomes that caller's position, or
+         * null when that caller gave none.
          * @param {string} path
-         * @param {PrksOfflineReadOptions} opts
+         * @param {PrksOfflineReadOptions} [opts]
+         * @param {{ start: PrksSyncOrder | null }} [evidence]
          * @returns {Promise<unknown>}
          */
-        async function fetchJsonStrict(path, opts) {
+        async function fetchJsonStrict(path, opts, evidence) {
             if (!requestImpl) {
                 const err = new Error('No request implementation configured.');
                 throw err;
@@ -552,9 +556,14 @@
              * caller that must read after an earlier answer passes
              * `{ dedupe: false }` so it never joins a flight already started. */
             const init = { signal: opts && opts.signal };
-            const res = await (opts && opts.requestPolicy
-                ? requestImpl(path, init, opts.requestPolicy)
-                : requestImpl(path, init));
+            const policy = evidence
+                ? Object.assign({}, opts && opts.requestPolicy, { startEvidence: evidence.start })
+                : opts && opts.requestPolicy;
+            const res = await (policy ? requestImpl(path, init, policy) : requestImpl(path, init));
+            if (evidence && typeof root.prksResponseIsShared === 'function' && root.prksResponseIsShared(res)) {
+                evidence.start = typeof root.prksSharedResponseStart === 'function'
+                    ? root.prksSharedResponseStart(res) || null : null;
+            }
             if (!res || !res.ok) {
                 /** @type {PrksDomainError} */
                 const err = new Error('Request failed (' + (res ? res.status : 0) + ')');
@@ -656,10 +665,11 @@
             // Capture reachability at real network start, after optional
             // IndexedDB cache lookup. The earlier connectionToken still
             // guards a stale cached result across offline transitions.
+            const evidence = { start: lastWatermark };
             const networkToken = connectivityGeneration;
             let raw;
             try {
-                raw = await fetchJsonStrict(path, options2);
+                raw = await fetchJsonStrict(path, options2, evidence);
             } catch (err) {
                 if (isAbort(root, err)) throw err;
                 if (isDomainError(err)) {
@@ -706,7 +716,8 @@
             assertAcceptableShape(options2.validate, raw);
             const readAt = now();
             const order = await readWatermark();
-            void cacheEntityForDomain(kind, id, raw, coherenceToken, domain, domainToken, order);
+            void cacheEntityForDomain(kind, id, raw, coherenceToken, domain, domainToken, order,
+                { start: evidence.start });
             reconcileCore.observe(raw, order);
             return { value: raw, source: 'server', cachedAt: readAt };
         }
@@ -732,7 +743,7 @@
             const token = currentEntityGeneration(kind, id);
             const order = await readWatermark();
             reconcileCore.observe(value, order);
-            return cacheEntityIfCurrent(kind, id, value, token, order);
+            return cacheEntityIfCurrent(kind, id, value, token, order, { start: null });
         }
 
         /** Read a disposable cached entity value with no network. Null if missing.
@@ -768,6 +779,11 @@
             return root.prksSyncOrder || null;
         }
 
+        /* The newest queue position this page has read. A request sent now
+         * is not older than it, and taking it does not delay the request. */
+        /** @type {PrksSyncOrder | null} */
+        let lastWatermark = null;
+
         /** Taken after a validated server response; null when the queue cannot fence one.
          * @returns {Promise<PrksSyncOrder | null>}
          */
@@ -780,8 +796,11 @@
             const late = new Promise(resolve => {
                 timer = setTimer ? setTimer(() => resolve(null), WATERMARK_TIMEOUT_MS) : null;
             });
-            try { return await Promise.race([Promise.resolve(order.readWatermark()), late]); }
-            catch (_e) { return null; }
+            try {
+                const mark = await Promise.race([Promise.resolve(order.readWatermark()), late]);
+                if (mark) lastWatermark = mark;
+                return mark;
+            } catch (_e) { return null; }
             finally { if (timer !== null && clearTimer) clearTimer(timer); }
         }
 
@@ -800,14 +819,15 @@
          * @param {unknown} value
          * @param {number} coherenceToken
          * @param {PrksSyncOrder | null} [readOrder]
+         * @param {PrksServerRead} [serverRead] only for the answer of a server GET
          * @returns {Promise<boolean>}
          */
-        function cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrder) {
+        function cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrder, serverRead) {
             if (value == null || !store || typeof store.putEntity !== 'function') return Promise.resolve(false);
             const key = entityKey(kind, id);
             if (coherenceToken !== currentEntityGeneration(kind, id)) return Promise.resolve(false);
             try {
-                return Promise.resolve(store.putEntity(kind, id, value, coherenceToken, readOrder || null)).then(function (ok) {
+                return Promise.resolve(store.putEntity(kind, id, value, coherenceToken, readOrder || null, serverRead)).then(function (ok) {
                     if (ok && coherenceToken === currentEntityGeneration(kind, id)) {
                         ineligibleEntities.delete(key);
                         return true;
@@ -1596,11 +1616,10 @@
         }
 
         /**
-         * Patch one whole-document note into the cached Work and notes-state.
+         * Patch one whole-document note into the cached Work.
          *
          * The ACK omits the body (`value_omitted`); the immutable operation
-         * carries the text the server applied. Notes-state holds revisions
-         * only. Research Notes also fence Concept / Argument / Graph
+         * carries the text the server applied. Research Notes also fence Concept / Argument / Graph
          * projections because the server ran canonical markup processing --
          * this client does not parse the body to decide what those caches
          * contain.
@@ -1628,53 +1647,28 @@
             if (!Number.isSafeInteger(result.server_revision) || result.server_revision < 0) {
                 return false;
             }
-            const kinds = ['work', 'work-notes-state'];
-            const tokens = kinds.map(function (kind) {
-                const token = currentEntityGeneration(kind, id) + 1;
-                entityCoherence.set(entityKey(kind, id), token);
-                return token;
-            });
-            const snapshots = await Promise.all(kinds.map(kind => store.getEntity(kind, id)));
-            const work = snapshots[0] && snapshots[0].value;
-            const state = snapshots[1] && snapshots[1].value;
-            if (state && typeof root.prksNoteStateShape === 'function' &&
-                !root.prksNoteStateShape(state, id)) return false;
-            /* Shared ordering rule (#1425, #1105): the notes-state revision
-             * decides first. An older ACK patches neither the revision nor the
-             * cached body, which may already be another device's newer text. */
-            const superseded = !!state && reconcileCore.isRevision(state[revisionKey]) &&
-                reconcileCore.decideAck({
-                    ackRevision: result.server_revision, heldRevision: state[revisionKey],
-                }) === 'superseded';
+            const token = currentEntityGeneration('work', id) + 1;
+            entityCoherence.set(entityKey('work', id), token);
+            const snapshot = await store.getEntity('work', id);
+            const work = snapshot && snapshot.value;
             const body = field === 'private_notes' ? (text || null) : text;
-            if (work && !superseded) {
-                const plan = reconcileCore.planAck({
-                    ackRevision: result.server_revision,
-                    /* An absent body and an empty one are the same note. */
-                    agrees: (work[field] == null ? '' : String(work[field])) === (text || ''),
-                    observedOrder: readOrderOf(snapshots[0]),
-                    operationOrder: operationOrderOf(op),
-                });
-                if (plan === 'unproven') {
-                    if (!await dropUnprovenEntity('work', id)) return false;
-                } else {
-                    const nextWork = Object.assign({}, work);
-                    nextWork[field] = body;
-                    if (fenceResearch && result.research_refs &&
-                        typeof result.research_refs === 'object' &&
-                        !Array.isArray(result.research_refs)) {
-                        nextWork.research_refs = result.research_refs;
-                    }
-                    if (!await cacheEntityIfCurrent('work', id, nextWork, tokens[0],
-                        readOrderOf(snapshots[0]))) return false;
+            /* A cached body is valid only with the revision it was read with:
+             * an ACK replaces both or neither. */
+            const heldRevision = work && reconcileCore.isRevision(work[revisionKey])
+                ? Number(work[revisionKey]) : null;
+            if (work && heldRevision === null) {
+                if (!await dropUnprovenEntity('work', id)) return false;
+            } else if (work && heldRevision !== null && result.server_revision > heldRevision) {
+                const nextWork = Object.assign({}, work);
+                nextWork[field] = body;
+                nextWork[revisionKey] = result.server_revision;
+                if (fenceResearch && result.research_refs &&
+                    typeof result.research_refs === 'object' &&
+                    !Array.isArray(result.research_refs)) {
+                    nextWork.research_refs = result.research_refs;
                 }
-            }
-            if (state && !superseded) {
-                const next = Object.assign({}, state);
-                next[revisionKey] = result.server_revision;
-                if (!await cacheEntityIfCurrent('work-notes-state', id, next, tokens[1])) {
-                    return false;
-                }
+                if (!await cacheEntityIfCurrent('work', id, nextWork, token,
+                    readOrderOf(snapshot))) return false;
             }
             const canonicalAdvanced =
                 isSafeInteger(op.base_revision) &&
@@ -3433,7 +3427,7 @@
         }
 
         const WORK_KINDS = ['work', 'work-metadata-state', 'work-source-state', 'work-tag-options',
-            'work-people-state', 'work-folder-state', 'work-playlist-state', 'work-notes-state'];
+            'work-people-state', 'work-folder-state', 'work-playlist-state'];
 
         /**
          * A Work the server has destroyed.
@@ -4648,11 +4642,12 @@
          * @param {string} domain
          * @param {number} domainToken
          * @param {PrksSyncOrder | null} readOrder
+         * @param {PrksServerRead} serverRead
          * @returns {Promise<boolean>}
          */
-        function cacheEntityForDomain(kind, id, value, coherenceToken, domain, domainToken, readOrder) {
+        function cacheEntityForDomain(kind, id, value, coherenceToken, domain, domainToken, readOrder, serverRead) {
             if (!domainCacheEligible(domain, domainToken)) return Promise.resolve(false);
-            return cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrder).then(function (ok) {
+            return cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrder, serverRead).then(function (ok) {
                 if (!ok) return false;
                 if (domainCacheEligible(domain, domainToken)) return true;
                 ineligibleEntities.add(entityKey(kind, id));
@@ -4667,13 +4662,14 @@
          * @param {string} domain
          * @param {number} domainToken
          * @param {PrksSyncOrder | null} [readOrder]
+         * @param {PrksServerRead} [serverRead] only for the answer of a server GET
          * @returns {Promise<boolean>}
          */
-        function cacheListForDomain(listKey, value, domain, domainToken, readOrder) {
+        function cacheListForDomain(listKey, value, domain, domainToken, readOrder, serverRead) {
             if (!store || typeof store.putList !== 'function') return Promise.resolve(false);
             if (!domainCacheEligible(domain, domainToken)) return Promise.resolve(false);
             try {
-                return Promise.resolve(store.putList(listKey, value, '', readOrder || null))
+                return Promise.resolve(store.putList(listKey, value, '', readOrder || null, serverRead))
                     .then(function (ok) {
                         if (!ok) return false;
                         if (domainCacheEligible(domain, domainToken)) {
@@ -4904,13 +4900,14 @@
          * @param {string} domain
          * @param {number} domainToken
          * @param {PrksSyncOrder | null} readOrder
+         * @param {PrksServerRead} serverRead
          */
-        async function publishListAfterSameGenerationSweep(listKey, raw, domain, domainToken, readOrder) {
+        async function publishListAfterSameGenerationSweep(listKey, raw, domain, domainToken, readOrder, serverRead) {
             const pending = domain ? domainInvalidation.get(domain) : null;
             if (pending && pending.generation === domainToken && pending.promise) {
                 await pending.promise;
             }
-            await cacheListForDomain(listKey, raw, domain, domainToken, readOrder);
+            await cacheListForDomain(listKey, raw, domain, domainToken, readOrder, serverRead);
         }
 
         /** Same policy as readThroughEntity but for a named list snapshot.
@@ -4965,10 +4962,11 @@
             // Capture reachability at real network start, after optional
             // IndexedDB cache lookup. The earlier connectionToken still
             // guards a stale cached result across offline transitions.
+            const evidence = { start: lastWatermark };
             const networkToken = connectivityGeneration;
             let raw;
             try {
-                raw = await fetchJsonStrict(path, options2);
+                raw = await fetchJsonStrict(path, options2, evidence);
             } catch (err) {
                 if (isAbort(root, err)) throw err;
                 if (isDomainError(err)) {
@@ -5013,7 +5011,8 @@
             // delete, then stores the list. A skipped write stays skipped.
             const readAt = now();
             const order = await readWatermark();
-            void publishListAfterSameGenerationSweep(listKey, raw, domain, domainToken, order);
+            void publishListAfterSameGenerationSweep(listKey, raw, domain, domainToken, order,
+                { start: evidence.start });
             reconcileCore.observe(raw, order);
             return { value: raw, source: 'server', cachedAt: readAt };
         }
