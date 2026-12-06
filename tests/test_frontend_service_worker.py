@@ -1,5 +1,7 @@
 """Structural + Node regressions for the app-shell/PDF service worker (sw.js)."""
+import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -11,6 +13,21 @@ _SW = os.path.join(_FRONTEND, "sw.js")
 _APP = os.path.join(_FRONTEND, "js", "app.js")
 _INDEX_HTML = os.path.join(_FRONTEND, "index.html")
 _RUNNER = os.path.join(_PROJECT_DIR, "tests", "browser", "run_sw_selftest.js")
+
+_RANGE_PIECES = ["", "0", "00", "1", "7", "10", "99", "100", "4095", "4096", "9" * 16, "9" * 40,
+                 "-", "-", "-", ",", " ", "\t", "+1", "٤", "a", "=", "bytes", "BYTES"]
+
+
+def _range_headers(count: int) -> list[str]:
+    rng = random.Random(523)
+    headers = ["bytes=0-", "bytes=-0", "bytes=0-0", "bytes= 5-9 ", "bytes=5-9,", "bytes=,5-9", " bytes=1-2\t"]
+    positions = [piece for piece in _RANGE_PIECES if piece.isascii() and piece.isdigit()] + [""]
+    headers += ["bytes=%s-%s" % (first, last) for first in positions for last in positions]
+    for _ in range(count):
+        unit = rng.choice(["bytes", "Bytes", "items", "", "bytes "])
+        spec = "".join(rng.choice(_RANGE_PIECES) for _ in range(rng.randint(1, 5)))
+        headers.append(unit + rng.choice(["=", "=", ""]) + spec)
+    return headers
 
 # Same-origin assets the ordinary shell needs that do not appear as a direct
 # <script src>/<link href>/<img src> in index.html:
@@ -256,6 +273,25 @@ class FrontendServiceWorkerTests(unittest.TestCase):
         self.assertIn("passed", proc.stdout)
         self.assertIn(", 0 failed", proc.stdout)
         self.assertNotIn("FAIL  ", proc.stdout)
+
+    def test_offline_range_answers_equal_the_server(self):
+        from backend.web.byte_range import parse_byte_range
+
+        node = shutil.which("node")
+        assert node is not None, "node is required for service worker tests"
+        cases = [(header, size) for header in _range_headers(3000) for size in (0, 1, 10, 4096)]
+        script = (
+            "const sw = require(process.argv[1]);"
+            "const cases = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+            "process.stdout.write(JSON.stringify(cases.map(([h, n]) => sw.byteRangeAnswer(h, n))));"
+        )
+        proc = subprocess.run([node, "-e", script, _SW], input=json.dumps(cases), capture_output=True,
+                              text=True, check=True)
+        for (header, size), got in zip(cases, json.loads(proc.stdout), strict=True):
+            want = parse_byte_range(header, size)
+            expected = {"status": 416} if want.status == 416 else {
+                "status": want.status, "start": want.start, "end": want.end}
+            self.assertEqual(got, expected, (header, size))
 
 
 if __name__ == "__main__":

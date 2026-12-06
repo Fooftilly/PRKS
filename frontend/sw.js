@@ -319,22 +319,57 @@
         );
     }
 
-    /** Parses a single "bytes=start-end" / "bytes=start-" / "bytes=-suffix" Range header value. */
-    function parseRangeHeaderValue(value, totalSize) {
-        if (!value || !(totalSize > 0)) return null;
-        const m = /^bytes=(\d*)-(\d*)$/.exec(String(value).trim());
-        if (!m || (m[1] === '' && m[2] === '')) return null;
-        let start = m[1] === '' ? null : parseInt(m[1], 10);
-        let end = m[2] === '' ? null : parseInt(m[2], 10);
-        if (start == null) {
-            // Suffix range: the last `end` bytes.
-            start = Math.max(0, totalSize - end);
-            end = totalSize - 1;
-        } else if (end == null || end >= totalSize) {
-            end = totalSize - 1;
+    // The answer to a Range header for `size` bytes, as the server's
+    // parse_byte_range (backend/web/byte_range.py) gives it: keep them equal.
+    // A malformed, multi-range or other-unit header is ignored (200 whole).
+    function byteRangeAnswer(value, size) {
+        const whole = { status: 200, start: 0, end: size - 1 };
+        if (!value) return whole;
+        const header = String(value).replace(/^[ \t]+|[ \t]+$/g, '');
+        const eq = header.indexOf('=');
+        if (eq < 0 || header.slice(0, eq).toLowerCase() !== 'bytes') return whole;
+        const specs = header.slice(eq + 1).split(',')
+            .map(function (spec) { return spec.replace(/^[ \t]+|[ \t]+$/g, ''); })
+            .filter(Boolean);
+        if (specs.length !== 1) return whole;
+        const dash = specs[0].indexOf('-');
+        if (dash < 0) return whole;
+        const first = specs[0].slice(0, dash);
+        const last = specs[0].slice(dash + 1);
+        if (!first && !last) return whole;
+        if ((first && !/^[0-9]+$/.test(first)) || (last && !/^[0-9]+$/.test(last))) return whole;
+        if (first && last && comparePositions(last, first) < 0) return whole;
+        let start;
+        let end;
+        if (!first) {
+            const suffix = bytePosition(last);
+            if (suffix === 0 || size === 0) return { status: 416 };
+            start = Math.max(0, size - suffix);
+            end = size - 1;
+        } else {
+            start = bytePosition(first);
+            if (start >= size) return { status: 416 };
+            end = last ? Math.min(bytePosition(last), size - 1) : size - 1;
         }
-        if (!(start >= 0) || !(end >= start) || start >= totalSize) return null;
-        return { start: start, end: end };
+        if (start === 0 && end === size - 1) return whole;
+        return { status: 206, start: start, end: end };
+    }
+
+    function significantDigits(digits) {
+        return digits.replace(/^0+/, '') || '0';
+    }
+
+    function comparePositions(a, b) {
+        const x = significantDigits(a);
+        const y = significantDigits(b);
+        if (x.length !== y.length) return x.length < y.length ? -1 : 1;
+        return x < y ? -1 : x > y ? 1 : 0;
+    }
+
+    // Past 15 digits a position is beyond any file and beyond exact doubles.
+    function bytePosition(digits) {
+        const significant = significantDigits(digits);
+        return significant.length > 15 ? Number.MAX_SAFE_INTEGER : parseInt(significant, 10);
     }
 
     /** Never cache non-GET, opaque/cross-origin, redirected, or error/4xx/5xx responses. */
@@ -744,24 +779,33 @@
             }
         }
 
-        /** Synthesizes a 206 (or whole-file 200) response for a Range request from a cached whole PDF. */
+        /**
+         * A Range request answered from a cached whole PDF: 206, 416, or the
+         * whole file (200). The cached body stays a disk-backed Blob; only
+         * the requested slice is read.
+         */
         async function servePartialFromCached(cachedResponse, rangeHeaderValue) {
-            const buf = await cachedResponse.clone().arrayBuffer();
-            const total = buf.byteLength;
-            const range = parseRangeHeaderValue(rangeHeaderValue, total);
-            if (!range) {
-                return new Response(buf, {
+            const blob = await cachedResponse.blob();
+            const total = blob.size;
+            const answer = byteRangeAnswer(rangeHeaderValue, total);
+            if (answer.status === 416) {
+                return new Response(null, {
+                    status: 416,
+                    headers: { 'Content-Range': 'bytes */' + total, 'Accept-Ranges': 'bytes' },
+                });
+            }
+            if (answer.status === 200) {
+                return new Response(blob, {
                     status: 200,
                     headers: { 'Content-Type': 'application/pdf', 'Content-Length': String(total), 'Accept-Ranges': 'bytes' },
                 });
             }
-            const slice = buf.slice(range.start, range.end + 1);
-            return new Response(slice, {
+            return new Response(blob.slice(answer.start, answer.end + 1), {
                 status: 206,
                 headers: {
                     'Content-Type': 'application/pdf',
-                    'Content-Range': 'bytes ' + range.start + '-' + range.end + '/' + total,
-                    'Content-Length': String(slice.byteLength),
+                    'Content-Range': 'bytes ' + answer.start + '-' + answer.end + '/' + total,
+                    'Content-Length': String(answer.end - answer.start + 1),
                     'Accept-Ranges': 'bytes',
                 },
             });
@@ -1255,7 +1299,7 @@
         managedPdfKey: managedPdfKey,
         isRemoteFigureRequest: isRemoteFigureRequest,
         hasRangeHeader: hasRangeHeader,
-        parseRangeHeaderValue: parseRangeHeaderValue,
+        byteRangeAnswer: byteRangeAnswer,
         isCacheableStaticResponse: isCacheableStaticResponse,
         isWholeFilePdfResponse: isWholeFilePdfResponse,
         shouldRetireCache: shouldRetireCache,

@@ -94,7 +94,7 @@ An open defect is a `gap` on its table row: generated orders accept what master 
 
 ## PDF Range header fuzzing
 
-`tests/test_byte_range_properties.py` fuzzes the PDF `Range` header parser (`backend.web.byte_range.parse_byte_range`), which every Work and Processing PDF route reads before streaming. It never raises; a 206 is one range inside the file, and a single well-formed range answers exactly the slice it names or 416; another unit, signs, non-ASCII digits, `last < first` or several ranges are ignored and the whole file is sent (RFC 9110 §14).
+`tests/test_byte_range_properties.py` fuzzes the PDF `Range` header parser (`backend.web.byte_range.parse_byte_range`), which every Work and Processing PDF route reads before streaming. It never raises; a 206 is one range inside the file, and a single well-formed range answers exactly the slice it names or 416; another unit, signs, non-ASCII digits, `last < first` or several ranges are ignored and the whole file is sent (RFC 9110 §14). `tests/test_frontend_service_worker.py` checks that the service worker answers offline Range reads of a cached PDF the same way.
 
 ## Hypothesis profiles
 
