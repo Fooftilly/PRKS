@@ -141,7 +141,7 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
     def test_domain_invalidation_blocks_before_the_physical_sweep(self):
         src = _read(_RUNTIME)
         start = src.index("function markDomainChanged(")
-        body = src[start : start + 2600]
+        body = src[start : start + 3200]
         block_at = body.index("blockedDomains.add(key)")
         # The generation bump and the fallback block must both be synchronous,
         # and must come before any IndexedDB work is scheduled: a stale domain
@@ -149,9 +149,9 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         self.assertLess(body.index("domainGeneration.set(key, next)"), block_at)
         self.assertLess(block_at, body.index("deleteEntitiesByKind"))
         # Only the current generation may settle the domain, once the sweep committed.
-        self.assertIn("if (currentDomainGeneration(key) !== next) return;", body)
-        self.assertLess(body.index("afterCommit(function () {"),
-                        body.index("if (currentDomainGeneration(key) !== next) return;"))
+        settle = "if (currentDomainGeneration(key) !== next) return;"
+        self.assertIn(settle, body)
+        self.assertLess(body.index("afterCommit(function () {"), body.index(settle))
 
     def test_ack_handlers_reach_the_cache_only_through_their_unit(self):
         src = _read(_RUNTIME)

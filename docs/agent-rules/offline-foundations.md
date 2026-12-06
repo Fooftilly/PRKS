@@ -119,7 +119,12 @@ a check with a write.
   an in-memory step that a write allows (clear an ineligible key, unblock a
   domain, refill a dropped Work) MUST go through `afterCommit`. An in-memory
   fence MUST be set before the write, never only when a write reports
-  failure.
+  failure. A domain unblocks only once its sweep committed. When the unit
+  does not commit, the server change still stands, so the sweep runs again
+  on its own (`afterCommit(fn, otherwise)`).
+- A superseded ACK keeps the newer state. A body cached from a read that
+  began before that state was stored is dropped (`readClock` <
+  state `version`, `dropBodyOlderThanState`).
 - A handler MUST NOT call a function outside `cacheScope` that reaches the
   page's store, except through `afterCommit`
   (`test_ack_handlers_reach_the_cache_only_through_their_unit`).

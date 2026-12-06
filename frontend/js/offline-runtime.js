@@ -298,8 +298,13 @@
         const domainGeneration = new Map();
         /** @type {Set<string>} */
         const blockedDomains = new Set();
-        /** @type {Map<string, {generation: number, promise: Promise<boolean>}>} */
+        /* `promise` is the sweep as its own unit sees it; `committed` settles
+         * once the sweep is durable, so only it may unblock the domain. */
+        /** @type {Map<string, {generation: number, promise: Promise<boolean>, committed: Promise<boolean>}>} */
         const domainInvalidation = new Map();
+        /** Domains an ACK unit swept that did not commit.
+         * @type {Map<string, PrksDomainSpec>} */
+        const unsweptDomains = new Map();
 
         /**
          * @param {string} kind
@@ -361,8 +366,8 @@
             const next = currentDomainGeneration(key) + 1;
             domainGeneration.set(key, next);
             const pending = domainInvalidation.get(key);
-            if (pending && pending.promise && blockedDomains.has(key)) {
-                const promise = pending.promise.then(function (ok) {
+            if (pending && pending.committed && blockedDomains.has(key)) {
+                const committed = pending.committed.then(function (ok) {
                     if (currentDomainGeneration(key) !== next) return ok;
                     if (ok) {
                         blockedDomains.delete(key);
@@ -370,7 +375,7 @@
                     }
                     return ok;
                 });
-                domainInvalidation.set(key, { generation: next, promise: promise });
+                domainInvalidation.set(key, { generation: next, promise: pending.promise, committed: committed });
             }
             return next;
         }
@@ -997,7 +1002,8 @@
          * page's store, or the unit of one ACK (runAckUnit). `afterCommit` runs
          * what a write allows in memory once that write is in the cache.
          * @param {PrksOfflineStore | PrksCacheUnit | null | undefined} store
-         * @param {(fn: () => void) => void} afterCommit
+         * @param {(fn: () => void, otherwise?: () => void) => void} afterCommit
+         *   Runs `fn` once the writes so far committed, else `otherwise`.
          */
         function cacheScope(store, afterCommit) {
             function requireStore() {
@@ -2321,7 +2327,9 @@
                 const stateEnvelope = await store.getEntity('folder-state', id).catch(function () { return null; });
                 const held = stateEnvelope && stateEnvelope.value && stateEnvelope.value.fields &&
                     stateEnvelope.value.fields[field];
-                if (held && superseded(ackRevision, held.revision)) return true;
+                if (held && superseded(ackRevision, held.revision)) {
+                    return dropBodyOlderThanState('folder-state', 'folder', id);
+                }
                 if (!await patchEntity('folder-state', id, function (state) {
                     if (typeof root.prksIsFolderStateShape === 'function' &&
                         !root.prksIsFolderStateShape(state, id)) return null;
@@ -2561,7 +2569,9 @@
                 /* Shared ordering rule (#1425): the field's revision in
                  * position-state decides first, and an older ACK touches nothing else. */
                 if (superseded(ackRevision, await heldRevision('position-state', id,
-                    state => state.fields && state.fields[field]))) return moveEditBase();
+                    state => state.fields && state.fields[field]))) {
+                    return await moveEditBase() && dropBodyOlderThanState('position-state', 'position', id);
+                }
                 if (!await patchEntity('position-state', id, function (state) {
                     if (typeof root.prksIsPositionStateShape === 'function' &&
                         !root.prksIsPositionStateShape(state, id)) return null;
@@ -2689,7 +2699,9 @@
                 const moveEditBase = () => patchEditBase('argument-edit-base', id, field, value, op, ackRevision);
                 /* Shared ordering rule (#1425): an older ACK touches nothing else. */
                 if (superseded(ackRevision, await heldRevision('argument-state', id,
-                    state => state.fields && state.fields[field]))) return moveEditBase();
+                    state => state.fields && state.fields[field]))) {
+                    return await moveEditBase() && dropBodyOlderThanState('argument-state', 'argument', id);
+                }
                 if (!await patchArgumentStateRevision(id, function (state) {
                     const entry = state.fields[field];
                     if (!entry || superseded(ackRevision, entry.revision)) return null;
@@ -2879,7 +2891,9 @@
                 const held = await store.getEntity('concept-state', id).catch(() => null);
                 const heldEntry = held && held.value && held.value.fields &&
                     held.value.fields[field];
-                if (heldEntry && superseded(result.server_revision, heldEntry.revision)) return true;
+                if (heldEntry && superseded(result.server_revision, heldEntry.revision)) {
+                    return dropBodyOlderThanState('concept-state', 'concept', id);
+                }
                 /* A catalogue or detail read after this operation may hold newer
                  * text (#1425), so each is patched only where the ACK proves it
                  * current, and an unproven one is dropped. */
@@ -2927,7 +2941,7 @@
                 const ackRevision = result.server_revision;
                 /* Shared ordering rule (#1425): an older ACK touches nothing. */
                 if (superseded(ackRevision, await heldRevision('concept-state', id,
-                    state => state.identity_revision))) return true;
+                    state => state.identity_revision))) return dropBodyOlderThanState('concept-state', 'concept', id);
                 if (!await patchEntity('concept-state', id, function (state) {
                     if (typeof root.prksIsConceptStateShape === 'function' &&
                         !root.prksIsConceptStateShape(state, id)) return null;
@@ -3802,6 +3816,25 @@
                 return entry;
             }
 
+            /** A superseded ACK leaves the newer state held. A body cached from a
+             * read that began before that state was cached may be older than it,
+             * and an editor would pair the two, so it is dropped (#1681).
+             * @param {string} stateKind
+             * @param {string} bodyKind
+             * @param {string} id
+             * @returns {Promise<boolean>}
+             */
+            async function dropBodyOlderThanState(stateKind, bodyKind, id) {
+                const [state, body] = await Promise.all([
+                    requireStore().getEntity(stateKind, id).catch(function () { return null; }),
+                    requireStore().getEntity(bodyKind, id).catch(function () { return null; }),
+                ]);
+                if (!body) return true;
+                if (state && isSafeInteger(body.readClock) && isSafeInteger(state.version) &&
+                    body.readClock >= state.version) return true;
+                return dropUnprovenEntity(bodyKind, id);
+            }
+
             /** True when a revision projection proves the ACK older than it holds.
              * @param {unknown} ackRevision
              * @param {unknown} heldRevision
@@ -3881,7 +3914,9 @@
                 const stateEnvelope = await store.getEntity('person-group-state', id).catch(function () { return null; });
                 const held = stateEnvelope && stateEnvelope.value && stateEnvelope.value.fields &&
                     stateEnvelope.value.fields[field];
-                if (held && superseded(ackRevision, held.revision)) return moveEditBase();
+                if (held && superseded(ackRevision, held.revision)) {
+                    return await moveEditBase() && dropBodyOlderThanState('person-group-state', 'person-group', id);
+                }
                 if (!await patchEntity('person-group-state', id, function (state) {
                     if (typeof root.prksIsPersonGroupStateShape === 'function' &&
                         !root.prksIsPersonGroupStateShape(state, id)) return null;
@@ -4416,6 +4451,10 @@
                 blockedDomains.add(key);
                 const kinds = Array.isArray(options3.entityKinds) ? options3.entityKinds : [];
                 const listKeys = Array.isArray(options3.listKeys) ? options3.listKeys : [];
+                /** @type {(ok: boolean) => void} */
+                let settleCommitted = function () {};
+                /** @type {Promise<boolean>} */
+                const committed = new Promise(function (resolve) { settleCommitted = resolve; });
                 /** @type {Array<Promise<boolean>>} */
                 const jobs = [];
                 kinds.forEach(function (kind) {
@@ -4444,21 +4483,25 @@
                     })
                     .catch(function () {
                         return false;
-                    })
-                    .then(function (ok) {
+                    });
+                /* Registered now, so a unit that commits before the sweep settles still runs it. */
+                afterCommit(function () {
+                    void cleanup.then(function (ok) {
+                        settleCommitted(ok);
+                        if (!ok) return;
+                        unsweptDomains.delete(key);
                         // Only the current generation may settle the domain: an
                         // older invalidation completing later must never unblock,
                         // reset, or publish eligibility for a newer one.
-                        if (ok) {
-                            afterCommit(function () {
-                                if (currentDomainGeneration(key) !== next) return;
-                                blockedDomains.delete(key);
-                                domainInvalidation.delete(key);
-                            });
-                        }
-                        return ok;
+                        if (currentDomainGeneration(key) !== next) return;
+                        blockedDomains.delete(key);
+                        domainInvalidation.delete(key);
                     });
-                domainInvalidation.set(key, { generation: next, promise: cleanup });
+                }, function () {
+                    settleCommitted(false);
+                    unsweptDomains.set(key, options3);
+                });
+                domainInvalidation.set(key, { generation: next, promise: cleanup, committed: committed });
                 return next;
             }
 
@@ -4703,13 +4746,48 @@
             if (!store || typeof store.unit !== 'function') return reconcile(base);
             for (let attempt = 0; attempt < ACK_UNIT_ATTEMPTS; attempt += 1) {
                 const unit = store.unit();
-                const ok = await reconcile(cacheScope(unit, function (fn) { unit.afterCommit(fn); }));
-                if (ok !== true) return false;
-                const outcome = await unit.commit();
-                if (outcome === 'committed') return true;
-                if (outcome !== 'conflict') return false;
+                /** @type {Array<() => void> | null} */
+                let dropped = [];
+                const scope = cacheScope(unit, function (fn, otherwise) {
+                    unit.afterCommit(fn);
+                    if (!otherwise) return;
+                    if (dropped) dropped.push(otherwise);
+                    else if (!committed) otherwise();
+                });
+                let committed = false;
+                let outcome = 'failed';
+                try {
+                    if (await reconcile(scope) === true) outcome = await unit.commit();
+                } finally {
+                    committed = outcome === 'committed';
+                    const queued = dropped || [];
+                    dropped = null;
+                    if (!committed) queued.forEach(function (fn) { fn(); });
+                }
+                if (committed) return true;
+                if (outcome !== 'conflict') break;
             }
+            await sweepUnswept();
             return false;
+        }
+
+        /** Sweeps, in one unit, the domains of ACK units that gave up. The
+         * server changes stand, and a handler that patches a blocked domain
+         * before it sweeps it could otherwise never commit.
+         * @returns {Promise<unknown>}
+         */
+        function sweepUnswept() {
+            if (!store || typeof store.unit !== 'function' || !unsweptDomains.size) return Promise.resolve(null);
+            const domains = Array.from(unsweptDomains);
+            unsweptDomains.clear();
+            const unit = store.unit();
+            const scope = cacheScope(unit, function (fn) { unit.afterCommit(fn); });
+            return Promise.all(domains.map(function ([domain, spec]) {
+                scope.markDomainChanged(domain, spec);
+                return scope.domainSweep(domain);
+            })).then(function (results) {
+                return results.every(Boolean) ? unit.commit() : null;
+            }).catch(function () { return null; });
         }
 
         /**
@@ -5216,8 +5294,8 @@
          */
         async function publishListAfterSameGenerationSweep(listKey, raw, domain, domainToken, readOrder, serverRead) {
             const pending = domain ? domainInvalidation.get(domain) : null;
-            if (pending && pending.generation === domainToken && pending.promise) {
-                await pending.promise;
+            if (pending && pending.generation === domainToken && pending.committed) {
+                await pending.committed;
             }
             await cacheListForDomain(listKey, raw, domain, domainToken, readOrder, serverRead);
         }

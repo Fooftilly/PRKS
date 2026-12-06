@@ -14,8 +14,8 @@
  * (browser-scope.js). Without a scope the cache is unavailable.
  *
  * Schema (version 1):
- *   entities  -- keyPath ["kind", "id"]    envelope: { kind, id, value, cachedAt, readOrder, readStart, sourceRevision, libraryEpoch, version, fence, tombstone? }
- *   lists     -- keyPath "listKey"          envelope: { listKey, value, cachedAt, readOrder, readStart, sourceRevision, libraryEpoch, version, fence, tombstone? }
+ *   entities  -- keyPath ["kind", "id"]    envelope: { kind, id, value, cachedAt, readOrder, readStart, readClock, sourceRevision, libraryEpoch, version, fence, tombstone? }
+ *   lists     -- keyPath "listKey"          envelope: { listKey, value, cachedAt, readOrder, readStart, readClock, sourceRevision, libraryEpoch, version, fence, tombstone? }
  *   metadata  -- keyPath "key"               small operational key/value (no private content):
  *                                            library_epoch, cache_clock, cleared_fence, kind_fence:<kind>
  *
@@ -603,9 +603,15 @@
                             return false;
                         }
                         envelope.readStart = orderRecord(op.serverRead.start);
+                        /* The cache clock the read began at: it began after
+                         * every envelope with a version up to this one. */
+                        envelope.readClock = isClock(op.serverRead.cacheStart) ? op.serverRead.cacheStart : null;
                         envelope.fence = fenceOf(held);
                     } else {
-                        if (op.type === 'merge') envelope.readStart = live(held) ? held.readStart || null : null;
+                        /* A merge keeps the clock of the content it builds on. */
+                        const base = op.type === 'merge' && live(held) ? held : null;
+                        if (op.type === 'merge') envelope.readStart = base ? base.readStart || null : null;
+                        envelope.readClock = base ? (isClock(base.readClock) ? base.readClock : null) : clock;
                         envelope.fence = clock;
                     }
                     envelope.version = clock;
@@ -881,7 +887,9 @@
             /* What this unit wrote, by entry: an envelope, or null once deleted. */
             const written = new Map();
             const swept = new Set();
-            const after = [];
+            /** @type {Array<() => void> | null} */
+            let after = [];
+            let committed = false;
             let closed = false;
             /* A read that failed: the unit decided without it and cannot commit. */
             let broken = false;
@@ -1040,30 +1048,38 @@
 
                 /** Runs `fn` once the unit committed, never otherwise. */
                 afterCommit(fn) {
-                    after.push(fn);
+                    if (after) after.push(fn);
+                    else if (committed) runAll([fn]);
                 },
 
                 /** @returns {Promise<'committed' | 'conflict' | 'newer' | 'failed'>} */
                 commit() {
                     open();
                     closed = true;
-                    if (broken) return Promise.resolve(FAILED);
-                    if (!ops.length) return Promise.resolve(COMMITTED).then(runAfter);
-                    return commit(Array.from(reads.values()), ops).then(function (outcome) {
-                        return outcome === COMMITTED ? runAfter(outcome) : outcome;
-                    });
+                    if (broken) return settle(FAILED);
+                    if (!ops.length) return settle(COMMITTED);
+                    return commit(Array.from(reads.values()), ops).then(settle);
                 },
             };
 
-            function runAfter(outcome) {
-                after.forEach(function (fn) {
+            /** @param {'committed' | 'conflict' | 'newer' | 'failed'} outcome */
+            function settle(outcome) {
+                const queued = after || [];
+                after = null;
+                committed = outcome === COMMITTED;
+                if (committed) runAll(queued);
+                return Promise.resolve(outcome);
+            }
+
+            /** @param {Array<() => void>} fns */
+            function runAll(fns) {
+                fns.forEach(function (fn) {
                     try {
                         fn();
                     } catch (_e) {
                         /* a follow-up never undoes the commit */
                     }
                 });
-                return outcome;
             }
 
             return api;

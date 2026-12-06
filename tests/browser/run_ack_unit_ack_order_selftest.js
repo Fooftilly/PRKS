@@ -1,0 +1,202 @@
+'use strict';
+/* #1681: an ACK reconciles every cache entry it touches as one unit. Tabs
+ * share one cache. A failed attempt writes nothing, and the retry finishes
+ * every entry before the operation retires. A read another tab stores while
+ * the handler runs is kept, with the ACK applied on top. A superseded ACK
+ * does not leave a body that a newer revision would vouch for. Each case
+ * checks the stored values and revisions, whether the operation retires,
+ * and what a fresh tab reads offline. */
+const strict = require('assert/strict');
+let checks = 0;
+const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },
+    { get: (_target, key) => (...args) => { checks += 1; return strict[key](...args); } });
+const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
+const { afterCacheCall, hookCache } = require('./lib/cache_faults.js');
+globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
+const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
+const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
+require('../../frontend/js/folder-state.js');
+const readOrder = require('./lib/read_order.js');
+
+const FOLDER = 'F-1';
+const FOLDERS = 'folders:index';
+const root = globalThis;
+
+/** Tabs of one browser over one cache. */
+function browser() {
+    const indexedDB = createFakeIndexedDBFactory({ ordered: true });
+    const tab = () => {
+        const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB });
+        const offline = createPrksOfflineRuntime({ store: cache, window: null, syncOrder: readOrder.syncOrder,
+            prksRequest: async () => { throw new TypeError('Failed to fetch'); } });
+        return { cache, offline };
+    };
+    return { tab };
+}
+
+/* A server answer as readThroughEntity stores it: its mark is taken before the request. */
+async function storeRead(tab, kind, id, value) {
+    const mark = await tab.offline.readMark();
+    return tab.cache.putEntity(kind, id, value, '', readOrder.watermark(), mark);
+}
+
+async function storeListRead(tab, key, value) {
+    const mark = await tab.offline.readMark();
+    return tab.cache.putList(key, value, '', readOrder.watermark(), mark);
+}
+
+const folderState = revision => {
+    const state = root.prksNewFolderState(FOLDER);
+    state.fields.private_notes = { revision };
+    return state;
+};
+const folderBody = private_notes => ({ id: FOLDER, title: 'Folder', private_notes });
+const remindersAck = revision => ({ code: 'ACKNOWLEDGED', folder_id: FOLDER, field: 'private_notes',
+    server_revision: revision, changed: true });
+
+async function offlineValue(world, kind, id) {
+    const fresh = world.tab();
+    const read = await fresh.offline.readThroughEntity(kind, id, '/api/test/' + id,
+        { preferCacheWhenOffline: true }).catch(() => null);
+    return read && read.source === 'cache' ? read.value : null;
+}
+
+/* The Folder state, row and detail are patched together. When the detail
+ * write fails, neither the state nor the row moves, so no reader pairs the
+ * new revision with the old text, and the retry patches all three. */
+async function aFailedAttemptWritesNothing() {
+    readOrder.install();
+    const world = browser();
+    const a = world.tab();
+    await storeRead(a, 'folder-state', FOLDER, folderState(0));
+    await storeRead(a, 'folder', FOLDER, folderBody('old'));
+    await storeListRead(a, FOLDERS, [folderBody('old')]);
+    const op = readOrder.operation({ payload: { field: 'private_notes', value: 'mine' } });
+    let failed = 0;
+    const unhook = hookCache(a.cache, 'putEntity', ([kind]) => {
+        if (kind !== 'folder') return undefined;
+        failed += 1;
+        return false;
+    });
+    assert.equal(await a.offline.reconcileFolderField(remindersAck(1), op), false, 'the operation stays queued');
+    unhook();
+    assert.ok(failed > 0, 'the detail write was attempted');
+    assert.equal((await a.cache.getEntity('folder-state', FOLDER)).value.fields.private_notes.revision, 0,
+        'the revision does not move without the text');
+    assert.equal((await a.cache.getList(FOLDERS)).value[0].private_notes, 'old', 'nor does the hierarchy row');
+    assert.equal((await a.cache.getEntity('folder', FOLDER)).value.private_notes, 'old');
+    assert.equal(await a.offline.reconcileFolderField(remindersAck(1), op), true, 'the retry retires');
+    assert.equal((await a.cache.getEntity('folder', FOLDER)).value.private_notes, 'mine');
+    assert.equal((await a.cache.getList(FOLDERS)).value[0].private_notes, 'mine');
+    assert.equal((await a.cache.getEntity('folder-state', FOLDER)).value.fields.private_notes.revision, 1);
+    assert.equal((await offlineValue(world, 'folder', FOLDER)).private_notes, 'mine',
+        'a fresh tab offline reads the acknowledged text');
+}
+
+/* Another tab stores a read of the detail while the ACK handler runs. The
+ * read began before the operation, so the ACK applies to it. The handler
+ * runs again on that read: its other change stays and the ACK is applied on
+ * top of it, never on the value the handler read first. */
+async function aReadStoredMeanwhileIsKept() {
+    readOrder.install();
+    const world = browser();
+    const [a, b] = [world.tab(), world.tab()];
+    await storeRead(a, 'folder-state', FOLDER, folderState(0));
+    await storeRead(a, 'folder', FOLDER, folderBody('old'));
+    const mark = await b.offline.readMark();
+    const order = readOrder.watermark();
+    const op = readOrder.operation({ payload: { field: 'private_notes', value: 'mine' } });
+    let between = () => b.cache.putEntity('folder', FOLDER, Object.assign(folderBody('old'), { title: 'Renamed' }),
+        '', order, mark);
+    const unhook = afterCacheCall(a.cache, 'getEntity', async ([kind]) => {
+        const write = between;
+        if (kind !== 'folder' || !write) return;
+        between = null;
+        await write();
+    });
+    assert.equal(await a.offline.reconcileFolderField(remindersAck(1), op), true);
+    unhook();
+    const held = (await a.cache.getEntity('folder', FOLDER)).value;
+    assert.deepEqual([held.title, held.private_notes], ['Renamed', 'mine'],
+        'the read stored meanwhile is kept, with the ACK applied');
+    const offline = await offlineValue(world, 'folder', FOLDER);
+    assert.deepEqual([offline.title, offline.private_notes], ['Renamed', 'mine'], 'a fresh tab offline reads both');
+    assert.equal((await a.cache.getEntity('folder-state', FOLDER)).value.fields.private_notes.revision, 1);
+}
+
+/* 4816143489: the ACK's first attempt fails. Another tab then stores the
+ * state at a newer revision, and an older GET stores the old body. The retry
+ * finds the ACK superseded. It MUST NOT retire with the old body cached: a
+ * Reminders editor would pair it with the newer revision and overwrite the
+ * newer text. */
+async function aSupersededRetryDropsAnUnpairedBody() {
+    readOrder.install();
+    const world = browser();
+    const [a, b, c] = [world.tab(), world.tab(), world.tab()];
+    await storeRead(a, 'folder-state', FOLDER, folderState(0));
+    const olderGet = await c.offline.readMark();
+    const op = readOrder.operation({ payload: { field: 'private_notes', value: 'mine' } });
+    const unhook = hookCache(a.cache, 'putEntity', ([kind]) => (kind === 'folder-state' ? false : undefined));
+    assert.equal(await a.offline.reconcileFolderField(remindersAck(1), op), false);
+    unhook();
+    await storeRead(b, 'folder-state', FOLDER, folderState(2));
+    assert.equal(await c.cache.putEntity('folder', FOLDER, folderBody('old'), '', readOrder.watermark(), olderGet),
+        true);
+    assert.equal(await a.offline.reconcileFolderField(remindersAck(1), op), true, 'the superseded ACK retires');
+    assert.equal((await a.cache.getEntity('folder-state', FOLDER)).value.fields.private_notes.revision, 2,
+        'the newer revision stays');
+    assert.equal(await a.cache.getEntity('folder', FOLDER), null, 'the body it cannot vouch for is gone');
+    assert.equal(await offlineValue(world, 'folder', FOLDER), null, 'a fresh tab offline does not read it');
+    /* A body read after the newer state is kept. */
+    await storeRead(b, 'folder', FOLDER, folderBody('newer'));
+    assert.equal(await a.offline.reconcileFolderField(remindersAck(1), op), true);
+    assert.equal((await a.cache.getEntity('folder', FOLDER)).value.private_notes, 'newer',
+        'a body read after the newer state is kept');
+}
+
+/* A Work delete sweeps Recent in a unit that then fails. The server change
+ * stands, so the sweep runs again on its own. Until a sweep deletes the
+ * stale list, the domain MUST stay blocked, also when a Recent open starts a
+ * newer generation of it. */
+async function anUncommittedSweepKeepsTheDomainBlocked() {
+    readOrder.install();
+    const world = browser();
+    const a = world.tab();
+    globalThis.prksIsRecentIndexShape = Array.isArray;
+    globalThis.prksMergeRecentOpen = (rows, result) => [{ id: result.work_id }, ...rows];
+    const settle = async () => { for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+    await storeListRead(a, 'recent:index', [{ id: 'GONE' }]);
+    const keepList = hookCache(a.cache, 'deleteList', ([key]) => (key === 'recent:index' ? false : undefined));
+    const unhook = hookCache(a.cache, 'deleteEntity', () => false);
+    assert.equal(await a.offline.reconcileDeletedWork({ work_id: 'GONE' }), false, 'the delete stays queued');
+    unhook();
+    assert.equal(await a.offline.reconcileRecentOpen({ work_id: 'W' }), true);
+    await settle();
+    assert.equal(a.offline.isDomainBlocked('recent'), true, 'a sweep that deleted nothing does not unblock');
+    assert.equal((await a.cache.getList('recent:index')).value.some(row => row.id === 'GONE'), true,
+        'the stale list is still stored');
+    keepList();
+    assert.equal(await a.offline.reconcileDeletedWork({ work_id: 'GONE' }), true, 'the replay retires');
+    await settle();
+    assert.equal(a.offline.isDomainBlocked('recent'), false, 'the committed sweep unblocks');
+    assert.equal(await a.cache.getList('recent:index'), null, 'the stale list is gone');
+
+    /* The unit fails, and the sweep on its own deletes the list. */
+    await storeListRead(a, 'recent:index', [{ id: 'GONE2' }]);
+    const again = hookCache(a.cache, 'deleteEntity', () => false);
+    assert.equal(await a.offline.reconcileDeletedWork({ work_id: 'GONE2' }), false);
+    again();
+    await settle();
+    assert.equal(await a.cache.getList('recent:index'), null, 'the sweep on its own deletes the list');
+    assert.equal(a.offline.isDomainBlocked('recent'), false, 'and then unblocks the domain');
+}
+
+async function main() {
+    await aFailedAttemptWritesNothing();
+    await aReadStoredMeanwhileIsKept();
+    await aSupersededRetryDropsAnUnpairedBody();
+    await anUncommittedSweepKeepsTheDomainBlocked();
+    console.log('All ' + checks + ' ACK unit: ACK ordering checks passed');
+}
+
+main().then(() => process.exit(0), error => { console.error(error); process.exit(1); });

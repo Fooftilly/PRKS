@@ -24,6 +24,7 @@ interface PrksEntityEnvelope<T = PrksRecord> {
   readonly cachedAt: number
   readonly readOrder?: PrksSyncOrder | null
   readonly readStart?: PrksSyncOrder | null
+  readonly readClock?: number | null
   readonly version?: number
   readonly fence?: number
 }
@@ -63,6 +64,7 @@ interface PrksListEnvelope<T = unknown> {
   readonly cachedAt: number
   readonly readOrder?: PrksSyncOrder | null
   readonly readStart?: PrksSyncOrder | null
+  readonly readClock?: number | null
   readonly version?: number
   readonly fence?: number
 }
