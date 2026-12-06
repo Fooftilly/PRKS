@@ -1333,7 +1333,8 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   prove. A domain sweep of an ACK unit keeps a server read that began after
   a commit later than the first reconcile of that ACK in the page, and its
   fence does not refuse such a read still in flight: that read already
-  includes the ACK. A retry or a replay of the same operation keeps
+  includes the ACK. The page's domain generation gate admits it on the same
+  evidence, after the sweep commits. A retry or a replay of the same operation keeps
   that cutoff, also after its unit committed, since the server returns the
   same ACK.
 - A cached Work holds each note body with the revision it was read with

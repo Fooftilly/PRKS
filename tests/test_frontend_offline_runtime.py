@@ -145,8 +145,8 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         # The generation bump and the fallback block must both be synchronous,
         # and must come before any IndexedDB work is scheduled: a stale domain
         # is ineligible the instant a canonical mutation is acknowledged.
-        self.assertLess(body.index("domainGeneration.set(key, next)"), block_at)
         self.assertLess(block_at, body.index("deleteEntitiesByKind"))
+        self.assertLess(body.index("setDomainGeneration(key, cutoff)"), body.index("deleteEntitiesByKind"))
         # Only the current generation may settle the domain, once the sweep committed.
         settle = "if (currentDomainGeneration(key) !== next) return;"
         self.assertIn(settle, body)

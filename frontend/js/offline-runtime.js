@@ -303,6 +303,11 @@
         // entity kinds + list keys that are invalidated together.
         /** @type {Map<string, number>} */
         const domainGeneration = new Map();
+        /* The cache clock each recent generation's change came before; null
+         * when unknown. A read begun after every one of them may publish. */
+        const DOMAIN_CUTOFFS = 32;
+        /** @type {Map<string, Map<number, number | null>>} */
+        const domainCutoffs = new Map();
         /** @type {Set<string>} */
         const blockedDomains = new Set();
         /* `promise` is the sweep as its own unit sees it; `committed` settles
@@ -379,8 +384,7 @@
          */
         function advanceDomainGeneration(domain) {
             const key = String(domain);
-            const next = currentDomainGeneration(key) + 1;
-            domainGeneration.set(key, next);
+            const next = setDomainGeneration(key, null);
             const pending = domainInvalidation.get(key);
             if (pending && pending.committed && blockedDomains.has(key)) {
                 const committed = pending.committed.then(function (ok) {
@@ -397,15 +401,60 @@
             return next;
         }
 
-        /** A read may publish its result only from the domain generation it began in.
+        /** @param {string} key @param {number | null} cutoff @returns {number} */
+        function setDomainGeneration(key, cutoff) {
+            const next = currentDomainGeneration(key) + 1;
+            domainGeneration.set(key, next);
+            const cutoffs = domainCutoffs.get(key) || new Map();
+            cutoffs.set(next, isSafeInteger(cutoff) ? cutoff : null);
+            cutoffs.delete(next - DOMAIN_CUTOFFS);
+            domainCutoffs.set(key, cutoffs);
+            return next;
+        }
+
+        /** Whether a read begun in `capturedGeneration` began after the change
+         * of every later generation of `domain`.
+         * @param {string} key
+         * @param {number} capturedGeneration
+         * @param {PrksServerRead | null | undefined} serverRead
+         */
+        function readAfterGenerations(key, capturedGeneration, serverRead) {
+            const start = serverRead ? serverRead.cacheStart : null;
+            const cutoffs = domainCutoffs.get(key);
+            if (!isSafeInteger(start) || !cutoffs) return false;
+            for (let generation = capturedGeneration + 1; generation <= currentDomainGeneration(key); generation += 1) {
+                const cutoff = cutoffs.get(generation);
+                if (!isSafeInteger(cutoff) || Number(start) <= Number(cutoff)) return false;
+            }
+            return true;
+        }
+
+        /** A read may publish its result only from the domain generation it
+         * began in, or when it began after the change of each later one.
          * @param {string} domain
          * @param {number} capturedGeneration
+         * @param {PrksServerRead | null} [serverRead]
          */
-        function domainCacheEligible(domain, capturedGeneration) {
+        function domainCacheEligible(domain, capturedGeneration, serverRead) {
             if (!domain) return true;
             const key = String(domain);
-            if (capturedGeneration !== currentDomainGeneration(key)) return false;
+            if (capturedGeneration !== currentDomainGeneration(key) &&
+                !readAfterGenerations(key, capturedGeneration, serverRead)) return false;
             return !blockedDomains.has(key);
+        }
+
+        /** Settles once the sweep a newer read waits on is durable.
+         * @param {string} domain
+         * @param {number} capturedGeneration
+         * @param {PrksServerRead | null | undefined} serverRead
+         * @returns {Promise<unknown>}
+         */
+        function newerSweepSettled(domain, capturedGeneration, serverRead) {
+            const key = String(domain || '');
+            if (!domain || capturedGeneration === currentDomainGeneration(key) ||
+                !readAfterGenerations(key, capturedGeneration, serverRead)) return Promise.resolve();
+            const pending = domainInvalidation.get(key);
+            return pending && pending.committed ? pending.committed : Promise.resolve();
         }
 
         /** @param {string} next */
@@ -4709,11 +4758,13 @@
              * @param {PrksServerRead} serverRead
              * @returns {Promise<boolean>}
              */
-            function cacheEntityForDomain(kind, id, value, coherenceToken, domain, domainToken, readOrder, serverRead) {
-                if (!domainCacheEligible(domain, domainToken)) return Promise.resolve(false);
+            async function cacheEntityForDomain(kind, id, value, coherenceToken, domain, domainToken, readOrder,
+                serverRead) {
+                await newerSweepSettled(domain, domainToken, serverRead);
+                if (!domainCacheEligible(domain, domainToken, serverRead)) return false;
                 return cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrder, serverRead).then(function (ok) {
                     if (!ok) return false;
-                    if (domainCacheEligible(domain, domainToken)) return true;
+                    if (domainCacheEligible(domain, domainToken, serverRead)) return true;
                     ineligibleEntities.add(entityKey(kind, id));
                     entityFenceOwners.delete(entityKey(kind, id));
                     void invalidateEntity(kind, id);
@@ -4731,14 +4782,15 @@
              * @param {{ readonly readClock?: number | null } | null} [basis] the cached list `value` was patched from
              * @returns {Promise<boolean>}
              */
-            function cacheListForDomain(listKey, value, domain, domainToken, readOrder, serverRead, basis) {
-                if (!store || typeof store.putList !== 'function') return Promise.resolve(false);
-                if (!domainCacheEligible(domain, domainToken)) return Promise.resolve(false);
+            async function cacheListForDomain(listKey, value, domain, domainToken, readOrder, serverRead, basis) {
+                if (!store || typeof store.putList !== 'function') return false;
+                await newerSweepSettled(domain, domainToken, serverRead);
+                if (!domainCacheEligible(domain, domainToken, serverRead)) return false;
                 try {
                     return Promise.resolve(store.putList(listKey, value, '', readOrder || null, serverRead, basis || null))
                         .then(function (ok) {
                             if (!ok) return false;
-                            if (domainCacheEligible(domain, domainToken)) {
+                            if (domainCacheEligible(domain, domainToken, serverRead)) {
                                 afterCommit(function () { ineligibleLists.delete(listKey); });
                                 return true;
                             }
@@ -4768,8 +4820,6 @@
             function markDomainChanged(domain, spec) {
                 const key = String(domain);
                 const given = spec && typeof spec === 'object' ? spec : {};
-                const next = currentDomainGeneration(key) + 1;
-                domainGeneration.set(key, next);
                 blockedDomains.add(key);
                 const before = domainInvalidation.get(key);
                 /* This sweep settles the domain, so it also owes what an earlier
@@ -4788,6 +4838,7 @@
                 const cutoff = cutoffs.every(isSafeInteger) ? Math.max(...cutoffs.map(Number)) : null;
                 /** @type {PrksDomainSpec} */
                 const options3 = { entityKinds: kinds, listKeys, since: cutoff };
+                const next = setDomainGeneration(key, cutoff);
                 const sweep = SWEEP_PREFIX + (sweepCount += 1);
                 latestSweeps.set(key, sweep);
                 unsweptDomains.delete(key);
