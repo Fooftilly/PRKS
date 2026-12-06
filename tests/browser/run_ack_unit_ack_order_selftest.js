@@ -1057,6 +1057,58 @@ async function aReplayInTheSameTabAdmitsReadsBegunAfterTheFirstReconcile() {
     assert.equal(await fresh.getEntity('argument', 'B'), null, 'but not a detail read before the first reconcile');
 }
 
+/* As above, but the answers arrive while the replay reconciles, so their
+ * writes are in progress when it starts its sweep. They stay. */
+async function aSweepStartedDuringAFreshWriteKeepsIt() {
+    readOrder.install();
+    const indexedDB = createFakeIndexedDBFactory({ ordered: true });
+    const answers = new Map();
+    const asked = new Map();
+    const cacheOf = () => createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB });
+    const cache = cacheOf();
+    const offline = createPrksOfflineRuntime({ store: cache, window: null, syncOrder: readOrder.syncOrder,
+        prksRequest: path => new Promise(resolve => {
+            answers.set(path, resolve);
+            (asked.get(path) || (() => {}))();
+        }) });
+    const requested = path => new Promise(resolve => {
+        if (answers.has(path)) resolve();
+        else asked.set(path, resolve);
+    });
+    const answer = (path, value) => answers.get(path)({ ok: true, status: 200, json: async () => value });
+    const newer = root.prksNewPositionState('P');
+    newer.fields.name.revision = 2;
+    await storeRead({ cache, offline }, 'position-state', 'P', newer);
+    const op = readOrder.operation({ op_id: 'rename-P-during-write', base_revision: 0,
+        payload: { field: 'name', value: 'New' } });
+    const ack = { position_id: 'P', field: 'name', server_revision: 1, changed: true };
+    assert.equal(await offline.reconcilePositionField(ack, op), true, 'the first reconcile commits');
+    await new Promise(resolve => setTimeout(resolve, 50));
+    await cache.putEntity('folder', 'Y', { id: 'Y' }, '', null);
+    const list = offline.readThroughList('arguments:index', '/api/arguments', { domain: 'arguments',
+        validate: Array.isArray });
+    const detail = offline.readThroughEntity('argument', 'A', '/api/arguments/A', { domain: 'arguments' });
+    await requested('/api/arguments');
+    await requested('/api/arguments/A');
+    let open = () => {};
+    const swept = new Promise(resolve => { open = resolve; });
+    const unhooks = [
+        hookCache(cache, 'deleteList', async ([key]) => { if (key === 'arguments:index') open(); }),
+        hookCache(cache, 'putList', async ([key]) => { if (key === 'arguments:index') await swept; }),
+        hookCache(cache, 'putEntity', async ([kind]) => { if (kind === 'argument') await swept; }),
+    ];
+    answer('/api/arguments', [{ id: 'A' }]);
+    answer('/api/arguments/A', { id: 'A' });
+    assert.equal((await list).source, 'server');
+    assert.equal((await detail).source, 'server');
+    assert.equal(await offline.reconcilePositionField(ack, op), true, 'the replay retires');
+    unhooks.forEach(fn => fn());
+    await new Promise(resolve => setTimeout(resolve, 50));
+    const fresh = cacheOf();
+    assert.notEqual(await fresh.getList('arguments:index'), null, 'a new tab reads the index');
+    assert.notEqual(await fresh.getEntity('argument', 'A'), null, 'and the detail');
+}
+
 /* A replay keeps its cutoff only when the ACK unit learns its op_id, so
  * every queue handler passes its operation on. */
 async function everyHandlerNamesItsOperation() {
@@ -1114,6 +1166,7 @@ async function main() {
     await aReplayAfterACommitKeepsTheCutoff();
     await aReplayAdmitsReadsBegunAfterTheFirstReconcile();
     await aReplayInTheSameTabAdmitsReadsBegunAfterTheFirstReconcile();
+    await aSweepStartedDuringAFreshWriteKeepsIt();
     await everyHandlerNamesItsOperation();
     console.log('All ' + checks + ' ACK unit: ACK ordering checks passed');
 }

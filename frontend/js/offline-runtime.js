@@ -443,6 +443,20 @@
             return !blockedDomains.has(key);
         }
 
+        /** Whether a stored read may stay. A pending sweep of a later
+         * generation keeps a read begun after its cutoff, so its block does
+         * not make the write stale.
+         * @param {string} domain
+         * @param {number} capturedGeneration
+         * @param {PrksServerRead | null | undefined} serverRead
+         */
+        function storedReadStays(domain, capturedGeneration, serverRead) {
+            if (domainCacheEligible(domain, capturedGeneration, serverRead)) return true;
+            const key = String(domain);
+            return capturedGeneration !== currentDomainGeneration(key) &&
+                readAfterGenerations(key, capturedGeneration, serverRead);
+        }
+
         /** Settles once the sweep a newer read waits on is durable.
          * @param {string} domain
          * @param {number} capturedGeneration
@@ -4764,7 +4778,7 @@
                 if (!domainCacheEligible(domain, domainToken, serverRead)) return false;
                 return cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrder, serverRead).then(function (ok) {
                     if (!ok) return false;
-                    if (domainCacheEligible(domain, domainToken, serverRead)) return true;
+                    if (storedReadStays(domain, domainToken, serverRead)) return true;
                     ineligibleEntities.add(entityKey(kind, id));
                     entityFenceOwners.delete(entityKey(kind, id));
                     void invalidateEntity(kind, id);
@@ -4790,7 +4804,7 @@
                     return Promise.resolve(store.putList(listKey, value, '', readOrder || null, serverRead, basis || null))
                         .then(function (ok) {
                             if (!ok) return false;
-                            if (domainCacheEligible(domain, domainToken, serverRead)) {
+                            if (storedReadStays(domain, domainToken, serverRead)) {
                                 afterCommit(function () { ineligibleLists.delete(listKey); });
                                 return true;
                             }
