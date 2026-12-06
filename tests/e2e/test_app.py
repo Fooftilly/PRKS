@@ -13677,8 +13677,10 @@ class WorkCreateWorkflowTests(_BrowserE2E):
             titles = page.evaluate("async () => (await fetchWorks()).map(w => w.title)")
             self.assertNotIn("E2E Stale Folder Work", titles)
         finally:
+            # The draft write names the deleted Folder: FOLDER_NOT_FOUND is a 409.
             collector.console_errors[:] = [
-                e for e in collector.console_errors if "404 (Not Found)" not in e
+                e for e in collector.console_errors
+                if not ("409 (Conflict)" in e and "/api/processing-items/" in e)
             ]
 
     def test_escape_layers_cancel_and_fresh_reopen(self):
