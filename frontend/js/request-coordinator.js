@@ -947,9 +947,16 @@
             const reportReachability = pol.reportReachability !== false;
             const cacheKey = readDedupeKey(method, parsed, opts);
 
+            /* A caller that caches the answer needs the start of the request
+             * it reads. It never shares one whose starter gave none. */
+            const startEvidence = pol.startEvidence === undefined ? null : pol.startEvidence;
+            const shares = function (entry) {
+                return startEvidence === null || entry.startEvidence !== null;
+            };
+
             if (ttl > 0 && dedupeEnabled) {
                 const cached = cacheGet(cacheKey, now());
-                if (cached) {
+                if (cached && shares(cached)) {
                     counts.burstCacheHits += 1;
                     counts.completed += 1;
                     try {
@@ -961,7 +968,7 @@
                 }
             }
 
-            if (dedupeEnabled && inFlightReads[cacheKey]) {
+            if (dedupeEnabled && inFlightReads[cacheKey] && shares(inFlightReads[cacheKey])) {
                 counts.dedupeJoins += 1;
                 return addReadSubscriber(inFlightReads[cacheKey], callerSignal, true);
             }
@@ -974,7 +981,7 @@
                 error: null,
                 cancelled: false,
                 dedupeKey: dedupeEnabled ? cacheKey : '',
-                startEvidence: pol.startEvidence === undefined ? null : pol.startEvidence,
+                startEvidence: startEvidence,
             };
             if (dedupeEnabled) inFlightReads[cacheKey] = flight;
             const consumer = addReadSubscriber(flight, callerSignal);
