@@ -146,13 +146,14 @@ export function argumentTargetPickerItems(
     const id = String(argument?.id || '')
     if (!id || id === selfId) continue
     const argumentKind = argument.kind === 'stance' ? 'stance' : 'argument'
+    const kind = t(argumentKind === 'stance' ? 'arguments.kind.stance' : 'arguments.kind.argument')
     out.push({
       id,
       label: argument.name || id,
-      kind: t(argumentKind === 'stance' ? 'arguments.kind.stance' : 'arguments.kind.argument'),
+      kind,
       argumentKind,
       pickType: 'argument',
-      haystack: `${argument.name || ''} ${id} ${argument.kind || ''}`,
+      haystack: `${argument.name || ''} ${id} ${argumentKind} ${kind}`,
     })
   }
   return out

@@ -236,6 +236,7 @@ describe('Argument intents', () => {
     try {
       const shown = [...argumentTargetPickerItems([{ id: 'A2', name: 'Other', kind: 'stance' }], [{ id: 'P1' }], ''), ...argumentSourcePickerItems([{ id: 'W1' }])]
       expect(shown.every((item) => item.kind.includes('⟦'))).toBe(true)
+      expect(shown[1]?.haystack).toContain(shown[1]?.kind)
     } finally {
       window.prksI18n!.setPreference('en')
     }

@@ -49,7 +49,7 @@ const filteredChoices = computed(() => {
   const query = addQuery.value.trim().toLowerCase()
   const rows = !query
     ? choices.value
-    : choices.value.filter((row) => row.title.toLowerCase().includes(query))
+    : choices.value.filter((row) => workTitleText(row.title).toLowerCase().includes(query))
   return rows.slice(0, 30)
 })
 
