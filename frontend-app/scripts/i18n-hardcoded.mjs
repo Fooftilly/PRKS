@@ -132,8 +132,7 @@ function htmlTextPieces(html) {
   const pieces = []
   let text = ''
   let i = 0
-  // An expression (`\0`) may hold whole attributes, so it ends a name like whitespace.
-  const space = (c) => c === ' ' || c === '\n' || c === '\t' || c === '\r' || c === '\f' || c === '\0'
+  const space = (c) => c === ' ' || c === '\n' || c === '\t' || c === '\r' || c === '\f'
   while (i < html.length) {
     if (html.startsWith('<!--', i)) {
       const end = html.indexOf('-->', i + 4)
@@ -156,8 +155,14 @@ function htmlTextPieces(html) {
         i += 1
         continue
       }
+      // An expression that starts an attribute may hold whole attributes; one inside a name makes it unknown.
+      if (html[i] === '\0') {
+        i += 1
+        continue
+      }
       let name = ''
       while (i < html.length && !space(html[i]) && !'/>='.includes(html[i])) name += html[i++]
+      const known = name !== '' && !name.includes('\0')
       while (space(html[i] ?? '')) i += 1
       if (html[i] !== '=') continue
       i += 1
@@ -171,11 +176,12 @@ function htmlTextPieces(html) {
       } else {
         while (i < html.length && !space(html[i]) && html[i] !== '>') value += html[i++]
       }
+      if (!known) continue
       attributes.set(name.toLowerCase(), value)
-      if (HTML_USER_ATTRIBUTES.has(name.toLowerCase())) pieces.push(value)
+      if (HTML_USER_ATTRIBUTES.has(name.toLowerCase())) pieces.push(...value.split('\0'))
     }
     if (tag === 'input' && INPUT_CAPTION_TYPES.has((attributes.get('type') ?? '').toLowerCase()) && attributes.has('value')) {
-      pieces.push(attributes.get('value'))
+      pieces.push(...attributes.get('value').split('\0'))
     }
     i += 1
   }

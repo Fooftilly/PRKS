@@ -115,6 +115,18 @@ function g() { return '<input type="hidden" value="Hidden token"><input type="bu
     ])
   })
 
+  it('keep an expression in an attribute name or unquoted value inside that attribute', () => {
+    const js = `
+el.innerHTML = \`<i data-\${prefix}aria-label="Internal" \${name}="Dynamic name" title\${suffix}=Inner></i>\`;
+el.innerHTML = \`<button aria-label=\${label} title="Close panel"></button>\`;
+el.innerHTML = \`<button aria-label= \${label} alt=Cover title=Open\${count}></button>\`;
+el.innerHTML = \`<button \${attrs} \${more}title="Hide panel"></button>\`;
+`
+    expect(texts(scanner.scanScript(js, { fileName: 'x.js' }))).toEqual([
+      'Close panel', 'Cover', 'Open', 'Hide panel',
+    ])
+  })
+
   it('find untranslated page text and honour data-i18n hosts', () => {
     const html = '<body><h3 data-i18n="a.b"></h3><button aria-label="More tabs" data-i18n-attr="title:a.c"></button><p>Loading</p></body>'
     expect(texts(scanner.scanHtml(html))).toEqual(['More tabs', 'Loading'])
