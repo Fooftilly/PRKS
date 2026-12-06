@@ -3,6 +3,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import uiSource from '../../../../frontend/js/ui.js?raw'
+import noteSaveSource from '../../../../frontend/js/note-save.js?raw'
 import metadataEditorSource from '../../../../frontend/js/work-metadata-editor.js?raw'
 import metadataStateSource from '../../../../frontend/js/work-metadata-state.js?raw'
 import syncReconcileSource from '../../../../frontend/js/sync-reconcile.js?raw'
@@ -154,6 +155,7 @@ function editorState(ctx: WorkCtx, name: string): EditorState {
 beforeAll(() => {
   panelWindow.eval(ownerResourceSource)
   panelWindow.eval(tabContextSource)
+  panelWindow.eval(noteSaveSource)
   panelWindow.eval(uiSource)
   panelWindow.eval(syncReconcileSource)
   panelWindow.eval(metadataStateSource)

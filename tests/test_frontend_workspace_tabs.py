@@ -331,7 +331,7 @@ class FrontendWorkspaceTabsTests(unittest.TestCase):
         self.assertLess(effects.find("updateTabOverflow()"), effects.find("revealWorkspaceTab("))
         kind = src[src.find("function tabStatusKind") : src.find("function statusLabel")]
         self.assertLess(kind.find("return 'error'"), kind.find("return 'saving'"))
-        self.assertLess(kind.find("return 'saving'"), kind.find("return 'drafting'"))
+        self.assertIn("return view ? view.tab : ''", kind)
         self.assertIn("prks-workspace-canvas", tiling)
         self.assertIn("observedCanvas", tiling)
         frame = _read(
@@ -425,7 +425,7 @@ class FrontendWorkspaceTabsTests(unittest.TestCase):
         self.assertIn("prksFlushPendingWorkResearchNotes", works)
         self.assertIn("prksSaveWorkNoteDurably", works)
         self.assertIn("latestSaveToken", works)
-        self.assertIn("saveSequence", works)
+        self.assertIn("prksNoteSave.beginSave", works)
 
     def test_dirty_draft_leave_contract_is_central_and_async(self):
         app = _read(_APP)

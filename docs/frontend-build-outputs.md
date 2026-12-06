@@ -33,7 +33,7 @@ A change to an island source or lockfile MUST commit the rebuilt outputs in the 
 | Output | Built by | Inputs |
 | --- | --- | --- |
 | `frontend/vue/prks-vue.js`, `frontend/vue/BUILD-MANIFEST.json`, `frontend/vue/THIRD_PARTY_LICENSES.md` | `npm run build --prefix frontend-app` | `frontend-app/src/**`, `frontend-app/package-lock.json`, Vite configuration, `frontend-app/THIRD_PARTY_LICENSES.md` |
-| `frontend/js/workspace-model.js`, `work-route-projection.js`, `search-query-codec.js`, `tab-leave.js`, `owner-resource.js`, `editor-recovery.js`, `route-model.js`, `sync-reconcile.js`, `i18n.js` | the same `frontend-app` build (`scripts/build-*.mjs`) | TypeScript entries under `frontend-app/src/` |
+| `frontend/js/workspace-model.js`, `work-route-projection.js`, `search-query-codec.js`, `tab-leave.js`, `owner-resource.js`, `editor-recovery.js`, `route-model.js`, `sync-reconcile.js`, `note-save.js`, `i18n.js` | the same `frontend-app` build (`scripts/build-*.mjs`) | TypeScript entries under `frontend-app/src/` |
 | `frontend/vendor/dompurify/`, `easymde/`, `codemirror/`, `lucide/`, `citeproc/`, `idb/`, `swagger-ui/` | `npm run build --prefix tools/frontend-vendor` | `tools/frontend-vendor/package-lock.json` |
 | `frontend/vendor/cytoscape/` | `npm run build --prefix tools/research-graph` | `tools/research-graph/package-lock.json` |
 | `frontend/vendor/prks-pdf-viewer/` | `npm run build --prefix tools/pdf-viewer`, then `npm run guard --prefix tools/pdf-viewer` | `tools/pdf-viewer/package-lock.json`, `tools/pdf-viewer/src/**`, `tools/pdf-viewer/patches/**` |

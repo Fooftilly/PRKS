@@ -849,11 +849,14 @@
 
         /** Where the durable queue and the shared cache stood before a server
          * GET. The cache refuses the answer when another write fenced its key
-         * after this mark (offline-store.js `commit`).
+         * after this mark (offline-store.js `commit`). `entity`: the read's
+         * entity and its coherence token, so the mark names this page's
+         * pending drop of it.
+         * @param {{ kind: string, id: string, token: number }} [entity]
          * @returns {Promise<PrksServerRead>}
          */
-        function readMark() {
-            const mark = readMarkNow();
+        function readMark(entity) {
+            const mark = entity ? readMarkFor('', 0, entity) : readMarkNow();
             return mark instanceof Promise ? mark : Promise.resolve(mark);
         }
 
@@ -5814,9 +5817,11 @@
     function prksOfflineCacheServerEntity(kind, id, value, mark) {
         return production.cacheServerEntity(kind, id, value, mark);
     }
-    /** Take before a server GET whose answer goes to prksOfflineCacheServerEntity. */
-    function prksOfflineReadMark() {
-        return production.readMark();
+    /** Take before a server GET whose answer goes to prksOfflineCacheServerEntity.
+     * @param {{ kind: string, id: string, token: number }} [entity]
+     */
+    function prksOfflineReadMark(entity) {
+        return production.readMark(entity);
     }
     /**
      * @param {string} kind

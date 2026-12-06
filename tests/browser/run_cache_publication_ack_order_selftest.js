@@ -476,6 +476,25 @@ async function aWorkRefreshIsAServerRead() {
     assert.equal(opened && opened.value.research_note_revision, 2, 'a fresh offline tab reads revision 2');
 }
 
+/* A Work refresh marked while this tab still drops the Work is newer than
+ * the drop. Its answer is cached once the drop commits. */
+async function aRefreshBegunDuringItsDropIsCached() {
+    const world = await browser();
+    const a = world.fastTab();
+    assert.equal(await a.cache.putEntity('work', WORK, workBody('A', 1), '', null), true);
+    const token = a.offline.markEntityChanged('work', WORK);
+    const mark = await a.offline.readMark({ kind: 'work', id: WORK, token });
+    assert.equal(await a.offline.cacheServerEntityIfCurrent('work', WORK, workBody('B', 2), token, mark), true);
+    await settle();
+    assert.equal((await a.cache.getEntity('work', WORK)).value.text_content, 'B', 'the refresh is stored');
+    const opened = await world.offlineTab().offline.readThroughEntity('work', WORK, '/api/works/' + WORK,
+        { preferCacheWhenOffline: true }).catch(() => null);
+    assert.equal(opened && opened.value.text_content, 'B', 'a fresh offline tab reads the refresh');
+    const later = a.offline.markEntityChanged('work', WORK);
+    assert.equal(await a.offline.cacheServerEntityIfCurrent('work', WORK, workBody('C', 3), later, mark), false,
+        'a drop begun after the mark still refuses it');
+}
+
 /* A drop that could not delete the Work leaves its old body, fenced, in the
  * cache. A later answer whose request start is unknown is refused there, so
  * this tab MUST keep the Work hidden: the cache still holds the old body. */
@@ -554,6 +573,7 @@ async function main() {
     await aReadAfterADropAndASweepIsCached();
     await aSweptWriteFencesOnlyItsOwnWork();
     await aWorkRefreshIsAServerRead();
+    await aRefreshBegunDuringItsDropIsCached();
     await aRefusedReadKeepsTheDropHidden();
     await aReadDoesNotJoinAnUnmarkedRequest();
     console.log('All ' + checks + ' cache publication ACK ordering checks passed');

@@ -48,7 +48,10 @@ function setUp(entityType) {
         querySelectorAll: (selector) => (selector === "[data-i18n]" && statusEl.dataset.i18n ? [statusEl] : []),
     };
     const timers = [];
-    const window = { setTimeout: (fn) => { timers.push(fn); return timers.length; } };
+    const window = {
+        setTimeout: (fn) => { timers.push(fn); return timers.length; },
+        prksNoteSave: require("../../frontend/js/note-save.js"),
+    };
     const queue = { rows: [], reads: 0 };
     const family = {
         entityType,
@@ -118,10 +121,11 @@ function remountedDraftSettlesAfterLanguageChange(entityType) {
     const { fns, editor, repaint, status } = setUp(entityType);
     i18n.setPreference("en-XA");
     const settled = { entityId: "E-1" };
-    const current = {
-        entityId: "E-1", ownerTabId: "tab", promise: null, editGeneration: 0,
-        draftText: "Buy ink", dirty: true, state: "drafting",
-    };
+    const noteSave = require("../../frontend/js/note-save.js");
+    const current = Object.assign(noteSave.createNoteSave(""), {
+        entityId: "E-1", ownerTabId: "tab", promise: null, dirty: true,
+    });
+    noteSave.restoreNote(current, "Buy ink", 0, "drafting");
     editor.ctx.ui.privateNoteSession = current;
     fns.prksPrivateNotesSetStatus(editor, "notes.reminders.drafting");
     repaint("en");

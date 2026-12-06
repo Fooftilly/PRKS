@@ -4,6 +4,7 @@ import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import workNotesStateClassic from '../../../../frontend/js/work-notes-state.js?raw'
 import syncReconcileSource from '../../../../frontend/js/sync-reconcile.js?raw'
 import uiClassicSource from '../../../../frontend/js/ui.js?raw'
+import noteSaveSource from '../../../../frontend/js/note-save.js?raw'
 import { registerWorkPrivateNotesBridge, resetWorkPrivateNotesForTests } from './private-note-session'
 
 // The notes state loads the shared ACK core as the page does, from its global.
@@ -19,7 +20,7 @@ type WorkRecord = {
 
 type NoteSession = {
   workId: string
-  draftText: string
+  text: string
   dirty: boolean
   state: string
   retired: boolean
@@ -172,6 +173,7 @@ function notesField(owner: WorkCtx, workId: string) {
 beforeAll(() => {
   panelWindow.eval(ownerResourceSource)
   panelWindow.eval(tabContextSource)
+  panelWindow.eval(noteSaveSource)
   panelWindow.eval(uiSource)
   registerWorkPrivateNotesBridge(window)
 })
@@ -204,7 +206,7 @@ describe('work private notes session', () => {
 
     workspace.focusedTabId = 'tab-b'
     expect(panelWindow.prksPrivateNotesTextForEntity('work', 'work-a', '')).toBe('')
-    expect(ownerA.ui.workPrivateNoteSession?.draftText).toBe('Remember A')
+    expect(ownerA.ui.workPrivateNoteSession?.text).toBe('Remember A')
 
     const saves: SaveCall[] = []
     let releaseSave: (result: { code: string }) => void = () => {}
@@ -221,12 +223,12 @@ describe('work private notes session', () => {
     const notesB = notesField(ownerB, 'work-a')
     panelWindow.initPrksPrivateNotesEditor('work', 'work-a', ownerB)
     expect(notesB.value).toBe('')
-    expect(ownerB.ui.workPrivateNoteSession?.draftText).toBe('')
+    expect(ownerB.ui.workPrivateNoteSession?.text).toBe('')
     notesB.value = 'Remember B'
     notesB.dispatchEvent(new Event('input', { bubbles: true }))
     expect(notesB.value).toBe('Remember B')
-    expect(ownerB.ui.workPrivateNoteSession?.draftText).toBe('Remember B')
-    expect(ownerA.ui.workPrivateNoteSession?.draftText).toBe('Remember A')
+    expect(ownerB.ui.workPrivateNoteSession?.text).toBe('Remember B')
+    expect(ownerA.ui.workPrivateNoteSession?.text).toBe('Remember A')
     expect(ownerA.ui.workPrivateNoteSession?.ownerTabId).not.toBe(ownerB.ui.workPrivateNoteSession?.ownerTabId)
 
     releaseSave({ code: 'saved' })
@@ -311,7 +313,7 @@ describe('work private notes session', () => {
     await flushMicrotasks()
     expect(saves).toHaveLength(1)
     expect(rebound.value).toBe('Stay on the old generation')
-    expect(ownerA.ui.workPrivateNoteSession?.draftText).toBe('Stay on the old generation')
+    expect(ownerA.ui.workPrivateNoteSession?.text).toBe('Stay on the old generation')
     expect(ownerA.ui.workPrivateNoteSession?.ownerGeneration).toBe(ownerA.generation)
   })
 
@@ -445,7 +447,7 @@ describe('work private notes session', () => {
     notesField(ownerA, 'work-b')
     panelWindow.initPrksPrivateNotesEditor('work', 'work-b', ownerA)
     expect(ownerA.ui.workPrivateNoteSession?.workId).toBe('work-b')
-    expect(ownerA.ui.workPrivateNoteSession?.draftText).toBe('')
+    expect(ownerA.ui.workPrivateNoteSession?.text).toBe('')
 
     releaseSave({ code: 'unavailable' })
     await pending
@@ -456,7 +458,7 @@ describe('work private notes session', () => {
     const returned = notesField(ownerA, 'work-a')
     panelWindow.initPrksPrivateNotesEditor('work', 'work-a', ownerA)
     expect(returned.value).toBe('Do not drop')
-    expect(ownerA.ui.workPrivateNoteSession?.draftText).toBe('Do not drop')
+    expect(ownerA.ui.workPrivateNoteSession?.text).toBe('Do not drop')
     expect(ownerA.ui.workPrivateNoteSession?.ownerGeneration).toBe(ownerA.generation)
     expect(ownerA.ui.workPrivateNoteSession?.ownerGeneration).not.toBe(startedGeneration)
 
@@ -465,8 +467,8 @@ describe('work private notes session', () => {
     const notesB = notesField(ownerB, 'work-a')
     panelWindow.initPrksPrivateNotesEditor('work', 'work-a', ownerB)
     expect(notesB.value).not.toBe('Do not drop')
-    expect(ownerB.ui.workPrivateNoteSession?.draftText).not.toBe('Do not drop')
-    expect(ownerA.ui.workPrivateNoteSession?.draftText).toBe('Do not drop')
+    expect(ownerB.ui.workPrivateNoteSession?.text).not.toBe('Do not drop')
+    expect(ownerA.ui.workPrivateNoteSession?.text).toBe('Do not drop')
   })
 
   it('does not flush a reminder again after the in-flight save succeeds', async () => {
@@ -514,7 +516,7 @@ describe('work private notes session', () => {
     await flushMicrotasks()
     expect(carried.ownerA.ui.workPrivateNoteSession?.dirty).toBe(false)
     expect(carried.ownerA.ui.workPrivateNoteSession?.state).toBe('committed')
-    expect(carried.ownerA.ui.workPrivateNoteSession?.draftText).toBe('Already saved')
+    expect(carried.ownerA.ui.workPrivateNoteSession?.text).toBe('Already saved')
     expect(carried.ownerA.getResource('privateNotesEditor')?.dirty).toBe(false)
     panelWindow.prksFlushPendingPrivateNotes(carried.ownerA)
     await flushMicrotasks()
@@ -558,7 +560,7 @@ describe('work private notes owner lifetime', () => {
     expect(ownerA.timers.size).toBe(0)
     notes.value = 'Typed into the parked field'
     notes.dispatchEvent(new Event('input', { bubbles: true }))
-    expect(ownerA.ui.workPrivateNoteSession?.draftText).toBe('Unflushed')
+    expect(ownerA.ui.workPrivateNoteSession?.text).toBe('Unflushed')
     expect(ownerA.ui.workPrivateNoteSession?.dirty).toBe(true)
 
     expect(ownerA.resume(parking())).toBe(true)
