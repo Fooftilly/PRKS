@@ -317,6 +317,7 @@ async function durableSaveThroughObservedBaseCancels() {
 function ensureWorksEnqueueLoaded() {
     if (typeof globalThis.prksEnqueueWorkResearchNotesSave === 'function') return;
     globalThis.window = globalThis;
+    globalThis.prksNoteSave = require('../../frontend/js/note-save.js');
     if (!globalThis.document) {
         globalThis.document = {
             documentElement: { classList: { contains: () => false, toggle: () => {} } },
@@ -363,14 +364,6 @@ async function enqueuePathAtoBtoACancels() {
     let editorText = 'A';
     const notes = {
         editor: { value: () => editorText },
-        editGeneration: 0,
-        saveSequence: 0,
-        latestSaveToken: 0,
-        latestSaveEditGeneration: 0,
-        settledSaveToken: 0,
-        drafting: false,
-        saveError: false,
-        pendingSave: false,
         workId: 'W-1',
     };
     const resources = {
@@ -442,12 +435,19 @@ async function busyNoteHarness(tabId, options) {
         subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     };
     let editorText = 'A';
+    /* Like initEasyMDE's resource: state derives from the session; a case may pin a field. */
+    const pinned = {};
+    const derived = name => (name in pinned ? pinned[name]
+        : globalThis.prksNoteSave.noteSaveView(ctx.ui.workResearchNoteSession)[name]);
     const notes = {
         workId: 'W-1',
         editor: { value: () => editorText },
-        editGeneration: 0, saveSequence: 0, latestSaveToken: 0,
-        latestSaveEditGeneration: 0, settledSaveToken: 0,
-        drafting: false, saveError: false, pendingSave: false,
+        saveView: () => globalThis.prksNoteSave.noteSaveView(ctx.ui.workResearchNoteSession),
+        get drafting() { return derived('drafting'); },
+        set drafting(value) { pinned.drafting = value; },
+        get pendingSave() { return derived('saving'); },
+        set pendingSave(value) { pinned.saving = value; },
+        get saveError() { return derived('error'); },
     };
     const resources = {
         workNotes: notes,

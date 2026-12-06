@@ -62,6 +62,7 @@ jobs:
       result-sync-envelope: ${{ steps.run.outputs.result-sync-envelope }}
       result-tag-color: ${{ steps.run.outputs.result-tag-color }}
       result-text-identity: ${{ steps.run.outputs.result-text-identity }}
+      result-ts-note-save: ${{ steps.run.outputs.result-ts-note-save }}
       result-ts-search-codec: ${{ steps.run.outputs.result-ts-search-codec }}
       result-ts-sync-reconcile: ${{ steps.run.outputs.result-ts-sync-reconcile }}
       result-ts-workspace: ${{ steps.run.outputs.result-ts-workspace }}
@@ -69,7 +70,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [byte-range, csl-format, docs-only-ci, entity-ids, metadata-rules, pdf-byte-mentions, pg-planted, research-markup, sync-envelope, tag-color, text-identity, ts-search-codec, ts-sync-reconcile, ts-workspace]
+        target: [byte-range, csl-format, docs-only-ci, entity-ids, metadata-rules, pdf-byte-mentions, pg-planted, research-markup, sync-envelope, tag-color, text-identity, ts-note-save, ts-search-codec, ts-sync-reconcile, ts-workspace]
     services:
       postgres:
         # An empty image starts no service: only the pg-planted leg has one.

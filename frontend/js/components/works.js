@@ -45,21 +45,14 @@ function prksResearchDraftEntry(ctx, workId, text) {
     const key = prksResearchDraftKey(ctx, id);
     let entry = prksWorkResearchDrafts.get(key);
     if (!entry) {
-        entry = {
+        /* The save fields belong to prksNoteSave; nothing else writes them. */
+        entry = Object.assign(window.prksNoteSave.createNoteSave(String(text == null ? '' : text)), {
             key: key,
             workId: id,
             ownerTabId: ctx && ctx.tabId != null ? String(ctx.tabId) : '',
-            text: String(text == null ? '' : text),
-            editGeneration: 0,
-            saveSequence: 0,
-            latestSaveToken: 0,
-            latestSaveEditGeneration: 0,
-            settledSaveToken: 0,
-            state: 'committed',
-            saveError: false,
             promise: null,
             updatedAt: Date.now(),
-        };
+        });
         prksWorkResearchDrafts.set(key, entry);
     }
     if (ctx && ctx.ui && String(entry.ownerTabId) === String(ctx.tabId == null ? '' : ctx.tabId)) {
@@ -164,18 +157,6 @@ function prksResearchNotesMayPaint(owner, workId, generation) {
     if (typeof owner.isCurrent === 'function' && !owner.isCurrent(generation)) return false;
     const live = owner.getEntity ? owner.getEntity('work') : null;
     return !!(live && String(live.id) === String(workId || ''));
-}
-
-function prksSyncResearchNotesState(notes, entry) {
-    if (!notes || !entry) return;
-    notes.editGeneration = entry.editGeneration;
-    notes.saveSequence = entry.saveSequence;
-    notes.latestSaveToken = entry.latestSaveToken;
-    notes.latestSaveEditGeneration = entry.latestSaveEditGeneration;
-    notes.settledSaveToken = entry.settledSaveToken;
-    notes.pendingSave = entry.latestSaveToken > entry.settledSaveToken;
-    notes.drafting = entry.state === 'drafting' || entry.state === 'blocked';
-    notes.saveError = entry.state === 'error';
 }
 
 function prksLiveResearchDraftStatus(entry, result) {
@@ -287,7 +268,6 @@ function prksSyncLiveResearchDraft(workId, entry, generation, result) {
         const notes = ctx.getResource ? ctx.getResource('workNotes') : null;
         /* Latest-token settlement still reaches a same-Work refresh. Direct
          * status paint from the old editor stays generation-fenced. */
-        prksSyncResearchNotesState(notes, entry);
         const generationMoved = typeof generation === 'number' && ctx.generation !== generation;
         if (generationMoved && !notes) return;
         const status = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
@@ -394,10 +374,7 @@ function prksResearchRecoverySettled(owner, id, entry, result, saved) {
 function prksResearchRecoveryInstall(api, ctx, id, writer, restore, base) {
     const adapter = prksResearchNotesRecovery();
     const entry = prksResearchDraftEntry(ctx, id, restore.body);
-    entry.text = restore.body;
-    entry.editGeneration = restore.record.generation;
-    entry.state = restore.state;
-    entry.saveError = false;
+    window.prksNoteSave.restoreNote(entry, restore.body, restore.record.generation, restore.state);
     entry.updatedAt = Date.now();
     entry.recovery = writer;
     entry.recoveryBase = base;
@@ -432,7 +409,6 @@ function prksResearchNotesRecoveryTakeOver(api, ctx, id, notes, writer, restore,
     }
     const entry = prksResearchRecoveryInstall(api, ctx, id, writer, restore, base);
     prksResearchNotesApplyText(notes, entry.text);
-    prksSyncResearchNotesState(notes, entry);
     if (entry.state === 'blocked') {
         const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
         if (statusEl) statusEl.innerText = prksLiveResearchDraftStatus(entry, null);
@@ -1494,14 +1470,13 @@ function initEasyMDE(ctx, work, ticket) {
         hints: {
             wikiTitleMap: titleLowerToId,
         },
-        pendingSave: false,
-        drafting: false,
-        saveError: false,
-        editGeneration: 0,
-        saveSequence: 0,
-        latestSaveToken: 0,
-        latestSaveEditGeneration: 0,
-        settledSaveToken: 0,
+        /* What this editor's session may claim; derived, never stored here. */
+        saveView: function () {
+            return window.prksNoteSave.noteSaveView(prksWorkResearchDrafts.get(prksResearchDraftKey(ctx, work.id)));
+        },
+        get pendingSave() { return this.saveView().saving; },
+        get drafting() { return this.saveView().drafting; },
+        get saveError() { return this.saveView().error; },
         destroy: function () {
             try {
                 const cm = easyMDE.codemirror;
@@ -1517,7 +1492,6 @@ function initEasyMDE(ctx, work, ticket) {
             } catch (_e) {}
         },
     };
-    if (transient) prksSyncResearchNotesState(workNotes, transient);
     const attached = ctx.registerResource(ticket, {
         kind: 'workNotes',
         value: workNotes,
@@ -1627,46 +1601,16 @@ function prksResearchNotesEditOwner(notes, ctx) {
 
 function prksWorkNotesMarkEdit(notes, workId, text, ctx) {
     if (!notes) return 0;
-    notes.editGeneration = (Number(notes.editGeneration) || 0) + 1;
-    notes.drafting = true;
     const id = String(workId || notes.workId || '');
     const owner = prksResearchNotesEditOwner(notes, ctx);
-    if (id && owner) {
-        const entry = prksResearchDraftEntry(owner, id, text);
-        entry.text = String(text == null ? '' : text);
-        entry.editGeneration = Math.max(entry.editGeneration + 1, notes.editGeneration);
-        entry.state = 'drafting';
-        entry.saveError = false;
-        entry.updatedAt = Date.now();
-        entry.recoveryRestored = false;
-        prksResearchRecoveryEdit(owner, entry);
-        prksSyncResearchNotesState(notes, entry);
-        prksStopResearchNotesBusyRetry(owner);
-    }
-    return notes.editGeneration;
-}
-
-function prksWorkNotesBeginSave(notes) {
-    if (!notes) return 0;
-    notes.saveSequence = (Number(notes.saveSequence) || 0) + 1;
-    const token = notes.saveSequence;
-    const capturedEditGeneration = Number(notes.editGeneration) || 0;
-    notes.latestSaveToken = token;
-    notes.latestSaveEditGeneration = capturedEditGeneration;
-    notes.pendingSave = notes.latestSaveToken > (Number(notes.settledSaveToken) || 0);
-    notes.drafting = (Number(notes.editGeneration) || 0) > capturedEditGeneration;
-    return token;
-}
-
-function prksWorkNotesSettleSave(notes, token, ok) {
-    if (!notes) return false;
-    if (token !== notes.latestSaveToken) return false;
-    notes.settledSaveToken = token;
-    notes.pendingSave = notes.latestSaveToken > notes.settledSaveToken;
-    notes.saveError = !ok;
-    notes.drafting =
-        (Number(notes.editGeneration) || 0) > (Number(notes.latestSaveEditGeneration) || 0);
-    return true;
+    if (!id || !owner) return 0;
+    const entry = prksResearchDraftEntry(owner, id, text);
+    const generation = window.prksNoteSave.editNote(entry, String(text == null ? '' : text));
+    entry.updatedAt = Date.now();
+    entry.recoveryRestored = false;
+    prksResearchRecoveryEdit(owner, entry);
+    prksStopResearchNotesBusyRetry(owner);
+    return generation;
 }
 
 function prksScheduleWorkResearchNotesSave(ctx, workId) {
@@ -1743,11 +1687,9 @@ function prksSendBlockedResearchNote(ctx, id, entry) {
     const body = editor && typeof editor.value === 'function' ? editor.value() : null;
     const refused = entry.blockedBase;
     if (base && refused && body === base.value && base.revision <= refused.revision) {
-        entry.state = 'error';
-        entry.saveError = true;
+        window.prksNoteSave.abandonBlocked(entry);
         entry.updatedAt = Date.now();
         prksResearchRecoveryPipeline(entry, { state: 'error' });
-        prksSyncResearchNotesState(notes, entry);
         const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
         if (statusEl) statusEl.innerText = PRKS_RESEARCH_NOTES_UNCONFIRMED_STATUS;
         if (ctx.tabId && typeof window.prksWorkspaceRefreshTabStatus === 'function') {
@@ -1873,8 +1815,6 @@ function prksScheduleResearchNotesBusyRetry(ctx, workId, entry) {
 }
 
 window.prksWorkNotesMarkEdit = prksWorkNotesMarkEdit;
-window.prksWorkNotesBeginSave = prksWorkNotesBeginSave;
-window.prksWorkNotesSettleSave = prksWorkNotesSettleSave;
 window.prksScheduleWorkResearchNotesSave = prksScheduleWorkResearchNotesSave;
 
 function prksResearchNotesStatusForResult(code, pending) {
@@ -1903,20 +1843,13 @@ async function prksResearchNotesPendingAfterSave(workId, acks) {
         .some(function (row) { return !(acks && acks.has(row.op_id)); });
 }
 
-/**
- * Session state after a save settles. `scope_busy` means an earlier save
- * still holds the aggregate (#465): this body was never written, so it stays
- * unsaved (`blocked`) and is retried once that save settles, not dropped as
- * an error.
- */
-function prksResearchDraftSettledState(code, hasNewerDraft) {
-    if (hasNewerDraft) return 'drafting';
-    if (code === 'scope_busy') return 'blocked';
-    return code === 'saved' ? 'committed' : 'error';
-}
-
 function prksResearchNotesBaseCopy(base) {
     return base ? { value: base.value, revision: prksWorkNoteEditRevision(base) } : null;
+}
+
+function prksResearchNotesSaveOutcome(code) {
+    if (code === 'saved' || code === 'scope_busy') return code;
+    return 'refused';
 }
 
 function prksEnqueueWorkResearchNotesSave(ctx, workId, options) {
@@ -1932,37 +1865,20 @@ function prksEnqueueWorkResearchNotesSave(ctx, workId, options) {
     if (editor && typeof editor.value === 'function') {
         content = editor.value();
     }
-    const existingTransient = id ? prksWorkResearchDrafts.get(prksResearchDraftKey(owner, id)) : null;
-    if (
-        existingTransient &&
-        existingTransient.promise &&
-        existingTransient.text === content &&
-        existingTransient.latestSaveEditGeneration === existingTransient.editGeneration &&
-        existingTransient.latestSaveEditGeneration === (Number(notes && notes.editGeneration) || 0)
-    ) {
-        return existingTransient.promise;
+    const existing = prksWorkResearchDrafts.get(prksResearchDraftKey(owner, id));
+    if (existing && existing.promise && existing.text === content &&
+        existing.latestSaveEditGeneration === existing.editGeneration) {
+        return existing.promise;
     }
     const statusEl = owner && owner.query ? owner.query('[data-prks-role="editor-status"]') : null;
-    const token = prksWorkNotesBeginSave(notes);
-    const transient = id ? prksResearchDraftEntry(owner, id, content) : null;
-    let transientToken = 0;
-    if (transient) {
-        transient.text = content;
-        transient.editGeneration = Math.max(transient.editGeneration, Number(notes && notes.editGeneration) || 0);
-        transient.saveSequence += 1;
-        transientToken = transient.saveSequence;
-        transient.latestSaveToken = transientToken;
-        transient.latestSaveEditGeneration = transient.editGeneration;
-        transient.state = 'saving';
-        transient.saveError = false;
-        transient.updatedAt = Date.now();
-        prksSyncResearchNotesState(notes, transient);
-        /* The queue never holds a body newer than recovery storage, nor one
-         * whose save the lineage did not record. */
-        prksResearchRecoverySaving(transient, content);
-        prksResearchRecoveryFlush(transient);
-    }
-    const savedGeneration = transient ? transient.latestSaveEditGeneration : 0;
+    const transient = prksResearchDraftEntry(owner, id, content);
+    const token = window.prksNoteSave.beginSave(transient, content);
+    transient.updatedAt = Date.now();
+    /* The queue never holds a body newer than recovery storage, nor one
+     * whose save the lineage did not record. */
+    prksResearchRecoverySaving(transient, content);
+    prksResearchRecoveryFlush(transient);
+    const savedGeneration = transient.latestSaveEditGeneration;
     if (statusEl) statusEl.innerText = 'Saving...';
     if (owner && owner.tabId && typeof window.prksWorkspaceRefreshTabStatus === 'function') {
         window.prksWorkspaceRefreshTabStatus(owner.tabId);
@@ -1996,51 +1912,38 @@ function prksEnqueueWorkResearchNotesSave(ctx, workId, options) {
         /* Provenance for a later blocked body: every save this session queued,
          * newest token wins, recorded before the pending scan and whether or
          * not a newer save has since taken over the session's status. */
-        if (saved && saved.code === 'saved' && transient && transientToken > (transient.ownQueuedToken || 0)) {
-            transient.ownQueuedToken = transientToken;
+        if (saved && saved.code === 'saved' && token > (transient.ownQueuedToken || 0)) {
+            transient.ownQueuedToken = token;
             transient.ownQueuedText = content;
             transient.ownQueuedBase = usedBase;
             prksResearchRecoveryQueued(transient, saved.opId, savedGeneration, content, usedBase);
         }
         return saved;
     })();
-    if (transient) transient.promise = savePromise;
+    transient.promise = savePromise;
+    /* Only the session's newest save settles it and paints its status. */
+    const settle = function (code, pending, result, saved) {
+        if (!window.prksNoteSave.settleSave(transient, token, prksResearchNotesSaveOutcome(code))) return false;
+        transient.promise = null;
+        const blocked = transient.state === 'blocked';
+        /* Refused against this base; a retry keeps it (#465). */
+        if (blocked) transient.blockedBase = usedBase;
+        transient.updatedAt = Date.now();
+        prksResearchRecoverySettled(owner, id, transient, result, saved);
+        prksSyncLiveResearchDraft(id, transient, saveGeneration, { code: code, pending: pending });
+        prksPruneResearchDrafts();
+        if (blocked) prksScheduleResearchNotesBusyRetry(owner, id, transient);
+        return true;
+    };
     void savePromise
         .then(async function (result) {
             const code = result && result.code;
-            const ok = code === 'saved';
-            const pending = ok ? await prksResearchNotesPendingAfterSave(id, acks) : false;
+            const pending = code === 'saved' ? await prksResearchNotesPendingAfterSave(id, acks) : false;
             acks.stop();
-            const localApplied = prksWorkNotesSettleSave(notes, token, ok);
-            let transientApplied = false;
-            if (transient && transientToken === transient.latestSaveToken) {
-                const hasNewerDraft = transient.editGeneration > transient.latestSaveEditGeneration;
-                transient.settledSaveToken = transientToken;
-                transient.promise = null;
-                transient.state = prksResearchDraftSettledState(code, hasNewerDraft);
-                transient.saveError = transient.state === 'error';
-                const blocked = transient.state === 'blocked';
-                if (blocked) {
-                    /* Refused against this base; a retry keeps it (#465). */
-                    transient.blockedBase = usedBase;
-                }
-                transient.updatedAt = Date.now();
-                transientApplied = true;
-                prksResearchRecoverySettled(owner, id, transient, result,
-                    { generation: savedGeneration, text: content });
-                prksSyncResearchNotesState(notes, transient);
-                prksSyncLiveResearchDraft(id, transient, saveGeneration, { code: code, pending: pending });
-                prksPruneResearchDrafts();
-                if (blocked) prksScheduleResearchNotesBusyRetry(owner, id, transient);
-            }
-            if (!localApplied && !transientApplied) return undefined;
+            if (!settle(code, pending, result, { generation: savedGeneration, text: content })) return undefined;
             if (prksResearchNotesMayPaint(owner, id, saveGeneration)) {
                 const liveStatus = owner.query ? owner.query('[data-prks-role="editor-status"]') : null;
-                if (liveStatus) {
-                    liveStatus.innerText = transientApplied
-                        ? prksLiveResearchDraftStatus(transient, { code: code, pending: pending })
-                        : prksResearchNotesStatusForResult(code, pending);
-                }
+                if (liveStatus) liveStatus.innerText = prksLiveResearchDraftStatus(transient, { code: code, pending: pending });
                 /* A refusal that arrived while this save was settling wins over its result. */
                 prksPaintResearchNotesRefused(owner, notes);
             }
@@ -2048,29 +1951,10 @@ function prksEnqueueWorkResearchNotesSave(ctx, workId, options) {
         })
         .catch(function () {
             acks.stop();
-            const applied = prksWorkNotesSettleSave(notes, token, false);
-            let transientApplied = false;
-            if (transient && transientToken === transient.latestSaveToken) {
-                const hasNewerDraft = transient.editGeneration > transient.latestSaveEditGeneration;
-                transient.settledSaveToken = transientToken;
-                transient.promise = null;
-                transient.saveError = !hasNewerDraft;
-                transient.state = hasNewerDraft ? 'drafting' : 'error';
-                transient.updatedAt = Date.now();
-                transientApplied = true;
-                prksResearchRecoverySettled(owner, id, transient, { code: 'failed' }, null);
-                prksSyncResearchNotesState(notes, transient);
-                prksSyncLiveResearchDraft(id, transient, saveGeneration, { code: 'failed', pending: false });
-            }
-            if (!applied && !transientApplied) return;
+            if (!settle('failed', false, { code: 'failed' }, null)) return;
             if (prksResearchNotesMayPaint(owner, id, saveGeneration)) {
                 const liveStatus = owner.query ? owner.query('[data-prks-role="editor-status"]') : null;
-                if (liveStatus) {
-                    liveStatus.innerText =
-                        transientApplied && transient.state === 'drafting'
-                            ? 'Drafting...'
-                            : 'Error saving changes';
-                }
+                if (liveStatus) liveStatus.innerText = transient.state === 'drafting' ? 'Drafting...' : 'Error saving changes';
             }
         });
     return savePromise;

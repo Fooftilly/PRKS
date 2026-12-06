@@ -26,10 +26,11 @@
     // frontend/js/owner-resource.js,
     // frontend/js/editor-recovery.js,
     // frontend/js/route-model.js,
-    // frontend/js/sync-reconcile.js, or
+    // frontend/js/sync-reconcile.js,
+    // frontend/js/note-save.js, or
     // frontend/js/i18n.js) retires old
     // shell/static caches.
-    const DEPENDENCY_REVISION = 'abb329c5079e';
+    const DEPENDENCY_REVISION = '31c82adef412';
     const SHELL_CACHE = 'prks-shell-' + DEPENDENCY_REVISION;
     const STATIC_CACHE = 'prks-static-' + DEPENDENCY_REVISION;
     // Managed PDFs are cached per signed-in scope and Library epoch,
@@ -160,6 +161,7 @@
         '/js/offline-runtime.js',
         '/js/local-store.js',
         '/js/editor-recovery.js',
+        '/js/note-save.js',
         '/js/work-tag-state.js',
         '/js/folder-tag-state.js',
         '/js/work-lifecycle-state.js',

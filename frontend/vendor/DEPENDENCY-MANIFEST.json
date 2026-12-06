@@ -170,6 +170,17 @@
       "version": "1"
     },
     {
+      "name": "prks-note-save",
+      "runtime_files": [
+        {
+          "path": "/js/note-save.js",
+          "sha256": "5798181dea25d4a351a24839eb23a5cc3ebe3d2ed6f170611c9f5a66f2f7c793"
+        }
+      ],
+      "source_category": "frontend-app:note-save",
+      "version": "1"
+    },
+    {
       "name": "prks-owner-resource",
       "runtime_files": [
         {

@@ -828,6 +828,22 @@ def build_dependency_manifest(repo_root: Path | None = None) -> dict[str, Any]:
             }
         )
 
+    note_save_path = root / "frontend" / "js" / "note-save.js"
+    if note_save_path.is_file():
+        entries.append(
+            {
+                "name": "prks-note-save",
+                "version": "1",
+                "source_category": "frontend-app:note-save",
+                "runtime_files": [
+                    {
+                        "path": "/js/note-save.js",
+                        "sha256": sha256_file(note_save_path),
+                    }
+                ],
+            }
+        )
+
     i18n_path = root / "frontend" / "js" / "i18n.js"
     if i18n_path.is_file():
         entries.append(

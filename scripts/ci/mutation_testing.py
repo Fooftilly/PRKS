@@ -153,6 +153,10 @@ TARGETS: dict[str, Target] = {
             "frontend-app/src/sync/reconcile.property.test.ts",
         ),
     ),
+    "ts-note-save": Target(
+        mutate=("frontend-app/src/lifecycle/note-save.ts",),
+        tests=("frontend-app/src/lifecycle/note-save.test.ts",),
+    ),
     "ts-search-codec": Target(
         mutate=("frontend-app/src/features/search/codec.ts",),
         tests=(
