@@ -279,13 +279,14 @@ async function fetchPersons(options = {}) {
  * still wins over it. */
 async function fetchWorkDetails(id, options = {}) {
     const errorOwner = prksApiErrorOwner(options);
-    const caches = options.coherenceToken != null && typeof prksOfflineCacheEntityIfCurrent === 'function' &&
-        typeof prksOfflineReadMark === 'function';
+    const marks = typeof prksOfflineReadMark === 'function';
+    const caches = marks && options.coherenceToken != null && typeof prksOfflineCacheEntityIfCurrent === 'function';
     try {
-        let mark = caches ? await prksOfflineReadMark() : null;
+        /* Every flight carries a mark: a read that joins it is cached with it. */
+        let mark = marks ? await prksOfflineReadMark() : null;
         const init = { signal: prksApiSignal(options) };
         const path = '/api/works/' + encodeURIComponent(id);
-        const res = await (caches ? prksRequest(path, init, { startEvidence: mark }) : prksRequest(path, init));
+        const res = await (marks ? prksRequest(path, init, { startEvidence: mark }) : prksRequest(path, init));
         if (caches && typeof prksResponseIsShared === 'function' && prksResponseIsShared(res)) {
             mark = typeof prksSharedResponseStart === 'function' ? prksSharedResponseStart(res) : null;
         }
