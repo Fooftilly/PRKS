@@ -29,7 +29,7 @@
     // frontend/js/sync-reconcile.js, or
     // frontend/js/i18n.js) retires old
     // shell/static caches.
-    const DEPENDENCY_REVISION = 'e420f6a3b1fb';
+    const DEPENDENCY_REVISION = 'abb329c5079e';
     const SHELL_CACHE = 'prks-shell-' + DEPENDENCY_REVISION;
     const STATIC_CACHE = 'prks-static-' + DEPENDENCY_REVISION;
     // Managed PDFs are cached per signed-in scope and Library epoch,
@@ -126,6 +126,7 @@
         '/vendor/codemirror/show-hint.css',
         // <script src> in index.html, in source order
         '/js/i18n.js',
+        '/js/i18n-english.js',
         '/vendor/codemirror/codemirror.js',
         '/vendor/codemirror/show-hint.js',
         '/vendor/easymde/easymde.min.js',

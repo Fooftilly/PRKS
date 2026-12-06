@@ -1,3 +1,17 @@
+/**
+ * Message `key` as escaped HTML. Each `html` value is markup the caller built
+ * and escaped; it fills its placeholder unchanged. Plain `params` are text.
+ */
+function prksTHtml(key, html, params) {
+    const marks = {};
+    for (const name of Object.keys(html || {})) marks[name] = `\u0001${name}\u0001`;
+    let out = prksEscapeHtml(window.prksI18n.t(key, Object.assign({}, params, marks)));
+    for (const name of Object.keys(marks)) out = out.split(marks[name]).join(html[name]);
+    return out;
+}
+
+window.prksTHtml = prksTHtml;
+
 const PRKS_AUTOSIZE_TEXTAREA_SELECTOR = [
     '#pd-about',
     '#pd-links-other',
@@ -637,6 +651,7 @@ function prksEnsureHintPopoverEl() {
     el.className = 'prks-hint-popover hidden';
     el.setAttribute('role', 'region');
     el.setAttribute('aria-label', prksI18n.t('dialogs.help'));
+    el.setAttribute('data-i18n-attr', 'aria-label:dialogs.help');
     el.setAttribute('aria-hidden', 'true');
     el.innerHTML = '<div class="prks-hint-popover__inner"></div>';
     document.body.appendChild(el);
@@ -5915,9 +5930,17 @@ function prksTagComboboxLabel(tag, valLower) {
     return name;
 }
 
+/** Action phrases that cached callers still send. */
+const PRKS_TAG_VOCABULARY_ACTIONS = {
+    'create this tag': 'create',
+    'merge these tags': 'merge',
+    'delete this tag': 'delete',
+};
+
 /** One message per refusal the Tag vocabulary can produce. `action` is `create`, `merge` or `delete`. */
 function prksTagVocabularyMessage(error, action) {
     const t = window.prksI18n.t;
+    action = PRKS_TAG_VOCABULARY_ACTIONS[action] || action;
     switch (error && error.prksLocalStoreCode) {
         case 'name_taken':
             return String(error.message || t('tags.vocabulary.nameTaken'));

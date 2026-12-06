@@ -261,7 +261,7 @@ export function posixPath(path) {
 /** Files that may name message keys, relative to the repository root. */
 export function keyUsageFiles(root = repoRoot) {
   const app = walk(join(root, 'frontend-app/src'), (p) => /\.(ts|vue)$/.test(p) && !posixPath(p).includes('/src/i18n/'))
-  const classic = walk(join(root, 'frontend/js'), (p) => p.endsWith('.js') && !posixPath(p).endsWith('/js/i18n.js'))
+  const classic = walk(join(root, 'frontend/js'), (p) => p.endsWith('.js') && !posixPath(p).endsWith('/js/i18n.js') && !posixPath(p).endsWith('/js/i18n-english.js'))
   const pages = ['frontend/index.html', 'frontend/setup.html'].map((p) => join(root, p)).filter(existsSync)
   return [...app, ...classic, ...pages].map((p) => posixPath(relative(root, p)))
 }
