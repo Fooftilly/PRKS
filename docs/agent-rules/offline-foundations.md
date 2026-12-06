@@ -156,6 +156,10 @@ a check with a write.
 - A superseded ACK MUST NOT leave two projections of one value at different
   server states: a projection older than the newer one held takes the newer
   value, or is dropped.
+- A superseded ACK still owes the invalidation its change caused. It MUST
+  sweep the domains that embed the value, or drop each copy older than the
+  newer state, before it retires. A replay in another tab or after a reload
+  knows nothing of earlier attempts.
 
 A family becomes durable only by being *implemented* as one — a semantic
 operation with validation, a revision or an explicit "no base revision" rule,

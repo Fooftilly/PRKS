@@ -461,13 +461,13 @@ async function aFailedOutstandingSweepKeepsTheAckQueued() {
     const failSweep = hookCache(a.cache, 'deleteList', ([key]) => {
         if (key !== 'arguments:index') return undefined;
         deletes += 1;
-        return deletes === 2 ? false : undefined;
+        return deletes >= 2 ? false : undefined;
     });
     const op = readOrder.operation({ op_id: 'op-name', base_revision: 0, payload: { field: 'name', value: 'New' } });
     const ack = { position_id: 'P', field: 'name', server_revision: 1, changed: true };
     assert.equal(await a.offline.reconcilePositionField(ack, op), false, 'the operation stays queued');
     unhook();
-    assert.equal(deletes, 2, 'the retry ran the outstanding sweep');
+    assert.ok(deletes >= 2, 'the retry swept again');
     await settle();
     assert.equal((await a.cache.getList('arguments:index')).value[0].target_name, 'Old', 'the sweep wrote nothing');
     assert.equal(a.offline.isDomainBlocked('arguments'), true, 'the domain stays blocked');
@@ -483,6 +483,72 @@ async function aFailedOutstandingSweepKeepsTheAckQueued() {
     assert.equal(a.offline.isDomainBlocked('arguments'), false);
 }
 
+/* As above, but the ACK is replayed by a fresh tab, which knows nothing of
+ * the failed sweep. The superseded rename MUST still sweep what embeds the
+ * name before the operation retires. */
+async function aReplayInAFreshTabStillSweeps() {
+    readOrder.install();
+    const world = browser();
+    const [a, b] = [world.tab(), world.tab()];
+    await storeRead(a, 'position-state', 'P', root.prksNewPositionState('P'));
+    await storeRead(a, 'position', 'P', { id: 'P', name: 'Old' });
+    await storeListRead(a, 'arguments:index', [{ id: 'A', target_name: 'Old' }]);
+    const newer = root.prksNewPositionState('P');
+    newer.fields.name.revision = 2;
+    let between = () => storeRead(b, 'position-state', 'P', newer);
+    const unhook = afterCacheCall(a.cache, 'getEntity', async ([kind]) => {
+        const write = between;
+        if (kind !== 'research-graph-core' || !write) return;
+        between = null;
+        await write();
+    });
+    const failSweep = hookCache(a.cache, 'deleteList', ([key]) => (key === 'arguments:index' ? false : undefined));
+    const op = readOrder.operation({ op_id: 'op-name', base_revision: 0, payload: { field: 'name', value: 'New' } });
+    const ack = { position_id: 'P', field: 'name', server_revision: 1, changed: true };
+    assert.equal(await a.offline.reconcilePositionField(ack, op), false, 'the operation stays queued');
+    unhook();
+    failSweep();
+    assert.equal((await a.cache.getList('arguments:index')).value[0].target_name, 'Old');
+    const c = world.tab();
+    assert.equal(await c.offline.reconcilePositionField(ack, op), true, 'the replay retires');
+    assert.equal((await c.cache.getEntity('position-state', 'P')).value.fields.name.revision, 2,
+        'the newer revision is kept');
+    assert.equal(await c.cache.getList('arguments:index'), null, 'the replay swept the list');
+}
+
+/* Tab A reconciles adding T-1 (revision 1). The Folder detail was read after
+ * the add. Meanwhile tab B stores Tag options read after T-1 was removed
+ * (revision 2). The retry keeps B's options and MUST NOT keep a detail that
+ * still shows T-1. */
+async function aSupersededTagRetryDropsADisagreeingDetail() {
+    readOrder.install();
+    const world = browser();
+    const [a, b] = [world.tab(), world.tab()];
+    await storeRead(a, 'folder-tag-options', FOLDER, { folder_id: FOLDER, assigned: [], known_absent: {} });
+    const op = readOrder.operation({ payload: { tag_id: 'T-1', present: true } });
+    await storeRead(a, 'folder', FOLDER, Object.assign(folderBody('notes'), { tags: [{ id: 'T-1', name: 'A' }] }));
+    let between = () => storeRead(b, 'folder-tag-options', FOLDER,
+        { folder_id: FOLDER, assigned: [], known_absent: { 'T-1': 2 } });
+    const unhook = afterCacheCall(a.cache, 'getEntity', async ([kind]) => {
+        const write = between;
+        if (kind !== 'folder-tag-options' || !write) return;
+        between = null;
+        await write();
+    });
+    assert.equal(await a.offline.reconcileFolderTag({ code: 'ACKNOWLEDGED', folder_id: FOLDER, tag_id: 'T-1',
+        present: true, tag: { id: 'T-1', name: 'A' }, server_revision: 1 }, op), true, 'the operation retires');
+    unhook();
+    const c = world.tab();
+    assert.equal((await c.cache.getEntity('folder-tag-options', FOLDER)).value.known_absent['T-1'], 2,
+        'the newer relation is kept');
+    assert.equal(await c.cache.getEntity('folder', FOLDER), null, 'the disagreeing detail is dropped');
+
+    await storeRead(a, 'folder', FOLDER, Object.assign(folderBody('notes'), { tags: [] }));
+    assert.equal(await a.offline.reconcileFolderTag({ code: 'ACKNOWLEDGED', folder_id: FOLDER, tag_id: 'T-1',
+        present: true, tag: { id: 'T-1', name: 'A' }, server_revision: 1 }, op), true);
+    assert.notEqual(await c.cache.getEntity('folder', FOLDER), null, 'an agreeing detail is kept');
+}
+
 async function main() {
     await aFailedAttemptWritesNothing();
     await aReadStoredMeanwhileIsKept();
@@ -491,6 +557,8 @@ async function main() {
     await aDroppedDetailComesBackFromALaterRead();
     await aSupersededRetryStillSweeps();
     await aFailedOutstandingSweepKeepsTheAckQueued();
+    await aReplayInAFreshTabStillSweeps();
+    await aSupersededTagRetryDropsADisagreeingDetail();
     await aRetryLiftsTheFenceOfAnAttemptThatDidNotCommit();
     await aReplayLiftsTheFencesOfAnAckThatGaveUp();
     await aSupersededRetryLiftsTheDropFence();

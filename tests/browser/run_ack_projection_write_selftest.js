@@ -570,7 +570,8 @@ const REPLAYS = [
         op: () => createdNow({ payload: { value: 'Mine' } }),
         async kept(cache) {
             assert.equal((await value(cache, 'argument-state', 'A')).fields.name.revision, 2);
-            assert.equal((await value(cache, 'argument', 'A')).name, 'Newer');
+            /* The rename still happened: the Arguments that embed the name are swept. */
+            assert.equal(await cache.getEntity('argument', 'A'), null);
         },
     },
     {

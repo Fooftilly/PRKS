@@ -963,6 +963,8 @@
         };
 
         const GRAPH_KINDS = ['research-graph-core', 'research-graph-people'];
+        /** @type {Array<[string, string]>} */
+        const GRAPH_SNAPSHOTS = GRAPH_KINDS.map(kind => [kind, 'snapshot']);
 
         const WORK_KINDS = ['work', 'work-metadata-state', 'work-source-state', 'work-tag-options',
             'work-people-state', 'work-folder-state', 'work-playlist-state'];
@@ -1184,7 +1186,11 @@
                     const assigned = options.assigned.find(r => r.tag_id === result.tag_id);
                     const held = assigned ? assigned.relation_revision : (options.known_absent[result.tag_id] || 0);
                     if (reconcileCore.decideAck({ ackRevision: result.server_revision, heldRevision: held }) === 'superseded') {
-                        return true;
+                        /* A detail that disagrees with the newer relation cannot be proven newer. */
+                        if (!detail) return true;
+                        if (!Array.isArray(detail.tags)) return false;
+                        return detail.tags.some(t => t && t.id === result.tag_id) === !!assigned ||
+                            dropUnprovenEntity(ownerKind, id);
                     }
                     options.assigned = options.assigned.filter(t => t.tag_id !== result.tag_id);
                     delete options.known_absent[result.tag_id];
@@ -2379,8 +2385,21 @@
                 const stateEnvelope = await store.getEntity('folder-state', id).catch(function () { return null; });
                 const held = stateEnvelope && stateEnvelope.value && stateEnvelope.value.fields &&
                     stateEnvelope.value.fields[field];
+                /** Works that embed the title, named by the answer. */
+                const dropTitleCopies = async function () {
+                    const members = Array.isArray(result.member_work_ids)
+                        ? result.member_work_ids : [];
+                    const dropped = await dropStaleEntities(members.map(workId => ['work', workId]));
+                    if (members.length) {
+                        markWorksBrowseChanged();
+                        markRecentChanged();
+                        markRecentlyAddedChanged();
+                    }
+                    return dropped;
+                };
                 if (held && superseded(ackRevision, held.revision)) {
-                    return dropBodyOlderThanState('folder-state', 'folder', id);
+                    return await dropBodyOlderThanState('folder-state', 'folder', id) &&
+                        (field !== 'title' || dropTitleCopies());
                 }
                 if (!await patchEntity('folder-state', id, function (state) {
                     if (typeof root.prksIsFolderStateShape === 'function' &&
@@ -2419,22 +2438,11 @@
                             return next;
                         })) return false;
                 }
-                if (field === 'title') {
-                    /* A cached Work detail embeds `folder_title`, and so does every
-                     * card that names a file's folder. The answer NAMES the members
-                     * rather than making this device guess, so exactly those Works
-                     * are staled and the rest of the cache is untouched. */
-                    const members = Array.isArray(result.member_work_ids)
-                        ? result.member_work_ids : [];
-                    const dropped = await dropStaleEntities(members.map(workId => ['work', workId]));
-                    if (members.length) {
-                        markWorksBrowseChanged();
-                        markRecentChanged();
-                        markRecentlyAddedChanged();
-                    }
-                    return dropped;
-                }
-                return true;
+                /* A cached Work detail embeds `folder_title`, and so does every
+                 * card that names a file's folder. The answer NAMES the members
+                 * rather than making this device guess, so exactly those Works
+                 * are staled and the rest of the cache is untouched. */
+                return field !== 'title' || dropTitleCopies();
             }
 
             /** Which folder a Work is in, as the server now has it.
@@ -2619,10 +2627,15 @@
                  * Save would conflict with this write. */
                 const moveEditBase = () => patchEditBase('position-edit-base', id, field, value, op, ackRevision);
                 /* Shared ordering rule (#1425): the field's revision in
-                 * position-state decides first, and an older ACK touches nothing else. */
+                 * position-state decides first, and an older ACK patches nothing.
+                 * Its rename still happened, so what embeds the name is swept: a
+                 * replay in another tab knows nothing of earlier attempts. */
                 if (superseded(ackRevision, await heldRevision('position-state', id,
                     state => state.fields && state.fields[field]))) {
-                    return await moveEditBase() && dropBodyOlderThanState('position-state', 'position', id);
+                    const renamed = field === 'name' && result.changed;
+                    if (renamed) markArgumentsChanged();
+                    return await moveEditBase() && dropBodyOlderThanState('position-state', 'position', id,
+                        renamed ? GRAPH_SNAPSHOTS : []);
                 }
                 if (!await patchEntity('position-state', id, function (state) {
                     if (typeof root.prksIsPositionStateShape === 'function' &&
@@ -2749,10 +2762,16 @@
                  * newer read holds the field: left at the write's base, the next
                  * Save would conflict with this write. */
                 const moveEditBase = () => patchEditBase('argument-edit-base', id, field, value, op, ackRevision);
-                /* Shared ordering rule (#1425): an older ACK touches nothing else. */
+                /* Shared ordering rule (#1425): an older ACK patches nothing. What
+                 * embeds its change is swept all the same. */
                 if (superseded(ackRevision, await heldRevision('argument-state', id,
                     state => state.fields && state.fields[field]))) {
-                    return await moveEditBase() && dropBodyOlderThanState('argument-state', 'argument', id);
+                    if (result.changed && field !== 'main_text') {
+                        markArgumentsChanged();
+                        markPositionsChanged();
+                    }
+                    return await moveEditBase() && dropBodyOlderThanState('argument-state', 'argument', id,
+                        result.changed ? GRAPH_SNAPSHOTS : []);
                 }
                 if (!await patchArgumentStateRevision(id, function (state) {
                     const entry = state.fields[field];
@@ -2991,9 +3010,14 @@
                 const aliases = Array.isArray(result.aliases) ? result.aliases.slice() : [];
                 if (!reconcileCore.isRevision(result.server_revision)) return false;
                 const ackRevision = result.server_revision;
-                /* Shared ordering rule (#1425): an older ACK touches nothing. */
+                /* Shared ordering rule (#1425): an older ACK patches nothing. What
+                 * embeds the name is swept all the same. */
                 if (superseded(ackRevision, await heldRevision('concept-state', id,
-                    state => state.identity_revision))) return dropBodyOlderThanState('concept-state', 'concept', id);
+                    state => state.identity_revision))) {
+                    if (!result.changed) return dropBodyOlderThanState('concept-state', 'concept', id);
+                    return await dropBodyOlderThanState('concept-state', 'concept', id, GRAPH_SNAPSHOTS) &&
+                        invalidateConceptNeighbours(id);
+                }
                 if (!await patchEntity('concept-state', id, function (state) {
                     if (typeof root.prksIsConceptStateShape === 'function' &&
                         !root.prksIsConceptStateShape(state, id)) return null;
@@ -3411,9 +3435,13 @@
                     !await dropStaleEntity('playlist-order-base', id)) {
                     return false;
                 }
-                /* Shared ordering rule (#1425): an older ACK touches nothing else. */
+                /* Shared ordering rule (#1425): an older ACK patches nothing else.
+                 * The index it reordered is swept all the same. */
                 if (superseded(ackRevision, await heldRevision('playlist-state', id,
-                    state => state.order_revision))) return true;
+                    state => state.order_revision))) {
+                    if (result.changed) markPlaylistsIndexChanged();
+                    return dropBodyOlderThanState('playlist-state', 'playlist', id);
+                }
                 if (!await patchEntity('playlist-state', id, function (state) {
                     if (typeof root.prksIsPlaylistStateShape === 'function' &&
                         !root.prksIsPlaylistStateShape(state, id)) return null;
@@ -3870,21 +3898,28 @@
 
             /** A superseded ACK leaves the newer state held. A body cached from a
              * read that began before that state was cached may be older than it,
-             * and an editor would pair the two, so it is dropped (#1681).
+             * and an editor would pair the two, so it is dropped (#1681). `copies`
+             * are other entries that embed the value, judged the same way.
              * @param {string} stateKind
              * @param {string} bodyKind
              * @param {string} id
+             * @param {Array<[string, string]>} [copies]
              * @returns {Promise<boolean>}
              */
-            async function dropBodyOlderThanState(stateKind, bodyKind, id) {
-                const [state, body] = await Promise.all([
-                    requireStore().getEntity(stateKind, id).catch(function () { return null; }),
-                    requireStore().getEntity(bodyKind, id).catch(function () { return null; }),
-                ]);
-                if (!body) return true;
-                if (state && isSafeInteger(body.readClock) && isSafeInteger(state.version) &&
-                    body.readClock >= state.version) return true;
-                return dropUnprovenEntity(bodyKind, id);
+            async function dropBodyOlderThanState(stateKind, bodyKind, id, copies) {
+                /** @type {Array<[string, string]>} */
+                const keys = [[bodyKind, id]];
+                keys.push(...(copies || []));
+                const [state, ...held] = await Promise.all([[stateKind, id], ...keys].map(([kind, key]) =>
+                    requireStore().getEntity(kind, key).catch(function () { return null; })));
+                const results = await Promise.all(keys.map(function ([kind, key], i) {
+                    const copy = held[i];
+                    if (!copy) return true;
+                    if (state && isSafeInteger(copy.readClock) && isSafeInteger(state.version) &&
+                        copy.readClock >= state.version) return true;
+                    return dropUnprovenEntity(kind, key);
+                }));
+                return results.every(Boolean);
             }
 
             /** True when a revision projection proves the ACK older than it holds.
@@ -3967,7 +4002,11 @@
                 const held = stateEnvelope && stateEnvelope.value && stateEnvelope.value.fields &&
                     stateEnvelope.value.fields[field];
                 if (held && superseded(ackRevision, held.revision)) {
-                    return await moveEditBase() && dropBodyOlderThanState('person-group-state', 'person-group', id);
+                    if (!await moveEditBase() ||
+                        !await dropBodyOlderThanState('person-group-state', 'person-group', id)) return false;
+                    /* Chips that embed the name are swept, not patched. */
+                    if (field === 'name' && result.changed) markPeopleChanged();
+                    return true;
                 }
                 if (!await patchEntity('person-group-state', id, function (state) {
                     if (typeof root.prksIsPersonGroupStateShape === 'function' &&

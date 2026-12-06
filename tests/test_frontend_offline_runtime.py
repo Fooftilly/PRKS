@@ -937,8 +937,10 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         body = runtime[start : runtime.index("\n            /**", start)]
         self.assertIn("if (field !== 'name' || !result.changed) return true;", body)
         self.assertLess(body.index("if (field !== 'name'"),
-                        body.index("markArgumentsChanged();"),
+                        body.rindex("markArgumentsChanged();"),
                         "a description edit must return before the Arguments fence")
+        self.assertIn("if (renamed) markArgumentsChanged();", body,
+                      "a superseded rename still fences the Arguments")
         start = runtime.index("async function reconcileCreatedPosition(")
         create_body = runtime[start : runtime.index("\n            /**", start)]
         self.assertNotIn("markArgumentsChanged", create_body)
