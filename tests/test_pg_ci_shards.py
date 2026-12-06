@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.ci.pg_test_shards import discover_modules, load_seconds, module_seconds, shard_modules
+from scripts.ci.pg_test_shards import discover_modules, load_seconds, module_seconds, refresh, shard_modules
 
 
 class PGHelperShardsTests(unittest.TestCase):
@@ -76,3 +76,7 @@ class PGHelperShardsTests(unittest.TestCase):
     def test_a_log_with_one_case_still_names_its_module(self):
         lines = ["2026-12-06T17:24:44.0000000Z test_x (tests.pg.test_one.OneTests.test_x) ... ok"]
         self.assertEqual(module_seconds(lines), {"tests.pg.test_one": 0.0})
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "seconds.json"
+            refresh(lines, path)
+            self.assertEqual(load_seconds(path), {"tests.pg.test_one": 0.1})
