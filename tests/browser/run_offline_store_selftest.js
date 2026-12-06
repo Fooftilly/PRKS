@@ -601,6 +601,36 @@ async function run() {
         assertEq('the rows are gone', entities.rows.length, 0);
     }
 
+    /* ---- A read that starts while a drop is pending waits for it ---- */
+    {
+        const idb = createFakeIndexedDBFactory();
+        const scope = {
+            dbName: function () { return Promise.resolve('prks-offline-v3:K'); },
+            pageEpoch: function () { return '1'; },
+            subscribe: function () { return function () {}; },
+        };
+        const current = mod.createPrksOfflineStore({ idb: idbApi, indexedDB: idb, scope: scope });
+        await current.putEntity('work', 'W-1', { id: 'W-1' }, '');
+        await current.putList('recent', [{ id: 'W-1' }], '');
+        const previous = mod.createPrksOfflineStore({ idb: idbApi, indexedDB: idb, dbName: 'prks-offline-v2:K' });
+        await previous.deleteEntity('work', 'W-1');
+        const list = idb.databases;
+        let release;
+        const held = new Promise(function (resolve) { release = resolve; });
+        idb.databases = function () { return held.then(list); };
+        const first = current.settleRetiredCaches();
+        const second = current.settleRetiredCaches();
+        const work = current.getEntity('work', 'W-1');
+        const recent = current.getList('recent');
+        release();
+        assertEq('a read during the drop does not serve the Work', await work, null);
+        assertEq('nor the list', await recent, null);
+        assertEq('the drop settles', await first, true);
+        assertEq('and an overlapping one', await second, true);
+        assertEq('the cache takes writes again', await current.putEntity('work', 'W-2', { id: 'W-2' }, ''), true);
+        assertEq('and serves them', (await current.getEntity('work', 'W-2')).value, { id: 'W-2' });
+    }
+
     /* ---- A browser that cannot list databases still finds the previous cache ---- */
     {
         const idb = createFakeIndexedDBFactory();

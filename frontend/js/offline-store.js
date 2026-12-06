@@ -700,20 +700,35 @@
          * After an ACK, of this page or relayed. A page of a retired bundle
          * shares the operation queue and not this cache: its ACK did not
          * reconcile this cache, and an ACK of this page did not reconcile its.
-         * Resolves false while a retired cache is not settled; the cache then
-         * serves nothing until a later open settles it.
+         * Reads wait for it. Resolves false while a retired cache is not
+         * settled; the cache then serves nothing until a later open settles it.
          */
         function settleRetiredCaches() {
             if (options.dbName || unavailable) return Promise.resolve(true);
-            return Promise.all([openDb(), resolveDbName()]).then(function (opened) {
+            let settled = false;
+            // Set before any await: a read that starts now waits for the drop.
+            const gate = Promise.all([openDb(), resolveDbName()]).then(function (opened) {
                 const db = opened[0];
-                if (!opened[1]) return true;
-                if (!db) return unavailable;
-                return settleRetired(db, opened[1]).then(function (settled) {
-                    if (!settled) forget(rawDb(db));
-                    return settled;
+                if (!opened[1]) {
+                    settled = true;
+                    return db;
+                }
+                if (!db) {
+                    settled = unavailable;
+                    return null;
+                }
+                return settleRetired(db, opened[1]).then(function (ok) {
+                    settled = ok;
+                    if (ok) return db;
+                    forget(rawDb(db));
+                    return null;
                 });
-            }).catch(function () { return false; });
+            }).catch(function () { return null; }).then(function (db) {
+                if (!db && dbPromise === gate) dbPromise = null;
+                return db;
+            });
+            dbPromise = gate;
+            return gate.then(function () { return settled; });
         }
 
         function runRequest(storeName, mode, fn) {

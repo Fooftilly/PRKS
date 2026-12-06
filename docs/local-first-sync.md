@@ -1332,7 +1332,8 @@ which classic code reaches as `prksSyncReconcile` (#1425):
     The operation stays queued and is sent again.
   - The older cache is deleted only after the drop commits. While the
     drop or the delete is not confirmed, the current cache serves nothing
-    and the next use tries again.
+    and the next use tries again. A read that starts after the check
+    began waits for it.
   - A page bound to an earlier Library epoch than the cache drops nothing
     and leaves the older cache for a page of the later epoch.
   - A browser that cannot list databases opens the older name instead. An
