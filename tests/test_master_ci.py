@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import re
 import unittest
 from datetime import UTC, date, datetime
@@ -310,15 +312,33 @@ class RunAllTests(unittest.TestCase):
         self.assertIn("e2e-gate.yml: unknown (HTTP 502) at aaaaaaaa https://example.test/runs/1", messages)
         self.assertTrue(any(m.startswith("test-gate.yml: success") for m in messages), messages)
 
-    def test_failing_runs_names_each_workflow_whose_last_run_did_not_pass(self):
-        seed = {name: [_run(i, HEAD)] for i, name in enumerate(master_ci.WORKFLOWS)}
-        seed["e2e-gate.yml"] = [_run(50, HEAD, conclusion="failure"), _run(49, OLD)]
-        seed["test-gate.yml"] = [_run(60, HEAD, conclusion="cancelled")]
-        gh = Several(seed)
-        self.assertEqual(master_ci.failing_runs(gh), [
-            "e2e-gate.yml: failure https://example.test/runs/50",
-            "test-gate.yml: cancelled https://example.test/runs/60",
+    def test_each_workflow_that_did_not_pass_leaves_an_error_annotation(self):
+        class Refusing(Several):
+            def request(self, method, path, body=None):
+                if method == "POST" and "/test-gate.yml/" in path:
+                    raise RuntimeError("HTTP 503")
+                return super().request(method, path, body)
+
+        # The last test-gate run passed on the old head: the report must still name it.
+        gh = Refusing({"e2e-gate.yml": [_run(1, HEAD, status="in_progress", conclusion=None)],
+                       "test-gate.yml": [_run(2, OLD)], "static-analysis.yml": [_run(3, OLD)]},
+                      conclusions={"e2e-gate.yml": "failure"})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            passed, _ = master_ci.run_all(gh, ("e2e-gate.yml", "test-gate.yml", "static-analysis.yml"),
+                                          sleep=_no_sleep)
+        self.assertFalse(passed)
+        annotations = [line for line in out.getvalue().splitlines() if line.startswith("::error")]
+        self.assertEqual(annotations, [
+            "::error title=Master CI workflow::test-gate.yml: could not start: HTTP 503",
+            "::error title=Master CI workflow::e2e-gate.yml: failure at aaaaaaaa https://example.test/runs/1",
         ])
+
+    def test_an_annotation_keeps_a_message_on_one_line(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            master_ci.annotate("a: 100%\nb")
+        self.assertEqual(out.getvalue(), "::error title=Master CI workflow::a: 100%25%0Ab\n")
 
 
 class WeeklyScanTests(unittest.TestCase):

@@ -17,7 +17,7 @@ The job then waits for every run it started or found and fails when any of
 them fails, so the scheduled "Master CI after merges" run fails too and
 ``scheduled-report.yml`` opens (or updates, or closes) the issue "Scheduled
 check failing: Master CI after merges", naming each failed workflow and its
-run (``failing_runs``).
+run from this job's annotations (``ANNOTATION_TITLE``).
 
 On Monday night the same job starts each advisory scan in ``WEEKLY`` on
 master, without waiting for it, for the weekly CI report.
@@ -213,6 +213,15 @@ def begin(client: Client, workflow: str, head: str, *, dry_run: bool = False,
     return run, f"{workflow}: {'waiting for' if action == 'wait' else 'started'} {run.get('html_url')} ({reason})"
 
 
+ANNOTATION_TITLE = "Master CI workflow"
+
+
+def annotate(message: str) -> None:
+    """An error annotation on this job: the failure report reads which workflows failed from it."""
+    data = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print(f"::error title={ANNOTATION_TITLE}::{data}", flush=True)
+
+
 def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: bool = False,
             sleep: Callable[[float], None] = time.sleep, now: datetime | None = None) -> tuple[bool, list[str]]:
     """Bring every workflow up to date with master's head, then wait for all. Returns (passed, messages).
@@ -231,6 +240,7 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
         except Exception as error:  # noqa: BLE001 - one workflow's failure must not stop the others
             passed = False
             message, run = f"{workflow}: could not start: {error}", None
+            annotate(message)
         print(message, flush=True)
         if run is None:
             messages.append(message)
@@ -246,10 +256,13 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
                     pending[workflow] = dict(run, status="completed", conclusion=f"unknown ({error})")
     for workflow, run in pending.items():
         conclusion = run.get("conclusion")
-        passed = passed and conclusion == "success"
         tested = str(run.get("head_sha"))
         note = "" if tested == head else f" (master moved from {head[:8]} during the dispatch)"
-        messages.append(f"{workflow}: {conclusion} at {tested[:8]} {run.get('html_url')}{note}")
+        message = f"{workflow}: {conclusion} at {tested[:8]} {run.get('html_url')}{note}"
+        if conclusion != "success":
+            passed = False
+            annotate(message)
+        messages.append(message)
     return passed, messages
 
 
@@ -258,17 +271,6 @@ def run_workflow(client: Client, workflow: str, *, dry_run: bool = False,
     """:func:`run_all` for one workflow (a release gate job). Returns (passed, message)."""
     passed, messages = run_all(client, (workflow,), dry_run=dry_run, sleep=sleep, now=now)
     return passed, messages[0]
-
-
-def failing_runs(client: Client) -> list[str]:
-    """Each workflow whose last master CI run did not pass, with that run."""
-    failing = []
-    for workflow in WORKFLOWS:
-        runs = dispatched_runs(client, workflow)
-        if runs and runs[0].get("conclusion") != "success":
-            state = runs[0].get("conclusion") or runs[0].get("status")
-            failing.append(f"{workflow}: {state} {runs[0].get('html_url')}")
-    return failing
 
 
 def start_weekly(client: Client, workflow: str, *, dry_run: bool = False,

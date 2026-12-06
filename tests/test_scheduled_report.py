@@ -45,6 +45,7 @@ class FakeGitHub:
         self.comments: dict[int, dict[str, Any]] = {}
         self.labels: set[str] = set()
         self.jobs = jobs or []
+        self.annotations: dict[int, list[dict[str, Any]]] = {}
         self.calls: list[tuple[str, str]] = []
         self._next = 1
 
@@ -86,6 +87,8 @@ class FakeGitHub:
             return self.comments[int(match.group(1))]
         if re.fullmatch(r"actions/runs/\d+/jobs", route):
             return {"jobs": self.jobs}
+        if match := re.fullmatch(r"check-runs/(\d+)/annotations", route):
+            return self.annotations[int(match.group(1))]
         raise AssertionError(f"unexpected {method} {path}")
 
     def bodies(self, number: int) -> list[str]:
@@ -126,17 +129,35 @@ class FailureIssueTests(unittest.TestCase):
         self.assertEqual((issue["state"], len(gh.issues)), ("open", 1))
         self.assertTrue(gh.bodies(2)[-1].startswith("Failing again."))
 
-    def test_a_master_ci_failure_names_each_failing_workflow(self):
-        gh = FakeGitHub(jobs=[{"name": "Run the full workflows on master", "conclusion": "failure"}])
-        failing = ["test-gate.yml: failure https://example.test/runs/5"]
-        with mock.patch.object(report, "_master_ci_failures", return_value=failing) as read:
-            report.report_failure(gh, report.MASTER_CI, 7, URL, "failure")
-            report.report_failure(gh, "Nightly", 7, URL, "failure")
-        read.assert_called_once_with(gh)
+    def test_a_master_ci_failure_names_each_workflow_its_job_annotated(self):
+        gh = FakeGitHub(jobs=[{"id": 31, "name": "Run the full workflows on master", "conclusion": "failure"}])
+        gh.annotations[31] = [
+            {"title": "Master CI workflow", "message": "e2e-gate.yml: could not start: HTTP 503"},
+            {"title": "Master CI workflow", "message": "test-gate.yml: failure at aaaaaaaa https://example.test/runs/5"},
+            {"title": None, "message": "Process completed with exit code 1."},
+        ]
+        report.report_failure(gh, report.MASTER_CI, 7, URL, "failure")
+        report.report_failure(gh, "Nightly", 7, URL, "failure")
         bodies = {issue["title"]: issue["body"] for issue in gh.issues.values()}
-        self.assertIn("did not pass:\n- test-gate.yml: failure https://example.test/runs/5\n",
+        self.assertIn("did not pass in this run:\n- e2e-gate.yml: could not start: HTTP 503\n"
+                      "- test-gate.yml: failure at aaaaaaaa https://example.test/runs/5\n",
                       bodies["Scheduled check failing: Master CI after merges"])
+        self.assertNotIn("exit code", bodies["Scheduled check failing: Master CI after merges"])
         self.assertNotIn("did not pass", bodies["Scheduled check failing: Nightly"])
+        self.assertEqual(gh.calls.count(("GET", "check-runs/31/annotations")), 1)
+
+    def test_a_master_ci_failure_is_reported_when_its_workflows_cannot_be_read(self):
+        class NoAnnotations(FakeGitHub):
+            def request(self, method, path, body=None):
+                if path.startswith("check-runs/"):
+                    raise ApiError(502, method, path)
+                return super().request(method, path, body)
+
+        gh = NoAnnotations(jobs=[{"id": 31, "name": "Run the full workflows on master", "conclusion": "failure"}])
+        self.assertEqual(report.report_failure(gh, report.MASTER_CI, 7, URL, "failure"), "opened #2")
+        body = gh.issues[2]["body"]
+        self.assertIn("- Run the full workflows on master\n", body)
+        self.assertIn("Could not read which workflows failed (ApiError: ", body)
 
     def test_each_workflow_has_its_own_issue_and_pull_requests_are_ignored(self):
         gh = FakeGitHub()
