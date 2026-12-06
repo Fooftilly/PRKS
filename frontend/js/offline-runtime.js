@@ -298,8 +298,11 @@
         const domainGeneration = new Map();
         /** @type {Set<string>} */
         const blockedDomains = new Set();
-        /** @type {Map<string, {generation: number, promise: Promise<boolean>}>} */
+        /** @type {Map<string, {generation: number, promise: Promise<boolean>, sweep: string}>} */
         const domainInvalidation = new Map();
+        /* Names this page's domain sweeps in the shared cache; tabs share it. */
+        const SWEEP_PREFIX = 'sweep:' + Math.random().toString(36).slice(2) + ':';
+        let sweepCount = 0;
 
         /**
          * @param {string} kind
@@ -370,7 +373,7 @@
                     }
                     return ok;
                 });
-                domainInvalidation.set(key, { generation: next, promise: promise });
+                domainInvalidation.set(key, { generation: next, promise: promise, sweep: pending.sweep });
             }
             return next;
         }
@@ -682,7 +685,7 @@
             // Capture reachability at real network start, after optional
             // IndexedDB cache lookup. The earlier connectionToken still
             // guards a stale cached result across offline transitions.
-            const pendingMark = readMarkAfterSweep(domain, domainToken);
+            const pendingMark = readMarkInDomain(domain, domainToken);
             const evidence = { mark: pendingMark instanceof Promise ? await pendingMark : pendingMark };
             const networkToken = connectivityGeneration;
             let raw;
@@ -843,17 +846,20 @@
             return readCacheClock(start);
         }
 
-        /** The mark of a read in `domain`. A sweep this page began there
-         * earlier fences what it deletes, and the read is newer than it, so
-         * the mark waits for that sweep.
+        /** The mark of a read in `domain`. A read sent after this page began
+         * a sweep there is newer than that sweep, so the mark names it.
          * @param {string} domain
          * @param {number} domainToken
          * @returns {PrksServerRead | Promise<PrksServerRead>}
          */
-        function readMarkAfterSweep(domain, domainToken) {
+        function readMarkInDomain(domain, domainToken) {
             const pending = domain ? domainInvalidation.get(domain) : null;
-            if (!pending || pending.generation !== domainToken || !pending.promise) return readMarkNow();
-            return pending.promise.then(readMarkNow, readMarkNow);
+            const sweep = pending && pending.generation === domainToken ? pending.sweep : null;
+            const mark = readMarkNow();
+            if (!sweep) return mark;
+            /** @param {PrksServerRead} read */
+            const after = read => Object.assign({}, read, { afterSweep: sweep });
+            return mark instanceof Promise ? mark.then(after) : after(mark);
         }
 
         /** @param {PrksSyncOrder | null} start @returns {Promise<PrksServerRead>} */
@@ -4687,12 +4693,13 @@
 
         /** Remove a disposable list snapshot. Never changes connectivity or server state.
          * @param {string} listKey
+         * @param {string} [sweep] the domain sweep this deletion belongs to
          * @returns {Promise<boolean>}
          */
-        function invalidateList(listKey) {
+        function invalidateList(listKey, sweep) {
             if (!store || typeof store.deleteList !== 'function') return Promise.resolve(false);
             try {
-                return Promise.resolve(store.deleteList(listKey)).catch(function () {
+                return Promise.resolve(store.deleteList(listKey, sweep)).catch(function () {
                     return false;
                 });
             } catch (_e) {
@@ -4778,6 +4785,7 @@
             blockedDomains.add(key);
             const kinds = Array.isArray(options3.entityKinds) ? options3.entityKinds : [];
             const listKeys = Array.isArray(options3.listKeys) ? options3.listKeys : [];
+            const sweep = SWEEP_PREFIX + (sweepCount += 1);
             /** @type {Array<Promise<boolean>>} */
             const jobs = [];
             kinds.forEach(function (kind) {
@@ -4786,7 +4794,7 @@
                     return;
                 }
                 jobs.push(
-                    Promise.resolve(store.deleteEntitiesByKind(kind)).catch(function () {
+                    Promise.resolve(store.deleteEntitiesByKind(kind, sweep)).catch(function () {
                         return false;
                     })
                 );
@@ -4796,7 +4804,7 @@
                     jobs.push(Promise.resolve(!store));
                     return;
                 }
-                jobs.push(invalidateList(listKey));
+                jobs.push(invalidateList(listKey, sweep));
             });
             const cleanup = (jobs.length ? Promise.all(jobs) : Promise.resolve([]))
                 .then(function (results) {
@@ -4818,7 +4826,7 @@
                     }
                     return ok;
                 });
-            domainInvalidation.set(key, { generation: next, promise: cleanup });
+            domainInvalidation.set(key, { generation: next, promise: cleanup, sweep: sweep });
             return next;
         }
 
@@ -5033,7 +5041,7 @@
             // Capture reachability at real network start, after optional
             // IndexedDB cache lookup. The earlier connectionToken still
             // guards a stale cached result across offline transitions.
-            const pendingMark = readMarkAfterSweep(domain, domainToken);
+            const pendingMark = readMarkInDomain(domain, domainToken);
             const evidence = { mark: pendingMark instanceof Promise ? await pendingMark : pendingMark };
             const networkToken = connectivityGeneration;
             let raw;

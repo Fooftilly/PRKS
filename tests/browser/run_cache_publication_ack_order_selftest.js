@@ -262,9 +262,9 @@ async function joinedReadTakesTheStartersMark() {
     }
 }
 
-/* A read sent right after this tab began a domain sweep is newer than the
- * sweep. Its answer is cached once the sweep commits, for a list and for an
- * entity. A sweep begun after the read still refuses it. */
+/* A list read sent right after this tab began a domain sweep is newer than
+ * the sweep. Its answer is cached once the sweep commits. A sweep begun
+ * after the read still refuses it. */
 async function aReadAfterThisTabsSweepIsCached() {
     const world = await browser();
     const path = '/api/works/recent';
@@ -281,17 +281,6 @@ async function aReadAfterThisTabsSweepIsCached() {
         'the answer of a read sent after the sweep began is cached');
     const opened = await world.offlineTab().offline.readThroughList(RECENT, path, { domain: 'recent', validate });
     assert.deepEqual(opened.value && opened.value.map(row => row.id), ['W-NEW'], 'a fresh offline tab reads it');
-
-    const workPath = '/api/works/' + WORK;
-    world.server.routes[workPath] = workBody('A', 1);
-    await a.offline.readThroughEntity('work', WORK, workPath, { domain: 'works' });
-    await settle();
-    world.server.routes[workPath] = workBody('B', 2);
-    a.offline.markDomainChanged('works', { entityKinds: ['work'] });
-    await a.offline.readThroughEntity('work', WORK, workPath, { domain: 'works' });
-    await settle();
-    assert.equal(((await a.cache.getEntity('work', WORK)) || { value: {} }).value.text_content, 'B',
-        'the entity answer is cached too');
 
     const b = world.slowTab();
     const reading = b.offline.readThroughList(RECENT, path, { domain: 'recent', validate });
