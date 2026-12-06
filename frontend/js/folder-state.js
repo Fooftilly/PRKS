@@ -1127,7 +1127,7 @@
             return data.code === 'ACKNOWLEDGED' && typeof data.changed === 'boolean';
         },
         terminal: data => ({ conflict: { code: data.code } }),
-        reconcile: data => root.prksOfflineReconcileDeletedFolder(data),
+        reconcile: (data, op) => root.prksOfflineReconcileDeletedFolder(data, op),
     };
 
     Object.assign(root, {

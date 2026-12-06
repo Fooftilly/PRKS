@@ -308,7 +308,7 @@ class ConceptSyncFrontendTests(unittest.TestCase):
         the server did not put there."""
         runtime = (FRONTEND / 'offline-runtime.js').read_text()
         at = runtime.index('async function patchGraphLabel(')
-        body = runtime[at: runtime.index('\n        }\n', at)]
+        body = runtime[at: runtime.index('\n            }\n', at)]
         self.assertIn('if (!snapshot || !Array.isArray(snapshot.nodes)) return null;', body)
         # Matched on `record_id`, never the namespaced `id` -- the projection
         # holds several record types in one node list.
@@ -318,7 +318,7 @@ class ConceptSyncFrontendTests(unittest.TestCase):
         self.assertIn("patchGraphLabel('concept', id, name,", runtime)
         # A creation cannot patch a snapshot computed before it existed.
         at = runtime.index('async function reconcileCreatedConcept(')
-        create = runtime[at: runtime.index('\n        /**', at)]
+        create = runtime[at: runtime.index('\n            /**', at)]
         self.assertIn('markResearchGraphCoreChanged()', create)
         self.assertNotIn('patchGraphLabel', create)
 

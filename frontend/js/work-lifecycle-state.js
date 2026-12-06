@@ -537,7 +537,7 @@
                 data.code === 'PERSON_NOT_FOUND';
         },
         terminal: data => ({ conflict: { code: data.code } }),
-        reconcile: data => root.prksOfflineReconcileCreatedWork(data),
+        reconcile: (data, op) => root.prksOfflineReconcileCreatedWork(data, op),
     };
 
     /* Work deletion follows outstanding Argument construction and citation
@@ -568,7 +568,7 @@
             return data.code === 'ACKNOWLEDGED' && typeof data.changed === 'boolean';
         },
         terminal: data => ({ conflict: { code: data.code } }),
-        reconcile: data => root.prksOfflineReconcileDeletedWork(data),
+        reconcile: (data, op) => root.prksOfflineReconcileDeletedWork(data, op),
         readyToSend: workDeleteReadyToSend,
     };
 

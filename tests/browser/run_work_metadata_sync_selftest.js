@@ -6,6 +6,7 @@ const assert = new Proxy(function (...args) { checks += 1; return strict(...args
 const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
 const { createPrksLocalStore } = require('../../frontend/js/local-store.js');
 const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
+const { withFailingReads } = require('./lib/cache_faults.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
 const readOrder = require('./lib/read_order.js');
 readOrder.install();
@@ -1885,11 +1886,8 @@ async function unreadableSummariesBlockRetirement() {
     const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory }));
     await cache.putEntity('work', 'W-Y', { id: 'W-Y', year: '2020' });
     await cache.putEntity('folder', 'F1', { id: 'F1', works: [{ id: 'W-Y', year: '2020' }] });
-    const unreadable = Object.assign(Object.create(Object.getPrototypeOf(cache)), cache, {
-        // What the store reports when the read itself failed -- NOT the empty
-        // array it reports for a kind that simply has nothing cached.
-        getEntitiesByKind: async () => null,
-    });
+    // A read that failed resolves null, NOT the empty array of a kind with nothing cached.
+    const unreadable = withFailingReads(cache, 'getEntitiesByKind');
     const offline = createPrksOfflineRuntime({ store: unreadable, window: null,
         prksRequest: async () => { throw new Error('no reads in this scenario'); } });
     assert.equal(await offline.reconcileWorkField({ code: 'ACKNOWLEDGED', work_id: 'W-Y',
@@ -1984,9 +1982,7 @@ async function titleReferenceReconciliation() {
 
     /* An unreadable reference cache blocks retirement: the operation must be
      * replayed rather than retired believing it patched what it could not read. */
-    const unreadable = Object.assign(Object.create(Object.getPrototypeOf(cache)), cache, {
-        getEntitiesByKind: async kind => (kind === 'concept' ? null : []),
-    });
+    const unreadable = withFailingReads(cache, 'getEntitiesByKind', ([kind]) => kind === 'concept');
     const blocked = createPrksOfflineRuntime({ store: unreadable, window: null,
         prksRequest: async () => { throw new Error('no reads'); } });
     assert.equal(await blocked.reconcileWorkField({ code: 'ACKNOWLEDGED', work_id: 'W-T',

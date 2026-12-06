@@ -8,6 +8,7 @@ const assert = new Proxy(function (...args) { checks += 1; return strict(...args
     { get: (_target, key) => (...args) => { checks += 1; return strict[key](...args); } });
 const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
 const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
+const { pushCacheHook, unhookCache } = require('./lib/cache_faults.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
 require('../../frontend/js/work-tag-state.js');
 require('../../frontend/js/folder-tag-state.js');
@@ -132,11 +133,10 @@ async function cacheOrdering(family) {
         const op = createdNow();
         await later();
         await cache.putEntity(family.kind, 'X', { id: 'X', tags: [] });
-        const deleteEntity = cache.deleteEntity;
-        cache.deleteEntity = async () => false;
+        pushCacheHook(cache, 'deleteEntity', () => false);
         assert.equal(await family.reconcile(offline, ackFor(family, 'X', 1, true), op), false,
             label + 'a failed deletion keeps the operation retryable');
-        cache.deleteEntity = deleteEntity;
+        unhookCache(cache, 'deleteEntity');
         assert.equal(await family.reconcile(offline, ackFor(family, 'X', 1, true), op), true,
             label + 'the replay retires once the deletion commits');
         assert.equal(await tagsOf(cache, family, 'X'), null, label + 'the replay deleted the unproven detail');

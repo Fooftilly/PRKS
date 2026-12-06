@@ -8,6 +8,7 @@ const assert = new Proxy(function (...args) { checks += 1; return strict(...args
     { get: (_target, key) => (...args) => { checks += 1; return strict[key](...args); } });
 const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
 const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
+const { afterCacheCall, pushCacheHook, unhookCache } = require('./lib/cache_faults.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
 globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
 require('../../frontend/js/folder-state.js');
@@ -87,8 +88,8 @@ async function workFiling() {
         assert.equal(await offline.reconcileWorkFolder(ack(1), op), true);
         assert.equal((await cache.getEntity('work', 'W')).value.folder_id, 'F-NEW', 'the Work keeps its newer filing');
         assert.equal((await cache.getEntity('work-folder-state', 'W')).value.revision, 2);
-        assert.equal(offline.currentDomainGeneration('folders'), foldersBefore,
-            'a superseded filing ACK does not stale the Folder projections');
+        assert.notEqual(offline.currentDomainGeneration('folders'), foldersBefore,
+            'a superseded filing ACK still stales the Folder projections: a replay cannot tell the first sweep ran');
     }
     {
         const { cache, offline } = setup();
@@ -168,13 +169,12 @@ async function groupField() {
             group: { id: 'G', name: 'Before', description: null, parent_id: null, member_count: 0 } }));
         assert.deepEqual((await cache.getEntity('person-group-edit-base', 'G')).value.fields.name,
             { value: 'After', revision: 1 }, 'a replayed create keeps the newer pair');
-        const remove = cache.deleteEntity;
-        cache.deleteEntity = async (kind, id) => kind === 'person-group-edit-base' ? false : remove(kind, id);
+        pushCacheHook(cache, 'deleteEntity', ([kind]) => kind === 'person-group-edit-base' ? false : undefined);
         try {
             assert.equal(await offline.reconcileDeletedPersonGroup({ group_id: 'G' }), false,
                 'a pair that could not be dropped keeps the delete ACK for a retry');
         } finally {
-            cache.deleteEntity = remove;
+            unhookCache(cache, 'deleteEntity');
         }
         assert(await offline.reconcileDeletedPersonGroup({ group_id: 'G' }));
         assert.equal(await cache.getEntity('person-group-edit-base', 'G'), null, 'a delete drops the pair');
@@ -272,7 +272,7 @@ async function failuresAndReplays() {
         const op = createdNow({ payload: { value: 'old' } });
         await later();
         await cache.putList('folders:index', [{ id: 'F', title: 'T', description: 'new', parent_id: null }], '');
-        cache.deleteList = async () => { throw new Error('quota'); };
+        pushCacheHook(cache, 'deleteList', () => { throw new Error('quota'); });
         assert.equal(await offline.reconcileFolderField(folderAck(1), op), false,
             'an unproven index that could not be dropped keeps the operation queued');
     }
@@ -281,7 +281,7 @@ async function failuresAndReplays() {
         const op = createdNow({ payload: { value: 'old' } });
         await later();
         await cache.putEntity('folder', 'F', { id: 'F', title: 'T', description: 'new' });
-        cache.deleteEntity = async () => { throw new Error('quota'); };
+        pushCacheHook(cache, 'deleteEntity', () => { throw new Error('quota'); });
         assert.equal(await offline.reconcileFolderField(folderAck(1), op), false,
             'an unproven detail that could not be dropped keeps the operation queued');
     }
@@ -354,24 +354,21 @@ async function failuresAndReplays() {
         await cache.putList('person-groups:index', [{ id: 'G', name: 'G', parent_id: null, member_count: 0 }], '');
         await later();
         const op = createdNow();
-        const getEntity = cache.getEntity.bind(cache);
         let reads = 0;
-        cache.getEntity = async (kind, id) => {
-            const snapshot = await getEntity(kind, id);
+        const unhookReads = afterCacheCall(cache, 'getEntity', async ([kind, id]) => {
             if (kind === 'person-group-state' && id === 'G' && ++reads === 1) {
                 await cache.putEntity('person-group-state', 'G', { group_id: 'G', fields: fields(GROUP_FIELDS, 0),
                     members: [{ person_id: 'P', revision: 3, present: false }] });
             }
-            return snapshot;
-        };
+        });
         await cache.putEntity('person-group-memberships', 'P', { person_id: 'P',
             groups: [{ group_id: 'G', revision: 1, present: false }] });
         assert(await offline.reconcilePersonGroupMember({ code: 'ACKNOWLEDGED', group_id: 'G',
             person_id: 'P', present: true, changed: true, server_revision: 2, group_name: 'G', group_name_revision: 0 }, op));
-        cache.getEntity = getEntity;
+        unhookReads();
         assert.deepEqual((await cache.getEntity('person-group-memberships', 'P')).value.groups,
-            [{ group_id: 'G', revision: 2, present: true }],
-            'the Person side only moves forward from its own older pair');
+            [{ group_id: 'G', revision: 3, present: false }],
+            'the Person side takes the newer pair, never the overtaken ACK');
         assert(reads >= 2, 'the write read the state again');
         assert.deepEqual((await cache.getEntity('person-group-state', 'G')).value.members,
             [{ person_id: 'P', revision: 3, present: false }], 'the newer pair is kept');
@@ -568,16 +565,15 @@ async function failuresAndReplays() {
         const op = createdNow();
         await later();
         await cache.putList('person-groups:index', [{ id: 'G', name: 'Group', parent_id: null, member_count: 1 }], '');
-        const putEntity = cache.putEntity.bind(cache);
-        cache.putEntity = async (kind, ...rest) => {
+        pushCacheHook(cache, 'putEntity', ([kind]) => {
             if (kind === 'person') throw new Error('quota');
-            return putEntity(kind, ...rest);
-        };
+        });
         const ackOf = { code: 'ACKNOWLEDGED', group_id: 'G', person_id: 'P', present: true, changed: true,
             server_revision: 1, group_name: 'Group', group_name_revision: 0 };
         assert.equal(await offline.reconcilePersonGroupMember(ackOf, op), false, 'the Person write failed');
-        assert.equal(await cache.getList('person-groups:index'), null, 'after the catalogue was dropped');
-        cache.putEntity = putEntity;
+        assert.deepEqual((await cache.getList('person-groups:index')).value[0].member_count, 1,
+            'and wrote nothing: the catalogue is as read');
+        unhookCache(cache, 'putEntity');
         assert(await offline.reconcilePersonGroupMember(ackOf, op), 'the replay retires');
         assert.deepEqual((await cache.getEntity('person', 'P')).value.groups, [{ id: 'G', name: 'Group' }],
             'the replayed chip is named from the ACK');

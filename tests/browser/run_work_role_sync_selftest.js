@@ -6,6 +6,7 @@ const assert = new Proxy(function (...args) { checks += 1; return strict(...args
 const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
 const { createPrksLocalStore } = require('../../frontend/js/local-store.js');
 const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
+const { withFailingReads } = require('./lib/cache_faults.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
 const readOrder = require('./lib/read_order.js');
 readOrder.install();
@@ -337,12 +338,7 @@ async function graphReconciliation() {
     /* An UNREADABLE Graph cache is not "nothing to patch". Retiring there
      * would leave the snapshot claiming a relationship the server no longer
      * has, with no operation left to correct it. */
-    const unreadable = Object.assign(Object.create(Object.getPrototypeOf(cache)), cache, {
-        getEntity: async (kind, id) => {
-            if (kind === 'research-graph-people') throw new Error('unreadable');
-            return cache.getEntity(kind, id);
-        },
-    });
+    const unreadable = withFailingReads(cache, 'getEntity', ([kind]) => kind === 'research-graph-people');
     const blocked = createPrksOfflineRuntime({ store: unreadable, window: null,
         prksRequest: async () => { throw new Error('no reads'); } });
     assert.equal(await blocked.reconcileWorkRole({ work_id: 'W-1', person_id: ED,
@@ -558,9 +554,7 @@ async function reconciliation() {
 
     /* An UNREADABLE cache is not "nothing to patch": the operation must replay
      * rather than retire believing it patched what it could not read. */
-    const unreadable = Object.assign(Object.create(Object.getPrototypeOf(cache)), cache, {
-        getEntitiesByKind: async () => null,
-    });
+    const unreadable = withFailingReads(cache, 'getEntitiesByKind');
     const blocked = createPrksOfflineRuntime({ store: unreadable, window: null,
         prksRequest: async () => { throw new Error('no reads'); } });
     assert.equal(await blocked.reconcileWorkRole({ work_id: 'W-1', person_id: ED,
@@ -658,7 +652,8 @@ async function delayedAcknowledgement() {
         const op = opNow();
         assert.equal(await offline.reconcileWorkRole(ack, op), true);
         assert.equal((await cache.getEntity('work', 'W-1')).value.roles[0].person_id, ED, 'a proven ACK applies');
-        assert.equal((await cache.getList('works-browse:index')).value[0].linked_people[0].person_id, ED);
+        assert.equal(await cache.getList('works-browse:index'), null,
+            'an Editor ACK sweeps the browse list with the patch: a card cannot hold the credit order');
         assert.equal((await cache.getEntity('work-people-state', 'W-1')).value.scopes[0].revision, 2);
     }
     /* A parked owner follows the same rule. */
