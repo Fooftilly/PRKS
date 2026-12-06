@@ -623,12 +623,12 @@
             !canonical || String(canonical.id) !== String(id) ||
             !canonical.sources || canonical.sources.private !== 'server' ||
             canonical.private_notes !== base.value ||
-            canonical.private_notes === String(existing.draftText)) return false;
+            canonical.private_notes === String(existing.text)) return false;
         /* Read the body before overlay, not initialText: initialText may already
          * be this pane's queued text. A different body cannot be proved stale;
          * it could be another device's newer save. */
         const painted = String(initialText == null ? '' : initialText);
-        if (painted !== base.value && painted !== String(existing.draftText)) return false;
+        if (painted !== base.value && painted !== String(existing.text)) return false;
         const observed = ctx.getResource && ctx.getResource('workNotesObserved');
         const rev = observed && observed.private ? observed.private.revision : null;
         return !Number.isSafeInteger(rev) || rev <= base.revision + 1;

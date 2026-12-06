@@ -134,6 +134,7 @@ class FrontendDependencyTests(unittest.TestCase):
             "prks-editor-recovery",
             "prks-route-model",
             "prks-sync-reconcile",
+            "prks-note-save",
         ):
             self.assertIn(name, names)
 

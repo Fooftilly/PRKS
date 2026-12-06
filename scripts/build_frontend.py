@@ -42,6 +42,7 @@ _FRONTEND_APP_JS = tuple(
         "editor-recovery",
         "route-model",
         "sync-reconcile",
+        "note-save",
         "i18n",
         "i18n-english",
     )

@@ -160,7 +160,7 @@ interface PrksClassicGlobals {
     owner: object,
     workId: string,
     initialText: string,
-  ) => { draftText: string; retired?: boolean } | null
+  ) => { text: string; retired?: boolean } | null
   prksPrivateNotesTextForEntity?: (entityType: string, entityId: string, serverText: string) => string
   prksResolveWorkMetadataFieldConflict?: (opId: string, apply: boolean, group: string) => void
   prksResolveWorkSourceConflict?: (opId: string, apply: boolean) => void

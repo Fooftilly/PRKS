@@ -150,6 +150,14 @@ if (syncReconcileBuild.status !== 0) {
   process.exit(syncReconcileBuild.status || 1);
 }
 
+const noteSaveBuild = spawnSync(process.execPath, [join(appRoot, "scripts/build-note-save.mjs")], {
+  cwd: appRoot,
+  stdio: "inherit",
+});
+if (noteSaveBuild.status !== 0) {
+  process.exit(noteSaveBuild.status || 1);
+}
+
 const i18nBuild = spawnSync(process.execPath, [join(appRoot, "scripts/build-i18n.mjs")], {
   cwd: appRoot,
   stdio: "inherit",

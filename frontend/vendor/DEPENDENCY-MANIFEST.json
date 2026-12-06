@@ -170,6 +170,17 @@
       "version": "1"
     },
     {
+      "name": "prks-note-save",
+      "runtime_files": [
+        {
+          "path": "/js/note-save.js",
+          "sha256": "a4903589915d883dca7ea5fdc44225396a27ed89bfd967156e13a2a0b9dff5cb"
+        }
+      ],
+      "source_category": "frontend-app:note-save",
+      "version": "1"
+    },
+    {
       "name": "prks-owner-resource",
       "runtime_files": [
         {
@@ -248,7 +259,7 @@
       "runtime_files": [
         {
           "path": "/vue/prks-vue.js",
-          "sha256": "f6f39b84e5c60368f3060ec954c0d97f6a7efedf932d96a3c56d9831d27e617a"
+          "sha256": "970972d899c84338c61186359083f8848ae90687423dfa9f9ce00116d5f7f91b"
         }
       ],
       "source_category": "npm:frontend-app",

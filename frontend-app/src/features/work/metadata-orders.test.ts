@@ -15,6 +15,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import uiSource from '../../../../frontend/js/ui.js?raw'
+import noteSaveSource from '../../../../frontend/js/note-save.js?raw'
 import metadataEditorSource from '../../../../frontend/js/work-metadata-editor.js?raw'
 import sourceEditorSource from '../../../../frontend/js/work-source-editor.js?raw'
 import { registerWorkMetadataEditorBridge, resetWorkMetadataEditorForTests } from './metadata-session'
@@ -287,6 +288,7 @@ const LENGTH = 10
 beforeAll(() => {
   win.eval(ownerResourceSource)
   win.eval(tabContextSource)
+  win.eval(noteSaveSource)
   win.eval(uiSource)
   win.eval(metadataEditorSource)
   win.eval(sourceEditorSource)
