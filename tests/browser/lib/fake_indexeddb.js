@@ -471,15 +471,6 @@ function createFakeIndexedDBFactory() {
     // can createPrksOfflineStore without repeating the polyfill.
     installFakeIdbGlobals(globalThis);
     const databases = new Map();
-    const blockedDeletes = new Map();
-    function finishBlockedDelete(name) {
-        const db = databases.get(name);
-        const waiting = blockedDeletes.get(name);
-        if (!waiting || (db && db._openConnections > 0)) return;
-        blockedDeletes.delete(name);
-        databases.delete(name);
-        for (const req of waiting) req._emit('success', { target: req, type: 'success' });
-    }
     return {
         open: function (name, version) {
             const req = makeRequest();
@@ -493,40 +484,19 @@ function createFakeIndexedDBFactory() {
                 const oldVersion = db.version;
                 const needsUpgrade = isNew || version > db.version;
                 if (needsUpgrade) {
-                    db.version = version === undefined ? 1 : version;
+                    db.version = version;
                     req.result = db;
                     // Upgrade transactions are not fully modelled; createObjectStore
                     // runs against the database handle during upgradeneeded.
-                    // An abort undoes the upgrade and fails the open.
-                    let aborted = false;
-                    req.transaction = { abort: function () { aborted = true; } };
+                    req.transaction = null;
                     req._emit('upgradeneeded', {
                         target: req,
                         type: 'upgradeneeded',
                         oldVersion: oldVersion,
                         newVersion: version,
                     });
-                    req.transaction = null;
-                    if (aborted) {
-                        if (isNew) databases.delete(name);
-                        else db.version = oldVersion;
-                        req.result = undefined;
-                        req.error = new Error('AbortError');
-                        req._emit('error', { target: req, type: 'error' });
-                        return;
-                    }
                 }
-                // One handle per open: a handle closed twice releases the
-                // database once.
-                const handle = Object.create(db);
-                let closed = false;
-                handle.close = function () {
-                    if (closed) return;
-                    closed = true;
-                    db.close();
-                    finishBlockedDelete(name);
-                };
-                req.result = handle;
+                req.result = db;
                 db._openConnections += 1;
                 req._emit('success', { target: req, type: 'success' });
             });
@@ -537,13 +507,7 @@ function createFakeIndexedDBFactory() {
             fireAsync(function () {
                 const db = databases.get(name);
                 if (db && db._openConnections > 0) {
-                    db._emit('versionchange', { target: db, type: 'versionchange',
-                        oldVersion: db.version, newVersion: null });
-                }
-                if (db && db._openConnections > 0) {
                     // A caller that never closed its own handle blocks itself.
-                    // The delete stays pending until the last handle closes.
-                    blockedDeletes.set(name, (blockedDeletes.get(name) || []).concat(req));
                     req._emit('blocked', { target: req, type: 'blocked' });
                     return;
                 }
@@ -551,11 +515,6 @@ function createFakeIndexedDBFactory() {
                 req._emit('success', { target: req, type: 'success' });
             });
             return req;
-        },
-        databases: function () {
-            return Promise.resolve(Array.from(databases, function (entry) {
-                return { name: entry[0], version: entry[1].version };
-            }));
         },
         __databases: databases,
     };

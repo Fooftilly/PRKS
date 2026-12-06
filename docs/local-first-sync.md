@@ -1319,26 +1319,9 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   pair. A cached Work without the revision is dropped. An ACK older than the
   revision held by the mounted Work, its acknowledged copy or the edit base
   changes none of them.
-- The cache name marks the envelope format (`prks-offline-v3`). A page that
-  runs an older bundle keeps a cache of its own under the older name, so
-  the two bundles never share a row and that page's ACKs still reconcile.
-  Both bundles share the operation queue, and each page reconciles only
-  its own cache. So the older cache existing means either cache can be
-  stale: a current page drops its cached entities and lists, then deletes
-  the older cache. It does so when it opens the cache, when another page
-  relays an ACK, and after its own ACK is reconciled. The older page then
-  starts an empty cache. The rules:
-  - An operation MUST NOT retire while the older cache is not settled.
-    The operation stays queued and is sent again.
-  - The older cache is deleted only after the drop commits. While the
-    drop or the delete is not confirmed, the current cache serves nothing
-    and the next use tries again. A read that starts after the check
-    began waits for it.
-  - A page bound to an earlier Library epoch than the cache drops nothing
-    and leaves the older cache for a page of the later epoch.
-  - A browser that cannot list databases opens the older name instead. An
-    open that has to create the database shows that it did not exist, and
-    is aborted.
+- The cache name marks the envelope format (`prks-offline-v3`). A page
+  that runs another bundle has a cache of its own, and no page reconciles
+  the cache of another bundle. Reload every open page after an update.
 - An ACK with no revision that places a row (a create, a Recent open) writes
   it only into a list read before the operation. A list that already holds
   the row keeps it as read; its read was later. A later list that lacks the

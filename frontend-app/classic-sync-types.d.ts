@@ -189,8 +189,6 @@ interface PrksSyncRuntimeDeps {
   request(url: string, init: RequestInit): Promise<PrksSyncResponse>
   readonly session?: PrksSyncSession | null
   readonly relay?: PrksSyncRelay | null
-  /** After an ACK is reconciled: false keeps the operation queued for a retry. */
-  readonly settleCache?: (() => Promise<boolean>) | null
   /** Runs `fn` while this runtime holds the sender lock; skips it otherwise. */
   readonly lock?: ((fn: () => Promise<void>) => Promise<unknown>) | null
   readonly now?: () => number
