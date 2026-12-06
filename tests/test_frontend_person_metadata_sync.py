@@ -108,8 +108,8 @@ class PersonMetadataSyncFrontendTests(unittest.TestCase):
         app = (FRONTEND / 'app.js').read_text()
         at = app.index('async function prksPersonRecordFor(')
         body = app[at: app.index('\nasync function ', at + 1)]
-        self.assertIn("createPrksOfflineStore().getEntity('person'", body)
-        peek_at = body.index("createPrksOfflineStore().getEntity('person'")
+        self.assertIn("prksOfflinePeekEntity('person'", body)
+        peek_at = body.index("prksOfflinePeekEntity('person'")
         fetch_at = body.index('prksOfflineReadEntity(')
         self.assertLess(peek_at, fetch_at,
                         'cache peek must precede the read-through fallback')
