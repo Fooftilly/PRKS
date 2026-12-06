@@ -31,7 +31,7 @@ import json
 import uuid
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from typing import Any, Callable, LiteralString, Optional
+from typing import Any, Callable, Iterator, LiteralString, Optional
 
 from psycopg.types.json import Jsonb
 
@@ -83,14 +83,48 @@ def parse_key(value: object) -> Optional[str]:
         return None
 
 
+# Characters escaped per step: a large upload value is hashed in bounded pieces.
+_STRING_SLICE = 1 << 16
+
+
+def _json_string(value: str) -> Iterator[str]:
+    yield '"'
+    for start in range(0, len(value), _STRING_SLICE):
+        yield json.dumps(value[start:start + _STRING_SLICE], ensure_ascii=False)[1:-1]
+    yield '"'
+
+
+def _canonical_json(value: Any) -> Iterator[str]:
+    """``json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)``, in bounded pieces."""
+    if isinstance(value, str):
+        yield from _json_string(value)
+    elif isinstance(value, dict):
+        yield "{"
+        for index, name in enumerate(sorted(value)):
+            if index:
+                yield ","
+            yield from _json_string(name)
+            yield ":"
+            yield from _canonical_json(value[name])
+        yield "}"
+    elif isinstance(value, (list, tuple)):
+        yield "["
+        for index, item in enumerate(value):
+            if index:
+                yield ","
+            yield from _canonical_json(item)
+        yield "]"
+    else:
+        yield json.dumps(value)
+
+
 def request_sha256(route: str, params: dict[str, str], body: Any) -> str:
     """SHA-256 of the route, its path parameters and the JSON body, in canonical JSON.
 
-    The JSON is hashed as it is encoded, so a large upload body is not copied whole.
+    The JSON is hashed in bounded pieces, so a large upload value is not copied whole.
     """
     digest = hashlib.sha256()
-    encoder = json.JSONEncoder(sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    for chunk in encoder.iterencode({"route": route, "params": params, "body": body}):
+    for chunk in _canonical_json({"route": route, "params": params, "body": body}):
         digest.update(chunk.encode("utf-8"))
     return digest.hexdigest()
 

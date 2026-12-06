@@ -305,6 +305,36 @@ class KeyedDispatchTests(unittest.TestCase):
         self.assertNotEqual(one, request_sha256("POST /api/k/{id}", {"id": "2"}, {"a": 1}))
         self.assertEqual(one, request_sha256("POST /api/k/{id}", {"id": "1"}, {"a": 1}))
 
+    def test_the_key_hashes_canonical_json(self) -> None:
+        import hashlib
+        import json
+
+        from backend.domain.request_outcomes import request_sha256
+
+        body = {"z": [1, 2.5, None, True, "é\"\\\n"], "a": {"y": "x" * 70000 + "ü", "b": []}, "m": {}}
+        canonical = json.dumps(
+            {"route": "POST /api/k", "params": {"id": "1"}, "body": body},
+            sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        )
+        self.assertEqual(
+            request_sha256("POST /api/k", {"id": "1"}, body),
+            hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+        )
+
+    def test_a_large_body_value_is_hashed_without_a_whole_copy(self) -> None:
+        import tracemalloc
+
+        from backend.domain.request_outcomes import request_sha256
+
+        body = {"pdf": "A" * (32 << 20)}
+        tracemalloc.start()
+        try:
+            request_sha256("POST /api/works/upload", {}, body)
+            _current, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertLess(peak, 4 << 20)
+
     def test_a_success_that_recorded_no_outcome_is_an_error(self) -> None:
         with self.assertLogs("prks.server", "ERROR"):
             res, _request = self.run_keyed(_answer, "00000000-0000-4000-8000-000000000001")
