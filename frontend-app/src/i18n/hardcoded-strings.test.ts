@@ -79,6 +79,7 @@ el.innerHTML = prksTHtml('a.b', { title: \`<strong>\${name}</strong>\`, link: '<
       'Document',
       'Empty card',
       'Open',
+      'Shell',
       'Run',
       'now',
       'Go',
@@ -121,6 +122,19 @@ function g() { return '<input type="hidden" value="Hidden token"><input type="bu
     expect(texts(scanner.scanScript(js, { fileName: 'x.js' }))).toEqual([
       'Delete file', 'Rename file', 'Cover', 'Muted', 'Close file', 'Rating > 4', 'Close panel',
       'Hide panel', 'Save changes', 'Reset all', 'Undo',
+    ])
+  })
+
+  it('skip only the text of code elements, between their real boundaries', () => {
+    const js = `
+el.innerHTML = '<svg class="icon"/><button aria-label="Close panel">Close</button>';
+el.innerHTML = '<svg role="img" aria-label="Sync failed"><path d="M0 0"/></svg><span>Retry</span>';
+el.innerHTML = '<code title="Shell command">prks check</code> runs <kbd>Ctrl</kbd> now';
+el.innerHTML = '<code/><b>Bold copy</b>';
+el.innerHTML = '<pre><code>raw text</code> still raw</pre><p>After code</p>';
+`
+    expect(texts(scanner.scanScript(js, { fileName: 'x.js' }))).toEqual([
+      'Close panel', 'Close', 'Sync failed', 'Retry', 'Shell command', 'runs', 'now', 'Bold copy', 'After code',
     ])
   })
 

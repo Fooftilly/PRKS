@@ -25,6 +25,13 @@ class WorkNoteSyncFrontendTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('private notes status locale selftest: ok', result.stdout)
 
+    def test_research_notes_refusal_survives_a_language_change(self):
+        result = subprocess.run(
+            ['node', str(ROOT / 'tests/browser/run_research_notes_refusal_locale_selftest.js')],
+            cwd=ROOT, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(', 0 failed', result.stdout)
+
     def test_byte_limits_match_on_both_sides(self):
         js = """
         require(process.argv[1] + '/frontend/js/local-store.js');

@@ -382,7 +382,7 @@ async function enqueuePathAtoBtoACancels() {
         },
         workNotesCanonical: { id: 'W-1', text_content: 'A', private_notes: '' },
     };
-    const statusEl = { innerText: '' };
+    const statusEl = { innerText: '', dataset: {} };
     const ctx = {
         timers: new Map(),
         tabId: 'notes-enqueue-cancel',
@@ -457,7 +457,7 @@ async function busyNoteHarness(tabId, options) {
             private: { value: '', revision: 0 },
         },
     };
-    const statusEl = { innerText: '' };
+    const statusEl = { innerText: '', dataset: {} };
     const cleanups = new Set();
     const ctx = {
         tabId,

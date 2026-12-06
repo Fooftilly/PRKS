@@ -361,7 +361,7 @@ async function runSaveGenerationRace() {
     ctxS.mounted = true;
     ctxS.tabId = 'notes-save';
     ctxS.setEntity('work', { id: 'W-save' });
-    const statusEl = { innerText: '' };
+    const statusEl = { innerText: '', dataset: {} };
     ctxS.query = function () {
         return statusEl;
     };
@@ -505,7 +505,7 @@ async function runWarmSaveSettlement() {
     ctxWarm.mounted = true;
     ctxWarm.suspended = false;
     ctxWarm.tabId = 'warm-notes-a';
-    const statusEl = { innerText: '' };
+    const statusEl = { innerText: '', dataset: {} };
     ctxWarm.query = function () {
         return statusEl;
     };
@@ -567,7 +567,7 @@ async function runWarmSaveErrorSettlement() {
     ctxWarmErr.mounted = true;
     ctxWarmErr.suspended = false;
     ctxWarmErr.tabId = 'warm-notes-err';
-    const statusEl = { innerText: '' };
+    const statusEl = { innerText: '', dataset: {} };
     ctxWarmErr.query = function () {
         return statusEl;
     };
@@ -640,7 +640,7 @@ function runDebounceBookkeeping() {
     ctxD.mounted = true;
     ctxD.tabId = 'notes-debounce';
     ctxD.setEntity('work', { id: 'W-debounce' });
-    const statusEl = { innerText: '' };
+    const statusEl = { innerText: '', dataset: {} };
     ctxD.query = function () {
         return statusEl;
     };

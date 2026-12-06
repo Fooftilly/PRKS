@@ -65,7 +65,21 @@ function makeEl(tag) {
     el.disabled = false;
     el.hidden = false;
     el.textContent = '';
-    el.dataset = {};
+    const dataName = function (key) {
+        return 'data-' + String(key).replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
+    };
+    el.dataset = new Proxy({}, {
+        set: function (target, key, value) {
+            target[key] = String(value);
+            attrs[dataName(key)] = String(value);
+            return true;
+        },
+        deleteProperty: function (target, key) {
+            delete target[key];
+            delete attrs[dataName(key)];
+            return true;
+        },
+    });
     el.style = {};
     el.onclick = null;
     el.classList = makeClassList(classes);
@@ -87,6 +101,9 @@ function makeEl(tag) {
     };
     el.removeAttribute = function (name) {
         delete attrs[name];
+        if (name.indexOf('data-') === 0) {
+            delete el.dataset[name.slice(5).replace(/-([a-z])/g, function (_m, c) { return c.toUpperCase(); })];
+        }
         if (name === 'id') el.id = '';
     };
     el.addEventListener = function () {};

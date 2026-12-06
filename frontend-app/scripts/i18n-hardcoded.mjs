@@ -32,6 +32,8 @@ const KEY_PATH = /^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9_]+)+$/
 const CLASS_LIST = /^[a-z0-9]+[-_][a-z0-9_-]*( [a-z0-9]+[-_][a-z0-9_-]*)+$/
 const EXEMPT_TEXT = new Set(['PRKS'])
 const SKIP_TAGS = new Set(['code', 'kbd', 'samp', 'pre', 'script', 'style', 'svg', 'math'])
+/** HTML-string elements whose text is code, not copy. Their attributes still count. */
+const CODE_TEXT_TAGS = new Set(['code', 'kbd', 'samp', 'pre', 'script', 'style'])
 
 /** Attributes and component props whose value a person reads. */
 const USER_ATTRIBUTES = new Set([
@@ -127,14 +129,14 @@ function isUserText(text, { prose }) {
 /**
  * The text a person would see or hear in an HTML string, with `\0` where an
  * expression goes: text between tags and user-facing attribute values. Quoted
- * values may hold `>`; comments and SKIP_TAGS content are skipped; a tag name
- * may be an expression.
+ * values may hold `>`; comments and CODE_TEXT_TAGS text are skipped; a tag
+ * name may be an expression.
  */
 function htmlTextPieces(html) {
   const pieces = []
   let text = ''
   let i = 0
-  let skipped = 0
+  const codeOpen = []
   const space = (c) => c === ' ' || c === '\n' || c === '\t' || c === '\r' || c === '\f'
   while (i < html.length) {
     if (html.startsWith('<!--', i)) {
@@ -144,17 +146,16 @@ function htmlTextPieces(html) {
       continue
     }
     if (html[i] !== '<' || !/[a-z/\0]/i.test(html[i + 1] ?? '')) {
-      if (!skipped) text += html[i]
+      if (!codeOpen.length) text += html[i]
       i += 1
       continue
     }
     text += '\0'
     i += 1
     const nameStart = i
-    while (i < html.length && !space(html[i]) && html[i] !== '>') i += 1
+    if (html[i] === '/') i += 1
+    while (i < html.length && !space(html[i]) && html[i] !== '>' && html[i] !== '/') i += 1
     const tag = html.slice(nameStart, i).toLowerCase()
-    if (SKIP_TAGS.has(tag)) skipped += 1
-    else if (tag.startsWith('/') && SKIP_TAGS.has(tag.slice(1))) skipped = Math.max(0, skipped - 1)
     const attributes = new Map()
     while (i < html.length && html[i] !== '>') {
       if (space(html[i]) || html[i] === '/') {
@@ -182,12 +183,18 @@ function htmlTextPieces(html) {
       } else {
         while (i < html.length && !space(html[i]) && html[i] !== '>') value += html[i++]
       }
-      if (!known || skipped) continue
+      if (!known) continue
       attributes.set(name.toLowerCase(), value)
       if (HTML_USER_ATTRIBUTES.has(name.toLowerCase())) pieces.push(...value.split('\0'))
     }
-    if (!skipped && tag === 'input' && INPUT_CAPTION_TYPES.has((attributes.get('type') ?? '').toLowerCase()) && attributes.has('value')) {
+    if (tag === 'input' && INPUT_CAPTION_TYPES.has((attributes.get('type') ?? '').toLowerCase()) && attributes.has('value')) {
       pieces.push(...attributes.get('value').split('\0'))
+    }
+    if (tag.startsWith('/')) {
+      const open = codeOpen.lastIndexOf(tag.slice(1))
+      if (open >= 0) codeOpen.length = open
+    } else if (CODE_TEXT_TAGS.has(tag) && html[i - 1] !== '/') {
+      codeOpen.push(tag)
     }
     i += 1
   }

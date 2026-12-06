@@ -200,16 +200,23 @@ function prksResearchNotesSyncEventStatus(ctx, notes, event) {
     return prksResearchNotesAckIsCurrent(ctx, notes, event.op) ? prksI18n.t('work.notes.saved') : null;
 }
 
-function prksResearchNotesConflictStatus() {
-    return prksI18n.t('work.notes.conflict');
+const PRKS_RESEARCH_NOTES_CONFLICT = 'work.notes.conflict';
+const PRKS_RESEARCH_NOTES_REFUSED = 'work.notes.refused';
+
+/* Status text the save path owns. It drops any status key, so a language change cannot repaint over it. */
+function prksSetResearchNotesStatus(statusEl, text) {
+    delete statusEl.dataset.i18n;
+    statusEl.innerText = text;
 }
 
-function prksResearchNotesRefusedStatusText() {
-    return prksI18n.t('work.notes.refused');
+/* A refusal status is a message key: its check holds across a language change and `data-i18n` repaints it. */
+function prksSetResearchNotesStatusKey(statusEl, key) {
+    statusEl.dataset.i18n = key;
+    statusEl.innerText = prksI18n.t(key);
 }
 
 /**
- * Status for a body the server refused (#609): the editor shows the body of
+ * Status key for a body the server refused (#609): the editor shows the body of
  * a Research Notes row the sync runtime parked as `conflict`, and nothing
  * newer is drafting or saving. Reads the RAM copy of the queue; returns null
  * when no refused row holds the shown body.
@@ -229,17 +236,17 @@ function prksResearchNotesRefusedStatus(notes, rows) {
     if (!refused) return null;
     const code = refused.server_result && refused.server_result.code;
     return !code || code === 'REVISION_CONFLICT' || code === 'FUTURE_REVISION'
-        ? prksResearchNotesConflictStatus()
-        : prksResearchNotesRefusedStatusText();
+        ? PRKS_RESEARCH_NOTES_CONFLICT
+        : PRKS_RESEARCH_NOTES_REFUSED;
 }
 
 /* `rows`: this Work's Research Notes rows; the RAM copy of the queue when omitted. */
 function prksPaintResearchNotesRefused(ctx, notes, rows) {
-    const text = prksResearchNotesRefusedStatus(notes, rows);
-    if (!text) return false;
+    const key = prksResearchNotesRefusedStatus(notes, rows);
+    if (!key) return false;
     const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
     if (!statusEl) return false;
-    statusEl.innerText = text;
+    prksSetResearchNotesStatusKey(statusEl, key);
     if (ctx.tabId && typeof window.prksWorkspaceRefreshTabStatus === 'function') {
         window.prksWorkspaceRefreshTabStatus(ctx.tabId);
     }
@@ -261,7 +268,7 @@ async function prksCheckResearchNotesRefused(ctx, notes, generation) {
     if (prksPaintResearchNotesRefused(ctx, notes, prksWorkNoteOperations(all, notes.workId, 'work-research-note'))) return;
     /* The refused row is gone (Diagnostics discarded it): its warning goes too. */
     if (!prksResearchNotesShowsRefusal(ctx)) return;
-    ctx.query('[data-prks-role="editor-status"]').innerText = '';
+    prksSetResearchNotesStatus(ctx.query('[data-prks-role="editor-status"]'), '');
     if (ctx.tabId && typeof window.prksWorkspaceRefreshTabStatus === 'function') {
         window.prksWorkspaceRefreshTabStatus(ctx.tabId);
     }
@@ -269,8 +276,8 @@ async function prksCheckResearchNotesRefused(ctx, notes, generation) {
 
 function prksResearchNotesShowsRefusal(ctx) {
     const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
-    const text = statusEl ? statusEl.innerText : '';
-    return text === prksResearchNotesConflictStatus() || text === prksResearchNotesRefusedStatusText();
+    const key = statusEl && statusEl.dataset ? statusEl.dataset.i18n : '';
+    return key === PRKS_RESEARCH_NOTES_CONFLICT || key === PRKS_RESEARCH_NOTES_REFUSED;
 }
 
 /** The acknowledged body is the editor body and the session holds nothing newer. */
@@ -296,7 +303,7 @@ function prksSyncLiveResearchDraft(workId, entry, generation, result) {
         const generationMoved = typeof generation === 'number' && ctx.generation !== generation;
         if (generationMoved && !notes) return;
         const status = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
-        if (status) status.innerText = prksLiveResearchDraftStatus(entry, result);
+        if (status) prksSetResearchNotesStatus(status, prksLiveResearchDraftStatus(entry, result));
         /* A refusal that arrived while this save settled wins over its result,
          * also in an editor a same-Work refresh mounted meanwhile. */
         if (notes && notes.workId === String(workId)) prksPaintResearchNotesRefused(ctx, notes);
@@ -439,7 +446,7 @@ function prksResearchNotesRecoveryTakeOver(api, ctx, id, notes, writer, restore,
     prksSyncResearchNotesState(notes, entry);
     if (entry.state === 'blocked') {
         const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
-        if (statusEl) statusEl.innerText = prksLiveResearchDraftStatus(entry, null);
+        if (statusEl) prksSetResearchNotesStatus(statusEl, prksLiveResearchDraftStatus(entry, null));
         prksScheduleResearchNotesBusyRetry(ctx, id, entry);
     }
     prksResearchNotesAnnounceRestored(ctx, id, entry);
@@ -450,7 +457,7 @@ function prksResearchNotesRecoveryReplaceText(ctx, id, notes, text) {
     prksResearchNotesApplyText(notes, text);
     prksWorkNotesMarkEdit(notes, id, text, ctx);
     const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
-    if (statusEl) statusEl.innerText = prksI18n.t('work.notes.drafting');
+    if (statusEl) prksSetResearchNotesStatus(statusEl, prksI18n.t('work.notes.drafting'));
     if (ctx.tabId && typeof window.prksWorkspaceRefreshTabStatus === 'function') {
         window.prksWorkspaceRefreshTabStatus(ctx.tabId);
     }
@@ -487,7 +494,7 @@ function prksResearchNotesApplyText(notes, text) {
 /** Status and save for a session that was just restored from recovery storage. */
 function prksResearchNotesAnnounceRestored(ctx, workId, entry) {
     const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
-    if (statusEl && entry.state === 'drafting') statusEl.innerText = prksI18n.t('work.notes.restored');
+    if (statusEl && entry.state === 'drafting') prksSetResearchNotesStatus(statusEl, prksI18n.t('work.notes.restored'));
     if (entry.recoverySaveDue && entry.state === 'drafting') {
         entry.recoverySaveDue = false;
         prksScheduleWorkResearchNotesSave(ctx, workId);
@@ -535,6 +542,8 @@ window.prksResearchNotesConflictDiscarded = prksResearchNotesConflictDiscarded;
 window.prksResearchNotesApplyText = prksResearchNotesApplyText;
 window.prksResearchNotesMayPaint = prksResearchNotesMayPaint;
 window.prksResearchNotesSyncEventStatus = prksResearchNotesSyncEventStatus;
+window.prksPaintResearchNotesRefused = prksPaintResearchNotesRefused;
+window.prksCheckResearchNotesRefused = prksCheckResearchNotesRefused;
 window.prksScheduleResearchNotesBusyRetryForTest = prksScheduleResearchNotesBusyRetry;
 window.prksSetResearchRecoveryRestoreMsForTest = function (ms) {
     const adapter = prksResearchNotesRecovery();
@@ -1552,7 +1561,7 @@ function initEasyMDE(ctx, work, ticket) {
             const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
             if (!statusEl) return;
             const text = prksResearchNotesSyncEventStatus(ctx, workNotes, ack);
-            if (text) statusEl.innerText = text;
+            if (text) prksSetResearchNotesStatus(statusEl, text);
         });
     }
     /* A reload or remount shows a refused body from the queue: say it is not saved (#609). */
@@ -1569,7 +1578,7 @@ function initEasyMDE(ctx, work, ticket) {
     /* The old route's debounce went with its timers; an edit no save holds yet gets a new one (#1552). */
     if (transient && transient.state === 'drafting' && !transient.promise && !(ctx.timers && ctx.timers.has('saveNotesTimeout'))) {
         const draftingStatus = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
-        if (draftingStatus) draftingStatus.innerText = prksI18n.t('work.notes.drafting');
+        if (draftingStatus) prksSetResearchNotesStatus(draftingStatus, prksI18n.t('work.notes.drafting'));
         prksScheduleWorkResearchNotesSave(ctx, work.id);
     }
     prksAttachWikiLinkAutocomplete(easyMDE.codemirror, ctx);
@@ -1601,7 +1610,7 @@ function initEasyMDE(ctx, work, ticket) {
         if (workNotes.applyingRecovery) return;
         if (!prksWorkNotesSessionLive(ctx, workNotes, notesGeneration)) return;
         const statusEl = ctx && ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
-        if (statusEl) statusEl.innerText = prksI18n.t('work.notes.drafting');
+        if (statusEl) prksSetResearchNotesStatus(statusEl, prksI18n.t('work.notes.drafting'));
         prksWorkNotesMarkEdit(workNotes, work.id, easyMDE.value(), ctx);
         if (ctx && ctx.tabId && typeof window.prksWorkspaceRefreshTabStatus === 'function') {
             window.prksWorkspaceRefreshTabStatus(ctx.tabId);
@@ -1750,7 +1759,7 @@ function prksSendBlockedResearchNote(ctx, id, entry) {
         prksResearchRecoveryPipeline(entry, { state: 'error' });
         prksSyncResearchNotesState(notes, entry);
         const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
-        if (statusEl) statusEl.innerText = prksI18n.t('work.notes.unconfirmed');
+        if (statusEl) prksSetResearchNotesStatus(statusEl, prksI18n.t('work.notes.unconfirmed'));
         if (ctx.tabId && typeof window.prksWorkspaceRefreshTabStatus === 'function') {
             window.prksWorkspaceRefreshTabStatus(ctx.tabId);
         }
@@ -1783,7 +1792,7 @@ function prksScheduleResearchNotesBusyRetry(ctx, workId, entry) {
     /* A same-Work remount starts with a blank status; keep disclosing that
      * the body is unsaved while the retry waits. */
     const blockedStatus = entry.state === 'blocked' && ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
-    if (blockedStatus) blockedStatus.innerText = prksLiveResearchDraftStatus(entry, null);
+    if (blockedStatus) prksSetResearchNotesStatus(blockedStatus, prksLiveResearchDraftStatus(entry, null));
     const id = String(workId);
     const generation = ctx.generation;
     const token = entry.latestSaveToken;
@@ -1960,7 +1969,7 @@ function prksEnqueueWorkResearchNotesSave(ctx, workId, options) {
         prksResearchRecoveryFlush(transient);
     }
     const savedGeneration = transient ? transient.latestSaveEditGeneration : 0;
-    if (statusEl) statusEl.innerText = prksI18n.t('work.notes.saving');
+    if (statusEl) prksSetResearchNotesStatus(statusEl, prksI18n.t('work.notes.saving'));
     if (owner && owner.tabId && typeof window.prksWorkspaceRefreshTabStatus === 'function') {
         window.prksWorkspaceRefreshTabStatus(owner.tabId);
     }
@@ -2034,9 +2043,9 @@ function prksEnqueueWorkResearchNotesSave(ctx, workId, options) {
             if (prksResearchNotesMayPaint(owner, id, saveGeneration)) {
                 const liveStatus = owner.query ? owner.query('[data-prks-role="editor-status"]') : null;
                 if (liveStatus) {
-                    liveStatus.innerText = transientApplied
+                    prksSetResearchNotesStatus(liveStatus, transientApplied
                         ? prksLiveResearchDraftStatus(transient, { code: code, pending: pending })
-                        : prksResearchNotesStatusForResult(code, pending);
+                        : prksResearchNotesStatusForResult(code, pending));
                 }
                 /* A refusal that arrived while this save was settling wins over its result. */
                 prksPaintResearchNotesRefused(owner, notes);
@@ -2063,10 +2072,9 @@ function prksEnqueueWorkResearchNotesSave(ctx, workId, options) {
             if (prksResearchNotesMayPaint(owner, id, saveGeneration)) {
                 const liveStatus = owner.query ? owner.query('[data-prks-role="editor-status"]') : null;
                 if (liveStatus) {
-                    liveStatus.innerText =
-                        transientApplied && transient.state === 'drafting'
-                            ? prksI18n.t('work.notes.drafting')
-                            : prksI18n.t('work.notes.saveError');
+                    prksSetResearchNotesStatus(liveStatus, transientApplied && transient.state === 'drafting'
+                        ? prksI18n.t('work.notes.drafting')
+                        : prksI18n.t('work.notes.saveError'));
                 }
             }
         });
