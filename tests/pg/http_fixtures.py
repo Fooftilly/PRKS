@@ -69,7 +69,10 @@ class HttpAuthTestCase(IdentityTestCase):
 
     The server holds each typed route's answers to its OpenAPI contract
     (:mod:`tests.contract_check`); a test that saw an answer outside it fails.
+    ``cookies`` is the signed-in session a subclass sets for its helpers.
     """
+
+    cookies: dict[str, str]
 
     @classmethod
     def setUpClass(cls) -> None:
