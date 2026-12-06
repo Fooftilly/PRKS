@@ -103,7 +103,7 @@
      */
     const STORE_BASES = Object.freeze({
         local: 'prks-local-v2',
-        offline: 'prks-offline-v2',
+        offline: 'prks-offline-v3',
         pdf: 'prks-pdf-v3',
     });
 

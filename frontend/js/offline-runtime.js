@@ -549,11 +549,13 @@
             win.addEventListener('offline', runProbe);
         }
 
-        /** `evidence.shared` is set when the answer is shared with a
-         * request that another caller started (request-coordinator.js).
+        /** `evidence.mark` is the read mark taken before this request. When
+         * the answer is shared with a request that another caller started
+         * (request-coordinator.js), it becomes that caller's mark, or
+         * UNKNOWN_READ when that caller gave none.
          * @param {string} path
          * @param {PrksOfflineReadOptions} [opts]
-         * @param {{ shared?: boolean }} [evidence]
+         * @param {{ mark: PrksServerRead }} [evidence]
          * @returns {Promise<unknown>}
          */
         /**
@@ -572,11 +574,11 @@
              * `{ dedupe: false }` so it never joins a flight already started. */
             const init = { signal: opts && opts.signal };
             const policy = evidence
-                ? Object.assign({}, opts && opts.requestPolicy, { readMark: evidence.mark })
+                ? Object.assign({}, opts && opts.requestPolicy, { startEvidence: evidence.mark })
                 : opts && opts.requestPolicy;
             const res = await (policy ? requestImpl(path, init, policy) : requestImpl(path, init));
             if (evidence && typeof root.prksResponseIsShared === 'function' && root.prksResponseIsShared(res)) {
-                const started = typeof root.prksResponseReadMark === 'function' ? root.prksResponseReadMark(res) : undefined;
+                const started = typeof root.prksSharedResponseStart === 'function' ? root.prksSharedResponseStart(res) : null;
                 evidence.mark = isReadMark(started) ? started : UNKNOWN_READ;
             }
             if (!res || !res.ok) {

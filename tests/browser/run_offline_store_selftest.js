@@ -461,12 +461,35 @@ async function run() {
         assertEq('kind sweep without IndexedDB resolves false', await store.deleteEntitiesByKind('concept'), false);
     }
 
+    /* ---- A page of the previous bundle keeps a cache of its own ----
+     * It pairs a cached note body with a revision it reads apart, so it must
+     * not share a Work with a current page. Its cache still opens and takes
+     * writes: an ACK there needs the cache to retire its operation. */
+    {
+        const idb = createFakeIndexedDBFactory();
+        const previous = mod.createPrksOfflineStore({ idb: idbApi, indexedDB: idb, dbName: 'prks-offline-v2:K' });
+        assertEq('the previous bundle caches a Work', await previous.putEntity('work', 'W-1', { id: 'W-1', text_content: 'five' }, ''), true);
+        const current = mod.createPrksOfflineStore({ idb: idbApi, indexedDB: idb, scope: {
+            dbName: function () { return Promise.resolve('prks-offline-v3:K'); },
+            pageEpoch: function () { return '1'; },
+            subscribe: function () { return function () {}; },
+        } });
+        assertEq('a current page does not read it', await current.getEntity('work', 'W-1'), null);
+        assertEq('and caches its own', await current.putEntity('work', 'W-1', { id: 'W-1', text_content: 'four', research_note_revision: 4 }, ''), true);
+        await new Promise(function (r) { setTimeout(r, 5); });
+        assertEq('the retired cache was dropped', await previous.getEntity('work', 'W-1'), null);
+        assertEq('the previous bundle still writes its cache', await previous.putEntity('work-notes-state', 'W-1', { work_id: 'W-1', research_note_revision: 5 }, ''), true);
+        assertEq('and reads it', (await previous.getEntity('work-notes-state', 'W-1')).value.research_note_revision, 5);
+        assertEq('the current page never reads that', await current.getEntity('work-notes-state', 'W-1'), null);
+        assertEq('and keeps its Work', (await current.getEntity('work', 'W-1')).value.research_note_revision, 4);
+    }
+
     /* ---- Library epoch (#629): a cache of an earlier Library is never read, and is dropped ---- */
     {
         const idb = createFakeIndexedDBFactory();
         const scopeAt = function (epoch) {
             return {
-                dbName: function () { return Promise.resolve('prks-offline-v2:IN-a.LIB-a.U-a'); },
+                dbName: function () { return Promise.resolve('prks-offline-v3:IN-a.LIB-a.U-a'); },
                 pageEpoch: function () { return epoch; },
                 subscribe: function () { return function () {}; },
             };
@@ -504,7 +527,7 @@ async function run() {
         // epoch is read once it has, so the fence and the envelope use it.
         {
             const lateIdb = createFakeIndexedDBFactory();
-            const name = 'prks-offline-v2:IN-a.LIB-a.U-a';
+            const name = 'prks-offline-v3:IN-a.LIB-a.U-a';
             const seed = mod.createPrksOfflineStore({ idb: idbApi, indexedDB: lateIdb, scope: scopeAt('3') });
             assertEq('a page at epoch 3 caches', await seed.putEntity('work', 'W-9', { title: 'Kept' }, 'r3'), true);
             let bound = null;

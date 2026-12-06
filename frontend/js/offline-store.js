@@ -10,7 +10,7 @@
  *     rejects) and degrades to a safe "unavailable" result if IndexedDB is
  *     missing, blocked, corrupt, or over quota.
  *
- * One cache per signed-in scope, `prks-offline-v2:<scope key>`
+ * One cache per signed-in scope, `prks-offline-v3:<scope key>`
  * (browser-scope.js). Without a scope the cache is unavailable.
  *
  * Schema (version 1):
@@ -37,6 +37,10 @@
     'use strict';
 
     const DB_VERSION = 1;
+    /* Base names of earlier cache formats (the current one is in
+     * browser-scope.js). A page of an older bundle keeps the cache it knows,
+     * so the two never share a row. */
+    const RETIRED_BASES = ['prks-offline-v2'];
     const STORE_ENTITIES = 'entities';
     const STORE_LISTS = 'lists';
     const STORE_METADATA = 'metadata';
@@ -245,7 +249,7 @@
         const unwrap = idbApi && typeof idbApi.unwrap === 'function' ? idbApi.unwrap : null;
         const now = options.now || defaultNow;
         // A name the caller gives (tests), or the signed-in scope's cache
-        // (`prks-offline-v2:<scope key>`, browser-scope.js). Without a scope
+        // (`prks-offline-v3:<scope key>`, browser-scope.js). Without a scope
         // the cache is unavailable, never an unscoped database.
         const scope = options.dbName ? null : (options.scope || root.prksBrowserScope || null);
         // The Library epoch this page caches under: the scope's page epoch,
@@ -361,6 +365,7 @@
                             return;
                         }
                         openDbHandle = raw;
+                        if (!options.dbName) dropRetiredCaches(dbName);
                         attachVersionChange(raw, function onVersionChange() {
                             try {
                                 if (raw) raw.close();
@@ -375,6 +380,22 @@
                     .catch(markUnavailable);
             }); });
             return dbPromise;
+        }
+
+        /* Best effort. A page that still has a retired cache open closes
+         * it on `versionchange` and opens an empty one at its next use. */
+        function dropRetiredCaches(dbName) {
+            const at = dbName.indexOf(':');
+            if (at < 0) return;
+            for (const base of RETIRED_BASES) {
+                const retired = base + dbName.slice(at);
+                if (retired === dbName) continue;
+                try {
+                    idbFactory.deleteDatabase(retired);
+                } catch (_e) {
+                    /* the retired cache stays until a later open */
+                }
+            }
         }
 
         function runRequest(storeName, fn) {
@@ -584,7 +605,7 @@
                         envelope.readStart = orderRecord(op.serverRead.start);
                         envelope.fence = fenceOf(held);
                     } else {
-                        envelope.readStart = live(held) ? held.readStart || null : null;
+                        if (op.type === 'merge') envelope.readStart = live(held) ? held.readStart || null : null;
                         envelope.fence = clock;
                     }
                     envelope.version = clock;
@@ -667,6 +688,7 @@
                 value: value,
                 cachedAt: now(),
                 readOrder: orderRecord(readOrder),
+                readStart: null,
                 sourceRevision: sourceRevision != null ? String(sourceRevision) : '',
                 libraryEpoch: null,
             };
@@ -678,6 +700,7 @@
                 value: value,
                 cachedAt: now(),
                 readOrder: orderRecord(readOrder),
+                readStart: null,
                 sourceRevision: sourceRevision != null ? String(sourceRevision) : '',
                 libraryEpoch: null,
             };

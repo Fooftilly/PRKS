@@ -151,8 +151,8 @@ interface PrksRequestPolicy {
   dedupe?: boolean
   retry?: boolean
   reportReachability?: boolean
-  /** Handed to a caller that joins this request (prksResponseReadMark). */
-  readMark?: PrksServerRead
+  /** Handed to a caller that joins this request (prksSharedResponseStart). */
+  startEvidence?: PrksServerRead
 }
 
 /** A domain sweep: the entity kinds and list keys it drops together. */

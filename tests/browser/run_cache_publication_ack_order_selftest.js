@@ -244,7 +244,7 @@ async function joinedReadTakesTheStartersMark() {
     assert.ok(joined.cacheStart > started.cacheStart, 'the patch moved the cache clock');
     const shared = new WeakMap();
     globalThis.prksResponseIsShared = response => shared.has(response);
-    globalThis.prksResponseReadMark = response => shared.get(response);
+    globalThis.prksSharedResponseStart = response => shared.get(response);
     try {
         const joiner = createPrksOfflineRuntime({ store: a.cache, window: null, syncOrder: world.syncOrder,
             prksRequest: async () => {
@@ -258,7 +258,7 @@ async function joinedReadTakesTheStartersMark() {
             'the answer of a request begun before the patch is refused');
     } finally {
         delete globalThis.prksResponseIsShared;
-        delete globalThis.prksResponseReadMark;
+        delete globalThis.prksSharedResponseStart;
     }
 }
 

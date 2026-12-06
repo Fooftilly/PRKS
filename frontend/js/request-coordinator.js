@@ -419,15 +419,13 @@
     }
 
     /* Responses a caller got from a request that another caller started
-     * (a joined flight or the burst cache): they are as old as that request. */
-    const sharedResponses = typeof WeakSet === 'function' ? new WeakSet() : null;
-    /* The `readMark` policy value of the caller that started the request. */
-    const sharedMarks = typeof WeakMap === 'function' ? new WeakMap() : null;
+     * (a joined flight or the burst cache): they are as old as that request.
+     * Each maps to the `startEvidence` of that caller's policy, or null. */
+    const sharedResponses = typeof WeakMap === 'function' ? new WeakMap() : null;
 
-    function markShared(response, readMark) {
+    function markShared(response, startEvidence) {
         if (sharedResponses && response && typeof response === 'object') {
-            sharedResponses.add(response);
-            if (sharedMarks && readMark !== undefined) sharedMarks.set(response, readMark);
+            sharedResponses.set(response, startEvidence === undefined ? null : startEvidence);
         }
         return response;
     }
@@ -437,9 +435,10 @@
         return !!(sharedResponses && response && typeof response === 'object' && sharedResponses.has(response));
     }
 
-    /** The `readMark` of the caller that started a shared request, or undefined. */
-    function prksResponseReadMark(response) {
-        return sharedMarks && response && typeof response === 'object' ? sharedMarks.get(response) : undefined;
+    /** What the caller that started the request of a shared `response` passed
+     * as `policy.startEvidence`; null when it passed none. */
+    function prksSharedResponseStart(response) {
+        return prksResponseIsShared(response) ? sharedResponses.get(response) : null;
     }
 
     function createPrksRequestCoordinator(deps) {
@@ -524,7 +523,7 @@
             return null;
         }
 
-        function cacheSet(key, response, freshForMs, nowMs, readMark) {
+        function cacheSet(key, response, freshForMs, nowMs, startEvidence) {
             if (!(freshForMs > 0)) return;
             evictCache(nowMs);
             let clone;
@@ -539,7 +538,7 @@
             cacheEntries.push({
                 key: key,
                 response: clone,
-                readMark: readMark,
+                startEvidence: startEvidence,
                 storedAt: nowMs,
                 expiresAt: nowMs + freshForMs,
             });
@@ -593,7 +592,7 @@
             detachSubscriber(sub);
             try {
                 const clone = response.clone();
-                sub.resolve(sub.joined ? markShared(clone, sub.readMark) : clone);
+                sub.resolve(sub.joined ? markShared(clone, sub.startEvidence) : clone);
                 counts.completed += 1;
             } catch (err) {
                 counts.failed += 1;
@@ -640,7 +639,7 @@
         function addReadSubscriber(flight, signal, joined) {
             return new Promise(function (resolve, reject) {
                 const sub = { resolve: resolve, reject: reject, signal: signal || null, onAbort: null,
-                    joined: !!joined, readMark: flight.readMark };
+                    joined: !!joined, startEvidence: flight.startEvidence };
                 if (signal && signal.aborted) {
                     rejectAborted(sub);
                     abortUnderlyingIfOrphaned(flight);
@@ -748,12 +747,12 @@
             throw new Error('prksRequest retry exhausted.');
         }
 
-        function maybeCacheResponse(key, response, freshForMs, nowMs, readMark) {
+        function maybeCacheResponse(key, response, freshForMs, nowMs, startEvidence) {
             if (!(freshForMs > 0) || !response || !response.ok) return;
             if (!isJsonContentType(response.headers)) return;
             const size = contentLengthBytes(response.headers);
             if (size == null || size < 0 || size > PRKS_REQUEST_CACHE_MAX_BYTES) return;
-            cacheSet(key, response, freshForMs, nowMs, readMark);
+            cacheSet(key, response, freshForMs, nowMs, startEvidence);
         }
 
         function pumpReads() {
@@ -829,7 +828,7 @@
                 }
                 const response = await pending;
                 if (flight.controller.signal.aborted) throw makeAbortError();
-                maybeCacheResponse(job.cacheKey, response, job.freshForMs, now(), job.flight.readMark);
+                maybeCacheResponse(job.cacheKey, response, job.freshForMs, now(), flight.startEvidence);
                 settleFlightSuccess(flight, response);
             } catch (err) {
                 settleFlightError(flight, prksIsAbortError(err) ? makeAbortError() : err);
@@ -954,7 +953,7 @@
                     counts.burstCacheHits += 1;
                     counts.completed += 1;
                     try {
-                        return Promise.resolve(markShared(cached.response.clone(), cached.readMark));
+                        return Promise.resolve(markShared(cached.response.clone(), cached.startEvidence));
                     } catch (err) {
                         counts.failed += 1;
                         return Promise.reject(err);
@@ -975,7 +974,7 @@
                 error: null,
                 cancelled: false,
                 dedupeKey: dedupeEnabled ? cacheKey : '',
-                readMark: pol.readMark,
+                startEvidence: pol.startEvidence === undefined ? null : pol.startEvidence,
             };
             if (dedupeEnabled) inFlightReads[cacheKey] = flight;
             const consumer = addReadSubscriber(flight, callerSignal);
@@ -1082,7 +1081,7 @@
         prksResetRequestCoordinatorDiagnostics: prksResetRequestCoordinatorDiagnostics,
         prksIsAbortError: prksIsAbortError,
         prksResponseIsShared: prksResponseIsShared,
-        prksResponseReadMark: prksResponseReadMark,
+        prksSharedResponseStart: prksSharedResponseStart,
         prksLibraryEpochHeaders: libraryEpoch.headers,
         prksNoteLibraryEpoch: libraryEpoch.note,
         createPrksRequestCoordinator: createPrksRequestCoordinator,

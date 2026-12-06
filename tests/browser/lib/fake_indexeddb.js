@@ -561,6 +561,10 @@ function createFakeIndexedDBFactory(options) {
             fireAsync(function () {
                 const db = databases.get(name);
                 if (db && db._openConnections > 0) {
+                    db._emit('versionchange', { target: db, type: 'versionchange',
+                        oldVersion: db.version, newVersion: null });
+                }
+                if (db && db._openConnections > 0) {
                     // A caller that never closed its own handle blocks itself.
                     req._emit('blocked', { target: req, type: 'blocked' });
                     return;

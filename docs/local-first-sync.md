@@ -178,7 +178,7 @@ The coordinator names no family: adding one is a registration.
   while `/api/session` names that scope and that epoch, so a page loaded
   before the restore never stores the restored Library's files. The
   per-scope caches of earlier builds (`prks-pdf-v2:<scope>`) are retired.
-- `prks-offline-v2:<scope>` remains a disposable cache of acknowledged server data.
+- `prks-offline-v3:<scope>` remains a disposable cache of acknowledged server data.
 - `prks-local-v2:<scope>` holds semantic operations and a random device UUID. Its
   IndexedDB writes request strict durability and resolve only on transaction
   completion. Failures reject; the UI cannot report success on a failed write.
@@ -1305,12 +1305,12 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   (`readOrder` of the answer before `readStart` of the held envelope). Two
   reads that overlap, and orders that do not compare, prove nothing: the
   write goes through. An answer that a caller got from a request another
-  caller started (a joined GET, the burst cache) takes the read mark of the
-  caller that started it (`prksResponseReadMark`); without one it has no
-  `readStart`.
+  caller started (a joined GET, the burst cache) takes the read mark of
+  that request (`startEvidence`).
 - This rule applies only to server GET answers. An ACK write is never
   filtered: a skipped write would let its operation retire with the cache
-  unchanged. It keeps the `readStart` of the envelope it replaces.
+  unchanged. The envelope it writes has no `readStart`: an ACK is not a
+  read, so it proves nothing about a later answer.
 - A write that is not a server GET answer (an ACK patch, a drop, a kind
   sweep, `clearAll`) fences what it writes with the shared cache clock. A GET
   takes the clock before its request (`readMark`). The store refuses the
@@ -1324,7 +1324,14 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   reads both in the snapshot of the bodies). An edit MUST take its base body
   and base revision from the same Work read. A note ACK replaces the cached
   body and its revision together, and only when it is newer than the cached
-  pair. A cached Work without the revision is dropped.
+  pair. A cached Work without the revision is dropped. An ACK older than the
+  revision held by the mounted Work, its acknowledged copy or the edit base
+  changes none of them.
+- The cache name marks the envelope format (`prks-offline-v3`). A page that
+  runs an older bundle keeps a cache of its own under the older name, so
+  the two bundles never share a row and that page's ACKs still reconcile. A
+  current page deletes the older cache when it opens its own; the older
+  page then starts an empty one.
 - An ACK with no revision that places a row (a create, a Recent open) writes
   it only into a list read before the operation. A list that already holds
   the row keeps it as read; its read was later. A later list that lacks the
@@ -2189,7 +2196,7 @@ batch commits — never between create and tags. Tags are not stuffed into the
 Acknowledgement fences folders, works-browse and recently-added always; playlists
 when construction carried a playlist; people and person-groups when it carried
 roles. Recent is deliberately untouched. Pending creates overlay Work detail
-from the durable envelope; never written into `prks-offline-v2:<scope>`.
+from the durable envelope; never written into `prks-offline-v3:<scope>`.
 
 ## Work deletion (DELETE_WORK)
 

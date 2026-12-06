@@ -1560,6 +1560,42 @@ async function aCachedBodyKeepsItsRevision() {
     }
 }
 
+/* A delayed ACK arrives before the pane has a base. The Work was read with a
+ * newer revision of the same text: the ACK does not lower it. */
+async function delayedAckKeepsTheReadRevision() {
+    for (const [operation, body, revisionKey] of [
+        [PRIVATE, 'private_notes', 'private_note_revision'],
+        [RESEARCH, 'text_content', 'research_note_revision'],
+    ]) {
+        const listeners = [];
+        globalThis.prksSync = { subscribe(fn) { listeners.push(fn); return () => {}; } };
+        const resources = {};
+        const work = { id: 'W-D', text_content: '', private_notes: '',
+            research_note_revision: 0, private_note_revision: 0 };
+        work[body] = 'same';
+        work[revisionKey] = 4;
+        const ctx = {
+            destroyed: false, tabId: 'delayed', generation: 1,
+            registerCleanup() {},
+            getEntity: () => work,
+            getResource: key => resources[key],
+            setResource: (key, value) => { resources[key] = value; },
+        };
+        try {
+            const canonical = globalThis.prksRememberWorkNotesCanonical(ctx, work, 'server');
+            globalThis.prksBindWorkNotesSync(ctx);
+            for (const listener of listeners) {
+                listener({ acknowledged: { server_revision: 2 },
+                    op: { operation, entity_id: 'W-D', op_id: 'op-d', payload: { text: 'same' },
+                        ...readOrder.operation() } });
+            }
+            assert.deepEqual([work[revisionKey], canonical[revisionKey]], [4, 4], operation);
+        } finally {
+            delete globalThis.prksSync;
+        }
+    }
+}
+
 /* A save is acknowledged while the base of a mounted Work is still being
  * built (the queue read is pending). The published base holds the
  * acknowledged text and revision, not the copy taken before the read. */
@@ -1664,6 +1700,7 @@ async function main() {
     await aCachedBodyKeepsItsRevision();
     await ackPatchesTheCachedPair();
     await ackDuringBaseInitialization();
+    await delayedAckKeepsTheReadRevision();
     console.log('All ' + checks + ' Work note checks passed');
 }
 
