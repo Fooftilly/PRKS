@@ -863,7 +863,7 @@
         isResult: (data, op) => !!data && data.group_id === op.entity_id &&
             data.code === 'ACKNOWLEDGED' && typeof data.changed === 'boolean',
         terminal: data => ({ conflict: { code: data.code } }),
-        reconcile: data => root.prksOfflineReconcileDeletedPersonGroup(data),
+        reconcile: (data, op) => root.prksOfflineReconcileDeletedPersonGroup(data, op),
         readyToSend: groupDeleteReadyToSend,
     };
 

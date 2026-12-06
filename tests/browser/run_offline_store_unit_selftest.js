@@ -284,6 +284,116 @@ async function aNamedSweepFencesEachRowOnlyForItself() {
     assert.equal((await b.stats()).entityCount, 1, 'deletion marks are not counted');
 }
 
+/* Two patches in one unit keep the clock of the read the first one built on. */
+async function aSecondPatchInAUnitKeepsTheReadClock() {
+    const { a } = twoTabs();
+    await a.putEntity('work', 'W-0', { n: 0 }, '', null);
+    const start = await a.readClock();
+    await a.putEntity('work', 'W-1', { n: 0 }, '', null, { start: null, cacheStart: start });
+    await a.putList('folders:index', [{ n: 0 }], '', null, { start: null, cacheStart: start });
+    assert.equal((await a.getEntity('work', 'W-1')).readClock, start);
+    const unit = a.unit();
+    for (let n = 1; n <= 2; n += 1) {
+        const held = await unit.getEntity('work', 'W-1');
+        await unit.putEntity('work', 'W-1', { n }, '', null, null, held);
+        const list = await unit.getList('folders:index');
+        await unit.putList('folders:index', [{ n }], '', null, null, list);
+    }
+    assert.equal(await unit.commit(), 'committed');
+    const work = await a.getEntity('work', 'W-1');
+    assert.deepEqual([work.value.n, work.readClock], [2, start], 'the entity keeps the first read clock');
+    const list = await a.getList('folders:index');
+    assert.deepEqual([list.value[0].n, list.readClock], [2, start], 'the list keeps it too');
+}
+
+/* A sweep asked for at clock `since` keeps a server read begun after a later
+ * commit, and deletes older reads and writes that are not reads. */
+async function aSweepKeepsReadsBegunAfterItsClock() {
+    const { a, b } = twoTabs();
+    const read = async (kind, id) => a.putEntity(kind, id, { id }, '', null,
+        { start: null, cacheStart: await a.readClock() });
+    await read('work', 'W-old');
+    await a.putList('folders:index', [{ id: 'old' }], '', null, { start: null, cacheStart: await a.readClock() });
+    const since = await a.readClock();
+    await a.putEntity('work', 'W-written', { id: 'W-written' }, '', null);
+    await read('work', 'W-new');
+    await b.putList('recent:index', [{ id: 'new' }], '', null, { start: null, cacheStart: await a.readClock() });
+    const unit = a.unit();
+    await unit.deleteEntitiesByKind('work', 'sweep:t:1', since);
+    await unit.deleteList('folders:index', 'sweep:t:1', since);
+    await unit.deleteList('recent:index', 'sweep:t:1', since);
+    assert.equal(await unit.commit(), 'committed');
+    assert.equal(await b.getEntity('work', 'W-old'), null, 'a read begun before the clock is swept');
+    assert.equal(await b.getEntity('work', 'W-written'), null, 'so is a write that is not a read');
+    assert.notEqual(await b.getEntity('work', 'W-new'), null, 'a read begun after a later commit stays');
+    assert.equal(await b.getList('folders:index'), null);
+    assert.notEqual(await b.getList('recent:index'), null, 'and so does such a list');
+}
+
+/* A read begun after the sweep's clock but answered after its commit
+ * already includes the change: the sweep does not refuse it. A write after
+ * the read began still does. */
+async function aSweepAdmitsReadsBegunAfterItsClock() {
+    const { a, b } = twoTabs();
+    await a.putEntity('work', 'W-old', { id: 'W-old' }, '', null, { start: null, cacheStart: await a.readClock() });
+    const since = await a.readClock();
+    await a.putEntity('folder', 'X', { id: 'X' }, '', null);
+    const begun = await b.readClock();
+    const unit = a.unit();
+    await unit.deleteEntitiesByKind('work', 'sweep:t:2', since);
+    await unit.deleteList('arguments:index', 'sweep:t:2', since);
+    await unit.deleteList('folders:index', 'sweep:t:2', since);
+    assert.equal(await unit.commit(), 'committed');
+    assert.equal(await b.getEntity('work', 'W-old'), null, 'the read before the clock is swept');
+    const read = { start: null, cacheStart: begun };
+    assert.equal(await b.putEntity('work', 'W-new', { id: 'W-new' }, '', null, read), true,
+        'a missing entity read after the clock is stored');
+    assert.equal(await b.putList('arguments:index', [{ id: 'A' }], '', null, read), true,
+        'and so is a missing list');
+    const early = { start: null, cacheStart: since };
+    assert.equal(await b.putList('folders:index', [{ id: 'F' }], '', null, early), false,
+        'a read begun at the clock is refused');
+    await a.deleteList('arguments:index');
+    assert.equal(await b.putList('arguments:index', [{ id: 'A' }], '', null, read), false,
+        'a later deletion still fences the read');
+}
+
+/* A read names a sweep still pending in its tab; an older ACK's replay then
+ * sweeps again with a cutoff before the read. The read still peels both. */
+async function aReadPassesAnOlderCutoffSweep() {
+    const { a, b } = twoTabs();
+    const since = await a.readClock();
+    await a.putEntity('folder', 'X', { id: 'X' }, '', null);
+    await a.putEntity('folder', 'Y', { id: 'Y' }, '', null);
+    const mark = { start: null, cacheStart: await b.readClock(), afterSweeps: ['sweep:b'] };
+    assert.equal(await b.deleteEntitiesByKind('argument', 'sweep:b'), true);
+    assert.equal(await b.deleteList('arguments:index', 'sweep:b'), true);
+    const replay = a.unit();
+    await replay.deleteEntitiesByKind('argument', 'sweep:a', since);
+    await replay.deleteList('arguments:index', 'sweep:a', since);
+    assert.equal(await replay.commit(), 'committed');
+    assert.equal(await b.putEntity('argument', 'A', { id: 'A' }, '', null, mark), true,
+        'the detail read passes the older sweep and peels its own');
+    assert.equal(await b.putList('arguments:index', [{ id: 'A' }], '', null, mark), true, 'and so does the list read');
+}
+
+/* The same, but the unnamed sweep's cutoff is not before the read. */
+async function aReadAnswersToANewerCutoffSweep() {
+    const { a, b } = twoTabs();
+    await a.putEntity('folder', 'X', { id: 'X' }, '', null);
+    const mark = { start: null, cacheStart: await b.readClock(), afterSweeps: ['sweep:b'] };
+    assert.equal(await b.deleteEntitiesByKind('argument', 'sweep:b'), true);
+    assert.equal(await b.deleteList('arguments:index', 'sweep:b'), true);
+    const since = await a.readClock();
+    const later = a.unit();
+    await later.deleteEntitiesByKind('argument', 'sweep:a', since);
+    await later.deleteList('arguments:index', 'sweep:a', since);
+    assert.equal(await later.commit(), 'committed');
+    assert.equal(await b.putEntity('argument', 'A', { id: 'A' }, '', null, mark), false,
+        'a sweep whose cutoff is not before the read refuses it');
+    assert.equal(await b.putList('arguments:index', [{ id: 'A' }], '', null, mark), false, 'for a list too');
+}
+
 async function main() {
     await commitsAllOrNothing();
     await anotherTabsWriteIsAConflict();
@@ -292,6 +402,11 @@ async function main() {
     await anAbortedCommitWritesNothing();
     await sweepsAndDeletionsInAUnit();
     await updateEntityMergesWhatTheUnitRead();
+    await aSecondPatchInAUnitKeepsTheReadClock();
+    await aSweepKeepsReadsBegunAfterItsClock();
+    await aSweepAdmitsReadsBegunAfterItsClock();
+    await aReadPassesAnOlderCutoffSweep();
+    await aReadAnswersToANewerCutoffSweep();
     await aNewerEpochRefusesTheUnit();
     await versionsAndFences();
     await aNamedSweepKeepsTheFencesOfTheRowsItDeletes();

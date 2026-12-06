@@ -11,6 +11,7 @@ export const INVENTORY_END = "<!-- END GENERATED PRODUCTION DEPENDENCY INVENTORY
 // human review and an explicit policy update; never treat arbitrary metadata
 // (e.g. "SEE LICENSE IN LICENSE") as a verified SPDX grant.
 const REVIEWED_SPDX_LICENSE_IDS = new Set([
+  "0BSD",
   "Apache-2.0",
   "BSD-2-Clause",
   "BSD-3-Clause",
