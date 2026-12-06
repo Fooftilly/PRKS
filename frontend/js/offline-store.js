@@ -1086,7 +1086,7 @@
                     open();
                     closed = true;
                     if (broken) return Promise.resolve(FAILED);
-                    if (!ops.length) return Promise.resolve(COMMITTED).then(runAfter);
+                    if (!ops.length && !reads.size) return Promise.resolve(COMMITTED).then(runAfter);
                     return commit(Array.from(reads.values()), ops).then(function (outcome) {
                         return outcome === COMMITTED ? runAfter(outcome) : outcome;
                     });
