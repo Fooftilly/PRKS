@@ -6,7 +6,8 @@ import uuid
 from functools import partial
 from typing import Any, Optional
 
-from backend.domain import merge_attempts
+from backend.domain import request_outcomes
+from backend.domain.request_outcomes import RequestKey
 from backend.domain.identity.authorization import AccessRefused
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.people import group_commands, merge, person_commands, persons, role_commands, roles
@@ -14,6 +15,7 @@ from backend.sync.handlers.work_role import RoleFiling
 from tests import people_fixtures, works_fixtures
 from tests.pg.test_people_facade import PeopleFacadeTestCase
 from tests.pg.test_people_sync import PeopleSyncTestCase
+from tests.request_keys import test_key
 from tests.route_calls import call_route
 
 
@@ -33,7 +35,7 @@ class PersonMergeTestCase(PeopleSyncTestCase):
 
     def merge(self, source: str, target: str, plan_token: Optional[str] = None) -> dict[str, Any]:
         token = plan_token or self.preview(source, target)["plan_token"]
-        return person_commands.merge_persons(self.db, self.ctx, source, target, token, str(uuid.uuid4()))
+        return person_commands.merge_persons(self.db, self.ctx, source, target, token, merge_key())
 
     def refused(self, source: str, target: str, plan_token: Optional[str] = None) -> tuple[int, dict[str, Any]]:
         with self.assertRaises(merge.MergeRefused) as caught:
@@ -200,7 +202,7 @@ class RefusalTests(PersonMergeTestCase):
             person_commands.merge_preview(self.db, self.reader_context(), source, target)
         token = self.preview(source, target)["plan_token"]
         with self.assertRaises(AccessRefused):
-            person_commands.merge_persons(self.db, self.reader_context(), source, target, token, str(uuid.uuid4()))
+            person_commands.merge_persons(self.db, self.reader_context(), source, target, token, merge_key())
         self.assertEqual(self.count("person_merges"), 0)
 
 
@@ -245,7 +247,7 @@ class RaceTests(PersonMergeTestCase):
     def merging(self, source: str, target: str) -> Any:
         token = self.preview(source, target)["plan_token"]
         self.run_command = partial(PeopleFacadeTestCase.run_command, self, serializable=True)  # type: ignore[method-assign]
-        return lambda scope: merge.apply(scope, source, target, token, str(uuid.uuid4()))
+        return lambda scope: merge.apply(scope, source, target, token)
 
     def test_a_role_add_waiting_for_the_merge_is_refused_with_the_target(self) -> None:
         source, target = self.create_person(), self.create_person(first_name="Bo")
@@ -281,67 +283,98 @@ class RaceTests(PersonMergeTestCase):
         self.assertEqual(self.credits(target), [(work_id, "Author", None)])
 
 
-class AttemptTests(PersonMergeTestCase):
-    def close(self, attempt: str) -> str:
-        return merge_attempts.close_attempt(self.db, self.ctx, attempt)
+_MERGE_ROUTE = "POST /api/persons/{person_id}/merge"
 
-    def test_a_closed_attempt_never_merges(self) -> None:
+
+def merge_key(key: Optional[str] = None, body: Any = None) -> RequestKey:
+    return test_key(_MERGE_ROUTE, key, body)
+
+
+class RequestKeyTests(PersonMergeTestCase):
+    """The merge is a keyed request: its outcome row commits with it (#822)."""
+
+    def close(self, key: str) -> dict[str, Any]:
+        return request_outcomes.close_request(self.db, self.ctx, key)
+
+    def test_a_closed_key_never_merges(self) -> None:
         source, target = self.person("Ann", "Lee"), self.person("Ann", "Leigh")
-        attempt = str(uuid.uuid4())
-        self.assertEqual(self.close(attempt), "closed")
+        key = str(uuid.uuid4())
+        self.assertEqual(self.close(key), {"request_key": key, "outcome": "closed"})
         token = self.preview(source, target)["plan_token"]
-        with self.assertRaises(merge.MergeRefused) as caught:
-            person_commands.merge_persons(self.db, self.ctx, source, target, token, attempt)
-        self.assertEqual((caught.exception.status, caught.exception.result),
-                         (409, {"code": "MERGE_ATTEMPT_CLOSED", "person_id": source, "target_person_id": target}))
+        with self.assertRaises(request_outcomes.RequestClosed):
+            person_commands.merge_persons(self.db, self.ctx, source, target, token, merge_key(key))
         self.assertEqual(self.count("person_merges"), 0)
-        self.assertEqual(self.close(attempt), "closed")
+        self.assertEqual(self.close(key)["outcome"], "closed")
 
-    def test_a_committed_attempt_closes_as_merged(self) -> None:
+    def test_a_committed_key_closes_with_its_answer(self) -> None:
         source, target = self.person("Ann", "Lee"), self.person("Ann", "Leigh")
-        attempt = str(uuid.uuid4())
-        person_commands.merge_persons(self.db, self.ctx, source, target, self.preview(source, target)["plan_token"],
-                                      attempt)
-        self.assertEqual(self.close(attempt), "merged")
-        self.assertEqual(self.close(attempt), "merged")
+        key = merge_key()
+        answer = person_commands.merge_persons(self.db, self.ctx, source, target,
+                                               self.preview(source, target)["plan_token"], key)
+        closed = {"request_key": key.key, "outcome": "committed", "route": _MERGE_ROUTE, "response": answer}
+        self.assertEqual(self.close(key.key), closed)
+        self.assertEqual(self.close(key.key), closed)
 
-    def test_a_refused_merge_leaves_its_attempt_open(self) -> None:
+    def test_a_lost_answer_is_replayed_and_merges_once(self) -> None:
         source, target = self.person("Ann", "Lee"), self.person("Ann", "Leigh")
-        attempt = str(uuid.uuid4())
+        token = self.preview(source, target)["plan_token"]
+        key = merge_key()
+        answer = person_commands.merge_persons(self.db, self.ctx, source, target, token, key)
+        again = merge_key(key.key)
+        self.assertEqual(person_commands.merge_persons(self.db, self.ctx, source, target, token, again), answer)
+        self.assertTrue(again.replayed)
+        self.assertEqual(self.count("person_merges"), 1)
+
+    def test_the_key_of_another_merge_is_refused(self) -> None:
+        source, target = self.person("Ann", "Lee"), self.person("Ann", "Leigh")
+        key = merge_key(body={"target_person_id": target})
+        person_commands.merge_persons(self.db, self.ctx, source, target, self.preview(source, target)["plan_token"], key)
+        other, into = self.person("Bo", "Lee"), self.person("Bo", "Leigh")
+        with self.assertRaises(request_outcomes.RequestKeyReused):
+            person_commands.merge_persons(self.db, self.ctx, other, into, self.preview(other, into)["plan_token"],
+                                          merge_key(key.key, {"target_person_id": into}))
+        self.assertEqual(self.count("person_merges"), 1)
+
+    def test_a_refused_merge_leaves_its_key_unused(self) -> None:
+        source, target = self.person("Ann", "Lee"), self.person("Ann", "Leigh")
+        key = str(uuid.uuid4())
         with self.assertRaises(merge.MergeRefused):
-            person_commands.merge_persons(self.db, self.ctx, source, target, "0" * 64, attempt)
-        self.assertEqual(self.close(attempt), "closed")
+            person_commands.merge_persons(self.db, self.ctx, source, target, "0" * 64, merge_key(key))
+        self.assertEqual(self.close(key)["outcome"], "closed")
 
-    def test_a_close_waiting_for_the_merge_answers_merged(self) -> None:
+    def test_a_close_waiting_for_the_merge_answers_committed(self) -> None:
         source, target = self.person("Ann", "Lee"), self.person("Ann", "Leigh")
-        attempt = str(uuid.uuid4())
+        key = merge_key()
         token = self.preview(source, target)["plan_token"]
         self.run_command = partial(PeopleFacadeTestCase.run_command, self, serializable=True)  # type: ignore[method-assign]
-        holder, contender = self.race(lambda scope: merge.apply(scope, source, target, token, attempt),
-                                      lambda: self.close(attempt))
+        ctx = self.ctx
+        holder, contender = self.race(
+            lambda scope: request_outcomes.keyed(scope, ctx, key, lambda s: merge.apply(s, source, target, token)),
+            lambda: self.close(key.key))
         self.assertEqual(holder["target_person_id"], target)
-        self.assertEqual(contender, "merged")
+        self.assertEqual((contender["outcome"], contender["response"]), ("committed", holder))
 
     def test_a_merge_waiting_for_the_close_is_refused(self) -> None:
         source, target = self.person("Ann", "Lee"), self.person("Ann", "Leigh")
-        attempt = str(uuid.uuid4())
+        key = str(uuid.uuid4())
         token = self.preview(source, target)["plan_token"]
-        holder, contender = self.race(lambda scope: merge_attempts.close(scope, attempt), lambda: self.refused_with(
-            source, target, token, attempt))
-        self.assertEqual(holder, "closed")
-        self.assertEqual(contender, "MERGE_ATTEMPT_CLOSED")
+        ctx = self.ctx
+        holder, contender = self.race(lambda scope: request_outcomes.close(scope, ctx, key), lambda: self.refused_with(
+            source, target, token, key))
+        self.assertEqual(holder["outcome"], "closed")
+        self.assertEqual(contender, request_outcomes.CLOSED_CODE)
         self.assertEqual(self.count("person_merges"), 0)
 
-    def refused_with(self, source: str, target: str, token: str, attempt: str) -> str:
-        with self.assertRaises(merge.MergeRefused) as caught:
-            person_commands.merge_persons(self.db, self.ctx, source, target, token, attempt)
-        return str(caught.exception.result["code"])
+    def refused_with(self, source: str, target: str, token: str, key: str) -> str:
+        with self.assertRaises(request_outcomes.RequestClosed) as caught:
+            person_commands.merge_persons(self.db, self.ctx, source, target, token, merge_key(key))
+        return caught.exception.code
 
     def test_the_close_route(self) -> None:
-        attempt = str(uuid.uuid4())
-        self.assertEqual(call_route(self.library, "POST", f"/api/merge-attempts/{attempt}/close"),
-                         (200, {"attempt_id": attempt, "outcome": "closed"}))
-        status, answer = call_route(self.library, "POST", "/api/merge-attempts/not-a-uuid/close")
+        key = str(uuid.uuid4())
+        self.assertEqual(call_route(self.library, "POST", f"/api/request-outcomes/{key}/close"),
+                         (200, {"request_key": key, "outcome": "closed"}))
+        status, answer = call_route(self.library, "POST", "/api/request-outcomes/not-a-uuid/close")
         self.assertEqual((status, answer["code"]), (400, "invalid_request"))
 
 
@@ -354,7 +387,7 @@ class RouteTests(PersonMergeTestCase):
         status, preview = self.route("POST", f"/api/persons/{source}/merge-preview", {"target_person_id": target})
         self.assertEqual((status, preview["source"]["name"], preview["target"]["name"]), (200, "Ann Lee", "Ann Leigh"))
         status, merged = self.route("POST", f"/api/persons/{source}/merge", {
-            "target_person_id": target, "plan_token": preview["plan_token"], "attempt_id": str(uuid.uuid4())})
+            "target_person_id": target, "plan_token": preview["plan_token"]})
         self.assertEqual((status, merged), (200, {"status": "merged", "person_id": source,
                                                   "target_person_id": target, "credits_moved": 0}))
         status, detail = self.route("GET", f"/api/persons/{source}")
@@ -368,11 +401,7 @@ class RouteTests(PersonMergeTestCase):
                 ("merge-preview", {}, (400, "invalid_request")),
                 ("merge-preview", {"target_person_id": "Ann Leigh"}, (400, "invalid_request")),
                 ("merge", {"target_person_id": target}, (400, "invalid_request")),
-                ("merge", {"target_person_id": target, "plan_token": "0" * 64}, (400, "invalid_request")),
-                ("merge", {"target_person_id": target, "plan_token": "0" * 64, "attempt_id": "x"},
-                 (400, "invalid_request")),
-                ("merge", {"target_person_id": target, "plan_token": "0" * 64, "attempt_id": str(uuid.uuid4())},
-                 (409, "MERGE_PLAN_CHANGED"))):
+                ("merge", {"target_person_id": target, "plan_token": "0" * 64}, (409, "MERGE_PLAN_CHANGED"))):
             with self.subTest(path=path, body=body):
                 status, answer = self.route("POST", f"/api/persons/{source}/{path}", body)
                 self.assertEqual((status, answer["code"]), expected)

@@ -20,7 +20,7 @@ from backend.api import ROUTES
 from backend.api.identity import IDENTITY_ROUTES
 from backend.api_contract.openapi import SchemaConflict, build_document, openapi_document, openapi_path
 from backend.api_contract.operation import Operation, ok
-from backend.web.routing import Body, route
+from backend.web.routing import Body, Outcome, route
 
 ROOT = Path(__file__).resolve().parents[1]
 ARTIFACT = ROOT / "docs" / "api" / "openapi.json"
@@ -229,7 +229,7 @@ class OpenApiDocumentTests(unittest.TestCase):
 
         contract = Operation("w", "W", "t", {200: ok({"type": "object"}, "W"),
                                              409: ok({"type": "object"}, "A conflict of its own.")})
-        doc = build_document((route("POST", "/api/w", handler, Body.JSON, contract=contract),))
+        doc = build_document((route("POST", "/api/w", handler, Body.JSON, contract=contract, outcome=Outcome.IDEMPOTENT),))
         description = doc["paths"]["/api/w"]["post"]["responses"]["409"]["description"]
         self.assertTrue(description.startswith("A conflict of its own. Also: "), description)
 

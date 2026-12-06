@@ -43,7 +43,7 @@ from backend.runtime.performance import (
 )
 from backend.web.hosts import is_trusted_request_host, json_content_type_allowed, parse_request_host, parse_request_origin
 from backend.web.http import Request, Response, error_response, json_response, reply_response
-from backend.web.routing import Body, Match
+from backend.web.routing import REQUEST_KEY_HEADER, Body, Match, Outcome
 from backend.web.static import serve_frontend
 
 LOGGER = logging.getLogger("prks.server")
@@ -387,11 +387,30 @@ def _run(request: Request, found: Match) -> Response:
     try:
         if found.route.body_kind is Body.JSON:
             read_json_object(request)
-        return found.route.handler(request)
+        if found.route.outcome is Outcome.KEYED:
+            read_request_key(request, found.route.pattern)
+        answer = found.route.handler(request)
     except BodyRefused as exc:
         return exc.response
     except Exception as exc:
         return internal_error(request, exc)
+    if request.request_key is not None and not request.request_key.claimed and 200 <= answer.status < 300:
+        # A keyed route that succeeded without recording its outcome would let a retry repeat it.
+        return internal_error(request, RuntimeError("keyed route answered without claiming its request key"))
+    return answer
+
+
+def read_request_key(request: Request, pattern: str) -> None:
+    """Read a keyed route's ``PRKS-Request-Key`` into ``request.request_key``; 400 without one UUID."""
+    from backend.domain import request_outcomes
+
+    values = request.headers.get_all(REQUEST_KEY_HEADER)
+    key = request_outcomes.parse_key(values[0].strip()) if len(values) == 1 else None
+    if key is None:
+        _invalid_request(f"{REQUEST_KEY_HEADER} must be one UUID")
+    route = f"{request.method} {pattern}"
+    request.request_key = request_outcomes.RequestKey(
+        key, route, request_outcomes.request_sha256(route, request.json))
 
 
 def internal_error(request: Request, exc: Optional[BaseException] = None) -> Response:

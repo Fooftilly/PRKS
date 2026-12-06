@@ -62,7 +62,6 @@ BACKUP_CONTENT_TABLES: tuple[str, ...] = (
     "prks.work_notes",
     "prks.sync_work_lifecycle",
     "prks.duplicate_decisions",
-    "prks.work_imports",
     # People (110_people.sql).
     "prks.persons",
     "prks.person_aliases",
@@ -113,7 +112,7 @@ BACKUP_CONTENT_TABLES: tuple[str, ...] = (
     # Revisions and the sync ledger (040_sync.sql, §7.3).
     "prks.entity_revisions",
     "prks.sync_operations",
-    "prks.merge_attempts",
+    "prks.request_outcomes",
 )
 
 # Never exported, never touched by a restore (§11.4, "Not exported").

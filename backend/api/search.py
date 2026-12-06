@@ -19,7 +19,7 @@ from __future__ import annotations
 from backend.api_contract.operation import Operation, Param, body, ok
 from backend.api_contract.works import TextRebuildQueued, TextRebuildRequest, WorkSummary
 from backend.web.http import Request, Response, json_response
-from backend.web.routing import route
+from backend.web.routing import Outcome, route
 
 PATH = "/api/search"
 
@@ -61,7 +61,7 @@ ROUTES = (
                       description="``1``, ``true`` or ``yes``: OR one term across the filters and add "
                                   "the Works whose PDF text matches ``q`` and the author and publisher "
                                   "filters. Ignored with ``tag``: the Tag filter wins.")))),
-    route("POST", "/api/works/reindex-pdf-text", reindex_pdf_text, contract=Operation(
+    route("POST", "/api/works/reindex-pdf-text", reindex_pdf_text, outcome=Outcome.UNPROTECTED, contract=Operation(
         "queuePdfTextRebuild", "Queue the rebuild of the PDF text index", "works",
         {200: ok(TextRebuildQueued, "Queued, or one already was; the counters are zero.")},
         request=body(TextRebuildRequest, required=False))),

@@ -26,6 +26,7 @@ from backend.domain.page_labels.rules import PageLabelsRefused
 from backend.domain.works import work_commands
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey
 from tests import works_fixtures
+from tests.request_keys import test_key
 from tests.pg.test_annotations import HIGHLIGHT
 from tests.pg.test_annotations_materialize import MaterializeTestCase, writing
 from tests.pg.test_works_facade import instance_scope
@@ -490,7 +491,7 @@ class MergedWorkTests(PageLabelTestCase):
         moved = self.asset(source)["id"]
         preview = work_commands.merge_preview(self.db, self.ctx, source, target)
         work_commands.merge_works(self.db, self.ctx, source, target, preview["plan_token"],
-                                  {name: "target" for name in preview["choices"]}, str(uuid.uuid4()))
+                                  {name: "target" for name in preview["choices"]}, test_key("POST /api/works/{work_id}/merge"))
         (kept,) = self.sql("SELECT m.primary_asset_id AS id FROM prks.works w JOIN prks.manifestations m"
                            " ON m.id = w.primary_manifestation_id WHERE w.id = %s", (target,))
         self.assertNotEqual(kept["id"], moved)

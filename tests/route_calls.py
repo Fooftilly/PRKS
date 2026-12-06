@@ -8,6 +8,7 @@ no threaded HTTP server.
 from __future__ import annotations
 
 import json
+import uuid
 from typing import Any, Optional
 
 from tests.acting_context import current_context
@@ -42,27 +43,30 @@ def call_route(library: Any, method: str, target: str, body: Any = None) -> tupl
     on ``library``; a JSON body is read by the dispatcher's own body rules.
     """
     from backend.web.app import App
-    from backend.web.dispatch import BodyRefused, read_json_object
+    from backend.web.dispatch import BodyRefused, read_json_object, read_request_key
     from backend.web.http import Headers, Request
-    from backend.web.routing import Body, Match
+    from backend.web.routing import Body, Match, Outcome
 
     path, _, query = target.partition("?")
     app = App(library=library)
     found = app.routes.resolve(method, path)
     assert isinstance(found, Match), (method, target)
-    headers: list[tuple[str, str]] = []
+    key = [("PRKS-Request-Key", str(uuid.uuid4()))]
+    headers: list[tuple[str, str]] = key
     payload = b""
     if body is not None:
         payload = json.dumps(body).encode("utf-8")
-        headers = [("Content-Type", "application/json"), ("Content-Length", str(len(payload)))]
+        headers = [*key, ("Content-Type", "application/json"), ("Content-Length", str(len(payload)))]
     request = Request(method, path, query, Headers(headers), app, params=found.params,
                       context=current_context(), body=_Bytes(payload))
     if found.route.body_kind is Body.JSON:
         if body is None:
-            request.headers = Headers([("Content-Type", "application/json")])
+            request.headers = Headers([*key, ("Content-Type", "application/json")])
         try:
             read_json_object(request)
         except BodyRefused as refused:
             return refused.response.status, json.loads(refused.response.body)
+    if found.route.outcome is Outcome.KEYED:
+        read_request_key(request, found.route.pattern)
     response = found.route.handler(request)
     return response.status, json.loads(response.body) if response.body else None

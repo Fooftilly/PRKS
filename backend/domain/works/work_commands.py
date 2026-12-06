@@ -27,6 +27,7 @@ from backend.db.database import Database, Isolation
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
+from backend.domain.request_outcomes import RequestKey
 from backend.domain.objects.content_url import is_current_version
 from backend.domain.works import projection, queries
 from backend.runtime.log_safety import safe_error_type, safe_log_id
@@ -130,17 +131,17 @@ def merge_preview(db: Database, ctx: RequestContext, source_id: str, target_id: 
 
 
 def merge_works(db: Database, ctx: RequestContext, source_id: str, target_id: str, plan_token: str,
-                choices: dict[str, str], attempt_id: str, *, thumbs_dir: Optional[str] = None) -> dict[str, Any]:
-    """Merge ``source_id`` into ``target_id`` on the confirmed plan (``merge.merge``).
+                choices: dict[str, str], key: RequestKey, *, thumbs_dir: Optional[str] = None) -> dict[str, Any]:
+    """Merge ``source_id`` into ``target_id`` on the confirmed plan (``merge.merge``), keyed by ``key``.
 
     After the commit the merged-away Work's thumbnails under ``thumbs_dir``
     are removed, best effort: its Assets now belong to the target.
     """
+    from backend.domain import request_outcomes
     from backend.domain.works import merge
 
-    merged = _command(db, ctx, lambda scope: merge.merge(scope, source_id, target_id, plan_token, choices,
-                                                          attempt_id),
-                      serializable=True)
+    merged = _command(db, ctx, lambda scope: request_outcomes.keyed(
+        scope, ctx, key, lambda s: merge.merge(s, source_id, target_id, plan_token, choices)), serializable=True)
     if thumbs_dir:
         try:
             _drop_thumbnails(source_id, thumbs_dir)
@@ -364,7 +365,7 @@ class FolderGone(ValueError):
 
 def create(db: Database, ctx: RequestContext, objects: StorageBackend,
            fields: dict[str, Any], upload: Optional[tuple[str, Writer]] = None,
-           filing: Optional[Filing] = None) -> str:
+           filing: Optional[Filing] = None, key: Optional[RequestKey] = None) -> str:
     """Create a Work; its id.
 
     ``fields`` are :func:`new_work_fields`. The source is decided by SQLite's
@@ -390,8 +391,12 @@ def create(db: Database, ctx: RequestContext, objects: StorageBackend,
     the Work is created. A Folder deleted since the caller's check raises
     :class:`FolderGone`; a missing Person raises ``MissingPersonError``.
 
+    With ``key`` the create is a keyed request: a retry answers the first
+    create's id.
+
     The caller's edit right is checked before any file is read or written.
     """
+    from backend.domain import request_outcomes
     from backend.domain.objects import ingest
     from backend.domain.works import commands
     from backend.domain.works.rules import canonical_new_source
@@ -425,7 +430,11 @@ def create(db: Database, ctx: RequestContext, objects: StorageBackend,
             _file_new(scope, created, folder_id, filing.roles)
         return created
 
-    return _command(db, ctx, run, serializable=True)
+    if key is None:
+        return _command(db, ctx, run, serializable=True)
+    answer = _command(db, ctx, lambda scope: request_outcomes.keyed(
+        scope, ctx, key, lambda s: {"id": run(s)}), serializable=True)
+    return str(answer["id"])
 
 
 def _new_work_record(fields: dict[str, Any], url: Optional[str], asset: Any) -> Any:

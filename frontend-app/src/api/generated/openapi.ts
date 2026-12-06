@@ -667,28 +667,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/merge-attempts/{attempt_id}/close": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                attempt_id: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Learn a merge request's outcome; it can no longer merge
-         * @description A Work or Person merge that names this attempt_id later is refused MERGE_ATTEMPT_CLOSED.
-         */
-        post: operations["closeMergeAttempt"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/openapi.json": {
         parameters: {
             query?: never;
@@ -1310,6 +1288,28 @@ export interface paths {
         get: operations["getRemoteImage"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/request-outcomes/{request_key}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_key: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Learn a keyed request's final outcome; it can no longer run
+         * @description A keyed request that names this key later is refused REQUEST_CLOSED and changes nothing.
+         */
+        post: operations["closeRequest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2102,7 +2102,7 @@ export interface paths {
         put?: never;
         /**
          * Create the chosen entries of a BibTeX or RIS file as Works
-         * @description The file is read again; the chosen entries are created in one transaction. A repeated import key answers the first import's Works.
+         * @description The file is read again; the chosen entries are created in one transaction.
          */
         post: operations["importWorks"];
         delete?: never;
@@ -3499,13 +3499,13 @@ export interface components {
             /** Revision */
             revision: number;
         };
-        /** @description ``409``: nothing was created. ``duplicates`` is empty for ``IMPORT_KEY_REUSED``. */
+        /** @description ``409``: nothing was created. */
         ImportConflictRefusal: {
             /**
              * Code
-             * @enum {string}
+             * @constant
              */
-            code: "IMPORT_DUPLICATE" | "IMPORT_KEY_REUSED";
+            code: "IMPORT_DUPLICATE";
             /** Duplicates */
             duplicates: components["schemas"]["ImportDuplicateEntry"][];
             /** Error */
@@ -3698,7 +3698,7 @@ export interface components {
              */
             text: string;
         };
-        /** @description The previewed file again, with the entry numbers to create and the import's key. */
+        /** @description The previewed file again, with the entry numbers to create. */
         ImportRequest: {
             /** Entries */
             entries: number[];
@@ -3707,11 +3707,6 @@ export interface components {
              * @enum {string}
              */
             format: "bibtex" | "ris";
-            /**
-             * Import Key
-             * @description A UUID the client makes for this import. A retry with the same key, file and entries answers the first import and creates nothing.
-             */
-            import_key: string;
             /**
              * Text
              * @description The file's text, at most 5 MiB of characters and 500 entries.
@@ -3892,16 +3887,6 @@ export interface components {
              * @description The kept Person's aliases after the merge, comma-separated.
              */
             after: string;
-        };
-        /** @description A closed merge attempt: ``merged`` when its merge committed first, else ``closed``. */
-        MergeAttemptOutcome: {
-            /** Attempt Id */
-            attempt_id: string;
-            /**
-             * Outcome
-             * @enum {string}
-             */
-            outcome: "merged" | "closed";
         };
         MergeCitations: {
             /** Arguments */
@@ -4753,11 +4738,6 @@ export interface components {
         };
         /** @description ``POST /api/persons/:id/merge``: the plan the user confirmed. */
         PersonMergeRequest: {
-            /**
-             * Attempt Id
-             * @description A UUID the client makes for this request. Closing it (``POST /api/merge-attempts/{attempt_id}/close``) proves the outcome.
-             */
-            attempt_id: string;
             /**
              * Plan Token
              * @description The preview's ``plan_token``.
@@ -5789,6 +5769,30 @@ export interface components {
             title: string;
             /** Year */
             year: string | null;
+        };
+        /** @description The final outcome of a keyed request: ``closed`` (it never runs) or ``committed`` with its answer. */
+        RequestOutcome: {
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "committed" | "closed";
+            /** Request Key */
+            request_key: string;
+            /**
+             * Response
+             * @description The committed request's answer.
+             * @default null
+             */
+            response?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Route
+             * @description ``METHOD /pattern`` of the committed request.
+             * @default null
+             */
+            route?: string | null;
         };
         /** @description ``GET /api/research-graph``: nodes by type and label, edges by type and ends. */
         ResearchGraph: {
@@ -6943,11 +6947,6 @@ export interface components {
         /** @description ``POST /api/works/:id/merge``: the plan the user confirmed, and an answer per decision. */
         WorkMergeRequest: {
             /**
-             * Attempt Id
-             * @description A UUID the client makes for this request. Closing it (``POST /api/merge-attempts/{attempt_id}/close``) proves the outcome.
-             */
-            attempt_id: string;
-            /**
              * Choices
              * @description One answer per name in the preview's ``choices``; ``both`` joins the two notes. A frozen Version value's ``choice`` may also be answered: ``target`` lets the Version inherit the target's value, ``source`` (the default) keeps its own.
              */
@@ -7511,7 +7510,6 @@ export type MaterializationStale = components['schemas']['MaterializationStale']
 export type Mention = components['schemas']['Mention'];
 export type MentionOccurrence = components['schemas']['MentionOccurrence'];
 export type MergeAliases = components['schemas']['MergeAliases'];
-export type MergeAttemptOutcome = components['schemas']['MergeAttemptOutcome'];
 export type MergeCitations = components['schemas']['MergeCitations'];
 export type MergeCollapsedCitation = components['schemas']['MergeCollapsedCitation'];
 export type MergeCredits = components['schemas']['MergeCredits'];
@@ -7615,6 +7613,7 @@ export type PublisherDeleted = components['schemas']['PublisherDeleted'];
 export type PublisherInUse = components['schemas']['PublisherInUse'];
 export type RecentlyAddedWork = components['schemas']['RecentlyAddedWork'];
 export type RecentWork = components['schemas']['RecentWork'];
+export type RequestOutcome = components['schemas']['RequestOutcome'];
 export type ResearchGraph = components['schemas']['ResearchGraph'];
 export type ResearchRefs = components['schemas']['ResearchRefs'];
 export type Restored = components['schemas']['Restored'];
@@ -9823,44 +9822,6 @@ export interface operations {
             };
         };
     };
-    closeMergeAttempt: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
-                "PRKS-Library-Epoch": string;
-            };
-            path: {
-                attempt_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description ``merged`` when the merge committed first, else ``closed``. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MergeAttemptOutcome"];
-                };
-            };
-            /** @description Not a UUID (invalid_request). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorEnvelope"];
-                };
-            };
-            401: components["responses"]["NotAuthenticated"];
-            403: components["responses"]["Forbidden"];
-            409: components["responses"]["EpochChanged"];
-            503: components["responses"]["UnavailableOrMaintenance"];
-        };
-    };
     getOpenApiDocument: {
         parameters: {
             query?: never;
@@ -10480,6 +10441,8 @@ export interface operations {
             header: {
                 /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
                 "PRKS-Library-Epoch": string;
+                /** @description A UUID the client makes for this request and keeps across retries. The same key and body answer the recorded outcome and change nothing; another body is refused REQUEST_KEY_REUSED; a closed key is refused REQUEST_CLOSED (POST /api/request-outcomes/{request_key}/close). */
+                "PRKS-Request-Key": string;
             };
             path: {
                 person_id: string;
@@ -10521,7 +10484,7 @@ export interface operations {
                     "application/json": components["schemas"]["PersonMergeRefusal"];
                 };
             };
-            /** @description Merged away already (PERSON_MERGED), changed since the preview (MERGE_PLAN_CHANGED, with the new plan_token), or attempt_id closed or used (MERGE_ATTEMPT_CLOSED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description Merged away already (PERSON_MERGED), changed since the preview (MERGE_PLAN_CHANGED, with the new plan_token). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -12102,6 +12065,52 @@ export interface operations {
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
+    closeRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                request_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ``committed`` with the answer when the request committed first, else ``closed``. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOutcome"];
+                };
+            };
+            /** @description Not a UUID (invalid_request). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Another user's key (REQUEST_KEY_REUSED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
     getResearchGraph: {
         parameters: {
             query?: {
@@ -13185,6 +13194,8 @@ export interface operations {
             header: {
                 /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
                 "PRKS-Library-Epoch": string;
+                /** @description A UUID the client makes for this request and keeps across retries. The same key and body answer the recorded outcome and change nothing; another body is refused REQUEST_KEY_REUSED; a closed key is refused REQUEST_CLOSED (POST /api/request-outcomes/{request_key}/close). */
+                "PRKS-Request-Key": string;
             };
             path?: never;
             cookie?: never;
@@ -13795,6 +13806,8 @@ export interface operations {
             header: {
                 /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
                 "PRKS-Library-Epoch": string;
+                /** @description A UUID the client makes for this request and keeps across retries. The same key and body answer the recorded outcome and change nothing; another body is refused REQUEST_KEY_REUSED; a closed key is refused REQUEST_CLOSED (POST /api/request-outcomes/{request_key}/close). */
+                "PRKS-Request-Key": string;
             };
             path: {
                 work_id: string;
@@ -13836,7 +13849,7 @@ export interface operations {
                     "application/json": components["schemas"]["WorkMergeRefusal"];
                 };
             };
-            /** @description Merged away already (WORK_MERGED), changed since the preview (MERGE_PLAN_CHANGED, with the new plan_token), not possible yet (MERGE_BLOCKED), or attempt_id closed or used (MERGE_ATTEMPT_CLOSED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description Merged away already (WORK_MERGED), changed since the preview (MERGE_PLAN_CHANGED, with the new plan_token), or not possible yet (MERGE_BLOCKED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -14632,6 +14645,8 @@ export interface operations {
             header: {
                 /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
                 "PRKS-Library-Epoch": string;
+                /** @description A UUID the client makes for this request and keeps across retries. The same key and body answer the recorded outcome and change nothing; another body is refused REQUEST_KEY_REUSED; a closed key is refused REQUEST_CLOSED (POST /api/request-outcomes/{request_key}/close). */
+                "PRKS-Request-Key": string;
             };
             path?: never;
             cookie?: never;
@@ -14651,7 +14666,7 @@ export interface operations {
                     "application/json": components["schemas"]["ImportResult"];
                 };
             };
-            /** @description Not an object, an unknown format, no entry chosen, a chosen entry that failed to parse or is not in the file, or no import key. Nothing was created. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description Not an object, an unknown format, no entry chosen, or a chosen entry that failed to parse or is not in the file. Nothing was created. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -14662,7 +14677,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description A chosen entry matches a Work of this Library or another chosen entry (IMPORT_DUPLICATE), or the import key was used for another file or choice (IMPORT_KEY_REUSED). Nothing was created. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description A chosen entry matches a Work of this Library or another chosen entry (IMPORT_DUPLICATE). Nothing was created. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;

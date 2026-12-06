@@ -1,0 +1,149 @@
+"""Request outcomes: the one recovery contract of a keyed mutation (#822).
+
+A keyed route (``Outcome.KEYED``) carries a client-made UUID in the
+``PRKS-Request-Key`` header. Its command runs :func:`keyed` inside its own
+transaction: the key's row is claimed before the effect and holds the answer
+when the transaction commits, so the effect and its outcome commit or roll
+back together.
+
+- The same key, user, route and body again answer the recorded outcome and
+  change nothing. A concurrent duplicate waits on the row's primary key and
+  then answers it.
+- The same key with another user, route or body is refused
+  ``REQUEST_KEY_REUSED``.
+- A client that lost the answer closes the key (:func:`close`). The first
+  writer of the row wins: a close that comes first makes the request refuse
+  ``REQUEST_CLOSED`` and commit nothing, and a request that comes first makes
+  the close answer its outcome. After a close, the outcome is final.
+
+A refused or failed request rolls back its claim, so the key stays unused.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import uuid
+from dataclasses import dataclass
+from typing import Any, Callable, LiteralString, Optional
+
+from psycopg.types.json import Jsonb
+
+from backend.db.database import Database
+from backend.db.errors import DatabaseError
+from backend.domain.identity.authorization import Capability
+from backend.domain.identity.library_scope import LibraryScope, library_command
+from backend.domain.identity.request_context import RequestContext
+
+CLOSED_CODE = "REQUEST_CLOSED"
+REUSED_CODE = "REQUEST_KEY_REUSED"
+
+
+class RequestClosed(DatabaseError):
+    def __init__(self) -> None:
+        super().__init__(CLOSED_CODE, "This request was closed before it ran; nothing changed.", http_status=409)
+
+
+class RequestKeyReused(DatabaseError):
+    def __init__(self) -> None:
+        super().__init__(REUSED_CODE, "This request key was used for another request.", http_status=409)
+
+
+@dataclass
+class RequestKey:
+    """A keyed request as the dispatcher read it.
+
+    ``request_sha256`` covers the route and the JSON body. ``claimed`` is set
+    by :func:`keyed`; the dispatcher refuses a keyed route that answered
+    success without it. ``replayed`` says the answer is the recorded one, so
+    a route's follow-up outside the transaction must not run again.
+    """
+
+    key: str
+    route: str
+    request_sha256: str
+    claimed: bool = False
+    replayed: bool = False
+
+
+def parse_key(value: object) -> Optional[str]:
+    """The key in canonical form; None when ``value`` is not a UUID."""
+    if not isinstance(value, str):
+        return None
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        return None
+
+
+def request_sha256(route: str, body: Any) -> str:
+    canonical = json.dumps({"route": route, "body": body}, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+_CLAIM: LiteralString = """
+INSERT INTO prks.request_outcomes (library_id, request_key, user_id, outcome, route, request_sha256, response)
+VALUES (%(library_id)s, %(request_key)s, %(user_id)s, 'committed', %(route)s, %(request_sha256)s, '{}'::jsonb)
+ON CONFLICT (library_id, request_key) DO NOTHING
+RETURNING request_key
+"""
+_CLOSE: LiteralString = """
+INSERT INTO prks.request_outcomes (library_id, request_key, user_id, outcome)
+VALUES (%(library_id)s, %(request_key)s, %(user_id)s, 'closed')
+ON CONFLICT (library_id, request_key) DO NOTHING
+RETURNING request_key
+"""
+_RECORDED: LiteralString = """
+SELECT user_id, outcome, route, request_sha256, response FROM prks.request_outcomes
+WHERE library_id = %(library_id)s AND request_key = %(request_key)s
+"""
+_ANSWER: LiteralString = """
+UPDATE prks.request_outcomes SET response = %(response)s
+WHERE library_id = %(library_id)s AND request_key = %(request_key)s
+"""
+
+
+def _recorded(scope: LibraryScope, key: str) -> dict[str, Any]:
+    row = scope.execute(_RECORDED, {"request_key": key}).fetchone()
+    if row is None:  # pragma: no cover - the conflicting row decided it
+        raise RuntimeError("the request key has no outcome")
+    return dict(row)
+
+
+def keyed(scope: LibraryScope, ctx: RequestContext, key: RequestKey,
+          run: Callable[[LibraryScope], dict[str, Any]]) -> dict[str, Any]:
+    """``run``'s answer, recorded under ``key`` in this transaction; or the recorded answer of the same request."""
+    if ctx.user_id is None:
+        raise RequestKeyReused()
+    params = {"request_key": key.key, "user_id": ctx.user_id, "route": key.route, "request_sha256": key.request_sha256}
+    key.claimed = True
+    if scope.execute(_CLAIM, params).fetchone() is None:
+        row = _recorded(scope, key.key)
+        if row["outcome"] == "closed":
+            raise RequestClosed()
+        if (row["user_id"], row["route"], row["request_sha256"]) != (ctx.user_id, key.route, key.request_sha256):
+            raise RequestKeyReused()
+        key.replayed = True
+        return dict(row["response"])
+    answer = run(scope)
+    scope.execute(_ANSWER, {"request_key": key.key, "response": Jsonb(answer)})
+    return answer
+
+
+def close(scope: LibraryScope, ctx: RequestContext, key: str) -> dict[str, Any]:
+    """The final outcome of ``key``: ``closed``, or ``committed`` with the request's answer."""
+    if ctx.user_id is None:
+        raise RequestKeyReused()
+    if scope.execute(_CLOSE, {"request_key": key, "user_id": ctx.user_id}).fetchone() is not None:
+        return {"request_key": key, "outcome": "closed"}
+    row = _recorded(scope, key)
+    if row["user_id"] != ctx.user_id:
+        raise RequestKeyReused()
+    if row["outcome"] == "closed":
+        return {"request_key": key, "outcome": "closed"}
+    return {"request_key": key, "outcome": "committed", "route": row["route"], "response": row["response"]}
+
+
+def close_request(db: Database, ctx: RequestContext, key: str) -> dict[str, Any]:
+    """:func:`close` in its own transaction."""
+    return library_command(db, ctx, Capability.EDIT_LIBRARY, lambda scope: close(scope, ctx, key))

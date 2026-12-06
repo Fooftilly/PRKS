@@ -31,7 +31,7 @@ from pydantic import BaseModel, TypeAdapter
 from backend.api_contract.errors import ApiErrorEnvelope
 from backend.api_contract.operation import EPOCH_SCHEMA, JSON, Operation, Param, Reply, RequestBody, Schema
 from backend.domain.identity.secret_tokens import SESSION_COOKIE
-from backend.web.routing import compile_pattern
+from backend.web.routing import REQUEST_KEY_HEADER, Outcome, compile_pattern
 
 CONTRACT_VERSION = "0.2.0"
 REF = "#/components/schemas/{model}"
@@ -177,6 +177,15 @@ def _epoch_param(route: Any) -> tuple[Param, ...]:
                               "LIBRARY_EPOCH_CHANGED)."),)
 
 
+def _request_key_param(route: Any) -> tuple[Param, ...]:
+    if getattr(route, "outcome", None) is not Outcome.KEYED:
+        return ()
+    return (Param(REQUEST_KEY_HEADER, "header", {"type": "string", "format": "uuid"}, required=True, description=(
+        "A UUID the client makes for this request and keeps across retries. The same key and body "
+        "answer the recorded outcome and change nothing; another body is refused REQUEST_KEY_REUSED; "
+        "a closed key is refused REQUEST_CLOSED (POST /api/request-outcomes/{request_key}/close).")),)
+
+
 def _security(route: Any, contract: Operation) -> list[dict[str, list[str]]]:
     if not _is_api(route) or contract.session == "none":  # the health probes, sign-in and setup
         return []
@@ -190,7 +199,9 @@ def _operation(components: _Components, route: Any, contract: Operation, shared:
     out: dict[str, Any] = {"operationId": contract.id, "summary": contract.summary, "tags": [contract.tag]}
     if contract.description:
         out["description"] = contract.description
-    params = [*contract.params, *(() if admission else _epoch_param(route))]
+    if getattr(route, "outcome", None) is not None:
+        out["x-prks-outcome"] = route.outcome.value
+    params = [*contract.params, *(() if admission else (*_epoch_param(route), *_request_key_param(route)))]
     if params:
         out["parameters"] = [
             {"name": p.name, "in": p.where, "required": p.required, "schema": dict(p.schema),

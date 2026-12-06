@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import unittest
+from typing import Any
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _PROJECT_DIR not in sys.path:
@@ -17,7 +19,9 @@ apply_isolated_test_env(_PROJECT_DIR)
 from backend.web.app import App, served_routes  # noqa: E402
 from backend.web.dispatch import BodyRefused, decode_json, read_json_object  # noqa: E402
 from backend.web.http import Headers, Request, Response, accepts_gzip, json_response  # noqa: E402
-from backend.web.routing import Body, Match, NoRoute, RouteTable, route  # noqa: E402
+from backend.web.routing import Body, Match, NoRoute, Outcome, RouteTable, route  # noqa: E402
+
+_OUTCOME = Outcome.UNPROTECTED
 
 
 def _answer(_req: Request) -> Response:
@@ -28,9 +32,9 @@ class RouteTableTests(unittest.TestCase):
     def setUp(self) -> None:
         self.table = RouteTable((
             route("GET", "/api/works/{work_id}", _answer),
-            route("PATCH", "/api/works/{work_id}", _answer),
+            route("PATCH", "/api/works/{work_id}", _answer, outcome=_OUTCOME),
             route("GET", "/api/works/recent", _answer),
-            route("POST", "/api/works/bulk", _answer),
+            route("POST", "/api/works/bulk", _answer, outcome=_OUTCOME),
             route("GET", "/api/pdfs/{filename:path}", _answer),
         ))
 
@@ -59,7 +63,7 @@ class RouteTableTests(unittest.TestCase):
         self.assertEqual(self.table.resolve("GET", "/api/works/bulk"), NoRoute(("POST",)))
 
     def test_a_literal_star_is_not_a_rest_parameter(self) -> None:
-        table = RouteTable((route("GET", "/api/files/*", _answer), route("POST", "/api/files/{name:path}", _answer)))
+        table = RouteTable((route("GET", "/api/files/*", _answer), route("POST", "/api/files/{name:path}", _answer, outcome=_OUTCOME)))
         self.assertNotEqual(table.routes[0].shape(), table.routes[1].shape())
         self.assertEqual(table.resolve("POST", "/api/files/*"), NoRoute(("GET",)))
         found = table.resolve("POST", "/api/files/a/b")
@@ -74,15 +78,52 @@ class RouteTableTests(unittest.TestCase):
             RouteTable((route("GET", "/api/a/{x}", _answer), route("GET", "/api/a/{y}", _answer)))
 
     def test_a_write_reads_json_unless_it_says_otherwise(self) -> None:
-        self.assertIs(route("POST", "/a", _answer).body_kind, Body.JSON)
+        self.assertIs(route("POST", "/a", _answer, outcome=_OUTCOME).body_kind, Body.JSON)
         self.assertIs(route("GET", "/a", _answer).body_kind, Body.NONE)
-        self.assertIs(route("POST", "/a", _answer, Body.STREAM).body_kind, Body.STREAM)
+        self.assertIs(route("POST", "/a", _answer, Body.STREAM, outcome=_OUTCOME).body_kind, Body.STREAM)
 
     def test_the_served_table_builds(self) -> None:
         # Building it refuses a duplicate; every route lives under /api/ or is a probe.
         table = served_routes()
         for one in table.routes:
             self.assertTrue(one.pattern.startswith(("/api/", "/healthz", "/readyz")), one.pattern)
+
+
+# Mutations without a recovery contract yet (#822). A route leaves this list
+# when its family gains one; no route joins it.
+_UNPROTECTED = frozenset({
+    "POST /api/arguments", "POST /api/backups/progress", "POST /api/backups/restore", "POST /api/backups/stage",
+    "POST /api/citation-styles", "POST /api/concepts", "POST /api/folders", "POST /api/folders/{folder_id}/works",
+    "POST /api/folders/{owner_id}/tags", "POST /api/person-groups", "POST /api/person-groups/{group_id}/members",
+    "POST /api/persons", "POST /api/playlists", "POST /api/playlists/{playlist_id}/items", "POST /api/positions",
+    "POST /api/processing-items", "POST /api/processing-items/import",
+    "POST /api/processing-items/{item_id}/import", "POST /api/publishers/{publisher_id}/aliases",
+    "POST /api/roles", "POST /api/saved-views", "POST /api/tags/merge", "POST /api/tags/{tag_id}/aliases",
+    "POST /api/works/bulk", "POST /api/works/linearize-existing-pdfs", "POST /api/works/reindex-pdf-text",
+    "POST /api/works/{owner_id}/tags", "POST /api/works/{work_id}/annotations/adopt",
+    "POST /api/works/{work_id}/opened", "POST /api/works/{work_id}/pdf",
+})
+_KEYED = frozenset({
+    "POST /api/works", "POST /api/works/import", "POST /api/works/{work_id}/merge",
+    "POST /api/persons/{person_id}/merge",
+})
+
+
+class RouteOutcomeTests(unittest.TestCase):
+    """Every mutation route declares how a client learns an outcome it did not receive (#822)."""
+
+    def test_a_mutation_route_must_declare_its_outcome_and_no_other_route_may(self) -> None:
+        for method in ("POST", "PUT", "PATCH", "DELETE"):
+            with self.subTest(method=method), self.assertRaises(ValueError):
+                route(method, "/api/a", _answer)
+        with self.assertRaises(ValueError):
+            route("GET", "/api/a", _answer, outcome=Outcome.IDEMPOTENT)
+
+    def test_the_routes_without_a_recovery_contract_only_shrink(self) -> None:
+        table = served_routes()
+        found = {o: {f"{r.method} {r.pattern}" for r in table.routes if r.outcome is o} for o in Outcome}
+        self.assertEqual(found[Outcome.UNPROTECTED], _UNPROTECTED)
+        self.assertEqual(found[Outcome.KEYED], _KEYED)
 
 
 class PublicPathTests(unittest.TestCase):
@@ -211,3 +252,44 @@ class JsonBodyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KeyedDispatchTests(unittest.TestCase):
+    """The dispatcher reads a keyed route's key and refuses a success that recorded no outcome."""
+
+    def run_keyed(self, handler: Any, *keys: str) -> tuple[Response, Request]:
+        from backend.web.dispatch import _run
+
+        table = RouteTable((route("POST", "/api/k/{id}", handler, outcome=Outcome.KEYED),))
+        found = table.resolve("POST", "/api/k/1")
+        assert isinstance(found, Match)
+        payload = b'{"a": 1}'
+        headers = [("Content-Type", "application/json"), ("Content-Length", str(len(payload)))]
+        request = Request("POST", "/api/k/1", "", Headers([*headers, *(("PRKS-Request-Key", k) for k in keys)]),
+                          App(), body=_Body(payload))
+        return _run(request, found), request
+
+    def test_a_keyed_route_needs_one_uuid_key(self) -> None:
+        one = "00000000-0000-4000-8000-000000000001"
+        for keys in ((), ("",), ("not-a-uuid",), (one, one)):
+            with self.subTest(keys=keys):
+                res, _request = self.run_keyed(_answer, *keys)
+                self.assertEqual(res.status, 400)
+                self.assertEqual(json.loads(res.body)["code"], "invalid_request")
+
+    def test_the_key_names_the_route_and_body(self) -> None:
+        def claim(req: Request) -> Response:
+            req.keyed.claimed = True
+            return Response(200)
+
+        res, request = self.run_keyed(claim, "00000000-0000-4000-8000-00000000000A")
+        self.assertEqual(res.status, 200)
+        key = request.keyed
+        self.assertEqual((key.key, key.route), ("00000000-0000-4000-8000-00000000000a", "POST /api/k/{id}"))
+        _res, again = self.run_keyed(claim, key.key)
+        self.assertEqual(again.keyed.request_sha256, key.request_sha256)
+
+    def test_a_success_that_recorded_no_outcome_is_an_error(self) -> None:
+        with self.assertLogs("prks.server", "ERROR"):
+            res, _request = self.run_keyed(_answer, "00000000-0000-4000-8000-000000000001")
+        self.assertEqual(res.status, 500)
