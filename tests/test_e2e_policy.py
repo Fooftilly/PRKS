@@ -238,45 +238,87 @@ class PackagedGatePlanTests(unittest.TestCase):
              "+++ b/frontend/sw.js", "@@ -1,3 +1,3 @@", *lines]
         )
 
-    def test_generated_service_worker_stamp_with_a_rebuilt_bundle_stays_smoke(self):
-        # PR #1420 shape: Vue source, rebuilt bundle and manifest, and only the
-        # generated revision line in sw.js.
-        paths = [
-            "frontend-app/src/setup/SetupApp.vue",
-            "frontend/vue/prks-vue-app.js",
-            "frontend/vendor/DEPENDENCY-MANIFEST.json",
-            "frontend/sw.js",
-        ]
-        stamp = self._sw_diff(
-            "-const DEPENDENCY_REVISION = '0123456789ab';",
-            "+const DEPENDENCY_REVISION = 'ba9876543210';",
-        )
-        plan = policy.plan_packaged_e2e(paths, path_diffs={"frontend/sw.js": stamp})
-        self.assertEqual(plan["mode"], "smoke")
-        # A real service worker edit, a missing diff or a stamp with no rebuilt
-        # bundle behind it stays on the full packaged run.
-        logic = self._sw_diff(
-            "-const DEPENDENCY_REVISION = '0123456789ab';",
-            "+const DEPENDENCY_REVISION = 'ba9876543210';",
-            "+self.addEventListener('fetch', () => {});",
-        )
-        moved = "\n".join([
+    _STAMP = (
+        "-const DEPENDENCY_REVISION = '0123456789ab';",
+        "+const DEPENDENCY_REVISION = 'ba9876543210';",
+    )
+
+    @staticmethod
+    def _manifest(**digests):
+        def entry(name, category, path, version="1"):
+            return {"name": name, "source_category": category, "version": version,
+                    "runtime_files": [{"path": path, "sha256": digests.get(name, "0" * 64)}]}
+        return {"schema_version": 1, "dependencies": [
+            entry("prks-editor-recovery", "frontend-app:editor-recovery", "/js/editor-recovery.js"),
+            entry("prks-vue", "npm:frontend-app", "/vue/prks-vue.js", "3.5.46"),
+            entry("codemirror", "npm:tools/frontend-vendor", "/vendor/codemirror/codemirror.js", "5.65.21"),
+        ]}
+
+    def test_generated_service_worker_stamp_for_rebuilt_outputs_stays_smoke(self):
+        # PR #1420 shape (Vue bundle) and PR #1674/#1711 shape (classic
+        # editor-recovery bundle): source, rebuilt output, manifest digest and
+        # only the generated revision line in sw.js.
+        stamp = {"frontend/sw.js": self._sw_diff(*self._STAMP)}
+        base = self._manifest()
+        for label, output, name in (
+            ("vue bundle", "frontend/vue/prks-vue.js", "prks-vue"),
+            ("classic bundle", "frontend/js/editor-recovery.js", "prks-editor-recovery"),
+        ):
+            with self.subTest(label):
+                paths = ["frontend-app/src/x.ts", output, policy.DEPENDENCY_MANIFEST, "frontend/sw.js"]
+                plan = policy.plan_packaged_e2e(
+                    paths, path_diffs=stamp, manifests=(base, self._manifest(**{name: "1" * 64}))
+                )
+                self.assertEqual(plan["mode"], "smoke")
+                self.assertIn("revision stamp", plan["reason"])
+
+    def test_a_service_worker_stamp_without_a_proven_rebuild_runs_everything(self):
+        stamp = {"frontend/sw.js": self._sw_diff(*self._STAMP)}
+        logic = {"frontend/sw.js": self._sw_diff(*self._STAMP, "+self.addEventListener('fetch', () => {});")}
+        moved = {"frontend/sw.js": "\n".join([
             "diff --git a/frontend/sw.js b/frontend/sw.js", "--- a/frontend/sw.js",
             "+++ b/frontend/sw.js", "@@ -1,3 +1,2 @@",
             "-const DEPENDENCY_REVISION = '0123456789ab';", " const A = 1;",
             "@@ -20,2 +19,3 @@", " const SHELL_CACHE = `shell-${DEPENDENCY_REVISION}`;",
             "+const DEPENDENCY_REVISION = 'ba9876543210';",
-        ])
-        for label, changed, diffs in (
-            ("logic edit", paths, {"frontend/sw.js": logic}),
-            ("moved declaration", paths, {"frontend/sw.js": moved}),
-            ("missing diff", paths, None),
-            ("no bundle", ["frontend/sw.js"], {"frontend/sw.js": stamp}),
+        ])}
+        output = "frontend/js/editor-recovery.js"
+        paths = [output, policy.DEPENDENCY_MANIFEST, "frontend/sw.js"]
+        base = self._manifest()
+        rebuilt = self._manifest(**{"prks-editor-recovery": "1" * 64})
+        vendor = self._manifest(codemirror="1" * 64)
+        upgraded = self._manifest(**{"prks-vue": "1" * 64})
+        upgraded["dependencies"][1]["version"] = "3.6.0"
+        added = self._manifest(**{"prks-editor-recovery": "1" * 64})
+        added["dependencies"][0]["runtime_files"].append({"path": "/js/extra.js", "sha256": "2" * 64})
+        for label, changed, diffs, manifests in (
+            ("logic edit", paths, logic, (base, rebuilt)),
+            ("moved declaration", paths, moved, (base, rebuilt)),
+            ("missing diff", paths, None, (base, rebuilt)),
+            ("missing manifests", paths, stamp, None),
+            ("unreadable base manifest", paths, stamp, (None, rebuilt)),
+            ("manifest not in the diff", [output, "frontend/sw.js"], stamp, (base, rebuilt)),
+            ("output not in the diff", [policy.DEPENDENCY_MANIFEST, "frontend/sw.js"], stamp, (base, rebuilt)),
+            ("unchanged manifest", paths, stamp, (base, base)),
+            ("vendored file", paths + ["frontend/vendor/codemirror/codemirror.js"], stamp, (base, vendor)),
+            ("version change", paths + ["frontend/vue/prks-vue.js"], stamp, (base, upgraded)),
+            ("new runtime file", paths + ["frontend/js/extra.js"], stamp, (base, added)),
         ):
             with self.subTest(label):
-                plan = policy.plan_packaged_e2e(changed, path_diffs=diffs)
+                plan = policy.plan_packaged_e2e(changed, path_diffs=diffs, manifests=manifests)
                 self.assertEqual(plan["mode"], "full")
                 self.assertIn("frontend/sw.js", plan["reason"])
+
+    def test_the_planner_reads_both_dependency_manifests(self):
+        root = Path(_PROJECT_DIR)
+        pair = policy.dependency_manifests_for_plan(root, "HEAD")
+        if pair is None:
+            self.fail("the planner could not read the dependency manifests")
+        base, head = pair
+        current = json.loads((root / policy.DEPENDENCY_MANIFEST).read_text(encoding="utf-8"))
+        self.assertEqual(head, current)
+        self.assertIsInstance(base.get("dependencies"), list)
+        self.assertIsNone(policy.dependency_manifests_for_plan(root, "no-such-revision-for-the-plan"))
 
     def test_other_changes_run_only_the_smoke_job_and_force_wins(self):
         plan = policy.plan_packaged_e2e(["frontend/js/app.js", "backend/api/works.py"])

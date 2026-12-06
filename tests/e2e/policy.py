@@ -1688,35 +1688,92 @@ PACKAGED_FULL_PATHS = (
 PACKAGED_FULL_SHARDS = 8
 
 
-def plan_packaged_e2e(changed_paths, *, force_full: bool = False, path_diffs=None) -> dict:
+DEPENDENCY_MANIFEST = "frontend/vendor/DEPENDENCY-MANIFEST.json"
+
+
+def _is_frontend_app_build_output(entry) -> bool:
+    """A manifest entry that ``npm run build --prefix frontend-app`` writes."""
+    category = str(entry.get("source_category") or "")
+    return category == "npm:frontend-app" or category.startswith("frontend-app:")
+
+
+def manifest_change_is_rebuilt_outputs(base, head, changed_paths) -> bool:
+    """True when the dependency manifest moved only for rebuilt frontend-app outputs.
+
+    Every entry, version and served path MUST be unchanged. A digest MAY change
+    only on a frontend-app build output whose file is in the same diff. Missing
+    or malformed manifests fail closed.
+    """
+    if not isinstance(base, dict) or not isinstance(head, dict):
+        return False
+    changed = {_posix(path) for path in changed_paths}
+
+    def files(entry):
+        runtime = entry.get("runtime_files") if isinstance(entry, dict) else None
+        return runtime if isinstance(runtime, list) else None
+
+    def without_digests(manifest):
+        deps = manifest.get("dependencies")
+        if not isinstance(deps, list):
+            return None
+        shape = []
+        for entry in deps:
+            runtime = files(entry)
+            if runtime is None or not all(isinstance(f, dict) for f in runtime):
+                return None
+            shape.append({
+                **{k: v for k, v in entry.items() if k != "runtime_files"},
+                "runtime_files": [{k: v for k, v in f.items() if k != "sha256"} for f in runtime],
+            })
+        return {**{k: v for k, v in manifest.items() if k != "dependencies"}, "dependencies": shape}
+
+    base_shape = without_digests(base)
+    if base_shape is None or base_shape != without_digests(head):
+        return False
+    rebuilt = False
+    for old, new in zip(base["dependencies"], head["dependencies"]):
+        for old_file, new_file in zip(files(old) or [], files(new) or []):
+            if old_file.get("sha256") == new_file.get("sha256"):
+                continue
+            served = str(new_file.get("path") or "")
+            if not (_is_frontend_app_build_output(new) and served.startswith("/")
+                    and "frontend" + served in changed):
+                return False
+            rebuilt = True
+    return rebuilt
+
+
+def plan_packaged_e2e(changed_paths, *, force_full: bool = False, path_diffs=None, manifests=None) -> dict:
     """Full or smoke packaged run for one pull request (never skip: the path filter decides that).
 
     Smoke has no shard matrix: the workflow runs its ``packaged-smoke`` job.
     A ``frontend/sw.js`` diff that is only the generated ``DEPENDENCY_REVISION``
-    stamp, beside a rebuilt Vue bundle that explains it, is not a packaging
-    change (as in ``plan_ci_e2e``); a missing diff fails closed to full.
+    stamp is not a packaging change when ``manifests`` (base, head) show that
+    only rebuilt frontend-app outputs in this diff moved the manifest. The
+    required static analysis rebuilds those outputs and refuses any drift.
+    A missing diff or manifest fails closed to full.
     """
     paths = [_posix(path) for path in changed_paths]
-    bundle_rebuilt = any(_is_generated_vue_bundle(p) for p in paths)
     diffs = path_diffs or {}
+    base_manifest, head_manifest = manifests or (None, None)
+    stamp_explained = (
+        DEPENDENCY_MANIFEST in paths
+        and sw_js_diff_is_dependency_revision_only(diffs.get("frontend/sw.js"))
+        and manifest_change_is_rebuilt_outputs(base_manifest, head_manifest, paths)
+    )
     risky = [
         p for p in paths
         if any(_path_matches(p, pattern) for pattern in PACKAGED_FULL_PATHS)
-        and not (
-            p == "frontend/sw.js"
-            and bundle_rebuilt
-            and sw_js_diff_is_dependency_revision_only(diffs.get(p))
-        )
+        and not (p == "frontend/sw.js" and stamp_explained)
     ]
     if force_full or risky:
         reason = "full packaged run requested" if force_full else "packaging paths changed: " + ", ".join(risky[:8])
         include = [{"shard": i, "total": PACKAGED_FULL_SHARDS} for i in range(1, PACKAGED_FULL_SHARDS + 1)]
         return {"mode": "full", "reason": reason, "matrix": {"include": include}}
-    return {
-        "mode": "smoke",
-        "reason": "packaged smoke only: no packaging paths changed",
-        "matrix": {"include": []},
-    }
+    reason = "packaged smoke only: no packaging paths changed"
+    if stamp_explained:
+        reason = "packaged smoke only: frontend/sw.js changed only its revision stamp for rebuilt frontend-app outputs"
+    return {"mode": "smoke", "reason": reason, "matrix": {"include": []}}
 
 
 def plan_ci_e2e(changed_paths, *, force_full: bool = False, path_diffs=None):
@@ -2092,6 +2149,22 @@ def service_worker_diff_for_plan(repo: Path, base: str | None) -> str | None:
         )
     except ChangeDiscoveryError:
         return None
+
+
+def dependency_manifests_for_plan(repo: Path, base: str | None):
+    """(base, head) dependency manifests for the packaged plan, or ``None``.
+
+    ``None`` when either side cannot be read or parsed. The planner then
+    refuses to treat a service worker stamp as generated.
+    """
+    ref = base or "HEAD"
+    try:
+        old = json.loads(_git_stdout(repo, ["show", "%s:%s" % (ref, DEPENDENCY_MANIFEST)],
+                                     "dependency manifest at %s" % ref))
+        new = json.loads((Path(repo) / DEPENDENCY_MANIFEST).read_text(encoding="utf-8"))
+    except (ChangeDiscoveryError, OSError, ValueError):
+        return None
+    return old, new
 
 
 def paths_from_name_status_z(raw: str) -> list[str]:
