@@ -237,8 +237,8 @@ class EscalationTests(ScopeTestCase):
         job_a, lease_a = self.job(self.lib_a, 1)
         lease_instance = uuid.uuid4()
         instance_rows = self.run_sql(
-            "INSERT INTO prks.jobs (kind, state, lease_id, locked_until) "
-            "VALUES ('test.edit', 'running', %s, now() + interval '5 minutes') RETURNING id",
+            "INSERT INTO prks.jobs (kind, state, attempts, lease_id, locked_by, locked_until) "
+            "VALUES ('test.edit', 'running', 1, %s, 'test', now() + interval '5 minutes') RETURNING id",
             (lease_instance,),
         )
         job_instance = instance_rows[0]["id"]
@@ -295,8 +295,8 @@ class EscalationTests(ScopeTestCase):
     def test_an_instance_job_holds_no_library_capability(self) -> None:
         lease = uuid.uuid4()
         rows = self.run_sql(
-            "INSERT INTO prks.jobs (kind, state, lease_id, locked_until) "
-            "VALUES ('test.edit', 'running', %s, now() + interval '5 minutes') RETURNING id",
+            "INSERT INTO prks.jobs (kind, state, attempts, lease_id, locked_by, locked_until) "
+            "VALUES ('test.edit', 'running', 1, %s, 'test', now() + interval '5 minutes') RETURNING id",
             (lease,),
         )
         ctx = self.worker(rows[0]["id"], lease, None)
