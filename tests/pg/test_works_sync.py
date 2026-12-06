@@ -546,8 +546,9 @@ class IsolationTests(SyncTestCase):
         work_id = works_fixtures.add_work(self.db, self.ctx, self.storage, "Work")
         lease_id = uuid.uuid4()
         (job,) = self.sql(
-            "INSERT INTO prks.jobs (library_id, library_epoch, kind, state, lease_id, locked_until)"
-            " VALUES (%s, 1, 'test.edit', 'running', %s, now() + interval '5 minutes') RETURNING id",
+            "INSERT INTO prks.jobs (library_id, library_epoch, kind, state, attempts, lease_id, locked_by,"
+            " locked_until) VALUES (%s, 1, 'test.edit', 'running', 1, %s, 'test', now() + interval '5 minutes')"
+            " RETURNING id",
             (self.actor.library_id, lease_id))
         worker = RequestContext.for_job(self.db, job["id"], lease_id)
         assert worker is not None

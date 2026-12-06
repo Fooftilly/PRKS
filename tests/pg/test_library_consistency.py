@@ -52,11 +52,12 @@ class ReportTests(InteractionTestCase):
         """A job row as the queue holds it; a running one holds a lease that ends in ``lease_seconds``."""
         self.sql("DELETE FROM prks.jobs WHERE kind = %s AND library_id = %s", (kind, self.actor.library_id))
         self.sql("INSERT INTO prks.jobs (library_id, library_epoch, kind, payload, state, attempts, max_attempts,"
-                 "                       lease_id, locked_by, locked_until)"
+                 "                       lease_id, locked_by, locked_until, finished_at)"
                  " SELECT id, epoch, %(kind)s, %(payload)s::jsonb, %(state)s, %(attempts)s, 3,"
                  "        CASE WHEN %(state)s = 'running' THEN gen_random_uuid() END,"
                  "        CASE WHEN %(state)s = 'running' THEN 'test' END,"
-                 "        CASE WHEN %(state)s = 'running' THEN now() + make_interval(secs => %(lease)s) END"
+                 "        CASE WHEN %(state)s = 'running' THEN now() + make_interval(secs => %(lease)s) END,"
+                 "        CASE WHEN %(state)s IN ('succeeded', 'failed', 'cancelled') THEN now() END"
                  " FROM prks.libraries WHERE id = %(library_id)s",
                  {"kind": kind, "payload": json.dumps(payload), "state": state, "attempts": attempts,
                   "lease": lease_seconds, "library_id": self.actor.library_id})
@@ -148,7 +149,7 @@ class ReportTests(InteractionTestCase):
         self.assertEqual(self.findings(), [(stale, self.work, True)])
         self.queue(rebuild.KIND, {**refold, "scopes": ["research", "search"]})
         self.assertEqual(self.findings(), [(stale, self.work, False)])
-        self.queue(rebuild.KIND, refold, "failed")
+        self.queue(rebuild.KIND, refold, "failed", attempts=3)
         self.assertEqual(self.findings(), [(stale, self.work, False)])
 
     def test_a_rebuild_that_restarts_under_another_folding_reaches_every_scope_again(self) -> None:
@@ -233,7 +234,8 @@ class ReportTests(InteractionTestCase):
     def test_a_note_ahead_of_its_index_is_pending_only_while_its_job_is_queued(self) -> None:
         self.acked(self.world().op("SET_WORK_RESEARCH_NOTE", self.work, {"text": "Other text."}, 0))
         self.assertEqual(self.findings(), [("research_index_stale", self.work, True)])
-        self.sql("UPDATE prks.jobs SET state = 'failed' WHERE kind = %s AND state = 'queued'", (reindex.KIND,))
+        self.sql("UPDATE prks.jobs SET state = 'failed', attempts = max_attempts, finished_at = now()"
+                 " WHERE kind = %s AND state = 'queued'", (reindex.KIND,))
         self.assertEqual(self.findings(), [("research_index_stale", self.work, False)])
 
     def test_a_reindex_job_of_another_work_or_an_older_epoch_makes_nothing_pending(self) -> None:
@@ -252,7 +254,7 @@ class ReportTests(InteractionTestCase):
         self.sql("INSERT INTO derived.concept_mentions (library_id, work_id, concept_id, start_offset, end_offset)"
                  " VALUES (%s, %s, %s, 0, 1)", (self.actor.library_id, gone, self.scene_.concept))
         self.assertEqual(self.findings(), [("research_index_orphaned", gone, False)])
-        self.queue(reindex.KIND, {"work_id": gone}, "running")
+        self.queue(reindex.KIND, {"work_id": gone}, "running", attempts=1)
         self.assertEqual(self.findings(), [("research_index_orphaned", gone, True)])
 
     def test_extracted_text_of_no_asset(self) -> None:
