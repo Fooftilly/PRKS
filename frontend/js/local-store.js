@@ -3908,7 +3908,7 @@
          */
         function createFolder(fields) {
             const payload = canonicalFolderPayload(fields);
-            if (!payload.title) payload.title = 'Untitled Folder';
+            if (!payload.title) payload.title = 'Untitled Folder'; // i18n-exempt: the stored default title
             return runIntent(
                 async (request, setResult) => {
                     const rows = await request(STORE_OPERATIONS, s => s.getAll());
@@ -5139,7 +5139,7 @@
          */
         function createPlaylist(fields) {
             const payload = canonicalPlaylistPayload(fields);
-            if (!payload.title) payload.title = 'Untitled playlist';
+            if (!payload.title) payload.title = 'Untitled playlist'; // i18n-exempt: the stored default title
             return runIntent(
                 async (request, setResult) => {
                     setResult(await insertEnvelopeIn(request, {

@@ -131,7 +131,7 @@ class FrontendResearchLinksTests(unittest.TestCase):
         self.assertNotIn("fetch(", positions_intents)
 
     def test_research_picker_uses_canonical_dialog(self):
-        works = _read(_WORKS)
+        works = with_english(_read(_WORKS))
         picker = works.split("function prksOpenResearchPicker", 1)[1].split(
             "function prksOpenConceptPicker", 1
         )[0]

@@ -5,6 +5,8 @@
 (function (root) {
     'use strict';
 
+    const T = (key, params) => root.prksI18n.t(key, params);
+
     const PRKS_BULK_SUPPORTED_ROUTES = new Set([
         'folder-detail',
         'recent',
@@ -53,11 +55,11 @@
 
     function countLabel(n) {
         const count = Number(n) || 0;
-        return count === 1 ? '1 selected' : count + ' selected';
+        return T('bulk.selected', { count: count });
     }
 
-    function filesWord(n) {
-        return Number(n) === 1 ? 'file' : 'files';
+    function filesText(n) {
+        return T('bulk.files', { count: Number(n) || 0 });
     }
 
     function selectedIds() {
@@ -105,19 +107,19 @@
         bar.id = 'prks-bulk-toolbar';
         bar.className = 'prks-bulk-toolbar hidden';
         bar.setAttribute('role', 'toolbar');
-        bar.setAttribute('aria-label', 'Bulk organization');
+        bar.setAttribute('aria-label', T('bulk.toolbar'));
         bar.innerHTML =
-            '<span class="prks-bulk-toolbar__count" data-bulk-count>0 selected</span>' +
+            '<span class="prks-bulk-toolbar__count" data-bulk-count>' + esc(T('bulk.selected', { count: 0 })) + '</span>' +
             '<div class="prks-bulk-toolbar__actions prks-bulk-toolbar__actions--desktop">' +
-            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-open="status">Status</button>' +
-            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-open="folder">Folder</button>' +
-            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-open="tags">Tags</button>' +
+            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-open="status">' + esc(T('bulk.status')) + '</button>' +
+            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-open="folder">' + esc(T('bulk.folder')) + '</button>' +
+            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-open="tags">' + esc(T('bulk.tags')) + '</button>' +
             '</div>' +
-            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm prks-bulk-toolbar__organize" data-bulk-open="organize">Organize…</button>' +
-            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-open="cite">Cite…</button>' +
-            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-select-all>Select all visible</button>' +
-            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-clear>Clear</button>' +
-            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm prks-bulk-toolbar__exit" data-bulk-exit aria-label="Exit selection">&times;</button>';
+            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm prks-bulk-toolbar__organize" data-bulk-open="organize">' + esc(T('bulk.organizeMenu')) + '</button>' +
+            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-open="cite">' + esc(T('bulk.citeMenu')) + '</button>' +
+            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-select-all>' + esc(T('bulk.selectAll')) + '</button>' +
+            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-clear>' + esc(T('bulk.clear')) + '</button>' +
+            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm prks-bulk-toolbar__exit" data-bulk-exit aria-label="' + esc(T('bulk.exit')) + '">&times;</button>';
         document.body.appendChild(bar);
         bar.addEventListener('click', onToolbarClick);
         return bar;
@@ -142,8 +144,8 @@
             '<p class="prks-bulk-sheet__confirm"></p>' +
             '<p class="prks-bulk-sheet__error" role="alert"></p>' +
             '<div class="prks-bulk-sheet__actions">' +
-            '<button type="button" class="prks-btn prks-btn--secondary" data-bulk-cancel="1">Cancel</button>' +
-            '<button type="button" class="prks-btn prks-btn--primary" data-bulk-apply="1">Apply</button>' +
+            '<button type="button" class="prks-btn prks-btn--secondary" data-bulk-cancel="1">' + esc(T('common.action.cancel')) + '</button>' +
+            '<button type="button" class="prks-btn prks-btn--primary" data-bulk-apply="1">' + esc(T('bulk.apply')) + '</button>' +
             '</div>' +
             '</div>';
         document.body.appendChild(sheet);
@@ -227,7 +229,7 @@
             const input = document.createElement('input');
             input.type = 'checkbox';
             input.className = 'work-card__checkbox';
-            input.setAttribute('aria-label', 'Select ' + cardTitle(card));
+            input.setAttribute('aria-label', T('bulk.selectCard', { title: cardTitle(card) }));
             const mark = document.createElement('span');
             mark.className = 'work-card__select-mark';
             mark.setAttribute('aria-hidden', 'true');
@@ -291,7 +293,7 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'prks-btn prks-btn--secondary prks-btn--sm prks-work-select-btn';
-        btn.textContent = 'Select';
+        btn.textContent = T('bulk.select');
         btn.setAttribute('aria-pressed', 'false');
         btn.addEventListener('click', function (e) {
             e.preventDefault();
@@ -519,6 +521,10 @@
         if (parts.error) parts.error.textContent = msg || '';
     }
 
+    function statusLabel(value) {
+        return typeof root.prksWorkStatusLabel === 'function' ? root.prksWorkStatusLabel(value) : value;
+    }
+
     function statusValues() {
         if (root.PRKS_PROGRESS_STATUS_VALUES && root.PRKS_PROGRESS_STATUS_VALUES.length) {
             return root.PRKS_PROGRESS_STATUS_VALUES.slice();
@@ -582,30 +588,32 @@
         let text = '';
         if (state.sheetKind === 'status') {
             const st = selectedStatus();
-            text = st ? 'Set ' + n + ' ' + filesWord(n) + ' to ' + st + '?' : 'Choose a status, then apply.';
+            text = st
+                ? T('bulk.confirm.status', { files: filesText(n), status: statusLabel(st) })
+                : T('bulk.confirm.chooseStatus');
         } else if (state.sheetKind === 'folder') {
             const fid = selectedFolderId();
-            if (!state.catalogueReady) text = 'Folder choices are not available yet.';
-            else if (fid === undefined) text = 'Choose a folder, then apply.';
-            else if (fid === null) text = 'Remove ' + n + ' ' + filesWord(n) + ' from their folders?';
-            else text = 'Move ' + n + ' ' + filesWord(n) + ' to ' + (selectedFolderName() || 'the selected folder') + '?';
+            if (!state.catalogueReady) text = T('bulk.confirm.foldersUnavailable');
+            else if (fid === undefined) text = T('bulk.confirm.chooseFolder');
+            else if (fid === null) text = T('bulk.confirm.removeFolder', { files: filesText(n) });
+            else if (selectedFolderName()) text = T('bulk.confirm.move', { files: filesText(n), folder: selectedFolderName() });
+            else text = T('bulk.confirm.moveSelected', { files: filesText(n) });
         } else if (state.sheetKind === 'tags') {
             const tags = selectedTagIds();
             const op = selectedTagOp();
-            if (!state.catalogueReady) text = 'Tag choices are not available yet.';
-            else if (!tags.length) text = 'Select one or more tags.';
-            else if (op === 'remove') {
-                text = 'Remove ' + tags.length + (tags.length === 1 ? ' tag' : ' tags') + ' from ' + n + ' ' + filesWord(n) + '?';
-            } else {
-                text = 'Add ' + tags.length + (tags.length === 1 ? ' tag' : ' tags') + ' to ' + n + ' ' + filesWord(n) + '?';
+            if (!state.catalogueReady) text = T('bulk.confirm.tagsUnavailable');
+            else if (!tags.length) text = T('bulk.confirm.chooseTags');
+            else {
+                const params = { tags: T('bulk.tagCount', { count: tags.length }), files: filesText(n) };
+                text = T(op === 'remove' ? 'bulk.confirm.removeTags' : 'bulk.confirm.addTags', params);
             }
         }
         parts.confirm.textContent = text;
         if (parts.apply) {
             const applyLabel =
                 state.sheetKind === 'status'
-                    ? 'Set status for ' + n + ' ' + filesWord(n)
-                    : 'Apply';
+                    ? T('bulk.setStatusFor', { files: filesText(n) })
+                    : T('bulk.apply');
             if (!state.submitting) parts.apply.textContent = applyLabel;
             parts.apply.disabled = !canApplySheet() || state.submitting;
         }
@@ -614,7 +622,7 @@
     function renderStatusBody() {
         const values = statusValues();
         let html =
-            '<div class="prks-segmented-wrap prks-segmented-wrap--status-row"><div class="prks-segmented prks-segmented--status prks-segmented--single-row" role="radiogroup" aria-label="File status">';
+            '<div class="prks-segmented-wrap prks-segmented-wrap--status-row"><div class="prks-segmented prks-segmented--status prks-segmented--single-row" role="radiogroup" aria-label="' + esc(T('bulk.fileStatus')) + '">';
         values.forEach((v) => {
             const icon =
                 typeof root.prksProgressStatusIconHtml === 'function'
@@ -626,7 +634,7 @@
                 '" aria-pressed="false" role="radio">' +
                 (icon ? '<span class="prks-segmented__btn-icon">' + icon + '</span>' : '') +
                 '<span class="prks-segmented__btn-label">' +
-                esc(v) +
+                esc(statusLabel(v)) +
                 '</span></button>';
         });
         html += '</div></div>';
@@ -639,13 +647,13 @@
         const labelFn =
             typeof root.prksFolderPathLabel === 'function'
                 ? function (f) {
-                      return root.prksFolderPathLabel(f.id, byId) || f.title || 'Folder';
+                      return root.prksFolderPathLabel(f.id, byId) || f.title || T('bulk.folder');
                   }
                 : function (f) {
-                      return f.title || 'Folder';
+                      return f.title || T('bulk.folder');
                   };
         return rows
-            .map((f) => ({ id: f.id, label: labelFn(f), title: f.title || 'Folder' }))
+            .map((f) => ({ id: f.id, label: labelFn(f), title: f.title || T('bulk.folder') }))
             .sort((a, b) => String(a.label).localeCompare(String(b.label), undefined, { sensitivity: 'base' }));
     }
 
@@ -685,7 +693,7 @@
                 '<label class="prks-bulk-choice"><input type="checkbox" name="prks-bulk-tag" value="' +
                 esc(t.id) +
                 '"><span>' +
-                esc(t.name || 'Tag') +
+                esc(t.name || T('bulk.tag')) +
                 '</span></label>';
         });
         html += '</div>';
@@ -695,9 +703,9 @@
     function renderOrganizeBody() {
         return (
             '<div class="prks-bulk-organize-actions">' +
-            '<button type="button" class="prks-btn prks-btn--primary" data-bulk-open="status">Status</button>' +
-            '<button type="button" class="prks-btn prks-btn--primary" data-bulk-open="folder">Folder</button>' +
-            '<button type="button" class="prks-btn prks-btn--primary" data-bulk-open="tags">Tags</button>' +
+            '<button type="button" class="prks-btn prks-btn--primary" data-bulk-open="status">' + esc(T('bulk.status')) + '</button>' +
+            '<button type="button" class="prks-btn prks-btn--primary" data-bulk-open="folder">' + esc(T('bulk.folder')) + '</button>' +
+            '<button type="button" class="prks-btn prks-btn--primary" data-bulk-open="tags">' + esc(T('bulk.tags')) + '</button>' +
             '</div>'
         );
     }
@@ -706,10 +714,10 @@
      * formatting and the clipboard or download (`window.prksCitations`); this
      * sheet only offers the four actions for the current selection. */
     const CITE_ACTIONS = [
-        ['formatted', 'Copy bibliography'],
-        ['bibtex', 'Copy BibTeX'],
-        ['bib-file', 'Download .bib'],
-        ['csl-json-file', 'Download CSL-JSON'],
+        ['formatted', 'bulk.cite.formatted'],
+        ['bibtex', 'bulk.cite.bibtex'],
+        ['bib-file', 'bulk.cite.bibFile'],
+        ['csl-json-file', 'bulk.cite.cslJsonFile'],
     ];
 
     function renderCiteBody() {
@@ -719,23 +727,21 @@
             '<div class="prks-bulk-cite-actions">' +
             CITE_ACTIONS.map(function (pair) {
                 return '<button type="button" class="prks-btn prks-btn--secondary" data-bulk-cite="' +
-                    pair[0] + '">' + esc(pair[1]) + '</button>';
+                    pair[0] + '">' + esc(T(pair[1])) + '</button>';
             }).join('') +
             '</div>' +
-            (style ? '<p class="meta-row">Bibliography style: ' + esc(style) +
-                ' (the library default, set in Settings).</p>' : '')
+            (style ? '<p class="meta-row">' + esc(T('bulk.cite.style', { style: style })) + '</p>' : '')
         );
     }
 
     function citeDoneText(kind, result) {
         const n = result.cited;
-        const what = n + ' ' + filesWord(n);
+        const what = filesText(n);
         let text = kind === 'bib-file' || kind === 'csl-json-file'
-            ? 'Downloaded citations for ' + what + '.'
-            : (kind === 'bibtex' ? 'Copied BibTeX for ' + what + '.' : 'Copied the bibliography of ' + what + '.');
+            ? T('bulk.cite.downloaded', { files: what })
+            : T(kind === 'bibtex' ? 'bulk.cite.copiedBibtex' : 'bulk.cite.copiedBibliography', { files: what });
         if (result.missing) {
-            text += ' ' + result.missing + ' selected ' + filesWord(result.missing) +
-                (result.missing === 1 ? ' no longer exists.' : ' no longer exist.');
+            text += ' ' + T('bulk.cite.missing', { count: result.missing });
         }
         return text;
     }
@@ -748,11 +754,11 @@
         setSheetError('');
         parts.confirm.textContent = '';
         if (!api || typeof api.exportSelection !== 'function') {
-            setSheetError('Citations are not available yet. Try again in a moment.');
+            setSheetError(T('bulk.cite.unavailable'));
             return;
         }
         state.submitting = true;
-        if (typeof root.prksSetButtonBusy === 'function') root.prksSetButtonBusy(button, true, { busyLabel: 'Working…' });
+        if (typeof root.prksSetButtonBusy === 'function') root.prksSetButtonBusy(button, true, { busyLabel: T('common.status.working') });
         try {
             const result = await api.exportSelection(selectedIds(), kind);
             if (state.sheetKind === 'cite') parts.confirm.textContent = citeDoneText(kind, result);
@@ -760,7 +766,7 @@
             if (state.sheetKind === 'cite') {
                 setSheetError(e && e.name === 'CitationExportError' && e.message
                     ? e.message
-                    : 'Could not cite the selected files. Citations need a connection to PRKS.');
+                    : T('bulk.cite.failed'));
             }
         } finally {
             state.submitting = false;
@@ -780,7 +786,7 @@
         parts.sheet.classList.remove('hidden');
         parts.sheet.setAttribute('aria-hidden', 'false');
         if (kind === 'organize') {
-            parts.title.textContent = 'Organize';
+            parts.title.textContent = T('bulk.organize');
             parts.body.innerHTML = renderOrganizeBody();
             if (parts.apply) parts.apply.hidden = true;
             parts.confirm.textContent = '';
@@ -788,7 +794,7 @@
         }
         if (kind === 'cite') {
             const n = state.ids.size;
-            parts.title.textContent = 'Cite ' + n + ' ' + filesWord(n);
+            parts.title.textContent = T('bulk.cite.title', { files: filesText(n) });
             parts.body.innerHTML = renderCiteBody();
             if (parts.apply) parts.apply.hidden = true;
             parts.confirm.textContent = '';
@@ -796,12 +802,12 @@
         }
         if (parts.apply) parts.apply.hidden = false;
         if (kind === 'status') {
-            parts.title.textContent = 'Set progress';
+            parts.title.textContent = T('bulk.setProgress');
             parts.body.innerHTML = renderStatusBody();
         } else if (kind === 'folder' || kind === 'tags') {
-            const label = kind === 'folder' ? 'folders' : 'tags';
-            parts.title.textContent = kind === 'folder' ? 'Move to folder' : 'Tags';
-            parts.body.innerHTML = '<p class="meta-row">Loading ' + label + '…</p>';
+            const folders = kind === 'folder';
+            parts.title.textContent = T(folders ? 'bulk.moveToFolder' : 'bulk.tags');
+            parts.body.innerHTML = '<p class="meta-row">' + esc(T(folders ? 'bulk.load.folders' : 'bulk.load.tags')) + '</p>';
             updateSheetConfirm();
             let result;
             try {
@@ -814,18 +820,19 @@
             } catch (_e) {
                 if (state.sheetKind !== kind || state.catalogueLoadId !== loadId) return;
                 state.catalogueReady = false;
-                setSheetError('Could not load ' + label +
-                    '. No changes can be applied. Retry to load the choices.');
+                setSheetError(T(folders ? 'bulk.load.foldersFailed' : 'bulk.load.tagsFailed'));
                 parts.body.innerHTML =
                     '<button type="button" class="prks-btn prks-btn--secondary" data-bulk-retry="' +
-                    kind + '">Retry loading ' + esc(label) + '</button>';
+                    kind + '">' + esc(T(folders ? 'bulk.load.retryFolders' : 'bulk.load.retryTags')) + '</button>';
                 updateSheetConfirm();
                 return;
             }
             if (state.sheetKind !== kind || state.catalogueLoadId !== loadId) return;
             state.catalogueReady = true;
             const cached = result.source === 'cache' || result.source === 'stale-cache';
-            const note = cached ? '<p class="meta-row">Using cached ' + label + '.</p>' : '';
+            const note = cached
+                ? '<p class="meta-row">' + esc(T(folders ? 'bulk.load.cachedFolders' : 'bulk.load.cachedTags')) + '</p>'
+                : '';
             parts.body.innerHTML = note +
                 (kind === 'folder' ? renderFolderBody(result.rows) : renderTagsBody(result.rows));
         }
@@ -912,9 +919,9 @@
     function applyIdleLabel() {
         if (state.sheetKind === 'status') {
             const n = state.ids.size;
-            return 'Set status for ' + n + ' ' + filesWord(n);
+            return T('bulk.setStatusFor', { files: filesText(n) });
         }
-        return 'Apply';
+        return T('bulk.apply');
     }
 
     function setSubmitting(on) {
@@ -922,7 +929,7 @@
         const parts = sheetParts();
         if (parts.apply) {
             parts.apply.disabled = on || !canApplySheet();
-            parts.apply.textContent = on ? 'Working…' : applyIdleLabel();
+            parts.apply.textContent = on ? T('common.status.working') : applyIdleLabel();
         }
         const cancels = document.querySelectorAll('#prks-bulk-sheet [data-bulk-cancel]');
         cancels.forEach((el) => {
@@ -964,7 +971,7 @@
         setSheetError('');
         try {
             const fn = typeof root.bulkUpdateWorks === 'function' ? root.bulkUpdateWorks : null;
-            if (!fn) throw new Error('Could not update the selected files.');
+            if (!fn) throw new Error(T('bulk.updateFailed'));
             await fn(payload);
             if (!stillOnCaptured(captured)) return { stale: true, ok: true };
             closeSheet();
@@ -975,7 +982,7 @@
             if (!stillOnCaptured(captured)) return { stale: true, ok: false };
             setSubmitting(false);
             const msg =
-                err && err.message ? String(err.message) : 'Could not update the selected files.';
+                err && err.message ? String(err.message) : T('bulk.updateFailed');
             setSheetError(msg);
             updateSheetConfirm();
             return { stale: false, ok: false, error: msg };

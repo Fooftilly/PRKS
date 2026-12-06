@@ -415,6 +415,8 @@ const sandbox = {
         return { matches: false };
     },
 };
+require(path.join(__dirname, '..', '..', 'frontend/js/i18n.js'));
+sandbox.prksI18n = globalThis.prksI18n;
 sandbox.window = sandbox;
 sandbox.globalThis = sandbox;
 sandbox.root = sandbox;

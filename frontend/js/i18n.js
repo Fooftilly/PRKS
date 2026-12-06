@@ -121,7 +121,73 @@ var prksI18nRuntime = (function() {
 				"cannotDelete": "Cannot delete",
 				"couldNotDelete": "Could not delete Argument.",
 				"pickTarget": "Responds to",
-				"pickSource": "Source work"
+				"pickSource": "Source work",
+				"couldNotCreateAny": "Could not create"
+			}
+		},
+		"./locales/en/bulk.json": {
+			selected_one: "{{count}} selected",
+			selected_other: "{{count}} selected",
+			files_one: "{{count}} file",
+			files_other: "{{count}} files",
+			tagCount_one: "{{count}} tag",
+			tagCount_other: "{{count}} tags",
+			toolbar: "Bulk organization",
+			status: "Status",
+			folder: "Folder",
+			tags: "Tags",
+			tag: "Tag",
+			organizeMenu: "Organize…",
+			citeMenu: "Cite…",
+			selectAll: "Select all visible",
+			clear: "Clear",
+			exit: "Exit selection",
+			apply: "Apply",
+			selectCard: "Select {{title}}",
+			select: "Select",
+			fileStatus: "File status",
+			organize: "Organize",
+			setProgress: "Set progress",
+			moveToFolder: "Move to folder",
+			setStatusFor: "Set status for {{files}}",
+			updateFailed: "Could not update the selected files.",
+			confirm: {
+				"status": "Set {{files}} to {{status}}?",
+				"chooseStatus": "Choose a status, then apply.",
+				"foldersUnavailable": "Folder choices are not available yet.",
+				"chooseFolder": "Choose a folder, then apply.",
+				"removeFolder": "Remove {{files}} from their folders?",
+				"move": "Move {{files}} to {{folder}}?",
+				"moveSelected": "Move {{files}} to the selected folder?",
+				"tagsUnavailable": "Tag choices are not available yet.",
+				"chooseTags": "Select one or more tags.",
+				"removeTags": "Remove {{tags}} from {{files}}?",
+				"addTags": "Add {{tags}} to {{files}}?"
+			},
+			cite: {
+				"formatted": "Copy bibliography",
+				"bibtex": "Copy BibTeX",
+				"bibFile": "Download .bib",
+				"cslJsonFile": "Download CSL-JSON",
+				"style": "Bibliography style: {{style}} (the library default, set in Settings).",
+				"downloaded": "Downloaded citations for {{files}}.",
+				"copiedBibtex": "Copied BibTeX for {{files}}.",
+				"copiedBibliography": "Copied the bibliography of {{files}}.",
+				"missing_one": "{{count}} selected file no longer exists.",
+				"missing_other": "{{count}} selected files no longer exist.",
+				"unavailable": "Citations are not available yet. Try again in a moment.",
+				"failed": "Could not cite the selected files. Citations need a connection to PRKS.",
+				"title": "Cite {{files}}"
+			},
+			load: {
+				"folders": "Loading folders…",
+				"tags": "Loading tags…",
+				"foldersFailed": "Could not load folders. No changes can be applied. Retry to load the choices.",
+				"tagsFailed": "Could not load tags. No changes can be applied. Retry to load the choices.",
+				"retryFolders": "Retry loading folders",
+				"retryTags": "Retry loading tags",
+				"cachedFolders": "Using cached folders.",
+				"cachedTags": "Using cached tags."
 			}
 		},
 		"./locales/en/citations.json": {
@@ -173,7 +239,8 @@ var prksI18nRuntime = (function() {
 				"archive": "Archive",
 				"restore": "Restore",
 				"duplicate": "Duplicate",
-				"update": "Update"
+				"update": "Update",
+				"retry": "Retry"
 			},
 			status: {
 				"loading": "Loading…",
@@ -298,7 +365,9 @@ var prksI18nRuntime = (function() {
 				"search": "Search concepts…",
 				"empty": "No Concepts yet.",
 				"autoHint": "Concepts are also created automatically when you type {{syntax}} in research notes.",
-				"noMatch": "No Concepts match “{{query}}”."
+				"noMatch": "No Concepts match “{{query}}”.",
+				"couldNotCreate": "Could not create Concept",
+				"couldNotCreateFallback": "Could not create Concept."
 			},
 			row: {
 				"parent": "Parent: {{names}}",
@@ -884,6 +953,68 @@ var prksI18nRuntime = (function() {
 				"discardKnown": "This permanently removes the recovery copy ({{length}}) of {{item}} from this browser. It does not change anything on the server. Copy or download the text first if you may need it."
 			}
 		},
+		"./locales/en/fieldLabel.json": {
+			work: {
+				"title": "Title",
+				"status": "Progress",
+				"docType": "Document type",
+				"thumbPage": "Thumbnail page",
+				"authorText": "Author",
+				"year": "Year",
+				"publishedDate": "Published date",
+				"abstract": "Abstract",
+				"publisher": "Publisher",
+				"location": "Location",
+				"edition": "Edition",
+				"journal": "Journal",
+				"volume": "Volume",
+				"issue": "Issue",
+				"pages": "Pages",
+				"isbn": "ISBN",
+				"doi": "DOI",
+				"sourceUrl": "Original URL",
+				"citationStyle": "Citation style"
+			},
+			folder: {
+				"title": "Folder name",
+				"description": "Description",
+				"privateNotes": "Private notes",
+				"parentId": "Parent folder"
+			},
+			playlist: {
+				"title": "Playlist name",
+				"description": "Description",
+				"originalUrl": "Original URL"
+			},
+			concept: { "description": "Definition" },
+			personGroup: {
+				"name": "Group name",
+				"description": "Description",
+				"parentId": "Parent group"
+			},
+			position: {
+				"name": "Position name",
+				"description": "Description"
+			},
+			person: {
+				"firstName": "First name",
+				"lastName": "Last name",
+				"aliases": "Also known as",
+				"about": "Biography",
+				"imageUrl": "Portrait URL",
+				"linkWikipedia": "Wikipedia link",
+				"linkStanfordEncyclopedia": "Stanford Encyclopedia link",
+				"linkIep": "Internet Encyclopedia link",
+				"linksOther": "Other links",
+				"birthDate": "Born",
+				"deathDate": "Died"
+			},
+			argument: {
+				"name": "Title",
+				"kind": "Kind",
+				"mainText": "Body"
+			}
+		},
 		"./locales/en/folders.json": {
 			library: {
 				"unavailable": "Folders not available offline",
@@ -970,6 +1101,80 @@ var prksI18nRuntime = (function() {
 				"inFolder": "In this folder",
 				"moved": "Moved.",
 				"moveFileFailed": "Could not move."
+			},
+			nav: {
+				"untitled": "Folder",
+				"library": "Library",
+				"location": "Location",
+				"browse": "Browse hierarchy",
+				"open": "Open folder navigation",
+				"loadingNearby": "Loading nearby folders…",
+				"browsePath": "Browse hierarchy — {{path}}",
+				"locationLabel": "Folder location: {{path}}",
+				"hierarchy": "Folder hierarchy",
+				"current": "Current",
+				"notCached": "This folder is not in the cached hierarchy.",
+				"openLibrary": "Open folder library",
+				"parent": "Parent",
+				"ancestor": "Ancestor",
+				"path": "Path",
+				"topLevel": "Top-level folder",
+				"thisLevel": "This level",
+				"emptyLevel": "No folders at this level.",
+				"sibling": "Sibling",
+				"inside": "Inside",
+				"noSubfolders": "No subfolders.",
+				"subfolders_one": "{{count}} subfolder",
+				"subfolders_other": "{{count}} subfolders",
+				"child": "Child",
+				"matching": "Matching folders",
+				"noMatch": "No folders match.",
+				"filter": "Filter folders",
+				"filterPlaceholder": "Filter folders…",
+				"folders": "Folders",
+				"loadFailed": "Could not load folders.",
+				"retry": "Retry",
+				"loading": "Loading folders…"
+			},
+			glance: {
+				"moreRecent": "More recent",
+				"inProgress": "{{count}} in progress",
+				"recentlyAdded": "{{count}} recently added",
+				"processing": "{{count}} for processing"
+			},
+			tagRemoveFailed: "Could not remove tag.",
+			"delete": {
+				"empty": "This folder has no files or subfolders.",
+				"remindersLength_one": "Its Reminders ({{count}} character) will be permanently deleted.",
+				"remindersLength_other": "Its Reminders ({{count}} characters) will be permanently deleted.",
+				"reminders": "Its Reminders will be permanently deleted.",
+				"anyReminders": "Any Reminders it has will be permanently deleted.",
+				"tags_one": "Its tag will be removed from it.",
+				"tags_other": "Its {{count}} tags will be removed from it.",
+				"anyTags": "Any tags will be removed from it.",
+				"final": "This cannot be undone.",
+				"title": "Delete folder?",
+				"confirm": "Delete folder",
+				"failed": "Error deleting folder: {{reason}}",
+				"unknownError": "unknown error"
+			},
+			attach: {
+				"folderLabel": "Folder:",
+				"none": "Not in a folder",
+				"nowIn": "Now in {{link}}. Choose another folder below or clear.",
+				"searchHint": "Search for a folder, then set or leave cleared.",
+				"searchPlaceholder": "Search folders…",
+				"search": "Search folders",
+				"set": "Set folder",
+				"new": "New...",
+				"setDone": "Folder set.",
+				"createNamed": "Create folder \"{{name}}\"",
+				"createdAndSet": "Folder created and set.",
+				"createFailed": "Could not create folder.",
+				"updated": "Folder updated.",
+				"setFailed": "Could not set folder.",
+				"removed": "Removed from folder.",
+				"clearFailed": "Could not clear."
 			}
 		},
 		"./locales/en/graph.json": {
@@ -999,7 +1204,8 @@ var prksI18nRuntime = (function() {
 				"argument": "Argument",
 				"stance": "Stance",
 				"work": "Work",
-				"person": "Person"
+				"person": "Person",
+				"record": "Record"
 			},
 			relation: {
 				"hierarchy": "Hierarchy",
@@ -1011,7 +1217,116 @@ var prksI18nRuntime = (function() {
 			legendLabel: "Graph legend",
 			unavailable: "Graph UI unavailable.",
 			canvas: "Research relationship graph",
-			derivedOff: "Note-mention edges unavailable. Canonical relationships still shown."
+			derivedOff: "Note-mention edges unavailable. Canonical relationships still shown.",
+			edge: {
+				"subconceptOf": "Subconcept of",
+				"respondsTo": "Responds to",
+				"madeIn": "Made/taken in",
+				"mentionedInNotes": "Mentioned in research notes",
+				"subconcept": "Subconcept",
+				"mentionCount": "Note mention ×{{count}}"
+			},
+			open: "Open {{kind}}",
+			inspector: {
+				"parents": "Parents",
+				"subconcepts": "Subconcepts",
+				"noteLinkedWorks": "Note-linked works",
+				"targets": "Targets",
+				"sources": "Sources",
+				"responses": "Responses",
+				"arguments": "Arguments",
+				"researchConnections": "Research connections",
+				"authoredWorks": "Authored works",
+				"mentionedConcepts": "Mentioned concepts",
+				"mentionedArguments": "Mentioned arguments",
+				"authors": "Authors",
+				"relation": "Relation",
+				"occurrences": "Occurrences",
+				"pages": "Pages",
+				"clearSelection": "Clear selection"
+			},
+			failure: {
+				"tooLargeShort": "Graph is too large to render as a single snapshot.",
+				"load": "Could not load Research Graph.",
+				"tooLarge": "This graph is too large to render as a single snapshot.",
+				"variantOffline": "Research Graph variant unavailable offline",
+				"offline": "Research Graph not available offline",
+				"offlineHint": "Open the Research Graph while connected to cache this snapshot."
+			},
+			noMatches: "No matching nodes."
+		},
+		"./locales/en/localSave.json": {
+			dependencyFailed: "A change this one depends on could not be saved.",
+			folder: {
+				"scopeBusy": "Part of this folder is syncing or needs a decision. Try again shortly.",
+				"deleted": "This folder is being deleted, so it cannot be changed.",
+				"invalid": "That is not a valid folder change.",
+				"failed": {
+					"moveFile": "Could not move this file locally. Please retry.",
+					"create": "Could not create this folder locally. Please retry.",
+					"save": "Could not save this folder locally. Please retry.",
+					"delete": "Could not delete this folder locally. Please retry."
+				}
+			},
+			concept: {
+				"scopeBusy": "Part of this concept is syncing or needs a decision. Try again shortly.",
+				"deleted": "This concept is being deleted, so it cannot be changed.",
+				"invalid": "That is not a valid concept change.",
+				"failed": {
+					"create": "Could not create this concept locally. Please retry.",
+					"save": "Could not save this concept locally. Please retry.",
+					"rename": "Could not rename this concept locally. Please retry.",
+					"delete": "Could not delete this concept locally. Please retry.",
+					"reparent": "Could not reparent this concept locally. Please retry.",
+					"aliases": "Could not save these aliases locally. Please retry."
+				}
+			},
+			position: {
+				"scopeBusy": "Part of this position is syncing or needs a decision. Try again shortly.",
+				"deleted": "This position is being deleted, so it cannot be changed.",
+				"invalid": "That is not a valid position change.",
+				"failed": {
+					"create": "Could not create this position locally. Please retry.",
+					"save": "Could not save this position locally. Please retry.",
+					"delete": "Could not delete this position locally. Please retry."
+				}
+			},
+			argument: {
+				"scopeBusy": "That part of this Argument is syncing or needs a decision. Try again shortly.",
+				"deleted": "This Argument is being deleted, so it cannot be changed.",
+				"invalid": "That is not a valid Argument change.",
+				"workNotFound": "One source Work no longer exists on PRKS.",
+				"positionNotFound": "One target Position no longer exists on PRKS.",
+				"targetNotFound": "One target Argument no longer exists on PRKS.",
+				"invalidVerdict": "One selected verdict is no longer available.",
+				"cycle": "Those targets would create an Argument response cycle.",
+				"inUse": "Research notes still mention this Argument.",
+				"targeted": "Another Argument still targets this Argument.",
+				"notFound": "This Argument no longer exists on PRKS.",
+				"revisionConflict": "This part changed on another device and needs a decision.",
+				"futureRevision": "This device has a newer revision than PRKS can accept.",
+				"failed": {
+					"create": "Could not create this Argument locally. Please retry.",
+					"save": "Could not save this Argument locally. Please retry.",
+					"delete": "Could not delete this Argument locally. Please retry.",
+					"sources": "Could not save these sources locally. Please retry.",
+					"targets": "Could not save these targets locally. Please retry."
+				}
+			},
+			playlist: {
+				"scopeBusy": "Part of this playlist is syncing or needs a decision. Try again shortly.",
+				"deleted": "This playlist is being deleted, so it cannot be changed.",
+				"invalid": "That is not a valid playlist change.",
+				"notPrepared": "This playlist cannot be changed offline yet. Open it once while connected to PRKS so its synchronization state is prepared.",
+				"videoNotPrepared": "This video cannot be added to a playlist offline yet. Open it once while connected to PRKS so its synchronization state is prepared.",
+				"failed": {
+					"save": "Could not save this playlist locally. Please retry.",
+					"membership": "Could not change this video’s playlist locally. Please retry.",
+					"reorder": "Could not reorder this playlist locally. Please retry.",
+					"delete": "Could not delete this playlist locally. Please retry."
+				}
+			},
+			offlineRequired: "This change requires a connection to PRKS."
 		},
 		"./locales/en/notes.json": { reminders: {
 			"saved": "Saved",
@@ -1080,6 +1395,89 @@ var prksI18nRuntime = (function() {
 				"prefixLong": "A prefix has at most {{max}} characters.",
 				"prefixChars": "A prefix cannot hold line breaks or control characters."
 			}
+		},
+		"./locales/en/palette.json": {
+			command: {
+				"folders": "Folders",
+				"recent": "Recent",
+				"savedViews": "Saved Views",
+				"types": "File Types",
+				"playlists": "Playlists",
+				"tags": "Tags",
+				"publishers": "Publishers",
+				"people": "People",
+				"peopleGroups": "People Groups",
+				"concepts": "Concepts",
+				"positions": "Positions",
+				"arguments": "Arguments & Stances",
+				"researchGraph": "Research Graph",
+				"peopleAuthors": "Authors",
+				"peopleEditors": "Editors",
+				"peopleReviewers": "Reviewers",
+				"peopleTranslators": "Translators",
+				"peopleIntroduction": "Introduction writers",
+				"peopleForeword": "Foreword writers",
+				"peopleAfterword": "Afterword writers",
+				"processing": "Files for Processing",
+				"workspaces": "Saved workspaces",
+				"workspaceNext": "Next saved workspace",
+				"workspacePrevious": "Previous saved workspace",
+				"workspaceOverview": "Workspace overview",
+				"progressNotStarted": "Not Started",
+				"progressPlanned": "Planned",
+				"progressInProgress": "In Progress",
+				"progressPaused": "Paused",
+				"progressCompleted": "Completed",
+				"newFile": "New File",
+				"newFolder": "New Folder",
+				"newPerson": "New Person",
+				"newGroup": "New Group",
+				"linkPerson": "Link Person to Work",
+				"settings": "Settings"
+			},
+			search: {
+				"all": "Search all for “{{query}}”",
+				"keywords": "Search keywords for “{{query}}”",
+				"people": "Search people for “{{query}}”",
+				"publishers": "Search publishers for “{{query}}”"
+			},
+			savedWorkspace: "Saved workspace",
+			context: {
+				"selectFiles": "Select files on this page",
+				"exitSelection": "Exit file selection",
+				"saveSearch": "Save current search as view",
+				"editSavedView": "Edit this Saved View",
+				"viewInGraph": "View this record in graph"
+			},
+			section: {
+				"goto": "Go to",
+				"create": "Create",
+				"progress": "Progress",
+				"open": "Quick open",
+				"search": "Search",
+				"actions": "Actions",
+				"openTabs": "Open tabs",
+				"workspaces": "Workspaces"
+			},
+			split: {
+				"empty": "Search for a detail page that supports split — Work, Person, Playlist, Concept, Position, Argument, or Folder.",
+				"blocked": "{{label}} can’t open in split view. Search for a Work, Person, Playlist, Concept, Position, Argument, or Folder.",
+				"noMatch": "No matching pages that can open in split view."
+			},
+			untitledPage: "Page",
+			status: {
+				"fetchFailed": "Some quick-open results could not be loaded.",
+				"noCreate": "No create command matches.",
+				"searching": "Searching library…"
+			},
+			createTitle: "Create…",
+			newTabTitle: "Open in new tab",
+			splitTitle: "Open in split view",
+			newTabPlaceholder: "Open in new tab…",
+			splitPlaceholder: "Open in split view…",
+			keys: "Enter  Open   Ctrl+Enter  New tab   Alt+Enter  Split",
+			keysMac: "Enter  Open   ⌘+Enter  New tab   Alt+Enter  Split",
+			here: "Here · {{title}}"
 		},
 		"./locales/en/panel.json": {
 			folderAbove: "Folder details and tags are above.",
@@ -1178,6 +1576,47 @@ var prksI18nRuntime = (function() {
 				"couldNotSave": "Could not save this profile.",
 				"born": "Born {{date}}",
 				"died": "Died {{date}}"
+			},
+			date: {
+				"bc": "{{year}} BC",
+				"long": "{{day}} {{month}} {{year}}"
+			},
+			requiresConnection: "Requires a connection to PRKS",
+			discard: {
+				"title": "Discard profile changes?",
+				"message": "Your unsaved Person profile changes will be discarded."
+			},
+			"delete": {
+				"hasLinks": "Cannot delete person with linked files. Unlink all files first.",
+				"notAllowed": "Not allowed",
+				"title": "Delete person?",
+				"message": "Delete this person permanently?",
+				"confirm": "Delete person",
+				"alreadyDeleting": "This person is already being deleted.",
+				"failed": "Could not delete this person locally. Please retry.",
+				"failedTitle": "Could not delete"
+			},
+			sidebar: {
+				"editProfile": "Edit profile",
+				"unlinkFirst": "Unlink all files first",
+				"profile": "Profile",
+				"linkedFiles_one": "{{count}} linked file",
+				"linkedFiles_other": "{{count}} linked files",
+				"groups_one": "{{count}} group",
+				"groups_other": "{{count}} groups",
+				"references_one": "{{count}} reference",
+				"references_other": "{{count}} references",
+				"more": "More",
+				"template": "Edit using template",
+				"merge": "Merge into…"
+			},
+			save: {
+				"scopeBusy": "One of these fields is syncing or needs a decision. Try again shortly.",
+				"pendingElsewhere": "This profile has an unsaved change from another tab on this device. Copy your changes, then cancel and edit it again to see the current version.",
+				"dependencyFailed": "This person could not be created on PRKS, so their profile cannot be edited. Discard that creation in Sync Diagnostics.",
+				"failedLocally": "Could not save this profile locally. Please retry.",
+				"notPrepared": "This profile cannot be edited offline yet. Open it once while connected to PRKS so its synchronization state is prepared.",
+				"changedElsewhere": "This profile changed in another tab or on another device after you started editing. Copy your changes, then cancel and edit it again to see the current version."
 			}
 		},
 		"./locales/en/performance.json": {
@@ -1284,7 +1723,45 @@ var prksI18nRuntime = (function() {
 				"removeFromGroup": "Remove from group",
 				"noMembers": "No members in this group yet.",
 				"couldNotSave": "Could not save this group.",
-				"couldNotDelete": "Could not delete this group."
+				"couldNotDelete": "Could not delete this group.",
+				"parentNoMatch": "No matching groups — type a new name to create the parent when you save."
+			},
+			save: {
+				"scopeBusy": "Part of this group is syncing or needs a decision. Try again shortly.",
+				"dependencyFailed": "A change this one depends on could not be saved.",
+				"entityDeleted": "This group is being deleted, so it cannot be changed.",
+				"pendingElsewhere": "Another tab on this device has an unsent change here. Finish or cancel that edit first, then edit again.",
+				"invalid": "That is not a valid group.",
+				"createParentFailed": "Could not create that parent group locally. Please retry.",
+				"membershipFailed": "Could not change this membership locally. Please retry.",
+				"saveFailed": "Could not save this group locally. Please retry.",
+				"deleteFailed": "Could not delete this group locally. Please retry.",
+				"createFailed": "Could not create this group locally. Please retry.",
+				"nameRequired": "Name is required.",
+				"deletedElsewhere": "This group was deleted in another tab or on another device. Your changes were not saved.",
+				"notPrepared": "This group cannot be edited offline yet. Open it once while connected to PRKS so its synchronization state is prepared.",
+				"changedElsewhere": "This group changed in another tab or on another device after you started editing. Cancel and edit it again to see the current version."
+			},
+			"delete": {
+				"title": "Delete group “{{name}}”?",
+				"titleUnnamed": "Delete this group?",
+				"message": "Members stay in the database; subgroups become children of this group’s parent (or top-level)."
+			},
+			removeMember: {
+				"title": "Remove {{name}} from group?",
+				"titleUnnamed": "Remove this person from group?",
+				"message": "They will be removed from “{{group}}” only. Their person profile is not deleted.",
+				"messageUnnamed": "They will be removed from this group only. Their person profile is not deleted.",
+				"failed": "Could not remove member."
+			},
+			addMember: {
+				"choose": "Choose a person from the search list.",
+				"failed": "Could not add member."
+			},
+			chips: {
+				"empty": "No groups yet.",
+				"remove": "Remove {{name}}",
+				"pickOrType": "Search and pick a group, or type a new group name to create."
 			}
 		},
 		"./locales/en/personMerge.json": {
@@ -1351,7 +1828,8 @@ var prksI18nRuntime = (function() {
 				"empty": "No playlists yet.",
 				"itemCount_one": "{{count}} item",
 				"itemCount_other": "{{count}} items",
-				"fallbackTitle": "Playlist"
+				"fallbackTitle": "Playlist",
+				"uiUnavailable": "Playlist UI unavailable."
 			},
 			detail: {
 				"unavailable": "Playlist not available offline",
@@ -1397,6 +1875,32 @@ var prksI18nRuntime = (function() {
 			leave: {
 				"title": "Discard playlist changes?",
 				"message": "Your unsaved Playlist changes will be discarded."
+			},
+			"delete": {
+				"thisPlaylist": "this playlist",
+				"withItems_one": "Delete “{{title}}”? The {{count}} video in it will stay in your library; only the playlist is removed.",
+				"withItems_other": "Delete “{{title}}”? The {{count}} videos in it will stay in your library; only the playlist is removed.",
+				"empty": "Delete “{{title}}”? This removes the playlist from your library.",
+				"title": "Delete playlist?",
+				"confirm": "Delete playlist",
+				"failed": "Could not delete this playlist."
+			},
+			attach: {
+				"current": "Current: {{title}}",
+				"none": "Not in a playlist.",
+				"hint": "Group this video into a course playlist.",
+				"searchPlaceholder": "Search playlists…",
+				"search": "Search playlists",
+				"set": "Set playlist",
+				"new": "New…",
+				"position": "Item {{index}} of {{total}}",
+				"prev": "Prev",
+				"next": "Next",
+				"noResults": "No playlists found",
+				"setDone": "Playlist set.",
+				"setFailed": "Could not set playlist.",
+				"removed": "Removed from playlist.",
+				"removeFailed": "Could not remove."
 			}
 		},
 		"./locales/en/positions.json": {
@@ -1601,8 +2105,15 @@ var prksI18nRuntime = (function() {
 			unknown: {
 				"title": "Page not found",
 				"loading": "Loading",
-				"back": "Folders"
-			}
+				"back": "Folders",
+				"goToFolders": "Go to Folders",
+				"noPage": "PRKS has no page at {{hash}}. Check the link, or go back.",
+				"loadFailed": "Could not load this view.",
+				"partialData": "Some data could not be loaded.",
+				"notFound": "Not found",
+				"loadFailedTitle": "Could not load this view"
+			},
+			loadingView: "Loading view..."
 		},
 		"./locales/en/savedViews.json": {
 			title: "Saved Views",
@@ -1995,7 +2506,14 @@ var prksI18nRuntime = (function() {
 				"ownerOnly": "Only the Library owner can see how this PRKS is deployed.",
 				"loadFailed": "Could not load deployment settings."
 			},
-			categories: "Settings categories"
+			categories: "Settings categories",
+			offlineCache: {
+				"unavailable": "Offline cache is unavailable in this browser. PRKS still works normally online.",
+				"summary": "Cached items: {{items}}. Cached PDFs: {{pdfs}}. Approx. PRKS browser storage on this device: {{storage}}.",
+				"unsynchronized": "Unsynchronized changes: {{total}} (waiting: {{pending}}, syncing: {{syncing}}, conflicts: {{conflicts}}). Clearing the cache preserves these changes.",
+				"dropped": "Open events dropped this session: {{count}}.",
+				"loadFailed": "Could not load offline cache status."
+			}
 		},
 		"./locales/en/setup.json": {
 			checking: "Checking this PRKS…",
@@ -2171,6 +2689,10 @@ var prksI18nRuntime = (function() {
 				"cannotSplit": "Cannot split",
 				"paneLimit": "Pane limit",
 				"openInSplit": "Open in split view"
+			},
+			offlineBanner: {
+				"offline": "Offline",
+				"cachedAt": "Offline · cached {{at}}"
 			}
 		},
 		"./locales/en/sidebar.json": {
@@ -2295,6 +2817,248 @@ var prksI18nRuntime = (function() {
 			},
 			home: { "lede": "Personal Research Knowledge System — library, people, and progress in one place." }
 		},
+		"./locales/en/signIn.json": {
+			title: "Sign in to PRKS",
+			login: "Login",
+			password: "Password",
+			submit: "Sign in",
+			busy: "Signing in…",
+			throttledWait_one: "Too many sign-in attempts. Try again in {{count}} second.",
+			throttledWait_other: "Too many sign-in attempts. Try again in {{count}} seconds.",
+			throttled: "Too many sign-in attempts. Try again later.",
+			invalidCredentials: "The login or password is not right.",
+			unreachable: "PRKS did not answer. Check that it is running, then try again.",
+			missing: "Enter a login and a password.",
+			failed: "PRKS could not sign you in. Try again."
+		},
+		"./locales/en/sync.json": {
+			sizeKb: "{{size}} KB",
+			status: {
+				"conflict": "Needs a decision",
+				"syncing": "Syncing…",
+				"failed": "Sync failed · retry scheduled",
+				"waiting": "Waiting to sync",
+				"offline": "Offline · saved locally"
+			},
+			field: {
+				"videoSource": "Video source",
+				"researchNotes": "Research notes",
+				"reminders": "Reminders"
+			},
+			count: {
+				"sources_one": "{{count}} source",
+				"sources_other": "{{count}} sources",
+				"targets_one": "{{count}} target",
+				"targets_other": "{{count}} targets"
+			},
+			op: {
+				"fieldValue": "{{field}} = \"{{value}}\"",
+				"opened": "Opened {{title}}",
+				"openedUnnamed": "Opened a file",
+				"unlink": "Unlink {{who}} ({{role}})",
+				"credit": "Credit {{who}} ({{role}}) as \"{{name}}\"",
+				"link": "Link {{who}} as {{role}}",
+				"deleteAnnotation": "Delete PDF annotation {{id}}",
+				"createAnnotation": "Create PDF annotation {{id}}",
+				"editAnnotation": "Edit PDF annotation {{id}}",
+				"createPerson": "Create {{who}}",
+				"createFolder": "Create folder \"{{name}}\"",
+				"moveFolderInto": "Move folder into {{id}}",
+				"moveFolderTop": "Move folder to the top level",
+				"fileIn": "File in {{where}}",
+				"removeFromFolder": "Remove from its folder",
+				"createPosition": "Create position \"{{name}}\"",
+				"createArgument": "Create argument \"{{name}}\" with {{sources}} and {{targets}}",
+				"createStance": "Create stance \"{{name}}\" with {{sources}} and {{targets}}",
+				"replaceSources_one": "Replace ordered source list with {{count}} source",
+				"replaceSources_other": "Replace ordered source list with {{count}} sources",
+				"replaceTargets_one": "Replace ordered target list with {{count}} target",
+				"replaceTargets_other": "Replace ordered target list with {{count}} targets",
+				"createConcept": "Create concept \"{{name}}\"",
+				"conceptIdentity_one": "Name = \"{{name}}\" with {{count}} alias",
+				"conceptIdentity_other": "Name = \"{{name}}\" with {{count}} aliases",
+				"conceptParents_one": "Put under {{count}} concept",
+				"conceptParents_other": "Put under {{count}} concepts",
+				"conceptTop": "Move concept to the top level",
+				"createPlaylist": "Create playlist \"{{name}}\"",
+				"reorderPlaylist_one": "Reorder {{count}} video in a playlist",
+				"reorderPlaylist_other": "Reorder {{count}} videos in a playlist",
+				"addToPlaylist": "Add to {{where}}",
+				"removeFromPlaylist": "Remove from its playlist",
+				"createTag": "Create tag \"{{name}}\"",
+				"mergeTag": "Merge a tag into {{id}}",
+				"createWork": "Create file \"{{name}}\"",
+				"deleteWork": "Delete a file",
+				"createGroup": "Create group \"{{name}}\"",
+				"moveGroupInto": "Move group into {{id}}",
+				"moveGroupTop": "Move group to the top level",
+				"addToGroup": "Add {{who}} to a group",
+				"removeFromGroup": "Remove {{who}} from a group",
+				"addTag": "Add {{tag}}",
+				"removeTag": "Remove {{tag}}",
+				"tagFallback": "Tag",
+				"deleteFolder": "Delete folder \"{{name}}\"",
+				"deleteFolderUnnamed": "Delete a folder",
+				"deletePosition": "Delete position \"{{name}}\"",
+				"deletePositionUnnamed": "Delete a position",
+				"deleteArgument": "Delete argument or stance \"{{name}}\"",
+				"deleteArgumentUnnamed": "Delete an argument or stance",
+				"deleteConcept": "Delete concept \"{{name}}\"",
+				"deleteConceptUnnamed": "Delete a concept",
+				"deletePlaylist": "Delete playlist \"{{name}}\"",
+				"deletePlaylistUnnamed": "Delete a playlist",
+				"deleteTag": "Delete tag \"{{name}}\"",
+				"deleteTagUnnamed": "Delete a tag",
+				"deletePerson": "Delete person \"{{name}}\"",
+				"deletePersonUnnamed": "Delete a person",
+				"deleteGroup": "Delete group \"{{name}}\"",
+				"deleteGroupUnnamed": "Delete a group"
+			},
+			refusal: {
+				"nameTaken": "Something else already has that name.",
+				"tagMerged": "That tag was merged into another one.",
+				"workMerged": "That file was merged into another one. Open it to make the change there.",
+				"personMerged": "That person was merged into another one. Open them to make the change there.",
+				"titleTaken": "Something here already has that name.",
+				"folderNotFound": "That folder no longer exists on the server.",
+				"folderNotEmpty": "It still holds files, so it cannot be deleted.",
+				"folderHasSubfolders": "It still has subfolders, so it cannot be deleted.",
+				"tagDeleted": "That tag was deleted on the server.",
+				"parentNotFound": "The group it would go inside no longer exists.",
+				"parentCycle": "That would put the group inside one of its own subgroups.",
+				"personNotFound": "That person no longer exists on the server.",
+				"personHasLinks": "They are still credited on a file, so they cannot be deleted.",
+				"playlistNotFound": "That playlist no longer exists on the server.",
+				"positionInUse": "An argument or stance still targets it, so it cannot be deleted.",
+				"workNotFound": "A source Work no longer exists on the server.",
+				"positionNotFound": "A target Position no longer exists on the server.",
+				"targetNotFound": "A target Argument no longer exists on the server.",
+				"invalidVerdict": "A selected verdict is not available on the server.",
+				"argumentCycle": "Those targets would create a response cycle.",
+				"argumentInUse": "It is still referenced in research notes, so it cannot be deleted.",
+				"argumentTargeted": "Another Argument still targets it, so it cannot be deleted.",
+				"conceptExists": "Another concept already has that name or alias.",
+				"ambiguousConcept": "More than one concept matches that name.",
+				"aliasConflict": "That search key already belongs to another concept.",
+				"conceptCycle": "That would put the concept inside one of its own subconcepts.",
+				"conceptInUse": "It is still referenced in research notes, so it cannot be deleted.",
+				"entityNotFound": "It no longer exists on the server.",
+				"invalidEnvelope": "The server does not accept one of its values. A name or text may be too long.",
+				"concept": { "parentNotFound": "A concept it would go under no longer exists." },
+				"folder": {
+					"parentNotFound": "The folder it would go inside no longer exists.",
+					"parentCycle": "That would put the folder inside one of its own subfolders."
+				},
+				"dependencyFailed": "It was waiting on another change that could not be saved.",
+				"playlistReordered": "This playlist was reordered somewhere else, so there are two orders and only one can stand.",
+				"conceptReparented": "This concept was reparented somewhere else, so there are two hierarchies and only one can stand.",
+				"sourcesChanged": "Its ordered source list changed somewhere else; server revision is {{revision}}.",
+				"targetsChanged": "Its ordered Position-and-Argument target list changed somewhere else; server revision is {{revision}}.",
+				"researchNotesChanged": "Research notes changed somewhere else; server revision is {{revision}} ({{bytes}} bytes).",
+				"remindersChanged": "Reminders changed somewhere else; server revision is {{revision}} ({{bytes}} bytes).",
+				"relationshipPresent": "The server already has this relationship.",
+				"relationshipAbsent": "The server does not have this relationship.",
+				"serverPreview": "Server currently has \"{{value}}\" ({{size}} KB).",
+				"serverValue": "Server currently has \"{{value}}\"."
+			},
+			copyText: "Copy text",
+			copyRetry: "Could not copy; retry",
+			discardTitle: "Discard this change?",
+			discardConfirm: "Discard change",
+			discardRetry: "Could not discard; retry",
+			discardLocal: "Discard local change",
+			restored: {
+				"heading_one": "Unsent changes from before this library was restored ({{count}}). They will not be sent. Copy what you want to keep, then discard them.",
+				"heading_other": "Unsent changes from before this library was restored ({{count}}). They will not be sent. Copy what you want to keep, then discard them.",
+				"discard": "Discard",
+				"discardMessage": "It was made before this library was restored and was never sent. Discarding removes it from this browser for good. Copy its text first if you want to keep it."
+			},
+			merged: {
+				"openFile": "Open the file it was merged into",
+				"openPerson": "Open the person it was merged into",
+				"discardFileMessage": "Its file was merged into another one, so the change was not saved. Discarding removes it from this browser for good. Copy its text first if you want to make the change on the file that was kept.",
+				"discardPersonMessage": "Its person was merged into another one, so the change was not saved. Discarding removes it from this browser for good. Copy its text first if you want to make the change on the person that was kept."
+			},
+			editor: {
+				"conflict": "Conflict",
+				"syncing": "Syncing…",
+				"failed": "Sync failed · retry scheduled",
+				"allSynced": "All changes synced",
+				"protocol": "This change could not synchronize ({{code}}).",
+				"protocolError": "protocol error",
+				"resolutionFailed": "Could not save the resolution locally. Please retry.",
+				"resolutionFailedThat": "Could not save that resolution locally. Please retry."
+			},
+			tagEditor: {
+				"unavailableWork": "Tag editing not available offline for this Work yet. Connect once and open the Tags panel to prepare it.",
+				"unavailableFolder": "Tag editing not available offline for this Folder yet. Connect once and open the Tags panel to prepare it.",
+				"waitingRetry": "This change is waiting to retry or needs resolution.",
+				"busy": "This change is syncing or needs resolution.",
+				"addPresent": "Local: Add {{name}}. Server: currently present.",
+				"addAbsent": "Local: Add {{name}}. Server: currently absent.",
+				"removePresent": "Local: Remove {{name}}. Server: currently present.",
+				"removeAbsent": "Local: Remove {{name}}. Server: currently absent.",
+				"merged": "Tag {{name}} was merged into {{target}}.",
+				"deleted": "Tag {{name}} was deleted on the server.",
+				"notFoundWork": "This Work or Tag no longer exists on the server.",
+				"notFoundFolder": "This Folder or Tag no longer exists on the server.",
+				"useServer": "Use server state",
+				"applyMine": "Apply my change",
+				"tagsUnavailable": "Tags unavailable",
+				"search": "Search tags or add…",
+				"create": "Create tag \"{{name}}\"",
+				"refreshFailed": "Tag change saved locally, but the panel could not refresh.",
+				"saveFailed": "Could not save this Tag change locally. Please retry."
+			},
+			metadataEditor: {
+				"unavailable": "Bibliographic details not available offline for this Work yet. Connect once and open Edit metadata to prepare them.",
+				"unreadable": "Local changes could not be read from browser storage. Bibliographic editing is temporarily unavailable.",
+				"unbased": "This field is waiting for a fresh copy of this Work. Reconnect, then reopen Edit metadata.",
+				"failedIdentity": "Could not save the identity locally. Please retry.",
+				"failedStatus": "Could not save the status locally. Please retry.",
+				"failedBib": "Could not save these details locally. Please retry.",
+				"conflict": "Some fields need your decision below.",
+				"badThumbPage": "Enter a page number of 1 or more, or leave it empty for page 1.",
+				"badValue": "That value cannot be saved.",
+				"unknownSize": "unknown size",
+				"bytes_one": "{{count}} byte",
+				"bytes_other": "{{count}} bytes",
+				"differsSized": "{{field}} differs. This device ({{localSize}}): \"{{local}}\". Server ({{serverSize}}): \"{{server}}\".",
+				"differs": "{{field}} — this device: \"{{local}}\". Server: \"{{server}}\".",
+				"notFound": "This Work no longer exists on the server.",
+				"videoUrl": "This file’s source is a video, so its URL is part of the video’s identity and is changed from the Video source section instead.",
+				"useServer": "Use server",
+				"discardMine": "Discard my value",
+				"applyMine": "Apply my value",
+				"stillSyncing": "One of these fields is still syncing or needs a decision below.",
+				"busy": "This field is syncing or needs resolution.",
+				"protocol": "{{field}} could not synchronize ({{code}}).",
+				"tooLong": "{{field}} is too long to save ({{size}} KB of {{limit}} KB allowed).",
+				"tooLongAbstract": "Shorten it, or keep long material in Research Notes."
+			},
+			sourceEditor: {
+				"unavailable": "Video source not available offline for this file yet. Connect once and open Edit metadata to prepare it.",
+				"conflict": "This needs your decision below.",
+				"busy": "This source is syncing or needs resolution.",
+				"differs": "This file’s video differs. This device: \"{{local}}\". Server: \"{{server}}\". ",
+				"notFound": "This file no longer exists on the server. ",
+				"notVideo": "This file is no longer a video on the server, so its video source cannot be changed. ",
+				"unreadable": "This file’s existing video link cannot be read, so it cannot be changed from here yet. ",
+				"protocol": "The video source could not synchronize ({{code}}). ",
+				"useServer": "Use server",
+				"discard": "Discard my source",
+				"apply": "Apply my source",
+				"invalidUrl": "Use a YouTube link, for example https://www.youtube.com/watch?v=…",
+				"stillBusy": "This source is still syncing or needs a decision below.",
+				"saveFailed": "Could not save the video source locally. Please retry."
+			},
+			roleEditor: {
+				"unavailable": "Linked people are not available offline for this file yet. Connect once and open this file to prepare them.",
+				"conflict": "Some links need your decision.",
+				"link": "Link a person to this file"
+			},
+			annotationNoBase: "This annotation has no synchronized base on this device yet."
+		},
 		"./locales/en/tags.json": {
 			title: "All tags",
 			intro: "Tags currently used on at least one file or folder. Click a name to list matching files. Use the alias control for alternate names (e.g. other languages). Use the merge control to merge this tag into another; the merged name becomes an alias and no longer appears as its own tag.",
@@ -2345,7 +3109,25 @@ var prksI18nRuntime = (function() {
 			files: "Files",
 			emptyType: "No files in this type yet.",
 			fileCount_one: "{{count}} file",
-			fileCount_other: "{{count}} files"
+			fileCount_other: "{{count}} files",
+			docType: {
+				"article": "Article",
+				"book": "Book",
+				"booklet": "Booklet",
+				"inbook": "Inbook (chapter)",
+				"incollection": "Incollection",
+				"inproceedings": "In proceedings",
+				"proceedings": "Proceedings",
+				"online": "Online",
+				"manual": "Manual",
+				"mastersthesis": "Master's thesis",
+				"phdthesis": "PhD thesis",
+				"techreport": "Technical report",
+				"unpublished": "Unpublished",
+				"misc": "Misc"
+			},
+			bibtexType: "BibTeX type: @{{type}}",
+			docTypeMenu: "BibLaTeX document type"
 		},
 		"./locales/en/work.json": {
 			meta: {
@@ -2509,7 +3291,74 @@ var prksI18nRuntime = (function() {
 				"deleteAnnotation": "Delete annotation",
 				"saveComment": "Save comment",
 				"discardTitle": "Discard comment?",
-				"discardBody": "Your unsaved annotation comment will be discarded."
+				"discardBody": "Your unsaved annotation comment will be discarded.",
+				"type": {
+					"highlight": "Text Highlight",
+					"underline": "Underline",
+					"strike": "Strikethrough",
+					"squiggly": "Squiggly underline",
+					"comment": "Comment",
+					"ink": "Ink drawing"
+				},
+				"conflictOne": "Annotation {{id}}… needs a decision. ",
+				"conflictAny": "This annotation needs a decision. ",
+				"keepServer": "Keep server",
+				"applyMine": "Apply mine"
+			},
+			notes: {
+				"drafting": "Drafting...",
+				"saving": "Saving...",
+				"saveError": "Error saving changes",
+				"saved": "All changes saved",
+				"conflict": "Not saved: this note changed elsewhere. Resolve it in Diagnostics.",
+				"refused": "Not saved: the server refused this note. Resolve it in Diagnostics.",
+				"unresolvedLink": "Unresolved link",
+				"pickerSearch": "Search…",
+				"insertConcept": "Insert Concept",
+				"createNamed": "Create “{{name}}”",
+				"stance": "Stance",
+				"argument": "Argument",
+				"insertArgument": "Insert Argument / Stance",
+				"createArgument": "Create Argument “{{name}}”",
+				"createStance": "Create Stance “{{name}}”",
+				"helpTooltip": "PRKS Notes Help",
+				"helpTitle": "Notes help",
+				"helpFallback": "Notes help: see wiki links [[...]] and [[pdf:...]].",
+				"scopeBusy": "Still syncing — wait or resolve the conflict in Diagnostics",
+				"unknownBase": "Notes cannot be saved yet — open this file while connected once",
+				"tooLong": "This note is too large to save",
+				"unavailable": "Local changes could not be read from browser storage",
+				"resizeWidth": "Drag to resize research notes panel width",
+				"resizeHeight": "Drag to resize research notes panel height",
+				"expandPanel": "Expand research notes panel",
+				"collapsePanel": "Collapse research notes panel",
+				"expandEditor": "Expand research notes editor",
+				"collapseEditor": "Collapse research notes editor",
+				"expand": "Expand notes",
+				"collapse": "Collapse notes",
+				"restored": "Restored unsaved changes",
+				"unconfirmed": "Not saved: this note changed elsewhere. Edit to save it again."
+			},
+			"delete": {
+				"title": "Delete file?",
+				"message": "This permanently deletes the file and cannot be undone, and unsaved Research Notes and Reminders text for it can be lost. Once the deletion is confirmed, drafts this browser kept for the file are removed where that is safe; a draft another open or unresponsive tab still holds stays until it can be removed safely.",
+				"confirm": "Delete file",
+				"failed": "Error deleting file!"
+			},
+			bibtex: {
+				"copied": "BibTeX copied!",
+				"empty": "No BibTeX available — refresh",
+				"profileUnsaved": "Export settings not saved"
+			},
+			browse: {
+				"layout": "Work browse layout",
+				"cards": "Cards",
+				"list": "List"
+			},
+			pdfSearch: {
+				"searching": "Searching",
+				"none": "No matches",
+				"position": "{{current}} of {{total}}"
 			}
 		},
 		"./locales/en/workMerge.json": {
@@ -2627,6 +3476,70 @@ var prksI18nRuntime = (function() {
 				"unavailable": "Workspaces can’t be saved because this browser blocks local storage.",
 				"writeFailed": "The workspace was not saved. The browser’s local storage may be full.",
 				"archived": "That workspace is archived. Restore it first."
+			},
+			tabMenu: {
+				"moveLeft": "Move tab left",
+				"moveRight": "Move tab right",
+				"makeMain": "Make main",
+				"openInSplit": "Open in split view",
+				"close": "Close",
+				"closeOthers": "Close other tabs",
+				"closeRight": "Close tabs to the right",
+				"focus": "Focus",
+				"splitRight": "Split right",
+				"splitDown": "Split down",
+				"hideFromSplit": "Hide from split",
+				"splitPicker": "Open another tab in split view",
+				"paneCap": "Maximum of 4 visible panes. Close or hide a pane to split again.",
+				"tab": "Workspace tab",
+				"paneActions": "Pane actions",
+				"tabActions": "Tab actions",
+				"markMain": "Main",
+				"markSplit": "Split",
+				"openNamedInSplit": "Open {{title}} in split view",
+				"openPageInSplit": "Open page in split view",
+				"closeNamed": "Close {{title}}",
+				"closeTab": "Close tab"
+			},
+			overview: {
+				"title": "Workspace overview",
+				"close": "Close overview",
+				"notReady": "Workspace not ready.",
+				"split": "Split view",
+				"stacked": "Stacked",
+				"open": "Open",
+				"parked": "Parked · {{count}}",
+				"role": {
+					"main": "Main",
+					"split": "Split",
+					"parked": "Parked"
+				},
+				"visible_one": "{{count}} visible pane",
+				"visible_other": "{{count}} visible panes",
+				"remaining": "{{remaining}} of {{max}} remaining",
+				"capReached": "pane cap reached",
+				"tabs_one": "{{count}} tab",
+				"tabs_other": "{{count}} tabs"
+			},
+			split: {
+				"ratio": "Main {{main}}%, secondary {{secondary}}%",
+				"reset": "Split size reset.",
+				"resizeView": "Resize split view",
+				"resizePane": "Resize split pane",
+				"annotationWidth": "Annotation list width",
+				"narrow": "Split view needs a wider workspace. The tab remains open.",
+				"promoted": "Opened as main because this view is not available in split view yet.",
+				"cap": "Maximum of 4 visible panes. Close or hide a pane to split again.",
+				"ambiguous": "Focus a split pane, then use Split right or Split down.",
+				"hidden": "Hid {{label}} from split view. It remains open as a tab.",
+				"opened": "Opened {{label}} in split view",
+				"openedTab": "Opened {{label}} in a new PRKS tab",
+				"page": "page"
+			},
+			tabStatus: {
+				"error": "Save error",
+				"saving": "Saving",
+				"drafting": "Drafting"
 			}
 		}
 	});

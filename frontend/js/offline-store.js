@@ -37,10 +37,6 @@
     'use strict';
 
     const DB_VERSION = 1;
-    /* Base names of earlier cache formats (the current one is in
-     * browser-scope.js). A page of an older bundle keeps the cache it knows,
-     * so the two never share a row. */
-    const RETIRED_BASES = ['prks-offline-v2'];
     const STORE_ENTITIES = 'entities';
     const STORE_LISTS = 'lists';
     const STORE_METADATA = 'metadata';
@@ -365,7 +361,6 @@
                             return;
                         }
                         openDbHandle = raw;
-                        if (!options.dbName) dropRetiredCaches(dbName);
                         attachVersionChange(raw, function onVersionChange() {
                             try {
                                 if (raw) raw.close();
@@ -380,22 +375,6 @@
                     .catch(markUnavailable);
             }); });
             return dbPromise;
-        }
-
-        /* Best effort. A page that still has a retired cache open closes
-         * it on `versionchange` and opens an empty one at its next use. */
-        function dropRetiredCaches(dbName) {
-            const at = dbName.indexOf(':');
-            if (at < 0) return;
-            for (const base of RETIRED_BASES) {
-                const retired = base + dbName.slice(at);
-                if (retired === dbName) continue;
-                try {
-                    idbFactory.deleteDatabase(retired);
-                } catch (_e) {
-                    /* the retired cache stays until a later open */
-                }
-            }
         }
 
         function runRequest(storeName, fn) {

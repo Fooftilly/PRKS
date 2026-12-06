@@ -23,7 +23,12 @@
     const FIELDS = root.PRKS_LOCAL_POSITION_FIELDS ||
         Object.freeze(['name', 'description']);
 
-    const LABELS = Object.freeze({ name: 'Position name', description: 'Description' });
+    const LABELS = Object.freeze({
+        name: 'fieldLabel.position.name', description: 'fieldLabel.position.description',
+    });
+    /* Field names in the reader's language, read when shown. */
+    const LABEL_TEXT = Object.freeze(Object.defineProperties({}, Object.fromEntries(Object.keys(LABELS).map(
+        field => [field, { enumerable: true, get: () => root.prksI18n.t(LABELS[field]) }]))));
 
     const pythonWords = root.prksPythonWords ||
         (typeof module !== 'undefined' && module.exports && typeof require === 'function'
@@ -483,7 +488,7 @@
 
     Object.assign(root, {
         PRKS_POSITION_FIELDS: FIELDS,
-        PRKS_POSITION_FIELD_LABELS: LABELS,
+        PRKS_POSITION_FIELD_LABELS: LABEL_TEXT,
         prksIsSupportedPositionField: isSupportedField,
         prksCanonicalPositionFieldValue: canonicalFieldValue,
         prksPositionRowFromOp: catalogRowFromOp,

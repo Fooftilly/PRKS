@@ -299,5 +299,12 @@
     "ownerOnly": "Only the Library owner can see how this PRKS is deployed.",
     "loadFailed": "Could not load deployment settings."
   },
-  "categories": "Settings categories"
+  "categories": "Settings categories",
+  "offlineCache": {
+    "unavailable": "Offline cache is unavailable in this browser. PRKS still works normally online.",
+    "summary": "Cached items: {{items}}. Cached PDFs: {{pdfs}}. Approx. PRKS browser storage on this device: {{storage}}.",
+    "unsynchronized": "Unsynchronized changes: {{total}} (waiting: {{pending}}, syncing: {{syncing}}, conflicts: {{conflicts}}). Clearing the cache preserves these changes.",
+    "dropped": "Open events dropped this session: {{count}}.",
+    "loadFailed": "Could not load offline cache status."
+  }
 }

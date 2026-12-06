@@ -7,6 +7,7 @@
  */
 
 const path = require('path');
+require('../../frontend/js/i18n.js');
 
 let passed = 0;
 let failed = 0;

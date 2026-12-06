@@ -176,7 +176,7 @@ describe('Argument intents', () => {
     window.prksTabContextOwnsEntityRoute = () => true
     const failed = await browserArgumentIntents(detailOwner(), 1).save('A1', draft, { argument_id: 'A1' })
     expect(failed).toBe(false)
-    expect(alertFn).toHaveBeenCalledWith({ title: 'Could not save', message: 'mapped save this Argument' })
+    expect(alertFn).toHaveBeenCalledWith({ title: 'Could not save', message: 'mapped localSave.argument.failed.save' })
 
     alertFn.mockClear()
     window.prksCommitArgumentEditorDraft = vi.fn(async () => {
