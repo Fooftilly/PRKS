@@ -42,6 +42,20 @@
     const STORE_LISTS = 'lists';
     const STORE_METADATA = 'metadata';
 
+    /* The shared read-order rule (frontend-app/src/sync/reconcile.ts), built
+     * as frontend/js/sync-reconcile.js and loaded before this file. */
+    const reconcileCore = loadReconcileCore();
+
+    function loadReconcileCore() {
+        const core =
+            root.prksSyncReconcile ||
+            (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+                ? require('./sync-reconcile.js')
+                : null);
+        if (!core) throw new Error('offline-store.js requires sync-reconcile.js');
+        return core;
+    }
+
     function defaultIndexedDB() {
         if (typeof indexedDB !== 'undefined') return indexedDB;
         if (root && root.indexedDB) return root.indexedDB;
@@ -397,6 +411,14 @@
         raw.onversionchange = onVersionChange;
     }
 
+    /** Unique per store instance. `crypto.randomUUID` needs a secure context
+     * (PRKS also runs on LAN/HTTP), `getRandomValues` does not. */
+    function writerId() {
+        const bytes = new Uint8Array(12);
+        crypto.getRandomValues(bytes);
+        return Array.from(bytes, function (byte) { return (byte + 0x100).toString(16).slice(1); }).join('');
+    }
+
     function createPrksOfflineStore(deps) {
         const options = deps && typeof deps === 'object' ? deps : {};
         const idbFactory = Object.prototype.hasOwnProperty.call(options, 'indexedDB')
@@ -644,12 +666,79 @@
             });
         }
 
-        /** Writes one envelope stamped with this page's epoch; refused (false) on a page older than the cache. */
-        function putCurrent(storeName, envelope) {
+        /* Names one committed write of one key, so a tab can tell the
+         * envelope it read from any write that replaced it. */
+        const writer = writerId();
+        let writes = 0;
+        function nextWriteId() {
+            writes += 1;
+            return writer + ':' + writes;
+        }
+
+        function revisionOf(value) {
+            return value !== null && typeof value === 'object' && !Array.isArray(value) &&
+                reconcileCore.isRevision(value.revision) ? value.revision : null;
+        }
+
+        /* A server revision orders two reads. Without one, a read is older
+         * only when it was answered before the other was requested: the
+         * answer of a request that overlaps another can be the older one. */
+        function olderRead(envelope, held) {
+            const offered = revisionOf(envelope.value);
+            const kept = revisionOf(held.value);
+            if (offered !== null && kept !== null && offered !== kept) return offered < kept;
+            return reconcileCore.readBefore(envelope.readOrder, held.readStart);
+        }
+
+        /**
+         * Whether `held` is still the write `basis` was read from: true, false,
+         * or null when neither has a `writeId` (both from an older page), so
+         * the two cannot be told apart.
+         */
+        function heldAsBasis(held, basis) {
+            if (!current(held)) return false;
+            if (!held.writeId && !basis.writeId) return null;
+            return held.writeId === basis.writeId;
+        }
+
+        /**
+         * Writes one envelope stamped with this page's epoch; refused (false)
+         * on a page older than the cache.
+         *
+         * Without `basis` the envelope holds a server read. Another tab may
+         * have stored `key` from a later read: an envelope with a lower
+         * server `revision` than the held one, or else one whose read was
+         * provably answered before the held read was requested, is not
+         * written, and the call still resolves true.
+         *
+         * With `basis` the envelope is derived from that cached envelope. It
+         * keeps the `readStart` of `basis`, and it
+         * is written only while `basis` is still the held write; otherwise
+         * nothing is written and the call resolves false. When neither has
+         * a `writeId` (both stored by an older page), the two cannot be told
+         * apart: the held envelope is deleted, and the call resolves false.
+         */
+        function putCurrent(storeName, key, envelope, basis) {
+            let refused = false;
             return inCurrentEpoch(storeName, function (store, epoch) {
-                envelope.libraryEpoch = epoch;
-                return store.put(envelope);
-            }, false);
+                return store.get(key).then(function (held) {
+                    if (basis) {
+                        const same = heldAsBasis(held, basis);
+                        if (same !== true) {
+                            refused = true;
+                            return same === null ? store.delete(key) : undefined;
+                        }
+                    } else if (current(held) && olderRead(envelope, held)) {
+                        return undefined;
+                    }
+                    if (basis) envelope.readStart = held.readStart || null;
+                    envelope.libraryEpoch = epoch;
+                    envelope.writeId = nextWriteId();
+                    return store.put(envelope);
+                });
+            }, false).then(function (ok) {
+                return ok && !refused;
+            });
         }
 
         /**
@@ -669,9 +758,12 @@
         }
 
         /* `readOrder` is the durable-queue watermark taken after the server
-         * read behind `value` (offline-runtime). There is no default: a value
-         * stored without one proves nothing to the sync reconcile core. */
-        function putEntity(kind, id, value, sourceRevision, readOrder) {
+         * read behind `value` (offline-runtime), and `readStart` the one
+         * taken before its request. There is no default: a value
+         * stored without one proves nothing to the sync reconcile core.
+         * `basis` is the cached envelope `value` was derived from, when it
+         * was not read from the server (putCurrent). */
+        function putEntity(kind, id, value, sourceRevision, readOrder, basis, readStart) {
             const cachedAt = now();
             const envelope = {
                 kind: String(kind),
@@ -679,10 +771,11 @@
                 value: value,
                 cachedAt: cachedAt,
                 readOrder: orderRecord(readOrder),
+                readStart: orderRecord(readStart),
                 sourceRevision: sourceRevision != null ? String(sourceRevision) : '',
                 libraryEpoch: null,
             };
-            return putCurrent(STORE_ENTITIES, envelope);
+            return putCurrent(STORE_ENTITIES, [envelope.kind, envelope.id], envelope, basis);
         }
 
         /**
@@ -703,8 +796,10 @@
                         value: next,
                         cachedAt: cachedAt,
                         readOrder: readOrder || null,
+                        readStart: current(row) ? row.readStart || null : null,
                         sourceRevision: '',
                         libraryEpoch: epoch,
+                        writeId: nextWriteId(),
                     });
                 });
             }, false);
@@ -718,8 +813,41 @@
             });
         }
 
+        /** Like getEntity, but rejects when the read fails: null is only an absent row. */
+        function readEntity(kind, id) {
+            return runRequest(STORE_ENTITIES, 'readonly', function (store) {
+                return store.get([String(kind), String(id)]);
+            }).then(function (r) {
+                if (!r.ok) throw new Error('offline cache read failed');
+                return current(r.value) ? r.value : null;
+            });
+        }
+
         function deleteEntity(kind, id) {
             return deleteCurrent(STORE_ENTITIES, [String(kind), String(id)]);
+        }
+
+        /**
+         * Deletes one entity only while `basis` is still the held write, in
+         * one transaction. Resolves 'deleted', 'kept' when another write
+         * replaced or removed `basis`, or false when the delete failed. When
+         * neither has a `writeId`, the held envelope is deleted.
+         */
+        function deleteEntityIfHeld(kind, id, basis) {
+            const key = [String(kind), String(id)];
+            let kept = false;
+            return inCurrentEpoch(STORE_ENTITIES, function (store) {
+                return store.get(key).then(function (held) {
+                    if (heldAsBasis(held, basis) === false) {
+                        kept = true;
+                        return undefined;
+                    }
+                    return store.delete(key);
+                });
+            }, true).then(function (ok) {
+                if (!ok) return false;
+                return kept ? 'kept' : 'deleted';
+            });
         }
 
         function kindKeyRange(kind) {
@@ -762,18 +890,19 @@
                 });
         }
 
-        /* `readOrder` as for putEntity. */
-        function putList(listKey, value, sourceRevision, readOrder) {
+        /* `readOrder`, `basis` and `readStart` as for putEntity. */
+        function putList(listKey, value, sourceRevision, readOrder, basis, readStart) {
             const cachedAt = now();
             const envelope = {
                 listKey: String(listKey),
                 value: value,
                 cachedAt: cachedAt,
                 readOrder: orderRecord(readOrder),
+                readStart: orderRecord(readStart),
                 sourceRevision: sourceRevision != null ? String(sourceRevision) : '',
                 libraryEpoch: null,
             };
-            return putCurrent(STORE_LISTS, envelope);
+            return putCurrent(STORE_LISTS, envelope.listKey, envelope, basis);
         }
 
         function getList(listKey) {
@@ -912,9 +1041,11 @@
             isAvailable: isAvailable,
             putEntity: putEntity,
             getEntity: getEntity,
+            readEntity: readEntity,
             updateEntity: updateEntity,
             getEntitiesByKind: getEntitiesByKind,
             deleteEntity: deleteEntity,
+            deleteEntityIfHeld: deleteEntityIfHeld,
             deleteEntitiesByKind: deleteEntitiesByKind,
             putList: putList,
             getList: getList,

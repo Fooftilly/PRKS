@@ -49,10 +49,10 @@ function stamp(cache) {
     const putEntity = cache.putEntity.bind(cache);
     const putList = cache.putList.bind(cache);
     const orderFor = async order => order === undefined ? source.readWatermark() : order;
-    cache.putEntity = async (kind, id, value, revision, order) =>
-        putEntity(kind, id, value, revision, await orderFor(order));
-    cache.putList = async (key, value, revision, order) =>
-        putList(key, value, revision, await orderFor(order));
+    cache.putEntity = async (kind, id, value, revision, order, basis, start) =>
+        putEntity(kind, id, value, revision, await orderFor(order), basis, start);
+    cache.putList = async (key, value, revision, order, basis, start) =>
+        putList(key, value, revision, await orderFor(order), basis, start);
     return cache;
 }
 

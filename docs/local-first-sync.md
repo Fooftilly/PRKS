@@ -1293,9 +1293,42 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   the last queued sequence stands in. Coalescing keeps a row and its
   sequence, or replaces it with a later one; retries keep it. A reset creates a new device id and a restore moves
   the epoch, so sequences from before either are never compared. No clock is
-  compared. Cache envelopes record the watermark as `readOrder` (kept when an
-  ACK patches the value); a value cached without one proves nothing. Live
+  compared. Cache envelopes record the watermark as `readOrder`; a value
+  cached without one proves nothing. An ACK patch keeps the `readOrder` of
+  the value it patches. The exception is a Recent open that upserts its row:
+  the row is as new as the ACK, so the list takes the watermark of that
+  moment (`reconcileRecentOpen`). Live
   owners' values carry it in memory through patches.
+- Tabs of one browser share the cache. A cache write (`putList`, `putEntity`)
+  of a server read compares itself with the held value inside the write
+  transaction. The `readOrder` is taken when the answer arrives, so it does
+  not prove which answer the server made later: two requests can overlap.
+  - A value with a server `revision` (`work-source-state`,
+    `work-folder-state`, `work-playlist-state`, `playlist-order-base`) is
+    ordered by that revision first: the lower revision is not written.
+  - Otherwise an envelope also holds `readStart`, a queue position that the
+    page had read before it sent the request. A read is not written only
+    when its `readOrder` is provably before the `readStart` of the held
+    value: it was answered before the held read was requested. An answer
+    that the request coordinator shares from a request another caller
+    started (a joined GET) has no `readStart`.
+  - Reads that overlap, and orders that do not compare, prove nothing, and
+    the write goes through.
+- A value derived from a cached envelope (an ACK patch) MUST name that
+  envelope as the `basis` of its write. Each stored envelope has a `writeId`.
+  The write is made only while the held envelope is still the `basis`.
+  Otherwise nothing is written and the write reports failure: the ACK is not
+  reconciled, the operation stays queued, and the next attempt reads the
+  envelope that is held. The derived value keeps the `readStart` of its
+  basis. When neither the held envelope nor the basis has a
+  `writeId` (both from an older page), the two cannot be told apart, and the
+  held envelope is deleted. A held envelope without a `writeId` and a basis
+  with one differ: the held one stays.
+- An ACK attempt that cannot prove a cached entity hides it in its tab
+  (a fence) until a later attempt of the same operation proves it. A failed
+  cache read proves nothing, and the fence stays. When another tab retires
+  the operation, its relayed ACK releases the fence only while nothing else
+  changed the entity and the held value shows the acknowledged one.
 - A value that already shows the ACK needs no proof.
 - An ACK with no revision that places a row (a create, a Recent open) writes
   it only into a list read before the operation. A list that already holds
