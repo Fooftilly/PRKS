@@ -122,8 +122,9 @@ class RunWorkflowTests(unittest.TestCase):
                     return None
                 return super().request(method, path, body)
 
-        with self.assertRaisesRegex(RuntimeError, "did not appear"):
-            master_ci.run_workflow(Silent([_run(1, OLD)]), "e2e-gate.yml", sleep=_no_sleep)
+        passed, message = master_ci.run_workflow(Silent([_run(1, OLD)]), "e2e-gate.yml", sleep=_no_sleep)
+        self.assertFalse(passed)
+        self.assertIn("could not start: e2e-gate.yml: the dispatched run did not appear", message)
 
     def test_a_person_rerunning_our_run_keeps_it_ours(self):
         rerun = _run(1, HEAD)
@@ -274,6 +275,20 @@ class RunAllTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertEqual(len(gh.dispatched), 1)
         self.assertIn("e2e-gate.yml: failure at aaaaaaaa https://example.test/runs/1", messages)
+
+    def test_a_workflow_that_cannot_start_fails_the_night_but_the_others_still_run(self):
+        class Refusing(Several):
+            def request(self, method, path, body=None):
+                if method == "POST" and "/e2e-gate.yml/" in path:
+                    raise RuntimeError("HTTP 500")
+                return super().request(method, path, body)
+
+        gh = Refusing({"e2e-gate.yml": [_run(1, OLD)], "test-gate.yml": [_run(2, OLD)]})
+        passed, messages = master_ci.run_all(gh, ("e2e-gate.yml", "test-gate.yml"), sleep=_no_sleep)
+        self.assertFalse(passed)
+        self.assertEqual(gh.dispatched, [("actions/workflows/test-gate.yml/dispatches", {"ref": "master"})])
+        self.assertIn("e2e-gate.yml: could not start: HTTP 500", messages)
+        self.assertTrue(any(m.startswith("test-gate.yml: success") for m in messages), messages)
 
     def test_failing_runs_names_each_workflow_whose_last_run_did_not_pass(self):
         seed = {name: [_run(i, HEAD)] for i, name in enumerate(master_ci.WORKFLOWS)}

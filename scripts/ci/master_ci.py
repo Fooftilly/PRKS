@@ -224,8 +224,13 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
     head = master_head(client)
     messages: list[str] = []
     pending: dict[str, dict[str, Any]] = {}
+    passed = True
     for workflow in workflows:
-        run, message = begin(client, workflow, head, dry_run=dry_run, sleep=sleep, now=now)
+        try:
+            run, message = begin(client, workflow, head, dry_run=dry_run, sleep=sleep, now=now)
+        except Exception as error:  # noqa: BLE001 - one workflow's failure must not stop the others
+            passed = False
+            message, run = f"{workflow}: could not start: {error}", None
         print(message, flush=True)
         if run is None:
             messages.append(message)
@@ -236,7 +241,6 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
         for workflow, run in pending.items():
             if run.get("status") != "completed":
                 pending[workflow] = client.request("GET", f"actions/runs/{run['id']}")
-    passed = True
     for workflow, run in pending.items():
         conclusion = run.get("conclusion")
         passed = passed and conclusion == "success"
