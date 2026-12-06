@@ -3,7 +3,7 @@ import { t, type LiveText } from '../../i18n'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
-import { PrksApiError, serverExplanation } from '../../api/http'
+import { requestFailureText } from '../../api/failure-text'
 import { LOOKUP_FIELDS, LOOKUP_SERVICES, lookupMetadata, type LookupField, type LookupKind, type LookupResult } from '../../api/metadata-lookup'
 import { lookupDateConflict, lookupRows } from './metadata-lookup'
 
@@ -69,7 +69,7 @@ async function run(): Promise<void> {
     if (!rows.value.length) error.value = () => t('work.lookup.nothing', { service: name })
   } catch (caught) {
     if (mine.signal.aborted) return
-    error.value = (caught instanceof PrksApiError && caught.status > 0 && serverExplanation(caught)) || (() => t('work.lookup.offline'))
+    error.value = requestFailureText(caught, () => t('work.lookup.offline'))
   } finally {
     if (controller === mine) busy.value = false
   }

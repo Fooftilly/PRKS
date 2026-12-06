@@ -8,6 +8,6 @@
   "vueTsc": "3.3.14",
   "vitest": "5.1.1",
   "outputSha256": {
-    "prks-vue.js": "5d81947cec03e424a045136038924cd7ce25259c113ddd2f033ef5f17224c59a"
+    "prks-vue.js": "25a2f33f43482b5daea599d1f9625f043e28b0e1ed2ccc999366985bbd8799e2"
   }
 }

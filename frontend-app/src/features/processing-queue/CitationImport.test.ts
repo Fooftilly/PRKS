@@ -185,6 +185,33 @@ describe('CitationImport', () => {
     wrapper.unmount()
   })
 
+  it('keeps an unconfirmed import unconfirmed when a retry is refused without a PRKS explanation', async () => {
+    const replies = [
+      () => { throw new TypeError('offline') },
+      () => new Response('<html>Forbidden</html>', { status: 403 }),
+      () => answer(200, { created: [{ number: 1, work_id: 'W-1' }] }),
+    ]
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) =>
+      url === '/api/works/import-preview' ? answer(200, PREVIEW) : replies.shift()!())
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = mount(CitationImport)
+    await choose(wrapper)
+    const unconfirmed = 'PRKS did not confirm the import. Try again: PRKS imports these entries only once.'
+    await wrapper.get('[data-citation-import-run]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-citation-import-error]').text()).toBe(unconfirmed)
+    await wrapper.get('[data-citation-import-run]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-citation-import-error]').text()).toBe(unconfirmed)
+    expect(wrapper.get('[data-citation-import-run]').text()).toBe('Try the import again')
+    await wrapper.get('[data-citation-import-run]').trigger('click')
+    await flushPromises()
+    const keys = fetchMock.mock.calls.slice(1).map((call) => JSON.parse(String(call[1]?.body)).import_key)
+    expect(new Set(keys).size).toBe(1)
+    expect(wrapper.findAll('[data-citation-import-created] li').map((li) => li.text())).toEqual(['Imported One.'])
+    wrapper.unmount()
+  })
+
   it('retries an import PRKS did not confirm with the same key and choice', async () => {
     for (const reply of [() => { throw new TypeError('offline') }, () => answer(502, {}), () => answer(200, { created: 'x' })]) {
       let lost = true

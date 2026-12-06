@@ -232,7 +232,8 @@ var prksI18nRuntime = (function() {
 			},
 			expandAll: "Expand all",
 			collapseAll: "Collapse all",
-			requestFailed: "PRKS could not complete the request."
+			requestFailed: "PRKS could not complete the request.",
+			unreadableAnswer: "PRKS answered in a form this page cannot read."
 		},
 		"./locales/en/components.json": {
 			editStatus: {

@@ -154,6 +154,7 @@ export interface MessageParams {
   'common.status.working': never
   'common.unnamed': never
   'common.unnamedPerson': never
+  'common.unreadableAnswer': never
   'common.untitled': never
   'common.workStatus.completed': never
   'common.workStatus.inProgress': never

@@ -5,6 +5,7 @@ import { computed, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { PrksApiError, serverExplanation } from '../../api/http'
+import { requestFailureText } from '../../api/failure-text'
 import { newRequestId } from '../../api/request-id'
 import {
   importFormat,
@@ -53,10 +54,6 @@ const importable = computed(() => loaded.value?.preview.entries.filter((entry) =
 
 function blocked(entry: ImportEntry): boolean {
   return entry.duplicate != null || entry.duplicate_of_entry != null || conflicts.value.has(entry.number)
-}
-
-function message(caught: unknown, fallback: LiveText): string | LiveText {
-  return (caught instanceof PrksApiError && caught.status > 0 && serverExplanation(caught)) || fallback
 }
 
 /**
@@ -109,7 +106,7 @@ async function picked(event: Event): Promise<void> {
     chosen.value = new Set(preview.entries.filter((entry) => !blocked(entry)).map((entry) => entry.number))
     if (!preview.entries.length && !preview.errors.length) error.value = () => t('processing.citation.noEntries', { file: file.name })
   } catch (caught) {
-    error.value = message(caught, () => t('processing.citation.needsConnection'))
+    error.value = requestFailureText(caught, () => t('processing.citation.needsConnection'))
   } finally {
     busy.value = ''
   }
@@ -138,10 +135,12 @@ async function runImport(): Promise<void> {
     created.value = result.created.map((one) => ({ workId: one.work_id, title: titles.get(one.number) ?? '' }))
     close()
   } catch (caught) {
-    if (refused(caught)) {
+    const explained = serverExplanation(caught)
+    // A retry refused without a PRKS explanation may have been stopped before PRKS looked up its key.
+    if (refused(caught) && (explained || attempt !== unconfirmed.value)) {
       // A refused retry proves the first request failed only when the refusal came after the key lookup.
       if (attempt !== unconfirmed.value || caught.code === 'IMPORT_DUPLICATE') unconfirmed.value = null
-      error.value = serverExplanation(caught) || (() => t('processing.citation.refused'))
+      error.value = explained || (() => t('processing.citation.refused'))
       if (caught.code === 'IMPORT_DUPLICATE' && Array.isArray(caught.detail)) {
         markConflicts(caught.detail as ImportConflict[])
       }
