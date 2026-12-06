@@ -28,6 +28,7 @@ worker. They are deterministic: each waits on an observable state
 """
 from __future__ import annotations
 
+import re
 import json
 import os
 import shutil
@@ -889,7 +890,7 @@ cat "$2" > "$3" && printf '%s\\n' '% prks-e2e-linearized' >> "$3"
             tampered.append(body["file_path"])
             route.fulfill(response=response, json=body)
 
-        pattern = "**/api/works/%s/pdf" % work_id
+        pattern = re.compile(r".*/api/works/%s/pdf(\?.*)?$" % re.escape(work_id))
         page.route(pattern, report_other_bytes)
         try:
             a._wait_pdf_annotation_durable(page)
