@@ -234,6 +234,13 @@
             });
     }
 
+    /* A mark unproven (markUnproven) is replaced only by a later server
+     * read: a delete or a sweep keeps it, so an older read cannot fill the
+     * emptied key. */
+    function isMarked(row) {
+        return !!row && row.unproven != null;
+    }
+
     function sweepKindViaCursor(store, range, finish, markSwept) {
         let cursorReq;
         try {
@@ -248,6 +255,10 @@
             const cursor = cursorReq.result;
             if (!cursor) {
                 markSwept();
+                return;
+            }
+            if (isMarked(cursor.value)) {
+                cursor.continue();
                 return;
             }
             let del;
@@ -289,7 +300,7 @@
             const rows = Array.isArray(allReq.result) ? allReq.result : [];
             const keys = rows
                 .filter(function (row) {
-                    return row && String(row.kind) === wanted;
+                    return row && String(row.kind) === wanted && !isMarked(row);
                 })
                 .map(function (row) {
                     return [String(row.kind), String(row.id)];
@@ -727,7 +738,7 @@
          *
          * A held envelope marked unproven is replaced only by a server read
          * requested after the mark; any other read is not written, and the
-         * call resolves true.
+         * call resolves true. A derived write over it is refused.
          *
          * With `basis` the envelope is derived from that cached envelope. It
          * keeps the `readStart` of `basis`, and it
@@ -742,7 +753,7 @@
                 return store.get(key).then(function (held) {
                     if (basis) {
                         const same = heldAsBasis(held, basis);
-                        if (same !== true) {
+                        if (same !== true || isMarked(held)) {
                             refused = true;
                             return same === null ? store.delete(key) : undefined;
                         }
@@ -840,7 +851,7 @@
         /**
          * Like getEntity, but rejects when the read fails: null is only an
          * absent row. With `{ unproven: true }` an envelope marked unproven
-         * is returned too, its mark in `unproven`.
+         * is returned too, with the value it held and its mark in `unproven`.
          */
         function readEntity(kind, id, options) {
             const marked = !!(options && options.unproven);
@@ -848,15 +859,18 @@
                 return store.get([String(kind), String(id)]);
             }).then(function (r) {
                 if (!counted(r)) throw new Error('offline cache read failed');
-                return (marked ? current(r.value) : servable(r.value)) ? r.value : null;
+                if (servable(r.value)) return r.value;
+                return marked && current(r.value)
+                    ? Object.assign({}, r.value, { value: r.value.unprovenValue }) : null;
             });
         }
 
         /**
          * Marks one entity unproven, in every tab: no reader serves it until
-         * a server read requested after `since` replaces it. The held value
-         * stays for a caller that asks for it (readEntity). Resolves true
-         * when the mark committed.
+         * a server read requested after `since` replaces it. A delete or a
+         * sweep keeps the mark. The held value stays in `unprovenValue` for
+         * a caller that asks for it (readEntity). Resolves true when the
+         * mark committed.
          */
         function markUnproven(kind, id, since) {
             const key = [String(kind), String(id)];
@@ -866,7 +880,9 @@
                     return store.put({
                         kind: key[0],
                         id: key[1],
-                        value: kept ? kept.value : null,
+                        /* A page of an older bundle does not know the mark: it finds no value. */
+                        value: null,
+                        unprovenValue: !kept ? null : isMarked(kept) ? kept.unprovenValue : kept.value,
                         cachedAt: now(),
                         readOrder: kept ? kept.readOrder || null : null,
                         readStart: kept ? kept.readStart || null : null,
@@ -881,7 +897,12 @@
         }
 
         function deleteEntity(kind, id) {
-            return deleteCurrent(STORE_ENTITIES, [String(kind), String(id)]);
+            const key = [String(kind), String(id)];
+            return inCurrentEpoch(STORE_ENTITIES, function (store) {
+                return store.get(key).then(function (held) {
+                    return isMarked(held) ? undefined : store.delete(key);
+                });
+            }, true);
         }
 
         /**
@@ -895,7 +916,7 @@
             let kept = false;
             return inCurrentEpoch(STORE_ENTITIES, function (store) {
                 return store.get(key).then(function (held) {
-                    if (heldAsBasis(held, basis) === false) {
+                    if (heldAsBasis(held, basis) === false || isMarked(held)) {
                         kept = true;
                         return undefined;
                     }

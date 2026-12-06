@@ -18,6 +18,8 @@ interface PrksEntityEnvelope<T = PrksRecord> {
   readonly writeId?: string
   /** Served by no reader until a server read requested after this time replaces it. */
   readonly unproven?: number | null
+  /** The value a marked envelope held; its `value` is null. */
+  readonly unprovenValue?: unknown
 }
 
 /** The cached shape of each entity kind the runtime patches, as an

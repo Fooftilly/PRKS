@@ -1333,15 +1333,21 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   A write derived from a cached value (with a `basis`) never makes a hidden
   entity visible.
 - A playlist detail that a field ACK cannot prove is marked unproven in the
-  shared cache (`markUnproven`). No tab serves it, also after a reload. Only
-  a server read requested after the mark replaces it; an older read is not
-  written. The marked envelope keeps its member list for a later rename.
+  shared cache (`markUnproven`). No tab serves it from the cache, also after
+  a reload. Only a server read requested after the mark replaces it; an
+  older read is not written. A delete, a kind sweep and a derived write keep
+  the mark. The marked envelope holds `value: null`, so a page of an older
+  bundle finds no value; its member list stays in `unprovenValue` for a
+  later rename. A tab that marked it serves another tab's later server read.
   Recovery without a server read is #1676.
+- A failed read counts for every ACK attempt that runs while it happens: an
+  attempt that may have read nothing stays queued. A replay is idempotent.
 - A note ACK superseded by a held revision drops a cached Work body read
   before the operation when the held revision was read after it: an edit
   MUST NOT take that body with that revision as its base.
 - A source ACK superseded by a held revision patches the cached copies with
-  the held revision's source, not the ACK's.
+  the held revision's source, not the ACK's. It retires only while that
+  revision is still held.
 - A value that already shows the ACK needs no proof.
 - An ACK with no revision that places a row (a create, a Recent open) writes
   it only into a list read before the operation. A list that already holds

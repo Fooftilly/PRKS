@@ -872,14 +872,28 @@ async function sourceSupersededAfterAPartialPatch() {
         '', readOrder.watermark());
     await one.cache.putList(LIST, [row], '', readOrder.watermark());
     const op = readOrder.operation();
-    writeAfterTheFirst(one, two, 'work', 'work-source-state', 'W', { work_id: 'W', revision: 5, provider_id: 'BBB' });
+    writeAfterTheFirst(one, two, 'work', 'work-source-state', 'W', { work_id: 'W', revision: 5, provider_id: 'CCC' });
     const ack = { work_id: 'W', server_revision: 3, source: { provider_id: 'BBB' } };
     assert.equal(await one.offline.reconcileWorkSource(ack, op), false, 'the source-state write failed');
+    assert.equal((await two.cache.getEntity('work', 'W')).value.provider_id, 'BBB', 'the Work took the ACK first');
+    /* Revision 7 is cached during the repair from revision 5: that pass does not retire. */
+    const getList = one.cache.getList.bind(one.cache);
+    let newer = { work_id: 'W', revision: 7, provider_id: 'DDD' };
+    one.cache.getList = async key => {
+        const held = await getList(key);
+        if (key === LIST && newer) {
+            const next = newer;
+            newer = null;
+            assert.equal(await two.cache.putEntity('work-source-state', 'W', next, '', readOrder.watermark()), true);
+        }
+        return held;
+    };
+    assert.equal(await one.offline.reconcileWorkSource(ack, op), false, 'a newer revision came during the repair');
     assert.equal(await one.offline.reconcileWorkSource(ack, op), true);
     const recent = await two.cache.getList(LIST);
-    assert.equal(recent.value[0].provider_id, 'BBB', 'Recent takes the newer source');
-    assert.equal((await two.cache.getEntity('work', 'W')).value.provider_id, 'BBB');
-    assert.equal((await two.cache.getEntity('work-source-state', 'W')).value.revision, 5);
+    assert.equal(recent.value[0].provider_id, 'DDD', 'Recent takes the newest cached source');
+    assert.equal((await two.cache.getEntity('work', 'W')).value.provider_id, 'DDD');
+    assert.equal((await two.cache.getEntity('work-source-state', 'W')).value.revision, 7);
 }
 
 /* A note ACK writes the Work body, then another tab caches a newer note
@@ -902,6 +916,54 @@ async function noteSupersededAfterAPartialPatch() {
     assert.equal((await two.cache.getEntity('work-notes-state', 'W')).value.private_note_revision, 4);
     assert.equal(await two.cache.getEntity('work', 'W'), null, 'the body of revision 3 is not paired with 4');
     assert.equal(await one.offline.peekEntity('work', 'W'), null);
+}
+
+/* A mark is replaced only by a server read requested after it. A delete,
+ * a kind sweep, a derived write and an older read keep it. A page of an
+ * older bundle reads the stored row and finds no value. */
+async function theMarkHolds() {
+    const [a, b] = twoTabs();
+    const detail = playlistDetail('Old', { items: [{ work_id: 'W1', position: 0 }] });
+    await a.putEntity('playlist', 'PL', detail, '', order(1));
+    assert.equal(await a.markUnproven('playlist', 'PL', 100), true);
+    const marked = await b.readEntity('playlist', 'PL', { unproven: true });
+    assert.deepEqual([marked.unproven, marked.value], [100, detail], 'the marked row keeps its members');
+    assert.equal(await b.getEntity('playlist', 'PL'), null);
+    assert.equal(await b.putEntity('playlist', 'PL', playlistDetail('Derived'), '', order(2), marked), false,
+        'a derived write is refused');
+    assert.equal(await b.deleteEntity('playlist', 'PL'), true);
+    assert.equal(await b.deleteEntitiesByKind('playlist'), true);
+    assert.equal(await b.deleteEntityIfHeld('playlist', 'PL', marked), 'kept');
+    assert.equal(await b.putEntity('playlist', 'PL', playlistDetail('Older'), '', order(3), null, null, 99), true);
+    assert.equal(await b.putEntity('playlist', 'PL', playlistDetail('Same'), '', order(3), null, null, 100), true);
+    assert.equal((await b.readEntity('playlist', 'PL', { unproven: true })).unproven, 100, 'the mark stays');
+    assert.equal(await b.putEntity('playlist', 'PL', playlistDetail('Fresh'), '', order(4), null, null, 101), true);
+    assert.deepEqual((await a.getEntity('playlist', 'PL')).value, playlistDetail('Fresh'));
+}
+
+/* What a page of an older bundle reads: the stored row of a marked detail has no value. */
+async function anOlderPageFindsNoValue() {
+    const [one] = twoRuntimes([null]);
+    await one.cache.putEntity('playlist', 'PL', playlistDetail('Old'), '', order(1));
+    assert.equal(await one.cache.markUnproven('playlist', 'PL', 100), true);
+    const rows = one.indexedDB.__databases.get('prks-offline-v2:test')._stores.get('entities').rows;
+    const stored = rows.find(row => row.kind === 'playlist' && row.id === 'PL');
+    assert.equal(stored.value, null);
+}
+
+/* Tab one marks the detail. Tab two caches a fresh server read. Tab one
+ * then serves that read offline: no local fence outlives the mark. */
+async function anotherTabsServerReadShowsIt() {
+    const tabs = playlistTabs();
+    await tabs.one.cache.putEntity('playlist', 'PL', playlistDetail('Old'), '', readOrder.watermark());
+    writeAfterTheHandlersRead(tabs, playlistDetail('Old', { description: 'other' }));
+    assert.equal(await tabs.one.offline.reconcilePlaylistField(fieldAck('title', 1),
+        fieldOp('op-rename', 'title', 'New')), true);
+    await hiddenEverywhere(tabs, 'marked');
+    const fresh = playlistDetail('New', { description: 'other' });
+    assert.equal(await tabs.two.cache.putEntity('playlist', 'PL', fresh, '', readOrder.watermark(), null, null,
+        performance.timeOrigin + performance.now() + 1), true);
+    assert.deepEqual(await tabs.one.offline.peekEntity('playlist', 'PL'), fresh, 'tab one shows the fresh read');
 }
 
 const SCENARIOS = [
@@ -930,6 +992,9 @@ const SCENARIOS = [
     failedReadsKeepTheOperation,
     sourceSupersededAfterAPartialPatch,
     noteSupersededAfterAPartialPatch,
+    theMarkHolds,
+    anOlderPageFindsNoValue,
+    anotherTabsServerReadShowsIt,
 ];
 
 async function main() {

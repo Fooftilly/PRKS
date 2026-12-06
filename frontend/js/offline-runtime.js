@@ -1660,6 +1660,12 @@
                     }
                 }
             }
+            /* The copies took the source of the revision read above: a newer
+             * revision cached meanwhile needs another pass. */
+            if (superseded) {
+                const latest = await store.getEntity('work-source-state', id);
+                if (!latest || !snapshots[1] || latest.writeId !== snapshots[1].writeId) return false;
+            }
             return true;
         }
 
@@ -4576,7 +4582,12 @@
         async function hideUnproven(kind, id) {
             fenceEntity(kind, id);
             if (!store || typeof store.markUnproven !== 'function') return false;
-            return await store.markUnproven(kind, id, requestClock()).catch(() => false) === true;
+            const marked = await store.markUnproven(kind, id, requestClock()).catch(() => false) === true;
+            /* The shared mark hides it now, and another tab's later server read
+             * shows it here too. The moved generation still refuses this
+             * tab's reads that started before. */
+            if (marked) ineligibleEntities.delete(entityKey(kind, id));
+            return marked;
         }
 
         /**

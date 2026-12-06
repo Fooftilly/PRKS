@@ -29,12 +29,16 @@ const cache = {
     },
     readEntity: async (kind, id, options) => {
         const held = entities.get(entityKey(kind, id));
-        return held && (held.unproven == null || (options && options.unproven)) ? held : null;
+        if (!held) return null;
+        if (held.unproven == null) return held;
+        return options && options.unproven ? {...held, value: held.unprovenValue} : null;
     },
     // As offline-store.js marks it: no reader serves it until a later server read.
     markUnproven: async (kind, id, since) => {
         const held = entities.get(entityKey(kind, id));
-        entities.set(entityKey(kind, id), {...(held || {value: null, cachedAt: 1, sourceRevision: ""}), unproven: since});
+        const kept = !held ? null : held.unproven == null ? held.value : held.unprovenValue;
+        entities.set(entityKey(kind, id), {...(held || {cachedAt: 1, sourceRevision: ""}), value: null,
+            unprovenValue: kept, unproven: since});
         return true;
     },
     // The read order is kept, as offline-store.js keeps it: the ACK ordering rule reads it.
@@ -341,7 +345,8 @@ async function main() {
         }
         assert.equal(first, false, "the ACK is retried");
         assert.equal(await cache.getEntity("playlist", ID), null, "the body is hidden");
-        assert(await cache.readEntity("playlist", ID, {unproven: true}), "and still names the members");
+        assert.deepEqual((await cache.readEntity("playlist", ID, {unproven: true})).value.items.map(x => x.id),
+            [W1, W2], "and still names the members");
         assert(await cache.getEntity("work", W1), "the Work that could not be evicted is still cached");
         assert.equal(await ack(), true, "the retry finishes");
         assert.equal(await cache.getEntity("work", W1), null, "and evicts it");
@@ -353,6 +358,8 @@ async function main() {
         const state = globalThis.prksNewPlaylistState(ID);
         state.fields.title = {revision: 5};
         await cache.putEntity("playlist-state", ID, state, "");
+        /* Only the detail names W1: its Work does not carry the playlist. */
+        await cache.putEntity("work", W1, {id: W1}, "");
         const remove = cache.deleteEntity;
         cache.deleteEntity = async (kind, id) => kind === "work" && id === W1 ? false : remove(kind, id);
         const ack = () => globalThis.prksOfflineReconcilePlaylistField(
@@ -366,7 +373,8 @@ async function main() {
         }
         assert.equal(first, false, "the ACK is retried");
         assert.equal(await cache.getEntity("playlist", ID), null, "the body is hidden");
-        assert(await cache.readEntity("playlist", ID, {unproven: true}), "and still names the members");
+        assert.deepEqual((await cache.readEntity("playlist", ID, {unproven: true})).value.items.map(x => x.id),
+            [W1, W2], "and still names the members");
         assert.equal(await ack(), true, "the retry finishes");
         assert.equal(await cache.getEntity("work", W1), null, "and evicts the Work");
         assert.equal(await cache.getEntity("playlist", ID), null, "before it drops the older body");
