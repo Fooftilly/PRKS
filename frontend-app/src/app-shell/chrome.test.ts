@@ -236,6 +236,10 @@ describe('app chrome presentation', () => {
     expect(document.getElementById('prks-top-ribbon')?.contains(menu)).toBe(false)
     expect(document.activeElement?.getAttribute('data-create-id')).toBe('new-file')
 
+    await pressOn(document.activeElement, 'ArrowUp')
+    expect(document.activeElement?.getAttribute('data-create-id')).toBe('new-group')
+    await pressOn(document.activeElement, 'ArrowDown')
+    expect(document.activeElement?.getAttribute('data-create-id')).toBe('new-file')
     await pressOn(document.activeElement, 'ArrowDown')
     expect(document.activeElement?.getAttribute('data-create-id')).toBe('new-folder')
     await pressOn(document.activeElement, 'Enter')

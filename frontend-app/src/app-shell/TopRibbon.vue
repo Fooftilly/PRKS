@@ -157,6 +157,7 @@ function openSyncDiagnostics(): void {
             align="start"
             :side-offset="0"
             :collision-padding="8"
+            loop
             @open-auto-focus="onOpenAutoFocus"
             @close-auto-focus="onCloseAutoFocus"
             @keydown.capture="onMenuKeydown"
