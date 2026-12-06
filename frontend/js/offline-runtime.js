@@ -5124,11 +5124,12 @@
                 if (outstanding.length) hold(heldSweeps, opId, new Set(outstanding));
             };
             const swept = () => !Array.from(unswept).some(domain => unsweptDomains.has(domain));
+            /* The ACK arrived before this clock: a read begun after a later commit
+             * includes it. Taken once, since a retry reconciles the same change. */
+            const since = typeof store.readClock === 'function'
+                ? await Promise.resolve(store.readClock()).catch(function () { return null; }) : null;
             try {
                 for (let attempt = 0; attempt < ACK_UNIT_ATTEMPTS; attempt += 1) {
-                    /* The ACK arrived before this clock: a read begun after a later commit includes it. */
-                    const since = typeof store.readClock === 'function'
-                        ? await Promise.resolve(store.readClock()).catch(function () { return null; }) : null;
                     const unit = store.unit();
                     const before = new Set(unsweptDomains.keys());
                     /** @type {Array<() => void> | null} */

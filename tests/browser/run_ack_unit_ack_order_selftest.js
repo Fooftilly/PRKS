@@ -908,6 +908,39 @@ async function aFailedUnitsCleanupKeepsItsCutoff() {
     assert.equal(kept && kept.value[0].target_name, 'New', 'the cleanup sweep keeps the fresh index');
 }
 
+/* A Position rename ACK conflicts: another tab stored a newer name, swept
+ * Arguments and stored a fresh index. The retry reconciles the same ACK, so
+ * it keeps the cutoff of the first attempt and the fresh index stays. */
+async function aRetryKeepsTheFirstAttemptsCutoff() {
+    readOrder.install();
+    const world = browser();
+    const [a, b] = [world.tab(), world.tab()];
+    await storeRead(a, 'position-state', 'P', root.prksNewPositionState('P'));
+    await storeListRead(a, 'arguments:index', [{ id: 'A', target_name: 'Old' }]);
+    const newer = root.prksNewPositionState('P');
+    newer.fields.name.revision = 2;
+    let between = async () => {
+        await storeRead(b, 'position-state', 'P', newer);
+        b.offline.markDomainChanged('arguments', { entityKinds: [], listKeys: ['arguments:index'] });
+        await new Promise(resolve => setTimeout(resolve, 50));
+        await storeListRead(b, 'arguments:index', [{ id: 'A', target_name: 'Newer' }]);
+    };
+    const unhook = afterCacheCall(a.cache, 'getEntity', async ([kind]) => {
+        const write = between;
+        if (kind !== 'research-graph-core' || !write) return;
+        between = null;
+        await write();
+    });
+    const op = readOrder.operation({ base_revision: 0, payload: { field: 'name', value: 'New' } });
+    assert.equal(await a.offline.reconcilePositionField({ position_id: 'P', field: 'name', server_revision: 1,
+        changed: true }, op), true, 'the retry retires');
+    unhook();
+    assert.equal(between, null, 'the first attempt conflicted');
+    await new Promise(resolve => setTimeout(resolve, 50));
+    const kept = await world.tab().cache.getList('arguments:index');
+    assert.equal(kept && kept.value[0].target_name, 'Newer', 'the fresh index stays');
+}
+
 async function main() {
     await aFailedAttemptWritesNothing();
     await anAbortedUnitWritesNothing();
@@ -937,6 +970,7 @@ async function main() {
     await aBufferedSweepKeepsAReadNewerThanItsAck();
     await anInheritedSweepKeepsItsOwnCutoff();
     await aFailedUnitsCleanupKeepsItsCutoff();
+    await aRetryKeepsTheFirstAttemptsCutoff();
     console.log('All ' + checks + ' ACK unit: ACK ordering checks passed');
 }
 
