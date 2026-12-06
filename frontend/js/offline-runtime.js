@@ -265,6 +265,10 @@
         const entityCoherence = new Map();
         /** @type {Set<string>} */
         const ineligibleEntities = new Set();
+        /** The generation an ACK attempt left on an entity it fenced, by entity key.
+         * @type {Map<string, number>}
+         */
+        const ackFences = new Map();
         // A sweep of a whole kind (`dropStaleKinds`) stales records this
         // device cannot name. Every key of the kind is at least at its
         // floor, so a read started before the sweep cannot publish after
@@ -3101,8 +3105,12 @@
              * operation may be newer too (#1425). Either is stale: it is
              * fenced at once and dropped only after the member Works are
              * evicted. */
+            const bodyKey = entityKey('playlist', id);
+            /* An earlier attempt of an ACK fenced the body, and nothing changed it since. */
+            const fencedByAck = ackFences.get(bodyKey) === currentEntityGeneration('playlist', id);
+            ackFences.delete(bodyKey);
             const bodyToken = currentEntityGeneration('playlist', id) + 1;
-            entityCoherence.set(entityKey('playlist', id), bodyToken);
+            entityCoherence.set(bodyKey, bodyToken);
             const held = await store.getEntity('playlist', id).catch(function () { return null; });
             const bodyPlan = held && held.value ? reconcileCore.planAck({
                 ackRevision: result.server_revision, agrees: sameValue(held.value),
@@ -3137,14 +3145,23 @@
                 }
                 /* The body is the only list of members, so it stays for the retry. */
                 if (!worksDropped) {
-                    if (!bodyWritten) fenceEntity('playlist', id);
+                    if (!bodyWritten) {
+                        fenceEntity('playlist', id);
+                        ackFences.set(bodyKey, currentEntityGeneration('playlist', id));
+                    }
                     return false;
                 }
             }
             /* The revisions already moved: a body left at the older value
              * would be paired with them, so it goes. Only a stale body retires
              * the ACK once it is gone. */
-            if (bodyWritten) return true;
+            if (bodyWritten) {
+                /* The body this retry read agrees, and no later change fenced it. */
+                if (fencedByAck && currentEntityGeneration('playlist', id) === bodyToken) {
+                    ineligibleEntities.delete(bodyKey);
+                }
+                return true;
+            }
             if (!stale && held && typeof store.deleteEntityIfHeld === 'function') {
                 /* Another tab may have replaced or dropped the body read
                  * above. What it wrote is not judged yet: it stays for the

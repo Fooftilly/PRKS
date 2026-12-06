@@ -496,6 +496,38 @@ async function playlistDetailDroppedAndReadAgain() {
         'the detail is served offline');
 }
 
+/* A rename: another tab caches the renamed detail between the handler's
+ * read and write, and the scan for member Works fails once. After the
+ * retry, this tab serves the detail offline again. */
+async function playlistRenameRetriedAfterAFailedScan() {
+    readOrder.install();
+    const [one, two] = twoRuntimes([null, null]);
+    const detail = title => ({ id: 'PL', title, description: '', items: [] });
+    await one.cache.putEntity('playlist', 'PL', detail('Old'), '', readOrder.watermark());
+    const op = readOrder.operation({ payload: { field: 'title', value: 'New' } });
+    const getEntity = one.cache.getEntity.bind(one.cache);
+    let replaced = false;
+    one.cache.getEntity = async (kind, id) => {
+        const held = await getEntity(kind, id);
+        if (kind === 'playlist' && !replaced) {
+            replaced = true;
+            assert.equal(await two.cache.putEntity('playlist', id, detail('New'), '', readOrder.watermark()), true);
+        }
+        return held;
+    };
+    const getEntitiesByKind = one.cache.getEntitiesByKind.bind(one.cache);
+    let scans = 0;
+    one.cache.getEntitiesByKind = async kind => (kind === 'work' && ++scans === 1 ? null : getEntitiesByKind(kind));
+    const ack = { playlist_id: 'PL', field: 'title', server_revision: 1, changed: true };
+    assert.equal(await one.offline.reconcilePlaylistField(ack, op), false, 'the operation stays queued');
+    assert.equal(await one.offline.reconcilePlaylistField(ack, op), true);
+    assert.deepEqual(await one.offline.peekEntity('playlist', 'PL'), detail('New'),
+        'the detail is served offline in this tab');
+    /* A later change still hides it. */
+    one.offline.markEntityChanged('playlist', 'PL');
+    assert.equal(await one.offline.peekEntity('playlist', 'PL'), null);
+}
+
 /* The revision projections of a Work are ACK patches too: another tab's
  * newer projection, stored between the handler's read and its write, stays. */
 async function projectionsDuringAckPatch() {
@@ -560,6 +592,7 @@ async function main() {
     await joinedRequest();
     await playlistDetailDuringAckPatch();
     await playlistDetailDroppedAndReadAgain();
+    await playlistRenameRetriedAfterAFailedScan();
     await projectionsDuringAckPatch();
     console.log('All ' + checks + ' two-tab cache ACK ordering checks passed');
 }
