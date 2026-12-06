@@ -785,6 +785,8 @@ function initSidebarBrandHome() {
  * handling (prksRenderRouteError) takes over instead of a wrong "not
  * found" page. See AGENTS.md "Offline / PWA".
  */
+// `routeDisplay`: a route render shows the offline copy, so offline it skips the retries. A read
+// that decides a mutation (a picker, a parent resolver) MUST NOT set it.
 async function prksOfflineDetailFetch(kind, id, path, signal, options) {
     if (typeof prksOfflineReadEntity !== 'function') {
         return { value: null, source: 'unavailable', cachedAt: null };
@@ -795,6 +797,7 @@ async function prksOfflineDetailFetch(kind, id, path, signal, options) {
         domain: opts.domain,
         validate: opts.validate,
         preferCacheWhenOffline: opts.preferCacheWhenOffline === true,
+        requestPolicy: opts.routeDisplay === true ? { offlineFallback: true } : undefined,
     });
 }
 
@@ -805,9 +808,9 @@ async function prksOfflineDetailFetch(kind, id, path, signal, options) {
  * offline runtime, never re-implemented here.
  */
 /** Loads one browse projection through the ordinary offline read-through. */
-async function prksOfflineBrowseFetch(listKey, domain, path, validate, signal) {
+async function prksOfflineBrowseFetch(listKey, domain, path, validate, signal, options) {
     return await prksOfflineListFetch(listKey, path, signal, {
-        domain: domain, validate: validate,
+        domain: domain, validate: validate, routeDisplay: !!(options && options.routeDisplay),
     });
 }
 
@@ -821,6 +824,7 @@ async function prksOfflineListFetch(listKey, path, signal, options) {
         domain: opts.domain,
         validate: opts.validate,
         preferCacheWhenOffline: opts.preferCacheWhenOffline === true,
+        requestPolicy: opts.routeDisplay === true ? { offlineFallback: true } : undefined,
     });
 }
 
@@ -1254,6 +1258,7 @@ async function prksOfflinePeopleFetch(signal, options) {
         domain: PRKS_PEOPLE_DOMAIN,
         validate: prksIsPeopleIndexShape,
         preferCacheWhenOffline: !!(options && options.preferCacheWhenOffline),
+        routeDisplay: !!(options && options.routeDisplay),
     });
     if (!result || result.source === 'unavailable' || typeof prksEffectivePeople !== 'function') {
         return result;
@@ -1845,10 +1850,10 @@ function prksIsRecentlyAddedIndexShape(value) {
 }
 
 /** The stable catalog behind #/progress, #/types and #/types/:type. */
-async function prksOfflineWorksBrowseFetch(signal) {
+async function prksOfflineWorksBrowseFetch(signal, options) {
     return await prksOfflineBrowseFetch(
         PRKS_WORKS_BROWSE_LIST_KEY, PRKS_WORKS_BROWSE_DOMAIN,
-        '/api/works?projection=browse', prksIsWorksBrowseIndexShape, signal
+        '/api/works?projection=browse', prksIsWorksBrowseIndexShape, signal, options
     );
 }
 
@@ -3068,7 +3073,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
             case 'folders': {
                 const offlineFolders = await prksOfflineListFetch(
                     PRKS_FOLDERS_LIST_KEY, '/api/folders', routeSignal,
-                    { domain: PRKS_FOLDERS_DOMAIN, validate: prksIsFoldersIndexShape }
+                    { routeDisplay: true, domain: PRKS_FOLDERS_DOMAIN, validate: prksIsFoldersIndexShape }
                 );
                 if (stale()) return;
                 const cachedFolders = prksResolveOfflineFoldersIndex(offlineFolders);
@@ -3109,7 +3114,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 if (typeof renderPlaylistsIndex === 'function') {
                     const offlinePlaylists = await prksOfflineListFetch(
                         PRKS_PLAYLISTS_LIST_KEY, '/api/playlists', routeSignal,
-                        { domain: PRKS_PLAYLISTS_DOMAIN, validate: prksIsPlaylistsIndexShape }
+                        { routeDisplay: true, domain: PRKS_PLAYLISTS_DOMAIN, validate: prksIsPlaylistsIndexShape }
                     );
                     if (stale()) return;
                     const cachedPlaylists = prksResolveOfflinePlaylistsIndex(offlinePlaylists);
@@ -3164,7 +3169,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         ? { value: null, source: 'unavailable', cachedAt: null }
                         : await prksOfflineDetailFetch(
                             'playlist', plId, '/api/playlists/' + encodeURIComponent(plId), routeSignal,
-                            { domain: PRKS_PLAYLISTS_DOMAIN, validate: (value) => prksIsPlaylistShape(value, plId) }
+                            { routeDisplay: true, domain: PRKS_PLAYLISTS_DOMAIN, validate: (value) => prksIsPlaylistShape(value, plId) }
                         );
                     if (stale()) return;
                     const resolvedPlaylist = prksResolveOfflinePlaylist(offlinePlaylist, plId);
@@ -3179,7 +3184,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     let addedWorks = [];
                     if (typeof prksPendingWorkPlaylists === 'function' &&
                         prksPendingWorkPlaylists(plOps).size) {
-                        const browse = await prksOfflineWorksBrowseFetch(routeSignal);
+                        const browse = await prksOfflineWorksBrowseFetch(routeSignal, { routeDisplay: true });
                         if (stale()) return;
                         addedWorks = prksResolveOfflineWorksBrowse(browse) || [];
                     }
@@ -3252,7 +3257,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     ? { value: null, source: 'unavailable', cachedAt: null }
                     : await prksOfflineDetailFetch(
                         'folder', folderId, '/api/folders/' + encodeURIComponent(folderId), routeSignal,
-                        { domain: PRKS_FOLDERS_DOMAIN, validate: (value) => prksIsFolderShape(value, folderId) }
+                        { routeDisplay: true, domain: PRKS_FOLDERS_DOMAIN, validate: (value) => prksIsFolderShape(value, folderId) }
                     );
                 if (stale()) return;
                 const resolvedFolder = prksResolveOfflineFolder(offlineFolder, folderId);
@@ -3284,7 +3289,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 let filedWorks = [];
                 if (typeof prksPendingWorkFolders === 'function' &&
                     prksPendingWorkFolders(detailOps).size) {
-                    const browse = await prksOfflineWorksBrowseFetch(routeSignal);
+                    const browse = await prksOfflineWorksBrowseFetch(routeSignal, { routeDisplay: true });
                     if (stale()) return;
                     filedWorks = prksResolveOfflineWorksBrowse(browse) || [];
                 }
@@ -3321,7 +3326,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 break;
             }
             case 'people': {
-                const offlinePeople = await prksOfflinePeopleFetch(routeSignal);
+                const offlinePeople = await prksOfflinePeopleFetch(routeSignal, { routeDisplay: true });
                 if (stale()) return;
                 const persons = prksResolveOfflinePeopleIndex(offlinePeople);
                 if (!persons) {
@@ -3343,7 +3348,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 const roleFilter = route.params.knownRole ? route.params.role : null;
                 // The same complete list under the same key: role views are
                 // local projections, never separately cached server subsets.
-                const offlineRolePeople = await prksOfflinePeopleFetch(routeSignal);
+                const offlineRolePeople = await prksOfflinePeopleFetch(routeSignal, { routeDisplay: true });
                 if (stale()) return;
                 const rolePersons = prksResolveOfflinePeopleIndex(offlineRolePeople);
                 publishSidebar({ role: roleFilter || route.params.role || 'Unknown role' });
@@ -3375,7 +3380,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
             case 'people-groups': {
                 const offlineGroups = await prksOfflineListFetch(
                     PRKS_PERSON_GROUPS_LIST_KEY, '/api/person-groups', routeSignal,
-                    { domain: PRKS_PERSON_GROUPS_DOMAIN, validate: prksIsPersonGroupsIndexShape }
+                    { routeDisplay: true, domain: PRKS_PERSON_GROUPS_DOMAIN, validate: prksIsPersonGroupsIndexShape }
                 );
                 if (stale()) return;
                 const cachedGroups = prksResolveOfflinePersonGroupsIndex(offlineGroups);
@@ -3428,7 +3433,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     ? { value: null, source: 'unavailable', cachedAt: null }
                     : await prksOfflineDetailFetch(
                         'person-group', groupId, '/api/person-groups/' + encodeURIComponent(groupId), routeSignal,
-                        { domain: PRKS_PERSON_GROUPS_DOMAIN, validate: (value) => prksIsPersonGroupShape(value, groupId) }
+                        { routeDisplay: true, domain: PRKS_PERSON_GROUPS_DOMAIN, validate: (value) => prksIsPersonGroupShape(value, groupId) }
                     );
                 if (stale()) return;
                 const resolvedGroup = prksResolveOfflinePersonGroup(offlineGroup, groupId);
@@ -3529,7 +3534,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 // not carry last_opened_at at all.
                 const offlineRecent = await prksOfflineBrowseFetch(
                     PRKS_RECENT_LIST_KEY, PRKS_RECENT_DOMAIN, '/api/recent',
-                    prksIsRecentIndexShape, routeSignal
+                    prksIsRecentIndexShape, routeSignal, { routeDisplay: true }
                 );
                 if (stale()) return;
                 const base = prksResolveOfflineBrowseList(
@@ -3643,7 +3648,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
             }
             case 'progress': {
                 const status = route.params.status;
-                const offlineBrowse = await prksOfflineWorksBrowseFetch(routeSignal);
+                const offlineBrowse = await prksOfflineWorksBrowseFetch(routeSignal, { routeDisplay: true });
                 if (stale()) return;
                 const base = prksResolveOfflineWorksBrowse(offlineBrowse);
                 if (!base) {
@@ -3756,7 +3761,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 break;
             }
             case 'types': {
-                const offlineBrowse = await prksOfflineWorksBrowseFetch(routeSignal);
+                const offlineBrowse = await prksOfflineWorksBrowseFetch(routeSignal, { routeDisplay: true });
                 if (stale()) return;
                 if (typeof prksRefreshPendingWorkMetadata === 'function') {
                     await prksRefreshPendingWorkMetadata();
@@ -3786,7 +3791,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 break;
             }
             case 'type-detail': {
-                const offlineBrowse = await prksOfflineWorksBrowseFetch(routeSignal);
+                const offlineBrowse = await prksOfflineWorksBrowseFetch(routeSignal, { routeDisplay: true });
                 if (stale()) return;
                 if (typeof prksRefreshPendingWorkMetadata === 'function') {
                     await prksRefreshPendingWorkMetadata();
@@ -3866,7 +3871,8 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                             'work',
                             workId,
                             '/api/works/' + encodeURIComponent(workId),
-                            routeSignal
+                            routeSignal,
+                            { routeDisplay: true }
                         );
                         if (stale()) return;
                         /* Background: a cached ordinary Work paints without
@@ -3979,7 +3985,8 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                             'work',
                             workId,
                             '/api/works/' + encodeURIComponent(workId),
-                            routeSignal
+                            routeSignal,
+                            { routeDisplay: true }
                         );
                         if (stale()) return;
                     }
@@ -4213,7 +4220,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     PRKS_CONCEPTS_LIST_KEY,
                     '/api/concepts',
                     routeSignal,
-                    { domain: PRKS_CONCEPTS_DOMAIN, validate: prksIsConceptIndexShape }
+                    { routeDisplay: true, domain: PRKS_CONCEPTS_DOMAIN, validate: prksIsConceptIndexShape }
                 );
                 if (stale()) return;
                 const cachedConcepts = prksResolveOfflineConceptIndex(offlineConcepts);
@@ -4269,7 +4276,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         '/api/concepts/' + encodeURIComponent(conceptId),
                         routeSignal,
                         {
-                            domain: PRKS_CONCEPTS_DOMAIN,
+                            routeDisplay: true, domain: PRKS_CONCEPTS_DOMAIN,
                             // This is a route read, not a canonical write. When
                             // confirmed offline, an eligible cached Concept
                             // can render without a known-failing network fetch.
@@ -4343,7 +4350,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     PRKS_POSITIONS_LIST_KEY,
                     '/api/positions',
                     routeSignal,
-                    { domain: PRKS_POSITIONS_DOMAIN, validate: prksIsPositionIndexShape }
+                    { routeDisplay: true, domain: PRKS_POSITIONS_DOMAIN, validate: prksIsPositionIndexShape }
                 );
                 if (stale()) return;
                 const cachedPositions = prksResolveOfflinePositionIndex(offlinePositions);
@@ -4397,7 +4404,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         '/api/positions/' + encodeURIComponent(positionId),
                         routeSignal,
                         {
-                            domain: PRKS_POSITIONS_DOMAIN,
+                            routeDisplay: true, domain: PRKS_POSITIONS_DOMAIN,
                             // Reuse an eligible, warmed Position snapshot only
                             // when PRKS has already confirmed it is offline.
                             // Online reads, cache misses, and invalidated
@@ -4490,7 +4497,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     PRKS_ARGUMENTS_LIST_KEY,
                     '/api/arguments',
                     routeSignal,
-                    { domain: PRKS_ARGUMENTS_DOMAIN, validate: prksIsArgumentIndexShape }
+                    { routeDisplay: true, domain: PRKS_ARGUMENTS_DOMAIN, validate: prksIsArgumentIndexShape }
                 );
                 if (stale()) return;
                 const cachedArguments = prksResolveOfflineArgumentIndex(offlineArguments);
@@ -4542,7 +4549,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         '/api/arguments/' + encodeURIComponent(argumentId),
                         routeSignal,
                         {
-                            domain: PRKS_ARGUMENTS_DOMAIN,
+                            routeDisplay: true, domain: PRKS_ARGUMENTS_DOMAIN,
                             // Only a confirmed-offline, eligible cache entry
                             // skips the known-failing network read. The shared
                             // reader still fences changed/blocked Arguments,
@@ -4692,7 +4699,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         '/api/persons/' + encodeURIComponent(personId),
                         routeSignal,
                         {
-                            domain: PRKS_PEOPLE_DOMAIN,
+                            routeDisplay: true, domain: PRKS_PEOPLE_DOMAIN,
                             // A warmed Person profile can render directly from
                             // a coherent snapshot only when confirmed offline.
                             // The shared reader rejects invalidated/blocked

@@ -72,6 +72,8 @@ function prksSetApiError(context, message, requestId = '', owner) {
 }
 
 function prksReportApiClientError(context, requestId = '') {
+    // Offline, a failed request is expected and the report could not be sent.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     prksReportClientError({
         kind: 'api_client_error',
         source: prksApiErrorSource(context),

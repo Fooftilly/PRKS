@@ -245,6 +245,21 @@ class FrontendRequestCoordinatorTests(unittest.TestCase):
         ):
             self.assertIn(snippet, api)
 
+    def test_only_route_reads_skip_retries_offline(self):
+        # A read that needs the server's answer must keep its retries.
+        users = sorted(os.path.relpath(path, os.path.join(_FRONTEND, "js")) for path in _frontend_js_files()
+                       if "offlineFallback" in _read(path))
+        self.assertEqual(users, ["app.js", "request-coordinator.js"])
+        app = _read(os.path.join(_FRONTEND, "js", "app.js"))
+        self.assertEqual(
+            app.count("requestPolicy: opts.routeDisplay === true ? { offlineFallback: true } : undefined,"), 2)
+        self.assertEqual(app.count("offlineFallback"), 2)
+        start = app.index("\nasync function prksCommitTabRouteRender(")
+        end = app.index("\n}\n", start)
+        route_render = app[start:end]
+        self.assertGreater(route_render.count("routeDisplay: true"), 0)
+        self.assertEqual(app.count("routeDisplay: true"), route_render.count("routeDisplay: true"))
+
     def test_node_selftest(self):
         node = shutil.which("node")
         assert node is not None, "node is required for request coordinator tests"

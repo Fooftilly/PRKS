@@ -93,6 +93,10 @@
         return Math.random();
     }
 
+    function defaultOnline() {
+        return typeof navigator === 'undefined' || navigator.onLine !== false;
+    }
+
     function defaultSleep(ms, signal) {
         return new Promise(function (resolve, reject) {
             if (signal && signal.aborted) {
@@ -447,6 +451,7 @@
         const now = options.now || defaultNow;
         const sleep = options.sleep || defaultSleep;
         const random = options.random || defaultRandom;
+        const online = options.online || defaultOnline;
         const origin = options.origin || defaultOrigin();
         const setTimer = options.setTimeout || (typeof setTimeout === 'function' ? setTimeout : null);
         const clearTimer = options.clearTimeout || (typeof clearTimeout === 'function' ? clearTimeout : null);
@@ -701,7 +706,7 @@
             return !!PRKS_REQUEST_RETRY_STATUSES[status];
         }
 
-        async function performReadNetwork(href, fetchOptions, retryEnabled, controller, reportReachability) {
+        async function performReadNetwork(href, fetchOptions, retryEnabled, controller, reportReachability, flight) {
             const signal = controller.signal;
             let attempt = 0;
             let lastError = null;
@@ -729,7 +734,9 @@
                 } catch (err) {
                     if (prksIsAbortError(err) || signal.aborted) throw makeAbortError();
                     lastError = err;
-                    if (retryEnabled && isRetryableNetworkError(err) && attempt < PRKS_REQUEST_RETRY_MAX) {
+                    // Offline, a caller with its own offline copy gets it now, not after the retries.
+                    if (retryEnabled && isRetryableNetworkError(err) && attempt < PRKS_REQUEST_RETRY_MAX
+                        && !(flight.offlineFallback && !online())) {
                         counts.retries += 1;
                         attempt += 1;
                         const delay = jitteredDelay(PRKS_REQUEST_RETRY_DELAYS_MS[attempt - 1] || 750, random);
@@ -802,7 +809,8 @@
                     job.fetchOptions,
                     job.retryEnabled,
                     flight.controller,
-                    job.reportReachability
+                    job.reportReachability,
+                    flight
                 );
                 // One bounded lifecycle per active *read flight*. A stalled
                 // stalled transports or retry sleeps may ignore AbortSignal, so cancelling
@@ -945,6 +953,7 @@
             // reachability probe. Disable coordinator health callbacks for
             // that isolated request, never for ordinary foreground traffic.
             const reportReachability = pol.reportReachability !== false;
+            const offlineFallback = pol.offlineFallback === true;
             const cacheKey = readDedupeKey(method, parsed, opts);
 
             /* A caller that caches the answer needs the start of the request
@@ -970,6 +979,8 @@
 
             if (dedupeEnabled && inFlightReads[cacheKey] && shares(inFlightReads[cacheKey])) {
                 counts.dedupeJoins += 1;
+                // A caller without an offline copy keeps the flight's retries.
+                if (!offlineFallback) inFlightReads[cacheKey].offlineFallback = false;
                 return addReadSubscriber(inFlightReads[cacheKey], callerSignal, true);
             }
 
@@ -982,6 +993,7 @@
                 cancelled: false,
                 dedupeKey: dedupeEnabled ? cacheKey : '',
                 startEvidence: startEvidence,
+                offlineFallback: offlineFallback,
             };
             if (dedupeEnabled) inFlightReads[cacheKey] = flight;
             const consumer = addReadSubscriber(flight, callerSignal);
