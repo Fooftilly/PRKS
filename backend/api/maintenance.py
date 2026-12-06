@@ -235,11 +235,11 @@ def _stage_length(req: Request) -> "int | Response":
 def stage(req: Request) -> Response:
     """``POST /api/backups/stage``: stream the uploaded archive to the staging directory.
 
-    The body is read with the Processing upload's idle timeout and deadline,
+    The body is read with the upload idle timeout and deadline,
     so a stalled client cannot hold a request thread; every answer that
     leaves it unread closes the connection.
     """
-    from backend.api import processing as processing_api
+    from backend.web.upload_body import TimedBody, UploadTimedOut
 
     root = req.app.require_storage().root
     content_length = _stage_length(req)
@@ -248,12 +248,12 @@ def stage(req: Request) -> Response:
     previous_timeout = req.body.gettimeout()
 
     def receive(dest: str) -> None:
-        body = processing_api.TimedBody(req.body, content_length)
+        body = TimedBody(req.body, content_length)
         stream_upload_to_file(body, dest, expected_length=content_length, max_bytes=backup_max_upload_bytes())
 
     try:
         summary = stage_upload(req.library, req.ctx, root, receive)
-    except processing_api.UploadTimedOut:
+    except UploadTimedOut:
         return json_response(req, 408, {"error": "The backup upload stalled; try again.",
                                         "reason": "upload_timeout", "request_id": req.request_id})
     except StageRefused as exc:

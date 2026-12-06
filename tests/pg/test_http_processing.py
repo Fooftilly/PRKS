@@ -22,6 +22,7 @@ from unittest import mock
 from urllib.parse import quote
 
 from backend.api import processing as processing_api
+from backend.web import upload_body
 from backend.api_contract import processing_items as contract
 from backend.library import PostgresLibrary
 from tests.pg.http_fixtures import HttpAuthTestCase, Response
@@ -161,7 +162,7 @@ class UploadTests(ProcessingHttpTestCase):
             with self.subTest(code=code):
                 self.refused(res, status, code)
                 self.assert_closes(res)
-        with mock.patch.object(processing_api, "MAX_UPLOAD_BYTES", 10):
+        with mock.patch.object(processing_api, "MAX_PDF_BYTES", 10):
             res = self.raw_upload(data, send_body=False)
         self.refused(res, 413, "PROCESSING_UPLOAD_TOO_LARGE")
         self.assert_closes(res)
@@ -245,14 +246,14 @@ class UploadTests(ProcessingHttpTestCase):
         self.assertEqual(self.ok(self.get("/api/processing-items"))["items"], [])
 
     def test_a_stalled_upload_times_out(self) -> None:
-        with mock.patch.object(processing_api, "UPLOAD_IDLE_SECONDS", 0.5):
+        with mock.patch.object(upload_body, "UPLOAD_IDLE_SECONDS", 0.5):
             raw, elapsed = self._stalled_upload(trickle=False)
         self.assert_timed_out(raw)
         self.assertLess(elapsed, 5)
 
     def test_a_trickling_upload_misses_its_deadline(self) -> None:
         # Each read gets a byte well within the idle timeout; only the deadline ends it.
-        with mock.patch.multiple(processing_api, UPLOAD_IDLE_SECONDS=5.0, UPLOAD_GRACE_SECONDS=0.6,
+        with mock.patch.multiple(upload_body, UPLOAD_IDLE_SECONDS=5.0, UPLOAD_GRACE_SECONDS=0.6,
                                  UPLOAD_MIN_BYTES_PER_SECOND=10**12):
             raw, elapsed = self._stalled_upload(trickle=True)
         self.assert_timed_out(raw)

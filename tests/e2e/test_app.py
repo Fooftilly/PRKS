@@ -3645,7 +3645,7 @@ class PdfAnnotationSaveKeepsViewerTests(_BrowserE2E):
             else:
                 route.fallback()
 
-        pattern = "**/api/works/%s/pdf" % work_id
+        pattern = re.compile(r".*/api/works/%s/pdf(\?.*)?$" % re.escape(work_id))
         page.route(pattern, fail_first_pdf_write)
         # Record every error the sync state reports. A later successful
         # durable write (e.g. a commit echo) may clear it again before a
