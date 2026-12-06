@@ -16,6 +16,7 @@ object stay as they were and the error is not stored.
 from __future__ import annotations
 
 import os
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, LiteralString, Optional
 
@@ -110,12 +111,14 @@ def _new_work(ids: NewIds, row: dict[str, Any], draft: dict[str, Any]) -> Any:
 
 
 def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids: NewIds,
-                folder_id: Optional[str] = None) -> Imported:
+                folder_id: Optional[str] = None, person_ids: Sequence[str] = ()) -> Imported:
     """Import the item, or answer for an import already done (§11.5 steps 1-5).
 
     ``folder_id`` is a Folder the caller chose (``""``: "Uncategorized"). The
     Work is filed there, and a chosen Folder that is gone refuses with
     ``FOLDER_NOT_FOUND``. Without it, the draft's target is used.
+    ``person_ids`` are People the caller staged roles for: one whose role is
+    gone refuses with ``PERSON_NOT_FOUND``.
 
     Lock order: the item ``FOR UPDATE``, the target Folder ``FOR KEY SHARE``
     (or "Uncategorized"), then the Work create's, the roles', the Tag links'
@@ -146,10 +149,13 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
     # Without a chosen Folder, one deleted since the draft named it leaves the Work in "Uncategorized".
     filed = target if target and (folder_id or folders.share(scope, target)) else folders.ensure_uncategorized(
         scope, ids.folder_id)
+    staged = scope.execute(_ROLES_SQL, {"item_id": item_id}).fetchall()
+    # Deleting a Person deletes their staged roles with them.
+    if not set(person_ids) <= {str(role["person_id"]) for role in staged}:
+        raise items.Refused(items.PERSON_NOT_FOUND, items.item(scope, item_id))
     work_id = commands.create_work(scope, _new_work(ids, dict(row), dict(draft)), objects=storage)
     if work_id is None:  # pragma: no cover - only an ``if_absent`` create returns None
         raise RuntimeError("the Work create returned no id")
-    staged = scope.execute(_ROLES_SQL, {"item_id": item_id}).fetchall()
     roles.insert_initial_roles(scope, work_id, [
         roles.InitialRole(str(role["person_id"]), str(role["role_type"]), int(role["order_index"]),
                           str(role["credit_name"]))

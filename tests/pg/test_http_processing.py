@@ -376,6 +376,22 @@ class ImportAndDeleteTests(ProcessingHttpTestCase):
         self.assertEqual(self.ok(self.send("POST", f"{gone_path}/import", {"target_folder_id": 7}), 400)["code"],
                          "VALIDATION_ERROR")
 
+    def test_an_import_refuses_when_a_named_person_is_gone(self) -> None:
+        kept = self.ok(self.send("POST", "/api/persons", {"first_name": "Kept", "last_name": "Person"}))["id"]
+        gone = self.ok(self.send("POST", "/api/persons", {"first_name": "Gone", "last_name": "Person"}))["id"]
+        item = self.upload()
+        path = f"/api/processing-items/{item['id']}"
+        self.ok(self.send("PATCH", path, {"revision": item["revision"], "roles": [
+            {"person_id": kept, "role_type": "Author"}, {"person_id": gone, "role_type": "Editor"}]}))
+        self.ok(self.send("DELETE", f"/api/persons/{gone}"))
+        refused = self.refused(self.send("POST", f"{path}/import", {"person_ids": [kept, gone]}), 409,
+                               "PERSON_NOT_FOUND")
+        self.assertEqual(refused["item"]["status"], "ready")
+        self.assertEqual(self.ok(self.send("POST", f"{path}/import", {"person_ids": "x"}), 400)["code"],
+                         "VALIDATION_ERROR")
+        work = self.ok(self.send("POST", f"{path}/import", {"person_ids": [kept]}), 201)["work_id"]
+        self.assertEqual([one["id"] for one in self.ok(self.get(f"/api/works/{work}"))["roles"]], [kept])
+
     def test_delete_is_idempotent_and_refuses_import(self) -> None:
         item = self.upload()
         path = f"/api/processing-items/{item['id']}"

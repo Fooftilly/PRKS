@@ -2,7 +2,7 @@ import { t } from '../../../i18n'
 import type { DurableWorkFields, RoleLink, VideoMeta } from './runtime'
 import { FOLDER_GONE, FOLDER_NOT_PICKED } from './folder'
 import { PrksApiError, serverExplanation } from '../../../api/http'
-import type { PdfUploadKeys } from '../../../api/works-create'
+import { PdfImportedElsewhere, type PdfUploadKeys } from '../../../api/works-create'
 import type { ProcessingDraftFill } from '../../../api/processing-items'
 
 export type SourceKind = 'pdf' | 'video'
@@ -42,6 +42,8 @@ export const PEOPLE_STILL_SAVING = (): string => t('createForms.newFile.error.pe
 export const PDF_UNCONFIRMED = (): string => t('createForms.newFile.error.pdfUnconfirmed')
 export const TAGS_STILL_SAVING = (): string => t('createForms.newFile.error.tagsStillSaving')
 export const PDF_NEEDS_CONNECTION = (): string => t('createForms.newFile.error.pdfNeedsConnection')
+export const PERSON_GONE = (): string => t('createForms.newFile.error.personGone')
+export const PDF_IMPORTED_ELSEWHERE = (): string => t('createForms.newFile.error.importedElsewhere')
 
 export interface NewFileDraft {
   kind: SourceKind
@@ -345,6 +347,11 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
   try {
     workId = await deps.createPdfWork(pdf, deps.uploadKeys(pdf), fill)
   } catch (error) {
+    if (error instanceof PdfImportedElsewhere) {
+      deps.markCreated({ people: false })
+      if (stillOpening()) deps.setStatus(PDF_IMPORTED_ELSEWHERE())
+      return
+    }
     const refused = error instanceof PrksApiError && !error.local && error.status >= 400 && error.status < 500
     // An unconfirmed import may have committed the Work.
     if (!refused) deps.markCreated({ people: roles.length > 0 })
@@ -353,9 +360,13 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     // pressed again finishes the same Work: a refusal says why, anything
     // else asks for that press.
     deps.setStatus(refused ? deps.failureText(serverExplanation(error) || t('createForms.newFile.createFailed')) : PDF_UNCONFIRMED())
-    if (refused && error instanceof PrksApiError && error.code === 'FOLDER_NOT_FOUND') {
+    const code = refused && error instanceof PrksApiError ? error.code : null
+    if (code === 'FOLDER_NOT_FOUND') {
       deps.setFieldError('folder', FOLDER_GONE())
       deps.focusField('folder')
+    } else if (code === 'PERSON_NOT_FOUND') {
+      deps.setPeopleError(PERSON_GONE())
+      deps.focusField('people')
     }
     return
   }

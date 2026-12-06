@@ -199,16 +199,22 @@ function readDraft(): NewFileDraft {
 }
 
 // One upload key per opening and PDF, so Create pressed again resumes the same upload.
-let upload: { opening: string; file: File; key: string } | null = null
+let upload: { opening: string; file: File; key: string; drafted: boolean } | null = null
 
 function uploadKeys(opening: string, file: File): PdfUploadKeys {
   const renew = (): string => {
-    upload = { opening, file, key: newUploadKey() }
+    upload = { opening, file, key: newUploadKey(), drafted: false }
     return upload.key
   }
+  const held = () => (upload && upload.opening === opening && upload.file === file ? upload : null)
   return {
-    current: () => (upload && upload.opening === opening && upload.file === file ? upload.key : renew()),
+    current: () => held()?.key ?? renew(),
     renew,
+    drafted: () => held()?.drafted === true,
+    markDrafted: () => {
+      const one = held()
+      if (one) one.drafted = true
+    },
   }
 }
 

@@ -15,6 +15,7 @@ import io
 import threading
 import time
 import uuid
+from collections.abc import Sequence
 from datetime import timedelta
 from typing import Any, Callable, Optional
 from unittest import mock
@@ -593,10 +594,10 @@ class ImportTests(QueueTestCase):
         real = imports.import_item
 
         def flaky(scope: LibraryScope, storage: Any, item_id: str, ids: imports.NewIds,
-                  folder_id: Optional[str] = None) -> imports.Imported:
+                  folder_id: Optional[str] = None, person_ids: Sequence[str] = ()) -> imports.Imported:
             if item_id == failing["id"]:
                 raise RetryTransactionError(sqlstate="40001")
-            return real(scope, storage, item_id, ids, folder_id)
+            return real(scope, storage, item_id, ids, folder_id, person_ids)
 
         with mock.patch.object(imports, "import_item", flaky):
             results = commands.import_many(self.db, self.actor.context, self.objects,

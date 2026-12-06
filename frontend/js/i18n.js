@@ -646,7 +646,9 @@ var prksI18nRuntime = (function() {
 					"peopleStillSaving": "A person on this file is still being saved. Nothing was saved; try again in a moment.",
 					"pdfNeedsConnection": "Adding a PDF file requires a connection to PRKS.",
 					"pdfUnconfirmed": "PRKS did not confirm the file. Press Create File again to finish. It will not add the PDF twice.",
-					"tagsStillSaving": "A tag on this file is still being saved. Nothing was saved; try again in a moment."
+					"tagsStillSaving": "A tag on this file is still being saved. Nothing was saved; try again in a moment.",
+					"personGone": "A person on this file no longer exists. Remove them, then create.",
+					"importedElsewhere": "Files for Processing imported this PDF before your details were saved. Find the new file in the Library and edit it there."
 				}
 			},
 			people: {

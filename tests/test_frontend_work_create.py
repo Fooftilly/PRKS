@@ -518,7 +518,7 @@ class FrontendWorkCreateTests(unittest.TestCase):
         agents = _read(_AGENTS)
         self.assertIn("New File / Work creation", design)
         self.assertIn("sticky modal footer", design.lower())
-        self.assertIn("canonical Work creation path", agents)
+        self.assertIn("New File creates a PDF Work through Files for Processing", agents)
         self.assertIn("app-shell", agents)
 
     def test_ribbon_create_lives_in_vue_shell(self):

@@ -80,6 +80,7 @@ _MESSAGES = {
     "IMPORTED_WORK_DELETED": "The item was imported, and its Work has since been deleted.",
     "REVISION_CONFLICT": "The item changed since that revision.",
     "FOLDER_NOT_FOUND": "The chosen folder no longer exists.",
+    "PERSON_NOT_FOUND": "A person on this file no longer exists.",
     "PROCESSING_NOT_A_PDF": "The upload is not a PDF.",
     "PROCESSING_UPLOAD_TOO_LARGE": "The upload is larger than the upload limit.",
     "PROCESSING_UPLOAD_INCOMPLETE": "The upload ended before Content-Length bytes.",
@@ -313,10 +314,13 @@ def import_one(req: Request) -> Response:
     folder_id = req.data.get("target_folder_id")
     if folder_id is not None and not isinstance(folder_id, str):
         return _invalid(req, "target_folder_id must be a string.")
+    person_ids = req.data.get("person_ids", [])
+    if not isinstance(person_ids, list) or not all(isinstance(one, str) for one in person_ids):
+        return _invalid(req, "person_ids must be an array of Person ids.")
     library = _library(req)
     try:
         done = commands.import_one(library.database, req.ctx, _storage(library), _item_id(req),
-                                   None if folder_id is None else folder_id.strip())
+                                   None if folder_id is None else folder_id.strip(), person_ids)
     except items.Refused as exc:
         return _refused(req, exc)
     except ObjectMissing:
@@ -428,11 +432,14 @@ ROUTES = (
                        "(invalid_request)."),
          404: _NOT_FOUND,
          409: _refusal("A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted "
-                       "(IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), or "
-                       "missing bytes (PROCESSING_OBJECT_MISSING).")},
+                       "(IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a "
+                       "named Person whose role is gone (PERSON_NOT_FOUND), or missing bytes "
+                       "(PROCESSING_OBJECT_MISSING).")},
         request=body({"type": "object", "properties": {"target_folder_id": {
             "type": "string", "description": "File the Work in this Folder (\"\": Uncategorized) instead of "
-            "the draft's target; refused when the Folder is gone."}}},
+            "the draft's target; refused when the Folder is gone."}, "person_ids": {
+            "type": "array", "items": {"type": "string"}, "description": "People the draft's roles must "
+            "still credit; refused when a Person was deleted."}}},
             "A JSON object; may be left out.", required=False),
         description="A retry of a finished import answers with the same Work and creates nothing.")),
 )

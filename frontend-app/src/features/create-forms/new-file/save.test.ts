@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createWorkFromPdf } from '../../../api/works-create'
+import { createWorkFromPdf, type PdfUploadKeys } from '../../../api/works-create'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -13,8 +13,10 @@ import {
   pdfFileProblem,
   ENRICHMENT_NOT_ADDED,
   NOTHING_SAVED,
+  PDF_IMPORTED_ELSEWHERE,
   PDF_UNCONFIRMED,
   PEOPLE_STILL_SAVING,
+  PERSON_GONE,
   PERSON_NOT_ADDED,
   PERSON_NOT_PICKED,
   TAGS_STILL_SAVING,
@@ -125,6 +127,9 @@ function fakeQueue(r: Pick<Recorder, 'requests'>, override: Answer = () => null)
     const held = [...items.values()].find((one) => url.startsWith(`/api/processing-items/${one.id}`))
     if (!held) return Promise.resolve(json(404, { error: 'ENTITY_NOT_FOUND', code: 'ENTITY_NOT_FOUND' }))
     if (method === 'PATCH') {
+      if (held.status === 'imported') {
+        return Promise.resolve(json(409, { error: 'PROCESSING_ITEM_IMPORTED', code: 'PROCESSING_ITEM_IMPORTED', item: queueItem(held.id, held.status, held.revision, held.work) }))
+      }
       if (body?.revision !== held.revision) {
         return Promise.resolve(json(409, { error: 'REVISION_CONFLICT', code: 'REVISION_CONFLICT', item: queueItem(held.id, held.status, held.revision, held.work) }))
       }
@@ -136,6 +141,24 @@ function fakeQueue(r: Pick<Recorder, 'requests'>, override: Answer = () => null)
     return Promise.resolve(json(200, { item_id: held.id, work_id: held.work, created: true }))
   })
   return items
+}
+
+/** One opening's upload key, as NewFileForm holds it. */
+function keysOf(drafted = false): PdfUploadKeys {
+  let key = 'key-1'
+  let done = drafted
+  return {
+    current: () => key,
+    renew: () => {
+      key = 'key-2'
+      done = false
+      return key
+    },
+    drafted: () => done,
+    markDrafted: () => {
+      done = true
+    },
+  }
 }
 
 function recorder(overrides: Partial<NewFileSaveDeps> = {}, input: NewFileDraft = draft()): Recorder {
@@ -151,6 +174,7 @@ function recorder(overrides: Partial<NewFileSaveDeps> = {}, input: NewFileDraft 
     durable: [],
   }
   let inFlight: string | null = null
+  const keys = keysOf()
   const deps: NewFileSaveDeps = {
     opening: '3',
     stillOpening: () => r.open.value,
@@ -178,7 +202,7 @@ function recorder(overrides: Partial<NewFileSaveDeps> = {}, input: NewFileDraft 
     offlineRefused: () => false,
     waitForPeople: async () => true,
     waitForTags: async () => true,
-    uploadKeys: () => ({ current: () => 'key-1', renew: () => 'key-2' }),
+    uploadKeys: () => keys,
     createPdfWork: createWorkFromPdf,
     markCreated: () => {},
     failureText: (text) => `${text} Nothing was saved.`,
@@ -288,7 +312,7 @@ describe('saveNewFile', () => {
     expect(body.doi).toBe(' 10.1/x ')
     expect(body.target_folder_id).toBe('F-1')
     expect(body.author_text).toBe('')
-    expect(r.requests[2].body).toEqual({ target_folder_id: 'F-1' })
+    expect(r.requests[2].body).toEqual({ target_folder_id: 'F-1', person_ids: ['P1'] })
     expect(marked).toBe(1)
     expect(r.opened).toEqual(['W-PI-1'])
     expect(r.busy).toEqual([true, false])
@@ -485,8 +509,52 @@ describe('saveNewFile', () => {
     expect(r.opened).toEqual(['W-PI-1'])
   })
 
-  it('opens the Work an earlier press already imported', async () => {
+  it('refuses on the People field when a chosen Person is deleted before the import', async () => {
+    const r = recorder({}, draft({ roles: [{ person_id: 'P1', role_type: 'Author', credit_name: '' }] }))
+    fakeQueue(r, (_method, url) => (url.endsWith('/import')
+      ? Promise.resolve(json(409, { error: 'PERSON_NOT_FOUND', code: 'PERSON_NOT_FOUND', message: 'A person on this file no longer exists.' }))
+      : null))
+    await saveNewFile(r.deps)
+    expect(r.peopleErrors).toEqual([PERSON_GONE()])
+    expect(r.focused).toEqual(['people'])
+    expect(r.opened).toEqual([])
+  })
+
+  it('never takes a Work the queue imported before this submit wrote its draft as its own', async () => {
+    // Imported between the upload and the draft write.
+    let marked = 0
+    const between = recorder({ markCreated: () => (marked += 1) })
+    const items = fakeQueue(between, (method) => {
+      const held = items.get('key-1')
+      if (method === 'PATCH' && held) Object.assign(held, { status: 'imported', work: 'W-BARE' })
+      return null
+    })
+    await saveNewFile(between.deps)
+    expect(between.status.at(-1)).toBe(PDF_IMPORTED_ELSEWHERE())
+    expect(between.requests.map((req) => req.method)).toEqual(['POST', 'PATCH'])
+    expect(between.opened).toEqual([])
+    expect(marked).toBe(1)
+
+    // Imported after a press whose draft write was not confirmed.
+    const before = recorder()
+    fakeQueue(before).set('key-1', { id: 'PI-9', revision: 3, status: 'imported', work: 'W-BARE' })
+    await saveNewFile(before.deps)
+    expect(before.status.at(-1)).toBe(PDF_IMPORTED_ELSEWHERE())
+    expect(before.opened).toEqual([])
+  })
+
+  it('reports a lost connection so the app goes offline', async () => {
+    const noted: unknown[] = []
+    vi.stubGlobal('prksOfflineNoteRequestFailure', () => noted.push('offline'))
     const r = recorder()
+    fakeQueue(r, (method) => (method === 'PATCH' ? Promise.reject(new TypeError('Failed to fetch')) : null))
+    await saveNewFile(r.deps)
+    expect(noted).toEqual(['offline'])
+    expect(r.status.at(-1)).toBe(PDF_UNCONFIRMED())
+  })
+
+  it('opens the Work an earlier press already imported', async () => {
+    const r = recorder({ uploadKeys: () => keysOf(true) })
     const items = fakeQueue(r)
     items.set('key-1', { id: 'PI-9', revision: 3, status: 'imported', work: 'W-DONE' })
     await saveNewFile(r.deps)

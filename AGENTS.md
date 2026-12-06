@@ -107,7 +107,7 @@ Rules for all issues:
 - `frontend-app/`: Vue 3 + TypeScript source and Vite build (`src/app-shell/` holds the New File split button); `frontend/vue/` is the committed bundle.
 - `tests/`: unittest. Tests build their Library as `backend.library.PostgresLibrary` and call domain commands directly; shared setup helpers live in `tests/<family>_fixtures.py`, and `tests/route_calls.py` `call_route` runs one route in-process. PostgreSQL tests spell out answers with `tests/pg/answers.py` and check only the keys they name, so add a field without touching unrelated tests.
 
-New File UI uses the canonical Work creation path (`#work-modal` / `POST /api/works`), never a second creation API.
+New File creates a PDF Work through Files for Processing (upload, draft `PATCH`, import) and a YouTube Work through durable `CREATE_WORK`. Never add a second creation API.
 
 New substantial behavior, in order of preference:
 
