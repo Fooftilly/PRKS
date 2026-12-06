@@ -215,6 +215,45 @@ async function envelopeOfAnOlderPage() {
     assert.equal(await cache.getList(LIST), null, 'the envelope is dropped for the next read');
 }
 
+/* A tab of the older release replaces an envelope that this page read. The
+ * replacement has no write id, the basis has one: they differ, and the
+ * replacement stays. */
+async function olderPageReplacesABasis() {
+    const indexedDB = createFakeIndexedDBFactory();
+    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB });
+    const olderPage = async (store, envelope) => {
+        const db = await new Promise((resolve, reject) => {
+            const request = indexedDB.open('prks-offline-v2:test');
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+        await new Promise((resolve, reject) => {
+            const tx = db.transaction(store, 'readwrite');
+            tx.objectStore(store).put(envelope);
+            tx.oncomplete = resolve;
+            tx.onerror = () => reject(tx.error);
+        });
+        db.close();
+    };
+    const untagged = ({ writeId, ...rest }, value) => ({ ...rest, value });
+    await cache.putList(LIST, ['read'], '', order(3));
+    const listBasis = await cache.getList(LIST);
+    await olderPage('lists', untagged(listBasis, ['older page read']));
+    assert.equal(await cache.putList(LIST, ['patched'], '', order(3), listBasis), false);
+    assert.deepEqual((await cache.getList(LIST)).value, ['older page read'], 'the replacement stays');
+    await cache.putEntity('playlist', 'PL', { title: 'read' }, '', order(3));
+    const entityBasis = await cache.getEntity('playlist', 'PL');
+    await olderPage('entities', untagged(entityBasis, { title: 'older page read' }));
+    assert.equal(await cache.deleteEntityIfHeld('playlist', 'PL', entityBasis), 'kept');
+    assert.deepEqual((await cache.getEntity('playlist', 'PL')).value, { title: 'older page read' });
+    assert.equal(await cache.putEntity('playlist', 'PL', { title: 'patched' }, '', order(3), entityBasis), false);
+    assert.deepEqual((await cache.getEntity('playlist', 'PL')).value, { title: 'older page read' });
+    /* Both untagged: the two cannot be told apart, and the held one goes. */
+    const older = await cache.getEntity('playlist', 'PL');
+    assert.equal(await cache.deleteEntityIfHeld('playlist', 'PL', older), 'deleted');
+    assert.equal(await cache.getEntity('playlist', 'PL'), null);
+}
+
 /* Tab one reads the People list for an ACK. Before its patch is written, tab
  * two stores a read that the server answered before the operation. The patch
  * of the first list is not written over that read, and the ACK is not
@@ -584,6 +623,7 @@ async function main() {
     await twoClaimedOpens();
     await derivedWrites();
     await envelopeOfAnOlderPage();
+    await olderPageReplacesABasis();
     await delayedReadDuringAckPatch();
     await revisions();
     await overlappingReads();

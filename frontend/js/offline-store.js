@@ -691,6 +691,17 @@
         }
 
         /**
+         * Whether `held` is still the write `basis` was read from: true, false,
+         * or null when neither has a `writeId` (both from an older page), so
+         * the two cannot be told apart.
+         */
+        function heldAsBasis(held, basis) {
+            if (!current(held)) return false;
+            if (!held.writeId && !basis.writeId) return null;
+            return held.writeId === basis.writeId;
+        }
+
+        /**
          * Writes one envelope stamped with this page's epoch; refused (false)
          * on a page older than the cache.
          *
@@ -703,18 +714,19 @@
          * With `basis` the envelope is derived from that cached envelope. It
          * keeps the `readStart` of `basis`, and it
          * is written only while `basis` is still the held write; otherwise
-         * nothing is written and the call resolves false. A held envelope
-         * without a `writeId` (stored by an older page) cannot be told from
-         * its replacement: it is deleted, and the call resolves false.
+         * nothing is written and the call resolves false. When neither has
+         * a `writeId` (both stored by an older page), the two cannot be told
+         * apart: the held envelope is deleted, and the call resolves false.
          */
         function putCurrent(storeName, key, envelope, basis) {
             let refused = false;
             return inCurrentEpoch(storeName, function (store, epoch) {
                 return store.get(key).then(function (held) {
                     if (basis) {
-                        if (!current(held) || !held.writeId || held.writeId !== basis.writeId) {
+                        const same = heldAsBasis(held, basis);
+                        if (same !== true) {
                             refused = true;
-                            return held && !held.writeId ? store.delete(key) : undefined;
+                            return same === null ? store.delete(key) : undefined;
                         }
                     } else if (current(held) && olderRead(envelope, held)) {
                         return undefined;
@@ -808,16 +820,15 @@
         /**
          * Deletes one entity only while `basis` is still the held write, in
          * one transaction. Resolves 'deleted', 'kept' when another write
-         * replaced or removed `basis`, or false when the delete failed. A
-         * held envelope without a `writeId` cannot be told from `basis`,
-         * and is deleted.
+         * replaced or removed `basis`, or false when the delete failed. When
+         * neither has a `writeId`, the held envelope is deleted.
          */
         function deleteEntityIfHeld(kind, id, basis) {
             const key = [String(kind), String(id)];
             let kept = false;
             return inCurrentEpoch(STORE_ENTITIES, function (store) {
                 return store.get(key).then(function (held) {
-                    if (!current(held) || (held.writeId && held.writeId !== basis.writeId)) {
+                    if (heldAsBasis(held, basis) === false) {
                         kept = true;
                         return undefined;
                     }

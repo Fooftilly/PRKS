@@ -1320,8 +1320,10 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   Otherwise nothing is written and the write reports failure: the ACK is not
   reconciled, the operation stays queued, and the next attempt reads the
   envelope that is held. The derived value keeps the `readStart` of its
-  basis. A held envelope without a `writeId` is deleted by
-  such a write, because it cannot be told from its replacement.
+  basis. When neither the held envelope nor the basis has a
+  `writeId` (both from an older page), the two cannot be told apart, and the
+  held envelope is deleted. A held envelope without a `writeId` and a basis
+  with one differ: the held one stays.
 - A value that already shows the ACK needs no proof.
 - An ACK with no revision that places a row (a create, a Recent open) writes
   it only into a list read before the operation. A list that already holds
