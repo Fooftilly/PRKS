@@ -330,7 +330,6 @@ class FrontendWorkCreateTests(unittest.TestCase):
     def test_outcome_messages_say_whether_a_work_exists(self):
         save = _nf("save.ts")
         self.assertIn("Nothing was saved.", save)
-        self.assertIn("This folder no longer exists", _nf("folder.ts"))
         # A lost answer or a server error asks for another press, which resumes the same upload.
         self.assertIn("refused ? deps.failureText(", save)
         self.assertIn(": PDF_UNCONFIRMED()", save)

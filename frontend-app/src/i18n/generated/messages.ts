@@ -362,7 +362,6 @@ export interface MessageParams {
   'createForms.newFile.error.personNotPicked': never
   'createForms.newFile.error.tagsStillSaving': never
   'createForms.newFile.folder': never
-  'createForms.newFile.folderGone': never
   'createForms.newFile.folderNotPicked': never
   'createForms.newFile.folderTitleFirst': never
   'createForms.newFile.isbn': never
