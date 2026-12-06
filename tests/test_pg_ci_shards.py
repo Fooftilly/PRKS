@@ -73,6 +73,21 @@ class PGHelperShardsTests(unittest.TestCase):
         self.assertEqual(module_seconds(lines), {
             "tests.pg.test_one": 0.0, "tests.pg.test_two": 2.0, "tests.pg.test_three": 1.0})
 
+    def test_case_output_before_the_result_stays_with_its_module(self):
+        lines = [
+            "2026-12-06T17:24:44.0000000Z test_x (tests.pg.test_one.OneTests.test_x) ... ok",
+            "2026-12-06T17:24:45.0000000Z test_u (tests.pg.test_one.OneTests.test_u) ... usage: prks [-h]",
+            "2026-12-06T17:24:45.1000000Z prks: error: the following arguments are required: login",
+            "2026-12-06T17:24:46.0000000Z ok",
+            "2026-12-06T17:24:47.0000000Z test_f (tests.pg.test_two.TwoTests.test_f) ... job_retrying",
+            "2026-12-06T17:24:48.0000000Z FAIL",
+            "2026-12-06T17:24:50.0000000Z test_s (tests.pg.test_two.TwoTests.test_s) ... skipped 'no PDF tools'",
+            "2026-12-06T17:24:51.0000000Z test_e (tests.pg.test_two.TwoTests.test_e) ... ERROR",
+            "2026-12-06T17:24:52.5000000Z test_y (tests.pg.test_three.ThreeTests.test_y) ... expected failure",
+        ]
+        self.assertEqual(module_seconds(lines), {
+            "tests.pg.test_one": 2.0, "tests.pg.test_two": 5.0, "tests.pg.test_three": 1.5})
+
     def test_a_log_with_one_case_still_names_its_module(self):
         lines = ["2026-12-06T17:24:44.0000000Z test_x (tests.pg.test_one.OneTests.test_x) ... ok"]
         self.assertEqual(module_seconds(lines), {"tests.pg.test_one": 0.0})

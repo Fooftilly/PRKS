@@ -19,7 +19,7 @@ SECONDS = Path(__file__).with_name("pg_module_seconds.json")
 SHARD = re.compile(r"^([1-9][0-9]*)/([1-9][0-9]*)$")
 LOG_LINE = re.compile(r"^\ufeff?(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{1,6})\d*Z (.*)$")
 CASE = re.compile(r"^\w+ \((tests\.pg\.[\w.]+)\.\w+\.\w+\)")
-DONE = re.compile(r" \.\.\. \S")
+RESULT = re.compile(r"(?:^| \.\.\. )(?:ok|FAIL|ERROR|expected failure|unexpected success|skipped(?: .*)?)$")
 RAN = re.compile(r"^Ran \d+ tests? in ")
 
 
@@ -71,8 +71,9 @@ def module_seconds(lines):
 
     A case's time runs from the previous case's result to its own, so a
     module also carries its class setup. A case with a docstring prints its
-    name on one line and its result on the next. A ``Ran N tests`` line ends
-    one log; the first case of a log has no measured time.
+    name on one line and its result on the next. Output a case writes after
+    the `` ... `` prefix pushes its result to a later line. A ``Ran N tests``
+    line ends one log; the first case of a log has no measured time.
     """
     seconds = {}
     previous = None
@@ -87,7 +88,7 @@ def module_seconds(lines):
         case = CASE.match(stamped[2])
         if case is not None:
             module = case[1]
-        if module is None or DONE.search(stamped[2]) is None:
+        if module is None or RESULT.search(stamped[2].rstrip()) is None:
             continue
         at = datetime.datetime.fromisoformat(stamped[1])
         elapsed = 0.0 if previous is None else (at - previous).total_seconds()
