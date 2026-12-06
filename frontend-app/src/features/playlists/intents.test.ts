@@ -334,6 +334,21 @@ describe('Playlist intents', () => {
     expect(window.renderPlaylistDetail).not.toHaveBeenCalled()
   })
 
+  it('names an unavailable rename by its reason, not its message text', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksSaveWorkFieldDurably = vi.fn(async () => ({ code: 'unavailable' }))
+    const result = await browserPlaylistIntents(owner(), 2).saveWorkTitle('PL-1', 'W1', 'Renamed')
+    expect(result).toMatchObject({ ok: false, reason: 'unavailable' })
+  })
+
+  it('writes nothing for an untouched empty title', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksSaveWorkFieldDurably = vi.fn(async () => ({ code: '' }))
+    const result = await browserPlaylistIntents(owner(), 2).saveWorkTitle('PL-1', 'W1', '')
+    expect(result.ok).toBe(false)
+    expect(window.prksSaveWorkFieldDurably).not.toHaveBeenCalled()
+  })
+
   it('lists addable videos only while this detail still owns the route', async () => {
     let live = true
     window.prksTabContextOwnsEntityRoute = () => live
@@ -359,6 +374,27 @@ describe('Playlist intents', () => {
     ] as unknown as Array<{ id: string; title: string }>)
     const choices = await browserPlaylistIntents(owner(), 2).loadAddableVideos('PL-1', ['W1'])
     expect(choices).toEqual({ status: 'ready', choices: [{ id: 'W2', title: 'Add me' }] })
+  })
+
+  it('sorts untitled addable videos by their shown fallback title', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksOfflineRuntimeState = () => 'online'
+    window.prksConsumeApiError = () => null
+    window.prksInferWorkSourceKind = () => 'video'
+    window.fetchWorks = vi.fn(async () => [
+      { id: 'W1', title: '' },
+      { id: 'W2', title: 'Zeno' },
+      { id: 'W3', title: 'Aristotle' },
+    ])
+    const loaded = await browserPlaylistIntents(owner(), 2).loadAddableVideos('PL-1', [])
+    expect(loaded).toEqual({
+      status: 'ready',
+      choices: [
+        { id: 'W3', title: 'Aristotle' },
+        { id: 'W1', title: '' },
+        { id: 'W2', title: 'Zeno' },
+      ],
+    })
   })
 
   it('treats a failed catalogue as unavailable and an empty one as ready', async () => {

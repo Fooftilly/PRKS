@@ -4,6 +4,8 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
+from tests.english_messages import with_english
+
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / "frontend" / "js"
 FEATURE = ROOT / "frontend-app" / "src" / "features" / "arguments"
@@ -82,7 +84,7 @@ class ArgumentsVueContracts(unittest.TestCase):
         self.assertNotIn("prksRequest(", combined)
         self.assertNotIn("useDebounceFn", combined)
         self.assertNotIn("useEventListener", combined)
-        intents = (FEATURE / "intents.ts").read_text()
+        intents = with_english((FEATURE / "intents.ts").read_text())
         self.assertIn("prksCommitArgumentEditorDraft", intents)
         self.assertIn("deleteArgument", intents)
         self.assertNotIn("prksDeleteArgumentDurably", intents)
@@ -102,7 +104,7 @@ class ArgumentsVueContracts(unittest.TestCase):
         self.assertIn("async function commitArgumentEditorDraft(", state)
         self.assertIn("prksPrepareArgumentEdit: prepareArgumentEdit", state)
         self.assertIn("prksCommitArgumentEditorDraft: commitArgumentEditorDraft", state)
-        detail = (FEATURE / "ArgumentDetailRoute.vue").read_text()
+        detail = with_english((FEATURE / "ArgumentDetailRoute.vue").read_text())
         self.assertNotIn("randomUUID()", detail)
         self.assertIn("createEditorRowKeys", detail)
         self.assertIn(':key="row.rowKey"', detail)
@@ -129,14 +131,11 @@ class ArgumentsVueContracts(unittest.TestCase):
         shared = (ROOT / "frontend-app" / "src" / "route-surface" / "pending-action.ts").read_text()
         self.assertIn("finally", shared)
         self.assertIn("pending.value = null", shared)
-        index = (FEATURE / "ArgumentsIndexRoute.vue").read_text()
+        index = with_english((FEATURE / "ArgumentsIndexRoute.vue").read_text())
         self.assertIn("useArgumentPendingAction", index)
         self.assertIn('busy-label="Creating…"', index)
         self.assertIn('id="prks-argument-new"', index)
         self.assertIn('id="prks-stance-new"', index)
         self.assertIn('id="prks-argument-new-empty"', index)
         self.assertIn('id="prks-stance-new-empty"', index)
-        self.assertIn(
-            "confirmLabel: argument.kind === 'stance' ? 'Delete Stance' : 'Delete Argument'",
-            intents,
-        )
+        self.assertIn("? t('Delete Stance')\n                  : t('Delete Argument'),", intents)

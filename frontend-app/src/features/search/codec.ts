@@ -8,8 +8,9 @@
  * This module does not parse hashes. `parseRoute` in `routing/route-model.ts`
  * is the only hash parser. A search definition is already-parsed route params.
  */
+import { t } from '../../i18n'
 
-export const SEARCH_UNSAVABLE_MESSAGE = 'This search combination cannot be saved as a view.'
+export const SEARCH_UNSAVABLE_MESSAGE = (): string => t('search.unsavable')
 
 export interface SearchDefinition {
   readonly mode: 'all' | 'tag' | 'advanced'
@@ -66,8 +67,8 @@ function trimmed(value: unknown): string {
 
 function unsavable(empty = false): SearchDefinitionFailure {
   return empty
-    ? { ok: false, empty: true, unsavable: true, message: SEARCH_UNSAVABLE_MESSAGE }
-    : { ok: false, unsavable: true, message: SEARCH_UNSAVABLE_MESSAGE }
+    ? { ok: false, empty: true, unsavable: true, message: SEARCH_UNSAVABLE_MESSAGE() }
+    : { ok: false, unsavable: true, message: SEARCH_UNSAVABLE_MESSAGE() }
 }
 
 /** Route params → a savable definition, or the existing unsavable result. */
@@ -140,15 +141,10 @@ export function optionsFromDefinition(definition: unknown): SearchFetchOptions {
 export function summaryText(definition: unknown): string {
   const d = recordOf(definition)
   const parts: string[] = []
-  if (d.mode === 'all') return 'All: ' + String(d.q || '')
-  if (d.mode === 'tag') {
-    parts.push('Tag: ' + String(d.tag || ''))
-    if (d.author) parts.push('Author: ' + d.author)
-    if (d.publisher) parts.push('Publisher: ' + d.publisher)
-    return parts.join(' · ')
-  }
-  if (d.q) parts.push('Keywords: ' + d.q)
-  if (d.author) parts.push('Author: ' + d.author)
-  if (d.publisher) parts.push('Publisher: ' + d.publisher)
-  return parts.join(' · ')
+  if (d.mode === 'all') return t('search.summary.all', { q: String(d.q || '') })
+  if (d.mode === 'tag') parts.push(t('search.summary.tag', { tag: String(d.tag || '') }))
+  else if (d.q) parts.push(t('search.summary.keywords', { q: String(d.q) }))
+  if (d.author) parts.push(t('search.summary.author', { author: String(d.author) }))
+  if (d.publisher) parts.push(t('search.summary.publisher', { publisher: String(d.publisher) }))
+  return parts.join(t('search.summary.separator'))
 }

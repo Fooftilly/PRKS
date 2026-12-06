@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { inject } from 'vue'
 import { personGroupIntentsKey } from './intents'
 import type { GroupTreeNode } from './projection'
@@ -51,7 +52,7 @@ function openGroup(event: MouseEvent, id: string): void {
       type="button"
       class="prks-group-tree__toggle"
       :aria-expanded="node.collapsed ? 'false' : 'true'"
-      :title="node.collapsed ? 'Expand subgroups' : 'Collapse subgroups'"
+      :title="node.collapsed ? t('personGroups.index.expand') : t('personGroups.index.collapse')"
       @click="onToggle($event, node.id)"
     >
       <span v-html="icon('chevronRight', 14)"></span>
@@ -59,7 +60,7 @@ function openGroup(event: MouseEvent, id: string): void {
     <span v-else class="prks-group-tree__toggle-spacer" aria-hidden="true"></span>
     <a class="prks-group-tree__link" :href="href(node.id)" @click="openGroup($event, node.id)">
       <span class="prks-group-tree__icon" v-html="icon('folders')"></span>
-      <span class="prks-group-tree__title">{{ node.name || 'Group' }}</span>
+      <span class="prks-group-tree__title">{{ node.name || t('personGroups.index.fallbackName') }}</span>
     </a>
     <span v-if="node.meta" class="prks-group-tree__meta">{{ node.meta }}</span>
     <span v-else class="prks-group-tree__meta" aria-hidden="true"></span>

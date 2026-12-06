@@ -94,5 +94,10 @@
     "details": "Details"
   },
   "settingsTitle": "Settings",
-  "close": "Close"
+  "close": "Close",
+  "split": {
+    "cannotSplit": "Cannot split",
+    "paneLimit": "Pane limit",
+    "openInSplit": "Open in split view"
+  }
 }

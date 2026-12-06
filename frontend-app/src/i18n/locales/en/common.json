@@ -19,12 +19,33 @@
     "back": "Back",
     "cancel": "Cancel",
     "remove": "Remove",
-    "done": "Done"
+    "done": "Done",
+    "edit": "Edit",
+    "delete": "Delete",
+    "save": "Save",
+    "import": "Import",
+    "refresh": "Refresh",
+    "loadMore": "Load more",
+    "rename": "Rename",
+    "viewGraph": "View in graph",
+    "archive": "Archive",
+    "restore": "Restore",
+    "duplicate": "Duplicate",
+    "update": "Update"
   },
   "status": {
     "loading": "Loading…",
     "copied": "Copied",
-    "copyFailed": "Copy failed"
+    "copyFailed": "Copy failed",
+    "saving": "Saving…",
+    "editing": "Editing…",
+    "creating": "Creating…",
+    "deleting": "Deleting…",
+    "adding": "Adding…",
+    "choosing": "Choosing…",
+    "working": "Working…",
+    "uploading": "Uploading…",
+    "removing": "Removing…"
   },
   "dialogTitle": {
     "error": "Error",
@@ -54,5 +75,20 @@
   "noResults": "No results found",
   "countSet": "{{count}} set",
   "required": "Required",
-  "unnamedPerson": "Unnamed person"
+  "unnamedPerson": "Unnamed person",
+  "offline": {
+    "itemUnavailable": "This item is not available offline.",
+    "listNotCached": "This list has not been cached on this device."
+  },
+  "clearSearch": "Clear search",
+  "noneYet": "None yet.",
+  "filterAll": "All",
+  "untitled": "Untitled",
+  "kind": {
+    "concept": "Concept",
+    "position": "Position"
+  },
+  "expandAll": "Expand all",
+  "collapseAll": "Collapse all",
+  "requestFailed": "PRKS could not complete the request."
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { computed } from 'vue'
 import PrksResearchRow from '../../components/PrksResearchRow.vue'
 import type { ConceptIndexItem } from './types'
@@ -12,24 +13,22 @@ const href = computed(() => `#/concepts/${encodeURIComponent(props.item.id)}`)
 
 const parentLabel = computed(() => {
   const names = props.item.parents.map((p) => p.name || p.id).filter(Boolean)
-  return names.length ? `Parent: ${names.join(', ')}` : 'Top-level concept'
+  return names.length ? t('concepts.row.parent', { names: names.join(', ') }) : t('concepts.row.topLevel')
 })
 
 const subsLabel = computed(() => {
-  const n = props.item.subconcept_count
-  return `${n} ${n === 1 ? 'subconcept' : 'subconcepts'}`
+  return t('concepts.row.subconcepts', { count: props.item.subconcept_count })
 })
 
 const notesLabel = computed(() => {
-  const n = props.item.mention_count
-  return `${n} ${n === 1 ? 'note mention' : 'note mentions'}`
+  return t('concepts.row.mentions', { count: props.item.mention_count })
 })
 </script>
 
 <template>
   <PrksResearchRow
     :href="href"
-    :title="item.name || 'Concept'"
+    :title="item.name || t('common.kind.concept')"
     :icon-html="iconHtml"
     :meta="[parentLabel, subsLabel, notesLabel]"
   />

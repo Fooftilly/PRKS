@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PrksApiError } from '../../api/http'
 import type { SavedView } from '../../api/saved-views'
-import { browserSavedViewIntents, type SavedViewIntentOwner } from './intents'
+import { browserSavedViewIntents, type SavedViewActionOutcome, type SavedViewIntentOwner } from './intents'
 import { SavedViewOfflineRefusal, savedViewActionMessage, type SavedViewRecords } from './records'
 
 afterEach(() => {
@@ -56,6 +56,11 @@ function confirmWith(answer: boolean | (() => Promise<boolean>)) {
   const confirm = vi.fn(typeof answer === 'function' ? answer : async () => answer)
   window.prksConfirmDestructive = confirm
   return confirm
+}
+
+
+function shown(outcome: SavedViewActionOutcome): unknown {
+  return outcome.status === 'error' ? { status: 'error', message: outcome.message() } : outcome
 }
 
 describe('saved view intents', () => {
@@ -122,7 +127,7 @@ describe('saved view intents', () => {
       }),
     })
     const state = { generation: 5, entityId: 'SV-1' }
-    await expect(browserSavedViewIntents(owner(state), 5, records).remove('SV-1')).resolves.toEqual({
+    expect(shown(await browserSavedViewIntents(owner(state), 5, records).remove('SV-1'))).toEqual({
       status: 'error',
       message: 'Saved View not found.',
     })
@@ -191,12 +196,12 @@ describe('saved view intents', () => {
         throw new TypeError('Failed to fetch')
       }),
     })
-    await expect(browserSavedViewIntents(indexOwner(state), 2, failing).editById('SV-1')).resolves.toEqual({
+    expect(shown(await browserSavedViewIntents(indexOwner(state), 2, failing).editById('SV-1'))).toEqual({
       status: 'error',
       message: 'Could not open Saved View.',
     })
     const missing = fakeRecords({ get: vi.fn(async () => null) })
-    await expect(browserSavedViewIntents(indexOwner(state), 2, missing).editById('SV-1')).resolves.toEqual({
+    expect(shown(await browserSavedViewIntents(indexOwner(state), 2, missing).editById('SV-1'))).toEqual({
       status: 'error',
       message: 'Could not open Saved View.',
     })
@@ -232,10 +237,10 @@ describe('saved view intents', () => {
     const state = { generation: 1 }
     const failing = fakeRecords({
       remove: vi.fn(async () => {
-        throw new PrksApiError('PRKS could not complete the request.', 500)
+        throw new PrksApiError('PRKS could not complete the request.', 500, null, null, true)
       }),
     })
-    await expect(browserSavedViewIntents(indexOwner(state), 1, failing).removeFromIndex('SV-1')).resolves.toEqual({
+    expect(shown(await browserSavedViewIntents(indexOwner(state), 1, failing).removeFromIndex('SV-1'))).toEqual({
       status: 'error',
       message: 'Could not delete Saved View.',
     })

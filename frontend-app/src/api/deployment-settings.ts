@@ -4,15 +4,16 @@
  * Read-only: deployment values are set on the host and need a restart, so
  * there is no write here. Runtime parsing still checks the response shape.
  */
+import { t } from '../i18n'
 import { PrksApiError, prksApiRequest } from './http'
 import type { DeploymentSetting, DeploymentSettings } from './generated/openapi'
 
 export type { DeploymentSetting, DeploymentSettings }
 
-const LOAD_ERROR = 'Could not load deployment settings.'
+const LOAD_ERROR = (): string => t('settings.deployment.loadFailed')
 
 function invalid(): PrksApiError {
-  return new PrksApiError(LOAD_ERROR, 200, 'invalid_response')
+  return new PrksApiError(LOAD_ERROR(), 200, 'invalid_response')
 }
 
 function text(record: Record<string, unknown>, key: string): string {
@@ -50,7 +51,7 @@ export async function getDeploymentSettings(signal?: AbortSignal): Promise<Deplo
 
 export function deploymentSettingsErrorMessage(error: unknown): string {
   if (error instanceof PrksApiError && error.status === 403) {
-    return 'Only the Library owner can see how this PRKS is deployed.'
+    return t('settings.deployment.ownerOnly')
   }
-  return LOAD_ERROR
+  return LOAD_ERROR()
 }

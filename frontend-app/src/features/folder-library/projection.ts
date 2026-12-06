@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import type { FolderLibraryAvailability, FolderRow } from './types'
 
 /** One-way Folder Library projection for one owner. */
@@ -25,7 +26,7 @@ export function acceptFolderRow(value: unknown): FolderRow | null {
   if (!id) return null
   return {
     id,
-    title: asString(row.title).trim() || 'Folder',
+    title: asString(row.title).trim() || t('folders.tree.fallbackTitle'),
     parent_id: asNullableId(row.parent_id),
     work_count: Number(row.work_count) || 0,
     child_count: Number(row.child_count) || 0,

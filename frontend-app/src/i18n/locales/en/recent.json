@@ -1,4 +1,6 @@
 {
   "lastOpened": "Last opened: {{when}}",
-  "lastOpenedUnknown": "Last opened: Unknown"
+  "lastOpenedUnknown": "Last opened: Unknown",
+  "title": "Recently Opened",
+  "empty": "No recently opened documents found."
 }

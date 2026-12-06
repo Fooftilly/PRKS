@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import unittest
+from tests.english_messages import with_english
 
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -18,7 +19,8 @@ _VUE_INTENTS = os.path.join(_ROOT, "frontend-app", "src", "features", "person-gr
 
 def _read(path):
     with open(path, encoding="utf-8") as fh:
-        return fh.read()
+        text = fh.read()
+    return with_english(text) if "frontend-app" in str(path) else text
 
 
 def _extract_function(src, name):

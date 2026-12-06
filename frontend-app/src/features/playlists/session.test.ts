@@ -474,6 +474,25 @@ describe('Playlists route surface', () => {
     expect(results()?.classList.contains('hidden')).toBe(true)
   })
 
+  it('finds an untitled video by the title it shows', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksOfflineRuntimeState = () => 'online'
+    window.prksConsumeApiError = () => null
+    window.prksInferWorkSourceKind = () => 'video'
+    window.fetchWorks = vi.fn(async () => [{ id: 'W9', title: '' }])
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    presentPlaylistDetail({ owner: pane, host: el, playlist, editing: true, generation: 1 })
+    await vi.waitFor(() => expect(window.fetchWorks).toHaveBeenCalled())
+    const search = el.querySelector<HTMLInputElement>('#prks-playlist-add-search')!
+    search.value = 'untitled'
+    search.dispatchEvent(new Event('input'))
+    search.dispatchEvent(new FocusEvent('focus'))
+    await vi.waitFor(() => expect(el.querySelector('#prks-playlist-add-results button')).not.toBeNull())
+    expect(el.querySelector('#prks-playlist-add-results')?.textContent).toContain('Untitled')
+  })
+
   it('opens the unavailable catalogue message in the add-video panel', async () => {
     window.prksTabContextOwnsEntityRoute = () => true
     window.prksOfflineRuntimeState = () => 'offline'
@@ -525,6 +544,17 @@ describe('Playlists route surface', () => {
     expect(el.textContent).not.toContain('No videos found')
     expect(el.querySelector('#prks-playlist-edit-title')).not.toBeNull()
     expect(el.querySelector<HTMLInputElement>('#prks-playlist-edit-title')?.value).toBe('Draft title')
+
+    window.addWorkToPlaylist = vi.fn(async () => null)
+    el.querySelector<HTMLButtonElement>('.prks-playlist-add-result button')!.click()
+    const status = () => el.querySelector('#prks-playlist-add-status')?.textContent
+    await vi.waitFor(() => expect(status()).toBe('Added.'))
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      await vi.waitFor(() => expect(status()).toContain('⟦'))
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
   })
 
   it('discards a catalogue that finishes after this detail no longer owns the route', async () => {

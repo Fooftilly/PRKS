@@ -14,6 +14,7 @@
 const path = require('path');
 
 const rootDir = path.resolve(__dirname, '../..');
+require(path.join(rootDir, 'frontend/js/i18n.js'));
 require(path.join(rootDir, 'frontend/js/navigation.js'));
 const env = require('./lib/workspace_persistence_env.js');
 

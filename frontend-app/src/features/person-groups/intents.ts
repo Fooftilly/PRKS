@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import type { InjectionKey } from 'vue'
 import type { EditStatus } from '../../components/edit-status'
 import type { PersonGroupFieldDraft } from './types'
@@ -123,13 +124,13 @@ export function browserPersonGroupIntents(owner: PersonGroupIntentOwner | null |
 
     async save(groupId, draft, baseline, session) {
       const save = window.savePersonGroupEditor
-      if (typeof save !== 'function') return { ok: false, kind: 'error', message: 'Could not save this group.' }
+      if (typeof save !== 'function') return { ok: false, kind: 'error', message: t('personGroups.detail.couldNotSave') }
       return save(owner, groupId, draft, baseline, session)
     },
 
     async remove(groupId, session) {
       const remove = window.deletePersonGroupEditor
-      if (typeof remove !== 'function') return { ok: false, kind: 'error', message: 'Could not delete this group.' }
+      if (typeof remove !== 'function') return { ok: false, kind: 'error', message: t('personGroups.detail.couldNotDelete') }
       return (await remove(owner, groupId, session)) ?? { ok: true, quiet: true }
     },
 

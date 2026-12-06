@@ -7,6 +7,9 @@
  * target's value; that answer is sent only when it is `target`.
  */
 import type { MergeAnswer, WorkMergePreview } from '../../api/work-merge'
+import { isWorkStatus } from '../../domain/work-status'
+import { roleLabel, workStatusLabel } from '../../domain/labels'
+import { formatters, t, type PlainMessageKey } from '../../i18n'
 
 export interface MergeOption {
   value: MergeAnswer
@@ -62,36 +65,40 @@ export interface MergeWorkRow {
   manifestation_count?: number | null
 }
 
-const FIELD_LABELS: Record<string, string> = { title: 'Title', abstract: 'Abstract' }
-
-function noteLabel(kind: string): string {
-  return kind === 'research' ? 'Research Notes' : kind === 'private' ? 'Reminders' : kind
+function fieldName(field: string): string {
+  return field === 'title' ? t('workMerge.field.title') : field === 'abstract' ? t('workMerge.field.abstract') : field
 }
 
-function plural(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`
+function noteLabel(kind: string): string {
+  return kind === 'research' ? t('workMerge.label.researchNotes') : kind === 'private' ? t('workMerge.label.reminders') : kind
 }
 
 function quoted(value: string): string {
-  return value ? `“${value}”` : '(none)'
+  return value ? t('workMerge.quoted', { value }) : t('workMerge.none')
+}
+
+function statusText(value: string): string {
+  return isWorkStatus(value) ? workStatusLabel(value) : value
 }
 
 /** One question per decision the plan needs. */
 export function mergeDecisions(preview: WorkMergePreview): MergeDecision[] {
   const sides = (source: string, target: string): MergeOption[] => [
-    { value: 'target', label: `Keep ${preview.target.title || 'the target'}’s`, detail: target },
-    { value: 'source', label: `Keep ${preview.source.title || 'this file'}’s`, detail: source },
+    { value: 'target', label: t('workMerge.keepSide', { title: preview.target.title || t('workMerge.theTarget') }), detail: target },
+    { value: 'source', label: t('workMerge.keepSide', { title: preview.source.title || t('workMerge.thisFile') }), detail: source },
   ]
   return preview.choices.map((name): MergeDecision => {
     if (name === 'folder') {
-      return { name, label: 'Folder', options: sides(preview.folder.source?.title ?? '', preview.folder.target?.title ?? '') }
+      return { name, label: t('workMerge.label.folder'), options: sides(preview.folder.source?.title ?? '', preview.folder.target?.title ?? '') }
     }
     if (name === 'playlist') {
-      return { name, label: 'Playlist', options: sides(preview.playlist.source?.title ?? '', preview.playlist.target?.title ?? '') }
+      return { name, label: t('workMerge.label.playlist'), options: sides(preview.playlist.source?.title ?? '', preview.playlist.target?.title ?? '') }
     }
-    if (name === 'status') return { name, label: 'Progress', options: sides(preview.status.source, preview.status.target) }
+    if (name === 'status') {
+      return { name, label: t('workMerge.label.status'), options: sides(statusText(preview.status.source), statusText(preview.status.target)) }
+    }
     if (name === 'author_text') {
-      return { name, label: 'Author text', options: sides(preview.author_text.source, preview.author_text.target) }
+      return { name, label: t('workMerge.label.authorText'), options: sides(preview.author_text.source, preview.author_text.target) }
     }
     const kind = name.startsWith('note:') ? name.slice(5) : name
     const note = preview.notes[kind]
@@ -99,7 +106,7 @@ export function mergeDecisions(preview: WorkMergePreview): MergeDecision[] {
     const excerpt = (side: 'source' | 'target') => {
       if (!note) return ''
       const { chars, excerpt: start, text } = note[side]
-      return start !== text ? `${start}… (the first ${Array.from(start).length} of ${chars} characters)` : start
+      return start !== text ? t('workMerge.excerpt', { start, shown: Array.from(start).length, count: chars }) : start
     }
     const partial = !!note && (note.source.excerpt !== note.source.text || note.target.excerpt !== note.target.text)
     return {
@@ -107,7 +114,7 @@ export function mergeDecisions(preview: WorkMergePreview): MergeDecision[] {
       label: noteLabel(kind),
       options: [
         ...sides(excerpt('source'), excerpt('target')),
-        { value: 'both', label: 'Keep both', detail: 'The target’s text, then this file’s, with a rule between them.' },
+        { value: 'both', label: t('workMerge.keepBoth'), detail: t('workMerge.keepBothDetail') },
       ],
       ...(partial && note ? { compare: { source: note.source.text, target: note.target.text } } : {}),
     }
@@ -118,7 +125,7 @@ export function mergeDecisions(preview: WorkMergePreview): MergeDecision[] {
 export function workDetail(row: MergeWorkRow): string {
   const authors = String(row.linked_authors || row.author_text || '').trim()
   const count = typeof row.manifestation_count === 'number' && row.manifestation_count > 1
-    ? plural(row.manifestation_count, 'Version', 'Versions') : ''
+    ? t('workMerge.versionCount', { count: row.manifestation_count }) : ''
   return [authors, String(row.year ?? '').trim(), String(row.doc_type || '').trim(), count, String(row.id)]
     .filter(Boolean).join(' · ')
 }
@@ -127,17 +134,17 @@ export function workDetail(row: MergeWorkRow): string {
 export function mergeVersionChoices(preview: WorkMergePreview): MergeVersionGroup[] {
   const groups = new Map<string, MergeVersionGroup>()
   for (const entry of preview.versions.frozen) {
-    const field = (FIELD_LABELS[entry.field] ?? entry.field).toLowerCase()
+    const field = fieldName(entry.field)
     let group = groups.get(entry.manifestation_id)
     if (!group) {
-      group = { manifestation_id: entry.manifestation_id, label: `Version ${entry.manifestation_id}`, choices: [] }
+      group = { manifestation_id: entry.manifestation_id, label: t('workMerge.version', { id: entry.manifestation_id }), choices: [] }
       groups.set(entry.manifestation_id, group)
     }
     group.choices.push({
       choice: entry.choice,
       field: entry.field,
-      inherit: `Show the target’s ${field} ${quoted(entry.target_value)}`,
-      keep: `Unchecked, this Version keeps ${quoted(entry.value)} as its own ${field}.`,
+      inherit: t('workMerge.inherit', { field, value: quoted(entry.target_value) }),
+      keep: t('workMerge.keepOwn', { field, value: quoted(entry.value) }),
     })
   }
   for (const group of groups.values()) {
@@ -148,28 +155,35 @@ export function mergeVersionChoices(preview: WorkMergePreview): MergeVersionGrou
 
 /** What moves, in short sentences, for the summary list. */
 export function mergeSummary(preview: WorkMergePreview): string[] {
+  const list = (items: string[]): string => formatters().list(items, 'unit')
   const lines = [
-    `${plural(preview.versions.moved, 'Version', 'Versions')} with ${plural(preview.versions.files, 'file', 'files')} move to ${quoted(preview.target.title)}.`,
+    t('workMerge.summary.moved', {
+      versions: t('workMerge.versionCount', { count: preview.versions.moved }),
+      count: preview.versions.files,
+      target: quoted(preview.target.title),
+    }),
   ]
-  if (preview.tags.added.length) lines.push(`Tags added: ${preview.tags.added.map((tag) => tag.name).join(', ')}.`)
+  if (preview.tags.added.length) lines.push(t('workMerge.summary.tags', { tags: list(preview.tags.added.map((tag) => tag.name)) }))
   if (preview.roles.moved.length) {
-    lines.push(`People added: ${preview.roles.moved.map((row) => `${row.name} (${row.role_type})`).join(', ')}.`)
+    const people = preview.roles.moved.map((row) => t('workMerge.summary.person', { name: row.name, role: roleLabel(row.role_type) }))
+    lines.push(t('workMerge.summary.people', { people: list(people) }))
   }
   if (preview.citations.arguments.length) {
-    lines.push(`${plural(preview.citations.arguments.length, 'Argument', 'Arguments')} will cite the target.`)
+    lines.push(t('workMerge.summary.arguments', { count: preview.citations.arguments.length }))
   }
   const argumentNames = new Map(preview.citations.arguments.map((row) => [row.id, row.name]))
   for (const entry of preview.citations.collapsed) {
     const name = argumentNames.get(entry.argument_id)
-    const pages = entry.pages ? `pages ${quoted(entry.pages)}` : 'no pages'
-    lines.push(`${name ? `${quoted(name)} (${entry.argument_id})` : entry.argument_id} cites both files with ${pages}: `
-      + 'one citation is dropped and the earlier one stays.')
+    const argument = name ? t('workMerge.summary.argument', { name: quoted(name), id: entry.argument_id }) : entry.argument_id
+    lines.push(entry.pages
+      ? t('workMerge.summary.collapsedPages', { argument, pages: quoted(entry.pages) })
+      : t('workMerge.summary.collapsedNoPages', { argument }))
   }
   for (const entry of preview.versions.shows_target) {
-    lines.push(`A moved Version has no ${entry.field} of its own, so it will show the target’s ${quoted(entry.target_value)}.`)
+    lines.push(t('workMerge.summary.showsTarget', { field: fieldName(entry.field), value: quoted(entry.target_value) }))
   }
-  if (preview.imported_items) lines.push(`${plural(preview.imported_items, 'imported upload', 'imported uploads')} will point at the target.`)
-  lines.push(`Links to ${quoted(preview.source.title)} will open the target.`)
+  if (preview.imported_items) lines.push(t('workMerge.summary.imported', { count: preview.imported_items }))
+  lines.push(t('workMerge.summary.links', { source: quoted(preview.source.title) }))
   return lines
 }
 
@@ -191,17 +205,17 @@ export function mergeAnswers(
   return out
 }
 
-const REFUSALS: Record<string, string> = {
-  MERGE_SAME_WORK: 'A file cannot be merged into itself.',
-  ENTITY_NOT_FOUND: 'That file no longer exists.',
-  WORK_MERGED: 'That file was already merged into another one.',
-  MERGE_BLOCKED: 'These files cannot be merged yet: a person is credited differently on each.',
-  MERGE_PLAN_CHANGED: 'The files changed since this preview. Review the new preview, then merge again.',
-  MERGE_CHOICE_REQUIRED: 'Choose what to keep for every difference.',
-  MERGE_NOTE_TOO_LONG: 'The joined notes would be too long. Keep one of them.',
-  MERGE_ATTEMPT_CLOSED: 'This merge was stopped before it ran. Nothing was merged. Try again.',
+const REFUSALS: Record<string, PlainMessageKey> = {
+  MERGE_SAME_WORK: 'workMerge.refusal.same',
+  ENTITY_NOT_FOUND: 'workMerge.refusal.notFound',
+  WORK_MERGED: 'workMerge.refusal.merged',
+  MERGE_BLOCKED: 'workMerge.refusal.blocked',
+  MERGE_PLAN_CHANGED: 'workMerge.refusal.planChanged',
+  MERGE_CHOICE_REQUIRED: 'workMerge.refusal.choiceRequired',
+  MERGE_NOTE_TOO_LONG: 'workMerge.refusal.noteTooLong',
+  MERGE_ATTEMPT_CLOSED: 'workMerge.refusal.closed',
 }
 
 export function mergeRefusalMessage(code: string | null | undefined): string {
-  return (code && REFUSALS[code]) || 'PRKS could not complete the merge. Check your connection and try again.'
+  return t(code && Object.hasOwn(REFUSALS, code) ? REFUSALS[code] : 'workMerge.refusal.failed')
 }

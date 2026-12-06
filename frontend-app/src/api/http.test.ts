@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { PrksApiError, isAbortError, prksApiRequest, prksCoordinatedMutation } from './http'
+import { PrksApiError, isAbortError, prksApiRequest, prksCoordinatedMutation, serverExplanation } from './http'
 import { installCoordinator, removeCoordinator } from './coordinator.fixtures'
 
 afterEach(() => {
@@ -33,6 +33,21 @@ describe('prksApiRequest', () => {
       expect(apiError.message).toBe('unavailable')
       expect(apiError.message).not.toContain('nope')
     }
+  })
+
+  it('tells a server explanation from text this client made up', async () => {
+    const answer = async (response: Response): Promise<unknown> => {
+      vi.stubGlobal('fetch', vi.fn(async () => response))
+      return prksApiRequest('/api/works/import').catch((error: unknown) => error)
+    }
+    const proxy = await answer(new Response('<html>Too large</html>', { status: 413 }))
+    expect(proxy).toBeInstanceOf(PrksApiError)
+    expect((proxy as PrksApiError).local).toBe(true)
+    expect(serverExplanation(proxy)).toBe('')
+    const explained = await answer(new Response(JSON.stringify({ error: 'File too large.' }), { status: 413 }))
+    expect(serverExplanation(explained)).toBe('File too large.')
+    expect(serverExplanation(new PrksApiError('Could not read the answer.', 200, 'invalid_response'))).toBe('')
+    expect(serverExplanation(new TypeError('Failed to fetch'))).toBe('')
   })
 
   it('passes AbortSignal through and does not wrap abort', async () => {

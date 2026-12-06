@@ -56,6 +56,9 @@ const USER_ATTRIBUTES = new Set([
   'legend',
   'summary',
   'tooltip',
+  'busy-label',
+  'sub',
+  'action-label',
 ])
 const USER_PROPERTIES = new Set([
   'textContent',
@@ -88,6 +91,8 @@ const USER_OBJECT_KEYS = new Set([
   'legend',
   'summary',
   'detail',
+  'busyLabel',
+  'actionLabel',
 ])
 const DIALOG_CALL = /^(alert|confirm|prompt|prks\w*(Alert|Confirm|Prompt|Announce)\w*)$/
 const HTML_ATTRIBUTE = /\b(title|aria-label|aria-description|placeholder|alt)\s*=\s*"([^"]*)"/g
@@ -305,7 +310,7 @@ export function scannedFiles(root = repoRoot) {
     const r = rel(p)
     return (
       /\.(ts|vue)$/.test(r) &&
-      !/\.(test|stories|d)\.ts$/.test(r) &&
+      !/\.(test|stories|fixtures|d)\.ts$/.test(r) &&
       !r.includes('/test-support/') &&
       !r.startsWith('frontend-app/src/i18n/') &&
       !r.startsWith('frontend-app/src/api/generated/')

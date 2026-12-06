@@ -45,5 +45,11 @@
     "saveError": "Save error",
     "saving": "Saving",
     "drafting": "Drafting"
+  },
+  "refusedChanges": {
+    "notSaved": "Not saved",
+    "more_one": "{{count}} more change was not saved.",
+    "more_other": "{{count}} more changes were not saved.",
+    "review": "Review in Diagnostics"
   }
 }

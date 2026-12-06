@@ -145,11 +145,11 @@ describe('Saved View dialog rules', () => {
     })
     expect(await saveSavedView(stateFromOpening({ name: 'X' }), lost)).toEqual({
       status: 'failed',
-      message: SAVED_VIEW_CREATE_FAILURE,
+      message: SAVED_VIEW_CREATE_FAILURE(),
     })
     expect(await saveSavedView(stateFromOpening({ viewId: 'SV-1', baseRevision: 0, name: 'X' }), lost)).toEqual({
       status: 'failed',
-      message: SAVED_VIEW_UPDATE_FAILURE,
+      message: SAVED_VIEW_UPDATE_FAILURE(),
     })
   })
 
@@ -161,7 +161,7 @@ describe('Saved View dialog rules', () => {
       read: vi.fn(async () => ({ revision: 6 })),
     })
     const outcome = await saveSavedView(stateFromOpening({ viewId: 'SV-1', baseRevision: 4, name: 'Mine' }), d)
-    expect(outcome).toEqual({ status: 'conflict', message: SAVED_VIEW_CHANGED_ELSEWHERE, baseRevision: 6 })
+    expect(outcome).toEqual({ status: 'conflict', message: SAVED_VIEW_CHANGED_ELSEWHERE(), baseRevision: 6 })
     expect(d.update).toHaveBeenCalledWith('SV-1', expect.objectContaining({ name: 'Mine' }), 4)
     expect(d.read).toHaveBeenCalledWith('SV-1')
 
@@ -172,7 +172,7 @@ describe('Saved View dialog rules', () => {
     })
     expect(await saveSavedView(stateFromOpening({ viewId: 'SV-1', name: 'No base' }), deps())).toEqual({
       status: 'failed',
-      message: SAVED_VIEW_UPDATE_FAILURE,
+      message: SAVED_VIEW_UPDATE_FAILURE(),
     })
   })
 })

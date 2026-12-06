@@ -3,6 +3,7 @@ import os
 import json
 import subprocess
 import unittest
+from tests.english_messages import with_english
 
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -12,7 +13,8 @@ _CSS = os.path.join(_PROJECT_DIR, "frontend", "css", "style.css")
 
 def _read(path: str) -> str:
     with open(path, encoding="utf-8") as fh:
-        return fh.read()
+        text = fh.read()
+    return with_english(text) if "frontend-app" in str(path) else text
 
 
 def _extract_function(src: str, name: str) -> str:
@@ -105,7 +107,7 @@ class FrontendPeopleTests(unittest.TestCase):
         self.assertIn(':href="`#/people/groups/${encodeURIComponent(group.id)}`"', vue)
         self.assertIn("Edit relationships", vue)
         self.assertIn("person-profile__works-action", vue)
-        self.assertIn("projection.worksEditing ? 'Done'", vue)
+        self.assertIn("projection.worksEditing ? t('Done')", vue)
         self.assertNotIn("toUpperCase()", vue)
         self.assertIn("join(' · ')", view)
         self.assertNotIn("${credit} (${roleList.join(', ')})", view)

@@ -11,6 +11,7 @@ const fs = require('fs');
 const vm = require('vm');
 
 const rootDir = path.resolve(__dirname, '../..');
+require(path.join(rootDir, 'frontend/js/i18n.js'));
 const nav = require(path.join(rootDir, 'frontend/js/navigation.js'));
 require(path.join(rootDir, 'frontend/js/workspace-tree.js'));
 const wsApi = require(path.join(rootDir, 'frontend/js/workspace-tabs.js'));

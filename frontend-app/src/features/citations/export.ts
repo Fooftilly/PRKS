@@ -7,7 +7,7 @@
  * page from a Blob: nothing is uploaded or fetched from elsewhere.
  */
 import { CITATION_EXPORT_MAX, fetchBibtex, fetchCslItems } from '../../api/citations'
-import { PrksApiError } from '../../api/http'
+import { PrksApiError, serverExplanation } from '../../api/http'
 import { settleBibtexProfile } from './bibtex-profile'
 import { formatCitations } from './engine'
 import { libraryCitationStyle } from './styles'
@@ -77,8 +77,8 @@ async function explained<T>(read: () => Promise<T>): Promise<T> {
   try {
     return await read()
   } catch (error) {
-    if (error instanceof PrksApiError && error.status === 400 && error.message) {
-      throw new CitationExportError(error.message)
+    if (error instanceof PrksApiError && error.status === 400 && serverExplanation(error)) {
+      throw new CitationExportError(serverExplanation(error))
     }
     throw error
   }

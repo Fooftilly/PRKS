@@ -13,7 +13,7 @@
 import { ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { MAX_CSL_BYTES, deleteImportedStyle, importStyle } from '../../api/citation-styles'
-import { PrksApiError } from '../../api/http'
+import { PrksApiError, serverExplanation } from '../../api/http'
 import { importedStyles, loadImportedStyles } from '../citations/styles'
 import { settingsActiveCategory } from './navigation'
 import { NO_TEXT, t, type LiveText } from '../../i18n'
@@ -32,7 +32,7 @@ const error = shallowRef<LiveText>(NO_TEXT)
 const listError = shallowRef<LiveText>(NO_TEXT)
 
 function messageOf(caught: unknown): string {
-  if (caught instanceof PrksApiError && caught.status >= 400 && caught.status < 500) return caught.message
+  if (caught instanceof PrksApiError && caught.status >= 400 && caught.status < 500 && serverExplanation(caught)) return serverExplanation(caught)
   return t('settings.export.imported.unreachable')
 }
 

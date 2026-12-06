@@ -1,0 +1,14 @@
+{
+  "aliases": "Aliases",
+  "editFor": "Edit aliases for {{name}}",
+  "canonical": "Canonical name: {{name}}",
+  "none": "No aliases yet.",
+  "remove": "Remove alias",
+  "new": "New alias",
+  "newPlaceholder": "New alias…",
+  "add": "Add alias",
+  "error": {
+    "add": "Could not add alias.",
+    "remove": "Could not remove alias."
+  }
+}

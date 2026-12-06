@@ -1,6 +1,9 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { importFormat, parseImportPreview, parseImportResult } from '../../api/works-import'
+import { bundledCatalogs } from '../../i18n/catalog'
+import { createI18nRuntime } from '../../i18n/runtime'
+import { installLocaleReactivity } from '../../i18n/vue'
 import CitationImport from './CitationImport.vue'
 
 afterEach(() => {
@@ -148,6 +151,40 @@ describe('CitationImport', () => {
     expect(wrapper.find('[data-citation-import-review]').exists()).toBe(false)
   })
 
+  it('repaints a local file error when the language changes', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => answer(200, PREVIEW)))
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      const wrapper = mount(CitationImport)
+      await choose(wrapper, 'cafe.bib', new Uint8Array([0x40, 0xe9]))
+      expect(wrapper.get('[data-citation-import-error]').text()).toContain('⟦')
+      window.prksI18n!.setPreference('en')
+      await flushPromises()
+      expect(wrapper.get('[data-citation-import-error]').text()).toBe(
+        'cafe.bib is not UTF-8 text. Save it as UTF-8 and choose it again. Nothing was imported.')
+      wrapper.unmount()
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
+  })
+
+  it('words a refusal without a PRKS explanation in its own catalog message', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) =>
+      url === '/api/works/import-preview' ? answer(200, PREVIEW) : new Response('<html>Too large</html>', { status: 413 })))
+    const wrapper = mount(CitationImport)
+    await choose(wrapper)
+    await wrapper.get('[data-citation-import-run]').trigger('click')
+    await flushPromises()
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      await flushPromises()
+      expect(wrapper.get('[data-citation-import-error]').text()).toContain('⟦')
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
+    wrapper.unmount()
+  })
+
   it('retries an import PRKS did not confirm with the same key and choice', async () => {
     for (const reply of [() => { throw new TypeError('offline') }, () => answer(502, {}), () => answer(200, { created: 'x' })]) {
       let lost = true
@@ -245,5 +282,41 @@ describe('CitationImport', () => {
       wrapper.unmount()
     }
     expect(marks).toHaveBeenCalledTimes(3)
+  })
+
+  it('names a duplicate entry in plain digits, as the failure lines do', async () => {
+    const original = window.prksI18n
+    const runtime = createI18nRuntime({
+      catalogs: { en: bundledCatalogs().en! },
+      locales: [{ code: 'en', nativeName: 'English', dir: 'ltr' }],
+      storage: null,
+      languages: () => ['ar-EG'],
+    })
+    window.prksI18n = runtime
+    installLocaleReactivity(runtime)
+    try {
+      const preview = { format: 'bibtex', entries: [entry(12, 'Twelve'), entry(13, 'Again', { duplicate_of_entry: 12 })], errors: [] }
+      vi.stubGlobal('fetch', vi.fn(async () => answer(200, preview)))
+      const wrapper = mount(CitationImport)
+      await choose(wrapper)
+      expect(wrapper.get('[data-citation-import-entry="13"] [data-citation-import-duplicate]').text()).toContain('12')
+      wrapper.unmount()
+    } finally {
+      window.prksI18n = original
+    }
+  })
+
+  it('keeps the file extensions unchanged in a translated button', async () => {
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      const wrapper = mount(CitationImport)
+      const label = wrapper.get('[data-citation-import-choose]').text()
+      expect(label).toContain('⟦')
+      expect(label).toContain('.bib')
+      expect(label).toContain('.ris')
+      wrapper.unmount()
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
   })
 })

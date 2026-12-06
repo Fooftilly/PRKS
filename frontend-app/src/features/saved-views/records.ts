@@ -1,5 +1,6 @@
+import { t } from '../../i18n'
 import { MutationObserver, type QueryClient } from '@tanstack/vue-query'
-import { isAbortError, PRKS_API_FALLBACK_ERROR, PrksApiError } from '../../api/http'
+import { isAbortError, serverExplanation } from '../../api/http'
 import {
   createSavedView,
   deleteSavedView,
@@ -12,7 +13,7 @@ import {
 import { prksQueryClient, type PrksQueryMeta } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
 
-const OFFLINE_MESSAGE = 'Saved Views require a connection to PRKS.'
+const OFFLINE_MESSAGE = (): string => t('savedViews.error.offline')
 
 /** Every Saved View read reports its final failure under the classic source. */
 export const SAVED_VIEWS_READ_META: PrksQueryMeta = { clientErrorSource: 'saved-views.fetch' }
@@ -157,14 +158,11 @@ function notifyWrite(): void {
  */
 export function savedViewActionMessage(err: unknown, fallback: string): string {
   if (err instanceof SavedViewOfflineRefusal) return err.message
-  if (err instanceof PrksApiError && err.message.trim() && err.message !== PRKS_API_FALLBACK_ERROR) {
-    return err.message.trim()
-  }
-  return fallback
+  return serverExplanation(err) || fallback
 }
 
 function guardOffline(): void {
-  if (window.prksOfflineGuardMutation?.(OFFLINE_MESSAGE) === true) throw new SavedViewOfflineRefusal()
+  if (window.prksOfflineGuardMutation?.(OFFLINE_MESSAGE()) === true) throw new SavedViewOfflineRefusal()
 }
 
 /** `queryClient` defaults to the page's shared client, resolved on each call. */

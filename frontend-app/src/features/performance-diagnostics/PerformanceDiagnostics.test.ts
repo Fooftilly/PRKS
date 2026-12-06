@@ -119,7 +119,7 @@ describe('PerformanceDiagnostics', () => {
     await flushPromises()
     expect(failure).not.toHaveBeenCalled()
     expect(success).toHaveBeenCalledTimes(1)
-    expect(wrapper.get('#prks-perf-status').text()).toBe('Could not reset performance diagnostics.')
+    expect(wrapper.get('#prks-perf-status').text()).toBe('Could not reset measurements.')
 
     postMode = 'ok'
     success.mockClear()
@@ -130,6 +130,13 @@ describe('PerformanceDiagnostics', () => {
     expect(success).toHaveBeenCalledTimes(2)
     expect(window.prksResetRequestCoordinatorDiagnostics).toHaveBeenCalledTimes(1)
     expect(wrapper.get('#prks-perf-status').text()).toBe('Measurements reset.')
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      await flushPromises()
+      expect(wrapper.get('#prks-perf-status').text()).toContain('⟦')
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
     wrapper.unmount()
   })
 

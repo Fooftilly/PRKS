@@ -1,5 +1,6 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
+import { t } from '../i18n'
 import PrksEditStatus from './PrksEditStatus.vue'
 
 describe('PrksEditStatus', () => {
@@ -28,5 +29,22 @@ describe('PrksEditStatus', () => {
     expect(wrapper.find('.prks-op-conflict').exists()).toBe(false)
     expect(wrapper.get('.prks-status--danger').text()).toBe('Error')
     expect(wrapper.get('[data-prks-edit-status-message]').text()).toBe('Name is required.')
+  })
+
+  it('repaints a local message when the language changes and keeps a server message as sent', async () => {
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      const local = mount(PrksEditStatus, {
+        props: { status: { kind: 'error', message: () => t('playlists.detail.titleRequired') } },
+      })
+      const server = mount(PrksEditStatus, { props: { status: { kind: 'error', message: 'Name is taken.' } } })
+      expect(local.get('[data-prks-edit-status-message]').text()).toContain('⟦')
+      window.prksI18n!.setPreference('en')
+      await flushPromises()
+      expect(local.get('[data-prks-edit-status-message]').text()).toBe('Title is required.')
+      expect(server.get('[data-prks-edit-status-message]').text()).toBe('Name is taken.')
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
   })
 })

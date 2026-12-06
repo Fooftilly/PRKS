@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { t } from '../../i18n'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { t, type LiveText } from '../../i18n'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
-import { PrksApiError } from '../../api/http'
+import { PrksApiError, serverExplanation } from '../../api/http'
 import { LOOKUP_FIELDS, LOOKUP_SERVICES, lookupMetadata, type LookupField, type LookupKind, type LookupResult } from '../../api/metadata-lookup'
 import { lookupDateConflict, lookupRows } from './metadata-lookup'
 
@@ -29,7 +29,8 @@ const emit = defineEmits<{
 }>()
 
 const busy = ref(false)
-const error = ref('')
+const error = shallowRef<string | LiveText>('')
+const errorText = computed(() => (typeof error.value === 'function' ? error.value() : error.value))
 const result = ref<LookupResult | null>(null)
 const chosen = ref<Set<LookupField>>(new Set())
 let controller: AbortController | null = null
@@ -64,12 +65,11 @@ async function run(): Promise<void> {
     if (mine.signal.aborted) return
     result.value = found
     chosen.value = new Set(rows.value.filter((row) => row.preselected).map((row) => row.field))
-    if (!rows.value.length) error.value = t('work.lookup.nothing', { service: service.value.name })
+    const name = service.value.name
+    if (!rows.value.length) error.value = () => t('work.lookup.nothing', { service: name })
   } catch (caught) {
     if (mine.signal.aborted) return
-    error.value = caught instanceof PrksApiError && caught.status > 0 && caught.message
-      ? caught.message
-      : t('work.lookup.offline')
+    error.value = (caught instanceof PrksApiError && caught.status > 0 && serverExplanation(caught)) || (() => t('work.lookup.offline'))
   } finally {
     if (controller === mine) busy.value = false
   }
@@ -123,7 +123,7 @@ onBeforeUnmount(() => controller?.abort())
     <span :id="`${idPrefix}-lookup-${kind}-note`" class="prks-field__help prks-metadata-lookup__note">
       {{ t('work.lookup.note', service) }}
     </span>
-    <PrksInlineMessage v-if="error" tone="error" status data-metadata-lookup-error>{{ error }}</PrksInlineMessage>
+    <PrksInlineMessage v-if="errorText" tone="error" status data-metadata-lookup-error>{{ errorText }}</PrksInlineMessage>
     <div
       v-if="result && rows.length"
       class="prks-metadata-lookup__review"

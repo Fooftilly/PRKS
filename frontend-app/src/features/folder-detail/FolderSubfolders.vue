@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUpdated, ref } from 'vue'
 import FolderTreeNode from '../folder-library/FolderTreeNode.vue'
+import { t } from '../../i18n'
 import { folderSubfolderNodes } from '../folder-library/tree'
 import { refreshFolderIcons } from '../folder-library/tree-icons'
 
@@ -21,7 +22,7 @@ onUpdated(paintIcons)
 
 <template>
   <template v-if="nodes.length">
-    <div class="prks-page-header page-header"><h3>Subfolders</h3></div>
+    <div class="prks-page-header page-header"><h3>{{ t('folders.detail.subfolders') }}</h3></div>
     <div ref="listEl" class="prks-folder-tree prks-folder-tree--detail-subfolders" role="list">
       <FolderTreeNode
         v-for="node in nodes"
