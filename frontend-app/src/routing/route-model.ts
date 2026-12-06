@@ -588,7 +588,8 @@ export function defaultRouteLabelKind(hash: unknown, label: string): 'route' | '
   const runtime = i18nRuntime()
   // A cached i18n.js from an older build may lack `english`; the stored title then stays as it is.
   if (typeof runtime.english !== 'function') return null
-  const matches = (key: PlainMessageKey) => label === runtime.t(key) || label === runtime.english(key)
+  // A cached i18n.js without the key answers the key itself, and a tab may have stored it.
+  const matches = (key: PlainMessageKey) => label === key || label === runtime.t(key) || label === runtime.english(key)
   if (matches(keys.route)) return 'route'
   return matches(keys.loading) ? 'loading' : null
 }

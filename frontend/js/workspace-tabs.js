@@ -341,7 +341,7 @@
             const route = canonical(record && record.route);
             let title = record && typeof record.title === 'string' ? record.title : '';
             title = title.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
-            let titleBuiltIn = 'loading';
+            let titleBuiltIn = record && record.titleKind === 'route' ? 'route' : 'loading';
             if (title) {
                 // A failed label lookup keeps the stored title; it never discards the layout.
                 try {

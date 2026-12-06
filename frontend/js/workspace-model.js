@@ -1009,13 +1009,13 @@ var prksWorkspaceModel = (function(exports) {
 		}
 		return false;
 	}
-	function tabOut(id, route, title, icon) {
+	function tabOut(id, route, title, titleKind, icon) {
 		const t = cleanTitle(title);
 		const i = cleanIcon(icon);
 		return {
 			id,
 			route,
-			...t ? { title: t } : {},
+			...t ? { title: t } : titleKind === "route" ? { titleKind } : {},
 			...i ? { icon: i } : {}
 		};
 	}
@@ -1057,7 +1057,7 @@ var prksWorkspaceModel = (function(exports) {
 		const tabs = [];
 		for (const tab of state.tabs) {
 			if (!tab || !isPersistedTabId(tab.id) || !isPersistedRoute(tab.route)) return null;
-			tabs.push(tabOut(tab.id, tab.route, tab.title, tab.icon));
+			tabs.push(tabOut(tab.id, tab.route, tab.title, tab.titleKind, tab.icon));
 		}
 		const mainTabId = String(state.mainTabId);
 		const secondaryTree = treeOut(state.secondaryTree);
@@ -1117,7 +1117,8 @@ var prksWorkspaceModel = (function(exports) {
 			if (!isPlain(tab) || !isPersistedTabId(tab.id) || byId.has(tab.id)) return MALFORMED;
 			if (!isPersistedRoute(tab.route)) return MALFORMED;
 			if (checks.routeKnown && !checks.routeKnown(tab.route)) return MALFORMED;
-			byId.set(tab.id, tabOut(tab.id, tab.route, tab.title, tab.icon));
+			if (tab.titleKind !== void 0 && tab.titleKind !== "route") return MALFORMED;
+			byId.set(tab.id, tabOut(tab.id, tab.route, tab.title, tab.titleKind, tab.icon));
 		}
 		const mainTabId = raw.mainTabId;
 		if (!byId.has(mainTabId)) return MALFORMED;

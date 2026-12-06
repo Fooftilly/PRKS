@@ -177,10 +177,15 @@ export function duplicateName(name: string, taken: readonly string[]): string {
   const stem = Array.from(normalizeWorkspaceName(name))
   const withSuffix = (suffix: string): string =>
     normalizeWorkspaceName(stem.slice(0, MAX_WORKSPACE_NAME_LENGTH - suffix.length).join('').trimEnd() + suffix)
-  const base = withSuffix(t('workspaces.copySuffix'))
-  if (!folded.has(base.toLocaleLowerCase())) return base
+  const copy = t('workspaces.copySuffix')
+  // A cached i18n.js without these keys answers the key itself; a numbered suffix still ends the search.
+  if (copy !== 'workspaces.copySuffix') {
+    const base = withSuffix(copy)
+    if (!folded.has(base.toLocaleLowerCase())) return base
+  }
   for (let n = 2; ; n += 1) {
-    const candidate = withSuffix(t('workspaces.copySuffixN', { n }))
+    const numbered = t('workspaces.copySuffixN', { n })
+    const candidate = withSuffix(numbered === 'workspaces.copySuffixN' ? ` (${n})` : numbered)
     if (!folded.has(candidate.toLocaleLowerCase())) return candidate
   }
 }

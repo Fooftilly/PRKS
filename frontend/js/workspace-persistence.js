@@ -181,7 +181,7 @@
                 if (!tab.titleBuiltIn) return tab;
                 // A built-in title is stored as none, so a restore names the tab in the language then active.
                 changed = true;
-                return Object.assign({}, tab, { title: '' });
+                return Object.assign({}, tab, { title: '', titleKind: tab.titleBuiltIn });
             }
             changed = true;
             const route = lastKnownRoute(tab);

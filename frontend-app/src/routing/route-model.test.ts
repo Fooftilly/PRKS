@@ -110,6 +110,12 @@ describe('defaultRouteLabelKind', () => {
     expect(defaultRouteLabelKind('#/types/article', 'File Type')).toBe('route')
   })
 
+  it('recognizes a message key that a cached runtime stored as the title', () => {
+    expect(defaultRouteLabelKind('#/positions', 'routes.positions.title')).toBe('route')
+    expect(defaultRouteLabelKind('#/people/groups', 'routes.peopleGroups.loading')).toBe('loading')
+    expect(defaultRouteLabelKind('#/works/W-1', 'routes.work.loading')).toBeNull()
+  })
+
   it('keeps record titles and other labels', () => {
     expect(defaultRouteLabelKind('#/works/W-1', 'Work')).toBeNull()
     expect(defaultRouteLabelKind('#/people/P-1', 'File Type')).toBeNull()

@@ -3074,6 +3074,32 @@ async function run() {
         }
     }
 
+    {
+        // A parked tab that had resolved its route title restores that title, not the loading label.
+        const parked = makeHarness({ hash: '#/people/groups' });
+        await parked.ws.navigate('#/people/groups');
+        const groups = parked.ws.snapshot().tabs[0];
+        parked.ws.setResolvedTitleForTab(groups.id, '#/people/groups', nav.prksRouteTitle('#/people/groups'), null, true);
+        await parked.ws.navigate('#/folders', { target: 'new-tab' });
+        const stored = persist.prksSerializeWorkspaceSnapshot(parked.ws.snapshot());
+        const storedGroups = stored.tabs.find(function (t) { return t.route === '#/people/groups'; });
+        assertEq('a resolved built-in title is stored as its kind', storedGroups.titleKind, 'route');
+        assertEq('a resolved built-in title is stored without text', storedGroups.title, undefined);
+        const restored = createPrksWorkspaceTabs({
+            parseRoute: nav.prksParseRoute,
+            routeLoadingTitle: nav.prksRouteLoadingTitle,
+            routeTitle: nav.prksRouteTitle,
+            defaultRouteLabelKind: nav.prksDefaultRouteLabelKind,
+            routeTabIcon: nav.prksRouteTabIcon,
+            historyAdapter: makeHistory('#/folders'),
+            loadSnapshot: function () { return jsonClone(stored); },
+        });
+        restored.bootstrap('#/folders');
+        const back = restored.snapshot().tabs.find(function (t) { return t.route === '#/people/groups'; });
+        assertEq('a parked resolved tab restores its route title', back.title, 'Groups');
+        assertEq('a parked resolved tab keeps its kind', back.titleBuiltIn, 'route');
+    }
+
     console.log('\n' + passed + ' passed, ' + failed + ' failed');
     process.exit(failed ? 1 : 0);
 }
