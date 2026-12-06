@@ -492,7 +492,6 @@ class AnswerTests(WorksAnswerTestCase):
             {"id": "<W second>", "title": "Second", "last_opened_at": "<ms>", "source_kind": "video",
              "asset_count": 1, "primary_asset_id": "<AS second>", "provider": "youtube"}])
         self.answer(works_fixtures.recent_works(self.db, self.ctx, self.storage, 1), [{"id": "<W first>", "last_opened_at": "<ms>"}])
-        self.answer(works_fixtures.etag_recent(self.db, self.ctx), 'W/"prks-recent-2-<ms>"')
         self.answer(work_commands.detail(self.db, self.ctx, first), {"last_opened_at": "<ms>"})
 
     def test_opening_a_missing_work(self) -> None:

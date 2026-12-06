@@ -43,25 +43,6 @@ def validate_kind(kind) -> str:
     return kind.strip()
 
 
-def _clean_text(raw, *, field: str, required: bool, max_len: int) -> str:
-    if raw is None:
-        if required:
-            raise ResearchError("invalid_%s" % field, "%s is required." % field.capitalize())
-        return ""
-    if not isinstance(raw, str):
-        raise ResearchError("invalid_%s" % field, "%s must be a string." % field.capitalize())
-    if CONTROL_RE.search(raw):
-        raise ResearchError("invalid_%s" % field, "%s contains invalid characters." % field.capitalize())
-    text = raw.strip() if field in ("name", "alias", "pages") else raw
-    if field in ("name", "alias"):
-        text = canonical_concept_name(text) if field != "pages" else text.strip()
-    if required and not text.strip():
-        raise ResearchError("invalid_%s" % field, "%s is required." % field.capitalize())
-    if len(text) > max_len:
-        raise ResearchError("invalid_%s" % field, "%s is too long." % field.capitalize())
-    return text
-
-
 def _concept_name(raw) -> str:
     if not isinstance(raw, str):
         raise ResearchError("invalid_name", "Name must be a string.")

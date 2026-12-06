@@ -115,7 +115,7 @@ class ActorTests(WorksFacadeTestCase):
         unbound = contextvars.Context()
         for call in (lambda: work_commands.catalog(self.db, self.ctx),
                      lambda: works_fixtures.add_work(self.db, self.ctx, self.storage, "Unbound"),
-                     lambda: works_fixtures.etag_recent(self.db, self.ctx)):
+                     lambda: work_commands.recent_browse(self.db, self.ctx)):
             with self.assertRaises(facade_context.NoRequestContext):
                 unbound.run(call)
         self.assertEqual(self.count("works"), 0)
@@ -193,10 +193,8 @@ class LibraryIsolationTests(WorksFacadeTestCase):
         self.assertIsNone(work_commands.thumbnail_fields(self.db, self.ctx, theirs))
         self.assertEqual([w["id"] for w in works_fixtures.summaries_by_ids(self.db, self.ctx, self.storage, [theirs, mine])],
                          [mine])
-        self.assertRegex(works_fixtures.etag_recently_added(self.db, self.ctx), r'^W/"prks-recently-added-1-')
         self.sql("UPDATE prks.works SET last_opened_at = now()")
         self.assertEqual([w["id"] for w in work_commands.recent_browse(self.db, self.ctx)], [mine])
-        self.assertRegex(works_fixtures.etag_recent(self.db, self.ctx), r'^W/"prks-recent-1-')
         with facade_context.acting_as(other.context):
             self.assertEqual(len(work_commands.catalog(self.db, self.ctx)), 2)
 
@@ -385,7 +383,6 @@ class OrderAndPrecisionTests(WorksFacadeTestCase):
             (third, "2026-01-02 03:04:05.123"),
         ])
         self.assertEqual([r["id"] for r in works_fixtures.recent_works(self.db, self.ctx, self.storage, 2)], [second, first])
-        self.assertEqual(works_fixtures.etag_recent(self.db, self.ctx), 'W/"prks-recent-3-2026-01-02 03:04:05.124"')
 
     def test_added_orders_at_second_precision_then_by_id(self) -> None:
         first, second, third = self.three()
@@ -398,8 +395,6 @@ class OrderAndPrecisionTests(WorksFacadeTestCase):
                 (first, "2026-01-02 03:04:05"),
                 (third, "2026-01-02 03:04:05"),
             ])
-        self.assertEqual(works_fixtures.etag_recently_added(self.db, self.ctx),
-                         'W/"prks-recently-added-3-2026-01-02 03:04:06"')
 
     def test_timestamps_render_in_utc_whatever_the_session_zone(self) -> None:
         work_id = works_fixtures.add_work(self.db, self.ctx, self.storage, "Zoned")
@@ -580,7 +575,6 @@ class AnswerTests(WorksAnswerTestCase):
         self.catalog()
         self.assertEqual(work_commands.recent_browse(self.db, self.ctx), [])
         self.assertEqual(works_fixtures.recent_works(self.db, self.ctx, self.storage, 5), [])
-        self.assertEqual(works_fixtures.etag_recent(self.db, self.ctx), 'W/"prks-recent-0-"')
 
     def test_summaries_follow_the_requested_order(self) -> None:
         a = self.add("a", title="A")
@@ -595,7 +589,6 @@ class AnswerTests(WorksAnswerTestCase):
         rows = work_commands.catalog(self.db, self.ctx)
         tag = etags.etag_for_representation("works", rows)
         self.assertRegex(tag, r'^W/"prks-works-8-[0-9a-f]{32}"$')
-        self.answer(works_fixtures.etag_recently_added(self.db, self.ctx), 'W/"prks-recently-added-8-<s>"')
         self.add("later", title="Later")
         self.assertNotEqual(etags.etag_for_representation("works", work_commands.catalog(self.db, self.ctx)), tag)
 
