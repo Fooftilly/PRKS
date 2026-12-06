@@ -836,9 +836,10 @@ disagree with any other surface about pending state if it wanted to.
 | `bulk_update_works(action="set_status")` | **yes, since 2H** | see below |
 | `add_work()` (create, Processing import) | n/a | a new Work starts at revision 0; construction is not a change |
 
-**The bulk action routes each Work through `set_field_on_conn`** inside its
-transaction, so only Works whose Status actually changes advance, and values
-and revisions roll back together. A bulk write that changed the value without
+**The bulk action applies the rule of `set_field_on_conn` to every Work at
+once** (`metadata.set_synced_work_field`) inside its transaction, so only Works
+whose Status actually changes advance, and values and revisions roll back
+together. A bulk write that changed the value without
 the revision would let a device holding the pre-bulk Status compare equal
 revisions and overwrite the newer value.
 
