@@ -574,11 +574,11 @@ def delete_group(scope: LibraryScope, group_id: str) -> bool:
     child_scopes = [(FIELD_SCOPE_TYPE, field_scope(child, "parent_id")) for child in children]
     revisions.lock_many(scope, child_scopes)
     scope.execute(_REPARENT_SQL, {"group_id": group_id, "parent_id": inherited})
-    for scope_type, scope_id in sorted(child_scopes):
-        revisions.advance(scope, scope_type, scope_id)
+    revisions.advance_many(scope, child_scopes)
     # Every field scope advances, a never-edited one (revision 0, no row) too.
-    for key in revisions.lock_many(scope, [(FIELD_SCOPE_TYPE, field_scope(group_id, f)) for f in rules.FIELDS]):
-        revisions.advance(scope, *key)
+    fields = [(FIELD_SCOPE_TYPE, field_scope(group_id, f)) for f in rules.FIELDS]
+    revisions.lock_many(scope, fields)
+    revisions.advance_many(scope, fields)
     scope.execute(_DELETE_SQL, {"group_id": group_id})
     return True
 

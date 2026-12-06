@@ -507,8 +507,8 @@ def delete(scope: LibraryScope, playlist_id: str) -> bool:
     owned = [*fields, (ORDER_SCOPE_TYPE, playlist_id), *((WORK_SCOPE_TYPE, w) for w in members)]
     # A scope no edit touched has no row and reads as revision 0, the base a
     # recreated Playlist starts from: ensured here, it advances with the rest.
-    for scope_type, scope_id in sorted(revisions.lock_many(scope, owned)):
-        revisions.advance(scope, scope_type, scope_id)
+    revisions.lock_many(scope, owned)
+    revisions.advance_many(scope, owned)
     scope.execute(_REMOVE_ITEMS_SQL, {"playlist_id": playlist_id})
     scope.execute(_DELETE_SQL, {"playlist_id": playlist_id})
     return True

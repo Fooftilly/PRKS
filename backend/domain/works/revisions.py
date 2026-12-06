@@ -21,7 +21,7 @@ so a client's stored bases mean the same on both backends.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import LiteralString
+from typing import Any, LiteralString
 
 from backend.domain.identity.library_scope import LibraryScope
 
@@ -39,6 +39,27 @@ _ADVANCE: LiteralString = """
 UPDATE prks.entity_revisions SET revision = revision + 1, updated_at = now()
 WHERE library_id = %(library_id)s AND scope_type = %(scope_type)s AND scope_id = %(scope_id)s
 RETURNING revision
+"""
+# Many scopes of one type at once. The ensure inserts, and the lock takes,
+# rows in sorted order, so overlapping callers queue rather than deadlock.
+# ``= ANY`` keeps the probe an index scan however stale the table statistics.
+_ENSURE_MANY: LiteralString = """
+INSERT INTO prks.entity_revisions (library_id, scope_type, scope_id, revision)
+SELECT %(library_id)s, %(scope_type)s, k.scope_id, 0
+FROM unnest(%(scope_ids)s::text[]) AS k(scope_id)
+ORDER BY k.scope_id COLLATE "C"
+ON CONFLICT DO NOTHING
+"""
+_LOCK_MANY: LiteralString = """
+SELECT scope_type, scope_id, revision FROM prks.entity_revisions
+WHERE library_id = %(library_id)s AND scope_type = %(scope_type)s AND scope_id = ANY(%(scope_ids)s)
+ORDER BY scope_id COLLATE "C"
+FOR UPDATE
+"""
+_ADVANCE_MANY: LiteralString = """
+UPDATE prks.entity_revisions SET revision = revision + 1, updated_at = now()
+WHERE library_id = %(library_id)s AND scope_type = %(scope_type)s AND scope_id = ANY(%(scope_ids)s)
+RETURNING scope_type, scope_id, revision
 """
 _READ: LiteralString = """
 SELECT scope_id, revision FROM prks.entity_revisions
@@ -66,9 +87,39 @@ def lock(scope: LibraryScope, scope_type: str, scope_id: str) -> int:
     return int(row["revision"])
 
 
+def _by_type(scopes: Iterable[tuple[str, str]]) -> list[dict[str, Any]]:
+    """The scopes, sorted, as one ``{scope_type, scope_ids}`` parameter set per type."""
+    grouped: dict[str, list[str]] = {}
+    for scope_type, scope_id in sorted(set(scopes)):
+        grouped.setdefault(scope_type, []).append(scope_id)
+    return [{"scope_type": scope_type, "scope_ids": ids} for scope_type, ids in grouped.items()]
+
+
+def _revisions(rows: Iterable[Any]) -> dict[tuple[str, str], int]:
+    return {(str(row["scope_type"]), str(row["scope_id"])): int(row["revision"]) for row in rows}
+
+
 def lock_many(scope: LibraryScope, scopes: Iterable[tuple[str, str]]) -> dict[tuple[str, str], int]:
-    """Lock several scopes in one fixed (sorted) order."""
-    return {key: lock(scope, *key) for key in sorted(set(scopes))}
+    """Lock several scopes in one fixed (sorted) order; their committed revisions, in that order."""
+    locked: dict[tuple[str, str], int] = {}
+    for params in _by_type(scopes):
+        scope.execute(_ENSURE_MANY, params)
+        rows = scope.execute(_LOCK_MANY, params).fetchall()
+        if len(rows) != len(params["scope_ids"]):  # pragma: no cover - ensured above in this transaction
+            raise RuntimeError("revision row vanished under its lock")
+        locked.update(_revisions(rows))
+    return locked
+
+
+def advance_many(scope: LibraryScope, scopes: Iterable[tuple[str, str]]) -> dict[tuple[str, str], int]:
+    """Advance several scopes this transaction has locked; their new revisions."""
+    advanced: dict[tuple[str, str], int] = {}
+    for params in _by_type(scopes):
+        rows = scope.execute(_ADVANCE_MANY, params).fetchall()
+        if len(rows) != len(params["scope_ids"]):
+            raise RuntimeError("advance_many() needs every scope locked first")
+        advanced.update(_revisions(rows))
+    return dict(sorted(advanced.items()))
 
 
 def advance(scope: LibraryScope, scope_type: str, scope_id: str) -> int:

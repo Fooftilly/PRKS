@@ -183,7 +183,7 @@ class PlaylistSyncFrontendTests(unittest.TestCase):
         discover it was overtaken."""
         body = self.domain_function('delete')
         self.assertIn('*((WORK_SCOPE_TYPE, w) for w in members)', body)
-        self.assertIn('revisions.advance(scope, scope_type, scope_id)', body)
+        self.assertIn('revisions.advance_many(scope, owned)', body)
 
     def test_the_base_is_acknowledged_and_unknown_is_not_empty(self):
         at = self.state.index('async function acknowledgedPlaylistBase(')

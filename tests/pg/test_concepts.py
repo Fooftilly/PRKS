@@ -14,10 +14,9 @@ from __future__ import annotations
 import unicodedata
 from functools import partial
 from typing import Any, Optional
-from unittest import mock
 
 from backend.domain.identity.authorization import AccessRefused
-from backend.domain.identity.library_scope import LibraryScope, library_query
+from backend.domain.identity.library_scope import library_query
 from backend.domain.research import concepts
 from backend.domain.works import notes
 from backend.domain.entity_ids import generate
@@ -30,6 +29,7 @@ from backend.domain.research import concept_commands
 from backend.domain.research import note_commands
 from backend.domain.works import work_commands
 from tests import works_fixtures
+from tests.pg.statements import scoped_statements
 
 
 class ConceptTestCase(OrganizationTestCase):
@@ -391,15 +391,7 @@ class CatalogTests(ConceptTestCase):
         return ids
 
     def catalog_statements(self) -> list[str]:
-        seen: list[str] = []
-        real = LibraryScope.execute
-
-        def record(scope: LibraryScope, query: Any, params: Any = None) -> Any:
-            seen.append(str(query))
-            return real(scope, query, params)
-
-        with mock.patch.object(LibraryScope, "execute", autospec=True, side_effect=record):
-            concept_commands.catalog(self.db, self.ctx)
+        seen = scoped_statements(lambda: concept_commands.catalog(self.db, self.ctx))[1]
         return [query for query in seen if "concept" in query]
 
     def test_child_counts_are_direct_children_once_per_parent(self) -> None:

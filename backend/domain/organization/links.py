@@ -7,9 +7,9 @@ scope per relationship (``work-tag / ["W-…","T-…"]``, ``folder-tag /
 and the decision table compares an operation's base with the current
 revision (a stale base conflicts only when the states differ).
 
-:func:`set_state` is the one writer of a link, as ``set_state`` is on
-SQLite: the relationship operations, the facade's direct edits, and the Tag
-delete and merge all change a link and advance its scope together. Every
+:func:`set_many` is the one writer of links: the relationship operations,
+the direct edits, the bulk Work actions, and the Tag delete and merge all
+change links and advance their scopes together. Every
 caller holds the owner and the Tag first (the package lock order), so the
 link cannot change between the read and the write, and a write that changes
 nothing leaves no revision row behind.
@@ -17,7 +17,7 @@ nothing leaves no revision row behind.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any, LiteralString, Optional
 
@@ -39,8 +39,9 @@ class Link:
     lock_owner_sql: LiteralString
     share_owners_sql: LiteralString
     exists_sql: LiteralString
-    add_sql: LiteralString
-    remove_sql: LiteralString
+    linked_pairs_sql: LiteralString
+    add_pairs_sql: LiteralString
+    remove_pairs_sql: LiteralString
     owners_of_tag_sql: LiteralString
     options_sql: LiteralString
     tags_sql: LiteralString
@@ -69,12 +70,20 @@ ORDER BY id COLLATE "C" FOR KEY SHARE
 SELECT 1 FROM prks.work_tags
 WHERE library_id = %(library_id)s AND work_id = %(owner_id)s AND tag_id = %(tag_id)s
 """,
-    add_sql="""
-INSERT INTO prks.work_tags (library_id, work_id, tag_id) VALUES (%(library_id)s, %(owner_id)s, %(tag_id)s)
+    linked_pairs_sql="""
+SELECT p.owner_id, p.tag_id FROM unnest(%(owner_ids)s::text[], %(tag_ids)s::text[]) AS p(owner_id, tag_id)
+JOIN prks.work_tags wt
+  ON wt.library_id = %(library_id)s AND wt.work_id = p.owner_id AND wt.tag_id = p.tag_id
 """,
-    remove_sql="""
-DELETE FROM prks.work_tags
-WHERE library_id = %(library_id)s AND work_id = %(owner_id)s AND tag_id = %(tag_id)s
+    add_pairs_sql="""
+INSERT INTO prks.work_tags (library_id, work_id, tag_id)
+SELECT %(library_id)s, p.owner_id, p.tag_id
+FROM unnest(%(owner_ids)s::text[], %(tag_ids)s::text[]) AS p(owner_id, tag_id)
+""",
+    remove_pairs_sql="""
+DELETE FROM prks.work_tags wt
+USING unnest(%(owner_ids)s::text[], %(tag_ids)s::text[]) AS p(owner_id, tag_id)
+WHERE wt.library_id = %(library_id)s AND wt.work_id = p.owner_id AND wt.tag_id = p.tag_id
 """,
     owners_of_tag_sql="""
 SELECT work_id AS owner_id FROM prks.work_tags WHERE library_id = %(library_id)s AND tag_id = %(tag_id)s
@@ -120,13 +129,20 @@ ORDER BY id COLLATE "C" FOR KEY SHARE
 SELECT 1 FROM prks.folder_tags
 WHERE library_id = %(library_id)s AND folder_id = %(owner_id)s AND tag_id = %(tag_id)s
 """,
-    add_sql="""
-INSERT INTO prks.folder_tags (library_id, folder_id, tag_id)
-VALUES (%(library_id)s, %(owner_id)s, %(tag_id)s)
+    linked_pairs_sql="""
+SELECT p.owner_id, p.tag_id FROM unnest(%(owner_ids)s::text[], %(tag_ids)s::text[]) AS p(owner_id, tag_id)
+JOIN prks.folder_tags ft
+  ON ft.library_id = %(library_id)s AND ft.folder_id = p.owner_id AND ft.tag_id = p.tag_id
 """,
-    remove_sql="""
-DELETE FROM prks.folder_tags
-WHERE library_id = %(library_id)s AND folder_id = %(owner_id)s AND tag_id = %(tag_id)s
+    add_pairs_sql="""
+INSERT INTO prks.folder_tags (library_id, folder_id, tag_id)
+SELECT %(library_id)s, p.owner_id, p.tag_id
+FROM unnest(%(owner_ids)s::text[], %(tag_ids)s::text[]) AS p(owner_id, tag_id)
+""",
+    remove_pairs_sql="""
+DELETE FROM prks.folder_tags ft
+USING unnest(%(owner_ids)s::text[], %(tag_ids)s::text[]) AS p(owner_id, tag_id)
+WHERE ft.library_id = %(library_id)s AND ft.folder_id = p.owner_id AND ft.tag_id = p.tag_id
 """,
     owners_of_tag_sql="""
 SELECT folder_id AS owner_id FROM prks.folder_tags WHERE library_id = %(library_id)s AND tag_id = %(tag_id)s
@@ -211,21 +227,43 @@ def scoped_owners(scope: LibraryScope, link: Link, tag_id: str) -> set[str]:
     return {str(row["owner_id"]) for row in rows}
 
 
-def set_state(scope: LibraryScope, link: Link, owner_id: str, tag_id: str, present: bool) -> bool:
-    """``set_state``: make the link ``present`` or absent; True when it changed.
+def _pairs(pairs: list[tuple[str, str]]) -> dict[str, list[str]]:
+    return {"owner_ids": [owner for owner, _tag in pairs], "tag_ids": [tag for _owner, tag in pairs]}
 
-    The caller holds the owner and the Tag (the package lock order) and has
-    checked both exist when adding. A change locks the scope (already held by
-    a caller that locked several in order), writes, and advances it.
+
+def linked_pairs(scope: LibraryScope, link: Link, pairs: list[tuple[str, str]]) -> set[tuple[str, str]]:
+    """The ``(owner, tag)`` pairs of ``pairs`` that are linked now."""
+    if not pairs:
+        return set()
+    rows = scope.execute(link.linked_pairs_sql, _pairs(pairs)).fetchall()
+    return {(str(row["owner_id"]), str(row["tag_id"])) for row in rows}
+
+
+def set_many(scope: LibraryScope, link: Link, pairs: Iterable[tuple[str, str]],
+             present: bool) -> list[tuple[str, str]]:
+    """Make many links ``present`` or absent; the ``(owner, tag)`` pairs that changed, sorted.
+
+    The caller holds every owner and Tag (the package lock order) and has
+    checked they exist when adding. The changed links' scopes are locked
+    together in sorted order (already held by a caller that locked them),
+    written and advanced, in a number of statements that does not grow with
+    the pairs.
     """
-    if is_linked(scope, link, owner_id, tag_id) == present:
-        return False
-    scope_id = link.scope_id(owner_id, tag_id)
-    revisions.lock(scope, link.scope_type, scope_id)
-    params = {"owner_id": owner_id, "tag_id": tag_id}
-    scope.execute(link.add_sql if present else link.remove_sql, params)
-    revisions.advance(scope, link.scope_type, scope_id)
-    return True
+    wanted = sorted(set(pairs))
+    linked = linked_pairs(scope, link, wanted)
+    changing = [pair for pair in wanted if (pair in linked) != present]
+    if not changing:
+        return []
+    keys = [(link.scope_type, link.scope_id(owner, tag)) for owner, tag in changing]
+    revisions.lock_many(scope, keys)
+    scope.execute(link.add_pairs_sql if present else link.remove_pairs_sql, _pairs(changing))
+    revisions.advance_many(scope, keys)
+    return changing
+
+
+def set_state(scope: LibraryScope, link: Link, owner_id: str, tag_id: str, present: bool) -> bool:
+    """Make one link ``present`` or absent (:func:`set_many`); True when it changed."""
+    return bool(set_many(scope, link, [(owner_id, tag_id)], present))
 
 
 def revision(scope: LibraryScope, link: Link, owner_id: str, tag_id: str) -> int:

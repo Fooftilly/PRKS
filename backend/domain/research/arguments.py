@@ -834,9 +834,9 @@ def release_work(scope: LibraryScope, work_id: str) -> None:
 
 def advance_sources(scope: LibraryScope, argument_ids: Sequence[str]) -> None:
     """Advance ``argument-sources`` of each Argument whose citation rows a command changed."""
-    for scope_type, scope_id in revisions.lock_many(scope, [(SOURCES_SCOPE_TYPE, argument_id)
-                                                             for argument_id in argument_ids]):
-        revisions.advance(scope, scope_type, scope_id)
+    keys = [(SOURCES_SCOPE_TYPE, argument_id) for argument_id in argument_ids]
+    revisions.lock_many(scope, keys)
+    revisions.advance_many(scope, keys)
 
 
 # -- the target list ------------------------------------------------------------------
@@ -926,8 +926,8 @@ def delete(scope: LibraryScope, argument_id: str) -> tuple[bool, Optional[str]]:
     owned += [(SOURCES_SCOPE_TYPE, argument_id), (TARGETS_SCOPE_TYPE, argument_id)]
     # A scope no edit touched has no row and reads as revision 0, the base a
     # recreated Argument starts from: ensured here, it advances with the rest.
-    for scope_type, scope_id in revisions.lock_many(scope, owned):
-        revisions.advance(scope, scope_type, scope_id)
+    revisions.lock_many(scope, owned)
+    revisions.advance_many(scope, owned)
     scope.execute(_DELETE_SQL, {"argument_id": argument_id})
     return True, None
 
