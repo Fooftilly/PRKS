@@ -164,17 +164,25 @@ async function run() {
     assert('range header absent', !sw.hasRangeHeader(fakeRequest({})));
     assert('null request has no range header', !sw.hasRangeHeader(null));
 
-    /* ---- parseRangeHeaderValue ---- */
-    assertEq('range start-end', sw.parseRangeHeaderValue('bytes=0-99', 1000), { start: 0, end: 99 });
-    assertEq('range open-ended', sw.parseRangeHeaderValue('bytes=100-', 1000), { start: 100, end: 999 });
-    assertEq('range suffix', sw.parseRangeHeaderValue('bytes=-500', 1000), { start: 500, end: 999 });
-    assertEq('range end clamped to total', sw.parseRangeHeaderValue('bytes=900-999999', 1000), { start: 900, end: 999 });
-    assertEq('range malformed unit', sw.parseRangeHeaderValue('items=0-99', 1000), null);
-    assertEq('range garbage value', sw.parseRangeHeaderValue('bytes=abc', 1000), null);
-    assertEq('range zero total', sw.parseRangeHeaderValue('bytes=0-99', 0), null);
-    assertEq('range start beyond total', sw.parseRangeHeaderValue('bytes=2000-2005', 1000), null);
-    assertEq('range null value', sw.parseRangeHeaderValue(null, 1000), null);
-    assertEq('range empty spec', sw.parseRangeHeaderValue('bytes=-', 1000), null);
+    /* ---- byteRangeAnswer (cases shared with tests/test_byte_range_properties.py) ---- */
+    const whole = function (size) { return { status: 200, start: 0, end: size - 1 }; };
+    assertEq('range start-end', sw.byteRangeAnswer('bytes=0-99', 1000), { status: 206, start: 0, end: 99 });
+    assertEq('range open-ended', sw.byteRangeAnswer('bytes=100-', 1000), { status: 206, start: 100, end: 999 });
+    assertEq('range suffix', sw.byteRangeAnswer('bytes=-500', 1000), { status: 206, start: 500, end: 999 });
+    assertEq('range end clamped to total', sw.byteRangeAnswer('bytes=900-999999', 1000), { status: 206, start: 900, end: 999 });
+    assertEq('range whole file is 200', sw.byteRangeAnswer('bytes=0-', 1000), whole(1000));
+    assertEq('range suffix past start is 200', sw.byteRangeAnswer('bytes=-5000', 1000), whole(1000));
+    assertEq('range other unit ignored', sw.byteRangeAnswer('items=0-99', 1000), whole(1000));
+    assertEq('range garbage ignored', sw.byteRangeAnswer('bytes=abc', 1000), whole(1000));
+    assertEq('range empty spec ignored', sw.byteRangeAnswer('bytes=-', 1000), whole(1000));
+    assertEq('range multi-range ignored', sw.byteRangeAnswer('bytes=0-1,5-6', 1000), whole(1000));
+    assertEq('range reversed ignored', sw.byteRangeAnswer('bytes=9-5', 1000), whole(1000));
+    assertEq('range null ignored', sw.byteRangeAnswer(null, 1000), whole(1000));
+    assertEq('range start beyond total is 416', sw.byteRangeAnswer('bytes=2000-2005', 1000), { status: 416 });
+    assertEq('range zero suffix is 416', sw.byteRangeAnswer('bytes=-0', 1000), { status: 416 });
+    assertEq('range of empty file is 416', sw.byteRangeAnswer('bytes=0-99', 0), { status: 416 });
+    assertEq('range huge start is 416', sw.byteRangeAnswer('bytes=' + '9'.repeat(40) + '-', 1000), { status: 416 });
+    assertEq('range huge end clamped', sw.byteRangeAnswer('bytes=10-' + '9'.repeat(40), 1000), { status: 206, start: 10, end: 999 });
 
     /* ---- isCacheableStaticResponse ---- */
     assert('200 default response cacheable', sw.isCacheableStaticResponse({ status: 200, type: 'default', redirected: false }));
@@ -539,6 +547,15 @@ async function run() {
         );
         const sliceBuf = Buffer.from(await res3.arrayBuffer());
         assert('handlePdfRequest offline range slice matches source bytes', sliceBuf.equals(pdfBody.slice(4, 8)));
+
+        const unsatisfiable = await offlineHandlers.handlePdfRequest(
+            fakeRequest({ url: 'https://prks.example' + pathname, headers: { range: 'bytes=' + pdfBody.length + '-' } }), pathname);
+        assertEq('handlePdfRequest offline unsatisfiable range is 416', unsatisfiable.status, 416);
+        assertEq('handlePdfRequest offline 416 names the size', unsatisfiable.headers.get('content-range'), 'bytes */' + pdfBody.length);
+        const ignored = await offlineHandlers.handlePdfRequest(
+            fakeRequest({ url: 'https://prks.example' + pathname, headers: { range: 'bytes=0-1,4-5' } }), pathname);
+        assertEq('handlePdfRequest offline multi-range answers the whole file', ignored.status, 200);
+        assert('handlePdfRequest offline whole answer is the cached bytes', Buffer.from(await ignored.arrayBuffer()).equals(pdfBody));
 
         assertEq('handlePdfRequest online network called exactly for whole-file + online range', networkCalls, 2);
     }

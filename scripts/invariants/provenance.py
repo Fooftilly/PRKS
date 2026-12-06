@@ -518,22 +518,6 @@ def _is_partial_call(node: ast.expr, scopes: list[_Scope]) -> TypeGuard[ast.Call
     )
 
 
-def _is_class_receiver(node: ast.expr, scopes: list[_Scope]) -> bool:
-    """``Cls`` in ``Cls.method``: a same-module class or an imported class-like
-    (CapWords) name, so the method is called unbound."""
-    if isinstance(node, ast.Name) and any(
-        b[0] == "class" for b in _resolve(scopes, node.id)
-    ):
-        return True
-    if not isinstance(node, (ast.Name, ast.Attribute)):
-        return False
-    return any(name.rsplit(".", 1)[-1][:1].isupper() for name in _qualified_names(node, scopes))
-
-
-
-
-
-
 def _is_builtin(func: ast.expr, scopes: list[_Scope], name: str) -> bool:
     return isinstance(func, ast.Name) and func.id == name and not _resolve(scopes, func.id)
 

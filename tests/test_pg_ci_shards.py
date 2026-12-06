@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.ci.pg_test_shards import discover_modules, shard_modules
+from scripts.ci.pg_test_shards import discover_modules, load_seconds, module_seconds, refresh, shard_modules
 
 
 class PGHelperShardsTests(unittest.TestCase):
@@ -31,3 +31,67 @@ class PGHelperShardsTests(unittest.TestCase):
                     shard_modules(["x", "y"], index, total)
         with self.assertRaises(ValueError):
             shard_modules([], 1, 2)
+
+    def test_shards_balance_the_measured_seconds(self):
+        seconds = {"a": 9.0, "b": 5.0, "c": 4.0, "d": 1.0}
+        shards = [shard_modules(list(seconds), index, 2, seconds) for index in (1, 2)]
+        self.assertEqual(shards, [["a", "d"], ["b", "c"]])
+
+    def test_an_unmeasured_module_counts_as_the_median(self):
+        seconds = {"a": 10.0, "b": 2.0, "c": 3.0}
+        shards = [shard_modules(["a", "b", "c", "new"], index, 2, seconds) for index in (1, 2)]
+        self.assertEqual(shards, [["a"], ["b", "c", "new"]])
+
+    def test_the_measures_load_and_invalid_measures_are_refused(self):
+        seconds = load_seconds()
+        self.assertTrue(set(seconds) & set(discover_modules()))
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "seconds.json"
+            for invalid in ('{"a": 0}', '{"a": "1"}', '[]'):
+                with self.subTest(invalid=invalid):
+                    path.write_text(invalid, encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        load_seconds(path)
+
+    def test_module_seconds_reads_timestamped_verbose_lines(self):
+        lines = [
+            "\ufeff2026-12-06T17:24:44.0000000Z test_x (tests.pg.test_one.OneTests.test_x) ... ok",
+            "2026-12-06T17:24:46.5000000Z test_y (tests.pg.test_one.OneTests.test_y) ... ok",
+            "2026-12-06T17:24:47.0000000Z Ran 2 tests in 3.000s",
+            "2026-12-06T17:24:40.0000000Z test_z (tests.pg.sub.test_two.TwoTests.test_z) ... ok",
+            "2026-12-06T17:24:43.5000000Z test_w (tests.pg.sub.test_two.TwoTests.test_w) ... ok",
+        ]
+        self.assertEqual(module_seconds(lines), {"tests.pg.test_one": 2.5, "tests.pg.sub.test_two": 3.5})
+
+    def test_a_docstring_case_is_timed_to_its_result_in_its_own_module(self):
+        lines = [
+            "2026-12-06T17:24:44.0000000Z test_x (tests.pg.test_one.OneTests.test_x) ... ok",
+            "2026-12-06T17:24:44.1000000Z test_d (tests.pg.test_two.TwoTests.test_d)",
+            "2026-12-06T17:24:46.0000000Z A case with a docstring. ... ok",
+            "2026-12-06T17:24:47.0000000Z test_y (tests.pg.test_three.ThreeTests.test_y) ... ok",
+        ]
+        self.assertEqual(module_seconds(lines), {
+            "tests.pg.test_one": 0.0, "tests.pg.test_two": 2.0, "tests.pg.test_three": 1.0})
+
+    def test_case_output_before_the_result_stays_with_its_module(self):
+        lines = [
+            "2026-12-06T17:24:44.0000000Z test_x (tests.pg.test_one.OneTests.test_x) ... ok",
+            "2026-12-06T17:24:45.0000000Z test_u (tests.pg.test_one.OneTests.test_u) ... usage: prks [-h]",
+            "2026-12-06T17:24:45.1000000Z prks: error: the following arguments are required: login",
+            "2026-12-06T17:24:46.0000000Z ok",
+            "2026-12-06T17:24:47.0000000Z test_f (tests.pg.test_two.TwoTests.test_f) ... job_retrying",
+            "2026-12-06T17:24:48.0000000Z FAIL",
+            "2026-12-06T17:24:50.0000000Z test_s (tests.pg.test_two.TwoTests.test_s) ... skipped 'no PDF tools'",
+            "2026-12-06T17:24:51.0000000Z test_e (tests.pg.test_two.TwoTests.test_e) ... ERROR",
+            "2026-12-06T17:24:52.5000000Z test_y (tests.pg.test_three.ThreeTests.test_y) ... expected failure",
+        ]
+        self.assertEqual(module_seconds(lines), {
+            "tests.pg.test_one": 2.0, "tests.pg.test_two": 5.0, "tests.pg.test_three": 1.5})
+
+    def test_a_log_with_one_case_still_names_its_module(self):
+        lines = ["2026-12-06T17:24:44.0000000Z test_x (tests.pg.test_one.OneTests.test_x) ... ok"]
+        self.assertEqual(module_seconds(lines), {"tests.pg.test_one": 0.0})
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "seconds.json"
+            refresh(lines, path)
+            self.assertEqual(load_seconds(path), {"tests.pg.test_one": 0.1})

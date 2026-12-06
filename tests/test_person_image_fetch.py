@@ -5,7 +5,6 @@ import socket
 import ssl
 import struct
 import sys
-import tempfile
 import threading
 import time
 import unittest
@@ -29,9 +28,7 @@ from backend.media.person_image import (  # noqa: E402
     fetch_and_prepare,
     identify_cached_portrait_subtype,
     normalize_person_image_url,
-    read_legacy_portrait_bytes,
 )
-from tests.narrowing import require
 
 
 def _png_bytes(width=16, height=16, color=(10, 20, 30)):
@@ -951,31 +948,6 @@ class TestDecodeAndTranscode(unittest.TestCase):
         with patch.object(person_image, "_encode_webp", return_value=None):
             with patch.object(person_image, "_encode_jpeg", return_value=None):
                 self.assertIsNone(decode_and_transcode(_png_bytes(), None))
-
-
-class TestLegacyBinRead(unittest.TestCase):
-    def test_exact_max_allowed_max_plus_one_not_fully_read(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            cap = 32
-            with patch.object(person_image, "PRKS_PORTRAIT_MAX_DOWNLOAD_BYTES", cap):
-                ok_path = os.path.join(tmp, "ok.bin")
-                with open(ok_path, "wb") as fp:
-                    fp.write(b"a" * cap)
-                self.assertEqual(len(require(read_legacy_portrait_bytes(ok_path))), cap)
-
-                big_path = os.path.join(tmp, "big.bin")
-                with open(big_path, "wb") as fp:
-                    fp.write(b"b" * (cap + 1))
-                opened = []
-                real_open = open
-
-                def spy(path, *args, **kwargs):
-                    opened.append(path)
-                    return real_open(path, *args, **kwargs)
-
-                with patch("builtins.open", spy):
-                    self.assertIsNone(read_legacy_portrait_bytes(big_path))
-                self.assertNotIn(big_path, opened)
 
 
 class TestUnverifiedContextNotUsed(unittest.TestCase):

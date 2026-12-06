@@ -31,14 +31,6 @@ def scope_key(work_id: str, annotation_id: str) -> str:
     return json.dumps([work_id, annotation_id], ensure_ascii=True, separators=(",", ":"))
 
 
-def get_revision(conn, work_id: str, annotation_id: str) -> int:
-    row = conn.execute(
-        "SELECT revision FROM sync_entity_revisions WHERE scope_type = ? AND scope_id = ?",
-        (SCOPE_TYPE, scope_key(work_id, annotation_id)),
-    ).fetchone()
-    return int(row[0]) if row else 0
-
-
 def _validate_annotation_id(annotation_id: Any) -> str:
     if not isinstance(annotation_id, str):
         raise ValueError("INVALID_ENVELOPE")

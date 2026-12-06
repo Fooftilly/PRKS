@@ -60,15 +60,15 @@ class PublisherTests(ServerApiTestCase):
         ``schema_valid=False`` sends a body the schema refuses; only the
         response is checked then.
         """
-        from openapi_core import OpenAPI
         from openapi_core.testing import MockRequest, MockResponse
 
-        from backend.api_contract.openapi import openapi_document
+        from tests.openapi_api import served_openapi
+
 
         res = self.get(path) if method == "GET" else self.send(method, path, payload)
         data = json.dumps(payload).encode() if payload is not None else None
         parsed = urlsplit(path)
-        api = OpenAPI.from_dict(openapi_document())
+        api = served_openapi()
         request = MockRequest(cookies={"prks_session": "token"}, host_url="http://127.0.0.1", method=method.lower(), path=parsed.path,
                               args=dict(parse_qsl(parsed.query)), headers={"PRKS-Library-Epoch": "1"}, data=data)
         if schema_valid:

@@ -40,12 +40,6 @@ def dump_response(model_cls: type[T], payload: Any) -> dict[str, Any] | list[Any
     return model_cls.model_validate(payload).model_dump(mode="json")
 
 
-def domain_kwargs_from(model: BaseModel, *, fields: tuple[str, ...]) -> dict[str, Any]:
-    """Extract plain field values for domain calls (only fields present / set)."""
-    data = model.model_dump(mode="python")
-    return {name: data[name] for name in fields if name in data}
-
-
 def _drop_default(schema: dict[str, Any]) -> None:
     schema.pop("default", None)
 

@@ -42,7 +42,7 @@ import re
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Any, LiteralString, Optional, TypeVar
 
 from backend.db.database import Database, Transaction
@@ -599,36 +599,3 @@ def reap(db: Database) -> int:
 
 # --- reads --------------------------------------------------------------------------
 
-
-@dataclass(frozen=True)
-class JobStatus:
-    id: uuid.UUID
-    kind: str
-    state: JobState
-    attempts: int
-    max_attempts: int
-    run_after: datetime
-    finished_at: Optional[datetime]
-    last_error: Optional[str]
-
-
-def job_status(db: Database, job_id: uuid.UUID) -> Optional[JobStatus]:
-    row = db.query(
-        _across_libraries(lambda tx: tx.execute(
-            "SELECT id, kind, state, attempts, max_attempts, run_after, finished_at, last_error "
-            "FROM prks.jobs WHERE id = %s",
-            (job_id,),
-        ).fetchone())
-    )
-    if row is None:
-        return None
-    return JobStatus(
-        id=row["id"],
-        kind=row["kind"],
-        state=JobState(row["state"]),
-        attempts=row["attempts"],
-        max_attempts=row["max_attempts"],
-        run_after=row["run_after"],
-        finished_at=row["finished_at"],
-        last_error=row["last_error"],
-    )

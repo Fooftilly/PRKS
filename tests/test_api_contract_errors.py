@@ -10,21 +10,14 @@ from __future__ import annotations
 
 import json
 import unittest
-from collections.abc import Callable
-from typing import Any
 
-from openapi_core import OpenAPI
 from openapi_core.testing import MockRequest, MockResponse
 
 from backend.api.session import Reply, _refused, route_failure
 from backend.api_contract.errors import ApiErrorEnvelope
-from backend.api_contract.openapi import (
-    openapi_document,
-    openapi_document,
-    openapi_document,
-)
 from backend.db.errors import DatabaseError, DatabaseUnavailableError
 from backend.domain.identity.authorization import AccessRefused, Refusal
+from tests.openapi_api import served_openapi
 
 
 class RefusalBodiesMatchTheEnvelope(unittest.TestCase):
@@ -55,16 +48,16 @@ class RefusalBodiesMatchTheEnvelope(unittest.TestCase):
         epoch_changed = route_failure(AccessRefused(Refusal.LIBRARY_EPOCH_CHANGED))
         taken = route_failure(DatabaseError("SAVED_VIEW_NAME_TAKEN", "That name is taken.", http_status=409))
         assert epoch_changed is not None and taken is not None
-        cases: tuple[tuple[Callable[[], dict[str, Any]], str, str, Reply], ...] = (
-            (openapi_document, "post", "/api/positions", epoch_required),
-            (openapi_document, "post", "/api/publishers", epoch_required),
-            (openapi_document, "post", "/api/saved-views", epoch_required),
-            (openapi_document, "post", "/api/saved-views", epoch_changed),
-            (openapi_document, "post", "/api/saved-views", taken),
+        cases: tuple[tuple[str, str, Reply], ...] = (
+            ("post", "/api/positions", epoch_required),
+            ("post", "/api/publishers", epoch_required),
+            ("post", "/api/saved-views", epoch_required),
+            ("post", "/api/saved-views", epoch_changed),
+            ("post", "/api/saved-views", taken),
         )
-        for builder, method, path, reply in cases:
+        api = served_openapi()
+        for method, path, reply in cases:
             with self.subTest(path=path, code=reply.body["code"]):
-                api = OpenAPI.from_dict(builder())
                 request = MockRequest(host_url="http://127.0.0.1", method=method, path=path)
                 response = MockResponse(data=json.dumps(reply.body).encode(), status_code=reply.status,
                                         content_type="application/json")

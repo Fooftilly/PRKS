@@ -135,13 +135,6 @@ def runtime_requirement_pins(repo_root: Path | None = None) -> dict[str, str]:
     return read_requirements_pins(root / "requirements.txt")
 
 
-def test_requirement_pins(repo_root: Path | None = None) -> dict[str, str]:
-    root = Path(repo_root) if repo_root is not None else REPO_ROOT
-    pins = dict(runtime_requirement_pins(root))
-    pins.update(read_requirements_pins(root / "requirements-dev.txt"))
-    return pins
-
-
 def pinned_playwright_version(repo_root: Path | None = None) -> str:
     root = Path(repo_root) if repo_root is not None else REPO_ROOT
     pins = read_requirements_pins(root / "requirements-dev.txt")

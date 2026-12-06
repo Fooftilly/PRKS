@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import http.client
 import ipaddress
-import os
 import socket
 import ssl
 import time
@@ -140,24 +139,6 @@ def identify_cached_portrait_subtype(body: bytes) -> str | None:
     if len(body) >= 2 and body[:2] == b"\xff\xd8":
         return "jpeg"
     return None
-
-
-def read_legacy_portrait_bytes(path: str) -> bytes | None:
-    """Bounded read of a legacy .bin cache file. Does not decode."""
-    try:
-        st = os.stat(path)
-    except OSError:
-        return None
-    if st.st_size > PRKS_PORTRAIT_MAX_DOWNLOAD_BYTES:
-        return None
-    try:
-        with open(path, "rb") as fp:
-            data = fp.read(PRKS_PORTRAIT_MAX_DOWNLOAD_BYTES + 1)
-    except OSError:
-        return None
-    if len(data) > PRKS_PORTRAIT_MAX_DOWNLOAD_BYTES:
-        return None
-    return data
 
 
 def decode_and_transcode(
