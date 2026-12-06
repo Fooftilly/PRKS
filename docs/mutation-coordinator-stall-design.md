@@ -31,7 +31,7 @@ Every mutation route (POST, PUT, PATCH, DELETE) declares `outcome` in its route 
 `backend/domain/request_outcomes.py` owns the contract. Table: `prks.request_outcomes`, keyed by Library and request key, with row-level security like every Library table.
 
 - The dispatcher reads `PRKS-Request-Key` for a keyed route. A missing key, a key that is not a UUID or two keys are refused `400 invalid_request`. The key names the route (`METHOD /pattern`) and a SHA-256 of the route, its path parameters and the JSON body.
-- The dispatcher holds the key while the route runs (`held()`: a session advisory lock on the Library and key). A duplicate that overlaps the first request waits for it, so it never prepares files beside it.
+- The dispatcher holds the key while the route runs (`held()`: a session advisory lock on the Library and key, on a dedicated connection outside the pool). A duplicate that overlaps the first request waits for it, so it never prepares files beside it.
 - Inside the lock, the dispatcher reads the key's row (`recall()`) before the route runs. Another user's key is refused `REQUEST_KEY_REUSED` before its state is told. A closed key is refused `REQUEST_CLOSED`. A recorded answer is loaded into `RequestKey.recorded`. A route MUST answer it before it validates current state or writes files: a replay MUST NOT store a file again or fail because state changed after the commit.
 - The command calls `keyed()` inside its own transaction. `keyed()` inserts the key's row first. The effect runs, and its answer is stored in the same row. The effect and its outcome commit or roll back together.
 - A concurrent duplicate waits on the row's primary key. When the first transaction commits, the duplicate answers the recorded outcome and runs nothing.

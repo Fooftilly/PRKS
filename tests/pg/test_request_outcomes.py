@@ -69,6 +69,17 @@ class RequestOutcomeTests(ServerApiTestCase):
                 other.join(60)
         return answers["first"], answers["second"]
 
+    def test_the_key_lock_leaves_a_pool_of_one_to_the_request(self) -> None:
+        db = self.open_db(pool_max=1)
+        with db.session_lock("prks.request_key:test"):
+            self.assertEqual(db.query(lambda tx: tx.execute("SELECT 1 AS one").fetchone()), {"one": 1})
+            held = self.sql("SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND granted")
+            self.assertTrue(held)
+        deadline = time.monotonic() + 10
+        while self.sql("SELECT 1 FROM pg_locks WHERE locktype = 'advisory'") and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(self.sql("SELECT 1 FROM pg_locks WHERE locktype = 'advisory'"), [])
+
     def test_an_overlapping_duplicate_upload_waits_and_stores_no_file(self) -> None:
         before = self.stored_files()
         self.ok(self.create(str(uuid.uuid4()), **self.upload_fields("reference", "paper.pdf")))
