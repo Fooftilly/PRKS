@@ -140,7 +140,7 @@ class FrontendWorkCreateTests(unittest.TestCase):
         self.assertIn('id="prks-ribbon-create"', center)
         self.assertIn('id="prks-ribbon-new-file"', center)
         self.assertIn('id="prks-ribbon-new-more"', center)
-        self.assertIn("openModal?.('work-modal')", ribbon)
+        self.assertIn("openModal?.('work-modal', { returnFocus:", ribbon)
         self.assertNotIn("New…", center)
         self.assertIn("<DropdownMenuTrigger as-child>", center)
         self.assertEqual(center.count('id="prks-ribbon-new-file"'), 1)
