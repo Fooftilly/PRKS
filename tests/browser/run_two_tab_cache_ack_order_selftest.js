@@ -34,8 +34,8 @@ async function lists() {
     {
         const [a, b] = twoTabs();
         assert.equal(await putRead(b, ['later'], order(5), order(7)), true);
-        assert.equal(await putRead(a, ['earlier'], order(1), order(3)), true,
-            'the cache holds a list at least as late as the one offered');
+        assert.equal(await putRead(a, ['earlier'], order(1), order(3)), false,
+            'a provably older read is not stored');
         const held = await a.getList(LIST);
         assert.deepEqual(held.value, ['later']);
         assert.deepEqual([held.readStart, held.readOrder], [order(5), order(7)]);
@@ -84,7 +84,7 @@ async function entities() {
     const [a, b] = twoTabs();
     const put = (tab, id, title, from, to) => tab.putEntity('work', id, { title }, '', to, { start: from });
     assert.equal(await put(b, 'W-1', 'later', order(5), order(7)), true);
-    assert.equal(await put(a, 'W-1', 'earlier', order(1), order(3)), true);
+    assert.equal(await put(a, 'W-1', 'earlier', order(1), order(3)), false, 'a provably older read is not stored');
     const held = await a.getEntity('work', 'W-1');
     assert.deepEqual(held.value, { title: 'later' });
     assert.deepEqual([held.readStart, held.readOrder], [order(5), order(7)]);
@@ -167,11 +167,13 @@ async function ackWritesAreNotFiltered() {
     await one.putList(people, [{ id: 'P', about: 'before' }], '', readOrder.watermark());
     const op = readOrder.operation({ payload: { field: 'about', value: 'mine' } });
     const later = readOrder.watermark();
-    let between = () => two.putList(people, [{ id: 'P', about: 'before' }], '', later, { start: later });
+    /* The cache clock is taken when tab two's request starts, after the seed fenced the list. */
+    let between = async () => two.putList(people, [{ id: 'P', about: 'before' }], '', later,
+        { start: later, cacheStart: await two.readClock() });
     afterCacheCall(one, 'getList', async ([key]) => {
         const write = between;
         between = null;
-        if (key === people && write) assert.equal(await write(), true);
+        if (key === people && write) assert.equal(await write(), true, 'the later read is stored');
     });
     const offline = createPrksOfflineRuntime({ store: one, window: null,
         prksRequest: async () => { throw new Error('no reads in this scenario'); } });
@@ -196,7 +198,8 @@ async function revisions() {
     ]) {
         const [a, b] = twoTabs();
         assert.equal(await a.putEntity('work-source-state', 'W', state(first[0]), '', first[1], { start: null }), true);
-        assert.equal(await b.putEntity('work-source-state', 'W', state(second[0]), '', second[1], { start: null }), true);
+        assert.equal(await b.putEntity('work-source-state', 'W', state(second[0]), '', second[1], { start: null }),
+            second[0] === kept);
         assert.equal((await a.getEntity('work-source-state', 'W')).value.revision, kept,
             JSON.stringify([first, second]));
     }
@@ -332,7 +335,7 @@ async function readAnsweredBeforeTheNextRequest() {
     await Promise.all(fastWrites);
     assert.deepEqual((await fast.cache.getList(LIST)).value.map(row => row.id), ['W2', 'W1']);
     release();
-    assert.equal(await written, true, 'a skipped write resolves true');
+    assert.equal(await written, false, 'a skipped write reports that it was not stored');
     assert.deepEqual((await slow.cache.getList(LIST)).value.map(row => row.id), ['W2', 'W1'], 'the fast read stays');
 }
 
@@ -431,7 +434,7 @@ async function joinedReadKeepsTheRequestStart() {
     assert.deepEqual(held.value, newer);
     assert.deepEqual(held.readStart, readOrder.watermark(), 'the joined pane stores the request position of the GET');
     release();
-    assert.equal(await written, true);
+    assert.equal(await written, false, 'the earlier read is not stored');
     assert.deepEqual((await early.cache.getList(LIST)).value.map(row => row.id), ['W2', 'W1'],
         'the earlier read does not replace it');
 }

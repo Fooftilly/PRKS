@@ -101,11 +101,15 @@ a check with a write.
   watermark and the cache clock. The store refuses the answer when a later
   fence covers its key (#1675) or the held read is provably later (#1658).
   Callers that cache a server answer outside `readThroughEntity` /
-  `readThroughList` pass the mark they took before the request
-  (`prksOfflineCacheServerEntity(kind, id, value, prksOfflineReadMark())`).
-  A Work refresh after a mutation uses
-  `fetchWorkDetails(id, { coherenceToken })`, which caches its answer this
-  way. A server answer cached without a mark is a write and fences reads.
+  `readThroughList` take `const mark = await prksOfflineReadMark()` before
+  the request and pass it with the answer:
+  `prksOfflineCacheServerEntity(kind, id, value, mark)`. Without a mark the
+  answer cannot be ordered, and the store refuses it wherever a write fenced
+  the key. Never cache a server answer with `prksOfflineCacheEntity`: that is
+  a write, and it fences newer reads. A Work refresh after a mutation uses
+  `fetchWorkDetails(id, { coherenceToken })`, which takes the mark itself.
+- A refused server answer resolves false, as a failed write does. The
+  runtime then keeps any local block on the key.
 - A read sent after this page began dropping its entity
   (`markEntityChanged`) or sweeping its domain names every such deletion
   still pending in its mark (`afterSweeps`). Each deletion row and kind fence

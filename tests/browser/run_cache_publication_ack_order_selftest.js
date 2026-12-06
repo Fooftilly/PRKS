@@ -385,6 +385,28 @@ async function aWorkRefreshIsAServerRead() {
     assert.equal(opened && opened.value.research_note_revision, 2, 'a fresh offline tab reads revision 2');
 }
 
+/* A drop that could not delete the Work leaves its old body, fenced, in the
+ * cache. A later answer whose request start is unknown is refused there, so
+ * this tab MUST keep the Work hidden: the cache still holds the old body. */
+async function aRefusedReadKeepsTheDropHidden() {
+    const world = await browser();
+    const path = '/api/works/' + WORK;
+    const a = world.fastTab();
+    assert.equal(await a.cache.putEntity('work', WORK, workBody('A', 1), '', null), true);
+    const deleteEntity = a.cache.deleteEntity;
+    a.cache.deleteEntity = async () => false;
+    const token = a.offline.markEntityChanged('work', WORK);
+    await settle();
+    a.cache.deleteEntity = deleteEntity;
+    assert.equal(await a.offline.cacheServerEntityIfCurrent('work', WORK, workBody('B', 2), token, null), false,
+        'the answer is refused');
+    assert.equal((await a.cache.getEntity('work', WORK)).value.text_content, 'A');
+    a.offline.noteRequestFailure();
+    const read = await a.offline.readThroughEntity('work', WORK, path, { preferCacheWhenOffline: true })
+        .catch(() => null);
+    assert.notEqual(read && read.source, 'cache', 'the old body is not served offline');
+}
+
 async function main() {
     await entityPatchSurvivesAnOlderRead();
     await refusalDoesNotDependOnReadOrder();
@@ -395,6 +417,7 @@ async function main() {
     await aReadAfterThisTabsEntityDropIsCached();
     await aReadAfterSeveralOfThisTabsSweepsIsCached();
     await aWorkRefreshIsAServerRead();
+    await aRefusedReadKeepsTheDropHidden();
     console.log('All ' + checks + ' cache publication ACK ordering checks passed');
 }
 
