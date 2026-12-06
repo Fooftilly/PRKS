@@ -1124,6 +1124,38 @@ async function testSignIn() {
     record('startSignIn with a session shows nothing', (await signInApi.prksStartSignIn(fakeScope(false), {}, () => {})) === false);
 }
 
+/** The page keeps its first session answer, so a disconnect that ends
+ * within the retries must still bind the scope or ask for sign-in. */
+async function testBriefDisconnect() {
+    const before = new Set(Object.keys(globalThis));
+    const coordinatorApi = require(path.join(rootDir, 'frontend/js/request-coordinator.js'));
+    try {
+        for (const [label, answer, expectKey, expectSignIn] of [
+            ['a session', ok(SESSION_A), KEY_A, false],
+            ['a 401', status(401, { error: 'not_authenticated' }), null, true],
+        ]) {
+            const transport = sessionFetch([offline(), answer]);
+            const coordinator = coordinatorApi.createPrksRequestCoordinator({
+                fetchImpl: transport,
+                sleep: () => Promise.resolve(),
+                origin: 'http://127.0.0.1',
+                online: () => false,
+            });
+            globalThis.prksRequest = coordinator.prksRequest;
+            const scope = scopeApi.createPrksBrowserScope({ indexedDB: createFakeIndexedDBFactory() });
+            const bound = await scope.resolve();
+            record('a brief offline disconnect is retried and gives ' + label,
+                transport.calls.length === 2 && (bound ? bound.key : null) === expectKey
+                && scope.needsSignIn() === expectSignIn,
+                JSON.stringify({ calls: transport.calls.length, key: bound && bound.key }));
+        }
+    } finally {
+        for (const key of Object.keys(globalThis)) {
+            if (!before.has(key)) delete globalThis[key];
+        }
+    }
+}
+
 async function main() {
     await testResolve();
     await testBoundedRead();
@@ -1137,6 +1169,7 @@ async function main() {
     await testWorker();
     await testWorkerBindings();
     await testWorkerEpochs();
+    await testBriefDisconnect();
     console.log(passed + ' passed, ' + failed + ' failed');
     if (failed) process.exit(1);
 }
