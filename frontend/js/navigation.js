@@ -740,6 +740,8 @@
         PRKS_ROUTE_STATES_KEY: PRKS_ROUTE_STATES_KEY,
         PRKS_PROGRESS_STATUS_VALUES: PRKS_PROGRESS_STATUS_VALUES,
         PRKS_PEOPLE_ROLES: PRKS_PEOPLE_ROLES,
+        prksRoleLabel: prksRouteModel.roleLabel,
+        prksWorkStatusLabel: prksRouteModel.workStatusLabel,
         prksParseRoute: prksParseRoute,
         prksGraphFocusHash: prksGraphFocusHash,
         prksParseGraphFocus: prksParseGraphFocus,

@@ -2795,7 +2795,7 @@ async function run() {
         }
         function installProbe(file, name, id, order) {
             const source = fs.readFileSync(path.join(rootDir, file), 'utf8');
-            const sandbox = { document: { getElementById: function () { return null; } } };
+            const sandbox = { prksI18n: globalThis.prksI18n, document: { getElementById: function () { return null; } } };
             vm.createContext(sandbox);
             vm.runInContext(extractFunction(source, name) + '\nthis.assess = ' + name + ';', sandbox);
             globalThis.prksTabLeave.registerProbe({ id: id, order: order, assess: sandbox.assess });

@@ -93,7 +93,7 @@ function create(): void {
         if (!stillApplies()) return false
         const message =
           typeof w.prksTagVocabularyMessage === 'function'
-            ? w.prksTagVocabularyMessage(error, 'create this tag')
+            ? w.prksTagVocabularyMessage(error, 'create')
             : t('createForms.tags.createFailed')
         await alertMessage(message, t('common.dialogTitle.couldNotSave'))
         return false

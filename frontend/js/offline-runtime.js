@@ -300,11 +300,14 @@
         const blockedDomains = new Set();
         /* `promise` is the sweep as its own unit sees it; `committed` settles
          * once the sweep is durable, so only it may unblock the domain. */
-        /** @type {Map<string, {generation: number, promise: Promise<boolean>, committed: Promise<boolean>}>} */
+        /** @type {Map<string, {generation: number, promise: Promise<boolean>, committed: Promise<boolean>, sweep: string}>} */
         const domainInvalidation = new Map();
         /** Domains an ACK unit swept that did not commit.
          * @type {Map<string, PrksDomainSpec>} */
         const unsweptDomains = new Map();
+        /* Names this page's domain sweeps in the shared cache; tabs share it. */
+        const SWEEP_PREFIX = 'sweep:' + Math.random().toString(36).slice(2) + ':';
+        let sweepCount = 0;
 
         /**
          * @param {string} kind
@@ -375,7 +378,8 @@
                     }
                     return ok;
                 });
-                domainInvalidation.set(key, { generation: next, promise: pending.promise, committed: committed });
+                domainInvalidation.set(key, { generation: next, promise: pending.promise, committed: committed,
+                    sweep: pending.sweep });
             }
             return next;
         }
@@ -687,7 +691,7 @@
             // Capture reachability at real network start, after optional
             // IndexedDB cache lookup. The earlier connectionToken still
             // guards a stale cached result across offline transitions.
-            const pendingMark = readMarkNow();
+            const pendingMark = readMarkInDomain(domain, domainToken);
             const evidence = { mark: pendingMark instanceof Promise ? await pendingMark : pendingMark };
             const networkToken = connectivityGeneration;
             let raw;
@@ -846,6 +850,22 @@
             const start = lastWatermark;
             if (!store || typeof store.readClock !== 'function') return { start, cacheStart: null };
             return readCacheClock(start);
+        }
+
+        /** The mark of a read in `domain`. A read sent after this page began
+         * a sweep there is newer than that sweep, so the mark names it.
+         * @param {string} domain
+         * @param {number} domainToken
+         * @returns {PrksServerRead | Promise<PrksServerRead>}
+         */
+        function readMarkInDomain(domain, domainToken) {
+            const pending = domain ? domainInvalidation.get(domain) : null;
+            const sweep = pending && pending.generation === domainToken ? pending.sweep : null;
+            const mark = readMarkNow();
+            if (!sweep) return mark;
+            /** @param {PrksServerRead} read */
+            const after = read => Object.assign({}, read, { afterSweep: sweep });
+            return mark instanceof Promise ? mark.then(after) : after(mark);
         }
 
         /** @param {PrksSyncOrder | null} start @returns {Promise<PrksServerRead>} */
@@ -4360,12 +4380,13 @@
 
             /** Remove a disposable list snapshot. Never changes connectivity or server state.
              * @param {string} listKey
+             * @param {string} [sweep] the domain sweep this deletion belongs to
              * @returns {Promise<boolean>}
              */
-            function invalidateList(listKey) {
+            function invalidateList(listKey, sweep) {
                 if (!store || typeof store.deleteList !== 'function') return Promise.resolve(false);
                 try {
-                    return Promise.resolve(store.deleteList(listKey)).catch(function () {
+                    return Promise.resolve(store.deleteList(listKey, sweep)).catch(function () {
                         return false;
                     });
                 } catch (_e) {
@@ -4451,6 +4472,7 @@
                 blockedDomains.add(key);
                 const kinds = Array.isArray(options3.entityKinds) ? options3.entityKinds : [];
                 const listKeys = Array.isArray(options3.listKeys) ? options3.listKeys : [];
+                const sweep = SWEEP_PREFIX + (sweepCount += 1);
                 /** @type {(ok: boolean) => void} */
                 let settleCommitted = function () {};
                 /** @type {Promise<boolean>} */
@@ -4463,7 +4485,7 @@
                         return;
                     }
                     jobs.push(
-                        Promise.resolve(store.deleteEntitiesByKind(kind)).catch(function () {
+                        Promise.resolve(store.deleteEntitiesByKind(kind, sweep)).catch(function () {
                             return false;
                         })
                     );
@@ -4473,7 +4495,7 @@
                         jobs.push(Promise.resolve(!store));
                         return;
                     }
-                    jobs.push(invalidateList(listKey));
+                    jobs.push(invalidateList(listKey, sweep));
                 });
                 const cleanup = (jobs.length ? Promise.all(jobs) : Promise.resolve([]))
                     .then(function (results) {
@@ -4501,7 +4523,7 @@
                     settleCommitted(false);
                     unsweptDomains.set(key, options3);
                 });
-                domainInvalidation.set(key, { generation: next, promise: cleanup, committed: committed });
+                domainInvalidation.set(key, { generation: next, promise: cleanup, committed: committed, sweep: sweep });
                 return next;
             }
 
@@ -5352,7 +5374,7 @@
             // Capture reachability at real network start, after optional
             // IndexedDB cache lookup. The earlier connectionToken still
             // guards a stale cached result across offline transitions.
-            const pendingMark = readMarkNow();
+            const pendingMark = readMarkInDomain(domain, domainToken);
             const evidence = { mark: pendingMark instanceof Promise ? await pendingMark : pendingMark };
             const networkToken = connectivityGeneration;
             let raw;

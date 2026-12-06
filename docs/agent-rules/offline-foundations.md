@@ -103,6 +103,9 @@ a check with a write.
   Callers that cache a server answer outside `readThroughEntity` /
   `readThroughList` pass the mark they took before the request
   (`prksOfflineCacheServerEntity(kind, id, value, prksOfflineReadMark())`).
+- A read sent after this page began a domain sweep names that sweep in its
+  mark (`afterSweep`). The sweep's own fence then does not refuse the
+  answer; the fence it replaced, and any later one, still does.
 - `store.unit()` is the reconciliation unit. Its reads record the envelope
   they saw and see the unit's own writes; its writes are buffered.
   `commit()` writes them all in one transaction, and only if nothing the

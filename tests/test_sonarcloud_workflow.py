@@ -75,6 +75,15 @@ class SonarCloudWorkflowTests(unittest.TestCase):
         self.assertIn("-o coverage.xml", self.jobs["scan"])
         self.assertIn("frontend-app/coverage/lcov.info", self.jobs["scan"])
 
+    def test_every_generated_frontend_folder_is_excluded(self):
+        props = SONAR_PROPERTIES.read_text(encoding="utf-8")
+        exclusions = props.split("sonar.exclusions=", 1)[1].split("\n\n", 1)[0]
+        for folder in sorted((ROOT / "frontend-app/src").rglob("generated")):
+            pattern = f"{folder.relative_to(ROOT).as_posix()}/**"
+            self.assertIn(pattern, exclusions)
+        for catalog_bundle in ("frontend/js/i18n.js", "frontend/js/i18n-english.js"):
+            self.assertIn(catalog_bundle, exclusions)
+
     def test_issue_ignores_are_exactly_the_reviewed_rule_and_path_pairs(self):
         props = SONAR_PROPERTIES.read_text(encoding="utf-8")
         ignores = dict(re.findall(r"(?m)^sonar\.issue\.ignore\.multicriteria\.(\w+\.\w+)=(.+)$", props))
