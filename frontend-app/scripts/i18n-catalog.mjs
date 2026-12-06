@@ -261,12 +261,12 @@ export function posixPath(path) {
 /** Files that may name message keys, relative to the repository root. */
 export function keyUsageFiles(root = repoRoot) {
   const app = walk(join(root, 'frontend-app/src'), (p) => /\.(ts|vue)$/.test(p) && !posixPath(p).includes('/src/i18n/'))
-  const classic = walk(join(root, 'frontend/js'), (p) => p.endsWith('.js') && !posixPath(p).endsWith('/js/i18n.js'))
+  const classic = walk(join(root, 'frontend/js'), (p) => p.endsWith('.js') && !posixPath(p).endsWith('/js/i18n.js') && !posixPath(p).endsWith('/js/i18n-english.js'))
   const pages = ['frontend/index.html', 'frontend/setup.html'].map((p) => join(root, p)).filter(existsSync)
   return [...app, ...classic, ...pages].map((p) => posixPath(relative(root, p)))
 }
 
-const CALL_KEY = /\b(?:t|prksT|\$t)\s*\(\s*(['"`])([^'"`$]+)\1/g
+const CALL_KEY = /\b(?:t|prksT|prksTHtml|\$t)\s*\(\s*(['"`])([^'"`$]+)\1/g
 const DATA_TEXT = /data-i18n=["']([^"']+)["']/g
 const DATA_ATTR = /data-i18n-attr=["']([^"']+)["']/g
 const QUOTED = /(['"`])([a-z][A-Za-z0-9]*(?:\.[a-z][A-Za-z0-9]*)+)\1/g

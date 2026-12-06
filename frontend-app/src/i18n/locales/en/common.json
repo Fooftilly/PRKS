@@ -90,6 +90,8 @@
   },
   "expandAll": "Expand all",
   "collapseAll": "Collapse all",
+  "addTag": "Add a tag",
+  "noTags": "No tags yet.",
   "requestFailed": "PRKS could not complete the request.",
   "unreadableAnswer": "PRKS answered in a form this page cannot read."
 }

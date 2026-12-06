@@ -33,3 +33,22 @@ export function sourceMessage(
     return typeof value === 'number' ? formatNumber(value) : String(value)
   })
 }
+
+type LookupRuntime = {
+  t(key: string, params?: Params): string
+  readonly format?: { readonly number?: (value: number) => string }
+}
+
+/**
+ * Make `runtime.t` show the English message of `tree` where the runtime answers the key itself.
+ * A cached older runtime lacks the keys of newer classic scripts.
+ */
+export function installEnglishFallback(runtime: LookupRuntime, tree: SourceTree): void {
+  const own = runtime.t.bind(runtime)
+  runtime.t = (key, params) => {
+    const text = own(key, params)
+    if (text !== key) return text
+    const number = runtime.format?.number
+    return sourceMessage(tree, key, params, typeof number === 'function' ? (value) => number(value) : undefined) ?? text
+  }
+}

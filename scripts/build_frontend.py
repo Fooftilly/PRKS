@@ -43,6 +43,7 @@ _FRONTEND_APP_JS = tuple(
         "route-model",
         "sync-reconcile",
         "i18n",
+        "i18n-english",
     )
 )
 
