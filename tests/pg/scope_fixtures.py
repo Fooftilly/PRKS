@@ -84,9 +84,14 @@ class ScopeTestCase(IdentityTestCase):
     def job(self, library_id: str, epoch: int, *, state: str = "running") -> tuple[uuid.UUID, uuid.UUID]:
         lease_id = uuid.uuid4()
         rows = self.run_sql(
-            "INSERT INTO prks.jobs (library_id, library_epoch, kind, state, lease_id, locked_until) "
-            "VALUES (%s, %s, 'test.edit', %s, %s, now() + interval '5 minutes') RETURNING id",
-            (library_id, epoch, state, lease_id),
+            "INSERT INTO prks.jobs (library_id, library_epoch, kind, state, attempts, lease_id, locked_by,"
+            " locked_until, finished_at) "
+            "SELECT %(library_id)s, %(epoch)s, 'test.edit', %(state)s, 1, held.lease_id, held.locked_by,"
+            " held.locked_until, CASE WHEN %(state)s IN ('succeeded', 'failed', 'cancelled') THEN now() END "
+            "FROM (SELECT %(lease_id)s::uuid AS lease_id, 'test' AS locked_by,"
+            " now() + interval '5 minutes' AS locked_until WHERE %(state)s = 'running' "
+            "UNION ALL SELECT NULL, NULL, NULL WHERE %(state)s <> 'running') held RETURNING id",
+            {"library_id": library_id, "epoch": epoch, "state": state, "lease_id": lease_id},
         )
         return rows[0]["id"], lease_id
 

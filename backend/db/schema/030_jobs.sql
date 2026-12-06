@@ -24,7 +24,14 @@ CREATE TABLE prks.jobs (
   created_by    text REFERENCES prks.users,
   created_at    timestamptz NOT NULL DEFAULT now(),
   finished_at   timestamptz,
-  CHECK ((library_id IS NULL) = (library_epoch IS NULL))
+  CHECK ((library_id IS NULL) = (library_epoch IS NULL)),
+  CONSTRAINT jobs_attempts CHECK (max_attempts >= 1 AND attempts BETWEEN 0 AND max_attempts),
+  -- A lease exists exactly while the job runs: a running row without one is never reclaimed.
+  CONSTRAINT jobs_lease CHECK ((state = 'running') = (lease_id IS NOT NULL)
+    AND (lease_id IS NULL) = (locked_by IS NULL)
+    AND (lease_id IS NULL) = (locked_until IS NULL)),
+  CONSTRAINT jobs_claimed CHECK (state NOT IN ('running', 'succeeded', 'failed') OR attempts >= 1),
+  CONSTRAINT jobs_finished CHECK ((state IN ('succeeded', 'failed', 'cancelled')) = (finished_at IS NOT NULL))
 );
 CREATE UNIQUE INDEX jobs_dedupe ON prks.jobs (kind, dedupe_key) WHERE state = 'queued';
 CREATE UNIQUE INDEX jobs_singleton ON prks.jobs (singleton_key) WHERE state = 'running';
