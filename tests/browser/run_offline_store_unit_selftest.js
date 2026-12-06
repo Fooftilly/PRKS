@@ -122,7 +122,7 @@ async function aFailedReadFailsTheUnit() {
 }
 
 async function anAbortedCommitWritesNothing() {
-    const { indexedDB, a } = twoTabs();
+    const { indexedDB, a, b } = twoTabs();
     await a.putEntity('work', 'W-1', { title: 'one' }, '', null);
     const lists = indexedDB.__databases.get(NAME)._stores.get('lists');
     const unit = a.unit();
@@ -134,6 +134,7 @@ async function anAbortedCommitWritesNothing() {
     assert.equal(await unit.commit(), 'failed');
     lists.failCommit = false;
     assert.deepEqual(await valueOf(a, 'work', 'W-1'), { title: 'one' }, 'the entity write is rolled back too');
+    assert.equal(await b.getList('folders:index'), null, 'and so is the list write');
     assert.equal(after, 0);
 }
 
@@ -200,16 +201,33 @@ async function versionsAndFences() {
     assert.deepEqual([acked.version, acked.fence], [2, 2], 'every other write fences the key');
     assert.equal(await b.readClock(), 2);
     /* A read whose request began before the fence is refused; one begun after it is written. */
-    assert.equal(await a.putEntity('work', 'W-1', { title: 'older' }, '', null, { start: null, cacheStart: 1 }), true);
+    assert.equal(await a.putEntity('work', 'W-1', { title: 'older' }, '', null, { start: null, cacheStart: 1 }), false,
+        'a refused read reports that it was not stored');
     assert.equal((await b.getEntity('work', 'W-1')).value.title, 'ack');
     assert.equal(await a.putEntity('work', 'W-1', { title: 'newer' }, '', null, { start: null, cacheStart: 2 }), true);
     const newer = await b.getEntity('work', 'W-1');
     assert.equal(newer.value.title, 'newer');
     assert.equal(newer.fence, 2, 'the fence stays with the key');
-    assert.equal(await a.putEntity('work', 'W-1', { title: 'unknown start' }, '', null, { start: null, cacheStart: null }), true);
+    assert.equal(await a.putEntity('work', 'W-1', { title: 'unknown start' }, '', null, { start: null, cacheStart: null }), false);
     assert.equal((await b.getEntity('work', 'W-1')).value.title, 'newer', 'a read with no start proves nothing after a fence');
     await a.putEntity('work', 'W-5', { title: 'never fenced' }, '', null, { start: null, cacheStart: null });
     assert.equal((await b.getEntity('work', 'W-5')).value.title, 'never fenced', 'nor needs to before one');
+}
+
+/* A read names a kind sweep its page began before the request. Another tab
+ * then writes a row of that kind, and the sweep deletes it. The read is
+ * still older than that write, so it is refused. */
+async function aNamedSweepKeepsTheFencesOfTheRowsItDeletes() {
+    const { a, b } = twoTabs();
+    const mark = { start: null, cacheStart: await a.readClock(), afterSweeps: ['sweep:1'] };
+    assert.equal(await b.putEntity('work', 'W-1', { title: 'ack' }, '', null), true);
+    assert.equal(await a.deleteEntitiesByKind('work', 'sweep:1'), true);
+    assert.equal(await a.putEntity('work', 'W-1', { title: 'stale' }, '', null, mark), false,
+        'the read is older than the write the sweep deleted');
+    assert.equal(await b.getEntity('work', 'W-1'), null);
+    const after = { start: null, cacheStart: await a.readClock(), afterSweeps: ['sweep:1'] };
+    assert.equal(await a.putEntity('work', 'W-1', { title: 'fresh' }, '', null, after), true,
+        'a read begun after the write is stored');
 }
 
 async function main() {
@@ -222,6 +240,7 @@ async function main() {
     await updateEntityMergesWhatTheUnitRead();
     await aNewerEpochRefusesTheUnit();
     await versionsAndFences();
+    await aNamedSweepKeepsTheFencesOfTheRowsItDeletes();
     console.log('All ' + checks + ' offline store unit checks passed');
 }
 

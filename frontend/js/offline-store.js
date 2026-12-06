@@ -610,9 +610,17 @@
                 async function apply(op, clock) {
                     if (op.type === 'sweep') {
                         const prior = await meta.get(kindFenceKey(op.kind));
+                        /* A read that names this sweep still answers to the
+                         * fences of the rows it deletes. */
+                        let before = clockOf(prior);
+                        if (op.sweep) {
+                            (await scanKind(entities, op.kind)).forEach(function (row) {
+                                before = Math.max(before, fenceOf(row));
+                            });
+                        }
                         await sweepKind(entities, op.kind);
                         await meta.put({ key: kindFenceKey(op.kind), value: clock,
-                            sweeps: op.sweep ? chained(prior && prior.sweeps, op.sweep, clockOf(prior)) : [] });
+                            sweeps: op.sweep ? chained(prior && prior.sweeps, op.sweep, before) : [] });
                         return true;
                     }
                     if (op.type === 'clear') {
@@ -780,7 +788,7 @@
         function commitOne(op, whenNewer) {
             return commit([], [op]).then(function (outcome) {
                 if (outcome === NEWER) return whenNewer;
-                return outcome === COMMITTED;
+                return outcome === COMMITTED && !op.refused;
             });
         }
 
@@ -792,8 +800,8 @@
          * GET: `start` is the queue watermark and `cacheStart` the cache
          * clock, both taken before the request. The answer is not written
          * when a write fenced the key after `cacheStart`, or when the held
-         * read is provably later; the call still resolves true, because the
-         * cache then holds a value at least as late.
+         * read is provably later; the call then resolves false, as for a
+         * failed write: the value is not in the cache.
          *
          * Every other write is unconditional. A value an acknowledgement
          * produced MUST reach the cache: a skipped write would let its
