@@ -32,8 +32,8 @@
  *
  * The kind descriptor:
  * - kind, operation: the draft kind and its queued operation;
- * - bodyField, revisionField: the note on the Work record and its revision in
- *   notes-state, used to prove a base is one server snapshot;
+ * - bodyField, revisionField: the note and its revision on the Work record,
+ *   used to prove a base is one server snapshot;
  * - reportSlot: the `ctx.ui` field that holds the pane's review report;
  * - entries(): every session entry of the page; entry(ctx, id): the pane's;
  *   text(entry); hasSession(ctx, id): the pane's session is the authority for
@@ -148,25 +148,18 @@
     }
 
     /**
-     * Whether the server holds `base.value` at `base.revision` for a Work note.
-     * The revision was read after the body, so the body is read again and then
-     * the revision: when that revision still equals `base.revision`, the body
-     * read between the two is the note at that revision. Any failed or cached
-     * read is unverified.
+     * Whether the server holds `base.value` at `base.revision` for a Work note:
+     * one server read of the Work gives the body with its revision. Any failed
+     * or cached read is unverified.
      */
     async function verifyWorkBase(K, id, base) {
-        if (typeof root.prksOfflineReadEntity !== 'function' || typeof root.prksReadWorkNotesState !== 'function') {
-            return false;
-        }
+        if (typeof root.prksOfflineReadEntity !== 'function') return false;
         try {
             const work = await root.prksOfflineReadEntity('work', id, '/api/works/' + encodeURIComponent(id), {});
             if (!work || work.source !== 'server' || !work.value) return false;
             const raw = work.value[K.bodyField];
             const body = typeof raw === 'string' ? raw : '';
-            if (body !== base.value) return false;
-            const state = await root.prksReadWorkNotesState(id);
-            return !!(state && state.source === 'server' && state.value &&
-                state.value[K.revisionField] === base.revision);
+            return body === base.value && work.value[K.revisionField] === base.revision;
         } catch (_e) {
             return false;
         }

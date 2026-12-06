@@ -14,7 +14,6 @@ declare var prksArmLiveWorkLifecycleHydration: (() => void) | undefined
 
 /* Read by offline-runtime.js behind a `typeof` guard. */
 declare var createPrksOfflineStore: (() => PrksOfflineStore) | undefined
-declare var prksNoteStateShape: ((value: unknown, workId: string) => value is PrksRecord) | undefined
 declare var prksPatchWorkDetailRoles: ((work: PrksRow, ack: PrksWorkRoleAck) => PrksRow | null) | undefined
 declare var prksFlattenedWorkCredit: ((links: PrksRow[]) => PrksRecord) | undefined
 declare var prksMergeRecentOpen: ((rows: unknown, ack: PrksRecentOpenAck) => PrksRow[] | null) | undefined

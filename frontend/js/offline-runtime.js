@@ -1662,11 +1662,10 @@
         }
 
         /**
-         * Patch one whole-document note into the cached Work and notes-state.
+         * Patch one whole-document note into the cached Work.
          *
          * The ACK omits the body (`value_omitted`); the immutable operation
-         * carries the text the server applied. Notes-state holds revisions
-         * only. Research Notes also fence Concept / Argument / Graph
+         * carries the text the server applied. Research Notes also fence Concept / Argument / Graph
          * projections because the server ran canonical markup processing --
          * this client does not parse the body to decide what those caches
          * contain.
@@ -1694,62 +1693,28 @@
             if (!Number.isSafeInteger(result.server_revision) || result.server_revision < 0) {
                 return false;
             }
-            const kinds = ['work', 'work-notes-state'];
-            const tokens = kinds.map(function (kind) {
-                const token = currentEntityGeneration(kind, id) + 1;
-                entityCoherence.set(entityKey(kind, id), token);
-                return token;
-            });
-            const snapshots = await Promise.all(kinds.map(kind => store.getEntity(kind, id)));
-            const work = snapshots[0] && snapshots[0].value;
-            const state = snapshots[1] && snapshots[1].value;
-            if (state && typeof root.prksNoteStateShape === 'function' &&
-                !root.prksNoteStateShape(state, id)) return false;
-            /* Shared ordering rule (#1425, #1105): the notes-state revision
-             * decides first. An older ACK patches neither the revision nor the
-             * cached body, which may already be another device's newer text. */
-            const superseded = !!state && reconcileCore.isRevision(state[revisionKey]) &&
-                reconcileCore.decideAck({
-                    ackRevision: result.server_revision, heldRevision: state[revisionKey],
-                }) === 'superseded';
+            const token = currentEntityGeneration('work', id) + 1;
+            entityCoherence.set(entityKey('work', id), token);
+            const snapshot = await store.getEntity('work', id);
+            const work = snapshot && snapshot.value;
             const body = field === 'private_notes' ? (text || null) : text;
-            /* A body read before this operation, held with a revision read
-             * after it, is older than that revision, which a later edit takes
-             * as its base. It may be this ACK's own body from an attempt whose
-             * revision write failed. */
-            const opOrder = operationOrderOf(op);
-            if (work && superseded && reconcileCore.readBefore(readOrderOf(snapshots[0]), opOrder) &&
-                !reconcileCore.readBefore(readOrderOf(snapshots[1]), opOrder) &&
-                !await dropUnprovenEntity('work', id)) return false;
-            if (work && !superseded) {
-                const plan = reconcileCore.planAck({
-                    ackRevision: result.server_revision,
-                    /* An absent body and an empty one are the same note. */
-                    agrees: (work[field] == null ? '' : String(work[field])) === (text || ''),
-                    observedOrder: readOrderOf(snapshots[0]),
-                    operationOrder: operationOrderOf(op),
-                });
-                if (plan === 'unproven') {
-                    if (!await dropUnprovenEntity('work', id)) return false;
-                } else {
-                    const nextWork = Object.assign({}, work);
-                    nextWork[field] = body;
-                    if (fenceResearch && result.research_refs &&
-                        typeof result.research_refs === 'object' &&
-                        !Array.isArray(result.research_refs)) {
-                        nextWork.research_refs = result.research_refs;
-                    }
-                    if (!await cacheEntityIfCurrent('work', id, nextWork, tokens[0],
-                        readOrderOf(snapshots[0]), snapshots[0])) return false;
+            /* A cached body is valid only with the revision it was read with:
+             * an ACK replaces both or neither. */
+            const heldRevision = work && reconcileCore.isRevision(work[revisionKey])
+                ? Number(work[revisionKey]) : null;
+            if (work && heldRevision === null) {
+                if (!await dropUnprovenEntity('work', id)) return false;
+            } else if (work && heldRevision !== null && result.server_revision > heldRevision) {
+                const nextWork = Object.assign({}, work);
+                nextWork[field] = body;
+                nextWork[revisionKey] = result.server_revision;
+                if (fenceResearch && result.research_refs &&
+                    typeof result.research_refs === 'object' &&
+                    !Array.isArray(result.research_refs)) {
+                    nextWork.research_refs = result.research_refs;
                 }
-            }
-            if (state && !superseded) {
-                const next = Object.assign({}, state);
-                next[revisionKey] = result.server_revision;
-                if (!await cacheEntityIfCurrent('work-notes-state', id, next, tokens[1],
-                    readOrderOf(snapshots[1]), snapshots[1])) {
-                    return false;
-                }
+                if (!await cacheEntityIfCurrent('work', id, nextWork, token,
+                    readOrderOf(snapshot), snapshot)) return false;
             }
             const canonicalAdvanced =
                 isSafeInteger(op.base_revision) &&
@@ -3531,7 +3496,7 @@
         }
 
         const WORK_KINDS = ['work', 'work-metadata-state', 'work-source-state', 'work-tag-options',
-            'work-people-state', 'work-folder-state', 'work-playlist-state', 'work-notes-state'];
+            'work-people-state', 'work-folder-state', 'work-playlist-state'];
 
         /**
          * A Work the server has destroyed.

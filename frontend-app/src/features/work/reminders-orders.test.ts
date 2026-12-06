@@ -100,7 +100,7 @@ let heldReads: HeldRead[] = []
 let opening = false
 
 function work(workId: string) {
-  return { id: workId, title: 'Alpha', text_content: '', private_notes: workId === WORK ? server.text : '', status: 'Not Started', doc_type: 'article' }
+  return { id: workId, title: 'Alpha', text_content: '', private_notes: workId === WORK ? server.text : '', research_note_revision: 0, private_note_revision: workId === WORK ? server.revision : 0, status: 'Not Started', doc_type: 'article' }
 }
 
 function readAnswer(type: string, workId: string) {

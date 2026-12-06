@@ -61,8 +61,11 @@ repopulate invalidated snapshots; cleanup failure blocks only the affected domai
 
 Work notes are **local-first**. Research Notes (`SET_WORK_RESEARCH_NOTE`) and
 Reminders (`SET_WORK_PRIVATE_NOTE`) are independent whole-document revisioned
-aggregates. One user decision is one body and one conflict. The ACK patches
-the canonical Work field and the matching notes-state revision. A Research
+aggregates. One user decision is one body and one conflict. The Work detail
+carries each body with its revision (`research_note_revision`,
+`private_note_revision`), read in one snapshot; an edit takes both from the
+same Work read. The ACK patches the cached Work field and its revision
+together, and only when it is newer than the cached pair. A Research
 ACK also fences Concept, Argument and Research Graph (core and People)
 derived projections when the body changed *or* the canonical revision
 advanced past the operation's observed base (stale convergence onto the

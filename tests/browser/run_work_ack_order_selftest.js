@@ -101,14 +101,13 @@ async function notesCache() {
         const { cache, offline } = setup();
         const op = { ...research, ...createdNow() };
         await later();
-        await cache.putEntity('work', 'W', { id: 'W', text_content: 'B', private_notes: 'P' });
-        await cache.putEntity('work-notes-state', 'W',
-            { work_id: 'W', research_note_revision: 2, private_note_revision: 0 });
+        await cache.putEntity('work', 'W', { id: 'W', text_content: 'B', private_notes: 'P',
+            research_note_revision: 2, private_note_revision: 0 });
         assert.equal(await offline.reconcileWorkNote(ack(1), op), true);
         assert.equal((await cache.getEntity('work', 'W')).value.text_content, 'B', 'the newer body stays');
-        assert.equal((await cache.getEntity('work-notes-state', 'W')).value.research_note_revision, 2);
+        assert.equal((await cache.getEntity('work', 'W')).value.research_note_revision, 2);
     }
-    /* Missing notes-state: the newer body cannot be proven and is dropped. */
+    /* A cached body without its revision cannot be paired and is dropped. */
     {
         const { cache, offline } = setup();
         const op = { ...research, ...createdNow() };
@@ -122,12 +121,11 @@ async function notesCache() {
         const { cache, offline } = setup();
         const op = { operation: 'SET_WORK_PRIVATE_NOTE', entity_id: 'W', payload: { text: 'old' }, ...createdNow() };
         await later();
-        await cache.putEntity('work', 'W', { id: 'W', text_content: 'R', private_notes: 'newer' });
-        await cache.putEntity('work-notes-state', 'W',
-            { work_id: 'W', research_note_revision: 0, private_note_revision: 4 });
+        await cache.putEntity('work', 'W', { id: 'W', text_content: 'R', private_notes: 'newer',
+            research_note_revision: 0, private_note_revision: 4 });
         assert(await offline.reconcilePrivateNote({ ...ack(3), note_kind: 'work-private-note' }, op));
         assert.equal((await cache.getEntity('work', 'W')).value.private_notes, 'newer');
-        assert.equal((await cache.getEntity('work-notes-state', 'W')).value.private_note_revision, 4);
+        assert.equal((await cache.getEntity('work', 'W')).value.private_note_revision, 4);
     }
 }
 
@@ -247,13 +245,10 @@ async function notesOwner() {
     const listeners = [];
     globalThis.prksSync = { subscribe: fn => { listeners.push(fn); return () => {}; } };
     let reads = 0;
-    globalThis.prksOfflineReadEntity = async kind => {
-        if (kind === 'work-notes-state') {
-            return { value: { work_id: 'W', research_note_revision: 3, private_note_revision: 0 },
-                source: 'server' };
-        }
+    globalThis.prksOfflineReadEntity = async () => {
         reads += 1;
-        return { value: { id: 'W', text_content: 'server', private_notes: null }, source: 'server' };
+        return { value: { id: 'W', text_content: 'server', private_notes: null,
+            research_note_revision: 3, private_note_revision: 0 }, source: 'server' };
     };
     const emit = event => listeners.forEach(fn => fn(event));
     const op = { op_id: 'o1', operation: 'SET_WORK_RESEARCH_NOTE', entity_id: 'W', payload: { text: 'A' },
@@ -312,11 +307,8 @@ async function notesOwnerCorrectiveRead() {
         const requests = [];
         globalThis.prksOfflineReadEntity = async (kind, _id, _path, options) => {
             requests.push([kind, options && options.requestPolicy && options.requestPolicy.dedupe]);
-            if (kind === 'work-notes-state') {
-                return { value: { work_id: 'W', research_note_revision: 2, private_note_revision: 0 },
-                    source: 'server' };
-            }
             return { value: { id: 'W', text_content: 'see [[B]]', private_notes: null,
+                research_note_revision: 2, private_note_revision: 0,
                 research_refs: { b: 'concept-B' } }, source: 'server' };
         };
         const op = opFor('o1', 'see [[A]]');
@@ -325,9 +317,8 @@ async function notesOwnerCorrectiveRead() {
         globalThis.prksBindWorkNotesSync(ctx);
         emit({ acknowledged: ackOf(1, { a: 'concept-A' }), op });
         await flush(); await flush();
-        assert.deepEqual(requests.map(r => r[0]), ['work-notes-state', 'work'],
-            'the revision is read before the body');
-        assert.deepEqual(requests.map(r => r[1]), [false, false], 'neither read joins an older GET');
+        assert.deepEqual(requests.map(r => r[0]), ['work'], 'one read gives the body with its revision');
+        assert.deepEqual(requests.map(r => r[1]), [false], 'the read does not join an older GET');
         assert.equal(ctx.entity.text_content, 'see [[B]]', 'the server body is adopted');
         assert.deepEqual(ctx.entity.research_refs, { b: 'concept-B' }, 'with the references resolved for it');
         const base = ctx.resources.workNotesObserved.research;
@@ -338,9 +329,8 @@ async function notesOwnerCorrectiveRead() {
     /* A server body without references drops the ACK's: they belong to A. */
     {
         listeners.length = 0;
-        globalThis.prksOfflineReadEntity = async kind => (kind === 'work-notes-state'
-            ? { value: { work_id: 'W', research_note_revision: 2, private_note_revision: 0 }, source: 'server' }
-            : { value: { id: 'W', text_content: 'B', private_notes: null }, source: 'server' });
+        globalThis.prksOfflineReadEntity = async () => ({ value: { id: 'W', text_content: 'B', private_notes: null,
+            research_note_revision: 2, private_note_revision: 0 }, source: 'server' });
         const op = opFor('o2', 'A');
         await later();
         const ctx = ownerWith('older');
@@ -350,25 +340,20 @@ async function notesOwnerCorrectiveRead() {
         assert.equal(ctx.entity.text_content, 'B');
         assert.equal(ctx.entity.research_refs, undefined, 'no stale references for the new body');
     }
-    /* A revision that could not be read from the server adopts nothing. */
-    {
+    /* A body read from the cache, or one without its revision, adopts nothing. */
+    for (const answer of [
+        { value: { id: 'W', text_content: 'B', private_notes: null, research_note_revision: 2, private_note_revision: 0 },
+            source: 'cache' },
+        { value: { id: 'W', text_content: 'B', private_notes: null }, source: 'server' },
+    ]) {
         listeners.length = 0;
-        let bodyReads = 0;
-        globalThis.prksOfflineReadEntity = async kind => {
-            if (kind === 'work-notes-state') {
-                return { value: { work_id: 'W', research_note_revision: 2, private_note_revision: 0 },
-                    source: 'cache' };
-            }
-            bodyReads += 1;
-            return { value: { id: 'W', text_content: 'B', private_notes: null }, source: 'server' };
-        };
+        globalThis.prksOfflineReadEntity = async () => answer;
         const op = opFor('o3', 'A');
         await later();
         const ctx = ownerWith('older');
         globalThis.prksBindWorkNotesSync(ctx);
         emit({ acknowledged: ackOf(1), op });
         await flush(); await flush();
-        assert.equal(bodyReads, 0, 'no body is read without its revision');
         assert.equal(ctx.entity.text_content, 'A', 'the Work keeps the ACK it was patched with');
         assert.equal(ctx.resources.workNotesObserved.research.value, 'A');
         assert.equal(ctx.resources.workNotesObserved.research.revision, 1, 'and the matching base');
@@ -378,11 +363,10 @@ async function notesOwnerCorrectiveRead() {
         listeners.length = 0;
         let release;
         const gate = new Promise(resolve => { release = resolve; });
-        globalThis.prksOfflineReadEntity = async kind => {
+        globalThis.prksOfflineReadEntity = async () => {
             await gate;
-            return kind === 'work-notes-state'
-                ? { value: { work_id: 'W', research_note_revision: 1, private_note_revision: 0 }, source: 'server' }
-                : { value: { id: 'W', text_content: 'A', private_notes: null }, source: 'server' };
+            return { value: { id: 'W', text_content: 'A', private_notes: null,
+                research_note_revision: 1, private_note_revision: 0 }, source: 'server' };
         };
         const first = opFor('o4', 'A');
         await later();
@@ -431,7 +415,7 @@ async function sourceRereadKeepsOtherFamilies() {
     assert.deepEqual(ctx.entity.folders, [{ id: 'F-pending' }], 'pending placement stays');
 }
 
-/* Cached records: an absent and an empty private note agree; a patched list
+/* Cached records: an empty private note ACK is written with its revision; a patched list
  * keeps the time of the read behind it; a list that could not be dropped
  * keeps the operation queued. */
 async function cacheEdges() {
@@ -439,10 +423,13 @@ async function cacheEdges() {
         const { cache, offline } = setup();
         const op = { operation: 'SET_WORK_PRIVATE_NOTE', entity_id: 'W', payload: { text: '' }, ...createdNow() };
         await later();
-        await cache.putEntity('work', 'W', { id: 'W', text_content: 'R', private_notes: '' });
+        await cache.putEntity('work', 'W', { id: 'W', text_content: 'R', private_notes: 'P',
+            research_note_revision: 0, private_note_revision: 0 });
         assert(await offline.reconcilePrivateNote({ code: 'ACKNOWLEDGED', work_id: 'W',
             note_kind: 'work-private-note', changed: true, server_revision: 1, value_omitted: true }, op));
-        assert.notEqual(await cache.getEntity('work', 'W'), null, 'an empty ACK agrees with an empty cached note');
+        const work = (await cache.getEntity('work', 'W')).value;
+        assert.deepEqual([work.private_notes, work.private_note_revision], [null, 1],
+            'an empty ACK is written with its revision');
     }
     {
         const { cache, offline } = setup();
@@ -930,11 +917,10 @@ async function notesEditorAndSourceReplacement() {
     const gated = () => {
         let release;
         const gate = new Promise(resolve => { release = resolve; });
-        globalThis.prksOfflineReadEntity = async kind => {
+        globalThis.prksOfflineReadEntity = async () => {
             await gate;
-            return kind === 'work-notes-state'
-                ? { value: { work_id: 'W', research_note_revision: 2, private_note_revision: 0 }, source: 'server' }
-                : { value: { id: 'W', text_content: 'B', private_notes: null }, source: 'server' };
+            return { value: { id: 'W', text_content: 'B', private_notes: null,
+                research_note_revision: 2, private_note_revision: 0 }, source: 'server' };
         };
         return release;
     };
@@ -1057,11 +1043,10 @@ async function notesEditorAndSourceReplacement() {
         listeners.length = 0;
         let release;
         const gate = new Promise(resolve => { release = resolve; });
-        globalThis.prksOfflineReadEntity = async kind => {
+        globalThis.prksOfflineReadEntity = async () => {
             await gate;
-            return kind === 'work-notes-state'
-                ? { value: { work_id: 'W', research_note_revision: 0, private_note_revision: 2 }, source: 'server' }
-                : { value: { id: 'W', text_content: '', private_notes: 'B' }, source: 'server' };
+            return { value: { id: 'W', text_content: '', private_notes: 'B',
+                research_note_revision: 0, private_note_revision: 2 }, source: 'server' };
         };
         const op = { op_id: 'p1', operation: 'SET_WORK_PRIVATE_NOTE', entity_id: 'W', payload: { text: 'A' },
             ...createdNow() };

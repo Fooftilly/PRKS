@@ -816,18 +816,37 @@ async function projectionsDuringAckPatch() {
     {
         const [one, two] = twoRuntimes([null, null]);
         other = two.cache;
-        await one.cache.putEntity('work-notes-state', 'W',
-            { work_id: 'W', research_note_revision: 2, private_note_revision: 2 }, '', readOrder.watermark());
+        await one.cache.putEntity('work', 'W', { id: 'W', text_content: 'R2', private_notes: 'old',
+            research_note_revision: 2, private_note_revision: 2 }, '', readOrder.watermark());
         const op = { operation: 'SET_WORK_PRIVATE_NOTE', entity_id: 'W', payload: { text: 'mine' },
             ...readOrder.operation() };
-        between(one.cache, 'work-notes-state', { work_id: 'W', research_note_revision: 7, private_note_revision: 2 });
+        between(one.cache, 'work', { id: 'W', text_content: 'R7', private_notes: 'old',
+            research_note_revision: 7, private_note_revision: 2 });
         const ack = { code: 'ACKNOWLEDGED', work_id: 'W', note_kind: 'work-private-note', changed: true,
             server_revision: 3, value_omitted: true };
         assert.equal(await one.offline.reconcilePrivateNote(ack, op), false, 'the operation stays queued');
         assert.equal(await one.offline.reconcilePrivateNote(ack, op), true);
-        assert.deepEqual((await two.cache.getEntity('work-notes-state', 'W')).value,
-            { work_id: 'W', research_note_revision: 7, private_note_revision: 3 },
-            'the other note keeps its newer revision');
+        const work = (await two.cache.getEntity('work', 'W')).value;
+        assert.deepEqual([work.text_content, work.research_note_revision], ['R7', 7],
+            'the other note keeps its newer pair');
+        assert.deepEqual([work.private_notes, work.private_note_revision], ['mine', 3]);
+    }
+    {
+        const [one, two] = twoRuntimes([null, null]);
+        other = two.cache;
+        await one.cache.putEntity('work', 'W', { id: 'W', text_content: '', private_notes: 'old',
+            research_note_revision: 0, private_note_revision: 2 }, '', readOrder.watermark());
+        const op = { operation: 'SET_WORK_PRIVATE_NOTE', entity_id: 'W', payload: { text: 'mine' },
+            ...readOrder.operation() };
+        between(one.cache, 'work', { id: 'W', text_content: '', private_notes: 'newer',
+            research_note_revision: 0, private_note_revision: 4 });
+        const ack = { code: 'ACKNOWLEDGED', work_id: 'W', note_kind: 'work-private-note', changed: true,
+            server_revision: 3, value_omitted: true };
+        assert.equal(await one.offline.reconcilePrivateNote(ack, op), false, 'the operation stays queued');
+        assert.equal(await one.offline.reconcilePrivateNote(ack, op), true);
+        const work = (await two.cache.getEntity('work', 'W')).value;
+        assert.deepEqual([work.private_notes, work.private_note_revision], ['newer', 4],
+            'an older ACK keeps the newer pair');
     }
 }
 
@@ -895,28 +914,6 @@ async function sourceSupersededAfterAPartialPatch() {
     assert.equal(recent.value[0].provider_id, 'DDD', 'Recent takes the newest cached source');
     assert.equal((await two.cache.getEntity('work', 'W')).value.provider_id, 'DDD');
     assert.equal((await two.cache.getEntity('work-source-state', 'W')).value.revision, 7);
-}
-
-/* A note ACK writes the Work body, then another tab caches a newer note
- * revision before the notes-state write. The body and that revision are
- * not one pair, so an edit cannot use them as its base. */
-async function noteSupersededAfterAPartialPatch() {
-    readOrder.install();
-    const [one, two] = twoRuntimes([null, null]);
-    await one.cache.putEntity('work', 'W', { id: 'W', private_notes: 'old' }, '', readOrder.watermark());
-    await one.cache.putEntity('work-notes-state', 'W',
-        { work_id: 'W', research_note_revision: 2, private_note_revision: 2 }, '', readOrder.watermark());
-    const op = { operation: 'SET_WORK_PRIVATE_NOTE', entity_id: 'W', payload: { text: 'mine' },
-        ...readOrder.operation() };
-    writeAfterTheFirst(one, two, 'work', 'work-notes-state', 'W',
-        { work_id: 'W', research_note_revision: 2, private_note_revision: 4 });
-    const ack = { code: 'ACKNOWLEDGED', work_id: 'W', note_kind: 'work-private-note', changed: true,
-        server_revision: 3, value_omitted: true };
-    assert.equal(await one.offline.reconcilePrivateNote(ack, op), false, 'the notes-state write failed');
-    assert.equal(await one.offline.reconcilePrivateNote(ack, op), true);
-    assert.equal((await two.cache.getEntity('work-notes-state', 'W')).value.private_note_revision, 4);
-    assert.equal(await two.cache.getEntity('work', 'W'), null, 'the body of revision 3 is not paired with 4');
-    assert.equal(await one.offline.peekEntity('work', 'W'), null);
 }
 
 /* A mark is replaced only by a server read requested after it. A delete,
@@ -1088,7 +1085,6 @@ const SCENARIOS = [
     projectionsDuringAckPatch,
     failedReadsKeepTheOperation,
     sourceSupersededAfterAPartialPatch,
-    noteSupersededAfterAPartialPatch,
     theMarkHolds,
     aPageLearnsTheMark,
     anOlderPageFindsNoValue,

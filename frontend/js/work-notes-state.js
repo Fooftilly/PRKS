@@ -39,44 +39,28 @@
     }
 
     /* ---- projection shape ---- */
-    function stateShape(value, workId) {
-        if (!value || typeof value !== 'object') return false;
-        if (workId && value.work_id !== workId) return false;
-        if (typeof value.work_id !== 'string') return false;
-        const r = value.research_note_revision;
-        const p = value.private_note_revision;
-        return Number.isSafeInteger(r) && r >= 0 && Number.isSafeInteger(p) && p >= 0;
-    }
-
-    async function readState(workId, options) {
-        const result = await root.prksOfflineReadEntity('work-notes-state', workId,
-            '/api/works/' + encodeURIComponent(workId) + '/notes-state', {
-                ...options, validate: v => stateShape(v, workId),
-            });
-        if (result.value !== null && !stateShape(result.value, workId)) {
-            await root.prksOfflineInvalidateEntity('work-notes-state', workId);
-            return { value: null, source: 'unavailable', cachedAt: null };
-        }
-        return result;
+    function isRevision(value) {
+        return Number.isSafeInteger(value) && value >= 0;
     }
 
     /**
-     * The acknowledged base a save is measured against.
-     *
-     * Values come from the canonical Work record and revisions from
-     * notes-state. Never from an already-effective Work: overlaying pending
-     * text into the base would make A -> B -> A look like a change.
+     * The acknowledged base a save is measured against: each body with the
+     * revision the Work detail carried beside it. A revision from any other
+     * read can pair an older body with a newer revision. Never from an
+     * already-effective Work: overlaying pending text into the base would
+     * make A -> B -> A look like a change.
      */
-    function acknowledgedNoteBase(work, state) {
-        if (!work || typeof work.id !== 'string' || !stateShape(state, work.id)) return null;
+    function acknowledgedNoteBase(work) {
+        if (!work || typeof work.id !== 'string' ||
+            !isRevision(work.research_note_revision) || !isRevision(work.private_note_revision)) return null;
         return {
             research: {
                 value: typeof work.text_content === 'string' ? work.text_content : '',
-                revision: state.research_note_revision,
+                revision: work.research_note_revision,
             },
             private: {
                 value: work.private_notes == null ? '' : String(work.private_notes),
-                revision: state.private_note_revision,
+                revision: work.private_note_revision,
             },
         };
     }
@@ -142,8 +126,7 @@
     }
 
     /* Where each body came from: 'server' only when the Work itself was read
-     * from the server (or a body is an acknowledgement's text). A body read
-     * from cache can be older than the notes-state revision it is joined to. */
+     * from the server (or a body is an acknowledgement's text). */
     function bodySources(work, source) {
         if (typeof source === 'string') return { research: source, private: source };
         const known = work && work.sources;
@@ -158,15 +141,17 @@
         return {
             id: work.id,
             text_content: typeof work.text_content === 'string' ? work.text_content : '',
+            research_note_revision: work.research_note_revision,
             private_notes: work.private_notes == null ? '' : String(work.private_notes),
+            private_note_revision: work.private_note_revision,
             sources: bodySources(work, source),
         };
     }
 
     /**
-     * Snapshot acknowledged note bodies before any overlay mutates the Work
-     * object. Revisions arrive from notes-state (ensureBase). The two are
-     * joined only at save time. `source` is where the Work was read from.
+     * Snapshot acknowledged note bodies, each with its revision, before any
+     * overlay mutates the Work object. `source` is where the Work was read
+     * from.
      */
     function rememberCanonical(ctx, work, source) {
         if (!ctx || typeof ctx.setResource !== 'function') return null;
@@ -177,10 +162,9 @@
         return canonical;
     }
 
-    /* A base is server-verified only when its body and its revision both are. */
-    function baseSource(stateSource, bodySource) {
-        if (stateSource === 'server' && bodySource === 'server') return 'server';
-        return stateSource === 'server' || stateSource === 'cache' ? 'cache' : stateSource;
+    /* A base is server-verified only when the Work holding it was read from the server. */
+    function baseSource(bodySource) {
+        return bodySource === 'server' ? 'server' : 'cache';
     }
 
     /* The editor shows an unsettled row's text, typed on that row's base. A
@@ -214,33 +198,16 @@
             ? canonicalFrom(work)
             : (rememberCanonical(ctx, work) || canonicalFrom(work));
         if (!canonical) return null;
-        /* A pending CREATE_WORK has no server row yet. Hitting notes-state
-         * would 404 and trip harness console gates; seed revision 0 locally. */
-        let state = null;
-        let source = 'unknown';
-        if (options && options.pendingCreate) {
-            state = {
-                work_id: work.id,
-                research_note_revision: 0,
-                private_note_revision: 0,
-            };
-            source = 'pending-create';
-        } else {
-            const result = await readState(work.id);
-            state = result && result.value;
-            if (result && (result.source === 'server' || result.source === 'cache')) source = result.source;
-        }
-        const base = acknowledgedNoteBase({
-            id: work.id,
-            text_content: canonical.text_content,
-            private_notes: canonical.private_notes,
-        }, state);
-        /* Where the revisions and bodies came from. Editor recovery (#466)
-         * restores or clears automatically only against a base whose body and
-         * revision were both read from the server. */
+        /* A pending CREATE_WORK has no server row yet: its notes start at revision 0. */
+        const pendingCreate = !!(options && options.pendingCreate);
+        const base = acknowledgedNoteBase(pendingCreate
+            ? { ...canonical, research_note_revision: 0, private_note_revision: 0 }
+            : canonical);
+        /* Editor recovery (#466) restores or clears automatically only against
+         * a base read from the server. */
         if (base) {
-            base.research.source = baseSource(source, canonical.sources.research);
-            base.private.source = baseSource(source, canonical.sources.private);
+            base.research.source = pendingCreate ? 'pending-create' : baseSource(canonical.sources.research);
+            base.private.source = pendingCreate ? 'pending-create' : baseSource(canonical.sources.private);
             await keepQueuedBases(base, work.id);
         }
         if (!deferPublish && typeof ctx.setResource === 'function') {
@@ -286,18 +253,22 @@
         if (plan === 'unproven') rereadNoteBody(ctx, work.id, field, fence);
         if (op.operation === RESEARCH_OP) {
             work.text_content = text;
+            work.research_note_revision = rev;
             const refs = event.acknowledged.research_refs;
             if (refs && typeof refs === 'object' && !Array.isArray(refs)) {
                 work.research_refs = refs;
             }
             if (canonical && canonical.id === op.entity_id) {
                 canonical.text_content = text;
+                canonical.research_note_revision = rev;
                 if (canonical.sources) canonical.sources.research = 'server';
             }
         } else {
             work.private_notes = text;
+            work.private_note_revision = rev;
             if (canonical && canonical.id === op.entity_id) {
                 canonical.private_notes = text;
+                canonical.private_note_revision = rev;
                 if (canonical.sources) canonical.sources.private = 'server';
             }
         }
@@ -360,13 +331,9 @@
     }
 
     /* An unproven ACK was written into this owner's Work: take the body the
-     * server holds now, with the revision it belongs to, unless the owner
-     * moved to another Work or a later ACK for this note landed meanwhile.
-     *
-     * notes-state is read before the Work, so the body is never older than the
-     * revision paired with it. A save in between can only pair a newer body
-     * with an older revision, which conflicts; the reverse order could pair an
-     * older body with a newer revision and overwrite a save never shown. */
+     * server holds now, with the revision the same read gives it, unless the
+     * owner moved to another Work or a later ACK for this note landed
+     * meanwhile. */
     function rereadNoteBody(ctx, workId, field, fence, expectedShown, gate) {
         if (typeof root.prksOfflineReadEntity !== 'function') return;
         /* A refresh or reopen of the same Work starts a new route generation
@@ -376,13 +343,11 @@
         const fresh = { dedupe: false };
         void reconcileCore.adoptFresh(
             async () => {
-                const state = await readState(workId, { requestPolicy: fresh });
-                if (!state || state.source !== 'server' || !state.value) return null;
                 const read = await root.prksOfflineReadEntity('work', workId,
                     '/api/works/' + encodeURIComponent(workId),
                     { validate: value => !!value && value.id === workId, requestPolicy: fresh });
-                if (!read || read.source !== 'server' || !read.value) return null;
-                return { source: 'server', value: { work: read.value, revision: state.value[revisionKey] } };
+                if (!read || read.source !== 'server' || !read.value || !isRevision(read.value[revisionKey])) return null;
+                return { source: 'server', value: { work: read.value, revision: read.value[revisionKey] } };
             },
             () => {
                 if (ctx.destroyed || ctx.generation !== generation) return null;
@@ -399,6 +364,7 @@
                 if (!editor) return;
                 if (gate && typeof gate.accept === 'function' && !gate.accept()) return;
                 work[field] = field === 'private_notes' ? (read[field] == null ? null : body) : body;
+                work[revisionKey] = revision;
                 /* The references are resolved against the body: B's text
                  * never renders with the links resolved for A. */
                 if (field === 'text_content') {
@@ -407,7 +373,10 @@
                     else delete work.research_refs;
                 }
                 const canonical = ctx.getResource && ctx.getResource('workNotesCanonical');
-                if (canonical && canonical.id === workId) canonical[field] = body;
+                if (canonical && canonical.id === workId) {
+                    canonical[field] = body;
+                    canonical[revisionKey] = revision;
+                }
                 /* The next save is measured against the body now shown. */
                 const base = ctx.getResource && ctx.getResource('workNotesObserved');
                 const slot = base ? (field === 'private_notes' ? base.private : base.research) : null;
@@ -622,8 +591,6 @@
         PRKS_MAX_PRIVATE_NOTE_BYTES: MAX_PRIVATE_BYTES,
         PRKS_WORK_RESEARCH_NOTE_KIND: RESEARCH_KIND,
         PRKS_WORK_PRIVATE_NOTE_KIND: PRIVATE_KIND,
-        prksNoteStateShape: stateShape,
-        prksReadWorkNotesState: readState,
         prksAcknowledgedWorkNoteBase: acknowledgedNoteBase,
         prksEffectiveNoteWork: effectiveNoteWork,
         prksWorkNoteOperations: noteOperations,

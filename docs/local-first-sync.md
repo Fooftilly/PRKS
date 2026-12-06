@@ -1353,9 +1353,12 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   row, as it would an unproven mark.
 - A failed read counts for every ACK attempt that runs while it happens: an
   attempt that may have read nothing stays queued. A replay is idempotent.
-- A note ACK superseded by a held revision drops a cached Work body read
-  before the operation when the held revision was read after it: an edit
-  MUST NOT take that body with that revision as its base.
+- A cached Work holds each note body with the revision it was read with
+  (`research_note_revision`, `private_note_revision`; `GET /api/works/:id`
+  reads both in the snapshot of the bodies). An edit MUST take its base body
+  and base revision from the same Work read. A note ACK replaces the cached
+  body and its revision together, and only when it is newer than the cached
+  pair. A cached Work without the revision is dropped.
 - A source ACK superseded by a held revision patches the cached copies with
   the held revision's source, not the ACK's. It retires only while that
   revision is still held.

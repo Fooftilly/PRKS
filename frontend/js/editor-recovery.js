@@ -3296,7 +3296,7 @@ var prksEditorRecovery = (function(exports) {
 	*
 	* A pure function over what the mount path already knows: the recovery
 	* records for one Work with their lineage class and stored body, the
-	* acknowledged base `K` from notes-state, and the unsettled Research Notes
+	* acknowledged base `K` from the Work read, and the unsettled Research Notes
 	* queue rows `Q`. It reads nothing and changes nothing; `works.js` applies
 	* the plan.
 	*

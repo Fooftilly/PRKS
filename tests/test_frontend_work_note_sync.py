@@ -181,8 +181,7 @@ const uuid = () => '00000000-0000-4000-8000-' + (++n).toString(16).padStart(12, 
         source = (FRONTEND / 'sync-diagnostics.js').read_text()
         self.assertIn("'Research notes = \"'", source)
         self.assertIn("'Reminders = \"'", source)
-        self.assertIn("SET_WORK_RESEARCH_NOTE: 'work-notes-state'", source)
-        self.assertIn("SET_WORK_PRIVATE_NOTE: 'work-notes-state'", source)
+        self.assertNotIn("'work-notes-state'", source)
 
 
 if __name__ == '__main__':

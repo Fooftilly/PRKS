@@ -41,8 +41,7 @@ function noteRows(rows, operation, workId) {
 
 /* ---- acknowledged base is the canonical Work, never the overlay ---- */
 function acknowledgedBase() {
-    const work = { id: 'W-1', text_content: 'A', private_notes: 'P' };
-    const state = { work_id: 'W-1', research_note_revision: 3, private_note_revision: 4 };
+    const work = { id: 'W-1', text_content: 'A', private_notes: 'P', research_note_revision: 3, private_note_revision: 4 };
     const ops = [
         { operation: RESEARCH, entity_type: 'work', entity_id: 'W-1', status: 'pending',
             payload: { text: 'B' } },
@@ -52,22 +51,22 @@ function acknowledgedBase() {
     const effective = globalThis.prksEffectiveNoteWork(work, ops);
     assert.equal(effective.text_content, 'B');
     assert.equal(effective.private_notes, 'Q');
-    assert.equal(JSON.stringify(work), JSON.stringify({ id: 'W-1', text_content: 'A', private_notes: 'P' }),
-        'the acknowledged Work is never mutated');
+    assert.equal(JSON.stringify(work), JSON.stringify({ id: 'W-1', text_content: 'A', private_notes: 'P',
+        research_note_revision: 3, private_note_revision: 4 }), 'the acknowledged Work is never mutated');
 
-    const base = globalThis.prksAcknowledgedWorkNoteBase(work, state);
+    const base = globalThis.prksAcknowledgedWorkNoteBase(work);
     assert.deepEqual(base.research, { value: 'A', revision: 3 });
     assert.deepEqual(base.private, { value: 'P', revision: 4 });
     assert.notEqual(base.research.value, effective.text_content,
         'the base must not be derived from an already-effective Work');
-    assert.equal(globalThis.prksAcknowledgedWorkNoteBase(effective, state).research.value, 'B',
+    assert.equal(globalThis.prksAcknowledgedWorkNoteBase(effective).research.value, 'B',
         'feeding it an effective Work is a caller bug; the helper itself does not overlay');
 
     const empty = globalThis.prksAcknowledgedWorkNoteBase(
-        { id: 'W-1', text_content: '', private_notes: null },
-        { work_id: 'W-1', research_note_revision: 0, private_note_revision: 0 });
+        { id: 'W-1', text_content: '', private_notes: null, research_note_revision: 0, private_note_revision: 0 });
     assert.deepEqual(empty.private, { value: '', revision: 0 });
-    assert.equal(globalThis.prksAcknowledgedWorkNoteBase(work, null), null);
+    assert.equal(globalThis.prksAcknowledgedWorkNoteBase({ id: 'W-1', text_content: 'A', private_notes: 'P' }), null,
+        'a Work without its note revisions gives no base');
 }
 
 /* ---- handler contract: compact results, never note bodies ---- */
@@ -675,9 +674,8 @@ async function correctiveAckReplacesTheMountedNote() {
     const reads = [];
     globalThis.prksOfflineReadEntity = async (kind, _id, _path, options) => {
         reads.push([kind, options && options.requestPolicy && options.requestPolicy.dedupe]);
-        return kind === 'work-notes-state'
-            ? { value: { work_id: 'W-1', research_note_revision: 2, private_note_revision: 0 }, source: 'server' }
-            : { value: { id: 'W-1', text_content: 'B', private_notes: null }, source: 'server' };
+        return { value: { id: 'W-1', text_content: 'B', private_notes: null,
+            research_note_revision: 2, private_note_revision: 0 }, source: 'server' };
     };
     try {
         globalThis.prksBindWorkNotesSync(h.ctx);
@@ -689,7 +687,7 @@ async function correctiveAckReplacesTheMountedNote() {
         h.emit({ acknowledged: { code: 'ACKNOWLEDGED', work_id: 'W-1', server_revision: 1 },
             operation: RESEARCH, op: h.a });
         await settle();
-        assert.deepEqual(reads.map(r => r[0]), ['work-notes-state', 'work'], 'the unproven ACK is re-read');
+        assert.deepEqual(reads.map(r => r[0]), ['work'], 'the unproven ACK is re-read');
         assert.equal(shown, 'B', 'the mounted clean editor shows the server body');
         assert.equal(work.text_content, 'B');
         assert.deepEqual([h.resources.workNotesObserved.research.value,
@@ -1055,9 +1053,7 @@ async function reconciliation() {
     const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
     await cache.putEntity('work', 'W-1', {
         id: 'W-1', title: 'Paper', text_content: 'A', private_notes: 'P',
-    });
-    await cache.putEntity('work-notes-state', 'W-1', {
-        work_id: 'W-1', research_note_revision: 1, private_note_revision: 2,
+        research_note_revision: 1, private_note_revision: 2,
     });
     await cache.putEntity('concept', 'C-1', { id: 'C-1', name: 'Old' });
     await cache.putList('concepts:index', [{ id: 'C-1', name: 'Old' }], '');
@@ -1070,9 +1066,6 @@ async function reconciliation() {
         prksRequest: async () => { throw new Error('no reads in this scenario'); },
     });
 
-    /* The operations were created after the Work was cached: the reconcile
-     * core proves the cached body older than each ACK by that order. */
-    await new Promise(resolve => setTimeout(resolve, 3));
     const researchOp = { operation: RESEARCH, entity_id: 'W-1', payload: { text: 'B [[concept:New]]' },
         ...readOrder.operation() };
     const researchAck = { work_id: 'W-1', note_kind: RESEARCH_KIND, code: 'ACKNOWLEDGED',
@@ -1085,8 +1078,8 @@ async function reconciliation() {
     assert.equal((await cache.getEntity('work', 'W-1')).value.text_content, 'B [[concept:New]]');
     assert.equal((await cache.getEntity('work', 'W-1')).value.private_notes, 'P',
         'a Research ACK must not rewrite Private Notes');
-    assert.equal((await cache.getEntity('work-notes-state', 'W-1')).value.research_note_revision, 2);
-    assert.equal((await cache.getEntity('work-notes-state', 'W-1')).value.private_note_revision, 2,
+    assert.equal((await cache.getEntity('work', 'W-1')).value.research_note_revision, 2);
+    assert.equal((await cache.getEntity('work', 'W-1')).value.private_note_revision, 2,
         'a Research ACK patches only its own revision');
     assert.ok(offline.currentDomainGeneration('concepts') > conceptsBefore);
     assert.ok(offline.currentDomainGeneration('arguments') > argumentsBefore);
@@ -1120,8 +1113,8 @@ async function reconciliation() {
     }
     assert.equal((await cache.getEntity('work', 'W-1')).value.private_notes, 'Q');
     assert.equal((await cache.getEntity('work', 'W-1')).value.text_content, 'B [[concept:New]]');
-    assert.equal((await cache.getEntity('work-notes-state', 'W-1')).value.private_note_revision, 3);
-    assert.equal((await cache.getEntity('work-notes-state', 'W-1')).value.research_note_revision, 2);
+    assert.equal((await cache.getEntity('work', 'W-1')).value.private_note_revision, 3);
+    assert.equal((await cache.getEntity('work', 'W-1')).value.research_note_revision, 2);
     assert.equal(offline.currentDomainGeneration('concepts'), conceptsMid,
         'a Private ACK must not fence Concepts');
     assert.equal(offline.currentDomainGeneration('arguments'), argumentsMid);
@@ -1131,17 +1124,15 @@ async function reconciliation() {
     /* An older acknowledgement must not move the base backwards. */
     await offline.reconcileWorkNote(
         Object.assign({}, researchAck, { server_revision: 1, changed: false }), researchOp);
-    assert.equal((await cache.getEntity('work-notes-state', 'W-1')).value.research_note_revision, 2);
+    assert.equal((await cache.getEntity('work', 'W-1')).value.research_note_revision, 2);
 
     /* Same-revision no-op vs stale convergence: both ACK with
      * changed=false. Only the second must fence, because this device's
      * derived caches may still be from the older body it observed. */
     async function researchAckFence(workId, baseRevision, serverRevision) {
         const cacheN = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
-        await cacheN.putEntity('work', workId, { id: workId, text_content: 'Same' });
-        await cacheN.putEntity('work-notes-state', workId, {
-            work_id: workId, research_note_revision: serverRevision, private_note_revision: 0,
-        });
+        await cacheN.putEntity('work', workId, { id: workId, text_content: 'Same',
+            research_note_revision: serverRevision, private_note_revision: 0 });
         await cacheN.putEntity('concept', 'C-old', { id: 'C-old', name: 'Old' });
         await cacheN.putList('concepts:index', [{ id: 'C-old', name: 'Old' }], '');
         await cacheN.putEntity('argument', 'A-old', { id: 'A-old', name: 'Arg' });
@@ -1499,7 +1490,7 @@ async function unsettledRowPinsTheEditBaseNotTheAckGuard() {
         return { value: { work_id: 'W-Q', research_note_revision: 3, private_note_revision: 0 }, source: 'server' };
     };
     const resources = {};
-    const work = { id: 'W-Q', text_content: 'C', private_notes: null };
+    const work = { id: 'W-Q', text_content: 'C', private_notes: null, research_note_revision: 3, private_note_revision: 0 };
     const ctx = {
         destroyed: false, tabId: 'pinned-edit', generation: 1,
         registerCleanup() {},
@@ -1529,6 +1520,74 @@ async function unsettledRowPinsTheEditBaseNotTheAckGuard() {
         delete globalThis.prksSync;
         delete globalThis.prksOfflineReadEntity;
     }
+}
+
+/* Another device wrote revision 4 of both notes. This device's cached Work
+ * holds the bodies of revision 3, read with their revisions; the cached
+ * notes-state holds revision 4 from a later read. The edit base is each
+ * body with its own revision: a save conflicts instead of replacing
+ * revision 4 unseen. */
+async function aCachedBodyKeepsItsRevision() {
+    const reads = [];
+    globalThis.prksOfflineReadEntity = async (kind) => {
+        reads.push(kind);
+        return { value: { work_id: 'W-P', research_note_revision: 4, private_note_revision: 4 }, source: 'cache' };
+    };
+    const resources = {};
+    const work = { id: 'W-P', text_content: 'R3', private_notes: 'P3',
+        research_note_revision: 3, private_note_revision: 3 };
+    const ctx = {
+        destroyed: false, tabId: 'paired', generation: 1,
+        registerCleanup() {},
+        getEntity: () => work,
+        getResource: key => resources[key],
+        setResource: (key, value) => { resources[key] = value; },
+    };
+    try {
+        globalThis.prksRememberWorkNotesCanonical(ctx, work, 'cache');
+        await globalThis.prksEnsureWorkNotesBase(ctx, work);
+        const base = resources.workNotesObserved;
+        assert.deepEqual([base.research.value, base.research.revision, base.private.value, base.private.revision],
+            ['R3', 3, 'P3', 3], 'each body keeps the revision it was read with');
+        const unpaired = { id: 'W-U', text_content: 'R', private_notes: 'P' };
+        const ctx2 = { ...ctx, getEntity: () => unpaired };
+        for (const key of Object.keys(resources)) delete resources[key];
+        globalThis.prksRememberWorkNotesCanonical(ctx2, unpaired, 'cache');
+        assert.equal(await globalThis.prksEnsureWorkNotesBase(ctx2, unpaired), null,
+            'a body without its revision is no base');
+    } finally {
+        delete globalThis.prksOfflineReadEntity;
+    }
+}
+
+/* The cached Work holds each body with its revision. An ACK writes its text
+ * and revision only when it is newer than the cached pair. */
+async function ackPatchesTheCachedPair() {
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
+    const offline = createPrksOfflineRuntime({
+        store: cache, window: null,
+        prksRequest: null,
+    });
+    await cache.putEntity('work', 'W-2', { id: 'W-2', title: 'Paper', text_content: 'R3', private_notes: 'P3',
+        research_note_revision: 3, private_note_revision: 3 });
+    const op = (operation, text) => ({ operation, entity_id: 'W-2', payload: { text }, ...readOrder.operation() });
+    const ack = (kind, revision) => ({ work_id: 'W-2', note_kind: kind, code: 'ACKNOWLEDGED',
+        changed: true, server_revision: revision, value_omitted: true });
+    assert.equal(await offline.reconcileWorkNote(ack(RESEARCH_KIND, 3), op(RESEARCH, 'R3')), true);
+    let work = (await cache.getEntity('work', 'W-2')).value;
+    assert.deepEqual([work.text_content, work.research_note_revision], ['R3', 3],
+        'an ACK no newer than the cached pair keeps it');
+    assert.equal(await offline.reconcilePrivateNote(ack(PRIVATE_KIND, 5), op(PRIVATE, 'P5')), true);
+    work = (await cache.getEntity('work', 'W-2')).value;
+    assert.deepEqual([work.private_notes, work.private_note_revision, work.text_content, work.research_note_revision],
+        ['P5', 5, 'R3', 3], 'a newer ACK writes its text with its revision; the other note keeps its pair');
+    assert.equal(await offline.reconcilePrivateNote(ack(PRIVATE_KIND, 4), op(PRIVATE, 'P4')), true);
+    work = (await cache.getEntity('work', 'W-2')).value;
+    assert.deepEqual([work.private_notes, work.private_note_revision], ['P5', 5], 'an older ACK changes nothing');
+    await cache.putEntity('work', 'W-3', { id: 'W-3', title: 'Old cache', text_content: 'R', private_notes: 'P' });
+    const op3 = { operation: RESEARCH, entity_id: 'W-3', payload: { text: 'R2' }, ...readOrder.operation() };
+    assert.equal(await offline.reconcileWorkNote({ ...ack(RESEARCH_KIND, 2), work_id: 'W-3' }, op3), true);
+    assert.equal(await cache.getEntity('work', 'W-3'), null, 'a body without its revision is dropped');
 }
 
 async function main() {
@@ -1564,6 +1623,8 @@ async function main() {
     await unsettledRowPinsTheEditBaseNotTheAckGuard();
     await relayedAckMovesOnlyItsOwnersBase();
     await relayedAckDuringSettlementIsKept();
+    await aCachedBodyKeepsItsRevision();
+    await ackPatchesTheCachedPair();
     console.log('All ' + checks + ' Work note checks passed');
 }
 
