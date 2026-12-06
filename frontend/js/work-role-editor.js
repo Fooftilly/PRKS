@@ -268,6 +268,10 @@
             if (typeof root.prksApplyWorkTagEntityAck === 'function') root.prksApplyWorkTagEntityAck(ctx, ack, event.op);
             return;
         }
+        if (op === 'SET_WORK_FOLDER') {
+            if (typeof root.prksApplyWorkFolderEntityAck === 'function') root.prksApplyWorkFolderEntityAck(ctx, ack, event.op);
+            return;
+        }
         if (op === 'SET_WORK_SOURCE') {
             if (ctx.getResource('workSourceEditor')) return;
             if (typeof root.prksApplyWorkSourceEntityAck === 'function') root.prksApplyWorkSourceEntityAck(ctx, ack, event.op);
