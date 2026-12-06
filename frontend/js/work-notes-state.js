@@ -171,8 +171,7 @@
      * newer server revision must not become its edit base, or the next save
      * overwrites a note nobody here has seen. `revision` stays the server's:
      * ACK ordering and recovery verification compare against it. */
-    async function keepQueuedBases(base, workId) {
-        const rows = await readPendingSnapshot();
+    function keepQueuedBases(base, workId, rows) {
         if (!rows) return;
         for (const [kind, slot] of [[RESEARCH_KIND, base.research], [PRIVATE_KIND, base.private]]) {
             for (const op of noteOperations(rows, workId, kind)) {
@@ -200,6 +199,10 @@
         if (!canonical) return null;
         /* A pending CREATE_WORK has no server row yet: its notes start at revision 0. */
         const pendingCreate = !!(options && options.pendingCreate);
+        /* Read before the base is taken, with no await after it: an ACK
+         * accepted during this read moves the canonical note, and a base
+         * copied before it would publish the older revision. */
+        const rows = await readPendingSnapshot();
         const base = acknowledgedNoteBase(pendingCreate
             ? { ...canonical, research_note_revision: 0, private_note_revision: 0 }
             : canonical);
@@ -208,7 +211,7 @@
         if (base) {
             base.research.source = pendingCreate ? 'pending-create' : baseSource(canonical.sources.research);
             base.private.source = pendingCreate ? 'pending-create' : baseSource(canonical.sources.private);
-            await keepQueuedBases(base, work.id);
+            keepQueuedBases(base, work.id, rows);
         }
         if (!deferPublish && typeof ctx.setResource === 'function') {
             ctx.setResource('workNotesObserved', base);

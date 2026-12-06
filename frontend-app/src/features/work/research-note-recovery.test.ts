@@ -67,6 +67,8 @@ const server = { text: 'Saved note.', revision: 5, source: 'server' as 'server' 
 const sync = createNoteQueue(server)
 /** What the Work detail read returned: the server's body, or an older cached one. */
 const workRead = { text: null as string | null, revision: null as number | null, source: 'server' as 'server' | 'cache' }
+/** What the server Work read saw: the id it answers with (a merged Work answers with its target) and each call's options. */
+const serverRead = { answersAs: null as string | null, options: [] as unknown[] }
 
 /* ---- one page: runtime, identity and TabContext ---- */
 const browser = createFakeBrowser()
@@ -208,9 +210,9 @@ async function openAndRestore(tabId = 'tab-1') {
 
 beforeAll(() => {
   win.prksSync = sync
-  win.prksOfflineReadEntity = async (type: string, workId: string) => ({
+  win.prksOfflineReadEntity = async (type: string, workId: string, _path?: string, options?: unknown) => ({
     value: type === 'work'
-      ? { id: workId, text_content: server.text, private_notes: '', research_note_revision: server.revision, private_note_revision: 0 }
+      ? { id: (serverRead.options.push(options), serverRead.answersAs || workId), text_content: server.text, private_notes: '', research_note_revision: server.revision, private_note_revision: 0 }
       : { work_id: workId, research_note_revision: server.revision, private_note_revision: 0 },
     source: server.source,
     cachedAt: null,
@@ -234,6 +236,8 @@ beforeEach(() => {
   server.source = 'server'
   workRead.text = null
   workRead.revision = null
+  serverRead.answersAs = null
+  serverRead.options = []
   workRead.source = 'server'
   startPage()
 })
@@ -764,6 +768,28 @@ describe('same-pane restore after reload', () => {
       expect(result).toMatchObject({ restored: false, review: [{ reason: 'base-unverified' }] })
       await expectKept('Saved note.')
       expect(sync.rows()).toEqual([])
+    })
+
+    it('verifies the base with a request of its own', async () => {
+      const ctx = await openWork()
+      await type(ctx, 'Saved note. Mine').recovery!.flush()
+      await reload()
+      const fresh = await openWork()
+      serverRead.options = []
+      await win.prksRestoreResearchNotesRecovery(fresh, { id: 'w1' })
+      expect(serverRead.options.length).toBeGreaterThan(0)
+      for (const options of serverRead.options) expect(options).toEqual({ requestPolicy: { dedupe: false } })
+    })
+
+    it('does not restore when the server answers with the Work this one was merged into', async () => {
+      const ctx = await openWork()
+      await type(ctx, 'Saved note. Mine').recovery!.flush()
+      await reload()
+      const fresh = await openWork()
+      serverRead.answersAs = 'w-merged-into'
+      const result = await win.prksRestoreResearchNotesRecovery(fresh, { id: 'w1' })
+      expect(result).toMatchObject({ restored: false, review: [{ reason: 'base-unverified' }] })
+      await expectKept('Saved note. Mine')
     })
 
     it('does not restore on a base the server no longer holds', async () => {

@@ -155,8 +155,12 @@
     async function verifyWorkBase(K, id, base) {
         if (typeof root.prksOfflineReadEntity !== 'function') return false;
         try {
-            const work = await root.prksOfflineReadEntity('work', id, '/api/works/' + encodeURIComponent(id), {});
-            if (!work || work.source !== 'server' || !work.value) return false;
+            /* Its own request: a GET already in flight can predate a save
+             * from another device. The detail of a merged Work is the Work
+             * it was merged into, which proves nothing about this one. */
+            const work = await root.prksOfflineReadEntity('work', id, '/api/works/' + encodeURIComponent(id),
+                { requestPolicy: { dedupe: false } });
+            if (!work || work.source !== 'server' || !work.value || work.value.id !== id) return false;
             const raw = work.value[K.bodyField];
             const body = typeof raw === 'string' ? raw : '';
             return body === base.value && work.value[K.revisionField] === base.revision;

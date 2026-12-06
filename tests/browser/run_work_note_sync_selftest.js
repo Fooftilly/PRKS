@@ -1560,6 +1560,44 @@ async function aCachedBodyKeepsItsRevision() {
     }
 }
 
+/* A save is acknowledged while the base of a mounted Work is still being
+ * built (the queue read is pending). The published base holds the
+ * acknowledged text and revision, not the copy taken before the read. */
+async function ackDuringBaseInitialization() {
+    const listeners = [];
+    let release;
+    const rows = new Promise(resolve => { release = resolve; });
+    globalThis.prksSync = { subscribe(fn) { listeners.push(fn); return () => {}; },
+        store: { listOperations: () => rows } };
+    const resources = {};
+    const work = { id: 'W-I', text_content: 'first', private_notes: '',
+        research_note_revision: 1, private_note_revision: 0 };
+    const ctx = {
+        destroyed: false, tabId: 'init', generation: 1,
+        registerCleanup() {},
+        getEntity: () => work,
+        getResource: key => resources[key],
+        setResource: (key, value) => { resources[key] = value; },
+    };
+    try {
+        globalThis.prksRememberWorkNotesCanonical(ctx, work, 'server');
+        globalThis.prksBindWorkNotesSync(ctx);
+        const pending = globalThis.prksEnsureWorkNotesBase(ctx, { ...work });
+        for (const listener of listeners) {
+            listener({ acknowledged: { server_revision: 2 },
+                op: { operation: RESEARCH, entity_id: 'W-I', op_id: 'op-i', payload: { text: 'accepted' },
+                    ...readOrder.operation() } });
+        }
+        release([]);
+        await pending;
+        const base = resources.workNotesObserved.research;
+        assert.deepEqual([base.value, base.revision], ['accepted', 2],
+            'the base holds the acknowledged pair');
+    } finally {
+        delete globalThis.prksSync;
+    }
+}
+
 /* The cached Work holds each body with its revision. An ACK writes its text
  * and revision only when it is newer than the cached pair. */
 async function ackPatchesTheCachedPair() {
@@ -1625,6 +1663,7 @@ async function main() {
     await relayedAckDuringSettlementIsKept();
     await aCachedBodyKeepsItsRevision();
     await ackPatchesTheCachedPair();
+    await ackDuringBaseInitialization();
     console.log('All ' + checks + ' Work note checks passed');
 }
 
