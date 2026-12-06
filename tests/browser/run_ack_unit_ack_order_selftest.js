@@ -1123,6 +1123,7 @@ async function aMergeFencesBeforeItsUnitStarts() {
     const gate = new Promise(resolve => { open = resolve; });
     const unhook = hookCache(a.cache, 'readClock', async () => { await gate; });
     const works = a.offline.reconcileMergedWork({ work_id: 'W-S', target_work_id: 'W-T' });
+    assert.equal(a.offline.isDomainBlocked('folders'), true, 'a Work merge blocks the lists that count Works');
     const people = a.offline.reconcileMergedPerson({ person_id: 'P-S', target_person_id: 'P-T' });
     assert.equal(await a.offline.peekEntity('work', 'W-S'), null, 'the merged-away Work is not served');
     assert.equal(await a.offline.peekEntity('work', 'W-T'), null, 'nor the target');

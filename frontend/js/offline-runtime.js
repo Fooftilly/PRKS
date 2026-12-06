@@ -5298,8 +5298,10 @@
                 ineligibleEntities.add(key);
                 entityFenceOwners.delete(key);
             };
-            if (result && result.person_id && result.target_person_id) {
-                WORK_SWEEP.forEach(function (entry) { blockedDomains.add(entry[0]); });
+            const person = !!(result && result.person_id && result.target_person_id);
+            if (!person && !(result && result.work_id && result.target_work_id)) return;
+            WORK_SWEEP.forEach(function (entry) { blockedDomains.add(entry[0]); });
+            if (person) {
                 [result.person_id, result.target_person_id].forEach(function (id) {
                     PERSON_MERGE_KINDS.forEach(function (kind) { hold(kind, String(id)); });
                 });
@@ -5307,7 +5309,7 @@
                     raiseKindFloor(kind);
                     ineligibleKinds.add(kind);
                 });
-            } else if (result && result.work_id && result.target_work_id) {
+            } else {
                 [result.work_id, result.target_work_id].forEach(function (id) {
                     WORK_KINDS.forEach(function (kind) { hold(kind, String(id)); });
                 });
