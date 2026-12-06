@@ -12,6 +12,7 @@ import folderStateSource from '../../../../frontend/js/folder-state.js?raw'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import uiSource from '../../../../frontend/js/ui.js?raw'
+import noteSaveSource from '../../../../frontend/js/note-save.js?raw'
 import workNotesStateClassic from '../../../../frontend/js/work-notes-state.js?raw'
 import syncReconcileSource from '../../../../frontend/js/sync-reconcile.js?raw'
 import workNoteRecoverySource from '../../../../frontend/js/work-note-recovery.js?raw'
@@ -28,7 +29,7 @@ const workNotesStateSource = syncReconcileSource + '\n' + workNotesStateClassic
 type Session = {
   key: string
   folderId: string
-  draftText: string
+  text: string
   state: string
   dirty: boolean
   editGeneration: number
@@ -268,6 +269,7 @@ beforeAll(() => {
   win.eval(pythonTextSource)
   win.eval(folderStateSource)
   win.eval(workNoteRecoverySource)
+  win.eval(noteSaveSource)
   win.eval(uiSource)
 })
 

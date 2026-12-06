@@ -4,6 +4,7 @@ import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import workNotesStateClassic from '../../../../frontend/js/work-notes-state.js?raw'
 import syncReconcileSource from '../../../../frontend/js/sync-reconcile.js?raw'
 import uiClassicSource from '../../../../frontend/js/ui.js?raw'
+import noteSaveSource from '../../../../frontend/js/note-save.js?raw'
 import { registerWorkMetadataEditorBridge, resetWorkMetadataEditorForTests } from './metadata-session'
 
 // The notes state loads the shared ACK core as the page does, from its global.
@@ -60,6 +61,7 @@ const panelWindow = window as unknown as PanelWindow
 beforeAll(() => {
   panelWindow.eval(ownerResourceSource)
   panelWindow.eval(tabContextSource)
+  panelWindow.eval(noteSaveSource)
   panelWindow.eval(uiSource)
   registerWorkMetadataEditorBridge(window)
 })

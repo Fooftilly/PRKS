@@ -215,6 +215,7 @@ const sandbox = {
     /* Shared narrow predicate (CSS max-width inclusive) — production path works.js uses. */
     PRKS_WORKSPACE_NARROW_PX: tilingApi.PRKS_WORKSPACE_NARROW_PX,
     prksWorkspaceWidthIsNarrow: tilingApi.prksWorkspaceWidthIsNarrow,
+    prksNoteSave: require(path.join(rootDir, 'frontend/js/note-save.js')),
 };
 sandbox.window = sandbox;
 sandbox.globalThis = sandbox;
@@ -348,6 +349,20 @@ function installDurableSave(pending) {
     };
 }
 
+/* A test editor resource that reads save state from its session, as initEasyMDE's does. */
+function withSession(fields, ctx) {
+    const session = function () { return ctx.ui.workResearchNoteSession; };
+    const view = function () { return sandbox.prksNoteSave.noteSaveView(session()); };
+    return Object.defineProperties(fields, {
+        saveView: { value: view },
+        latestSaveToken: { get: function () { return session() ? session().latestSaveToken : 0; } },
+        settledSaveToken: { get: function () { return session() ? session().settledSaveToken : 0; } },
+        drafting: { get: function () { return view().drafting; } },
+        saveError: { get: function () { return view().error; } },
+        pendingSave: { get: function () { return view().saving; } },
+    });
+}
+
 async function runSaveGenerationRace() {
     const pending = [];
     installDurableSave(pending);
@@ -365,21 +380,14 @@ async function runSaveGenerationRace() {
     ctxS.query = function () {
         return statusEl;
     };
-    const notes = {
+    const notes = withSession({
         editor: {
             value: function () {
                 return 'note';
             },
         },
-        editGeneration: 0,
-        saveSequence: 0,
-        latestSaveToken: 0,
-        latestSaveEditGeneration: 0,
-        settledSaveToken: 0,
-        drafting: false,
-        saveError: false,
-        pendingSave: false,
-    };
+        workId: 'W-save',
+    }, ctxS);
     ctxS.registerResource(ctxS.resourceTicket(), { kind: 'workNotes', value: notes, suspendable: true, dispose: function () {} });
 
     sandbox.prksWorkNotesMarkEdit(notes);
@@ -423,21 +431,13 @@ async function runSaveGenerationRace() {
     assertEq('newest retry settled', notes.settledSaveToken, 4);
     assertEq('newest retry not error', notes.saveError, false);
 
-    const dup = {
+    const dup = withSession({
         editor: {
             value: function () {
                 return 'same';
             },
         },
-        editGeneration: 1,
-        saveSequence: 0,
-        latestSaveToken: 0,
-        latestSaveEditGeneration: 0,
-        settledSaveToken: 0,
-        drafting: false,
-        saveError: false,
-        pendingSave: false,
-    };
+    }, ctxS);
     ctxS.registerResource(ctxS.resourceTicket(), { kind: 'workNotes', value: dup, suspendable: true, dispose: function () {} });
     statusEl.innerText = '';
     sandbox.prksEnqueueWorkResearchNotesSave(ctxS, 'W-save');
@@ -459,18 +459,10 @@ async function runSaveGenerationRace() {
 
     sandbox.prksResetResearchDraftsForTest();
     let newestText = 'older';
-    const newerDraft = {
+    const newerDraft = withSession({
         workId: 'W-newer-draft',
         editor: { value: function () { return newestText; } },
-        editGeneration: 0,
-        saveSequence: 0,
-        latestSaveToken: 0,
-        latestSaveEditGeneration: 0,
-        settledSaveToken: 0,
-        drafting: false,
-        saveError: false,
-        pendingSave: false,
-    };
+    }, ctxS);
     ctxS.setEntity('work', { id: 'W-newer-draft' });
     ctxS.registerResource(ctxS.resourceTicket(), { kind: 'workNotes', value: newerDraft, suspendable: true, dispose: function () {} });
     sandbox.prksWorkNotesMarkEdit(newerDraft, 'W-newer-draft', newestText, ctxS);
@@ -510,21 +502,13 @@ async function runWarmSaveSettlement() {
         return statusEl;
     };
     ctxWarm.setEntity('work', { id: 'W-warm-a', research_refs: [] });
-    const notes = {
+    const notes = withSession({
         editor: {
             value: function () {
                 return 'warm note';
             },
         },
-        editGeneration: 0,
-        saveSequence: 0,
-        latestSaveToken: 0,
-        latestSaveEditGeneration: 0,
-        settledSaveToken: 0,
-        drafting: false,
-        saveError: false,
-        pendingSave: false,
-    };
+    }, ctxWarm);
     ctxWarm.registerResource(ctxWarm.resourceTicket(), { kind: 'workNotes', value: notes, suspendable: true, dispose: function () {} });
 
     sandbox.prksWorkNotesMarkEdit(notes, 'W-warm-a', 'warm note', ctxWarm);
@@ -572,21 +556,13 @@ async function runWarmSaveErrorSettlement() {
         return statusEl;
     };
     ctxWarmErr.setEntity('work', { id: 'W-warm-err', research_refs: [] });
-    const notes = {
+    const notes = withSession({
         editor: {
             value: function () {
                 return 'warm error note';
             },
         },
-        editGeneration: 0,
-        saveSequence: 0,
-        latestSaveToken: 0,
-        latestSaveEditGeneration: 0,
-        settledSaveToken: 0,
-        drafting: false,
-        saveError: false,
-        pendingSave: false,
-    };
+    }, ctxWarmErr);
     ctxWarmErr.registerResource(ctxWarmErr.resourceTicket(), { kind: 'workNotes', value: notes, suspendable: true, dispose: function () {} });
 
     sandbox.prksWorkNotesMarkEdit(notes, 'W-warm-err', 'warm error note', ctxWarmErr);
@@ -644,21 +620,13 @@ function runDebounceBookkeeping() {
     ctxD.query = function () {
         return statusEl;
     };
-    const notes = {
+    const notes = withSession({
         editor: {
             value: function () {
                 return 'debounced';
             },
         },
-        editGeneration: 0,
-        saveSequence: 0,
-        latestSaveToken: 0,
-        latestSaveEditGeneration: 0,
-        settledSaveToken: 0,
-        drafting: false,
-        saveError: false,
-        pendingSave: false,
-    };
+    }, ctxD);
     ctxD.registerResource(ctxD.resourceTicket(), { kind: 'workNotes', value: notes, suspendable: true, dispose: function () {} });
 
     sandbox.prksWorkNotesMarkEdit(notes);

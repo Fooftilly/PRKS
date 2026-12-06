@@ -8,6 +8,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import worksSource from '../../../../frontend/js/components/works.js?raw'
+import noteSaveSource from '../../../../frontend/js/note-save.js?raw'
 import workNotesStateClassic from '../../../../frontend/js/work-notes-state.js?raw'
 import syncReconcileSource from '../../../../frontend/js/sync-reconcile.js?raw'
 import workNoteRecoverySource from '../../../../frontend/js/work-note-recovery.js?raw'
@@ -222,6 +223,7 @@ beforeAll(() => {
   win.eval(tabContextSource)
   win.eval(workNotesStateSource)
   win.eval(workNoteRecoverySource)
+  win.eval(noteSaveSource)
   win.eval(worksSource)
 })
 

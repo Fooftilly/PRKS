@@ -1052,7 +1052,7 @@ async function notesEditorAndSourceReplacement() {
             ...createdNow() };
         await later();
         const ctx = ownerWith('');
-        ctx.ui = { workPrivateNoteSession: { entityId: 'W', retired: false, draftText: 'A' } };
+        ctx.ui = { workPrivateNoteSession: { entityId: 'W', retired: false, text: 'A' } };
         globalThis.prksBindWorkNotesSync(ctx);
         emit({ acknowledged: ackOf(1), op });
         release();

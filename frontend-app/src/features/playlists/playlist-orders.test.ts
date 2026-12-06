@@ -18,6 +18,7 @@ import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import tabLeaveSource from '../../../../frontend/js/tab-leave.js?raw'
 import uiSource from '../../../../frontend/js/ui.js?raw'
+import noteSaveSource from '../../../../frontend/js/note-save.js?raw'
 import { registerPageLeaveGuardBridge, resetPageLeaveGuardForTests } from '../../lifecycle/page-leave-guard'
 import { resetRouteSurfaceForTests } from '../../route-surface/lifecycle'
 import { registerPlaylistsBridge, presentPlaylistDetail } from './session'
@@ -509,6 +510,7 @@ beforeAll(() => {
   win.eval(ownerResourceSource)
   win.eval(tabContextSource)
   win.eval(tabLeaveSource)
+  win.eval(noteSaveSource)
   win.eval(uiSource)
   registerPlaylistsBridge(window)
   registerPageLeaveGuardBridge(window)

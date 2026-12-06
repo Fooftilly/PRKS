@@ -3,10 +3,12 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import worksSource from '../../../../frontend/js/components/works.js?raw'
+import noteSaveSource from '../../../../frontend/js/note-save.js?raw'
 import workNotesStateClassic from '../../../../frontend/js/work-notes-state.js?raw'
 import syncReconcileSource from '../../../../frontend/js/sync-reconcile.js?raw'
 import easyMdeVendorSource from '../../../../frontend/vendor/easymde/easymde.min.js?raw'
 import { presentWorkResearchNotes, registerWorkResearchNotesBridge, resetWorkResearchNotesForTests } from './research-note-session'
+import type { NoteSave, noteSaveView } from '../../lifecycle/note-save'
 
 // The notes state loads the shared ACK core as the page does, from its global.
 const workNotesStateSource = syncReconcileSource + '\n' + workNotesStateClassic
@@ -45,6 +47,7 @@ type WorkCtx = {
 
 type NotesWindow = {
   eval: (code: string) => void
+  prksNoteSave: { noteSaveView: typeof noteSaveView }
   prksMountTabContext: (tabId: string, host: HTMLElement) => void
   prksGetTabContext: (tabId: string) => WorkCtx
   prksDestroyAllTabContexts: () => void
@@ -115,18 +118,23 @@ function holdResearchNotesSave(workId = 'work-a') {
   }
 }
 
+/* A refreshed editor reads its state from the session, as initEasyMDE's resource does. */
+function sessionNotes(ctx: { ui: { workResearchNoteSession: unknown } }, extra: object = {}) {
+  const session = () => ctx.ui.workResearchNoteSession as NoteSave
+  const view = () => notesWindow.prksNoteSave.noteSaveView(session())
+  return Object.assign({
+    saveView: view,
+    get pendingSave() { return view().saving },
+    get drafting() { return view().drafting },
+    get saveError() { return view().error },
+    get latestSaveToken() { return session().latestSaveToken },
+    get settledSaveToken() { return session().settledSaveToken },
+  }, extra)
+}
+
 function installRefreshedNotes(held: ReturnType<typeof holdResearchNotesSave>) {
   const started = held.refresh()
-  const notes = {
-    pendingSave: true,
-    drafting: false,
-    saveError: false,
-    editGeneration: 0,
-    saveSequence: 1,
-    latestSaveToken: 1,
-    latestSaveEditGeneration: 0,
-    settledSaveToken: 0,
-  }
+  const notes = sessionNotes(held.ctx)
   held.ctx.registerResource(held.ctx.resourceTicket(), { kind: 'workNotes', value: notes, suspendable: true, dispose: function () {} })
   held.status.innerText = 'Saving...'
   return { started, notes }
@@ -135,6 +143,7 @@ function installRefreshedNotes(held: ReturnType<typeof holdResearchNotesSave>) {
 beforeAll(() => {
   notesWindow.eval(ownerResourceSource)
   notesWindow.eval(tabContextSource)
+  notesWindow.eval(noteSaveSource)
   notesWindow.eval(worksSource)
   registerWorkResearchNotesBridge(window)
 })
@@ -301,17 +310,7 @@ describe('work research notes session', () => {
     const held = holdResearchNotesSave()
     expect(held.releases).toHaveLength(1)
     held.refresh()
-    const notes = {
-      editor: { value: () => 'second draft' },
-      pendingSave: false,
-      drafting: false,
-      saveError: false,
-      editGeneration: 0,
-      saveSequence: 0,
-      latestSaveToken: 0,
-      latestSaveEditGeneration: 0,
-      settledSaveToken: 0,
-    }
+    const notes = sessionNotes(held.ctx, { editor: { value: () => 'second draft' } })
     held.ctx.registerResource(held.ctx.resourceTicket(), { kind: 'workNotes', value: notes, suspendable: true, dispose: function () {} })
     notesWindow.prksWorkNotesMarkEdit(notes, 'work-a', 'second draft', held.ctx)
     const second = notesWindow.prksEnqueueWorkResearchNotesSave(held.ctx, 'work-a')

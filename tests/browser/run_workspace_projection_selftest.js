@@ -204,14 +204,10 @@ function makeWorkspace() {
     });
     const statusBaseline = statusPublishes;
     const statusTabId = status.ws.snapshot().tabs[0].id;
-    const notes = {
-        saveError: false,
-        latestSaveToken: 0,
-        settledSaveToken: 0,
-        editGeneration: 1,
-        latestSaveEditGeneration: 0,
-        drafting: true,
-    };
+    const noteSave = require(path.join(rootDir, 'frontend/js/note-save.js'));
+    const save = noteSave.createNoteSave('');
+    noteSave.editNote(save, 'a');
+    const notes = { saveView: function () { return noteSave.noteSaveView(save); } };
     const prevGet = global.prksGetTabContext;
     const prevRaf = global.requestAnimationFrame;
     const queued = [];
@@ -235,13 +231,11 @@ function makeWorkspace() {
         status.ws.refreshTabStatus(statusTabId);
         assert('drafting keystrokes schedule one status frame', queued.length === 1);
         assert('coalesced status publish is not synchronous', statusPublishes === statusBaseline);
-        notes.latestSaveToken = 3;
-        notes.settledSaveToken = 1;
+        noteSave.beginSave(save, 'a');
         queued.shift()();
         assert('the frame publishes once', statusPublishes === statusBaseline + 1);
         assert('coalesced publish uses the latest status', lastStatus && lastStatus[statusTabId] === 'saving');
         const afterSave = statusPublishes;
-        notes.drafting = true;
         status.ws.refreshTabStatus(statusTabId);
         status.ws.refreshTabStatus(statusTabId);
         assert('unchanged status does not schedule another frame', queued.length === 0);
