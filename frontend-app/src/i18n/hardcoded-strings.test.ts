@@ -77,6 +77,24 @@ function card(n) { return \`<div class="card">\${n}</div><p class="x">Empty card
     ])
   })
 
+  it('read a plain-text sink as text and infer markup only where the output is unknown', () => {
+    const js = `
+el.textContent = '<Untitled>';
+document.createTextNode('<No title>');
+function empty() { return '<p class="x">Nothing yet</p>'; }
+`
+    expect(texts(scanner.scanScript(js, { fileName: 'x.js' }))).toEqual(['<Untitled>', '<No title>', 'Nothing yet'])
+  })
+
+  it('read user-facing attributes in every HTML quoting form', () => {
+    const js = `
+function a() { return "<button aria-label='Delete file'></button>"; }
+function b() { return '<button aria-label="Rename file"></button>'; }
+function c() { return '<img alt=Cover>'; }
+`
+    expect(texts(scanner.scanScript(js, { fileName: 'x.js' }))).toEqual(['Delete file', 'Rename file', 'Cover'])
+  })
+
   it('find untranslated page text and honour data-i18n hosts', () => {
     const html = '<body><h3 data-i18n="a.b"></h3><button aria-label="More tabs" data-i18n-attr="title:a.c"></button><p>Loading</p></body>'
     expect(texts(scanner.scanHtml(html))).toEqual(['More tabs', 'Loading'])

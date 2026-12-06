@@ -95,8 +95,9 @@ const USER_OBJECT_KEYS = new Set([
   'actionLabel',
 ])
 const DIALOG_CALL = /^(alert|confirm|prompt|prks\w*(Alert|Confirm|Prompt|Announce)\w*)$/
+const NATIVE_DIALOG = new Set(['alert', 'confirm', 'prompt'])
 const MARKUP = /<\/?[a-z][a-z0-9-]*[\s>/]/i
-const HTML_ATTRIBUTE = /\b(title|aria-label|aria-description|placeholder|alt)\s*=\s*"([^"]*)"/g
+const HTML_ATTRIBUTE = /\b(title|aria-label|aria-description|placeholder|alt)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g
 
 function kebab(name) {
   return name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
@@ -113,7 +114,7 @@ function isUserText(text, { prose }) {
 /** The text a person would see in an HTML string, with `\0` where an expression goes. */
 function htmlTextPieces(html) {
   const pieces = []
-  for (const m of html.matchAll(HTML_ATTRIBUTE)) pieces.push(m[2])
+  for (const m of html.matchAll(HTML_ATTRIBUTE)) pieces.push(m[2] ?? m[3] ?? m[4])
   const text = html.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[^>]*>/g, '\0')
   for (const chunk of text.split('\0')) pieces.push(chunk)
   return pieces
@@ -151,10 +152,11 @@ export function scanScript(text, { fileName = 'x.ts', lineOffset = 0, fullText =
   const kind = fileName.endsWith('.js') ? ts.ScriptKind.JS : ts.ScriptKind.TS
   const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, kind)
   const findings = []
+  /** `html`: true for an HTML sink, false for a text sink, null where the output type is unknown. */
   function report(node, pieceText, html) {
     const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + lineOffset
     if (exemptAt(fullText, line)) return
-    const markup = html || MARKUP.test(pieceText)
+    const markup = html ?? MARKUP.test(pieceText)
     const pieces = markup ? htmlTextPieces(pieceText) : pieceText.split('\0')
     for (const piece of pieces) {
       if (isUserText(piece, { prose: markup })) findings.push({ line: line + 1, text: piece.replace(/\s+/g, ' ').trim() })
@@ -175,12 +177,13 @@ export function scanScript(text, { fileName = 'x.ts', lineOffset = 0, fullText =
       } else if (name === 'insertAdjacentHTML') {
         for (const piece of literalPieces(second)) report(piece.node, piece.text, true)
       } else if (name === 'createTextNode' || DIALOG_CALL.test(name)) {
-        for (const arg of node.arguments) for (const piece of literalPieces(arg)) report(piece.node, piece.text, false)
+        const html = name === 'createTextNode' || NATIVE_DIALOG.has(name) ? false : null
+        for (const arg of node.arguments) for (const piece of literalPieces(arg)) report(piece.node, piece.text, html)
       }
     } else if (ts.isReturnStatement(node) && node.expression) {
-      for (const piece of literalPieces(node.expression)) report(piece.node, piece.text, false)
+      for (const piece of literalPieces(node.expression)) report(piece.node, piece.text, null)
     } else if (ts.isPropertyAssignment(node) && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) && USER_OBJECT_KEYS.has(node.name.text)) {
-      for (const piece of literalPieces(node.initializer)) report(piece.node, piece.text, false)
+      for (const piece of literalPieces(node.initializer)) report(piece.node, piece.text, null)
     }
     ts.forEachChild(node, visit)
   }
