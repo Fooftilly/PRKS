@@ -110,6 +110,11 @@
             };
         /* A built-in title follows the language: `titleBuiltIn` is 'loading' or 'route', null for a record's title. */
         const routeTitle = deps.routeTitle || routeLoadingTitle;
+        const defaultRouteLabelKind =
+            deps.defaultRouteLabelKind ||
+            function () {
+                return null;
+            };
         const routeTabIcon =
             deps.routeTabIcon ||
             function () {
@@ -336,8 +341,8 @@
             const route = canonical(record && record.route);
             let title = record && typeof record.title === 'string' ? record.title : '';
             title = title.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
-            const titleBuiltIn = title ? null : 'loading';
-            if (!title) title = routeLoadingTitle(route);
+            const titleBuiltIn = title ? defaultRouteLabelKind(route, title) : 'loading';
+            if (titleBuiltIn) title = (titleBuiltIn === 'route' ? routeTitle : routeLoadingTitle)(route);
             let icon = record && typeof record.icon === 'string' ? record.icon : '';
             if (!/^[a-z0-9-]{1,40}$/i.test(icon)) icon = routeTabIcon(route);
             return {
@@ -3105,6 +3110,7 @@
             parseRoute: root.prksParseRoute,
             routeLoadingTitle: root.prksRouteLoadingTitle,
             routeTitle: root.prksRouteTitle,
+            defaultRouteLabelKind: root.prksDefaultRouteLabelKind,
             routeTabIcon: root.prksRouteTabIcon,
             homeHash: defaultHome(),
             historyAdapter: defaultHistoryAdapter(),

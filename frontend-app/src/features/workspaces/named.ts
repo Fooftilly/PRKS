@@ -12,7 +12,7 @@ import {
   type NamedWorkspace,
   type PersistedWorkspace,
 } from '../../workspace/persisted'
-import { parseRoute } from '../../routing/route-model'
+import { ROUTE_META, defaultRouteLabelKind, parseRoute } from '../../routing/route-model'
 import { savedViewRecords } from '../saved-views/records'
 
 export interface NamedWorkspaceSummary {
@@ -185,8 +185,13 @@ export function duplicateName(name: string, taken: readonly string[]): string {
   }
 }
 
-function tabLabel(title: string | undefined): string {
-  return title && title.trim() ? title.trim() : t('workspaces.untitledTab')
+/** A record title as stored; a route's built-in title in the active language. */
+function tabLabel(tab: { readonly route: string; readonly title?: string }): string {
+  const title = tab.title?.trim() ?? ''
+  const builtIn = title ? defaultRouteLabelKind(tab.route, title) : 'loading'
+  if (!builtIn) return title
+  const meta = ROUTE_META[parseRoute(tab.route).name]
+  return builtIn === 'route' ? meta.title : meta.loadingTitle
 }
 
 export function switchedMessage(name: string, skipped: readonly string[]): string {
@@ -352,7 +357,7 @@ async function runSwitch(id: string, run: number, deps: SwitchDeps): Promise<Swi
     deps.notice(`Workspace “${record.name}” changed in another tab while it was opening. Open it again.`)
   }
   if (!applied) return { status: 'cancelled' }
-  const skipped = dropped.map((tab) => tabLabel(tab.title))
+  const skipped = dropped.map(tabLabel)
   deps.notice(
     linked
       ? switchedMessage(record.name, skipped)

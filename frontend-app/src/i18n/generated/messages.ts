@@ -1874,7 +1874,6 @@ export interface MessageParams {
   'workspaces.skipped': { count: number; opened: string | number; tabs: string | number }
   'workspaces.tabs': { count: number }
   'workspaces.title': never
-  'workspaces.untitledTab': never
   'workspaces.updateConfirm': { name: string | number }
   'workspaces.updateConfirmLabel': never
   'workspaces.updateConfirmTitle': never

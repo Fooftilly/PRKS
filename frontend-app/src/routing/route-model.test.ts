@@ -3,6 +3,7 @@ import {
   HOME_HASH,
   ROUTE_META,
   ROUTE_NAMES,
+  defaultRouteLabelKind,
   graphFocusHash,
   isRecognizedRoute,
   parseGraphFocus,
@@ -89,5 +90,25 @@ describe('route model', () => {
     expectTypeOf<PrksRouteInstance['name']>().toExtend<PrksRouteName>()
     const route = parseRoute('#/concepts/c1')
     if (route.name === 'concept-detail') expectTypeOf(route.params).toEqualTypeOf<{ readonly conceptId: string }>()
+  })
+})
+
+describe('defaultRouteLabelKind', () => {
+  it('recognizes the built-in titles of a static route in English and the active language', () => {
+    expect(defaultRouteLabelKind('#/tags', 'Tags')).toBe('route')
+    expect(defaultRouteLabelKind('#/people/groups', 'People Groups')).toBe('loading')
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      expect(defaultRouteLabelKind('#/tags', 'Tags')).toBe('route')
+      expect(defaultRouteLabelKind('#/tags', ROUTE_META.tags.title)).toBe('route')
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
+  })
+
+  it('keeps record titles and other labels', () => {
+    expect(defaultRouteLabelKind('#/works/W-1', 'Work')).toBeNull()
+    expect(defaultRouteLabelKind('#/tags', 'Not found')).toBeNull()
+    expect(defaultRouteLabelKind('#/tags', '')).toBeNull()
   })
 })

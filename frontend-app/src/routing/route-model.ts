@@ -13,7 +13,7 @@
 
 import { isPeopleRole } from '../domain/people-roles'
 import { WORK_STATUSES, isWorkStatus, type WorkStatus } from '../domain/work-status'
-import { t, type PlainMessageKey } from '../i18n'
+import { i18nRuntime, t, type PlainMessageKey } from '../i18n'
 
 export const HOME_HASH = '#/folders'
 
@@ -30,17 +30,21 @@ export interface RouteMeta {
 
 type RouteLabels = 'title' | 'loadingTitle' | 'backLabel'
 
+const TAB_TITLE_KEYS = new WeakMap<RouteMeta, { readonly route: PlainMessageKey; readonly loading: PlainMessageKey }>()
+
 /** Labels resolve on each read, so they follow the active language. */
 function route(
   [title, loading = title, back = title]: [PlainMessageKey, PlainMessageKey?, PlainMessageKey?],
   meta: Omit<RouteMeta, RouteLabels>,
 ): RouteMeta {
-  return {
+  const resolved: RouteMeta = {
     ...meta,
     get title() { return t(title) },
     get loadingTitle() { return t(loading) },
     get backLabel() { return t(back) },
   }
+  TAB_TITLE_KEYS.set(resolved, { route: title, loading })
+  return resolved
 }
 
 export const ROUTE_META = {
@@ -565,4 +569,20 @@ export function parseRoute(hash: unknown): PrksParsedRoute {
 /** True for every parsed route except `unknown`. */
 export function isRecognizedRoute(route: { readonly name?: unknown } | null | undefined): boolean {
   return !!(route && route.name && route.name !== 'unknown')
+}
+
+/**
+ * Which built-in tab title of `hash` the stored `label` is, in English or the
+ * active language; null for a record title or another label. A layout saved
+ * before tab titles followed the language holds these labels as plain text.
+ * Detail routes answer null: their label may be a record named like the route.
+ */
+export function defaultRouteLabelKind(hash: unknown, label: string): 'route' | 'loading' | null {
+  const meta: RouteMeta = ROUTE_META[parseRoute(hash).name]
+  const keys = TAB_TITLE_KEYS.get(meta)
+  if (!keys || meta.detail || !label) return null
+  const runtime = i18nRuntime()
+  const matches = (key: PlainMessageKey) => label === runtime.t(key) || label === runtime.english(key)
+  if (matches(keys.route)) return 'route'
+  return matches(keys.loading) ? 'loading' : null
 }

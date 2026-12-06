@@ -3016,6 +3016,56 @@ async function run() {
         }
     }
 
+    {
+        // A layout saved while tab titles were English text: built-in labels of static routes follow the language.
+        const i18n = globalThis.prksI18n;
+        const old = createPrksWorkspaceTabs({ historyAdapter: makeHistory('#/folders') });
+        old.bootstrap('#/folders');
+        await old.navigate('#/tags', { target: 'new-tab', activate: false });
+        await old.navigate('#/people/groups', { target: 'new-tab', activate: false });
+        await old.navigate('#/concepts', { target: 'new-tab', activate: false });
+        await old.navigate('#/works/WA', { target: 'new-tab', activate: false });
+        const stored = persist.prksSerializeWorkspaceSnapshot(old.snapshot());
+        const englishTitles = {
+            '#/folders': 'Folders',
+            '#/tags': 'Tags',
+            '#/people/groups': 'People Groups',
+            '#/concepts': 'Not found',
+            '#/works/WA': 'Tags',
+        };
+        stored.tabs.forEach(function (tab) { tab.title = englishTitles[tab.route]; });
+        const byRoute = function (snap, route) {
+            return snap.tabs.find(function (t) { return t.route === route; });
+        };
+        i18n.setPreference('en-XA');
+        try {
+            const restored = createPrksWorkspaceTabs({
+                parseRoute: nav.prksParseRoute,
+                routeLoadingTitle: nav.prksRouteLoadingTitle,
+                routeTitle: nav.prksRouteTitle,
+                defaultRouteLabelKind: nav.prksDefaultRouteLabelKind,
+                routeTabIcon: nav.prksRouteTabIcon,
+                historyAdapter: makeHistory('#/folders'),
+                loadSnapshot: function () { return jsonClone(stored); },
+            });
+            restored.bootstrap('#/folders');
+            const snap = restored.snapshot();
+            assertEq('older layout: route label follows the language', byRoute(snap, '#/tags').title, nav.prksRouteTitle('#/tags'));
+            assert('older layout: route label is in the active language', byRoute(snap, '#/tags').title.indexOf('⟦') === 0);
+            assertEq('older layout: loading label follows the language', byRoute(snap, '#/people/groups').title, nav.prksRouteLoadingTitle('#/people/groups'));
+            assertEq('older layout: an error label stays', byRoute(snap, '#/concepts').title, 'Not found');
+            assertEq('older layout: a Work named like a route keeps its title', byRoute(snap, '#/works/WA').title, 'Tags');
+            const saved = persist.prksSerializeWorkspaceSnapshot(snap);
+            assertEq('older layout: a recognized label is stored as none', byRoute(saved, '#/tags').title, undefined);
+            assertEq('older layout: the Work title is stored', byRoute(saved, '#/works/WA').title, 'Tags');
+            i18n.setPreference('en');
+            restored.retitleBuiltIn();
+            assertEq('older layout: recognized label repaints in English', byRoute(restored.snapshot(), '#/tags').title, 'Tags');
+        } finally {
+            i18n.setPreference('en');
+        }
+    }
+
     console.log('\n' + passed + ' passed, ' + failed + ' failed');
     process.exit(failed ? 1 : 0);
 }

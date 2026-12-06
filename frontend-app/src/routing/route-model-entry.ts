@@ -14,6 +14,7 @@ export {
   HOME_HASH,
   ROUTE_META,
   ROUTE_NAMES,
+  defaultRouteLabelKind,
   graphFocusHash,
   isRecognizedRoute,
   normalizeHashInput,

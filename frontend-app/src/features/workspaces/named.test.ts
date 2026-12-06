@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { makeNamedWorkspace, type PersistedWorkspace } from '../../workspace/persisted'
+import { makeNamedWorkspace, serializePersistedWorkspace, type PersistedWorkspace } from '../../workspace/persisted'
 import {
   browserSwitchDeps,
   cycleNamedWorkspace,
@@ -69,6 +69,29 @@ describe('switchToNamedWorkspace', () => {
     expect(d.applied).toEqual([layout])
     expect(d.notices).toEqual(['Opened workspace “Thesis”.'])
     expect(d.active).toEqual(['ws-before', null, 'ws-abcd12'])
+  })
+
+  it('names skipped tabs that were never opened by their route in the active language', async () => {
+    // A built-in title reaches the serializer as '' and is not stored.
+    const unopened = serializePersistedWorkspace({
+      tabs: [
+        { id: 'tab-1', route: '#/folders', title: '' },
+        { id: 'tab-2', route: '#/works/W-1', title: '' },
+        { id: 'tab-3', route: '#/people/P-1', title: '' },
+      ],
+      mainTabId: 'tab-1',
+    })!
+    expect(unopened.tabs.some((tab) => 'title' in tab)).toBe(false)
+    const read = async () => makeNamedWorkspace('ws-abcd12', 'Thesis', unopened, 1)
+    const missingRoutes = async () => ['#/works/W-1', '#/people/P-1']
+    expect(await switchToNamedWorkspace('ws-abcd12', deps({ read, missingRoutes }))).toEqual({ status: 'switched', skipped: ['Work', 'Person'] })
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      const pseudo = await switchToNamedWorkspace('ws-abcd12', deps({ read, missingRoutes }))
+      expect(pseudo.status === 'switched' && pseudo.skipped.every((label) => label.startsWith('⟦'))).toBe(true)
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
   })
 
   it('opens what still exists and reports the tabs it skipped', async () => {

@@ -2338,7 +2338,6 @@ var prksI18nRuntime = (function() {
 			deleteConfirmLabel: "Delete workspace",
 			copySuffix: " copy",
 			copySuffixN: " copy {{n}}",
-			untitledTab: "Untitled tab",
 			opened: "Opened workspace “{{name}}”.",
 			skipped_one: "{{opened}} Skipped {{count}} tab whose item was deleted: {{tabs}}.",
 			skipped_other: "{{opened}} Skipped {{count}} tabs whose items were deleted: {{tabs}}.",
@@ -4897,6 +4896,14 @@ var prksI18nRuntime = (function() {
 				alwaysFormat: true
 			}
 		});
+		function lookup(key, lng, params) {
+			const count = params?.count;
+			return engine.t(key, {
+				lng,
+				replace: params ?? {},
+				...typeof count === "number" ? { count } : {}
+			});
+		}
 		function applyDocument() {
 			if (!doc?.documentElement) return;
 			doc.documentElement.lang = resolved.messages;
@@ -4930,12 +4937,14 @@ var prksI18nRuntime = (function() {
 					onMissingKey(key);
 					return key;
 				}
-				const count = params?.count;
-				return engine.t(key, {
-					lng: resolved.messages,
-					replace: params ?? {},
-					...typeof count === "number" ? { count } : {}
-				});
+				return lookup(key, resolved.messages, params);
+			},
+			english(key, params) {
+				if (!runtime.has(key)) {
+					onMissingKey(key);
+					return key;
+				}
+				return lookup(key, "en", params);
 			},
 			setPreference(next) {
 				const normalized = normalizePreference(next || "system", locales);

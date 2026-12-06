@@ -62,9 +62,10 @@ var prksRouteModel = (function(exports) {
 	* which own those lists. Vue imports each module directly.
 	*/
 	var HOME_HASH = "#/folders";
+	var TAB_TITLE_KEYS = /* @__PURE__ */ new WeakMap();
 	/** Labels resolve on each read, so they follow the active language. */
 	function route([title, loading = title, back = title], meta) {
-		return {
+		const resolved = {
 			...meta,
 			get title() {
 				return t(title);
@@ -76,6 +77,11 @@ var prksRouteModel = (function(exports) {
 				return t(back);
 			}
 		};
+		TAB_TITLE_KEYS.set(resolved, {
+			route: title,
+			loading
+		});
+		return resolved;
 	}
 	var ROUTE_META = {
 		folders: route(["routes.folders.title"], {
@@ -510,11 +516,27 @@ var prksRouteModel = (function(exports) {
 	function isRecognizedRoute(route) {
 		return !!(route && route.name && route.name !== "unknown");
 	}
+	/**
+	* Which built-in tab title of `hash` the stored `label` is, in English or the
+	* active language; null for a record title or another label. A layout saved
+	* before tab titles followed the language holds these labels as plain text.
+	* Detail routes answer null: their label may be a record named like the route.
+	*/
+	function defaultRouteLabelKind(hash, label) {
+		const meta = ROUTE_META[parseRoute(hash).name];
+		const keys = TAB_TITLE_KEYS.get(meta);
+		if (!keys || meta.detail || !label) return null;
+		const runtime = i18nRuntime();
+		const matches = (key) => label === runtime.t(key) || label === runtime.english(key);
+		if (matches(keys.route)) return "route";
+		return matches(keys.loading) ? "loading" : null;
+	}
 	exports.HOME_HASH = HOME_HASH;
 	exports.PEOPLE_ROLES = PEOPLE_ROLES;
 	exports.ROUTE_META = ROUTE_META;
 	exports.ROUTE_NAMES = ROUTE_NAMES;
 	exports.WORK_STATUSES = WORK_STATUSES;
+	exports.defaultRouteLabelKind = defaultRouteLabelKind;
 	exports.graphFocusHash = graphFocusHash;
 	exports.isRecognizedRoute = isRecognizedRoute;
 	exports.normalizeHashInput = normalizeHashInput;

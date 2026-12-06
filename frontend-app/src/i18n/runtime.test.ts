@@ -72,6 +72,12 @@ describe('message lookup', () => {
     expect(runtime.t('demo.onlyEnglish')).toBe('Only in English')
   })
 
+  it('reads the English source message in any locale', () => {
+    const runtime = make({ storage: memoryStorage({ [LOCALE_STORAGE_KEY]: 'de' }) })
+    expect(runtime.english('demo.greeting', { name: 'Ada' })).toBe('Hello, Ada')
+    expect(runtime.english('demo.missing')).toBe('demo.missing')
+  })
+
   it('shows the key and reports every lookup when English lacks the message', () => {
     const onMissingKey = vi.fn()
     const runtime = make({ onMissingKey })
