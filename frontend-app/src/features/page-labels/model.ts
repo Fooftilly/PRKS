@@ -122,11 +122,11 @@ export function rowErrors(rows: readonly RangeRow[], pageCount: number): Map<num
     const page = whole(row.page)
     const first = whole(row.first)
     if (page == null || page < 1 || page > pageCount) {
-      errors.set(row.key, t('pageLabels.error.page', { max: pageCount }))
+      errors.set(row.key, t('pageLabels.error.page', { max: String(pageCount) }))
     } else if (starts.has(page)) {
       errors.set(row.key, t('pageLabels.error.taken', { page: String(page) }))
     } else if (row.style !== 'none' && (first == null || first < 1 || first > MAX_FIRST_NUMBER)) {
-      errors.set(row.key, t('pageLabels.error.first', { max: MAX_FIRST_NUMBER }))
+      errors.set(row.key, t('pageLabels.error.first', { max: String(MAX_FIRST_NUMBER) }))
     } else if ([...row.prefix].length > MAX_PREFIX_CHARS) {
       errors.set(row.key, t('pageLabels.error.prefixLong', { max: MAX_PREFIX_CHARS }))
     } else if (UNSTORABLE.test(row.prefix)) {

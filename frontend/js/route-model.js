@@ -1,13 +1,55 @@
 var prksRouteModel = (function(exports) {
 	Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
+	// src/i18n/source.ts
+	var englishPlural = new Intl.PluralRules("en");
+	var englishNumber = (value) => new Intl.NumberFormat("en").format(value);
+	/**
+	* The English message for `key` in `tree`, with its parameters, or null when the tree lacks it.
+	* Numbers go through `formatNumber`: the wording is English, the digits follow the device.
+	*/
+	function sourceMessage(tree, key, params, formatNumber = englishNumber) {
+		const parts = key.split(".");
+		const leaf = parts.pop();
+		let node = tree;
+		for (const part of parts) {
+			if (!node || typeof node === "string") return null;
+			node = node[part];
+		}
+		if (!node || typeof node === "string") return null;
+		const count = params?.count;
+		let text = node[leaf];
+		if (typeof text !== "string" && typeof count === "number") text = node[`${leaf}_${englishPlural.select(count)}`] ?? node[`${leaf}_other`];
+		if (typeof text !== "string") return null;
+		return text.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (match, name) => {
+			if (!params || !Object.prototype.hasOwnProperty.call(params, name)) return match;
+			const value = params[name];
+			return typeof value === "number" ? formatNumber(value) : String(value);
+		});
+	}
 	function i18nRuntime() {
 		const runtime = globalThis.prksI18n;
 		if (!runtime) throw new Error("PRKS i18n: /js/i18n.js did not load before this module");
 		return runtime;
 	}
+	var source = null;
+	function lookup(key, params, tree) {
+		const runtime = i18nRuntime();
+		const text = runtime.t(key, params);
+		if (text !== key || !tree) return text;
+		const format = runtime.format;
+		return sourceMessage(tree, key, params, typeof format?.number === "function" ? (value) => format.number(value) : void 0) ?? text;
+	}
 	/** The message for `key` in the active locale, English when that locale lacks it. */
-	function t(key, ...args) {
-		return i18nRuntime().t(key, args[0]);
+	function t$1(key, ...args) {
+		return lookup(key, args[0], source);
+	}
+	/** `t` for a bundle that carries only the English catalog of one surface, such as a classic script. */
+	function withSourceFallback(surface, english) {
+		const own = { [surface]: english };
+		return ((key, params) => {
+			const text = lookup(key, params, source);
+			return text === key ? lookup(key, params, own) : text;
+		});
 	}
 	// src/domain/labels.ts
 	var WORK_STATUS_KEYS = {
@@ -19,7 +61,7 @@ var prksRouteModel = (function(exports) {
 	};
 	/** The display label of a stored Work status. The stored value never changes with the language. */
 	function workStatusLabel(status) {
-		return t(WORK_STATUS_KEYS[status]);
+		return t$1(WORK_STATUS_KEYS[status]);
 	}
 	var ROLE_KEYS = {
 		Author: "common.role.author",
@@ -35,7 +77,7 @@ var prksRouteModel = (function(exports) {
 	/** The display label of a stored role type. An unknown stored value shows as stored. */
 	function roleLabel(role) {
 		const key = Object.hasOwn(ROLE_KEYS, role) ? ROLE_KEYS[role] : void 0;
-		return key ? t(key) : role;
+		return key ? t$1(key) : role;
 	}
 	// src/domain/people-roles.ts
 	/**
@@ -76,6 +118,65 @@ var prksRouteModel = (function(exports) {
 	function isWorkStatus(value) {
 		return WORK_STATUSES.indexOf(value) >= 0;
 	}
+	var routes_default = {
+		folders: { "title": "Folders" },
+		folderDetail: { "title": "Folder" },
+		recent: {
+			"title": "Recent",
+			"back": "Recently opened"
+		},
+		savedViews: { "title": "Saved Views" },
+		savedViewDetail: { "title": "Saved View" },
+		types: {
+			"title": "File Types",
+			"back": "File types"
+		},
+		typeDetail: {
+			"title": "File Type",
+			"back": "File type"
+		},
+		playlists: { "title": "Playlists" },
+		playlistDetail: { "title": "Playlist" },
+		tags: { "title": "Tags" },
+		publishers: { "title": "Publishers" },
+		people: { "title": "People" },
+		person: { "title": "Person" },
+		peopleRole: { "title": "People" },
+		peopleGroups: {
+			"title": "Groups",
+			"loading": "People Groups"
+		},
+		personGroupDetail: { "title": "Group" },
+		concepts: { "title": "Concepts" },
+		conceptDetail: { "title": "Concept" },
+		positions: { "title": "Positions" },
+		positionDetail: { "title": "Position" },
+		"arguments": { "title": "Arguments & Stances" },
+		argumentDetail: { "title": "Argument" },
+		researchGraph: { "title": "Research Graph" },
+		progress: { "title": "Progress" },
+		processingFiles: { "title": "Files for Processing" },
+		search: {
+			"title": "Search",
+			"back": "Search results"
+		},
+		work: {
+			"title": "File",
+			"loading": "Work"
+		},
+		unknown: {
+			"title": "Page not found",
+			"loading": "Loading",
+			"back": "Folders",
+			"goToFolders": "Go to Folders",
+			"noPage": "PRKS has no page at {{hash}}. Check the link, or go back.",
+			"loadFailed": "Could not load this view.",
+			"partialData": "Some data could not be loaded.",
+			"notFound": "Not found",
+			"loadFailedTitle": "Could not load this view"
+		},
+		loadingView: "Loading view..."
+	};
 	// src/routing/route-model.ts
 	/**
 	* Typed PRKS route model: the hash parser, the route registry, and
@@ -90,9 +191,11 @@ var prksRouteModel = (function(exports) {
 	* which own those lists. Vue imports each module directly.
 	*/
 	var HOME_HASH = "#/folders";
+	var t = withSourceFallback("routes", routes_default);
+	var TAB_TITLE_KEYS = /* @__PURE__ */ new WeakMap();
 	/** Labels resolve on each read, so they follow the active language. */
 	function route([title, loading = title, back = title], meta) {
-		return {
+		const resolved = {
 			...meta,
 			get title() {
 				return t(title);
@@ -104,6 +207,11 @@ var prksRouteModel = (function(exports) {
 				return t(back);
 			}
 		};
+		TAB_TITLE_KEYS.set(resolved, {
+			route: title,
+			loading
+		});
+		return resolved;
 	}
 	var ROUTE_META = {
 		folders: route(["routes.folders.title"], {
@@ -538,11 +646,37 @@ var prksRouteModel = (function(exports) {
 	function isRecognizedRoute(route) {
 		return !!(route && route.name && route.name !== "unknown");
 	}
+	/** Detail routes whose tab title is always the route's own title, never a Library record's name. */
+	var ROUTE_TITLED_DETAIL = /* @__PURE__ */ new Set(["type-detail"]);
+	/**
+	* Which built-in tab title of `hash` the stored `label` is, in English or the
+	* active language; null for a record title or another label. A layout saved
+	* before tab titles followed the language holds these labels as plain text.
+	* Detail routes that show a record's name answer null: a record may be named like the route.
+	*/
+	function defaultRouteLabelKind(hash, label) {
+		const name = parseRoute(hash).name;
+		const meta = ROUTE_META[name];
+		const keys = TAB_TITLE_KEYS.get(meta);
+		if (!keys || meta.detail && !ROUTE_TITLED_DETAIL.has(name) || !label) return null;
+		const runtime = i18nRuntime();
+		if (typeof runtime.english !== "function") return null;
+		const matches = (key) => label === key || label === runtime.t(key) || label === runtime.english(key);
+		if (matches(keys.route)) return "route";
+		return matches(keys.loading) ? "loading" : null;
+	}
+	/** The route's own tab title in English, stored beside `titleKind` so a reader from an older build shows readable text. */
+	function englishRouteTitle(hash) {
+		const keys = TAB_TITLE_KEYS.get(ROUTE_META[parseRoute(hash).name]);
+		return keys ? sourceMessage({ routes: routes_default }, keys.route, void 0) ?? "" : "";
+	}
 	exports.HOME_HASH = HOME_HASH;
 	exports.PEOPLE_ROLES = PEOPLE_ROLES;
 	exports.ROUTE_META = ROUTE_META;
 	exports.ROUTE_NAMES = ROUTE_NAMES;
 	exports.WORK_STATUSES = WORK_STATUSES;
+	exports.defaultRouteLabelKind = defaultRouteLabelKind;
+	exports.englishRouteTitle = englishRouteTitle;
 	exports.graphFocusHash = graphFocusHash;
 	exports.isRecognizedRoute = isRecognizedRoute;
 	exports.normalizeHashInput = normalizeHashInput;

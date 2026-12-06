@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { bundledCatalogs } from '../../i18n/catalog'
+import { createI18nRuntime } from '../../i18n/runtime'
 import vectors from '../../../../tests/fixtures/page_label_vectors.json'
 import {
   duplicateLabels,
@@ -66,6 +68,22 @@ describe('editor rows', () => {
     expect(rowErrors([row(1, '1', 'decimal', '', '0')], 9).has(1)).toBe(true)
     expect(rowErrors([row(1, '1', 'decimal', '', '100001')], 9).has(1)).toBe(true)
     expect(rowErrors([row(1, '1', 'none', 'Cover', '')], 9).size).toBe(0)
+  })
+
+  it('names the page and start bounds in the digits the fields accept', () => {
+    const original = window.prksI18n
+    window.prksI18n = createI18nRuntime({
+      catalogs: { en: bundledCatalogs().en! },
+      locales: [{ code: 'en', nativeName: 'English', dir: 'ltr' }],
+      storage: null,
+      languages: () => ['ar-EG'],
+    })
+    try {
+      expect(rowErrors([row(1, '13')], 12).get(1)).toBe('Enter a PDF page from 1 to 12.')
+      expect(rowErrors([row(1, '1', 'decimal', '', '0')], 12).get(1)).toContain('100000')
+    } finally {
+      window.prksI18n = original
+    }
   })
 
   it('refuses a long prefix', () => {

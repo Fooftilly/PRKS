@@ -1,5 +1,7 @@
 /** People index/detail types. Effective values arrive already overlaid. */
 
+import type { LiveText } from '../../i18n'
+
 export type PeopleIndexAvailability = 'ready' | 'unavailable' | 'unknown-role'
 
 export type PersonDetailAvailability = 'ready' | 'unavailable' | 'not-found'
@@ -68,7 +70,7 @@ export interface PersonDetail {
   readonly aliases: readonly string[]
   readonly about: string
   readonly imageUrl: string
-  readonly links: readonly { label: string; href: string }[]
+  readonly links: readonly { label: LiveText; href: string }[]
   readonly otherLinks: string
   readonly groups: readonly PersonGroupChip[]
   readonly works: readonly PersonWorkItem[]

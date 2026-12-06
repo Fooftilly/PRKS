@@ -41,7 +41,7 @@ import {
   unreadableRecordText,
 } from './diagnostics-labels'
 import { lengthText, pipelineText, typedAtText } from './labels'
-import { t } from '../../i18n'
+import { NO_TEXT, t, type LiveText } from '../../i18n'
 
 /** Characters shown inline; Copy and Download always carry the whole text. */
 const PREVIEW_CHARS = 200_000
@@ -85,8 +85,8 @@ const loading = ref(false)
 const loadFailed = ref(false)
 const busyKey = ref<string | null>(null)
 const opened = ref<Record<string, { text: string; truncated: boolean }>>({})
-const rowMessage = ref<Record<string, string>>({})
-const listMessage = ref('')
+const rowMessage = shallowRef<Record<string, LiveText>>({})
+const listMessage = shallowRef<LiveText>(NO_TEXT)
 
 const rows = computed<Row[]>(() => {
   const inv = inventory.value
@@ -127,7 +127,7 @@ watch(
 )
 
 async function refresh(): Promise<void> {
-  listMessage.value = ''
+  listMessage.value = NO_TEXT
   await load()
 }
 
@@ -157,7 +157,7 @@ function canReadText(row: Row): boolean {
   return item.source !== 'emergency' || item.bodyLength !== null
 }
 
-function setMessage(row: Row, text: string): void {
+function setMessage(row: Row, text: LiveText): void {
   rowMessage.value = { ...rowMessage.value, [row.key]: text }
 }
 
@@ -170,10 +170,11 @@ async function readText(row: Row): Promise<string | null> {
   if (result.code === 'changed' || result.code === 'live') {
     // What the list showed no longer holds: read it again, and say why at the top.
     await load()
-    listMessage.value = textFailureText(result.code, !loadFailed.value)
+    const listed = !loadFailed.value
+    listMessage.value = () => textFailureText(result.code, listed)
     return null
   }
-  setMessage(row, textFailureText(result.code))
+  setMessage(row, () => textFailureText(result.code))
   return null
 }
 
@@ -203,9 +204,9 @@ async function copyText(row: Row): Promise<void> {
     const copy = page().prksCopyTextToClipboard
     if (!copy) throw new Error('Copy is unavailable')
     await copy(text)
-    setMessage(row, t('editorRecovery.diagnostics.copied'))
+    setMessage(row, () => t('editorRecovery.diagnostics.copied'))
   } catch {
-    setMessage(row, t('editorRecovery.diagnostics.copyFailed'))
+    setMessage(row, () => t('editorRecovery.diagnostics.copyFailed'))
   } finally {
     busyKey.value = null
   }
@@ -246,7 +247,7 @@ async function downloadText(row: Row): Promise<void> {
     link.remove()
     setTimeout(() => URL.revokeObjectURL(url), 0)
   } catch {
-    setMessage(row, t('editorRecovery.diagnostics.downloadFailed'))
+    setMessage(row, () => t('editorRecovery.diagnostics.downloadFailed'))
   } finally {
     busyKey.value = null
   }
@@ -262,7 +263,7 @@ async function discard(row: Row): Promise<void> {
   const diagnostics = api()
   const confirm = page().prksConfirmDialog
   if (!diagnostics || !confirm) {
-    setMessage(row, discardFailureText('failed'))
+    setMessage(row, () => discardFailureText('failed'))
     return
   }
   const params = {
@@ -289,11 +290,12 @@ async function discard(row: Row): Promise<void> {
     })
     if (result === 'deleted') {
       await load()
-      listMessage.value = t('editorRecovery.diagnostics.discarded')
+      listMessage.value = () => t('editorRecovery.diagnostics.discarded')
       return
     }
     await load()
-    listMessage.value = discardFailureText(result, !loadFailed.value)
+    const listed = !loadFailed.value
+    listMessage.value = () => discardFailureText(result, listed)
   } finally {
     busyKey.value = null
   }
@@ -312,7 +314,7 @@ async function discard(row: Row): Promise<void> {
       {{ t('editorRecovery.diagnostics.storage.emergencyUnavailable') }}
     </PrksInlineMessage>
     <PrksInlineMessage v-if="inventory && budgetText(inventory)" tone="warning" data-prks-role="editor-recovery-diag-budget">{{ budgetText(inventory) }}</PrksInlineMessage>
-    <PrksInlineMessage v-if="listMessage" status data-prks-role="editor-recovery-diag-message">{{ listMessage }}</PrksInlineMessage>
+    <PrksInlineMessage v-if="listMessage()" status data-prks-role="editor-recovery-diag-message">{{ listMessage() }}</PrksInlineMessage>
     <ul v-if="rows.length" class="editor-recovery-diag__list">
       <li
         v-for="row in rows"
@@ -363,7 +365,7 @@ async function discard(row: Row): Promise<void> {
             @click="discard(row)"
           >{{ t('editorRecovery.review.discard') }}</PrksButton>
         </div>
-        <PrksInlineMessage v-if="rowMessage[row.key]" status data-prks-role="editor-recovery-diag-row-message">{{ rowMessage[row.key] }}</PrksInlineMessage>
+        <PrksInlineMessage v-if="rowMessage[row.key]?.()" status data-prks-role="editor-recovery-diag-row-message">{{ rowMessage[row.key]?.() }}</PrksInlineMessage>
         <label v-if="opened[row.key]" class="editor-recovery-diag__text-wrap">
           <span class="prks-sr-only">{{ t('editorRecovery.review.recoveredText') }}</span>
           <textarea class="prks-input editor-recovery-diag__text" readonly :value="opened[row.key]!.text" data-prks-role="editor-recovery-diag-text"></textarea>

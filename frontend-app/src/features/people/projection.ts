@@ -1,4 +1,4 @@
-import { t, type PlainMessageKey } from '../../i18n'
+import { t, type LiveText, type PlainMessageKey } from '../../i18n'
 import type {
   PeopleIndexAvailability,
   PersonDetail,
@@ -13,7 +13,6 @@ export interface PeopleIndexProjection {
   readonly availability: PeopleIndexAvailability
   readonly people: readonly PersonIndexItem[]
   readonly roleFilter: string
-  readonly roleLabel: string
   readonly generation: number
 }
 
@@ -149,7 +148,7 @@ function worksFrom(record: Record<string, unknown>): PersonWorkItem[] {
     if (!id) continue
     out.push({
       id,
-      title: text(work.title).trim() || t('common.untitled'),
+      title: text(work.title).trim(),
       roleType: text(work.role_type).trim() || 'Linked',
       orderIndex: text(work.order_index) || '0',
       subtitle: text(work.subtitle || work.credit_name),
@@ -194,18 +193,19 @@ function otherLinkRows(value: string): { label: string; href: string }[] {
   return out
 }
 
-function linksFrom(fields: PersonFieldDraft): { label: string; href: string }[] {
-  const pairs: { label: string; value: string }[] = [
-    { label: t('people.detail.wikipedia'), value: fields.link_wikipedia },
-    { label: t('people.detail.sep'), value: fields.link_stanford_encyclopedia },
-    { label: t('people.detail.iep'), value: fields.link_iep },
+/** Standard reference labels resolve when the link renders; a label the user wrote stays as written. */
+function linksFrom(fields: PersonFieldDraft): { label: LiveText; href: string }[] {
+  const pairs: { label: LiveText; value: string }[] = [
+    { label: () => t('people.detail.wikipedia'), value: fields.link_wikipedia },
+    { label: () => t('people.detail.sep'), value: fields.link_stanford_encyclopedia },
+    { label: () => t('people.detail.iep'), value: fields.link_iep },
   ]
   return pairs
     .flatMap((pair) => {
       const href = httpUrl(pair.value)
       return href ? [{ label: pair.label, href }] : []
     })
-    .concat(otherLinkRows(fields.links_other))
+    .concat(otherLinkRows(fields.links_other).map((row) => ({ label: () => row.label, href: row.href })))
 }
 
 function referenceCountOf(fields: PersonFieldDraft): number {
@@ -265,7 +265,6 @@ export function buildPeopleIndexProjection(input: {
     availability,
     people,
     roleFilter,
-    roleLabel: roleLabel(roleFilter),
     generation: typeof input.generation === 'number' ? input.generation : 0,
   }
 }

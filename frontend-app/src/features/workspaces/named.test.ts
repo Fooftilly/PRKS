@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { makeNamedWorkspace, type PersistedWorkspace } from '../../workspace/persisted'
+import { makeNamedWorkspace, serializePersistedWorkspace, type PersistedWorkspace } from '../../workspace/persisted'
 import {
   browserSwitchDeps,
   cycleNamedWorkspace,
@@ -69,6 +69,50 @@ describe('switchToNamedWorkspace', () => {
     expect(d.applied).toEqual([layout])
     expect(d.notices).toEqual(['Opened workspace “Thesis”.'])
     expect(d.active).toEqual(['ws-before', null, 'ws-abcd12'])
+  })
+
+  it('names skipped tabs that were never opened by their route in the active language', async () => {
+    // A built-in title reaches the serializer as '' and is not stored.
+    const unopened = serializePersistedWorkspace({
+      tabs: [
+        { id: 'tab-1', route: '#/folders', title: '' },
+        { id: 'tab-2', route: '#/works/W-1', title: '' },
+        { id: 'tab-3', route: '#/people/P-1', title: '' },
+      ],
+      mainTabId: 'tab-1',
+    })!
+    expect(unopened.tabs.some((tab) => 'title' in tab)).toBe(false)
+    const read = async () => makeNamedWorkspace('ws-abcd12', 'Thesis', unopened, 1)
+    const missingRoutes = async () => ['#/works/W-1', '#/people/P-1']
+    expect(await switchToNamedWorkspace('ws-abcd12', deps({ read, missingRoutes }))).toEqual({ status: 'switched', skipped: ['Work', 'Person'] })
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      const pseudo = await switchToNamedWorkspace('ws-abcd12', deps({ read, missingRoutes }))
+      expect(pseudo.status === 'switched' && pseudo.skipped.every((label) => label.startsWith('⟦'))).toBe(true)
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
+  })
+
+  it('names a skipped tab stored with its route title in the active language', async () => {
+    const stored = serializePersistedWorkspace({
+      tabs: [
+        { id: 'tab-1', route: '#/folders', title: '' },
+        { id: 'tab-2', route: '#/works/W-1', title: 'Work', titleKind: 'route' },
+        { id: 'tab-3', route: '#/works/W-2', title: 'Work' },
+      ],
+      mainTabId: 'tab-1',
+    })!
+    const read = async () => makeNamedWorkspace('ws-abcd12', 'Thesis', stored, 1)
+    const missingRoutes = async () => ['#/works/W-1', '#/works/W-2']
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      const pseudo = await switchToNamedWorkspace('ws-abcd12', deps({ read, missingRoutes }))
+      expect(pseudo.status === 'switched' && pseudo.skipped[0]?.startsWith('⟦')).toBe(true)
+      expect(pseudo.status === 'switched' && pseudo.skipped[1]).toBe('Work')
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
   })
 
   it('opens what still exists and reports the tabs it skipped', async () => {
@@ -619,6 +663,24 @@ describe('named workspace copy', () => {
   it('suggests a free duplicate name', () => {
     expect(duplicateName('Thesis', ['Thesis'])).toBe('Thesis copy')
     expect(duplicateName('Thesis', ['Thesis', 'thesis COPY', 'Thesis copy 2'])).toBe('Thesis copy 3')
+  })
+
+  it('suggests free English copy names when a cached runtime lacks the copy messages', () => {
+    const runtime = window.prksI18n!
+    const real = runtime.t.bind(runtime)
+    const spy = vi.spyOn(runtime, 't').mockImplementation((key, params) => (key.startsWith('workspaces.copySuffix') ? key : real(key, params)))
+    try {
+      const taken = ['Library', 'Libraryworkspaces.copySuffix', 'Libraryworkspaces.copySuffixN']
+      const made: string[] = []
+      for (let i = 0; i < 3; i += 1) {
+        const name = duplicateName('Library', taken)
+        taken.push(name)
+        made.push(name)
+      }
+      expect(made).toEqual(['Library copy', 'Library copy 2', 'Library copy 3'])
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it('keeps the copy suffix within the name limit', () => {

@@ -54,6 +54,7 @@
             history: tab.history.slice(),
             historyIndex: tab.historyIndex,
             titleRouteGen: tab.titleRouteGen,
+            titleBuiltIn: tab.titleBuiltIn || null,
         };
     }
 
@@ -107,6 +108,13 @@
             deps.routeLoadingTitle ||
             function () {
                 return T('routes.unknown.loading');
+            };
+        /* A built-in title follows the language: `titleBuiltIn` is 'loading' or 'route', null for a record's title. */
+        const routeTitle = deps.routeTitle || routeLoadingTitle;
+        const defaultRouteLabelKind =
+            deps.defaultRouteLabelKind ||
+            function () {
+                return null;
             };
         const routeTabIcon =
             deps.routeTabIcon ||
@@ -270,6 +278,9 @@
                 if (old && old !== tab && tab.titleRouteGen == null && old.titleRouteGen != null) {
                     tab.titleRouteGen = old.titleRouteGen;
                 }
+                if (old && old !== tab && tab.titleBuiltIn === undefined && old.title === tab.title) {
+                    tab.titleBuiltIn = old.titleBuiltIn || null;
+                }
             }
             state.version = next.version;
             state.mode = next.mode;
@@ -308,6 +319,7 @@
         function applyTabRoute(tab, hash) {
             tab.route = hash;
             tab.title = routeLoadingTitle(hash);
+            tab.titleBuiltIn = 'loading';
             tab.icon = routeTabIcon(hash);
             tab.titleRouteGen = null;
         }
@@ -318,6 +330,7 @@
                 id: nextId(),
                 route: route,
                 title: routeLoadingTitle(route),
+                titleBuiltIn: 'loading',
                 icon: routeTabIcon(route),
                 history: [route],
                 historyIndex: 0,
@@ -329,13 +342,24 @@
             const route = canonical(record && record.route);
             let title = record && typeof record.title === 'string' ? record.title : '';
             title = title.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
-            if (!title) title = routeLoadingTitle(route);
+            const storedKind = record && record.titleKind === 'route' ? 'route' : null;
+            let titleBuiltIn = storedKind || 'loading';
+            if (title && !storedKind) {
+                // A failed label lookup keeps the stored title; it never discards the layout.
+                try {
+                    titleBuiltIn = defaultRouteLabelKind(route, title);
+                } catch (_e) {
+                    titleBuiltIn = null;
+                }
+            }
+            if (titleBuiltIn) title = (titleBuiltIn === 'route' ? routeTitle : routeLoadingTitle)(route);
             let icon = record && typeof record.icon === 'string' ? record.icon : '';
             if (!/^[a-z0-9-]{1,40}$/i.test(icon)) icon = routeTabIcon(route);
             return {
                 id: String(record.id),
                 route: route,
                 title: title,
+                titleBuiltIn: titleBuiltIn,
                 icon: icon || routeTabIcon(route),
                 history: [route],
                 historyIndex: 0,
@@ -667,6 +691,7 @@
             for (let i = 0; i < snap.tabs.length; i++) {
                 const live = getTab(snap.tabs[i].id);
                 snap.tabs[i].titleRouteGen = live && live.titleRouteGen != null ? live.titleRouteGen : null;
+                snap.tabs[i].titleBuiltIn = live ? live.titleBuiltIn || null : null;
             }
             return snap;
         }
@@ -817,7 +842,7 @@
 
         function publishShell(tabId) {
             const tab = getTab(tabId);
-            publishMainShell(tabId, tab ? tab.title : '');
+            publishMainShell(tabId, tab && !tab.titleBuiltIn ? tab.title : '');
         }
 
         function invokeRender(options) {
@@ -860,6 +885,7 @@
             });
             tab.route = planned.route;
             tab.title = planned.title;
+            tab.titleBuiltIn = 'loading';
             tab.icon = planned.icon;
             tab.history = planned.history;
             tab.historyIndex = planned.historyIndex;
@@ -2073,7 +2099,8 @@
             return Promise.resolve(true);
         }
 
-        function setResolvedTitleForTab(tabId, hash, title, routeGen) {
+        /** `builtIn`: the title is the route's own, not a record's, so a language change replaces it. */
+        function setResolvedTitleForTab(tabId, hash, title, routeGen, builtIn) {
             const tab = getTab(tabId);
             if (!tab) return false;
             const want = canonical(hash);
@@ -2088,15 +2115,31 @@
             const text = String(title == null ? '' : title);
             if (!text) return false;
             tab.title = text;
+            tab.titleBuiltIn = builtIn ? 'route' : null;
             if (routeGen != null) tab.titleRouteGen = routeGen;
             paint();
             return true;
         }
 
-        function setResolvedTitle(hash, title, routeGen) {
+        function setResolvedTitle(hash, title, routeGen, builtIn) {
             const tab = getMainTab();
             if (!tab) return false;
-            return setResolvedTitleForTab(tab.id, hash, title, routeGen);
+            return setResolvedTitleForTab(tab.id, hash, title, routeGen, builtIn);
+        }
+
+        /** Repaints built-in tab titles in the active language. Record titles stay. */
+        function retitleBuiltIn() {
+            let changed = false;
+            for (let i = 0; i < state.tabs.length; i++) {
+                const tab = state.tabs[i];
+                if (!tab.titleBuiltIn) continue;
+                const text = String((tab.titleBuiltIn === 'route' ? routeTitle : routeLoadingTitle)(tab.route) || '');
+                if (!text || text === tab.title) continue;
+                tab.title = text;
+                changed = true;
+            }
+            if (changed) paint();
+            return changed;
         }
 
         function historyWant(tab, raw, locHash) {
@@ -2346,6 +2389,7 @@
             setNarrowFallback: setNarrowFallback,
             setResolvedTitle: setResolvedTitle,
             setResolvedTitleForTab: setResolvedTitleForTab,
+            retitleBuiltIn: retitleBuiltIn,
             getMainSplitRatio: getMainSplitRatio,
             setMainSplitRatio: setMainSplitRatio,
             resetMainSplitRatio: resetMainSplitRatio,
@@ -3075,6 +3119,8 @@
         production = createPrksWorkspaceTabs({
             parseRoute: root.prksParseRoute,
             routeLoadingTitle: root.prksRouteLoadingTitle,
+            routeTitle: root.prksRouteTitle,
+            defaultRouteLabelKind: root.prksDefaultRouteLabelKind,
             routeTabIcon: root.prksRouteTabIcon,
             homeHash: defaultHome(),
             historyAdapter: defaultHistoryAdapter(),
@@ -3112,6 +3158,7 @@
                 }
             },
         });
+        if (root.prksI18n) root.prksI18n.subscribe(production.retitleBuiltIn);
         return production;
     }
 
@@ -3261,14 +3308,14 @@
         production.adoptLocation();
     }
 
-    function prksWorkspaceSetResolvedTitle(hash, title, routeGen) {
+    function prksWorkspaceSetResolvedTitle(hash, title, routeGen, builtIn) {
         if (!production) return false;
-        return production.setResolvedTitle(hash, title, routeGen);
+        return production.setResolvedTitle(hash, title, routeGen, builtIn);
     }
 
-    function prksWorkspaceSetResolvedTitleForTab(tabId, hash, title, routeGen) {
+    function prksWorkspaceSetResolvedTitleForTab(tabId, hash, title, routeGen, builtIn) {
         if (!production || typeof production.setResolvedTitleForTab !== 'function') return false;
-        return production.setResolvedTitleForTab(tabId, hash, title, routeGen);
+        return production.setResolvedTitleForTab(tabId, hash, title, routeGen, builtIn);
     }
 
     function prksWorkspaceGetSplitRatio() {

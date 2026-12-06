@@ -839,7 +839,11 @@ def build_dependency_manifest(repo_root: Path | None = None) -> dict[str, Any]:
                     {
                         "path": "/js/i18n.js",
                         "sha256": sha256_file(i18n_path),
-                    }
+                    },
+                    {
+                        "path": "/js/i18n-english.js",
+                        "sha256": sha256_file(i18n_path.with_name("i18n-english.js")),
+                    },
                 ],
             }
         )

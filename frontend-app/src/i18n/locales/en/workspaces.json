@@ -32,7 +32,6 @@
   "deleteConfirmLabel": "Delete workspace",
   "copySuffix": " copy",
   "copySuffixN": " copy {{n}}",
-  "untitledTab": "Untitled tab",
   "opened": "Opened workspace “{{name}}”.",
   "skipped_one": "{{opened}} Skipped {{count}} tab whose item was deleted: {{tabs}}.",
   "skipped_other": "{{opened}} Skipped {{count}} tabs whose items were deleted: {{tabs}}.",

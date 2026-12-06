@@ -40,7 +40,8 @@ var prksI18nRuntime = (function() {
 			kind: {
 				"argument": "Argument",
 				"stance": "Stance",
-				"position": "Position"
+				"position": "Position",
+				"work": "Work"
 			},
 			index: {
 				"title": "Arguments & Stances",
@@ -191,6 +192,7 @@ var prksI18nRuntime = (function() {
 		},
 		"./locales/en/citations.json": {
 			heading: "Citation",
+			copy: "Copy citation",
 			failed: "The citation could not be shown. It needs a connection to PRKS.",
 			formatting: "Formatting…",
 			importedStyle: "Imported style",
@@ -298,7 +300,9 @@ var prksI18nRuntime = (function() {
 			expandAll: "Expand all",
 			collapseAll: "Collapse all",
 			addTag: "Add a tag",
-			noTags: "No tags yet."
+			noTags: "No tags yet.",
+			requestFailed: "PRKS could not complete the request.",
+			unreadableAnswer: "PRKS answered in a form this page cannot read."
 		},
 		"./locales/en/components.json": {
 			editStatus: {
@@ -1865,7 +1869,8 @@ var prksI18nRuntime = (function() {
 				"add": "Could not add.",
 				"rename": "Could not rename video.",
 				"renameUnavailable": "This video’s title cannot be renamed right now. Open it once while connected to PRKS so its details are prepared.",
-				"titleTooLong": "Title too long"
+				"titleTooLong": "Title too long",
+				"renameUnavailableTitle": "Rename unavailable"
 			},
 			leave: {
 				"title": "Discard playlist changes?",
@@ -1927,7 +1932,7 @@ var prksI18nRuntime = (function() {
 			citation: {
 				"title": "Citation files",
 				"reading": "Reading…",
-				"choose": "Import .bib or .ris",
+				"choose": "Import {{bib}} or {{ris}}",
 				"pickerLabel": "Choose a BibTeX or RIS file to import",
 				"help": "Each entry becomes a Work with no PDF, in Uncategorized. You see every entry first and choose which to import.",
 				"imported": "Imported {{work}}.",
@@ -2530,7 +2535,7 @@ var prksI18nRuntime = (function() {
 			lead: "This PRKS has no owner yet. Whoever runs it gives you a one-time setup token, so nobody else can claim it.",
 			resumed: "An earlier setup did not finish. Enter a setup token to finish it; nothing is created twice.",
 			token: "Setup token",
-			tokenHelp: "On the computer that runs PRKS, run the command below and copy the token it prints. DATA_ROOT is PRKS's data folder; PRKS prints the exact command while it waits for setup. A token works once and expires after 24 hours.",
+			tokenHelp: "On the computer that runs PRKS, run the command below and copy the token it prints. {{dataRoot}} is PRKS's data folder; PRKS prints the exact command while it waits for setup. A token works once and expires after 24 hours.",
 			"continue": "Continue",
 			folderSummary: "Use a different folder for the Library's files",
 			optional: "Optional",
@@ -3460,7 +3465,6 @@ var prksI18nRuntime = (function() {
 			deleteConfirmLabel: "Delete workspace",
 			copySuffix: " copy",
 			copySuffixN: " copy {{n}}",
-			untitledTab: "Untitled tab",
 			opened: "Opened workspace “{{name}}”.",
 			skipped_one: "{{opened}} Skipped {{count}} tab whose item was deleted: {{tabs}}.",
 			skipped_other: "{{opened}} Skipped {{count}} tabs whose items were deleted: {{tabs}}.",
@@ -5847,11 +5851,13 @@ var prksI18nRuntime = (function() {
 		Y: "Ý",
 		Z: "Ž"
 	};
-	var PLACEHOLDER = /(\{\{[^}]+\}\})/;
+	var PROTECTED = /(\{\{[^}]+\}\}|`[^`]*`)/;
 	/** One pseudo-localized message: accents and padding outside placeholders, wrapped in ⟦ ⟧. */
 	function pseudoLocalize(message) {
-		const parts = message.split(PLACEHOLDER).map((part) => PLACEHOLDER.test(part) ? part : part.replace(/[A-Za-z]/g, (ch) => ACCENTED[ch] ?? ch));
-		const letters = message.replace(/\{\{[^}]+\}\}/g, "").replace(/[^A-Za-z]/g, "").length;
+		const pieces = message.split(PROTECTED);
+		const text = pieces.filter((_, index) => index % 2 === 0);
+		const parts = pieces.map((part, index) => index % 2 ? part : part.replace(/[A-Za-z]/g, (ch) => ACCENTED[ch] ?? ch));
+		const letters = text.join("").replace(/[^A-Za-z]/g, "").length;
 		const padding = ("~".repeat(Math.ceil(letters * .4)).match(/~{1,8}/g) ?? []).join(" ");
 		return `⟦${parts.join("")}${padding ? ` ${padding}` : ""}⟧`;
 	}
@@ -6081,6 +6087,14 @@ var prksI18nRuntime = (function() {
 				alwaysFormat: true
 			}
 		});
+		function lookup(key, lng, params) {
+			const count = params?.count;
+			return engine.t(key, {
+				lng,
+				replace: params ?? {},
+				...typeof count === "number" ? { count } : {}
+			});
+		}
 		function applyDocument() {
 			if (!doc?.documentElement) return;
 			doc.documentElement.lang = resolved.messages;
@@ -6114,12 +6128,14 @@ var prksI18nRuntime = (function() {
 					onMissingKey(key);
 					return key;
 				}
-				const count = params?.count;
-				return engine.t(key, {
-					lng: resolved.messages,
-					replace: params ?? {},
-					...typeof count === "number" ? { count } : {}
-				});
+				return lookup(key, resolved.messages, params);
+			},
+			english(key, params) {
+				if (!runtime.has(key)) {
+					onMissingKey(key);
+					return key;
+				}
+				return lookup(key, "en", params);
 			},
 			setPreference(next) {
 				const normalized = normalizePreference(next || "system", locales);

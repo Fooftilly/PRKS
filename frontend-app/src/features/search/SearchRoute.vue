@@ -5,7 +5,7 @@ import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { t } from '../../i18n'
 import SearchResultsCollection from './SearchResultsCollection.vue'
 import type { SearchIntents } from './intents'
-import type { SearchRouteProjection } from './projection'
+import { searchTitle, type SearchRouteProjection } from './projection'
 
 const props = defineProps<{
   projection: SearchRouteProjection
@@ -16,6 +16,7 @@ const rootEl = ref<HTMLElement | null>(null)
 const modeHost = ref<HTMLElement | null>(null)
 
 const request = computed(() => props.projection.request)
+const title = computed(() => searchTitle(request.value))
 const showForm = computed(() => !request.value.tag)
 const searchIcon = computed(() => window.prksTagSearchIconHtml?.() ?? '')
 const scopeTotal = computed(() => props.projection.results.rows.length)
@@ -59,7 +60,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
   <div ref="rootEl" data-prks-search-view>
     <div class="prks-page-header page-header page-header--search">
       <div class="page-header__title-row">
-        <h2 class="prks-page-title">{{ projection.title }}</h2>
+        <h2 class="prks-page-title">{{ title }}</h2>
         <div class="page-header__actions">
           <div ref="modeHost" class="work-html-slot" data-prks-search-mode-host></div>
           <PrksButton

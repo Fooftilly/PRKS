@@ -127,7 +127,7 @@ describe('Saved View records', () => {
       'Name is required.',
     )
     expect(
-      savedViewActionMessage(new PrksApiError('PRKS could not complete the request.', 500), 'Could not save view.'),
+      savedViewActionMessage(new PrksApiError('PRKS could not complete the request.', 500, null, null, true), 'Could not save view.'),
     ).toBe('Could not save view.')
     expect(savedViewActionMessage(new TypeError('Failed to fetch'), 'Could not save view.')).toBe('Could not save view.')
     expect(savedViewActionMessage(new SavedViewOfflineRefusal(), 'Could not save view.')).toBe(

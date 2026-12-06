@@ -1,3 +1,5 @@
+import { setSourceMessages } from './i18n'
+import { englishMessages } from './i18n/english'
 import { installLocaleReactivity } from './i18n/vue'
 import { mountPrksVue, PRKS_VUE_ROOT_ID } from './mount'
 import { registerConceptsBridge } from './features/concepts/session'
@@ -34,6 +36,7 @@ import { registerCitationsBridge } from './features/citations/session'
 import { registerPageLabelsBridge } from './features/page-labels/session'
 import { mountPrksSetup, PRKS_SETUP_ROOT_ID } from './features/setup/mount'
 
+setSourceMessages(englishMessages())
 installLocaleReactivity()
 
 const target = document.getElementById(PRKS_VUE_ROOT_ID)

@@ -4,7 +4,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksLinkButton from '../../components/PrksLinkButton.vue'
 import PrksState from '../../components/PrksState.vue'
-import { t } from '../../i18n'
+import { t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
 import type { SavedViewIntents } from './intents'
 import { SAVED_VIEWS_EMPTY, SAVED_VIEWS_EMPTY_HINT } from './projection'
@@ -18,7 +18,7 @@ const { rows, loaded, loading, loadError, refreshError, retry } = useSavedViewsL
 
 const { actionBusy, actionBlocked, withBusy } = usePendingAction()
 const rootEl = ref<HTMLElement | null>(null)
-const rowErrors = ref<Record<string, string>>({})
+const rowErrors = ref<Record<string, LiveText>>({})
 const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('bookmark') ?? '')
 const bookmarkIcon = computed(() => window.prksIcon?.('bookmark', { size: 'sm' }) ?? '')
 
@@ -30,8 +30,13 @@ function editKey(viewId: string): string {
   return `edit:${viewId}`
 }
 
-function showRowError(viewId: string, message: string): void {
+function showRowError(viewId: string, message: LiveText): void {
   rowErrors.value = { ...rowErrors.value, [viewId]: message }
+}
+
+function thrown(err: unknown): LiveText | null {
+  const said = err instanceof Error ? err.message.trim() : ''
+  return said ? () => said : null
 }
 
 function clearRowError(viewId: string): void {
@@ -50,7 +55,7 @@ function edit(viewId: string, event?: MouseEvent): void {
       if (outcome.status === 'error') showRowError(viewId, outcome.message)
       else if (outcome.status === 'success') clearRowError(viewId)
     } catch (err) {
-      showRowError(viewId, err instanceof Error && err.message.trim() ? err.message.trim() : t('savedViews.error.edit'))
+      showRowError(viewId, thrown(err) ?? (() => t('savedViews.error.edit')))
     }
   })
 }
@@ -62,7 +67,7 @@ function remove(viewId: string): void {
       if (outcome.status === 'error') showRowError(viewId, outcome.message)
       else if (outcome.status === 'success') clearRowError(viewId)
     } catch (err) {
-      showRowError(viewId, err instanceof Error && err.message.trim() ? err.message.trim() : t('savedViews.error.delete'))
+      showRowError(viewId, thrown(err) ?? (() => t('savedViews.error.delete')))
     }
   })
 }
@@ -134,7 +139,7 @@ watch(rows, refreshIcons, { flush: 'post' })
             class="saved-views-page__row-error"
             :data-sv-index-error="row.id"
           >
-            {{ rowErrors[row.id] }}
+            {{ rowErrors[row.id]?.() }}
           </PrksInlineMessage>
         </div>
       </template>

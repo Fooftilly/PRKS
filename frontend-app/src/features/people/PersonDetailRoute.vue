@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { t } from '../../i18n'
+import { t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { roleLabel } from '../../domain/labels'
 import { computed, inject, onUpdated, ref, watch } from 'vue'
@@ -8,7 +8,12 @@ import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
-import { workCardCollectionFingerprint, workCardThumbOptions, type PrksWorkCardWork } from '../../components/work-card'
+import {
+  workCardCollectionFingerprint,
+  workCardThumbOptions,
+  workCardTitle,
+  type PrksWorkCardWork,
+} from '../../components/work-card'
 import { peopleIntentsKey } from './intents'
 import { usePeoplePendingAction } from './pending-action'
 import type { PersonDetailProjection } from './projection'
@@ -40,7 +45,8 @@ const worksHost = ref<HTMLElement | null>(null)
 const draft = ref<PersonFieldDraft>(emptyFields())
 const fieldBaseline = ref<PersonFieldDraft>(emptyFields())
 const groupBaseline = ref<string[]>([])
-const status = ref('')
+const status = ref<string | LiveText>('')
+const statusText = computed(() => (typeof status.value === 'function' ? status.value() : status.value))
 
 const person = computed(() => props.projection.person)
 const editing = computed(() => props.projection.editing && !!person.value)
@@ -167,7 +173,7 @@ async function onSave(): Promise<void> {
   const identity = viewIdentity()
   if (!current || !identity || !intents) return
   if (!draft.value.last_name.trim()) {
-    status.value = t('people.detail.lastNameRequired')
+    status.value = () => t('people.detail.lastNameRequired')
     return
   }
   const draftSnapshot = { ...draft.value }
@@ -333,7 +339,7 @@ useWorkCardCollection(worksHost, {
             </fieldset>
           </section>
         </div>
-        <PrksInlineMessage v-if="status" tone="error" data-prks-role="person-save-status">{{ status }}</PrksInlineMessage>
+        <PrksInlineMessage v-if="statusText" tone="error" data-prks-role="person-save-status">{{ statusText }}</PrksInlineMessage>
         <div class="form-actions prks-form-actions--split person-edit-footer">
           <PrksButton data-prks-person-cancel @click="onCancel">{{ t('common.action.cancel') }}</PrksButton>
           <PrksButton
@@ -384,7 +390,7 @@ useWorkCardCollection(worksHost, {
                 <ul class="person-link-list">
                   <li v-for="link in person.links" :key="link.href">
                     <a :href="link.href" target="_blank" rel="noopener noreferrer">
-                      <span>{{ link.label }}</span>
+                      <span>{{ link.label() }}</span>
                       <span aria-hidden="true">↗</span>
                     </a>
                   </li>
@@ -431,11 +437,11 @@ useWorkCardCollection(worksHost, {
                   size="sm"
                   class="person-profile__card-unlink"
                   data-prks-role="person-mutation-control"
-                  :aria-label="t('people.detail.unlink', { title: work.title, role: roleLabel(work.roleType) })"
+                  :aria-label="t('people.detail.unlink', { title: workCardTitle(work), role: roleLabel(work.roleType) })"
                   :busy="actionBusy(`unlink:${work.id}:${work.roleType}`)"
                   :disabled="actionBlocked(`unlink:${work.id}:${work.roleType}`)"
                   :busy-label="t('common.status.removing')"
-                  @click="onUnlink(work.id, work.roleType, work.orderIndex, work.title)"
+                  @click="onUnlink(work.id, work.roleType, work.orderIndex, workCardTitle(work))"
                 >
                   ×
                 </PrksButton>

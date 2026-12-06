@@ -47,7 +47,12 @@ describe('message catalogs', () => {
     [{ en: { s: { nested: { title: 'Hello {{name}}' }, 'nested.title': 'Goodbye {{other}}' } } }, 'en: s.nested.title: duplicate key'],
     [{ en: { s: { 'a_one.b': 'x' } } }, 'en: s.a_one.b: key segments must be lowerCamelCase'],
     [{ en, de: { s: { hello: 'Hallo' } } }, 'de: s.hello: missing placeholders name'],
+    [{ en: { s: { k: 'Use `first_name`' } }, de: { s: { k: 'Nutze `vorname`' } } }, 'de: s.k: code spans differ from en; keep every `literal` unchanged'],
     [{ en, 'de-de': { s: { hello: 'Hallo' } } }, 'de-de: directory is not a canonical BCP 47 tag'],
+    [
+      { en: { s: { k_one: '{{count}} `folder_id`', k_other: '{{count}} `folder_id`' } }, de: { s: { k_one: '{{count}} `folder_id` `folder_id`', k_other: '{{count}} Ordner' } } },
+      'de: s.k_one: code spans differ from en',
+    ],
   ])('reports %j', (catalogs, problem) => {
     expect(catalog.validateCatalogs(catalogs as Record<string, CatalogTree>).some((line) => line.startsWith(problem))).toBe(true)
   })
@@ -80,6 +85,23 @@ describe('message catalogs', () => {
 
   it('compares paths in POSIX form on every platform', () => {
     expect(catalog.posixPath('C:\\PRKS\\frontend-app\\src\\i18n\\runtime.test.ts')).toBe('C:/PRKS/frontend-app/src/i18n/runtime.test.ts')
+  })
+
+  it('compares code spans per plural form, so the number of forms does not matter', () => {
+    const forms = (...categories: string[]) => Object.fromEntries(categories.map((category) => [`k_${category}`, `{{count}} \`folder_id\``]))
+    const catalogs = { en: { s: forms('one', 'other') }, ar: { s: forms('zero', 'one', 'two', 'few', 'many', 'other') } }
+    expect(catalog.validateCatalogs(catalogs)).toEqual([])
+  })
+
+  it('reports each plural form that drops a code span', () => {
+    const catalogs = {
+      en: { s: { k_one: '{{count}} `folder_id`', k_other: '{{count}} `folder_id`' } },
+      de: { s: { k_one: '{{count}} `folder_id` `folder_id`', k_other: '{{count}} Ordner' } },
+    }
+    expect(catalog.validateCatalogs(catalogs).filter((line) => line.includes('code spans'))).toEqual([
+      'de: s.k_one: code spans differ from en; keep every `literal` unchanged',
+      'de: s.k_other: code spans differ from en; keep every `literal` unchanged',
+    ])
   })
 
   it('accepts a partial translation with the plural categories of its language', () => {

@@ -2969,6 +2969,139 @@ async function run() {
         assertEq('an ordinary navigation is not a refresh', opened.internalRefresh, false);
     }
 
+    {
+        // Built-in tab titles and Back labels follow the language; record titles stay.
+        const i18n = globalThis.prksI18n;
+        const first = makeHarness({ hash: '#/folders' });
+        await first.ws.navigate('#/folders');
+        await first.ws.navigate('#/tags', { target: 'new-tab', activate: false });
+        await first.ws.navigate('#/works/WA', { target: 'new-tab', activate: false });
+        const snap0 = first.ws.snapshot();
+        const byRoute = function (snap, route) {
+            return snap.tabs.find(function (t) { return t.route === route; });
+        };
+        first.ws.setResolvedTitleForTab(byRoute(snap0, '#/folders').id, '#/folders', nav.prksRouteTitle('#/folders'), null, true);
+        first.ws.setResolvedTitleForTab(byRoute(snap0, '#/works/WA').id, '#/works/WA', 'A Work', null, false);
+        i18n.setPreference('en-XA');
+        try {
+            first.ws.retitleBuiltIn();
+            const pseudo = first.ws.snapshot();
+            assert('built-in tab title follows the language', byRoute(pseudo, '#/folders').title.indexOf('\u27e6') === 0);
+            assert('background built-in tab title follows the language', byRoute(pseudo, '#/tags').title.indexOf('\u27e6') === 0);
+            assertEq('record tab title stays', byRoute(pseudo, '#/works/WA').title, 'A Work');
+            const stored = persist.prksSerializeWorkspaceSnapshot(pseudo);
+            const storedTags = stored.tabs.find(function (t) { return t.route === '#/tags'; });
+            assertEq('built-in tab title is stored as none', storedTags.title, undefined);
+            assertEq('record tab title is stored', stored.tabs.find(function (t) { return t.route === '#/works/WA'; }).title, 'A Work');
+            i18n.setPreference('en');
+            const restored = createPrksWorkspaceTabs({
+                parseRoute: nav.prksParseRoute,
+                routeLoadingTitle: nav.prksRouteLoadingTitle,
+                routeTitle: nav.prksRouteTitle,
+                routeTabIcon: nav.prksRouteTabIcon,
+                historyAdapter: makeHistory('#/folders'),
+                loadSnapshot: function () { return jsonClone(stored); },
+            });
+            restored.bootstrap('#/folders');
+            assertEq('restored built-in tab title is in the language then active', byRoute(restored.snapshot(), '#/tags').title, nav.prksRouteLoadingTitle('#/tags'));
+            assertEq('restored record tab title stays', byRoute(restored.snapshot(), '#/works/WA').title, 'A Work');
+
+            const ctx = { navigation: { origins: new Map() } };
+            nav.prksRememberOrigin(nav.prksParseRoute('#/works/WB'), nav.prksParseRoute('#/tags'), ctx);
+            i18n.setPreference('en-XA');
+            const back = nav.prksResolveBackTarget(ctx, nav.prksParseRoute('#/works/WB'));
+            assert('remembered Back label follows the language', String(back.label).indexOf('\u27e6') === 0, JSON.stringify(back));
+        } finally {
+            i18n.setPreference('en');
+        }
+    }
+
+    {
+        // A layout saved while tab titles were English text: built-in labels of static routes follow the language.
+        const i18n = globalThis.prksI18n;
+        const old = createPrksWorkspaceTabs({ historyAdapter: makeHistory('#/folders') });
+        old.bootstrap('#/folders');
+        await old.navigate('#/tags', { target: 'new-tab', activate: false });
+        await old.navigate('#/people/groups', { target: 'new-tab', activate: false });
+        await old.navigate('#/concepts', { target: 'new-tab', activate: false });
+        await old.navigate('#/works/WA', { target: 'new-tab', activate: false });
+        await old.navigate('#/types/article', { target: 'new-tab', activate: false });
+        await old.navigate('#/people/P1', { target: 'new-tab', activate: false });
+        const stored = persist.prksSerializeWorkspaceSnapshot(old.snapshot());
+        const englishTitles = {
+            '#/folders': 'Folders',
+            '#/tags': 'Tags',
+            '#/people/groups': 'People Groups',
+            '#/concepts': 'Not found',
+            '#/works/WA': 'Tags',
+            '#/types/article': 'File Type',
+            '#/people/P1': 'File Type',
+        };
+        stored.tabs.forEach(function (tab) { tab.title = englishTitles[tab.route]; });
+        const byRoute = function (snap, route) {
+            return snap.tabs.find(function (t) { return t.route === route; });
+        };
+        i18n.setPreference('en-XA');
+        try {
+            const restored = createPrksWorkspaceTabs({
+                parseRoute: nav.prksParseRoute,
+                routeLoadingTitle: nav.prksRouteLoadingTitle,
+                routeTitle: nav.prksRouteTitle,
+                defaultRouteLabelKind: nav.prksDefaultRouteLabelKind,
+                routeTabIcon: nav.prksRouteTabIcon,
+                historyAdapter: makeHistory('#/folders'),
+                loadSnapshot: function () { return jsonClone(stored); },
+            });
+            restored.bootstrap('#/folders');
+            const snap = restored.snapshot();
+            assertEq('older layout: route label follows the language', byRoute(snap, '#/tags').title, nav.prksRouteTitle('#/tags'));
+            assert('older layout: route label is in the active language', byRoute(snap, '#/tags').title.indexOf('⟦') === 0);
+            assertEq('older layout: loading label follows the language', byRoute(snap, '#/people/groups').title, nav.prksRouteLoadingTitle('#/people/groups'));
+            assertEq('older layout: an error label stays', byRoute(snap, '#/concepts').title, 'Not found');
+            assertEq('older layout: a Work named like a route keeps its title', byRoute(snap, '#/works/WA').title, 'Tags');
+            assert('older layout: the File Type label follows the language', byRoute(snap, '#/types/article').title.indexOf('\u27e6') === 0);
+            assertEq('older layout: a Person named "File Type" keeps its title', byRoute(snap, '#/people/P1').title, 'File Type');
+            const saved = persist.prksSerializeWorkspaceSnapshot(snap);
+            assertEq('older layout: a recognized label is stored in English', byRoute(saved, '#/tags').title, 'Tags');
+            assertEq('older layout: a recognized label is stored with its kind', byRoute(saved, '#/tags').titleKind, 'route');
+            assertEq('older layout: the Work title is stored', byRoute(saved, '#/works/WA').title, 'Tags');
+            assertEq('older layout: the File Type label is stored in English', byRoute(saved, '#/types/article').title, 'File Type');
+            assertEq('older layout: the Person title has no kind', byRoute(saved, '#/people/P1').titleKind, undefined);
+            assertEq('older layout: the Person title is stored', byRoute(saved, '#/people/P1').title, 'File Type');
+            i18n.setPreference('en');
+            restored.retitleBuiltIn();
+            assertEq('older layout: recognized label repaints in English', byRoute(restored.snapshot(), '#/tags').title, 'Tags');
+        } finally {
+            i18n.setPreference('en');
+        }
+    }
+
+    {
+        // A parked tab that had resolved its route title restores that title, not the loading label.
+        const parked = makeHarness({ hash: '#/people/groups' });
+        await parked.ws.navigate('#/people/groups');
+        const groups = parked.ws.snapshot().tabs[0];
+        parked.ws.setResolvedTitleForTab(groups.id, '#/people/groups', nav.prksRouteTitle('#/people/groups'), null, true);
+        await parked.ws.navigate('#/folders', { target: 'new-tab' });
+        const stored = persist.prksSerializeWorkspaceSnapshot(parked.ws.snapshot());
+        const storedGroups = stored.tabs.find(function (t) { return t.route === '#/people/groups'; });
+        assertEq('a resolved built-in title is stored as its kind', storedGroups.titleKind, 'route');
+        assertEq('a resolved built-in title is stored in English', storedGroups.title, 'Groups');
+        const restored = createPrksWorkspaceTabs({
+            parseRoute: nav.prksParseRoute,
+            routeLoadingTitle: nav.prksRouteLoadingTitle,
+            routeTitle: nav.prksRouteTitle,
+            defaultRouteLabelKind: nav.prksDefaultRouteLabelKind,
+            routeTabIcon: nav.prksRouteTabIcon,
+            historyAdapter: makeHistory('#/folders'),
+            loadSnapshot: function () { return jsonClone(stored); },
+        });
+        restored.bootstrap('#/folders');
+        const back = restored.snapshot().tabs.find(function (t) { return t.route === '#/people/groups'; });
+        assertEq('a parked resolved tab restores its route title', back.title, 'Groups');
+        assertEq('a parked resolved tab keeps its kind', back.titleBuiltIn, 'route');
+    }
+
     console.log('\n' + passed + ' passed, ' + failed + ' failed');
     process.exit(failed ? 1 : 0);
 }

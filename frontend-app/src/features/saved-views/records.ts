@@ -1,6 +1,6 @@
 import { t } from '../../i18n'
 import { MutationObserver, type QueryClient } from '@tanstack/vue-query'
-import { isAbortError, PRKS_API_FALLBACK_ERROR, PrksApiError } from '../../api/http'
+import { isAbortError, serverExplanation } from '../../api/http'
 import {
   createSavedView,
   deleteSavedView,
@@ -158,10 +158,7 @@ function notifyWrite(): void {
  */
 export function savedViewActionMessage(err: unknown, fallback: string): string {
   if (err instanceof SavedViewOfflineRefusal) return err.message
-  if (err instanceof PrksApiError && err.message.trim() && err.message !== PRKS_API_FALLBACK_ERROR) {
-    return err.message.trim()
-  }
-  return fallback
+  return serverExplanation(err) || fallback
 }
 
 function guardOffline(): void {

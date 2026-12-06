@@ -26,7 +26,7 @@ useWorkCardCollection(collectionEl, {
 
 <template>
   <div ref="collectionEl" :class="collectionClass" data-prks-search-results>
-    <PrksInlineMessage v-if="!rows.length">{{ projection.emptyMessage }}</PrksInlineMessage>
+    <PrksInlineMessage v-if="!rows.length">{{ projection.emptyMessage() }}</PrksInlineMessage>
     <PrksWorkCard
       v-for="work in rows"
       :key="String(work.id ?? '')"

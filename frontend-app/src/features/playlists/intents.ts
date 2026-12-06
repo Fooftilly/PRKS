@@ -4,6 +4,7 @@ import type { EditStatus } from '../../components/edit-status'
 import { pinnedEdits, type PinnedBase } from '../../sync/reconcile'
 import { holdPlaylistSave, syncPlaylistEditLeaveGuard, trackPlaylistEditForm } from './leave'
 import type { PlaylistFieldDraft } from './types'
+import { playlistTitleText, workTitleText } from './format'
 
 /** Owning TabContext fields Playlist intents need. Not a second route model. */
 export interface PlaylistIntentOwner {
@@ -44,6 +45,8 @@ export interface PlaylistSaveResult {
   /** Set on a refusal the form shows: `conflict` when another edit got there first. */
   kind?: EditStatus['kind']
   message: string
+  /** `unavailable`: this Work's title cannot be renamed from here yet. */
+  reason?: 'unavailable'
 }
 
 export interface PlaylistVideoChoice {
@@ -306,7 +309,7 @@ export function browserPlaylistIntents(
             owner.ui.playlistStale = playlistId
           }
           const conflict = code === 'pending_elsewhere' || code === 'entity_deleted'
-          return refused(messageOf(err, 'Could not save this playlist.'), conflict ? 'conflict' : 'error')
+          return refused(messageOf(err, t('playlists.error.save')), conflict ? 'conflict' : 'error')
         }
       } finally {
         release()
@@ -407,8 +410,8 @@ export function browserPlaylistIntents(
           if (typeof infer !== 'function') return true
           return infer(work) === 'video'
         })
-        .map((work) => ({ id: String(work.id), title: String(work.title || 'Untitled') }))
-        .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
+        .map((work) => ({ id: String(work.id), title: String(work.title || '').trim() }))
+        .sort((a, b) => workTitleText(a.title).localeCompare(workTitleText(b.title), undefined, { sensitivity: 'base' }))
       return { status: 'ready', choices }
     },
 
@@ -434,11 +437,7 @@ export function browserPlaylistIntents(
         const result = await save(workId, 'title', next, { label: t('common.field.title') })
         const code = result && typeof result === 'object' && 'code' in result ? String(result.code || '') : ''
         if (code === 'unavailable') {
-          return {
-            ok: false,
-            message:
-              t('playlists.error.renameUnavailable'),
-          }
+          return { ok: false, reason: 'unavailable', message: t('playlists.error.renameUnavailable') }
         }
         if (code === 'too-long') {
           const error =
@@ -467,7 +466,7 @@ export function browserPlaylistIntents(
         owner,
         {
           id: playlist.id,
-          title: playlist.title,
+          title: playlistTitleText(playlist.title),
           items: playlist.items.map((item) => ({ id: item.id })),
         },
         generation,

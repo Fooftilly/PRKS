@@ -7,7 +7,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { peopleIntentsKey } from './intents'
-import type { PeopleIndexProjection } from './projection'
+import { roleLabel as peopleRoleLabel, type PeopleIndexProjection } from './projection'
 import type { PersonIndexItem } from './types'
 
 const FILTER_KEY = 'prks-people-library-filter'
@@ -22,9 +22,10 @@ const query = ref(readFilter())
 const unavailable = computed(() => props.projection.availability === 'unavailable')
 const unknownRole = computed(() => props.projection.availability === 'unknown-role')
 const roleFilter = computed(() => props.projection.roleFilter)
-const title = computed(() =>
-  props.projection.roleLabel ? t('people.index.titleRole', { role: props.projection.roleLabel }) : t('people.index.title'),
-)
+const title = computed(() => {
+  const role = peopleRoleLabel(props.projection.roleFilter)
+  return role ? t('people.index.titleRole', { role }) : t('people.index.title')
+})
 
 const rolePeople = computed(() => {
   const role = roleFilter.value
@@ -58,7 +59,7 @@ function readFilter(): string {
 
 function matches(person: PersonIndexItem, q: string): boolean {
   const name = `${person.firstName} ${person.lastName}`.trim().toLowerCase()
-  const hay = [name, person.aliases, person.about, ...person.roles, ...person.groups.map((group) => group.name)]
+  const hay = [name, person.aliases, person.about, ...person.roles, ...person.roles.map(roleLabel), ...person.groups.map((group) => group.name)]
   return hay.some((value) => value.toLowerCase().includes(q))
 }
 

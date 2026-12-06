@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { browserTagsIntents, type TagsIntentOwner } from './intents'
+import { browserTagsIntents, type TagsActionOutcome, type TagsIntentOwner } from './intents'
+
+function shown(outcome: TagsActionOutcome): unknown {
+  return outcome.status === 'error' ? { status: 'error', message: outcome.message() } : outcome
+}
 
 afterEach(() => {
   delete window.prksNavigate
@@ -11,6 +15,14 @@ afterEach(() => {
   delete window.prksConfirmDestructive
   delete window.prksTagVocabularyMessage
 })
+
+/** A cached `i18n.js` from an older build: it answers every key under `prefix` with the key itself. */
+function cachedRuntimeLacks(prefix: string): () => void {
+  const runtime = window.prksI18n!
+  const real = runtime.t.bind(runtime)
+  const spy = vi.spyOn(runtime, 't').mockImplementation((key, params) => (key.startsWith(prefix) ? key : real(key, params)))
+  return () => spy.mockRestore()
+}
 
 function owner(state: { generation: number }): TagsIntentOwner {
   return {
@@ -101,6 +113,28 @@ describe('Tags intents', () => {
     expect(reload).toHaveBeenCalledWith(expect.anything(), 4, null)
   })
 
+  it('names each tag and the effect of deleting it when a cached runtime lacks the messages', async () => {
+    const restore = cachedRuntimeLacks('tags.')
+    try {
+      const remove = vi.fn(async () => ({ ok: true }))
+      window.prksTagsDelete = remove
+      window.prksReloadTagsVocabulary = vi.fn(async () => true)
+      const seen: { title: string; message?: string; confirmLabel?: string }[] = []
+      window.prksConfirmDestructive = async (opts) => {
+        seen.push(opts)
+        return true
+      }
+      await browserTagsIntents(owner({ generation: 4 }), 4).remove('t1', 'North')
+      await browserTagsIntents(owner({ generation: 4 }), 4).remove('t2', 'South')
+      expect(seen.map((opts) => opts.title)).toEqual(['Delete tag “North”?', 'Delete tag “South”?'])
+      expect(seen[0]?.message).toContain('aliases')
+      expect(seen[0]?.confirmLabel).toBe('Delete tag')
+      expect(remove.mock.calls).toEqual([['t1', 'North'], ['t2', 'South']])
+    } finally {
+      restore()
+    }
+  })
+
   it('reports a delete failure with the vocabulary message and does not reload', async () => {
     window.prksConfirmDestructive = async () => true
     window.prksTagsDelete = async () => {
@@ -110,7 +144,7 @@ describe('Tags intents', () => {
     const reload = vi.fn()
     window.prksReloadTagsVocabulary = reload
     const outcome = await browserTagsIntents(owner({ generation: 1 }), 1).remove('t1', 'Alpha')
-    expect(outcome).toEqual({ status: 'error', message: 'Could not delete locally.' })
+    expect(shown(outcome)).toEqual({ status: 'error', message: 'Could not delete locally.' })
     expect(reload).not.toHaveBeenCalled()
   })
 

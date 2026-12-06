@@ -54,7 +54,7 @@ export async function listImportedStyles(signal?: AbortSignal): Promise<Imported
 }
 
 export async function readImportedStyle(id: string, signal?: AbortSignal): Promise<ImportedStyle> {
-  if (!IMPORTED_STYLE_ID.test(id)) throw new PrksApiError('Citation style not found.', 404)
+  if (!IMPORTED_STYLE_ID.test(id)) throw new PrksApiError('Citation style not found.', 404, null, null, true)
   const record = asRecord(await prksApiRequest(`${PATH}/${id}`, { signal }))
   return { id: text(record, 'id'), title: text(record, 'title'), csl: text(record, 'csl') }
 }
@@ -65,6 +65,6 @@ export async function importStyle(csl: string): Promise<ImportedStyleSummary> {
 }
 
 export async function deleteImportedStyle(id: string): Promise<void> {
-  if (!IMPORTED_STYLE_ID.test(id)) throw new PrksApiError('Citation style not found.', 404)
+  if (!IMPORTED_STYLE_ID.test(id)) throw new PrksApiError('Citation style not found.', 404, null, null, true)
   await prksApiRequest(`${PATH}/${id}`, { method: 'DELETE' })
 }

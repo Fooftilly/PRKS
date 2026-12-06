@@ -50,10 +50,10 @@ describe('search projection', () => {
       generation: 3,
     })
     expect(tagged.results.rows).toEqual([{ id: 'w1' }])
-    expect(tagged.results.emptyMessage).toBe(SEARCH_NO_TAGGED_FILES())
+    expect(tagged.results.emptyMessage()).toBe(SEARCH_NO_TAGGED_FILES())
     expect(tagged.results.generation).toBe(3)
     const plain = buildSearchRouteProjection({ request: { q: 'q' }, canonicalHash: '#/search?q=q', generation: 1 })
     expect(plain.results.rows).toEqual([])
-    expect(plain.results.emptyMessage).toBe(SEARCH_NO_RESULTS())
+    expect(plain.results.emptyMessage()).toBe(SEARCH_NO_RESULTS())
   })
 })

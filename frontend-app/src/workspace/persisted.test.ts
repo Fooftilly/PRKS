@@ -143,6 +143,31 @@ describe('parsePersistedWorkspace', () => {
   })
 })
 
+describe('stored title kind', () => {
+  it('keeps a resolved built-in title with its kind', () => {
+    const out = serializePersistedWorkspace({
+      tabs: [
+        { id: 'tab-1', route: '#/people/groups', title: 'Groups', titleKind: 'route' },
+        { id: 'tab-2', route: '#/tags', title: '', titleKind: 'loading' },
+        { id: 'tab-3', route: '#/works/W-1', title: 'Paper' },
+      ],
+      mainTabId: 'tab-1',
+    })!
+    expect(out.tabs).toEqual([
+      { id: 'tab-1', route: '#/people/groups', title: 'Groups', titleKind: 'route' },
+      { id: 'tab-2', route: '#/tags' },
+      { id: 'tab-3', route: '#/works/W-1', title: 'Paper' },
+    ])
+    expect(parsed(JSON.parse(JSON.stringify(out)))).toEqual(out)
+  })
+
+  it('refuses an unknown title kind', () => {
+    const raw = stored()
+    ;(raw.tabs as Record<string, unknown>[])[3] = { id: 'tab-4', route: '#/recent', titleKind: 'other' }
+    expect(parsePersistedWorkspace(raw)).toEqual({ ok: false, reason: 'malformed' })
+  })
+})
+
 describe('serializePersistedWorkspace', () => {
   it('round-trips a live snapshot and drops runtime fields', () => {
     const live = {

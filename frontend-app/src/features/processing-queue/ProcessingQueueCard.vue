@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { t } from '../../i18n'
+import { formatters, NO_TEXT, t, type LiveText } from '../../i18n'
 import { fileSizeText } from '../../domain/labels'
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { parseServerInstant } from '../../domain/server-time'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -38,7 +39,7 @@ type MountPreview = (target: HTMLElement, src: string, title: string) => Promise
 
 const previewing = ref(false)
 const previewHost = ref<HTMLElement | null>(null)
-const previewError = ref('')
+const previewError = shallowRef<LiveText>(NO_TEXT)
 let preview: PdfPreview | null = null
 let previewRun = 0
 
@@ -59,13 +60,13 @@ async function togglePreview(): Promise<void> {
     return
   }
   previewing.value = true
-  previewError.value = ''
+  previewError.value = NO_TEXT
   const run = ++previewRun
   await nextTick()
   const mount = (globalThis as { prksMountPdfPreview?: MountPreview }).prksMountPdfPreview
   const host = previewHost.value
   if (typeof mount !== 'function' || !host) {
-    previewError.value = t('processing.card.viewerMissing')
+    previewError.value = () => t('processing.card.viewerMissing')
     return
   }
   try {
@@ -76,7 +77,7 @@ async function togglePreview(): Promise<void> {
     }
     preview = viewer
   } catch {
-    if (run === previewRun) previewError.value = t('processing.card.previewFailed')
+    if (run === previewRun) previewError.value = () => t('processing.card.previewFailed')
   }
 }
 
@@ -127,6 +128,8 @@ const size = computed(() => {
   return fileSizeText(bytes / (1024 * 1024), 'MB', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 })
 
+const uploaded = computed(() => formatters().date(parseServerInstant(props.item.created_at)) || props.item.created_at)
+
 const folderChoices = computed(() => {
   const id = draft.target_folder_id
   if (!id || props.folders.some((one) => one.value === id)) return props.folders
@@ -174,7 +177,7 @@ watch(draft, () => {
         >
       </label>
       <div class="card-title prks-processing-card__title">{{ item.original_filename }}</div>
-      <p class="meta-row prks-processing-card__meta">{{ t('processing.card.meta', { size, date: item.created_at.slice(0, 10) }) }}</p>
+      <p class="meta-row prks-processing-card__meta">{{ t('processing.card.meta', { size, date: uploaded }) }}</p>
     </header>
     <form class="form-pane form-pane--tight prks-processing-card__core" @submit.prevent="save">
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.title')" :for-id="`${domId}-title`">
@@ -228,7 +231,7 @@ watch(draft, () => {
       :aria-label="t('processing.card.previewOf', { file: item.original_filename })"
       data-processing-preview-host
     ></div>
-    <PrksInlineMessage v-if="previewing && previewError" tone="error" status data-processing-preview-error>{{ previewError }}</PrksInlineMessage>
+    <PrksInlineMessage v-if="previewing && previewError()" tone="error" status data-processing-preview-error>{{ previewError() }}</PrksInlineMessage>
   </article>
 </template>
 

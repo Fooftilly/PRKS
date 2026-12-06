@@ -2,7 +2,8 @@
   "kind": {
     "argument": "Argument",
     "stance": "Stance",
-    "position": "Position"
+    "position": "Position",
+    "work": "Work"
   },
   "index": {
     "title": "Arguments & Stances",

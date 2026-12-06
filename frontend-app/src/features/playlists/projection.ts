@@ -1,4 +1,3 @@
-import { t } from '../../i18n'
 import { playlistWorkSubtitle } from './format'
 import type {
   PlaylistDetail,
@@ -41,7 +40,7 @@ export function playlistIndexItemFromRow(row: unknown): PlaylistIndexItem | null
   const count = Number(record.item_count ?? 0)
   return {
     id,
-    title: text(record.title).trim() || t('playlists.index.fallbackTitle'),
+    title: text(record.title).trim(),
     description: text(record.description),
     itemCount: Number.isFinite(count) && count >= 0 ? count : 0,
   }
@@ -54,7 +53,7 @@ export function playlistWorkFromRow(row: unknown): PlaylistWorkItem | null {
   if (!id) return null
   return {
     id,
-    title: text(record.title).trim() || t('common.untitled'),
+    title: text(record.title).trim(),
     subtitle: playlistWorkSubtitle(record),
   }
 }
@@ -98,7 +97,7 @@ export function buildPlaylistDetailProjection(input: {
       : []
     playlist = {
       id: playlistId,
-      title: text(record.title).trim() || t('playlists.index.fallbackTitle'),
+      title: text(record.title).trim(),
       description: text(record.description),
       originalUrl: text(record.original_url).trim(),
       items,

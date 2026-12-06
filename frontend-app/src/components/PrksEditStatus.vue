@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import type { EditStatus } from './edit-status'
+import { computed } from 'vue'
+import { editStatusText, type EditStatus } from './edit-status'
 import { t } from '../i18n'
 
-defineProps<{
+const props = defineProps<{
   status: EditStatus | null
 }>()
+
+const message = computed(() => editStatusText(props.status))
 </script>
 
 <template>
   <div class="prks-edit-status" aria-live="polite">
     <p
-      v-if="status && status.message"
+      v-if="status && message"
       class="prks-inline-message"
       :class="{ 'prks-inline-message--error': status.kind === 'error' }"
       :data-prks-edit-status="status.kind"
@@ -21,7 +24,7 @@ defineProps<{
       <span v-else class="prks-status prks-status--danger">
         <span class="prks-status__dot" aria-hidden="true"></span>{{ t('components.editStatus.error') }}
       </span>
-      <span data-prks-edit-status-message>{{ status.message }}</span>
+      <span data-prks-edit-status-message>{{ message }}</span>
     </p>
   </div>
 </template>

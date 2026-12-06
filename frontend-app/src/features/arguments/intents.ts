@@ -24,7 +24,10 @@ export interface ArgumentIntentOwner {
 export interface ArgumentPickerItem {
   id: string
   label: string
+  /** Display text of the item type; the classic picker shows it as given. */
   kind: string
+  /** The stored Argument kind, for selection logic. */
+  argumentKind?: 'argument' | 'stance'
   pickType: 'position' | 'argument' | 'work'
   haystack: string
 }
@@ -137,7 +140,7 @@ export function argumentTargetPickerItems(
     out.push({
       id,
       label: position.name || id,
-      kind: 'Position',
+      kind: t('arguments.kind.position'),
       pickType: 'position',
       haystack: `${position.name || ''} ${id}`,
     })
@@ -145,13 +148,15 @@ export function argumentTargetPickerItems(
   for (const argument of args) {
     const id = String(argument?.id || '')
     if (!id || id === selfId) continue
-    const kind = argument.kind === 'stance' ? 'Stance' : 'Argument'
+    const argumentKind = argument.kind === 'stance' ? 'stance' : 'argument'
+    const kind = t(argumentKind === 'stance' ? 'arguments.kind.stance' : 'arguments.kind.argument')
     out.push({
       id,
       label: argument.name || id,
       kind,
+      argumentKind,
       pickType: 'argument',
-      haystack: `${argument.name || ''} ${id} ${argument.kind || ''}`,
+      haystack: `${argument.name || ''} ${id} ${argumentKind} ${kind}`,
     })
   }
   return out
@@ -167,7 +172,7 @@ export function argumentSourcePickerItems(
     out.push({
       id,
       label: work.title || id,
-      kind: 'Work',
+      kind: t('arguments.kind.work'),
       pickType: 'work',
       haystack: `${work.title || ''} ${id}`,
     })
@@ -351,7 +356,7 @@ export function browserArgumentIntents(
             type: pickType === 'argument' ? 'argument' : 'position',
             id,
             name: chosen?.label || id,
-            kind: chosen?.kind === 'Stance' ? 'stance' : chosen?.kind === 'Argument' ? 'argument' : '',
+            kind: chosen?.argumentKind ?? '',
             verdict_id: '',
           })
         },
