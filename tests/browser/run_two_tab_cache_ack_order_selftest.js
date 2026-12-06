@@ -427,14 +427,16 @@ async function readAnsweredBeforeTheNextRequest() {
     await settle();
     assert(written, 'the first read is waiting to be written');
     readOrder.operation();
+    const fastPut = fast.cache.putList.bind(fast.cache);
+    const fastWrites = [];
+    fast.cache.putList = (...args) => { const w = fastPut(...args); fastWrites.push(w); return w; };
     await read(fast);
     await read(fast);
-    /* The fast write commits before the slow one is released. */
-    let fastWrite = null;
-    for (let i = 0; i < 50 && !(fastWrite && fastWrite.value.length === 2); i += 1) {
-        await settle();
-        fastWrite = await fast.cache.getList(LIST);
-    }
+    for (let i = 0; i < 50 && fastWrites.length < 2; i += 1) await settle();
+    assert.equal(fastWrites.length, 2, 'both fast reads write');
+    /* Both fast writes commit before the slow one is released. */
+    await Promise.all(fastWrites);
+    const fastWrite = await fast.cache.getList(LIST);
     assert.deepEqual(fastWrite.value.map(row => row.id), ['W2', 'W1']);
     release();
     assert.equal(await written, true, 'a skipped write resolves true');
