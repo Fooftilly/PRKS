@@ -241,6 +241,33 @@ async function aWriteBetweenNamedSweepsStillFences() {
     assert.equal(await b.getEntity('work', 'W-1'), null);
 }
 
+async function aSweptDropAnswersOnlyToTheReadsThatNameIt() {
+    const { a, b } = twoTabs();
+    const both = { start: null, cacheStart: await a.readClock(), afterSweeps: ['drop:1', 'sweep:1'] };
+    const sweepOnly = { start: null, cacheStart: both.cacheStart, afterSweeps: ['sweep:1'] };
+    assert.equal(await b.putEntity('work', 'W-1', { title: 'ack' }, '', null), true);
+    assert.equal(await b.deleteEntity('work', 'W-1', 'drop:1'), true);
+    assert.equal(await a.deleteEntitiesByKind('work', 'sweep:1'), true);
+    assert.equal(await a.putEntity('work', 'W-1', { title: 'stale' }, '', null, sweepOnly), false,
+        'a read that does not name the drop is older than it');
+    assert.equal(await a.putEntity('work', 'W-1', { title: 'fresh' }, '', null, both), false,
+        'a read that names both is still older than the write before the drop');
+    const after = { start: null, cacheStart: await a.readClock(), afterSweeps: [] };
+    assert.equal(await a.putEntity('work', 'W-1', { title: 'fresh' }, '', null, after), true);
+}
+
+async function aReadThatNamesADropAndASweepIsStored() {
+    const { a, b } = twoTabs();
+    const both = { start: null, cacheStart: await a.readClock(), afterSweeps: ['drop:1', 'sweep:1'] };
+    assert.equal(await b.deleteEntity('work', 'W-1', 'drop:1'), true);
+    assert.equal(await a.deleteEntitiesByKind('work', 'sweep:1'), true);
+    assert.equal(await a.putEntity('work', 'W-1', { title: 'stale' }, '', null,
+        { start: null, cacheStart: both.cacheStart, afterSweeps: ['sweep:1'] }), false,
+        'a read that does not name the drop is older than it');
+    assert.equal(await a.putEntity('work', 'W-1', { title: 'fresh' }, '', null, both), true,
+        'a read that names both is newer than both');
+}
+
 async function main() {
     await commitsAllOrNothing();
     await anotherTabsWriteIsAConflict();
@@ -253,6 +280,8 @@ async function main() {
     await versionsAndFences();
     await aNamedSweepKeepsTheFencesOfTheRowsItDeletes();
     await aWriteBetweenNamedSweepsStillFences();
+    await aSweptDropAnswersOnlyToTheReadsThatNameIt();
+    await aReadThatNamesADropAndASweepIsStored();
     console.log('All ' + checks + ' offline store unit checks passed');
 }
 
