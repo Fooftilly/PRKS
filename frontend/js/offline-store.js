@@ -468,20 +468,22 @@
             return row && isClock(row.fence) ? row.fence : 0;
         }
 
-        /* Each deletion in a row appends its sweep and the fence it
-         * replaced. Older links fall off: a read that names one is refused,
-         * which is safe. */
-        function chained(chain, sweep, prior) {
+        /* Each deletion in a row appends its sweep, its own clock and the
+         * fence it replaced. Older links fall off: a read that names one is
+         * refused, which is safe. */
+        function chained(chain, sweep, prior, clock) {
             const held = Array.isArray(chain) ? chain : [];
-            return held.concat([{ sweep: String(sweep), prior: prior }]).slice(-SWEEP_CHAIN);
+            return held.concat([{ sweep: String(sweep), at: clock, prior: prior }]).slice(-SWEEP_CHAIN);
         }
 
         /* A GET sent after this page began deletions is newer than them: only
-         * the fence before the first of them counts for it. */
+         * the fence before the first of them counts for it. Peeling stops at
+         * a fence that another write set between two of those deletions. */
         function peeled(chain, fence, sweeps) {
             const held = Array.isArray(chain) ? chain : [];
             let at = fence;
-            for (let i = held.length - 1; i >= 0 && sweeps.indexOf(held[i].sweep) !== -1; i -= 1) {
+            for (let i = held.length - 1; i >= 0; i -= 1) {
+                if (sweeps.indexOf(held[i].sweep) === -1 || held[i].at !== at) break;
                 at = isClock(held[i].prior) ? held[i].prior : 0;
             }
             return at;
@@ -599,7 +601,7 @@
                         }
                         await sweepKind(entities, op.kind);
                         await meta.put({ key: kindFenceKey(op.kind), value: clock,
-                            sweeps: op.sweep ? chained(prior && prior.sweeps, op.sweep, before) : [] });
+                            sweeps: op.sweep ? chained(prior && prior.sweeps, op.sweep, before, clock) : [] });
                         return true;
                     }
                     if (op.type === 'clear') {
@@ -627,7 +629,7 @@
                         if (held && held.sweeps) envelope.sweeps = held.sweeps;
                     } else {
                         if (op.type === 'merge') envelope.readStart = live(held) ? held.readStart || null : null;
-                        if (op.sweep) envelope.sweeps = chained(held && held.sweeps, op.sweep, fenceOf(held));
+                        if (op.sweep) envelope.sweeps = chained(held && held.sweeps, op.sweep, fenceOf(held), clock);
                         envelope.fence = clock;
                     }
                     envelope.version = clock;

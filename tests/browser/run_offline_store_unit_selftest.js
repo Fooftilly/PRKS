@@ -230,6 +230,17 @@ async function aNamedSweepKeepsTheFencesOfTheRowsItDeletes() {
         'a read begun after the write is stored');
 }
 
+async function aWriteBetweenNamedSweepsStillFences() {
+    const { a, b } = twoTabs();
+    const mark = { start: null, cacheStart: await a.readClock(), afterSweeps: ['sweep:1', 'sweep:2'] };
+    assert.equal(await a.deleteEntitiesByKind('work', 'sweep:1'), true);
+    assert.equal(await b.putEntity('work', 'W-1', { title: 'ack' }, '', null), true);
+    assert.equal(await a.deleteEntitiesByKind('work', 'sweep:2'), true);
+    assert.equal(await a.putEntity('work', 'W-1', { title: 'stale' }, '', null, mark), false,
+        'the read is older than the write between the two sweeps');
+    assert.equal(await b.getEntity('work', 'W-1'), null);
+}
+
 async function main() {
     await commitsAllOrNothing();
     await anotherTabsWriteIsAConflict();
@@ -241,6 +252,7 @@ async function main() {
     await aNewerEpochRefusesTheUnit();
     await versionsAndFences();
     await aNamedSweepKeepsTheFencesOfTheRowsItDeletes();
+    await aWriteBetweenNamedSweepsStillFences();
     console.log('All ' + checks + ' offline store unit checks passed');
 }
 

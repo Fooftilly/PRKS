@@ -113,9 +113,10 @@ a check with a write.
 - A read sent after this page began dropping its entity
   (`markEntityChanged`) or sweeping its domain names every such deletion
   still pending in its mark (`afterSweeps`). Each deletion row and kind fence
-  keeps a chain of its sweeps with the fence each one replaced. The named
-  sweeps at the newest end of the chain then do not refuse the answer; the
-  fence before them, and any later one, still does.
+  keeps a chain of its sweeps, with the clock of each one and the fence it
+  replaced. The named sweeps at the newest end of the chain then do not
+  refuse the answer; the fence before them, and any later one, still does.
+  A fence that another write set between two named sweeps also still does.
 - `store.unit()` is the reconciliation unit. Its reads record the envelope
   they saw and see the unit's own writes; its writes are buffered.
   `commit()` writes them all in one transaction, and only if nothing the
