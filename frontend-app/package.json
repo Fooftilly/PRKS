@@ -55,6 +55,7 @@
     "eslint": "10.15.0",
     "eslint-plugin-vue": "10.12.1",
     "fast-check": "4.11.0",
+    "idb": "8.0.3",
     "jsdom": "31.0.1",
     "knip": "6.49.0",
     "openapi-typescript": "7.13.0",
