@@ -3204,11 +3204,14 @@ function prksPrivateRecoveryInstall(family, api, ctx, id, writer, restore, base)
         return null;
     }
     if (session.recovery && session.recovery !== writer) adapter.release(session);
-    /* A session that already saved here numbers past its earlier saves. */
-    const generation = Math.max(restore.record.generation, session.latestSaveEditGeneration + 1);
-    /* Reminders have no blocked state: a save behind its own sent predecessor
-     * waits for it through the scope_busy retry, then saves on its acknowledgement. */
-    window.prksNoteSave.restoreNote(session, restore.body, generation, 'drafting');
+    /* A session that already saved here numbers past its earlier saves. Reminders
+     * have no blocked state: a save behind its own sent predecessor waits for it
+     * through the scope_busy retry, then saves on its acknowledgement. */
+    window.prksNoteSave.restoreNote(session, restore.body,
+        Math.max(restore.record.generation, session.latestSaveEditGeneration + 1), 'drafting');
+    /* An inherited lineage can already number past the record; the writer MUST
+     * hold the generation the save will acknowledge. */
+    const generation = session.editGeneration;
     session.dirty = true;
     session.retired = false;
     session.updatedAt = Date.now();
