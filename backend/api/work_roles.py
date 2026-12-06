@@ -27,7 +27,7 @@ from backend.api_contract.operation import Operation, Param, body, error, ok
 from backend.api_contract.operation import revalidated as revalidated_read
 from backend.api_contract.people import RoleAddRequest, RoleAdded, RoleCreditRequest, RoleDone, WorkPeopleState
 from backend.web.http import Request, Response, json_response
-from backend.web.routing import route
+from backend.web.routing import Outcome, route
 
 
 def missing_initial_person_ids(req: Request, initial_roles: Any) -> list[str]:
@@ -121,7 +121,7 @@ _NO_LINK = error("No such role link on the Work.")
 
 
 ROUTES = (
-    route("POST", "/api/roles", add, contract=Operation(
+    route("POST", "/api/roles", add, outcome=Outcome.UNPROTECTED, contract=Operation(
         "addRole", "Credit a Person on an existing Work, appended", _TAG,
         {200: ok(RoleAdded, "Added."),
          400: error("A missing field, a credit that is not a string, or a domain refusal.")},
@@ -129,13 +129,13 @@ ROUTES = (
     route("GET", "/api/works/{work_id}/people-state", people_state, contract=revalidated_read(
         "getWorkPeopleState", "A Work's role revisions", _TAG, WorkPeopleState,
         "Each Person-role relationship's revision, tombstones included.", {404: error("No Work with that id.")})),
-    route("PATCH", "/api/works/{work_id}/roles", update_credit, contract=Operation(
+    route("PATCH", "/api/works/{work_id}/roles", update_credit, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "updateRoleCredit", "Change how a Person is credited on a Work", _TAG,
         {200: ok(RoleDone, "Updated."),
          400: error("A missing field, a bad order_index or credit, or a domain refusal."),
          404: _NO_LINK},
         request=body(RoleCreditRequest))),
-    route("DELETE", "/api/works/{work_id}/roles", remove, contract=Operation(
+    route("DELETE", "/api/works/{work_id}/roles", remove, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "removeRole", "Remove a Person's role from a Work", _TAG,
         {200: ok(RoleDone, "Removed."), 400: error("A missing person_id or role_type, or a bad order_index."),
          404: _NO_LINK},

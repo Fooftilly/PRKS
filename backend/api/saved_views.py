@@ -32,7 +32,7 @@ from backend.api_contract.saved_views import (
 from backend.domain.saved_views.rules import SavedViewError
 from backend.runtime.log_safety import safe_log_id, safe_log_label
 from backend.web.http import Request, Response, json_response
-from backend.web.routing import route
+from backend.web.routing import Outcome, route
 
 LOGGER = logging.getLogger("prks.api.saved_views")
 
@@ -126,7 +126,7 @@ ROUTES = (
     route("GET", "/api/saved-views", all_views, contract=Operation(
         "listSavedViews", "List Saved Views", _TAG,
         {200: ok(list[SavedView], "Saved Views ordered by name, case-insensitively.")})),
-    route("POST", "/api/saved-views", create, contract=Operation(
+    route("POST", "/api/saved-views", create, outcome=Outcome.UNPROTECTED, contract=Operation(
         "createSavedView", "Save a named search definition", _TAG,
         {201: ok(SavedView, "Created."),
          400: error("Domain refusal: wrong type, empty or too long name, or an incomplete or invalid "
@@ -136,7 +136,7 @@ ROUTES = (
     route("GET", _ID, view, contract=Operation(
         "getSavedView", "Read one Saved View", _TAG,
         {200: ok(SavedView, "The Saved View."), 404: _NOT_FOUND})),
-    route("PATCH", _ID, update, contract=Operation(
+    route("PATCH", _ID, update, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "updateSavedView", "Rename a Saved View or change its search", _TAG,
         {200: ok(SavedView, "Updated."),
          400: error("Nothing to update, or a domain refusal of the name or search definition."),
@@ -144,7 +144,7 @@ ROUTES = (
          409: error("Name already used by another Saved View, or the view changed since `base_revision` "
                     "(code `revision_conflict`).")},
         request=body(SavedViewUpdateRequest))),
-    route("DELETE", _ID, delete, contract=Operation(
+    route("DELETE", _ID, delete, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deleteSavedView", "Delete a Saved View", _TAG,
         {200: ok(SavedViewDeleted, "Deleted."), 404: _NOT_FOUND},
         description="Deleting a view never deletes Works or files.")),

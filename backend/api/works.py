@@ -81,7 +81,7 @@ from backend.domain.works.rules import effective_source_kind
 from backend.runtime.log_safety import safe_error_type, safe_log_id, safe_log_label
 from backend.web.dispatch import not_ported
 from backend.web.http import Request, Response, bytes_response, error_response, json_response
-from backend.web.routing import route
+from backend.web.routing import Outcome, route
 
 if TYPE_CHECKING:
     from backend.domain.works import work_commands
@@ -254,13 +254,13 @@ def _new_work(req: Request, file_path: str, upload: Optional[tuple[str, bytes]],
         if not stored_key:
             raise ValueError("file_path is not a managed PDF")
     return work_commands.create(*req.actor, objects(req),
-                                work_commands.new_work_fields(stored_key=stored_key, **fields), writing, filing)
+                                work_commands.new_work_fields(stored_key=stored_key, **fields), writing, filing,
+                                key=req.keyed)
 
 
 def create(req: Request) -> Response:
     """``POST /api/works``: create, file, credit and optionally list a new Work."""
     from backend.api import folders as folders_api
-    from backend.api import playlists as playlists_api
     from backend.api import work_roles as work_roles_api
     from backend.domain.works import work_commands
 
@@ -384,7 +384,8 @@ def create(req: Request) -> Response:
     # the orphan sweep's (§11.2).
     try:
         w_id = _new_work(req, file_path, upload, work_fields,
-                         work_commands.Filing(requested_folder, data.get("roles", [])))
+                         work_commands.Filing(requested_folder, data.get("roles", []),
+                                              text_field(data, "playlist_id")))
     except work_commands.FolderGone as e:
         return json_response(req, 409, {"error": str(e)})
     except MissingPersonError:
@@ -395,20 +396,6 @@ def create(req: Request) -> Response:
     except ValueError as e:
         return json_response(req, 400, {"error": str(e)})
 
-    # Optionally attach to playlist, best effort, after the create committed.
-    playlist_id = text_field(data, "playlist_id")
-    if playlist_id:
-        try:
-            playlists_api.add_item(req, playlist_id, w_id)
-        except Exception as exc:
-            # best-effort: do not fail work creation if playlist link fails
-            LOGGER.warning(
-                "work_playlist_attach_failed playlist_id=%s work_id=%s request_id=%s error_type=%s",
-                safe_log_id(playlist_id),
-                safe_log_id(w_id),
-                safe_log_id(req.request_id),
-                safe_error_type(exc),
-            )
     return json_response(req, 200, {"id": w_id})
 
 
@@ -542,7 +529,7 @@ def import_works(req: Request) -> Response:
     from backend.domain.works import bib_import
 
     try:
-        return json_response(req, 200, bib_import.commit(*req.actor, req.data))
+        return json_response(req, 200, bib_import.commit(*req.actor, req.data, req.keyed))
     except bib_import.ImportRefused as refused:
         return _import_refused(req, refused)
 
@@ -597,7 +584,6 @@ _MERGE_MESSAGES = {
     "MERGE_PLAN_CHANGED": "The Works changed since the preview. Review the merge again.",
     "MERGE_CHOICE_REQUIRED": "Choose what to keep for every difference.",
     "MERGE_NOTE_TOO_LONG": "The joined notes are too long. Keep one of them.",
-    "MERGE_ATTEMPT_CLOSED": "This merge request was closed. Nothing was merged.",
 }
 
 
@@ -631,26 +617,24 @@ def merge_preview(req: Request) -> Response:
 
 def merge_into(req: Request) -> Response:
     """``POST /api/works/:id/merge``: merge this Work into the target on the confirmed plan."""
-    from backend.domain import merge_attempts
     from backend.domain.works import merge, work_commands
 
     target = _merge_target(req)
     plan_token = req.data.get("plan_token")
-    attempt_id = merge_attempts.parse(req.data.get("attempt_id"))
     try:
         choices = merge.check_choices(req.data.get("choices", {}))
     except ValueError:
         choices = None
-    if not target or not isinstance(plan_token, str) or choices is None or attempt_id is None:
-        return json_response(req, 400, {"error": "target_work_id, plan_token, attempt_id and known choices "
-                                                 "are required", "code": "invalid_request"})
+    if not target or not isinstance(plan_token, str) or choices is None:
+        return json_response(req, 400, {"error": "target_work_id, plan_token and known choices are required",
+                                         "code": "invalid_request"})
     source = req.params["work_id"]
     try:
-        merged = work_commands.merge_works(*req.actor, source, target, plan_token, choices, attempt_id,
+        merged = work_commands.merge_works(*req.actor, source, target, plan_token, choices, req.keyed,
                                            thumbs_dir=_thumbs_dir(req))
     except merge.MergeRefused as refused:
         return _merge_refused(req, refused)
-    return json_response(req, 200, {"status": "merged", **merged})
+    return json_response(req, 200, merged)
 
 
 def linearize_existing(req: Request) -> Response:
@@ -678,7 +662,7 @@ ROUTES = (
         "listWorks", "Every Work, as summaries or browse rows", WorkCatalog,
         "Summaries newest first, or with ``projection=browse`` browse rows by title.",
         params=(_PROJECTION,))),
-    route("POST", COLLECTION, create, contract=Operation(
+    route("POST", COLLECTION, create, outcome=Outcome.KEYED, contract=Operation(
         "createWork", "Create a Work from an upload, a managed PDF, a video URL or no file", _TAG,
         {200: ok(WorkCreated, "Created, filed and credited."),
          400: error("An invalid YouTube URL, file_b64, upload or field value."),
@@ -686,32 +670,30 @@ ROUTES = (
          409: error("A credited Person is missing or not saved yet (PERSON_NOT_FOUND), or the file "
                     "cannot be filed.")},
         request=body(WorkCreateRequest, "Left out: an Untitled Work with no file.", required=False))),
-    route("POST", COLLECTION + "/bulk", bulk, contract=Operation(
+    route("POST", COLLECTION + "/bulk", bulk, outcome=Outcome.UNPROTECTED, contract=Operation(
         "bulkUpdateWorks", "One action on many Works, all or nothing", _TAG,
         {200: ok(BulkWorkResult, "Applied."),
          400: error("Unknown action, a bad status or Folder, or an empty, malformed or too large selection."),
          404: error("A selected Work, the Folder or a Tag does not exist; nothing changed.")},
         request=body(BulkWorkRequest))),
-    route("POST", COLLECTION + "/import-preview", import_preview, contract=Operation(
+    route("POST", COLLECTION + "/import-preview", import_preview, outcome=Outcome.NO_EFFECT, contract=Operation(
         "previewWorkImport", "Read a BibTeX or RIS file's entries for import", _TAG,
         {200: ok(ImportPreview, "Each entry with its duplicate, if any, and each entry that failed."),
          400: error("Not an object, an unknown format, or no text."),
          413: error("The file is too large or holds too many entries.")},
         request=body(ImportPreviewRequest),
         description="Changes nothing. Needs the right to edit, as an import does.")),
-    route("POST", COLLECTION + "/import", import_works, contract=Operation(
+    route("POST", COLLECTION + "/import", import_works, outcome=Outcome.KEYED, contract=Operation(
         "importWorks", "Create the chosen entries of a BibTeX or RIS file as Works", _TAG,
         {200: ok(ImportResult, "Created and filed in Uncategorized."),
-         400: error("Not an object, an unknown format, no entry chosen, a chosen entry that failed "
-                    "to parse or is not in the file, or no import key. Nothing was created."),
+         400: error("Not an object, an unknown format, no entry chosen, or a chosen entry that failed "
+                    "to parse or is not in the file. Nothing was created."),
          409: error("A chosen entry matches a Work of this Library or another chosen entry "
-                    "(IMPORT_DUPLICATE), or the import key was used for another file or choice "
-                    "(IMPORT_KEY_REUSED). Nothing was created.", ImportConflictRefusal),
+                    "(IMPORT_DUPLICATE). Nothing was created.", ImportConflictRefusal),
          413: error("The file is too large or holds too many entries.")},
         request=body(ImportRequest),
-        description="The file is read again; the chosen entries are created in one transaction. "
-                    "A repeated import key answers the first import's Works.")),
-    route("POST", COLLECTION + "/lookup", lookup, contract=Operation(
+        description="The file is read again; the chosen entries are created in one transaction.")),
+    route("POST", COLLECTION + "/lookup", lookup, outcome=Outcome.NO_EFFECT, contract=Operation(
         "lookupWorkMetadata", "Look up a DOI at Crossref or an ISBN at Open Library", _TAG,
         {200: ok(LookupResult, "The record as Work fields, for the person to review. Nothing was saved."),
          400: error("Not a DOI or not one ISBN (LOOKUP_INVALID), or no kind and value."),
@@ -719,14 +701,14 @@ ROUTES = (
          502: error("The service could not be reached or answered badly (LOOKUP_UNAVAILABLE).")},
         request=body(LookupRequest),
         description="Sends exactly one request from the server to the service. Needs the right to edit.")),
-    route("POST", COLLECTION + "/linearize-existing-pdfs", linearize_existing, contract=Operation(
+    route("POST", COLLECTION + "/linearize-existing-pdfs", linearize_existing, outcome=Outcome.UNPROTECTED, contract=Operation(
         "linearizeExistingPdfs", "Rewrite the managed PDFs for fast web view (not ported)", _TAG,
         {501: _NOT_PORTED}, request=body({"type": "object"}, "A JSON object, ignored; may be left out.", required=False))),
     route("GET", COLLECTION + "/{work_id}", detail, contract=Operation(
         "getWork", "A Work with its notes, credits, Tags, annotations and Research refs", _TAG,
         {200: ok(WorkDetail, "The Work; for an id merged away, the Work it was merged into, with merged_from."),
          404: _MISSING_TEXT})),
-    route("PATCH", COLLECTION + "/{work_id}", update, contract=Operation(
+    route("PATCH", COLLECTION + "/{work_id}", update, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "updateWork", "Change a Work's metadata, notes or Folder", _TAG,
         {200: ok(WorkStatus, "Updated."),
          400: error("A refused value, length, Folder or note. The Folder move, the note and the metadata "
@@ -736,25 +718,24 @@ ROUTES = (
          409: error("The Research Note was refused."),
          501: _NOT_PORTED},
         request=body(WorkPatch, "Left out: nothing changes.", required=False))),
-    route("DELETE", COLLECTION + "/{work_id}", delete, contract=Operation(
+    route("DELETE", COLLECTION + "/{work_id}", delete, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deleteWork", "Delete a Work", _TAG,
         {200: ok(WorkStatus, "Deleted, or there was no such Work.")})),
-    route("POST", COLLECTION + "/{work_id}/merge-preview", merge_preview, contract=Operation(
+    route("POST", COLLECTION + "/{work_id}/merge-preview", merge_preview, outcome=Outcome.NO_EFFECT, contract=Operation(
         "previewWorkMerge", "What merging this Work into another changes", _TAG,
         {200: ok(WorkMergePreview, "The plan to confirm. Nothing changed."),
          400: error("Merging a Work into itself (MERGE_SAME_WORK), or no target_work_id.", WorkMergeRefusal),
          404: error("Either Work is not in this Library (ENTITY_NOT_FOUND).", WorkMergeRefusal),
          409: error("Either Work was merged away (WORK_MERGED, with target_work_id).", WorkMergeRefusal)},
         request=body(WorkMergePreviewRequest))),
-    route("POST", COLLECTION + "/{work_id}/merge", merge_into, contract=Operation(
+    route("POST", COLLECTION + "/{work_id}/merge", merge_into, outcome=Outcome.KEYED, contract=Operation(
         "mergeWork", "Merge this Work into another", _TAG,
         {200: ok(WorkMerged, "Merged: the target owns everything this Work owned, and this id reads as the target."),
          400: error("Self-merge, a missing decision (MERGE_CHOICE_REQUIRED), notes too long to join "
                     "(MERGE_NOTE_TOO_LONG) or a malformed body.", WorkMergeRefusal),
          404: error("Either Work is not in this Library (ENTITY_NOT_FOUND).", WorkMergeRefusal),
          409: error("Merged away already (WORK_MERGED), changed since the preview (MERGE_PLAN_CHANGED, "
-                    "with the new plan_token), not possible yet (MERGE_BLOCKED), or attempt_id closed or used "
-                    "(MERGE_ATTEMPT_CLOSED).", WorkMergeRefusal)},
+                    "with the new plan_token), or not possible yet (MERGE_BLOCKED).", WorkMergeRefusal)},
         request=body(WorkMergeRequest),
         description="One SERIALIZABLE transaction; nothing changes on a refusal. Pending operations "
                     "that name this Work are refused WORK_MERGED.")),
@@ -771,7 +752,7 @@ ROUTES = (
     route("GET", COLLECTION + "/{work_id}/notes-state", notes_state, contract=_revalidated(
         "getWorkNotesState", "A Work's note revisions", WorkNotesState, "The two revisions.",
         {404: _MISSING})),
-    route("POST", COLLECTION + "/{work_id}/opened", opened, contract=Operation(
+    route("POST", COLLECTION + "/{work_id}/opened", opened, outcome=Outcome.UNPROTECTED, contract=Operation(
         "markWorkOpened", "Record an open of a Work now", _TAG,
         {200: ok(WorkStatus, "Recorded."), 400: error("The id cannot name a Work."), 404: _MISSING_TEXT},
         request=body({"type": "object"}, "A JSON object, ignored; may be left out.", required=False))),
@@ -784,7 +765,7 @@ ROUTES = (
         "getWorkBibtex", "A Work's BibTeX entry", "citations",
         {200: ok({"type": "string"}, "The entry; empty for a Work not in this Library.",
                  media_type="text/plain")})),
-    route("POST", "/api/citations", citations, contract=Operation(
+    route("POST", "/api/citations", citations, outcome=Outcome.NO_EFFECT, contract=Operation(
         "exportCitations", "Read the selected Works' citations as CSL-JSON or BibTeX", "citations",
         {200: ok(CitationsResult, "The found Works' citations, in request order."),
          400: error("Domain refusal: not an object, unknown format, or an empty, malformed or too "

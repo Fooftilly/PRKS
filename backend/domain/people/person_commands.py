@@ -29,6 +29,7 @@ from backend.db.errors import ConstraintViolationError
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
+from backend.domain.request_outcomes import RequestKey
 from backend.domain.objects import portraits
 from backend.domain.people import lifecycle, merge, persons, queries
 from backend.domain.people.errors import PersonNotFoundError
@@ -142,10 +143,13 @@ def merge_preview(db: Database, ctx: RequestContext, source_id: str, target_id: 
 
 
 def merge_persons(db: Database, ctx: RequestContext, source_id: str, target_id: str,
-                  plan_token: str, attempt_id: str) -> dict[str, Any]:
-    """Merge ``source_id`` into ``target_id`` on the confirmed plan (``merge.apply``)."""
-    return _command(db, ctx, lambda scope: merge.apply(scope, source_id, target_id, plan_token, attempt_id),
-                    serializable=True)
+                  plan_token: str, key: RequestKey) -> dict[str, Any]:
+    """Merge ``source_id`` into ``target_id`` on the confirmed plan (``merge.apply``), keyed by ``key``."""
+    from backend.domain import request_outcomes
+
+    return _command(db, ctx, lambda scope: request_outcomes.keyed(
+        scope, ctx, key, lambda s: {"status": "merged", **merge.apply(s, source_id, target_id, plan_token)}),
+        serializable=True)
 
 
 # -- Portraits -----------------------------------------------------------------

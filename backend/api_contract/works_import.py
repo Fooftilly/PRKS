@@ -95,11 +95,9 @@ class ImportPreview(BaseModel):
 
 
 class ImportRequest(ImportPreviewRequest):
-    """The previewed file again, with the entry numbers to create and the import's key."""
+    """The previewed file again, with the entry numbers to create."""
 
     entries: list[int] = Field(..., min_length=1)
-    import_key: str = Field(description="A UUID the client makes for this import. A retry with the same key, "
-                                        "file and entries answers the first import and creates nothing.")
 
 
 class ImportCreated(BaseModel):
@@ -126,12 +124,12 @@ class ImportDuplicateEntry(BaseModel):
 
 
 class ImportConflictRefusal(BaseModel):
-    """``409``: nothing was created. ``duplicates`` is empty for ``IMPORT_KEY_REUSED``."""
+    """``409``: nothing was created."""
 
     model_config = _FORBID
 
     error: str
-    code: Literal["IMPORT_DUPLICATE", "IMPORT_KEY_REUSED"]
+    code: Literal["IMPORT_DUPLICATE"]
     duplicates: list[ImportDuplicateEntry]
 
 

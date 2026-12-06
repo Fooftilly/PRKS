@@ -49,7 +49,7 @@ from backend.media.person_image import (
     normalize_person_image_url,
 )
 from backend.web.http import Request, Response, bytes_response, error_response, json_response
-from backend.web.routing import route
+from backend.web.routing import Outcome, route
 
 LOGGER = logging.getLogger("prks.server")
 
@@ -195,7 +195,6 @@ _MERGE_MESSAGES = {
     "ENTITY_NOT_FOUND": "No Person with that id in this Library.",
     "PERSON_MERGED": "That Person was merged into another one.",
     "MERGE_PLAN_CHANGED": "The People changed since the preview. Review the merge again.",
-    "MERGE_ATTEMPT_CLOSED": "This merge request was closed. Nothing was merged.",
 }
 
 
@@ -229,21 +228,19 @@ def merge_preview(req: Request) -> Response:
 
 def merge_into(req: Request) -> Response:
     """``POST /api/persons/:id/merge``: merge this Person into the target on the confirmed plan."""
-    from backend.domain import merge_attempts
     from backend.domain.people import merge, person_commands
 
     target = _merge_target(req)
     plan_token = req.data.get("plan_token")
-    attempt_id = merge_attempts.parse(req.data.get("attempt_id"))
-    if not target or not isinstance(plan_token, str) or attempt_id is None:
-        return json_response(req, 400, {"error": "target_person_id, plan_token and attempt_id are required",
+    if not target or not isinstance(plan_token, str):
+        return json_response(req, 400, {"error": "target_person_id and plan_token are required",
                                          "code": "invalid_request"})
     try:
         merged = person_commands.merge_persons(*req.actor, unquote(req.params["person_id"]), target, plan_token,
-                                               attempt_id)
+                                               req.keyed)
     except merge.MergeRefused as refused:
         return _merge_refused(req, refused)
-    return json_response(req, 200, {"status": "merged", **merged})
+    return json_response(req, 200, merged)
 
 
 _TAG = "persons"
@@ -253,7 +250,7 @@ ROUTES = (
     route("GET", "/api/persons", catalog, contract=revalidated_read(
         "listPersons", "Every Person with role types and groups", _TAG, list[PersonCard],
         "Every Person, by last name.")),
-    route("POST", "/api/persons", create, contract=Operation(
+    route("POST", "/api/persons", create, outcome=Outcome.UNPROTECTED, contract=Operation(
         "createPerson", "Create a Person", _TAG,
         {200: ok(Created, "Created."), 400: error("An image_url that is not a public http(s) URL.")},
         request=body(PersonCreateRequest, "Left out: an empty profile.", required=False))),
@@ -261,31 +258,31 @@ ROUTES = (
         "getPerson", "A Person with one Work row per credit and its groups", _TAG,
         {200: ok(PersonDetail, "The Person; for an id merged away, the Person it was merged into, with merged_from."),
          404: plain("No Person with that id.")})),
-    route("PATCH", "/api/persons/{person_id}", update, contract=Operation(
+    route("PATCH", "/api/persons/{person_id}", update, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "updatePerson", "Change a Person's profile and, with group_ids, its groups, together", _TAG,
         {200: ok(Done, "Updated."),
          400: error("A bad image_url or group_ids, an unknown group, or a refused value."),
          404: error("No Person with that id.")},
         request=body(PersonPatch, "Left out: nothing changes.", required=False))),
-    route("DELETE", "/api/persons/{person_id}", delete, contract=Operation(
+    route("DELETE", "/api/persons/{person_id}", delete, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deletePerson", "Delete a Person no role names", _TAG,
         {200: ok(Done, "Deleted."), 400: error("A domain refusal."), 404: error("No Person with that id."),
          409: error("The Person is credited on Works.")})),
-    route("POST", "/api/persons/{person_id}/merge-preview", merge_preview, contract=Operation(
+    route("POST", "/api/persons/{person_id}/merge-preview", merge_preview, outcome=Outcome.NO_EFFECT, contract=Operation(
         "previewPersonMerge", "What merging this Person into another changes", _TAG,
         {200: ok(PersonMergePreview, "The plan to confirm. Nothing changed."),
          400: error("Merging a Person into itself (MERGE_SAME_PERSON), or no target_person_id.", PersonMergeRefusal),
          404: error("Either Person is not in this Library (ENTITY_NOT_FOUND).", PersonMergeRefusal),
          409: error("Either Person was merged away (PERSON_MERGED, with target_person_id).", PersonMergeRefusal)},
         request=body(PersonMergePreviewRequest))),
-    route("POST", "/api/persons/{person_id}/merge", merge_into, contract=Operation(
+    route("POST", "/api/persons/{person_id}/merge", merge_into, outcome=Outcome.KEYED, contract=Operation(
         "mergePerson", "Merge this Person into another", _TAG,
         {200: ok(PersonMerged, "Merged: the target holds every credit, group and name of this Person, "
                                "and this id reads as the target."),
          400: error("Self-merge or a malformed body.", PersonMergeRefusal),
          404: error("Either Person is not in this Library (ENTITY_NOT_FOUND).", PersonMergeRefusal),
          409: error("Merged away already (PERSON_MERGED), changed since the preview (MERGE_PLAN_CHANGED, "
-                    "with the new plan_token), or attempt_id closed or used (MERGE_ATTEMPT_CLOSED).",
+                    "with the new plan_token).",
                     PersonMergeRefusal)},
         request=body(PersonMergeRequest),
         description="One SERIALIZABLE transaction; nothing changes on a refusal. Pending operations "

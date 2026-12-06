@@ -36,7 +36,7 @@ from backend.api_contract.positions import (
 from backend.domain.research.rules import ResearchError
 from backend.web.etags import etag_for_representation
 from backend.web.http import Request, Response, json_response
-from backend.web.routing import route
+from backend.web.routing import Outcome, route
 
 
 def _id(req: Request) -> str:
@@ -123,7 +123,7 @@ ROUTES = (
     route("GET", "/api/positions", catalog, contract=Operation(
         "listPositions", "List Positions", _TAG,
         {200: ok(list[PositionSummary], "Position index (no embedded arguments).")})),
-    route("POST", "/api/positions", create, contract=Operation(
+    route("POST", "/api/positions", create, outcome=Outcome.UNPROTECTED, contract=Operation(
         "createPosition", "Create a Position", _TAG,
         {201: ok(PositionDetail, "Created Position detail."),
          400: error("Validation or domain refusal.")},
@@ -131,12 +131,12 @@ ROUTES = (
     route("GET", _ID, detail, contract=Operation(
         "getPosition", "Get Position detail", _TAG,
         {200: ok(PositionDetail, "Position detail with targeting Arguments."), 404: _NOT_FOUND})),
-    route("PATCH", _ID, update, contract=Operation(
+    route("PATCH", _ID, update, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "updatePosition", "Update Position fields", _TAG,
         {200: ok(PositionDetail, "Updated Position detail."),
          400: error("Validation or domain refusal."), 404: _NOT_FOUND},
         request=body(PositionUpdateRequest))),
-    route("DELETE", _ID, delete, contract=Operation(
+    route("DELETE", _ID, delete, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deletePosition", "Delete a Position", _TAG,
         {200: ok(PositionDeleted, "Deleted."), 404: _NOT_FOUND,
          409: error("Position is still targeted by an Argument or Stance (position_in_use).")})),

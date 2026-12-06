@@ -27,6 +27,7 @@ from backend.db.database import Database, Isolation
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
+from backend.domain.request_outcomes import RequestKey
 from backend.domain.objects.content_url import is_current_version
 from backend.domain.works import projection, queries
 from backend.runtime.log_safety import safe_error_type, safe_log_id
@@ -132,18 +133,19 @@ def merge_preview(db: Database, ctx: RequestContext, source_id: str, target_id: 
 
 
 def merge_works(db: Database, ctx: RequestContext, source_id: str, target_id: str, plan_token: str,
-                choices: dict[str, str], attempt_id: str, *, thumbs_dir: Optional[str] = None) -> dict[str, Any]:
-    """Merge ``source_id`` into ``target_id`` on the confirmed plan (``merge.merge``).
+                choices: dict[str, str], key: RequestKey, *, thumbs_dir: Optional[str] = None) -> dict[str, Any]:
+    """Merge ``source_id`` into ``target_id`` on the confirmed plan (``merge.merge``), keyed by ``key``.
 
     After the commit the merged-away Work's thumbnails under ``thumbs_dir``
     are removed, best effort: its Assets now belong to the target.
     """
+    from backend.domain import request_outcomes
     from backend.domain.works import merge
 
-    merged = _command(db, ctx, lambda scope: merge.merge(scope, source_id, target_id, plan_token, choices,
-                                                          attempt_id),
-                      serializable=True)
-    if thumbs_dir:
+    merged = _command(db, ctx, lambda scope: request_outcomes.keyed(
+        scope, ctx, key, lambda s: {"status": "merged", **merge.merge(s, source_id, target_id, plan_token, choices)}),
+        serializable=True)
+    if thumbs_dir and not key.replayed:
         try:
             _drop_thumbnails(source_id, thumbs_dir)
         except Exception as e:  # noqa: BLE001 - derived files; the merge has committed
@@ -354,10 +356,23 @@ def _authorize_edit(db: Database, ctx: RequestContext) -> None:
 
 @dataclass(frozen=True)
 class Filing:
-    """Where a new Work goes: its Folder (empty: the root "Uncategorized") and its initial roles."""
+    """Where a new Work goes: its Folder (empty: the root "Uncategorized"), its initial roles and its Playlist."""
 
     folder_id: str = ""
     roles: Any = ()
+    playlist_id: str = ""
+
+
+def _join_playlist(scope: LibraryScope, work_id: str, playlist_id: str) -> None:
+    """Put the new Work in ``playlist_id``; a Playlist that is gone leaves it in none and the create stands."""
+    from backend.domain.organization import playlist_rules, playlists
+
+    playlists.lock_work(scope, work_id)
+    try:
+        playlists.set_work_playlist(scope, work_id, playlist_id)
+    except playlist_rules.PlaylistRuleError:
+        LOGGER.warning("work_playlist_attach_failed playlist_id=%s work_id=%s",
+                       safe_log_id(playlist_id), safe_log_id(work_id))
 
 
 class FolderGone(ValueError):
@@ -366,7 +381,7 @@ class FolderGone(ValueError):
 
 def create(db: Database, ctx: RequestContext, objects: StorageBackend,
            fields: dict[str, Any], upload: Optional[tuple[str, Writer]] = None,
-           filing: Optional[Filing] = None) -> str:
+           filing: Optional[Filing] = None, key: Optional[RequestKey] = None) -> str:
     """Create a Work; its id.
 
     ``fields`` are :func:`new_work_fields`. The source is decided by SQLite's
@@ -387,13 +402,17 @@ def create(db: Database, ctx: RequestContext, objects: StorageBackend,
       Asset, so a Work created with no file and no stream does not keep
       them, and a ``"pdf"`` kind without a file reads back as no source.
 
-    With ``filing``, the same transaction files the Work and inserts its
-    initial roles, so a failure leaves no Work. The Folder is held before
+    With ``filing``, the same transaction files the Work, inserts its
+    initial roles and puts it in its Playlist, so a failure leaves no Work. The Folder is held before
     the Work is created. A Folder deleted since the caller's check raises
     :class:`FolderGone`; a missing Person raises ``MissingPersonError``.
 
+    With ``key`` the create is a keyed request: a retry answers the first
+    create's id and stores no file.
+
     The caller's edit right is checked before any file is read or written.
     """
+    from backend.domain import request_outcomes
     from backend.domain.objects import ingest
     from backend.domain.works import commands
     from backend.domain.works.rules import canonical_new_source
@@ -425,9 +444,15 @@ def create(db: Database, ctx: RequestContext, objects: StorageBackend,
             raise RuntimeError("the Work create returned no id")
         if filing is not None:
             _file_new(scope, created, folder_id, filing.roles)
+            if filing.playlist_id:
+                _join_playlist(scope, created, filing.playlist_id)
         return created
 
-    return _command(db, ctx, run, serializable=True)
+    if key is None:
+        return _command(db, ctx, run, serializable=True)
+    answer = _command(db, ctx, lambda scope: request_outcomes.keyed(
+        scope, ctx, key, lambda s: {"id": run(s)}), serializable=True)
+    return str(answer["id"])
 
 
 def _new_work_record(fields: dict[str, Any], url: Optional[str], asset: Any) -> Any:
