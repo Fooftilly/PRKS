@@ -644,10 +644,11 @@ async function reloadKeepsTheDetailHidden() {
     await hiddenEverywhere(tabs, 'the one-member detail is not proven');
     const marked = await tabs.one.cache.readEntity('playlist', 'PL', { unproven: true });
     assert.equal(await tabs.two.cache.putEntity('playlist', 'PL', playlistDetail('New', { items: oneMember.items }),
-        '', readOrder.watermark(), null, null, marked.unproven - 1), true, 'an older GET is skipped');
+        '', readOrder.watermark(), null, null, before(marked.unproven)), true, 'an older GET is skipped');
     await hiddenEverywhere(tabs, 'a GET requested before the mark does not show it');
-    await refreshThenOpenOffline({ ...tabs, one: tabs.reload() },
-        playlistDetail('New', { items: twoMembers.items }));
+    const reloaded = tabs.reload();
+    await hiddenOffline({ ...tabs, one: reloaded }, 'the reloaded page finds it hidden');
+    await refreshThenOpenOffline({ ...tabs, one: reloaded }, playlistDetail('New', { items: twoMembers.items }));
 }
 
 /* A rename: another tab caches the renamed detail between the handler's
@@ -925,27 +926,64 @@ async function theMarkHolds() {
     const [a, b] = twoTabs();
     const detail = playlistDetail('Old', { items: [{ work_id: 'W1', position: 0 }] });
     await a.putEntity('playlist', 'PL', detail, '', order(1));
-    assert.equal(await a.markUnproven('playlist', 'PL', 100), true);
+    assert.equal(await a.markUnproven('playlist', 'PL'), true);
     const marked = await b.readEntity('playlist', 'PL', { unproven: true });
-    assert.deepEqual([marked.unproven, marked.value], [100, detail], 'the marked row keeps its members');
+    assert.deepEqual(marked.value, detail, 'the marked row keeps its members');
+    assert.deepEqual(a.requestMark(), marked.unproven, 'the marking page has seen its mark');
     assert.equal(await b.getEntity('playlist', 'PL'), null);
     assert.equal(await b.putEntity('playlist', 'PL', playlistDetail('Derived'), '', order(2), marked), false,
         'a derived write is refused');
     assert.equal(await b.deleteEntity('playlist', 'PL'), true);
     assert.equal(await b.deleteEntitiesByKind('playlist'), true);
     assert.equal(await b.deleteEntityIfHeld('playlist', 'PL', marked), 'kept');
-    assert.equal(await b.putEntity('playlist', 'PL', playlistDetail('Older'), '', order(3), null, null, 99), true);
-    assert.equal(await b.putEntity('playlist', 'PL', playlistDetail('Same'), '', order(3), null, null, 100), true);
-    assert.equal((await b.readEntity('playlist', 'PL', { unproven: true })).unproven, 100, 'the mark stays');
-    assert.equal(await b.putEntity('playlist', 'PL', playlistDetail('Fresh'), '', order(4), null, null, 101), true);
+    for (const stamp of [null, before(marked.unproven), { series: 'another', sequence: marked.unproven.sequence }]) {
+        assert.equal(await b.putEntity('playlist', 'PL', playlistDetail('Older'), '', order(3), null, null, stamp), true);
+        assert.deepEqual((await b.readEntity('playlist', 'PL', { unproven: true })).unproven, marked.unproven,
+            'the mark stays');
+    }
+    assert.equal(await a.markUnproven('playlist', 'PL'), true);
+    const again = await b.readEntity('playlist', 'PL', { unproven: true });
+    assert.deepEqual(again.value, detail, 'a second mark keeps the members');
+    assert.equal(again.unproven.sequence, marked.unproven.sequence + 1, 'a second mark is later');
+    assert.equal(await b.putEntity('playlist', 'PL', playlistDetail('Older'), '', order(3), null, null, marked.unproven),
+        true);
+    assert.equal(await a.getEntity('playlist', 'PL'), null, 'a read stamped with the first mark is older');
+    assert.equal(await b.putEntity('playlist', 'PL', playlistDetail('Fresh'), '', order(4), null, null, b.requestMark()),
+        true);
     assert.deepEqual((await a.getEntity('playlist', 'PL')).value, playlistDetail('Fresh'));
+}
+
+/* A read stamped just before `mark`. */
+const before = mark => ({ series: mark.series, sequence: mark.sequence - 1 });
+
+/* A page that has not seen a mark yet: its first later read is skipped and
+ * shows it the mark, its next read replaces it. Clearing the cache keeps the
+ * sequence, so a page's seen mark is never ahead of a later mark. */
+async function aPageLearnsTheMark() {
+    const [a, b] = twoTabs();
+    await a.putEntity('playlist', 'PL', playlistDetail('Old'), '', order(1));
+    assert.equal(await b.isAvailable(), true);
+    assert.equal(await a.markUnproven('playlist', 'PL'), true);
+    assert.notDeepEqual(b.requestMark(), a.requestMark(), 'b opened its cache before the mark');
+    assert.equal(await b.putEntity('playlist', 'PL', playlistDetail('New'), '', order(2), null, null, b.requestMark()),
+        true);
+    assert.equal(await a.getEntity('playlist', 'PL'), null, 'the first read is skipped');
+    assert.deepEqual(b.requestMark(), a.requestMark(), 'the skipped write showed b the mark');
+    assert.equal(await b.putEntity('playlist', 'PL', playlistDetail('New'), '', order(3), null, null, b.requestMark()),
+        true);
+    assert.deepEqual((await a.getEntity('playlist', 'PL')).value, playlistDetail('New'));
+    const seen = a.requestMark();
+    assert.equal(await a.clearAll(), true);
+    await a.putEntity('playlist', 'PL', playlistDetail('Old'), '', order(4));
+    assert.equal(await a.markUnproven('playlist', 'PL'), true);
+    assert.equal(a.requestMark().sequence, seen.sequence + 1, 'the sequence goes on after a clear');
 }
 
 /* What a page of an older bundle reads: the stored row of a marked detail has no value. */
 async function anOlderPageFindsNoValue() {
     const [one] = twoRuntimes([null]);
     await one.cache.putEntity('playlist', 'PL', playlistDetail('Old'), '', order(1));
-    assert.equal(await one.cache.markUnproven('playlist', 'PL', 100), true);
+    assert.equal(await one.cache.markUnproven('playlist', 'PL'), true);
     const rows = one.indexedDB.__databases.get('prks-offline-v2:test')._stores.get('entities').rows;
     const stored = rows.find(row => row.kind === 'playlist' && row.id === 'PL');
     assert.equal(stored.value, null);
@@ -961,12 +999,13 @@ async function anOlderBundleLosesTheCache() {
     assert.equal(await older.putEntity('playlist', 'PL', playlistDetail('Old'), '', order(1)), true);
     assert.equal(await older.putEntity('work', 'W1', { id: 'W1' }, '', order(1)), true);
     const current = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB });
-    assert.equal(await current.markUnproven('playlist', 'PL', 100), true);
-    assert.equal(await older.putEntity('playlist', 'PL', playlistDetail('Old'), '', order(2), null, null, 1e15),
+    assert.equal(await current.markUnproven('playlist', 'PL'), true);
+    const mark = current.requestMark();
+    assert.equal(await older.putEntity('playlist', 'PL', playlistDetail('Old'), '', order(2), null, null, mark),
         false, 'the older page cannot write');
     assert.equal(await older.getEntity('work', 'W1'), null, 'the older page cannot read');
     const held = await current.readEntity('playlist', 'PL', { unproven: true });
-    assert.equal(held.unproven, 100, 'the mark holds');
+    assert.deepEqual(held.unproven, mark, 'the mark holds');
     assert.equal(await current.getEntity('playlist', 'PL'), null);
 }
 
@@ -981,8 +1020,47 @@ async function anotherTabsServerReadShowsIt() {
     await hiddenEverywhere(tabs, 'marked');
     const fresh = playlistDetail('New', { description: 'other' });
     assert.equal(await tabs.two.cache.putEntity('playlist', 'PL', fresh, '', readOrder.watermark(), null, null,
-        performance.timeOrigin + performance.now() + 1), true);
+        tabs.two.cache.requestMark()), true);
     assert.deepEqual(await tabs.one.offline.peekEntity('playlist', 'PL'), fresh, 'tab one shows the fresh read');
+}
+
+/* Tab two's clock runs an hour ahead. Its GET starts before tab one marks
+ * the detail and answers after. The answer does not replace the mark. */
+async function aFastClockCannotUnhideIt() {
+    require('../../frontend/js/playlist-state.js');
+    readOrder.install();
+    const indexedDB = createFakeIndexedDBFactory();
+    const open = (prksRequest, now) => {
+        const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB });
+        return { cache, indexedDB, offline: createPrksOfflineRuntime({ store: cache, window: null, prksRequest, now }) };
+    };
+    let answer;
+    const answered = new Promise(resolve => { answer = resolve; });
+    let asked;
+    const sent = new Promise(resolve => { asked = resolve; });
+    const one = open(null);
+    const ahead = Date.now() + 3600 * 1000;
+    const two = open(() => { asked(); return answered; }, () => ahead);
+    const tabs = { one, two, reload: () => open(null) };
+    await one.cache.putEntity('playlist', 'PL', playlistDetail('Old'), '', readOrder.watermark());
+    const read = two.offline.readThroughEntity('playlist', 'PL', '/api/playlists/PL', {});
+    await sent;
+    writeAfterTheHandlersRead(tabs, playlistDetail('Old', { description: 'other' }));
+    assert.equal(await one.offline.reconcilePlaylistField(fieldAck('title', 1),
+        fieldOp('op-rename', 'title', 'New')), true);
+    const putEntity = two.cache.putEntity.bind(two.cache);
+    let published;
+    const publishing = new Promise(resolve => { published = resolve; });
+    two.cache.putEntity = async (...args) => {
+        const written = await putEntity(...args);
+        if (args[0] === 'playlist') published(written);
+        return written;
+    };
+    answer(json(playlistDetail('Old')));
+    assert.equal((await read).source, 'server');
+    await publishing;
+    assert.equal(await one.offline.peekEntity('playlist', 'PL'), null, 'the older answer stays hidden');
+    assert.equal(await tabs.reload().offline.peekEntity('playlist', 'PL'), null, 'also after a reload');
 }
 
 const SCENARIOS = [
@@ -1012,9 +1090,11 @@ const SCENARIOS = [
     sourceSupersededAfterAPartialPatch,
     noteSupersededAfterAPartialPatch,
     theMarkHolds,
+    aPageLearnsTheMark,
     anOlderPageFindsNoValue,
     anOlderBundleLosesTheCache,
     anotherTabsServerReadShowsIt,
+    aFastClockCannotUnhideIt,
 ];
 
 async function main() {

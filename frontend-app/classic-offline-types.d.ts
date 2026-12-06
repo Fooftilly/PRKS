@@ -8,6 +8,13 @@
  * unknown until the code checks it, unless a named shape below states it. */
 type PrksRecord = { [key: string]: unknown }
 
+/** One unproven mark: a sequence of the shared cache. A series starts when
+ * the cache has none; marks of two series are not compared. */
+interface PrksUnprovenMark {
+  readonly series: string
+  readonly sequence: number
+}
+
 /** An entity snapshot as offline-store.js keeps it. */
 interface PrksEntityEnvelope<T = PrksRecord> {
   readonly kind: string
@@ -16,8 +23,8 @@ interface PrksEntityEnvelope<T = PrksRecord> {
   readonly cachedAt: number
   readonly readOrder?: PrksSyncOrder | null
   readonly writeId?: string
-  /** Served by no reader until a server read requested after this time replaces it. */
-  readonly unproven?: number | null
+  /** Served by no reader until a server read whose request started after this mark replaces it. */
+  readonly unproven?: PrksUnprovenMark | null
   /** The value a marked envelope held; its `value` is null. */
   readonly unprovenValue?: unknown
 }
@@ -72,10 +79,11 @@ interface PrksOfflineStore {
   /** Rejects when the read fails; null is only an absent row. */
   readEntity?<K extends string>(kind: K, id: string, options?: { unproven?: boolean }): Promise<PrksEntityEnvelope<PrksCachedEntity<K>> | null>
   /** No tab serves the entity until a server read requested after `since` replaces it. */
-  markUnproven?(kind: string, id: string, since: number): Promise<boolean>
+  markUnproven?(kind: string, id: string): Promise<boolean>
+  requestMark?(): PrksUnprovenMark | null
   /** How many reads have failed since the store was made. */
   readFailures?(): number
-  putEntity(kind: string, id: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, basis?: PrksCacheBasis | null, readStart?: PrksSyncOrder | null, requestedAt?: number | null): Promise<boolean>
+  putEntity(kind: string, id: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, basis?: PrksCacheBasis | null, readStart?: PrksSyncOrder | null, requestMark?: PrksUnprovenMark | null): Promise<boolean>
   /** Writes `merge(held)` in the transaction that read `held`; null writes nothing. */
   updateEntity?<K extends string>(
     kind: K,

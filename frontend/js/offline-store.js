@@ -91,6 +91,8 @@
     }
 
     const META_LIBRARY_EPOCH = 'library_epoch';
+    /* The last unproven mark: `{ series, sequence }` (markUnproven). */
+    const META_UNPROVEN = 'unproven_sequence';
     const EPOCH_PATTERN = /^[1-9][0-9]*$/;
 
     function epochOf(value) {
@@ -241,6 +243,22 @@
      * emptied key. */
     function isMarked(row) {
         return !!row && row.unproven != null;
+    }
+
+    function markOf(value) {
+        if (!value || typeof value !== 'object') return null;
+        const series = value.series;
+        const sequence = value.sequence;
+        if (typeof series !== 'string' || series === '' || !Number.isSafeInteger(sequence)) return null;
+        return { series: series, sequence: sequence };
+    }
+
+    /* A mark series starts when the cache has none: a read is compared only
+     * with marks of its own series. */
+    function startedAfter(requestMark, unproven) {
+        const seen = markOf(requestMark);
+        const mark = markOf(unproven);
+        return !!seen && !!mark && seen.series === mark.series && seen.sequence >= mark.sequence;
     }
 
     function sweepKindViaCursor(store, range, finish, markSwept) {
@@ -584,6 +602,24 @@
         /* A read that failed looks like an absent row to most callers. */
         let readFailures = 0;
 
+        /* The newest unproven mark this page has seen committed. A request
+         * that starts now starts after that mark, in every tab: tab clocks
+         * cannot order requests against another tab's mark. */
+        /** @type {{ series: string, sequence: number } | null} */
+        let seenMark = null;
+        function learnMark(value) {
+            const mark = markOf(value);
+            if (!mark) return;
+            if (!seenMark || seenMark.series !== mark.series || seenMark.sequence < mark.sequence) seenMark = mark;
+        }
+        function learn(row) {
+            if (current(row)) learnMark(row.unproven);
+        }
+        /* Every transaction over the metadata reads the last mark too. */
+        function learnFrom(meta) {
+            return meta.get(META_UNPROVEN).then(function (row) { if (row) learnMark(row.value); });
+        }
+
         function runRequest(storeName, mode, fn) {
             return fence().then(function () {
                 return runIdbStoreRequest(openDb, storeName, mode, fn);
@@ -623,7 +659,9 @@
                     return;
                 }
                 const done = tx.done.then(function () { return true; }, function () { return false; });
-                return tx.objectStore(STORE_METADATA).get(META_LIBRARY_EPOCH).then(function (row) {
+                return learnFrom(tx.objectStore(STORE_METADATA)).then(function () {
+                    return tx.objectStore(STORE_METADATA).get(META_LIBRARY_EPOCH);
+                }).then(function (row) {
                     const seen = row ? epochOf(row.value) : null;
                     if (seen && compareEpochs(seen, epoch) >= 0) return undefined;
                     return Promise.all([
@@ -671,13 +709,15 @@
                 }
                 const done = tx.done.then(function () { return true; }, function () { return false; });
                 let newer = false;
-                return tx.objectStore(STORE_METADATA).get(META_LIBRARY_EPOCH).then(function (row) {
+                return learnFrom(tx.objectStore(STORE_METADATA)).then(function () {
+                    return tx.objectStore(STORE_METADATA).get(META_LIBRARY_EPOCH);
+                }).then(function (row) {
                     const seen = row ? epochOf(row.value) : null;
                     if (epoch && seen && compareEpochs(seen, epoch) > 0) {
                         newer = true;
                         return undefined;
                     }
-                    return op(tx.objectStore(storeName), epoch);
+                    return op(tx.objectStore(storeName), epoch, tx.objectStore(STORE_METADATA));
                 }).then(function () {
                     return done.then(function (ok) { return ok && (newer ? whenNewer : true); });
                 }, function () {
@@ -739,8 +779,9 @@
          * written, and the call still resolves true.
          *
          * A held envelope marked unproven is replaced only by a server read
-         * requested after the mark; any other read is not written, and the
-         * call resolves true. A derived write over it is refused.
+         * whose `requestMark` (requestMark) is at or past the mark; any other
+         * read is not written, and the call resolves true. A derived write
+         * over it is refused.
          *
          * With `basis` the envelope is derived from that cached envelope. It
          * keeps the `readStart` of `basis`, and it
@@ -760,7 +801,8 @@
                             return same === null ? store.delete(key) : undefined;
                         }
                     } else if (current(held) && held.unproven != null) {
-                        if (!(typeof envelope.requestedAt === 'number' && envelope.requestedAt > held.unproven)) {
+                        if (!startedAfter(envelope.requestMark, held.unproven)) {
+                            learn(held);
                             return undefined;
                         }
                     } else if (current(held) && olderRead(envelope, held)) {
@@ -798,7 +840,7 @@
          * stored without one proves nothing to the sync reconcile core.
          * `basis` is the cached envelope `value` was derived from, when it
          * was not read from the server (putCurrent). */
-        function putEntity(kind, id, value, sourceRevision, readOrder, basis, readStart, requestedAt) {
+        function putEntity(kind, id, value, sourceRevision, readOrder, basis, readStart, requestMark) {
             const cachedAt = now();
             const envelope = {
                 kind: String(kind),
@@ -807,7 +849,7 @@
                 cachedAt: cachedAt,
                 readOrder: orderRecord(readOrder),
                 readStart: orderRecord(readStart),
-                requestedAt: typeof requestedAt === 'number' ? requestedAt : null,
+                requestMark: markOf(requestMark),
                 sourceRevision: sourceRevision != null ? String(sourceRevision) : '',
                 libraryEpoch: null,
             };
@@ -846,7 +888,9 @@
             return runRequest(STORE_ENTITIES, 'readonly', function (store) {
                 return store.get([String(kind), String(id)]);
             }).then(function (r) {
-                return counted(r) && servable(r.value) ? r.value : null;
+                if (!counted(r)) return null;
+                learn(r.value);
+                return servable(r.value) ? r.value : null;
             });
         }
 
@@ -861,6 +905,7 @@
                 return store.get([String(kind), String(id)]);
             }).then(function (r) {
                 if (!counted(r)) throw new Error('offline cache read failed');
+                learn(r.value);
                 if (servable(r.value)) return r.value;
                 return marked && current(r.value)
                     ? Object.assign({}, r.value, { value: r.value.unprovenValue }) : null;
@@ -869,15 +914,23 @@
 
         /**
          * Marks one entity unproven, in every tab: no reader serves it until
-         * a server read requested after `since` replaces it. A delete or a
-         * sweep keeps the mark. The held value stays in `unprovenValue` for
-         * a caller that asks for it (readEntity). Resolves true when the
-         * mark committed.
+         * a server read whose request started after the mark replaces it. A
+         * delete or a sweep keeps the mark. The held value stays in
+         * `unprovenValue` for a caller that asks for it (readEntity).
+         * Resolves true when the mark committed.
          */
-        function markUnproven(kind, id, since) {
+        function markUnproven(kind, id) {
             const key = [String(kind), String(id)];
-            return inCurrentEpoch(STORE_ENTITIES, function (store, epoch) {
-                return store.get(key).then(function (held) {
+            /** @type {{ series: string, sequence: number } | null} */
+            let mark = null;
+            return inCurrentEpoch(STORE_ENTITIES, function (store, epoch, meta) {
+                return meta.get(META_UNPROVEN).then(function (last) {
+                    const held = last ? markOf(last.value) : null;
+                    mark = held ? { series: held.series, sequence: held.sequence + 1 }
+                        : { series: writerId(), sequence: 1 };
+                    return Promise.all([store.get(key), meta.put({ key: META_UNPROVEN, value: mark })]);
+                }).then(function (results) {
+                    const held = results[0];
                     const kept = current(held) ? held : null;
                     return store.put({
                         kind: key[0],
@@ -888,14 +941,17 @@
                         cachedAt: now(),
                         readOrder: kept ? kept.readOrder || null : null,
                         readStart: kept ? kept.readStart || null : null,
-                        requestedAt: null,
+                        requestMark: null,
                         sourceRevision: '',
                         libraryEpoch: epoch,
                         writeId: nextWriteId(),
-                        unproven: kept && kept.unproven != null ? Math.max(kept.unproven, since) : since,
+                        unproven: mark,
                     });
                 });
-            }, true);
+            }, true).then(function (ok) {
+                if (ok) learnMark(mark);
+                return ok;
+            });
         }
 
         function deleteEntity(kind, id) {
@@ -945,6 +1001,7 @@
             }).then(function (r) {
                 if (!counted(r) || !Array.isArray(r.value)) return null;
                 return r.value.filter(function (row) {
+                    learn(row);
                     return servable(row) && (range || String(row.kind) === String(kind));
                 });
             }).catch(function () {
@@ -1014,13 +1071,14 @@
                 }
                 const done = tx.done.then(function () { return true; }, function () { return false; });
                 const meta = tx.objectStore(STORE_METADATA);
-                return meta.get(META_LIBRARY_EPOCH).then(function (row) {
+                /* The mark sequence stays: every later mark must be past what tabs have seen. */
+                return Promise.all([meta.get(META_LIBRARY_EPOCH), meta.get(META_UNPROVEN)]).then(function (kept) {
                     return Promise.all([
                         tx.objectStore(STORE_ENTITIES).clear(),
                         tx.objectStore(STORE_LISTS).clear(),
                         meta.clear(),
                     ]).then(function () {
-                        return row ? meta.put(row) : undefined;
+                        return Promise.all(kept.filter(Boolean).map(function (row) { return meta.put(row); }));
                     });
                 }).then(function () {
                     return done;
@@ -1123,6 +1181,8 @@
             getEntity: getEntity,
             readEntity: readEntity,
             markUnproven: markUnproven,
+            /** Stamp a server read with this when its request starts (putEntity). */
+            requestMark: function () { return seenMark; },
             readFailures: function () { return readFailures; },
             updateEntity: updateEntity,
             getEntitiesByKind: getEntitiesByKind,

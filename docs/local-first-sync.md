@@ -1334,17 +1334,23 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   entity visible.
 - A playlist detail that a field ACK cannot prove is marked unproven in the
   shared cache (`markUnproven`). No tab serves it from the cache, also after
-  a reload. Only a server read requested after the mark replaces it; an
-  older read is not written. A delete, a kind sweep and a derived write keep
+  a reload. Only a server read whose request started after the mark
+  replaces it; any other read is not written. Tab clocks cannot order a
+  request against another tab's mark, so the cache keeps a mark sequence
+  (`{ series, sequence }`). A page stamps a server read with the newest mark
+  it has seen committed (`requestMark`): from its own mark, a marked row,
+  a skipped write, or the cache metadata in any transaction. A read stamped
+  at or past the mark replaces it. A page that had not seen the mark skips
+  its first later read and replaces it with the next. Clearing the cache
+  keeps the sequence. A delete, a kind sweep and a derived write keep
   the mark. The marked envelope holds `value: null`; its member list stays
   in `unprovenValue` for a later rename. A tab that marked it serves another
-  tab's later server read.
+  tab's later server read. Recovery without a server read is #1676.
 - The cache database has a version (`DB_VERSION` in offline-store.js). A
   page of an older bundle cannot open a newer version: when a current page
   opens the cache, the older page closes it and has no cache until it
   reloads. Raise the version when older code would misread or overwrite a
   row, as it would an unproven mark.
-  Recovery without a server read is #1676.
 - A failed read counts for every ACK attempt that runs while it happens: an
   attempt that may have read nothing stays queued. A replay is idempotent.
 - A note ACK superseded by a held revision drops a cached Work body read

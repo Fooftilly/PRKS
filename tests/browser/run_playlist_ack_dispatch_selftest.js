@@ -34,11 +34,11 @@ const cache = {
         return options && options.unproven ? {...held, value: held.unprovenValue} : null;
     },
     // As offline-store.js marks it: no reader serves it until a later server read.
-    markUnproven: async (kind, id, since) => {
+    markUnproven: async (kind, id) => {
         const held = entities.get(entityKey(kind, id));
         const kept = !held ? null : held.unproven == null ? held.value : held.unprovenValue;
         entities.set(entityKey(kind, id), {...(held || {cachedAt: 1, sourceRevision: ""}), value: null,
-            unprovenValue: kept, unproven: since});
+            unprovenValue: kept, unproven: {series: "s", sequence: (held && held.unproven ? held.unproven.sequence : 0) + 1}});
         return true;
     },
     // The read order is kept, as offline-store.js keeps it: the ACK ordering rule reads it.

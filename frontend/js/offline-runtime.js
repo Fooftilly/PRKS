@@ -118,13 +118,6 @@
         return Date.now();
     }
 
-    /* Tabs share this clock, and it keeps time below a millisecond. */
-    function defaultRequestClock() {
-        const perf = root.performance;
-        return perf && typeof perf.now === 'function' && typeof perf.timeOrigin === 'number'
-            ? perf.timeOrigin + perf.now() : Date.now();
-    }
-
     /**
      * @param {{ prksIsAbortError?: (err: unknown) => boolean }} root2
      * @param {unknown} err
@@ -212,7 +205,6 @@
     function createPrksOfflineRuntime(deps) {
         const options = deps && typeof deps === 'object' ? deps : {};
         const now = options.now || defaultNow;
-        const requestClock = options.now || defaultRequestClock;
         const requestImpl = Object.prototype.hasOwnProperty.call(options, 'prksRequest')
             ? options.prksRequest
             : typeof root.prksRequest === 'function'
@@ -676,7 +668,7 @@
             /** @type {{ shared?: boolean }} */
             const evidence = {};
             const ownStart = lastWatermark;
-            const requestedAt = requestClock();
+            const requestMark = store && typeof store.requestMark === 'function' ? store.requestMark() : null;
             const networkToken = connectivityGeneration;
             let raw;
             try {
@@ -730,7 +722,7 @@
             /* A shared answer is as old as a request this call did not start. */
             const started = evidence.shared ? null : ownStart;
             void cacheEntityForDomain(kind, id, raw, coherenceToken, domain, domainToken, order, started,
-                evidence.shared ? null : requestedAt);
+                evidence.shared ? null : requestMark);
             reconcileCore.observe(raw, order);
             return { value: raw, source: 'server', cachedAt: readAt };
         }
@@ -857,16 +849,16 @@
          * @param {PrksSyncOrder | null} [readOrder]
          * @param {PrksCacheBasis | null} [basis]
          * @param {PrksSyncOrder | null} [readStart] taken before the request of a server read
-         * @param {number | null} [requestedAt] the request time of a server read
+         * @param {PrksUnprovenMark | null} [requestMark] the store's requestMark at the request start of a server read
          * @returns {Promise<boolean>}
          */
-        function cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrder, basis, readStart, requestedAt) {
+        function cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrder, basis, readStart, requestMark) {
             if (value == null || !store || typeof store.putEntity !== 'function') return Promise.resolve(false);
             const key = entityKey(kind, id);
             if (coherenceToken !== currentEntityGeneration(kind, id)) return Promise.resolve(false);
             try {
                 return Promise.resolve(store.putEntity(kind, id, value, coherenceToken, readOrder || null, basis, readStart || null,
-                    requestedAt == null ? null : requestedAt)).then(function (ok) {
+                    requestMark || null)).then(function (ok) {
                     if (ok && coherenceToken === currentEntityGeneration(kind, id)) {
                         /* A value derived from a hidden one proves nothing; its caller decides. */
                         if (!basis) ineligibleEntities.delete(key);
@@ -4573,8 +4565,8 @@
         }
 
         /**
-         * No tab serves this entity until a server read requested after now
-         * replaces it. True when the mark committed.
+         * No tab serves this entity until a server read whose request
+         * started after the mark replaces it. True when the mark committed.
          * @param {string} kind
          * @param {string} id
          * @returns {Promise<boolean>}
@@ -4582,7 +4574,7 @@
         async function hideUnproven(kind, id) {
             fenceEntity(kind, id);
             if (!store || typeof store.markUnproven !== 'function') return false;
-            const marked = await store.markUnproven(kind, id, requestClock()).catch(() => false) === true;
+            const marked = await store.markUnproven(kind, id).catch(() => false) === true;
             /* The shared mark hides it now, and another tab's later server read
              * shows it here too. The moved generation still refuses this
              * tab's reads that started before. */
@@ -4789,12 +4781,12 @@
          * @param {number} domainToken
          * @param {PrksSyncOrder | null} readOrder
          * @param {PrksSyncOrder | null} readStart
-         * @param {number | null} requestedAt
+         * @param {PrksUnprovenMark | null} requestMark
          * @returns {Promise<boolean>}
          */
-        function cacheEntityForDomain(kind, id, value, coherenceToken, domain, domainToken, readOrder, readStart, requestedAt) {
+        function cacheEntityForDomain(kind, id, value, coherenceToken, domain, domainToken, readOrder, readStart, requestMark) {
             if (!domainCacheEligible(domain, domainToken)) return Promise.resolve(false);
-            return cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrder, null, readStart, requestedAt).then(function (ok) {
+            return cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrder, null, readStart, requestMark).then(function (ok) {
                 if (!ok) return false;
                 if (domainCacheEligible(domain, domainToken)) return true;
                 ineligibleEntities.add(entityKey(kind, id));
