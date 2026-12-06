@@ -7,8 +7,7 @@ interface EffectsWindow {
   prksGetTabContext?: (tabId: string) => { ui?: { workFolderEditing?: boolean } } | null
   prksCapturedWorkPanelStill?: (pending: { workId?: string } | null | undefined) => boolean
   patchWorkFolder?: (workId: string, folderId: string, still: () => boolean) => Promise<unknown>
-  fetchWorkDetails?: (workId: string) => Promise<{ id: string }>
-  prksOfflineCacheEntityIfCurrent?: (kind: string, id: string, entity: unknown, token: unknown) => void
+  fetchWorkDetails?: (workId: string, options?: { coherenceToken?: unknown }) => Promise<{ id: string }>
   prksApplyOwnedWorkEntity?: (owner: unknown, workId: string, work: unknown) => boolean
   prksTabContextIsFocused?: (owner: unknown) => boolean
   updatePanelContent?: (tab: string) => void
@@ -27,7 +26,6 @@ const STUBS: Array<keyof EffectsWindow> = [
   'prksCapturedWorkPanelStill',
   'patchWorkFolder',
   'fetchWorkDetails',
-  'prksOfflineCacheEntityIfCurrent',
   'prksApplyOwnedWorkEntity',
   'prksTabContextIsFocused',
   'updatePanelContent',
@@ -53,9 +51,9 @@ describe('folder create follow-up', () => {
       calls.push(`patch:${workId}:${folderId}`)
       return 'token'
     }
-    w.fetchWorkDetails = async () => ({ id: 'W-1' })
-    w.prksOfflineCacheEntityIfCurrent = () => {
-      calls.push('cache')
+    w.fetchWorkDetails = async (workId, options) => {
+      calls.push(`read:${workId}:${String(options?.coherenceToken)}`)
+      return { id: 'W-1' }
     }
     w.prksApplyOwnedWorkEntity = () => true
     w.prksTabContextIsFocused = () => true
@@ -71,7 +69,7 @@ describe('folder create follow-up', () => {
     await finishFolderCreate('F-9', { tabId: 'library' }, () => true, pending)
     expect(w.__prksPendingWorkFolderAttach).toBeNull()
     expect(opener.ui.workFolderEditing).toBe(false)
-    expect(calls).toEqual(['close', 'patch:W-1:F-9', 'cache', 'panel:details'])
+    expect(calls).toEqual(['close', 'patch:W-1:F-9', 'read:W-1:token', 'panel:details'])
   })
 
   it('replaces the Folder library route for the owner that opened the modal', async () => {

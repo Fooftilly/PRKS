@@ -4,6 +4,7 @@
  * `POST /api/works/import` creates the chosen entries in one transaction, or none.
  */
 import { PrksApiError, prksApiRequest } from './http'
+import { PRKS_REQUEST_KEY_HEADER } from './request-id'
 import type { ImportEntry, ImportEntryError, ImportPreview, ImportResult } from './generated/openapi'
 
 export type { ImportEntry, ImportEntryError, ImportPreview, ImportResult }
@@ -85,7 +86,8 @@ export async function importWorks(
 ): Promise<ImportResult> {
   return parseImportResult(await prksApiRequest('/api/works/import', {
     method: 'POST',
-    body: JSON.stringify({ format, text, entries, import_key: importKey }),
+    body: JSON.stringify({ format, text, entries }),
+    headers: { [PRKS_REQUEST_KEY_HEADER]: importKey },
     readError: readImportConflicts,
   }))
 }

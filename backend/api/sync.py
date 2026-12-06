@@ -13,11 +13,11 @@ from __future__ import annotations
 import logging
 
 from backend.api_contract.operation import Operation, body, error, ok
-from backend.api_contract.sync import MergeAttemptOutcome, SyncOperation, SyncResult
+from backend.api_contract.sync import RequestOutcome, SyncOperation, SyncResult
 from backend.domain.works import note_rules
 from backend.runtime.log_safety import safe_error_type, safe_log_id
 from backend.web.http import Request, Response, json_response
-from backend.web.routing import Body, route
+from backend.web.routing import Body, Outcome, route
 
 LOGGER = logging.getLogger("prks.server")
 
@@ -48,19 +48,19 @@ def post_operation(req: Request) -> Response:
     return json_response(req, status, result)
 
 
-def close_merge_attempt(req: Request) -> Response:
-    """``POST /api/merge-attempts/:id/close``: the attempt's outcome; it can no longer merge."""
-    from backend.domain import merge_attempts
+def close_request(req: Request) -> Response:
+    """``POST /api/request-outcomes/:key/close``: the keyed request's final outcome; it can no longer run."""
+    from backend.domain import request_outcomes
 
-    attempt_id = merge_attempts.parse(req.params["attempt_id"])
-    if attempt_id is None:
-        return json_response(req, 400, {"error": "attempt_id must be a UUID", "code": "invalid_request"})
-    outcome = merge_attempts.close_attempt(*req.actor, attempt_id)
-    return json_response(req, 200, {"attempt_id": attempt_id, "outcome": outcome})
+    key = request_outcomes.parse_key(req.params["request_key"])
+    if key is None:
+        return json_response(req, 400, {"error": "request_key must be a UUID", "code": "invalid_request"})
+    answer, req.library_epoch = request_outcomes.close_request(*req.actor, key)
+    return json_response(req, 200, answer)
 
 
 ROUTES = (
-    route("POST", "/api/sync/operations", post_operation, contract=Operation(
+    route("POST", "/api/sync/operations", post_operation, outcome=Outcome.DURABLE_OP, contract=Operation(
         "postSyncOperation", "Apply one durable operation, exactly once", "sync",
         {200: ok(SyncResult, "Acknowledged, or the ledgered answer to the same operation sent before."),
          400: error("A malformed envelope or payload (its `code`).", SyncResult),
@@ -68,9 +68,12 @@ ROUTES = (
          409: error("A revision conflict, a reused op_id or another family refusal (its `code`).", SyncResult)},
         request=body(SyncOperation),
         description="The operation, its effects and its ledger row commit in one transaction.")),
-    route("POST", "/api/merge-attempts/{attempt_id}/close", close_merge_attempt, Body.NONE, contract=Operation(
-        "closeMergeAttempt", "Learn a merge request's outcome; it can no longer merge", "sync",
-        {200: ok(MergeAttemptOutcome, "``merged`` when the merge committed first, else ``closed``."),
-         400: error("Not a UUID (invalid_request).")},
-        description="A Work or Person merge that names this attempt_id later is refused MERGE_ATTEMPT_CLOSED.")),
+    route("POST", "/api/request-outcomes/{request_key}/close", close_request, Body.NONE,
+          outcome=Outcome.IDEMPOTENT, recalls_outcome=True, contract=Operation(
+        "closeRequest", "Learn a keyed request's final outcome; it can no longer run", "sync",
+        {200: ok(RequestOutcome, "``committed`` with the answer when the request committed first, else ``closed``."),
+         400: error("Not a UUID (invalid_request)."),
+         409: error("Another user's key (REQUEST_KEY_REUSED).")},
+         description=("After ``closed``, a keyed request that names this key is refused REQUEST_CLOSED and "
+                      "changes nothing. After ``committed``, the same request answers the recorded outcome."))),
 )

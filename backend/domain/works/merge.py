@@ -66,7 +66,6 @@ from dataclasses import dataclass, field
 from typing import Any, LiteralString, Optional
 
 from backend.domain.identity.library_scope import LibraryScope
-from backend.domain import merge_attempts
 from backend.domain.works import commands, lifecycle, lifecycle_rules, revisions
 
 
@@ -674,7 +673,7 @@ def _decide(plan: MergePlan, choices: dict[str, str]) -> Outcome:
 
 
 def merge(scope: LibraryScope, source_id: str, target_id: str, plan_token: str,
-          choices: dict[str, str], attempt_id: str) -> dict[str, Any]:
+          choices: dict[str, str]) -> dict[str, Any]:
     """Merge ``source_id`` into ``target_id`` as the user confirmed it; the result fields.
 
     Raises :class:`MergeRefused`: :func:`prepare`'s refusals; ``MERGE_BLOCKED``
@@ -682,8 +681,7 @@ def merge(scope: LibraryScope, source_id: str, target_id: str, plan_token: str,
     (:data:`DEFERRED`); ``MERGE_PLAN_CHANGED`` (409, with the new
     ``plan_token``) when the plan is no longer the one confirmed;
     ``MERGE_CHOICE_REQUIRED`` (400) when a decision of the plan has no answer;
-    ``MERGE_NOTE_TOO_LONG`` (400) when the joined notes exceed a note's limit;
-    ``MERGE_ATTEMPT_CLOSED`` (409) when ``attempt_id`` was closed or used before.
+    ``MERGE_NOTE_TOO_LONG`` (400) when the joined notes exceed a note's limit.
     """
     plan = prepare(scope, source_id, target_id)
     pair = {"work_id": source_id, "target_work_id": target_id}
@@ -693,8 +691,6 @@ def merge(scope: LibraryScope, source_id: str, target_id: str, plan_token: str,
     if plan_token != current:
         raise MergeRefused(409, {"code": "MERGE_PLAN_CHANGED", **pair, "plan_token": current})
     outcome = _decide(plan, choices)  # every refusal comes before the first write
-    if not merge_attempts.claim(scope, attempt_id):
-        raise MergeRefused(merge_attempts.CLOSED_STATUS, {"code": merge_attempts.CLOSED_CODE, **pair})
     _write(scope, plan, outcome)
     return {**pair, "manifestations_moved": len(plan.manifestation_ids)}
 
@@ -832,5 +828,5 @@ def _write(scope: LibraryScope, plan: MergePlan, outcome: Outcome) -> None:
 
 
 def _advance_all(scope: LibraryScope, scopes: list[tuple[str, str]]) -> None:
-    for scope_type, scope_id in revisions.lock_many(scope, scopes):
-        revisions.advance(scope, scope_type, scope_id)
+    revisions.lock_many(scope, scopes)
+    revisions.advance_many(scope, scopes)

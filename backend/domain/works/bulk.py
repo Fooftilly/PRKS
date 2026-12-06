@@ -5,12 +5,13 @@
 ``remove_tags``). The request is validated by SQLite's
 ``parse_bulk_work_request`` before this module runs; here every selected
 Work, and the Folder or the Tags it names, must exist in the Library before
-anything is written, and then each Work goes through the same revision-aware
-writer its single-Work command uses:
+anything is written. Then one set-based writer, with the revision rules of
+the single-Work command, changes every Work at once, in a number of
+statements that does not grow with the Works or Tags:
 
-- Status: ``metadata.set_synced_field`` (``SET_WORK_METADATA_FIELD``'s);
-- Folder: ``folders.set_work_folder`` (``SET_WORK_FOLDER``'s);
-- Tags: ``links.set_state`` (``ADD/REMOVE_WORK_TAG``'s).
+- Status: ``metadata.set_synced_work_field`` (``SET_WORK_METADATA_FIELD``'s);
+- Folder: ``folders.set_works_folder`` (``SET_WORK_FOLDER``'s);
+- Tags: ``links.set_many`` (``ADD/REMOVE_WORK_TAG``'s).
 
 So only a Work whose state changes advances its scope (and its
 ``updated_at``), and adding a Tag a Work has (or removing one it lacks)
@@ -30,8 +31,8 @@ which is a second reason it must be SERIALIZABLE.
 2. the target Folder ``FOR KEY SHARE`` (``move_folder``), or the Tags
    ``FOR SHARE``, again in one statement sorted by id (``add_tags``,
    ``remove_tags``);
-3. revision scopes, one Work at a time in id order (the scope ids are JSON
-   arrays starting with the Work id, so this is also their sorted order).
+3. revision scopes, all in one statement sorted by scope id (the scope ids
+   are JSON arrays starting with the Work id, so this is also Work id order).
 
 Every single-Work writer of these scopes holds the Work row first, and a
 Work delete holds it ``FOR UPDATE``, so a concurrent edit, move, tag change
@@ -120,19 +121,11 @@ def apply(scope: LibraryScope, action: str, work_ids: Sequence[str], *,
     if action == SET_STATUS:
         if status is None:
             raise ValueError("set_status needs a status")
-        wire = rules.canonical_wire("status", status)
-        for work_id in works:
-            row = metadata.target(scope, work_id, for_update=True)
-            if row is None:  # pragma: no cover - locked in step 1
-                raise RuntimeError("a locked Work vanished")
-            metadata.set_synced_field(scope, row, "status", wire)
+        metadata.set_synced_work_field(scope, works, "status", rules.canonical_wire("status", status))
     elif action == MOVE_FOLDER:
-        for work_id in works:
-            folders.set_work_folder(scope, work_id, target)
+        folders.set_works_folder(scope, works, target)
     elif action in (ADD_TAGS, REMOVE_TAGS):
-        present = action == ADD_TAGS
-        for work_id in works:
-            for tag_id in tags:
-                links.set_state(scope, links.WORK, work_id, tag_id, present)
+        links.set_many(scope, links.WORK, [(work_id, tag_id) for work_id in works for tag_id in tags],
+                       action == ADD_TAGS)
     else:
         raise ValueError("unknown bulk action: %s" % action)

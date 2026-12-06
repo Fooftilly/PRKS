@@ -173,6 +173,92 @@ async function parkedSourceOwner() {
     assert.equal(older.entity.provider_id, 'AAA', 'a proven ACK applies');
 }
 
+/* A Work page read its Work after the filing was queued but before the
+ * server applied it. The filing ACK MUST leave the page on the new Folder. */
+async function workFolderOwner() {
+    require('../../frontend/js/folder-state.js');
+    const apply = globalThis.prksApplyWorkFolderEntityAck;
+    const filed = { folder_id: 'F-NEW', folder_title: 'Reading' };
+    let reads = 0;
+    const painted = [];
+    globalThis.prksRefreshOwnedWorkFolder = (_ctx, work) => painted.push(work.folder_title);
+    globalThis.prksOfflineReadEntity = async (_kind, _id, _path, options) => {
+        reads += 1;
+        assert.equal(options.requestPolicy.dedupe, false, 'the re-read does not join an older GET');
+        return { value: core.observe({ id: 'W', title: 'Paper', ...filed }, readOrder.watermark()),
+            source: 'server', cachedAt: Date.now() };
+    };
+    const ack = { code: 'ACKNOWLEDGED', work_id: 'W', changed: true, server_revision: 2, ...filed };
+    const op = createdNow();
+    await later();
+    const stale = ownerCtx({ id: 'W', title: 'Paper', folder_id: 'F-OLD', folder_title: 'Uncategorized' });
+    apply(stale, ack, op);
+    await flush();
+    assert.equal(reads, 1, 'an unproven filing ACK re-reads the Work');
+    assert.equal(stale.entity.folder_title, 'Reading', 'the page names the new Folder');
+    assert.equal(stale.entity.title, 'Paper');
+    assert.equal(painted[painted.length - 1], 'Reading', 'the panel is repainted');
+
+    const older = ownerCtx(core.observe({ id: 'W', title: 'Paper', folder_id: 'F-OLD', folder_title: 'Uncategorized' },
+        readOrder.watermark()));
+    await later();
+    apply(older, ack, createdNow());
+    await flush();
+    assert.equal(reads, 1, 'a proven filing ACK needs no re-read');
+    assert.equal(older.entity.folder_id, 'F-NEW', 'a proven filing ACK applies');
+    delete globalThis.prksRefreshOwnedWorkFolder;
+}
+
+/* Another device filed the Work in F2 (revision 2) after this device's
+ * filing in F1 (revision 1). The page and the cache hold F2 when the old
+ * ACK replays, and the corrective read cannot reach the server. */
+async function supersededWorkFolderOwner() {
+    require('../../frontend/js/folder-state.js');
+    const { cache, offline } = setup();
+    const op = { operation: 'SET_WORK_FOLDER', entity_id: 'W', ...createdNow() };
+    await later();
+    const newer = { id: 'W', title: 'Paper', folder_id: 'F2', folder_title: 'Later' };
+    await cache.putEntity('work', 'W', newer);
+    await cache.putEntity('work-folder-state', 'W', { work_id: 'W', folder_id: 'F2', revision: 2 });
+    const ack = { code: 'ACKNOWLEDGED', work_id: 'W', changed: true, server_revision: 1,
+        folder_id: 'F1', folder_title: 'Earlier' };
+    assert.equal(await offline.reconcileWorkFolder(ack, op), true, 'the operation retires');
+    assert.equal((await cache.getEntity('work-folder-state', 'W')).value.revision, 2);
+
+    let reads = 0;
+    const painted = [];
+    globalThis.prksOfflinePeekEntity = offline.peekEntity;
+    globalThis.prksRefreshOwnedWorkFolder = (_ctx, work) => painted.push(work.folder_id);
+    globalThis.prksOfflineReadEntity = async () => {
+        reads += 1;
+        return { value: null, source: 'unavailable', cachedAt: null };
+    };
+    let listener = null;
+    globalThis.prksSync = { subscribe: fn => { listener = fn; return () => {}; } };
+    require('../../frontend/js/work-role-editor.js');
+    const page = ownerCtx(core.observe({ ...newer }, readOrder.watermark()));
+    globalThis.prksBindOwnerWorkAcknowledgement(page);
+    listener({ acknowledged: ack, operation: 'SET_WORK_FOLDER', op });
+    await flush();
+    await flush();
+    assert.equal(page.entity.folder_id, 'F2', 'the page keeps the newer Folder');
+    assert.equal(reads, 0, 'a superseded ACK needs no correction');
+    assert.deepEqual(painted, [], 'the panel is not repainted with the older Folder');
+    assert.equal((await cache.getEntity('work', 'W')).value.folder_id, 'F2');
+
+    /* A page left during the cache read takes no ACK. */
+    const left = ownerCtx(core.observe({ ...newer, folder_id: 'F0' }, readOrder.watermark()));
+    const pending = globalThis.prksApplyWorkFolderEntityAck(left,
+        { ...ack, server_revision: 3 }, createdNow());
+    left.entity = { id: 'OTHER', title: 'Other' };
+    await pending;
+    assert.equal(left.entity.id, 'OTHER', 'another Work is not patched');
+    assert.deepEqual(painted, []);
+    delete globalThis.prksOfflinePeekEntity;
+    delete globalThis.prksRefreshOwnedWorkFolder;
+    delete globalThis.prksSync;
+}
+
 /* A parked owner's Work metadata field ACK follows the same rule (#1425). */
 async function parkedMetadataOwner() {
     let reads = 0;
@@ -1137,6 +1223,8 @@ async function main() {
     await notesCache();
     await parkedSourceOwner();
     await parkedMetadataOwner();
+    await workFolderOwner();
+    await supersededWorkFolderOwner();
     await notesOwner();
     await notesOwnerCorrectiveRead();
     await sourceRereadKeepsOtherFamilies();

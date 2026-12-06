@@ -357,7 +357,7 @@ class WorkCreateRequest(BaseModel):
     thumb_page: Optional[Union[int, str]] = omittable("Not a positive integer: no preferred page.")
     urldate: str = omittable()
     folder_id: Optional[str] = Field(default=None, description="Left out or null: Uncategorized.")
-    playlist_id: str = omittable("A Playlist to add the Work to (best effort).")
+    playlist_id: str = omittable("A Playlist to add the Work to in the same transaction; a deleted Playlist is skipped.")
     roles: list[InitialRole] = omittable()
 
 
@@ -496,8 +496,6 @@ class WorkMergeRequest(BaseModel):
 
     target_work_id: str
     plan_token: str = Field(description="The preview's ``plan_token``.")
-    attempt_id: str = Field(description="A UUID the client makes for this request. Closing it "
-                                        "(``POST /api/merge-attempts/{attempt_id}/close``) proves the outcome.")
     choices: dict[str, Literal["source", "target", "both"]] = Field(
         default_factory=dict,
         description="One answer per name in the preview's ``choices``; ``both`` joins the two notes. "

@@ -44,10 +44,12 @@ class SyncResult(BaseModel):
                                   "`INVALID_ENVELOPE`, `OP_ID_REUSE`, `UNSATISFIED_DEPENDENCY`.")
 
 
-class MergeAttemptOutcome(BaseModel):
-    """A closed merge attempt: ``merged`` when its merge committed first, else ``closed``."""
+class RequestOutcome(BaseModel):
+    """The final outcome of a keyed request: ``closed`` (it never runs) or ``committed`` with its answer."""
 
     model_config = ConfigDict(extra="forbid")
 
-    attempt_id: str
-    outcome: Literal["merged", "closed"]
+    request_key: str
+    outcome: Literal["committed", "closed"]
+    route: Optional[str] = Field(default=None, description="``METHOD /pattern`` of the committed request.")
+    response: Optional[dict[str, Any]] = Field(default=None, description="The committed request's answer.")

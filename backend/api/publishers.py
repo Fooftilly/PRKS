@@ -30,7 +30,7 @@ from backend.api_contract.publishers import (
 )
 from backend.api_contract.operation import Operation, Param, body, error, ok
 from backend.web.http import Request, Response, json_response
-from backend.web.routing import route
+from backend.web.routing import Outcome, route
 
 
 def in_use(req: Request) -> Response:
@@ -98,21 +98,21 @@ ROUTES = (
         {200: ok(list[PublisherInUse], "Publishers ordered by name, case-insensitively.")},
         params=(Param("used", description="`1`, `true`, or `yes` returns the catalog. Any other value "
                                           "returns an empty list."),))),
-    route("POST", "/api/publishers", create, contract=Operation(
+    route("POST", "/api/publishers", create, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "createPublisher", "Create a canonical Publisher, or return the existing one", _TAG,
         {200: ok(PublisherCreated, "Created or existing Publisher."),
          400: error("Schema or domain refusal (empty name).")},
         request=body(PublisherCreateRequest))),
-    route("DELETE", "/api/publishers/{publisher_id}", delete, contract=Operation(
+    route("DELETE", "/api/publishers/{publisher_id}", delete, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deletePublisher", "Delete a Publisher group and its aliases", _TAG,
         {200: ok(PublisherDeleted, "Deleted.")},
         description="Works keep their publisher text. Deleting a missing id is not an error.")),
-    route("POST", _ALIASES, add_alias, contract=Operation(
+    route("POST", _ALIASES, add_alias, outcome=Outcome.UNPROTECTED, contract=Operation(
         "addPublisherAlias", "Add an alternate spelling to a Publisher", _TAG,
         {200: ok(PublisherAliasAdded, "Added, or already an alias of this Publisher."),
          400: error("Schema or domain refusal (empty, unknown Publisher, canonical name, or used elsewhere).")},
         request=body(PublisherAliasRequest))),
-    route("DELETE", _ALIASES, delete_alias, contract=Operation(
+    route("DELETE", _ALIASES, delete_alias, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "removePublisherAlias", "Remove an alternate spelling from a Publisher", _TAG,
         {200: ok(PublisherDeleted, "Removed."), 400: error("Missing alias."),
          404: error("This Publisher has no such alias.")},

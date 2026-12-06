@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
+import json
 import os
 import sys
 import unittest
+from unittest import mock
+from typing import Any
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _PROJECT_DIR not in sys.path:
@@ -17,7 +21,9 @@ apply_isolated_test_env(_PROJECT_DIR)
 from backend.web.app import App, served_routes  # noqa: E402
 from backend.web.dispatch import BodyRefused, decode_json, read_json_object  # noqa: E402
 from backend.web.http import Headers, Request, Response, accepts_gzip, json_response  # noqa: E402
-from backend.web.routing import Body, Match, NoRoute, RouteTable, route  # noqa: E402
+from backend.web.routing import Body, Match, NoRoute, Outcome, RouteTable, route  # noqa: E402
+
+_OUTCOME = Outcome.UNPROTECTED
 
 
 def _answer(_req: Request) -> Response:
@@ -28,9 +34,9 @@ class RouteTableTests(unittest.TestCase):
     def setUp(self) -> None:
         self.table = RouteTable((
             route("GET", "/api/works/{work_id}", _answer),
-            route("PATCH", "/api/works/{work_id}", _answer),
+            route("PATCH", "/api/works/{work_id}", _answer, outcome=_OUTCOME),
             route("GET", "/api/works/recent", _answer),
-            route("POST", "/api/works/bulk", _answer),
+            route("POST", "/api/works/bulk", _answer, outcome=_OUTCOME),
             route("GET", "/api/pdfs/{filename:path}", _answer),
         ))
 
@@ -59,7 +65,7 @@ class RouteTableTests(unittest.TestCase):
         self.assertEqual(self.table.resolve("GET", "/api/works/bulk"), NoRoute(("POST",)))
 
     def test_a_literal_star_is_not_a_rest_parameter(self) -> None:
-        table = RouteTable((route("GET", "/api/files/*", _answer), route("POST", "/api/files/{name:path}", _answer)))
+        table = RouteTable((route("GET", "/api/files/*", _answer), route("POST", "/api/files/{name:path}", _answer, outcome=_OUTCOME)))
         self.assertNotEqual(table.routes[0].shape(), table.routes[1].shape())
         self.assertEqual(table.resolve("POST", "/api/files/*"), NoRoute(("GET",)))
         found = table.resolve("POST", "/api/files/a/b")
@@ -74,15 +80,52 @@ class RouteTableTests(unittest.TestCase):
             RouteTable((route("GET", "/api/a/{x}", _answer), route("GET", "/api/a/{y}", _answer)))
 
     def test_a_write_reads_json_unless_it_says_otherwise(self) -> None:
-        self.assertIs(route("POST", "/a", _answer).body_kind, Body.JSON)
+        self.assertIs(route("POST", "/a", _answer, outcome=_OUTCOME).body_kind, Body.JSON)
         self.assertIs(route("GET", "/a", _answer).body_kind, Body.NONE)
-        self.assertIs(route("POST", "/a", _answer, Body.STREAM).body_kind, Body.STREAM)
+        self.assertIs(route("POST", "/a", _answer, Body.STREAM, outcome=_OUTCOME).body_kind, Body.STREAM)
 
     def test_the_served_table_builds(self) -> None:
         # Building it refuses a duplicate; every route lives under /api/ or is a probe.
         table = served_routes()
         for one in table.routes:
             self.assertTrue(one.pattern.startswith(("/api/", "/healthz", "/readyz")), one.pattern)
+
+
+# Mutations without a recovery contract yet (#822). A route leaves this list
+# when its family gains one; no route joins it.
+_UNPROTECTED = frozenset({
+    "POST /api/arguments", "POST /api/backups/progress", "POST /api/backups/restore", "POST /api/backups/stage",
+    "POST /api/citation-styles", "POST /api/concepts", "POST /api/folders", "POST /api/folders/{folder_id}/works",
+    "POST /api/folders/{owner_id}/tags", "POST /api/person-groups", "POST /api/person-groups/{group_id}/members",
+    "POST /api/persons", "POST /api/playlists", "POST /api/playlists/{playlist_id}/items", "POST /api/positions",
+    "POST /api/processing-items", "POST /api/processing-items/import",
+    "POST /api/processing-items/{item_id}/import", "POST /api/publishers/{publisher_id}/aliases",
+    "POST /api/roles", "POST /api/saved-views", "POST /api/tags/merge", "POST /api/tags/{tag_id}/aliases",
+    "POST /api/works/bulk", "POST /api/works/linearize-existing-pdfs", "POST /api/works/reindex-pdf-text",
+    "POST /api/works/{owner_id}/tags", "POST /api/works/{work_id}/annotations/adopt",
+    "POST /api/works/{work_id}/opened", "POST /api/works/{work_id}/pdf",
+})
+_KEYED = frozenset({
+    "POST /api/works", "POST /api/works/import", "POST /api/works/{work_id}/merge",
+    "POST /api/persons/{person_id}/merge",
+})
+
+
+class RouteOutcomeTests(unittest.TestCase):
+    """Every mutation route declares how a client learns an outcome it did not receive (#822)."""
+
+    def test_a_mutation_route_must_declare_its_outcome_and_no_other_route_may(self) -> None:
+        for method in ("POST", "PUT", "PATCH", "DELETE"):
+            with self.subTest(method=method), self.assertRaises(ValueError):
+                route(method, "/api/a", _answer)
+        with self.assertRaises(ValueError):
+            route("GET", "/api/a", _answer, outcome=Outcome.IDEMPOTENT)
+
+    def test_the_routes_without_a_recovery_contract_only_shrink(self) -> None:
+        table = served_routes()
+        found = {o: {f"{r.method} {r.pattern}" for r in table.routes if r.outcome is o} for o in Outcome}
+        self.assertEqual(found[Outcome.UNPROTECTED], _UNPROTECTED)
+        self.assertEqual(found[Outcome.KEYED], _KEYED)
 
 
 class PublicPathTests(unittest.TestCase):
@@ -211,3 +254,103 @@ class JsonBodyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KeyedDispatchTests(unittest.TestCase):
+    """The dispatcher reads a keyed route's key and refuses a success that recorded no outcome."""
+
+    def setUp(self) -> None:
+        for patch in (mock.patch("backend.domain.request_outcomes.recall", return_value=1),
+                      mock.patch("backend.domain.request_outcomes.fence", return_value=1),
+                      mock.patch("backend.domain.request_outcomes.held", return_value=contextlib.nullcontext()),
+                      mock.patch.object(Request, "actor", new_callable=mock.PropertyMock, return_value=(None, None))):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def run_keyed(self, handler: Any, *keys: str) -> tuple[Response, Request]:
+        from backend.web.dispatch import _run
+
+        table = RouteTable((route("POST", "/api/k/{id}", handler, outcome=Outcome.KEYED),))
+        found = table.resolve("POST", "/api/k/1")
+        assert isinstance(found, Match)
+        payload = b'{"a": 1}'
+        headers = [("Content-Type", "application/json"), ("Content-Length", str(len(payload)))]
+        request = Request("POST", "/api/k/1", "", Headers([*headers, *(("PRKS-Request-Key", k) for k in keys)]),
+                          App(), body=_Body(payload))
+        return _run(request, found), request
+
+    def test_a_keyed_route_needs_one_uuid_key(self) -> None:
+        one = "00000000-0000-4000-8000-000000000001"
+        for keys in ((), ("",), ("not-a-uuid",), (one, one)):
+            with self.subTest(keys=keys):
+                res, _request = self.run_keyed(_answer, *keys)
+                self.assertEqual(res.status, 400)
+                self.assertEqual(json.loads(res.body)["code"], "invalid_request")
+
+    def test_the_key_names_the_route_and_body(self) -> None:
+        def claim(req: Request) -> Response:
+            req.keyed.claimed = True
+            return Response(200)
+
+        res, request = self.run_keyed(claim, "00000000-0000-4000-8000-00000000000A")
+        self.assertEqual(res.status, 200)
+        key = request.keyed
+        self.assertEqual((key.key, key.route), ("00000000-0000-4000-8000-00000000000a", "POST /api/k/{id}"))
+        _res, again = self.run_keyed(claim, key.key)
+        self.assertEqual(again.keyed.request_sha256, key.request_sha256)
+
+    def test_a_recorded_answer_is_returned_before_the_route_runs(self) -> None:
+        from backend.domain import request_outcomes
+
+        def recorded(_db: Any, _ctx: Any, key: Any) -> int:
+            key.claimed, key.replayed, key.recorded = True, True, {"id": "W1"}
+            return 7
+
+        handler = mock.Mock(side_effect=AssertionError("the route ran on a replay"))
+        with mock.patch.object(request_outcomes, "recall", side_effect=recorded), \
+                mock.patch.object(request_outcomes, "fence", side_effect=AssertionError("fenced a replay")):
+            res, request = self.run_keyed(handler, "00000000-0000-4000-8000-000000000001")
+        self.assertEqual((res.status, json.loads(res.body), request.library_epoch), (200, {"id": "W1"}, 7))
+        handler.assert_not_called()
+
+    def test_the_key_names_the_path_parameters(self) -> None:
+        from backend.domain.request_outcomes import request_sha256
+
+        one = request_sha256("POST /api/k/{id}", {"id": "1"}, {"a": 1})
+        self.assertNotEqual(one, request_sha256("POST /api/k/{id}", {"id": "2"}, {"a": 1}))
+        self.assertEqual(one, request_sha256("POST /api/k/{id}", {"id": "1"}, {"a": 1}))
+
+    def test_the_key_hashes_canonical_json(self) -> None:
+        import hashlib
+        import json
+
+        from backend.domain.request_outcomes import request_sha256
+
+        body = {"z": [1, 2.5, None, True, "é\"\\\n"], "a": {"y": "x" * 70000 + "ü", "b": []}, "m": {}}
+        canonical = json.dumps(
+            {"route": "POST /api/k", "params": {"id": "1"}, "body": body},
+            sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        )
+        self.assertEqual(
+            request_sha256("POST /api/k", {"id": "1"}, body),
+            hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+        )
+
+    def test_a_large_body_value_is_hashed_without_a_whole_copy(self) -> None:
+        import tracemalloc
+
+        from backend.domain.request_outcomes import request_sha256
+
+        body = {"pdf": "A" * (32 << 20)}
+        tracemalloc.start()
+        try:
+            request_sha256("POST /api/works/upload", {}, body)
+            _current, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertLess(peak, 4 << 20)
+
+    def test_a_success_that_recorded_no_outcome_is_an_error(self) -> None:
+        with self.assertLogs("prks.server", "ERROR"):
+            res, _request = self.run_keyed(_answer, "00000000-0000-4000-8000-000000000001")
+        self.assertEqual(res.status, 500)

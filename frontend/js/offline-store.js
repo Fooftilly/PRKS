@@ -14,9 +14,10 @@
  * (browser-scope.js). Without a scope the cache is unavailable.
  *
  * Schema (version 1):
- *   entities  -- keyPath ["kind", "id"]    envelope: { kind, id, value, cachedAt, readOrder, sourceRevision, libraryEpoch }
- *   lists     -- keyPath "listKey"          envelope: { listKey, value, cachedAt, readOrder, sourceRevision, libraryEpoch }
- *   metadata  -- keyPath "key"               small operational key/value (no private content)
+ *   entities  -- keyPath ["kind", "id"]    envelope: { kind, id, value, cachedAt, readOrder, readStart, sourceRevision, libraryEpoch, version, fence, tombstone?, sweeps? }
+ *   lists     -- keyPath "listKey"          envelope: { listKey, value, cachedAt, readOrder, readStart, sourceRevision, libraryEpoch, version, fence, tombstone?, sweeps? }
+ *   metadata  -- keyPath "key"               small operational key/value (no private content):
+ *                                            library_epoch, cache_clock, cleared_fence, kind_fence:<kind>
  *
  * Library epoch (#629, docs/postgresql-architecture.md §10.4): every
  * envelope records the epoch of the page that cached it
@@ -27,12 +28,10 @@
  * under a newer epoch than metadata `library_epoch` also drops every older
  * envelope, since nothing can read them again.
  *
- * IndexedDB Promise plumbing (#181): simple single-store get/put/delete/clear
- * /count/getAll paths use the thin `idb` wrapper (`wrap` + `tx.done`) so
- * request vs commit semantics stay explicit without hand-rolled onsuccess
- * listeners. Kind sweeps (`deleteEntitiesByKind`) and database delete keep
- * raw IDB handles -- cursor multi-request transactions and close-before-delete
- * are PRKS-owned, not generic Promise sugar.
+ * IndexedDB Promise plumbing (#181): reads and the one write transaction
+ * (`commit`) use the thin `idb` wrapper (`wrap` + `tx.done`) so request vs
+ * commit semantics stay explicit without hand-rolled onsuccess listeners.
+ * Database delete keeps the raw handle: close-before-delete is PRKS-owned.
  */
 (function (root) {
     'use strict';
@@ -146,24 +145,21 @@
     }
 
     /**
-     * Runs one IDB request inside its own transaction; never rejects.
-     *
-     * Uses `idb.wrap` so object-store methods return Promises, and waits on
-     * `tx.done` for readwrite so a request-level success that later aborts is
-     * reported as failure. Reads resolve when the request Promise settles.
+     * Runs one read request inside its own readonly transaction; never
+     * rejects. Writes go through the store's `commit`.
      *
      * `tx.done` is observed as soon as the transaction is created: a request
      * rejection (or a throw from `fn`) aborts the transaction and rejects
      * `done`, and that rejection must not escape as an unhandledrejection
      * while the public API still resolves fail-soft.
      */
-    function runIdbStoreRequest(openDb, storeName, mode, fn) {
+    function runIdbRead(openDb, storeName, fn) {
         return openDb()
             .then(function (db) {
                 if (!db) return { ok: false, value: null };
                 let tx;
                 try {
-                    tx = db.transaction([storeName], mode);
+                    tx = db.transaction([storeName], 'readonly');
                 } catch (_e) {
                     return { ok: false, value: null };
                 }
@@ -201,24 +197,9 @@
                     }
                     return { ok: false, value: null };
                 }
-                const waitsForCommit = mode === 'readwrite';
                 return Promise.resolve(outcome)
                     .then(function (value) {
-                        if (!waitsForCommit) {
-                            // doneSettled already converts abort to a resolved
-                            // false — no unhandledrejection either way. Do not
-                            // delay successful reads on commit.
-                            return { ok: true, value: value };
-                        }
-                        if (doneSettled) {
-                            return doneSettled.then(function (committed) {
-                                return committed
-                                    ? { ok: true, value: value }
-                                    : { ok: false, value: null };
-                            });
-                        }
-                        // Fail closed if the wrapper did not attach done.
-                        return { ok: false, value: null };
+                        return { ok: true, value: value };
                     })
                     .catch(function () {
                         if (doneSettled) {
@@ -232,165 +213,6 @@
             .catch(function () {
                 return { ok: false, value: null };
             });
-    }
-
-    function sweepKindViaCursor(store, range, finish, markSwept) {
-        let cursorReq;
-        try {
-            cursorReq = store.openCursor(range);
-        } catch (_e) {
-            return false;
-        }
-        cursorReq.onerror = function () {
-            finish(false);
-        };
-        cursorReq.onsuccess = function () {
-            const cursor = cursorReq.result;
-            if (!cursor) {
-                markSwept();
-                return;
-            }
-            let del;
-            try {
-                del = cursor.delete();
-            } catch (_e) {
-                finish(false);
-                return;
-            }
-            del.onerror = function () {
-                finish(false);
-            };
-            del.onsuccess = function () {
-                try {
-                    cursor.continue();
-                } catch (_e) {
-                    finish(false);
-                }
-            };
-        };
-        return true;
-    }
-
-    function sweepKindViaGetAll(store, wanted, finish, markSwept) {
-        let allReq;
-        try {
-            allReq = store.getAll ? store.getAll() : null;
-        } catch (_e) {
-            allReq = null;
-        }
-        if (!allReq) {
-            finish(false);
-            return;
-        }
-        allReq.onerror = function () {
-            finish(false);
-        };
-        allReq.onsuccess = function () {
-            const rows = Array.isArray(allReq.result) ? allReq.result : [];
-            const keys = rows
-                .filter(function (row) {
-                    return row && String(row.kind) === wanted;
-                })
-                .map(function (row) {
-                    return [String(row.kind), String(row.id)];
-                });
-            let i = 0;
-            function step() {
-                if (i >= keys.length) {
-                    markSwept();
-                    return;
-                }
-                let req;
-                try {
-                    req = store.delete(keys[i]);
-                } catch (_e) {
-                    finish(false);
-                    return;
-                }
-                i += 1;
-                req.onerror = function () {
-                    finish(false);
-                };
-                req.onsuccess = step;
-            }
-            step();
-        };
-    }
-
-    /**
-     * Cursor multi-request kind sweep on a raw IDB database handle.
-     * Resolves true only after the transaction commits with a completed sweep.
-     * Reads the cache's `library_epoch` in the same transaction first: on a
-     * page older than the cache (`epoch` below it) nothing of the page's own
-     * Library is left, so the sweep is skipped (true) and the newer page's
-     * entries stay.
-     */
-    function deleteEntitiesByKindOnRawDb(raw, wanted, range, epoch) {
-        return new Promise(function (resolve) {
-            let tx;
-            try {
-                tx = raw.transaction([STORE_ENTITIES, STORE_METADATA], 'readwrite');
-            } catch (_e) {
-                resolve(false);
-                return;
-            }
-            let settled = false;
-            function finish(ok) {
-                if (settled) return;
-                settled = true;
-                resolve(ok);
-            }
-            // The sweep is only "done" once the transaction COMMITS.
-            let swept = false;
-            function markSwept() {
-                swept = true;
-            }
-            tx.oncomplete = function () {
-                finish(swept);
-            };
-            tx.onerror = function () {
-                finish(false);
-            };
-            tx.onabort = function () {
-                finish(false);
-            };
-            let store;
-            try {
-                store = tx.objectStore(STORE_ENTITIES);
-            } catch (_e) {
-                finish(false);
-                return;
-            }
-            function sweep() {
-                if (range && typeof store.openCursor === 'function') {
-                    if (sweepKindViaCursor(store, range, finish, markSwept)) return;
-                }
-                sweepKindViaGetAll(store, wanted, finish, markSwept);
-            }
-            if (!epoch) {
-                sweep();
-                return;
-            }
-            let metaReq;
-            try {
-                metaReq = tx.objectStore(STORE_METADATA).get(META_LIBRARY_EPOCH);
-            } catch (_e) {
-                finish(false);
-                return;
-            }
-            metaReq.onsuccess = function () {
-                const row = metaReq.result;
-                const seen = row ? epochOf(row.value) : null;
-                if (seen && compareEpochs(seen, epoch) > 0) {
-                    markSwept();
-                    return;
-                }
-                sweep();
-            };
-            metaReq.onerror = function () {
-                finish(false);
-            };
-        });
     }
 
     function bindOpenRequestLifecycle(req, onUpgrade, onBlocked) {
@@ -555,9 +377,9 @@
             return dbPromise;
         }
 
-        function runRequest(storeName, mode, fn) {
+        function runRequest(storeName, fn) {
             return fence().then(function () {
-                return runIdbStoreRequest(openDb, storeName, mode, fn);
+                return runIdbRead(openDb, storeName, fn);
             });
         }
 
@@ -615,47 +437,82 @@
             return run;
         }
 
-        /**
-         * Runs `op(store)` on `storeName` in one readwrite transaction with the
-         * cache's `library_epoch`. A page older than the cache (a tab loaded
-         * before a restore) never touches what a newer page cached: its op is
-         * skipped and the call resolves to `whenNewer`. Otherwise it resolves
-         * true only when the transaction committed.
-         */
-        function inCurrentEpoch(storeName, op, whenNewer) {
-            return fence().then(openDb).then(function (db) {
-                if (!db) return false;
-                // A scope without an epoch opens no database (resolveDbName);
-                // only a caller-named one (tests) may cache without an epoch.
-                const epoch = pageEpoch();
-                let tx;
-                try {
-                    tx = db.transaction([storeName, STORE_METADATA], 'readwrite');
-                } catch (_e) {
-                    return false;
-                }
-                const done = tx.done.then(function () { return true; }, function () { return false; });
-                let newer = false;
-                return tx.objectStore(STORE_METADATA).get(META_LIBRARY_EPOCH).then(function (row) {
-                    const seen = row ? epochOf(row.value) : null;
-                    if (epoch && seen && compareEpochs(seen, epoch) > 0) {
-                        newer = true;
-                        return undefined;
-                    }
-                    return op(tx.objectStore(storeName), epoch);
-                }).then(function () {
-                    return done.then(function (ok) { return ok && (newer ? whenNewer : true); });
-                }, function () {
-                    try {
-                        tx.abort();
-                    } catch (_e) {
-                        /* already finished */
-                    }
-                    return done.then(function () { return false; });
-                });
-            }).catch(function () {
-                return false;
-            });
+        /* Every write goes through `commit`: one readwrite transaction over
+         * the metadata and both caches, so the writes of one call and the
+         * checks before them never interleave with another tab's.
+         *
+         * Each commit takes the next value of the shared cache clock. An
+         * envelope records the clock that wrote it (`version`), and a write
+         * that is not the answer of a server GET also records it as its
+         * `fence`: a GET whose request began before that clock may predate
+         * the change the write holds. A deletion leaves a mark (`tombstone`)
+         * that carries the fence; a kind sweep and `clearAll` record theirs
+         * in the metadata store. */
+        const META_CLOCK = 'cache_clock';
+        const META_CLEARED = 'cleared_fence';
+        const SWEEP_CHAIN = 8;
+
+        function kindFenceKey(kind) {
+            return 'kind_fence:' + kind;
+        }
+
+        function isClock(value) {
+            return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+        }
+
+        function clockOf(row) {
+            return row && isClock(row.value) ? row.value : 0;
+        }
+
+        function fenceOf(row) {
+            return row && isClock(row.fence) ? row.fence : 0;
+        }
+
+        /* Each deletion in a row appends its sweep, its own clock and the
+         * fence it replaced. Older links fall off: a read that names one is
+         * refused, which is safe. */
+        function chained(chain, sweep, prior, clock) {
+            const held = Array.isArray(chain) ? chain : [];
+            return held.concat([{ sweep: String(sweep), at: clock, prior: prior }]).slice(-SWEEP_CHAIN);
+        }
+
+        /* A GET sent after this page began deletions is newer than them: only
+         * the fence before the first of them counts for it. Peeling stops at
+         * a fence that another write set between two of those deletions. */
+        function peeled(chain, fence, sweeps) {
+            const held = Array.isArray(chain) ? chain : [];
+            let at = fence;
+            for (let i = held.length - 1; i >= 0; i -= 1) {
+                const link = held[i];
+                if (sweeps.indexOf(link.sweep) === -1 || link.at !== at) break;
+                at = isClock(link.prior) ? link.prior : 0;
+            }
+            return at;
+        }
+
+        function fenceBefore(row, sweeps) {
+            return row ? peeled(row.sweeps, fenceOf(row), sweeps) : 0;
+        }
+
+        function kindFenceBefore(row, sweeps) {
+            return peeled(row && row.sweeps, clockOf(row), sweeps);
+        }
+
+        /** A value this page may read: its own epoch, and not a deletion mark. */
+        function live(row) {
+            return current(row) && !row.tombstone;
+        }
+
+        /** Names one stored envelope; null for none. An envelope a page
+         * without versions wrote is named by its content. */
+        function tokenOf(row) {
+            if (!current(row)) return null;
+            if (isClock(row.version)) return 'v' + row.version;
+            try {
+                return 'j' + JSON.stringify(row);
+            } catch (_e) {
+                return 'x';
+            }
         }
 
         function revisionOf(value) {
@@ -673,44 +530,181 @@
             return reconcileCore.readBefore(envelope.readOrder, held.readStart);
         }
 
-        /**
-         * Writes one envelope stamped with this page's epoch; refused (false)
-         * on a page older than the cache.
-         *
-         * With `serverRead` the envelope holds the answer of a server GET.
-         * Another tab may have stored `key` from a later read: an answer
-         * that is older than the held envelope (olderRead) is not written,
-         * and the call still resolves true.
-         *
-         * Every other write is unconditional. A value an acknowledgement
-         * produced MUST reach the cache: a skipped write would let its
-         * operation retire with the cache unchanged. It has no `readStart`:
-         * the request behind the snapshot it was built from is not known
-         * here.
-         */
-        function putCurrent(storeName, key, envelope, serverRead) {
-            return inCurrentEpoch(storeName, function (store, epoch) {
-                return store.get(key).then(function (row) {
-                    const held = current(row) ? row : null;
-                    if (serverRead) {
-                        if (held && olderRead(envelope, held)) return undefined;
-                        envelope.readStart = orderRecord(serverRead.start);
-                    }
-                    envelope.libraryEpoch = epoch;
-                    return store.put(envelope);
-                });
-            }, false);
-        }
+        const COMMITTED = 'committed';
+        const CONFLICT = 'conflict';
+        const NEWER = 'newer';
+        const FAILED = 'failed';
 
         /**
-         * Deletes one key. On a page older than the cache nothing of its own
-         * Library is left there (the newer page's fence cleared it), so the
-         * delete is skipped and reports true: what the newer page cached stays.
+         * Runs `ops` in one readwrite transaction once every entry in `reads`
+         * still holds the envelope the caller read. Resolves
+         *   committed  the checks held and the transaction committed;
+         *   conflict   an entry changed since it was read: nothing is written;
+         *   newer      the cache belongs to a newer Library epoch than this
+         *              page (a restore): nothing is written;
+         *   failed     the cache is unavailable or the transaction aborted.
+         * A server read that the held entry refuses sets `op.refused`.
+         * @param {ReadonlyArray<CacheRead>} reads
+         * @param {ReadonlyArray<CacheOp>} ops
          */
-        function deleteCurrent(storeName, key) {
-            return inCurrentEpoch(storeName, function (store) {
-                return store.delete(key);
-            }, true);
+        function commit(reads, ops) {
+            return fence().then(openDb).then(function (db) {
+                if (!db) return FAILED;
+                // A scope without an epoch opens no database (resolveDbName);
+                // only a caller-named one (tests) may cache without an epoch.
+                const epoch = pageEpoch();
+                let tx;
+                try {
+                    tx = db.transaction([STORE_METADATA, STORE_ENTITIES, STORE_LISTS], 'readwrite');
+                } catch (_e) {
+                    return FAILED;
+                }
+                const done = tx.done.then(function () { return true; }, function () { return false; });
+                const meta = tx.objectStore(STORE_METADATA);
+                const entities = tx.objectStore(STORE_ENTITIES);
+                const lists = tx.objectStore(STORE_LISTS);
+                let outcome = COMMITTED;
+
+                async function holds(read) {
+                    if (read.type === 'kind') {
+                        const scanned = await scanKind(entities, read.kind);
+                        const fenced = clockOf(await meta.get(kindFenceKey(read.kind)));
+                        return fenced === read.fence && sameTokens(scanned, read.tokens);
+                    }
+                    const row = await (read.list ? lists : entities).get(read.key);
+                    return tokenOf(row) === read.token;
+                }
+
+                /* A GET answer is refused when a write that is not a read
+                 * fenced its key after the request began, or when the held
+                 * read is provably later (#1658). */
+                async function refuses(op, held) {
+                    const sweeps = Array.isArray(op.serverRead.afterSweeps) ? op.serverRead.afterSweeps : [];
+                    let fenced = Math.max(fenceBefore(held, sweeps), clockOf(await meta.get(META_CLEARED)));
+                    if (!op.list) {
+                        fenced = Math.max(fenced, kindFenceBefore(await meta.get(kindFenceKey(op.envelope.kind)), sweeps));
+                    }
+                    const start = op.serverRead.cacheStart;
+                    if (fenced > 0 && !(isClock(start) && start >= fenced)) return true;
+                    return !!held && !held.tombstone && olderRead(op.envelope, held);
+                }
+
+                async function apply(op, clock) {
+                    if (op.type === 'sweep') {
+                        const prior = await meta.get(kindFenceKey(op.kind));
+                        const rows = op.sweep ? await scanKind(entities, op.kind) : [];
+                        await sweepKind(entities, op.kind);
+                        /* A read that names this sweep still answers to the
+                         * fence of each row it deletes, and only for that row. */
+                        for (const row of rows) {
+                            const mark = deletionMark(entityEnvelope(row.kind, row.id, null, '', null));
+                            mark.sweeps = chained(row.sweeps, op.sweep, fenceOf(row), clock);
+                            mark.fence = clock;
+                            mark.version = clock;
+                            mark.libraryEpoch = epoch;
+                            await entities.put(mark);
+                        }
+                        await meta.put({ key: kindFenceKey(op.kind), value: clock,
+                            sweeps: op.sweep ? chained(prior && prior.sweeps, op.sweep, clockOf(prior), clock) : [] });
+                        return true;
+                    }
+                    if (op.type === 'clear') {
+                        await entities.clear();
+                        await lists.clear();
+                        await meta.put({ key: META_CLEARED, value: clock });
+                        return true;
+                    }
+                    const target = op.list ? lists : entities;
+                    const row = await target.get(op.key);
+                    const held = current(row) ? row : null;
+                    let envelope = op.envelope;
+                    if (op.type === 'merge') {
+                        const next = op.merge(live(held) ? held.value : null);
+                        if (next == null) return false;
+                        envelope = Object.assign({}, envelope, { value: next });
+                    }
+                    if (op.serverRead) {
+                        if (await refuses(op, held)) {
+                            op.refused = true;
+                            return false;
+                        }
+                        envelope.readStart = orderRecord(op.serverRead.start);
+                        envelope.fence = fenceOf(held);
+                        if (held && held.sweeps) envelope.sweeps = held.sweeps;
+                    } else {
+                        if (op.type === 'merge') envelope.readStart = live(held) ? held.readStart || null : null;
+                        if (op.sweep) envelope.sweeps = chained(held && held.sweeps, op.sweep, fenceOf(held), clock);
+                        envelope.fence = clock;
+                    }
+                    envelope.version = clock;
+                    envelope.libraryEpoch = epoch;
+                    await target.put(envelope);
+                    return true;
+                }
+
+                return Promise.all([meta.get(META_LIBRARY_EPOCH), meta.get(META_CLOCK)]).then(async function (rows) {
+                    const seen = rows[0] ? epochOf(rows[0].value) : null;
+                    /* Clearing is asked for by the person: it runs from a page
+                     * older than the cache too, and keeps the cache's epoch. */
+                    const clearsOnly = ops.length > 0 && ops.every(function (op) { return op.type === 'clear'; });
+                    if (epoch && seen && compareEpochs(seen, epoch) > 0 && !clearsOnly) {
+                        outcome = NEWER;
+                        return;
+                    }
+                    for (let i = 0; i < reads.length; i += 1) {
+                        if (!await holds(reads[i])) {
+                            outcome = CONFLICT;
+                            return;
+                        }
+                    }
+                    const clock = clockOf(rows[1]) + 1;
+                    let wrote = false;
+                    for (let i = 0; i < ops.length; i += 1) {
+                        if (await apply(ops[i], clock)) wrote = true;
+                    }
+                    if (wrote) await meta.put({ key: META_CLOCK, value: clock });
+                }).then(function () {
+                    return done.then(function (ok) { return ok ? outcome : FAILED; });
+                }, function () {
+                    try {
+                        tx.abort();
+                    } catch (_e) {
+                        /* already finished */
+                    }
+                    return done.then(function () { return FAILED; });
+                });
+            }).catch(function () {
+                return FAILED;
+            });
+        }
+
+        /** Every envelope of `kind` in `entities`, deletion marks included. */
+        async function scanKind(entities, kind) {
+            const range = kindKeyRange(kind);
+            const rows = range ? await entities.getAll(range) : await entities.getAll();
+            return (Array.isArray(rows) ? rows : []).filter(function (row) {
+                return current(row) && String(row.kind) === kind;
+            });
+        }
+
+        async function sweepKind(entities, kind) {
+            const range = kindKeyRange(kind);
+            if (range) {
+                await entities.delete(range);
+                return;
+            }
+            const rows = await entities.getAll();
+            for (const row of Array.isArray(rows) ? rows : []) {
+                if (row && String(row.kind) === kind) await entities.delete([row.kind, row.id]);
+            }
+        }
+
+        /** @param {ReadonlyArray<object>} rows @param {Map<string, string | null>} tokens */
+        function sameTokens(rows, tokens) {
+            if (rows.length !== tokens.size) return false;
+            return rows.every(function (row) {
+                return tokens.get(String(row.id)) === tokenOf(row);
+            });
         }
 
         function orderRecord(order) {
@@ -718,24 +712,90 @@
             return { scope: order.scope, epoch: order.epoch, device: order.device, sequence: order.sequence };
         }
 
-        /* `readOrder` is the durable-queue watermark taken after the server
-         * read behind `value` (offline-runtime). There is no default: a value
-         * stored without one proves nothing to the sync reconcile core.
-         * `serverRead` is `{ start }` only when `value` is the answer of a
-         * server GET: `start` is the watermark taken before its request. */
-        function putEntity(kind, id, value, sourceRevision, readOrder, serverRead) {
-            const cachedAt = now();
-            const envelope = {
+        function entityEnvelope(kind, id, value, sourceRevision, readOrder) {
+            return {
                 kind: String(kind),
                 id: String(id),
                 value: value,
-                cachedAt: cachedAt,
+                cachedAt: now(),
                 readOrder: orderRecord(readOrder),
                 readStart: null,
                 sourceRevision: sourceRevision != null ? String(sourceRevision) : '',
                 libraryEpoch: null,
             };
-            return putCurrent(STORE_ENTITIES, [envelope.kind, envelope.id], envelope, serverRead);
+        }
+
+        function listEnvelope(listKey, value, sourceRevision, readOrder) {
+            return {
+                listKey: String(listKey),
+                value: value,
+                cachedAt: now(),
+                readOrder: orderRecord(readOrder),
+                readStart: null,
+                sourceRevision: sourceRevision != null ? String(sourceRevision) : '',
+                libraryEpoch: null,
+            };
+        }
+
+        function deletionMark(envelope) {
+            envelope.tombstone = true;
+            envelope.value = null;
+            return envelope;
+        }
+
+        function putOp(list, key, envelope, serverRead) {
+            return { type: 'put', list: list, key: key, envelope: envelope,
+                serverRead: serverRead || null, refused: false };
+        }
+
+        function entityPut(kind, id, value, sourceRevision, readOrder, serverRead) {
+            const envelope = entityEnvelope(kind, id, value, sourceRevision, readOrder);
+            return putOp(false, [envelope.kind, envelope.id], envelope, serverRead);
+        }
+
+        /* `sweep` names the deletion for reads sent after it. */
+        function entityDelete(kind, id, sweep) {
+            const envelope = deletionMark(entityEnvelope(kind, id, null, '', null));
+            return Object.assign(putOp(false, [envelope.kind, envelope.id], envelope, null), { sweep: sweep || null });
+        }
+
+        function listPut(listKey, value, sourceRevision, readOrder, serverRead) {
+            const envelope = listEnvelope(listKey, value, sourceRevision, readOrder);
+            return putOp(true, envelope.listKey, envelope, serverRead);
+        }
+
+        /* `sweep` names the domain sweep the deletion belongs to. */
+        function listDelete(listKey, sweep) {
+            const envelope = deletionMark(listEnvelope(listKey, null, '', null));
+            return Object.assign(putOp(true, String(listKey), envelope, null), { sweep: sweep || null });
+        }
+
+        /* A write on a page older than the cache is refused (false). A
+         * deletion there reports true: the newer page's fence already
+         * cleared everything of this page's Library. */
+        function commitOne(op, whenNewer) {
+            return commit([], [op]).then(function (outcome) {
+                if (outcome === NEWER) return whenNewer;
+                return outcome === COMMITTED && !op.refused;
+            });
+        }
+
+        /* `readOrder` is the durable-queue watermark taken after the server
+         * read behind `value` (offline-runtime). There is no default: a value
+         * stored without one proves nothing to the sync reconcile core.
+         *
+         * `serverRead` is given only when `value` is the answer of a server
+         * GET: `start` is the queue watermark and `cacheStart` the cache
+         * clock, both taken before the request. The answer is not written
+         * when a write fenced the key after `cacheStart`, or when the held
+         * read is provably later; the call then resolves false, as for a
+         * failed write: the value is not in the cache.
+         *
+         * Every other write is unconditional. A value an acknowledgement
+         * produced MUST reach the cache: a skipped write would let its
+         * operation retire with the cache unchanged. */
+        function putEntity(kind, id, value, sourceRevision, readOrder, serverRead) {
+            return commitOne(entityPut(kind, id, value, sourceRevision, readOrder, serverRead), false);
         }
 
         /**
@@ -745,35 +805,23 @@
          * `readOrder` is the order of the read the written value comes from.
          */
         function updateEntity(kind, id, merge, readOrder) {
-            return inCurrentEpoch(STORE_ENTITIES, function (store, epoch) {
-                return store.get([String(kind), String(id)]).then(function (row) {
-                    const next = merge(current(row) ? row.value : null);
-                    if (next == null) return undefined;
-                    const cachedAt = now();
-                    return store.put({
-                        kind: String(kind),
-                        id: String(id),
-                        value: next,
-                        cachedAt: cachedAt,
-                        readOrder: readOrder || null,
-                        readStart: current(row) ? row.readStart || null : null,
-                        sourceRevision: '',
-                        libraryEpoch: epoch,
-                    });
-                });
-            }, false);
+            const op = entityPut(kind, id, null, '', readOrder, null);
+            op.type = 'merge';
+            op.merge = merge;
+            op.envelope.readOrder = readOrder || null;
+            return commitOne(op, false);
         }
 
         function getEntity(kind, id) {
-            return runRequest(STORE_ENTITIES, 'readonly', function (store) {
+            return runRequest(STORE_ENTITIES, function (store) {
                 return store.get([String(kind), String(id)]);
             }).then(function (r) {
-                return r.ok && current(r.value) ? r.value : null;
+                return r.ok && live(r.value) ? r.value : null;
             });
         }
 
-        function deleteEntity(kind, id) {
-            return deleteCurrent(STORE_ENTITIES, [String(kind), String(id)]);
+        function deleteEntity(kind, id, sweep) {
+            return commitOne(entityDelete(kind, id, sweep), true);
         }
 
         function kindKeyRange(kind) {
@@ -786,12 +834,12 @@
          */
         function getEntitiesByKind(kind) {
             const range = kindKeyRange(String(kind));
-            return runRequest(STORE_ENTITIES, 'readonly', function (store) {
+            return runRequest(STORE_ENTITIES, function (store) {
                 return range ? store.getAll(range) : store.getAll();
             }).then(function (r) {
                 if (!r.ok || !Array.isArray(r.value)) return null;
                 return r.value.filter(function (row) {
-                    return current(row) && (range || String(row.kind) === String(kind));
+                    return live(row) && (range || String(row.kind) === String(kind));
                 });
             }).catch(function () {
                 return null;
@@ -799,89 +847,260 @@
         }
 
         /**
-         * Removes every cached entity of one kind. Resolves true only when the
-         * physical cleanup committed (see offline-runtime coherence).
+         * Removes every cached entity of one kind and fences the kind. A GET
+         * of that kind begun before the sweep is not written after it.
+         * Resolves true only when the sweep committed.
          */
-        function deleteEntitiesByKind(kind) {
-            const wanted = String(kind);
-            return fence().then(openDb)
-                .then(function (db) {
-                    // Cursor multi-request sweeps stay on the raw IDB handle.
-                    const raw = rawDb(db);
-                    if (!raw) return false;
-                    return deleteEntitiesByKindOnRawDb(raw, wanted, kindKeyRange(wanted), pageEpoch());
-                })
-                .catch(function () {
-                    return false;
-                });
+        function deleteEntitiesByKind(kind, sweep) {
+            return commitOne({ type: 'sweep', kind: String(kind), sweep: sweep ? String(sweep) : null }, true);
         }
 
-        /* `readOrder` as for putEntity. */
         /* `readOrder` and `serverRead` as for putEntity. */
         function putList(listKey, value, sourceRevision, readOrder, serverRead) {
-            const cachedAt = now();
-            const envelope = {
-                listKey: String(listKey),
-                value: value,
-                cachedAt: cachedAt,
-                readOrder: orderRecord(readOrder),
-                readStart: null,
-                sourceRevision: sourceRevision != null ? String(sourceRevision) : '',
-                libraryEpoch: null,
-            };
-            return putCurrent(STORE_LISTS, envelope.listKey, envelope, serverRead);
+            return commitOne(listPut(listKey, value, sourceRevision, readOrder, serverRead), false);
         }
 
         function getList(listKey) {
-            return runRequest(STORE_LISTS, 'readonly', function (store) {
+            return runRequest(STORE_LISTS, function (store) {
                 return store.get(String(listKey));
             }).then(function (r) {
-                return r.ok && current(r.value) ? r.value : null;
+                return r.ok && live(r.value) ? r.value : null;
             });
         }
 
-        function deleteList(listKey) {
-            return deleteCurrent(STORE_LISTS, String(listKey));
+        function deleteList(listKey, sweep) {
+            return commitOne(listDelete(listKey, sweep), true);
         }
 
         /**
          * Empties the cache in one transaction, keeping the `library_epoch`
          * row: the epoch the cache was fenced at still holds, so a store that
          * already fenced need not fence again, and the next one does not take
-         * the missing row for a restore and drop what was cached since.
+         * the missing row for a restore and drop what was cached since. A GET
+         * begun before the clear is not written after it.
          */
         function clearAll() {
-            return fence().then(openDb).then(function (db) {
-                if (!db) return false;
-                let tx;
-                try {
-                    tx = db.transaction([STORE_METADATA, STORE_ENTITIES, STORE_LISTS], 'readwrite');
-                } catch (_e) {
-                    return false;
-                }
-                const done = tx.done.then(function () { return true; }, function () { return false; });
-                const meta = tx.objectStore(STORE_METADATA);
-                return meta.get(META_LIBRARY_EPOCH).then(function (row) {
-                    return Promise.all([
-                        tx.objectStore(STORE_ENTITIES).clear(),
-                        tx.objectStore(STORE_LISTS).clear(),
-                        meta.clear(),
-                    ]).then(function () {
-                        return row ? meta.put(row) : undefined;
-                    });
-                }).then(function () {
-                    return done;
-                }, function () {
-                    try {
-                        tx.abort();
-                    } catch (_e) {
-                        /* already finished */
-                    }
-                    return done.then(function () { return false; });
-                });
-            }).catch(function () {
-                return false;
+            return commit([], [{ type: 'clear' }]).then(function (outcome) {
+                return outcome === COMMITTED;
             });
+        }
+
+        /**
+         * The cache clock now: taken before a server GET, it is the
+         * `cacheStart` of that read. Null when the cache cannot be read.
+         * @returns {Promise<number | null>}
+         */
+        function readClock() {
+            return runRequest(STORE_METADATA, function (store) {
+                return store.get(META_CLOCK);
+            }).then(function (r) {
+                return r.ok ? clockOf(r.value) : null;
+            });
+        }
+
+        /**
+         * One reconciliation unit: reads see the cache plus the unit's own
+         * writes, and record the envelope they saw. `commit()` writes every
+         * buffered change in one transaction, and only if none of those
+         * envelopes changed since the unit read them; otherwise it resolves
+         * `conflict` and writes nothing, and the caller decides again from a
+         * new unit. Writes resolve at once: their outcome is the commit's.
+         * @returns {PrksCacheUnit}
+         */
+        function unit() {
+            /** @type {Map<string, CacheRead>} */
+            const reads = new Map();
+            /** @type {CacheOp[]} */
+            const ops = [];
+            /* What this unit wrote, by entry: an envelope, or null once deleted. */
+            const written = new Map();
+            const swept = new Set();
+            const after = [];
+            let closed = false;
+            /* A read that failed: the unit decided without it and cannot commit. */
+            let broken = false;
+
+            function entityName(kind, id) {
+                return 'e\u0000' + String(kind) + '\u0000' + String(id);
+            }
+
+            function listName(listKey) {
+                return 'l\u0000' + String(listKey);
+            }
+
+            function open() {
+                if (closed) throw new Error('This cache unit is closed.');
+            }
+
+            function own(name, kind) {
+                if (written.has(name)) return { value: written.get(name) };
+                if (kind !== undefined && swept.has(String(kind))) return { value: null };
+                return null;
+            }
+
+            function record(name, read) {
+                if (!reads.has(name)) reads.set(name, read);
+            }
+
+            function readEntry(name, list, key) {
+                const storeName = list ? STORE_LISTS : STORE_ENTITIES;
+                return runRequest(storeName, function (store) {
+                    return store.get(key);
+                }).then(function (r) {
+                    if (!r.ok) {
+                        broken = true;
+                        return { ok: false, row: null };
+                    }
+                    record(name, { type: 'key', list: list, key: key, token: tokenOf(r.value) });
+                    return { ok: true, row: live(r.value) ? r.value : null };
+                });
+            }
+
+            function buffer(name, op, envelope) {
+                ops.push(op);
+                written.set(name, envelope);
+                return Promise.resolve(true);
+            }
+
+            const api = {
+                isAvailable: isAvailable,
+
+                /** @returns {Promise<object | null>} */
+                getEntity(kind, id) {
+                    open();
+                    const name = entityName(kind, id);
+                    const held = own(name, String(kind));
+                    if (held) return Promise.resolve(held.value);
+                    return readEntry(name, false, [String(kind), String(id)]).then(function (r) {
+                        if (!r.ok) throw new Error('The cache could not be read.');
+                        return r.row;
+                    });
+                },
+
+                getEntitiesByKind(kind) {
+                    open();
+                    const wanted = String(kind);
+                    const name = 'k\u0000' + wanted;
+                    const scanned = swept.has(wanted) ? Promise.resolve([]) : openDb().then(function (db) {
+                        if (!db) return null;
+                        const tx = db.transaction([STORE_ENTITIES, STORE_METADATA], 'readonly');
+                        tx.done.catch(function () { /* a failed scan answers null below */ });
+                        return Promise.all([scanKind(tx.objectStore(STORE_ENTITIES), wanted),
+                            tx.objectStore(STORE_METADATA).get(kindFenceKey(wanted))]).then(function (got) {
+                            const tokens = new Map();
+                            got[0].forEach(function (row) { tokens.set(String(row.id), tokenOf(row)); });
+                            record(name, { type: 'kind', kind: wanted, tokens: tokens, fence: clockOf(got[1]) });
+                            return got[0];
+                        });
+                    }).catch(function () {
+                        return null;
+                    });
+                    return scanned.then(function (rows) {
+                        if (rows === null) {
+                            broken = true;
+                            return null;
+                        }
+                        const byId = new Map();
+                        rows.forEach(function (row) {
+                            if (live(row)) byId.set(String(row.id), row);
+                        });
+                        written.forEach(function (envelope, entry) {
+                            const parts = entry.split('\u0000');
+                            if (parts[0] !== 'e' || parts[1] !== wanted) return;
+                            if (envelope) byId.set(parts[2], envelope);
+                            else byId.delete(parts[2]);
+                        });
+                        return Array.from(byId.values());
+                    });
+                },
+
+                getList(listKey) {
+                    open();
+                    const name = listName(listKey);
+                    const held = own(name);
+                    if (held) return Promise.resolve(held.value);
+                    return readEntry(name, true, String(listKey)).then(function (r) {
+                        if (!r.ok) throw new Error('The cache could not be read.');
+                        return r.row;
+                    });
+                },
+
+                putEntity(kind, id, value, sourceRevision, readOrder) {
+                    open();
+                    const op = entityPut(kind, id, value, sourceRevision, readOrder, null);
+                    return buffer(entityName(kind, id), op, op.envelope);
+                },
+
+                /* Merged at once against what the unit read: the commit
+                 * check replaces the in-transaction merge. */
+                updateEntity(kind, id, merge, readOrder) {
+                    return api.getEntity(kind, id).then(function (held) {
+                        const next = merge(held ? held.value : null);
+                        if (next == null) return true;
+                        const op = entityPut(kind, id, next, '', readOrder, null);
+                        op.envelope.readStart = held ? held.readStart || null : null;
+                        return buffer(entityName(kind, id), op, op.envelope);
+                    });
+                },
+
+                deleteEntity(kind, id, sweep) {
+                    open();
+                    return buffer(entityName(kind, id), entityDelete(kind, id, sweep), null);
+                },
+
+                deleteEntitiesByKind(kind, sweep) {
+                    open();
+                    const wanted = String(kind);
+                    swept.add(wanted);
+                    Array.from(written.keys()).forEach(function (entry) {
+                        if (entry.split('\u0000')[0] === 'e' && entry.split('\u0000')[1] === wanted) {
+                            written.delete(entry);
+                        }
+                    });
+                    ops.push({ type: 'sweep', kind: wanted, sweep: sweep ? String(sweep) : null });
+                    return Promise.resolve(true);
+                },
+
+                putList(listKey, value, sourceRevision, readOrder) {
+                    open();
+                    const op = listPut(listKey, value, sourceRevision, readOrder, null);
+                    return buffer(listName(listKey), op, op.envelope);
+                },
+
+                deleteList(listKey, sweep) {
+                    open();
+                    return buffer(listName(listKey), listDelete(listKey, sweep), null);
+                },
+
+                /** Runs `fn` once the unit committed, never otherwise. */
+                afterCommit(fn) {
+                    after.push(fn);
+                },
+
+                /** @returns {Promise<'committed' | 'conflict' | 'newer' | 'failed'>} */
+                commit() {
+                    open();
+                    closed = true;
+                    if (broken) return Promise.resolve(FAILED);
+                    if (!ops.length && !reads.size) return Promise.resolve(COMMITTED).then(runAfter);
+                    return commit(Array.from(reads.values()), ops).then(function (outcome) {
+                        return outcome === COMMITTED ? runAfter(outcome) : outcome;
+                    });
+                },
+            };
+
+            function runAfter(outcome) {
+                after.forEach(function (fn) {
+                    try {
+                        fn();
+                    } catch (_e) {
+                        /* a follow-up never undoes the commit */
+                    }
+                });
+                return outcome;
+            }
+
+            return api;
         }
 
         function isAvailable() {
@@ -925,41 +1144,30 @@
             }); });
         }
 
-        function countAll(storeName) {
-            return runRequest(storeName, 'readonly', function (store) {
-                return store.count();
-            }).then(function (r) {
-                return r.ok && typeof r.value === 'number' ? r.value : 0;
-            });
-        }
-
-        function approxBytes(storeName) {
-            return runRequest(storeName, 'readonly', function (store) {
+        /* Deletion marks take space but are not cached items. */
+        function tally(storeName) {
+            return runRequest(storeName, function (store) {
                 return store.getAll ? store.getAll() : null;
             }).then(function (r) {
-                if (!r.ok || !Array.isArray(r.value)) return 0;
-                let total = 0;
-                r.value.forEach(function (row) {
-                    total += approxJsonBytes(row);
+                const rows = r.ok && Array.isArray(r.value) ? r.value : [];
+                let count = 0;
+                let bytes = 0;
+                rows.forEach(function (row) {
+                    if (live(row)) count += 1;
+                    bytes += approxJsonBytes(row);
                 });
-                return total;
+                return { count: count, bytes: bytes };
             });
         }
 
         /** Aggregate, privacy-safe: counts and an approximate byte size only. */
         function stats() {
-            return Promise.all([
-                countAll(STORE_ENTITIES),
-                countAll(STORE_LISTS),
-                approxBytes(STORE_ENTITIES),
-                approxBytes(STORE_LISTS),
-                isAvailable(),
-            ]).then(function (results) {
+            return Promise.all([tally(STORE_ENTITIES), tally(STORE_LISTS), isAvailable()]).then(function (results) {
                 return {
-                    available: results[4],
-                    entityCount: results[0],
-                    listCount: results[1],
-                    approxBytes: results[2] + results[3],
+                    available: results[2],
+                    entityCount: results[0].count,
+                    listCount: results[1].count,
+                    approxBytes: results[0].bytes + results[1].bytes,
                 };
             });
         }
@@ -976,6 +1184,8 @@
             getList: getList,
             deleteList: deleteList,
             clearAll: clearAll,
+            readClock: readClock,
+            unit: unit,
             deleteDatabase: deleteDatabase,
             stats: stats,
         };

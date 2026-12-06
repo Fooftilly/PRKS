@@ -25,7 +25,7 @@ from backend.api_contract.citations import (
 )
 from backend.api_contract.operation import Operation, body, error, ok
 from backend.web.http import Request, Response, json_response
-from backend.web.routing import route
+from backend.web.routing import Outcome, route
 
 
 def _not_found(req: Request) -> Response:
@@ -73,7 +73,7 @@ ROUTES = (
     route("GET", "/api/citation-styles", list_styles, contract=Operation(
         "listCitationStyles", "The Library's imported CSL styles", _TAG,
         {200: ok(CitationStyleList, "By title.")})),
-    route("POST", "/api/citation-styles", create, contract=Operation(
+    route("POST", "/api/citation-styles", create, outcome=Outcome.UNPROTECTED, contract=Operation(
         "importCitationStyle", "Import a CSL style", _TAG,
         {201: ok(CitationStyleSummary, "Imported."),
          400: error("Not a usable independent CSL style, too large, or the Library holds the most styles.")},
@@ -82,7 +82,7 @@ ROUTES = (
     route("GET", "/api/citation-styles/{style_id}", read, contract=Operation(
         "getCitationStyle", "An imported style's CSL text", _TAG,
         {200: ok(CitationStyle, "The style."), 404: _NOT_FOUND})),
-    route("DELETE", "/api/citation-styles/{style_id}", delete, contract=Operation(
+    route("DELETE", "/api/citation-styles/{style_id}", delete, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deleteCitationStyle", "Delete an imported style", _TAG,
         {200: ok(CitationStyleDeleted, "Deleted; a Library setting that named it reads as the default."),
          404: _NOT_FOUND},

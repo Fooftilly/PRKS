@@ -19,6 +19,10 @@ an answer that leaves body unread closes the connection.
 A route's ``contract`` (:class:`backend.api_contract.operation.Operation`)
 is its wire contract; :mod:`backend.api_contract.openapi` builds the one
 OpenAPI document from the table (#1431).
+
+Every mutation route (POST, PUT, PATCH, DELETE) declares its ``outcome``:
+what a client may do when its answer never arrives (#822, see
+``docs/mutation-coordinator-stall-design.md``).
 """
 
 from __future__ import annotations
@@ -42,6 +46,28 @@ class Body(enum.Enum):
 
 
 _BODY_METHODS = frozenset({"POST", "PUT", "PATCH"})
+MUTATION_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+REQUEST_KEY_HEADER = "PRKS-Request-Key"
+
+
+class Outcome(enum.Enum):
+    """How a client learns the outcome of a mutation whose answer was lost."""
+
+    KEYED = "keyed"
+    """Carries ``PRKS-Request-Key``. The effect and its outcome row commit
+    together; the same key answers the recorded outcome, and closing the key
+    decides an outcome that is still unknown (:mod:`backend.domain.request_outcomes`)."""
+    DURABLE_OP = "durable_op"
+    """A durable sync operation: its op id and the sync ledger decide it."""
+    IDEMPOTENT = "idempotent"
+    """Sending it again leaves the same state: it sets, replaces or removes,
+    or a revision it names refuses a repeat."""
+    NO_EFFECT = "no_effect"
+    """Changes no Library data (previews, lookups, diagnostics)."""
+    UNPROTECTED = "unprotected"
+    """No recovery contract yet. A client never resends it and never starts
+    a dependent write while its outcome is unknown."""
 
 
 @dataclass(frozen=True)
@@ -84,13 +110,23 @@ class Route:
     handler: Handler
     body: Optional[Body] = None
     contract: Optional[Operation] = field(default=None, compare=False)
+    outcome: Optional[Outcome] = None
+    recalls_outcome: bool = False
+    """Admission leaves the epoch fence to the route, which answers a recorded outcome first.
+
+    Always true for a ``KEYED`` route: a recorded outcome is final, and a
+    restore keeps it, so maintenance or an epoch change must not hide it."""
     segments: tuple[Segment, ...] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "method", self.method.upper())
         object.__setattr__(self, "segments", compile_pattern(self.pattern))
+        if (self.method in MUTATION_METHODS) != (self.outcome is not None):
+            raise ValueError(f"{self.method} {self.pattern}: a mutation route declares its outcome, no other route does")
         if self.body is None:
             object.__setattr__(self, "body", Body.JSON if self.method in _BODY_METHODS else Body.NONE)
+        if self.outcome is Outcome.KEYED:
+            object.__setattr__(self, "recalls_outcome", True)
 
     @property
     def body_kind(self) -> Body:
@@ -135,8 +171,9 @@ class Route:
 
 
 def route(method: str, pattern: str, handler: Handler, body: Optional[Body] = None, *,
-          contract: Optional[Operation] = None) -> Route:
-    return Route(method, pattern, handler, body, contract)
+          contract: Optional[Operation] = None, outcome: Optional[Outcome] = None,
+          recalls_outcome: bool = False) -> Route:
+    return Route(method, pattern, handler, body, contract, outcome, recalls_outcome)
 
 
 @dataclass(frozen=True)

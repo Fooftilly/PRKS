@@ -72,6 +72,7 @@ describe('Work create client', () => {
     expect(url).toBe('/api/works')
     expect(init.method).toBe('POST')
     expect(JSON.parse(String(init.body))).toEqual(request())
+    expect((init.headers as Record<string, string>)['PRKS-Request-Key']).toMatch(/^[0-9a-f-]{36}$/)
   })
 
   it('keeps a refusal code and the server message', async () => {

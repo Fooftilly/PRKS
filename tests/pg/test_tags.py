@@ -21,6 +21,7 @@ from backend.domain.organization import lifecycle, links, tag_commands, tags
 from backend.domain.works import commands
 from backend.domain.entity_ids import generate
 from tests import acting_context as facade_context
+from tests.pg.statements import scoped_statements
 from tests.pg.test_people_facade import PeopleFacadeTestCase
 from backend.web.etags import etag_for_representation
 from tests.narrowing import require
@@ -238,6 +239,24 @@ class DeleteTests(OrganizationTestCase):
         self.assertEqual([row["id"] for row in library_query(self.db, self.ctx, lambda scope: links.tags_of(scope, links.WORK, work))], [tag])
         self.assertEqual(self.revisions("work-tag"), {links.WORK.scope_id(work, tag): 1})
         self.assert_integrity()
+
+class StatementCountTests(OrganizationTestCase):
+    def test_a_delete_and_a_merge_do_not_grow_with_the_links(self) -> None:
+        def counts(size: int) -> tuple[int, int]:
+            source, target, doomed = self.tag("S%d" % size), self.tag("T%d" % size), self.tag("D%d" % size)
+            for i in range(size):
+                work = works_fixtures.add_work(self.db, self.ctx, self.storage, "W%d %d" % (size, i))
+                folder = self.folder("F%d %d" % (size, i))
+                for tag in (source, doomed) if i % 2 else (source, target, doomed):
+                    tag_commands.tag_work(self.db, self.ctx, work, tag)
+                    tag_commands.tag_folder(self.db, self.ctx, folder, tag)
+            merged = scoped_statements(lambda: tag_commands.merge(self.db, self.ctx, source, target))[1]
+            deleted = scoped_statements(lambda: tag_commands.delete(self.db, self.ctx, doomed))[1]
+            return len(merged), len(deleted)
+
+        self.assertEqual(counts(2), counts(7))
+        self.assert_integrity()
+
 
 class TagIdentityTests(OrganizationTestCase):
     """Only an explicit Delete Tag or Merge Tag destroys a Tag (the retired SQLite folder atomicity tests).

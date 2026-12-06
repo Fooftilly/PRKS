@@ -190,6 +190,42 @@ def set_synced_field(scope: LibraryScope, row: dict[str, Any], field: str, wire:
     return True, revisions.advance(scope, SCOPE_TYPE, scope_id(row["id"], field))
 
 
+_WORK_VALUES: dict[str, LiteralString] = {
+    column: "SELECT id, " + column + " AS value FROM prks.works"
+            " WHERE library_id = %(library_id)s AND id = ANY(%(work_ids)s)"
+    for column in _WORK_COLUMNS
+}
+_SET_WORKS: dict[str, LiteralString] = {
+    column: "UPDATE prks.works SET " + column + " = %(value)s, updated_at = now()"
+            " WHERE library_id = %(library_id)s AND id = ANY(%(work_ids)s)"
+    for column in _WORK_COLUMNS
+}
+
+
+def set_synced_work_field(scope: LibraryScope, work_ids: list[str], field: str, wire: str) -> list[str]:
+    """:func:`set_synced_field` of a Work-row field on several Works; the ids that changed, sorted.
+
+    The caller holds every Work row lock. Every scope is locked, as one
+    Work's edit locks its scope, and only the changed ones advance.
+    """
+    owner, column = FIELD_COLUMNS[field]
+    if owner != "work":
+        raise ValueError("%s is not a field of the Work row" % field)
+    ids = sorted(set(work_ids))
+    revisions.lock_many(scope, [(SCOPE_TYPE, scope_id(work_id, field)) for work_id in ids])
+    desired = rules.wire_to_database(field, wire)
+    rows = scope.execute(_WORK_VALUES[column], {"work_ids": ids}).fetchall()
+    changing = sorted(str(row["id"]) for row in rows
+                      if rules.wire_to_database(field, row["value"]) != desired)
+    if not changing:
+        return []
+    scope.execute(_SET_WORKS[column], {"work_ids": changing, "value": desired})
+    if column in SEARCHED_WORK_COLUMNS:
+        search_refresh.refresh_work_search(scope, changing)
+    revisions.advance_many(scope, [(SCOPE_TYPE, scope_id(work_id, field)) for work_id in changing])
+    return changing
+
+
 def apply_field_operation(scope: LibraryScope, work_id: str, field: str, value: str,
                           base_revision: int) -> tuple[int, dict[str, Any]]:
     """``SET_WORK_METADATA_FIELD``: the SQLite handler's decision table, result for result."""

@@ -133,7 +133,7 @@ def apply_merge(scope: LibraryScope, op: dict[str, Any], received_at: datetime,
     payload = op["payload"]
     try:
         merged = merge.merge(scope, op["entity_id"], payload["target_work_id"], payload["plan_token"],
-                             rules.canonical_merge_choices(payload["choices"]), str(op["op_id"]))
+                             rules.canonical_merge_choices(payload["choices"]))
     except merge.MergeRefused as refused:
         return refused.status, dict(refused.result)
     return 200, {"code": "ACKNOWLEDGED", "changed": True, **merged}

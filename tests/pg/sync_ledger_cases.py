@@ -682,7 +682,7 @@ CASES: tuple[Case, ...] = (
                     "work-source"})),
     # A second send of one merge is WORK_MERGED: no merge applies without a change.
     Case("MERGE_WORKS", _merge_works, None, _merge_works_on_a_stale_plan,
-         _WORK_ROWS | _tables("sync_work_lifecycle", "merge_attempts"),
+         _WORK_ROWS | _tables("sync_work_lifecycle", "request_outcomes"),
          frozenset({"work-field", "work-folder", "work-playlist", "work-private-note", "work-research-note",
                     "work-source", "manifestation-field"})),
     Case("SET_WORK_RESEARCH_NOTE", *_notes("SET_WORK_RESEARCH_NOTE"),
