@@ -28,13 +28,8 @@ interface FolderEffectsWindow {
   prksCapturedWorkPanelStill?: (pending: PendingAttach | null | undefined) => boolean
   patchWorkFolder?: (workId: string, folderId: string, still: () => boolean) => Promise<unknown>
   prksAlertMessage?: (message: string, title?: string) => Promise<void> | void
-  fetchWorkDetails?: (workId: string) => Promise<unknown>
-  prksOfflineCacheEntityIfCurrent?: (
-    kind: string,
-    id: string,
-    entity: unknown,
-    token: unknown,
-  ) => void
+  /** With a coherence token, also caches the answer as a server read of that generation. */
+  fetchWorkDetails?: (workId: string, options?: { coherenceToken?: unknown }) => Promise<unknown>
   prksApplyOwnedWorkEntity?: (owner: TabCtx | null, workId: string, work: unknown) => boolean
   prksTabContextIsFocused?: (owner: TabCtx | null) => boolean
   updatePanelContent?: (tab: string) => void
@@ -83,7 +78,7 @@ export async function finishFolderCreate(
     if (typeof w.fetchWorkDetails === 'function') {
       let work: unknown
       try {
-        work = await w.fetchWorkDetails(attachWid)
+        work = await w.fetchWorkDetails(attachWid, { coherenceToken: attachCoherenceToken ?? undefined })
       } catch {
         // The folder is attached; leave folder-edit mode and let the panel
         // re-read on its next refresh.
@@ -91,9 +86,6 @@ export async function finishFolderCreate(
         if (opener && opener.ui) opener.ui.workFolderEditing = false
         if (w.prksTabContextIsFocused?.(opener)) w.updatePanelContent?.('details')
         return
-      }
-      if (work && w.prksOfflineCacheEntityIfCurrent && attachCoherenceToken != null) {
-        void w.prksOfflineCacheEntityIfCurrent('work', attachWid, work, attachCoherenceToken)
       }
       if (w.prksApplyOwnedWorkEntity?.(opener, attachWid, work)) {
         if (opener && opener.ui) opener.ui.workFolderEditing = false

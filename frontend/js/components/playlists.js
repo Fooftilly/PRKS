@@ -878,10 +878,8 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
             if (typeof fetchWorkDetails === 'function') {
                 const _pw = await fetchWorkDetails(wid, {
                     signal: ctx && ctx.abortController && ctx.abortController.signal,
+                    coherenceToken,
                 });
-                if (_pw && typeof prksOfflineCacheEntityIfCurrent === 'function') {
-                    void prksOfflineCacheEntityIfCurrent('work', wid, _pw, coherenceToken);
-                }
                 if (ownsPanel(panel) && typeof prksApplyOwnedWorkEntity === 'function' && prksApplyOwnedWorkEntity(ctx, wid, _pw)) {
                     const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
                     if (focused && ctx && focused.tabId === ctx.tabId && typeof updatePanelContent === 'function') {
@@ -914,10 +912,8 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
             if (typeof fetchWorkDetails === 'function') {
                 const _rmw = await fetchWorkDetails(wid, {
                     signal: ctx && ctx.abortController && ctx.abortController.signal,
+                    coherenceToken,
                 });
-                if (_rmw && typeof prksOfflineCacheEntityIfCurrent === 'function') {
-                    void prksOfflineCacheEntityIfCurrent('work', wid, _rmw, coherenceToken);
-                }
                 if (ownsPanel(panel) && typeof prksApplyOwnedWorkEntity === 'function' && prksApplyOwnedWorkEntity(ctx, wid, _rmw)) {
                     const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
                     if (focused && ctx && focused.tabId === ctx.tabId && typeof updatePanelContent === 'function') {

@@ -383,7 +383,10 @@
         return { mode: 'work', durable: true, reason: 'offline_durable' };
     }
 
-    async function publishAcknowledgedAnnotations(workId, snapshotOrList, maybeState) {
+    /* `mark`: prksOfflineReadMark() taken before the server read of a
+     * snapshot; without it the cache takes the snapshot only where no write
+     * fenced it. */
+    async function publishAcknowledgedAnnotations(workId, snapshotOrList, maybeState, mark) {
         if (!workId || typeof root.prksOfflineCacheEntity !== 'function') return;
         try {
             let snap = null;
@@ -408,7 +411,7 @@
             if (snap) {
                 const publish = typeof root.prksOfflineCacheServerEntity === 'function'
                     ? root.prksOfflineCacheServerEntity : root.prksOfflineCacheEntity;
-                await publish('work-annotations-snapshot', workId, snap);
+                await publish('work-annotations-snapshot', workId, snap, mark || null);
             }
         } catch (_e) { /* disposable cache best-effort */ }
     }

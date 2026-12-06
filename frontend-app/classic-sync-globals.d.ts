@@ -20,7 +20,8 @@ declare var prksMergeRecentOpen: ((rows: unknown, ack: PrksRecentOpenAck) => Prk
 declare var prksRecentShowsOpen: ((rows: unknown, ack: PrksRecentOpenAck) => boolean) | undefined
 /* request-coordinator.js: true when a caller got the answer of a request another caller started. */
 declare var prksResponseIsShared: ((response: unknown) => boolean) | undefined
-declare var prksSharedResponseStart: ((response: unknown) => PrksSyncOrder | null) | undefined
+/* request-coordinator.js: the `startEvidence` policy value of the caller that started a shared request. */
+declare var prksSharedResponseStart: ((response: unknown) => unknown) | undefined
 declare var prksIsRecentIndexShape: ((value: unknown) => value is PrksRow[]) | undefined
 declare var prksMergeCreatedPerson: ((rows: unknown, ack: PrksPersonAck) => PrksRow[] | null) | undefined
 declare var prksIsPeopleIndexShape: ((value: unknown) => value is PrksRow[]) | undefined

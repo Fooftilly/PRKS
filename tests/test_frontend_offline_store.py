@@ -10,6 +10,7 @@ _STORE = os.path.join(_FRONTEND, "js", "offline-store.js")
 _COORD = os.path.join(_FRONTEND, "js", "request-coordinator.js")
 _INDEX = os.path.join(_FRONTEND, "index.html")
 _RUNNER = os.path.join(_PROJECT_DIR, "tests", "browser", "run_offline_store_selftest.js")
+_UNIT_RUNNER = os.path.join(_PROJECT_DIR, "tests", "browser", "run_offline_store_unit_selftest.js")
 
 
 def _read(path: str) -> str:
@@ -42,8 +43,6 @@ class FrontendOfflineStoreTests(unittest.TestCase):
         self.assertIn("tx.done", src)
         self.assertIn("function rawDb(", src)
         self.assertIn("deleteEntitiesByKind", src)
-        # Kind sweeps must stay on the raw handle (cursor onsuccess loop).
-        self.assertIn("Cursor multi-request sweeps stay on the raw IDB handle", src)
 
     def test_persistence_boundary_kept_out_of_request_coordinator(self):
         coord = _read(_COORD)
@@ -72,7 +71,28 @@ class FrontendOfflineStoreTests(unittest.TestCase):
         self.assertIn("function deleteEntitiesByKind(", src)
         self.assertIn("const DB_VERSION = 1;", src)
         self.assertIn("keyPath: ['kind', 'id']", src)
-        self.assertIn("openCursor", src)
+        self.assertIn("function kindKeyRange(", src)
+
+    def test_every_write_commits_through_one_transaction(self):
+        src = _read(_STORE)
+        # One writer: every write and every reconciliation unit commits
+        # through `commit`, the one readwrite transaction of this store.
+        self.assertEqual(src.count("'readwrite'"), 2)  # commit() and the epoch fence
+        self.assertIn("function commit(reads, ops)", src)
+        self.assertIn("function unit()", src)
+
+    def test_unit_node_selftest(self):
+        proc = subprocess.run(
+            ["node", _UNIT_RUNNER],
+            cwd=_PROJECT_DIR,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+            timeout=120,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
+        self.assertIn("offline store unit checks passed", proc.stdout)
 
     def test_node_selftest(self):
         node = shutil.which("node")
