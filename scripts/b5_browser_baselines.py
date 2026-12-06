@@ -26,6 +26,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse, urlunparse
@@ -342,6 +343,7 @@ def _http_json(method: str, url: str, payload=None, timeout: float = 60.0):
             _http_json("GET", origin + "/api/session", timeout=timeout)
         if _LIBRARY_EPOCH is not None:
             headers["PRKS-Library-Epoch"] = _LIBRARY_EPOCH
+        headers["PRKS-Request-Key"] = str(uuid.uuid4())
     req = urllib.request.Request(
         _assert_loopback_http_url(url), data=data, method=method, headers=headers
     )

@@ -35,7 +35,7 @@ from backend.api_contract.organization import (
 )
 from backend.web.etags import etag_for_representation
 from backend.web.http import Request, Response, json_response
-from backend.web.routing import route
+from backend.web.routing import Outcome, route
 
 
 def list_tags(req: Request) -> Response:
@@ -188,22 +188,22 @@ ROUTES = (
     route("GET", "/api/tags", list_tags, contract=revalidated(
         "listTags", "Every Tag with its aliases, by name", _TAG, TagCatalog,
         "Every Tag; with ``used`` the Tags in use and their counts.", params=(_USED,))),
-    route("POST", "/api/tags", create, contract=Operation(
+    route("POST", "/api/tags", create, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "createTag", "Create a Tag, or recolour the one holding the name", _TAG,
         {200: ok(TagCreated, "The Tag holding the name."), 400: _REFUSED},
         request=body(TagCreateRequest))),
-    route("POST", "/api/tags/merge", merge, contract=Operation(
+    route("POST", "/api/tags/merge", merge, outcome=Outcome.UNPROTECTED, contract=Operation(
         "mergeTags", "Move a Tag's links to another and keep its name as an alias", _TAG,
         {200: ok(TagMerged, "Merged; the affected owners are listed."), 400: _REFUSED},
         request=body(TagMergeRequest))),
-    route("DELETE", "/api/tags/{tag_id}", delete, contract=Operation(
+    route("DELETE", "/api/tags/{tag_id}", delete, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deleteTag", "Delete a Tag with its links and aliases", _TAG,
         {200: ok(TagDeleted, "Deleted; the affected owners are listed."),
          400: error("A blank tag id."), 404: error("No Tag with that id.")})),
-    route("POST", "/api/tags/{tag_id}/aliases", add_alias, contract=Operation(
+    route("POST", "/api/tags/{tag_id}/aliases", add_alias, outcome=Outcome.UNPROTECTED, contract=Operation(
         "addTagAlias", "Add an alias to a Tag", _TAG,
         {200: ok(Done, "Added."), 400: _REFUSED}, request=body(TagAliasRequest))),
-    route("DELETE", "/api/tags/{tag_id}/aliases", delete_alias, contract=Operation(
+    route("DELETE", "/api/tags/{tag_id}/aliases", delete_alias, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deleteTagAlias", "Remove a Tag's alias", _TAG,
         {200: ok(Done, "Removed."), 400: error("No ``alias``."), 404: error("The Tag has no such alias.")},
         params=(Param("alias", required=True, description="The alias to remove, by its identity key."),))),
@@ -211,9 +211,9 @@ ROUTES = (
           contract=_options("getWorkTagOptions", "Work", WorkTagOptions)),
     route("GET", "/api/folders/{owner_id}/tag-options", folder_tag_options,
           contract=_options("getFolderTagOptions", "Folder", FolderTagOptions)),
-    route("POST", "/api/works/{owner_id}/tags", tag_work, contract=_link("tagWork", "Work")),
-    route("POST", "/api/folders/{owner_id}/tags", tag_folder, contract=_link("tagFolder", "Folder")),
-    route("DELETE", "/api/works/{owner_id}/tags/{tag_id}", untag_work, contract=_unlink("untagWork", "Work")),
+    route("POST", "/api/works/{owner_id}/tags", tag_work, outcome=Outcome.UNPROTECTED, contract=_link("tagWork", "Work")),
+    route("POST", "/api/folders/{owner_id}/tags", tag_folder, outcome=Outcome.UNPROTECTED, contract=_link("tagFolder", "Folder")),
+    route("DELETE", "/api/works/{owner_id}/tags/{tag_id}", untag_work, outcome=Outcome.IDEMPOTENT, contract=_unlink("untagWork", "Work")),
     route("DELETE", "/api/folders/{owner_id}/tags/{tag_id}", untag_folder,
-          contract=_unlink("untagFolder", "Folder")),
+          outcome=Outcome.IDEMPOTENT, contract=_unlink("untagFolder", "Folder")),
 )

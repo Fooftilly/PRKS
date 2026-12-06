@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import uuid
 from typing import Any, Optional
 
 from tests.pg.http_fixtures import Response
@@ -91,7 +92,8 @@ class TrustBoundaryTests(ProcessingHttpTestCase):
     def test_a_same_origin_json_post_is_served(self) -> None:
         for host in (f"localhost:{self.port}", f"127.0.0.1:{self.port}"):
             with self.subTest(host=host):
-                res = self.raw("POST", "/api/works", [JSON], self.body("Trust Same Origin " + host),
+                res = self.raw("POST", "/api/works", [JSON, ("PRKS-Request-Key", str(uuid.uuid4()))],
+                               self.body("Trust Same Origin " + host),
                                host=host, origin="http://" + host)
                 self.assertEqual(res.status, 200, res.raw)
                 self.assertTrue(res.body.get("id"))

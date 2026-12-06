@@ -141,14 +141,14 @@ describe('Merge dialog', () => {
     confirm().click()
     await flush()
     const [, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit]
-    const body = JSON.parse(String(init.body)) as { attempt_id: string }
-    expect(body).toEqual({
+    expect(JSON.parse(String(init.body))).toEqual({
       target_work_id: TARGET.id,
       plan_token: 'a'.repeat(64),
       choices: { folder: 'target', 'note:research': 'both', 'version:MF-11111111:title': 'target' },
-      attempt_id: expect.any(String),
     })
-    const attempt = { work_id: SOURCE.id, target_work_id: TARGET.id, attempt_id: body.attempt_id }
+    const key = (init.headers as Record<string, string>)['PRKS-Request-Key']
+    expect(key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    const attempt = { work_id: SOURCE.id, target_work_id: TARGET.id, attempt_id: key }
     expect(stubs().prksOfflineBeginMerge).toHaveBeenCalledWith(attempt)
     expect(stubs().prksOfflineCommitMerge).toHaveBeenCalledWith(attempt)
     expect(stubs().prksOfflineSettleMergedWork).not.toHaveBeenCalled()
@@ -313,7 +313,7 @@ describe('Merge dialog', () => {
   it('drops the attempt after a refusal, and holds it when the answer was lost', async () => {
     const attemptOf = (init: RequestInit): unknown => ({
       work_id: SOURCE.id, target_work_id: TARGET.id,
-      attempt_id: (JSON.parse(String(init.body)) as { attempt_id: string }).attempt_id,
+      attempt_id: (init.headers as Record<string, string>)['PRKS-Request-Key'],
     })
     await open()
     answers.push({ status: 200, body: previewPayload({ choices: [] }) })

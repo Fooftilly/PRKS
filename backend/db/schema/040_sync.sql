@@ -37,13 +37,21 @@ CREATE TABLE prks.sync_operations (
 );
 CREATE INDEX sync_operations_device ON prks.sync_operations (device_id, applied_at);
 
--- A Work or Person merge request names its attempt. The merge writes `merged`
--- in its own transaction; a client that lost the answer writes `closed`. The
--- first writer wins, so a closed attempt never commits.
-CREATE TABLE prks.merge_attempts (
-  library_id text NOT NULL REFERENCES prks.libraries ON DELETE CASCADE,
-  attempt_id uuid NOT NULL,
-  outcome    text NOT NULL CHECK (outcome IN ('merged', 'closed')),
-  decided_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (library_id, attempt_id)
+-- The outcome of a keyed mutation (#822, backend/domain/request_outcomes.py).
+-- The request claims its key in the transaction of its effect and stores its
+-- answer there; a client that lost the answer closes the key. The first
+-- writer wins, so a closed key never commits and a committed key keeps its
+-- answer. Work ids in an answer are not foreign keys: the answer stays the
+-- same after a Work is merged or deleted.
+CREATE TABLE prks.request_outcomes (
+  library_id     text NOT NULL REFERENCES prks.libraries ON DELETE CASCADE,
+  request_key    uuid NOT NULL,
+  user_id        text NOT NULL REFERENCES prks.users,
+  outcome        text NOT NULL CHECK (outcome IN ('committed', 'closed')),
+  route          text,
+  request_sha256 text CHECK (request_sha256 ~ '^[0-9a-f]{64}$'),
+  response       jsonb CHECK (jsonb_typeof(response) = 'object'),
+  decided_at     timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (library_id, request_key),
+  CHECK ((outcome = 'committed') = (route IS NOT NULL AND request_sha256 IS NOT NULL AND response IS NOT NULL))
 );

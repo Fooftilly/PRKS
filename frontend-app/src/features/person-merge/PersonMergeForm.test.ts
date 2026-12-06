@@ -148,10 +148,10 @@ describe('Person merge dialog', () => {
     confirm().click()
     await flush()
     const [, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit]
-    const body = JSON.parse(String(init.body)) as { attempt_id: string }
-    expect(body).toEqual({ target_person_id: TARGET.id, plan_token: 'a'.repeat(64), attempt_id: expect.any(String) })
-    expect(body.attempt_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
-    const attempt = { person_id: SOURCE.id, target_person_id: TARGET.id, attempt_id: body.attempt_id }
+    expect(JSON.parse(String(init.body))).toEqual({ target_person_id: TARGET.id, plan_token: 'a'.repeat(64) })
+    const key = (init.headers as Record<string, string>)['PRKS-Request-Key']
+    expect(key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    const attempt = { person_id: SOURCE.id, target_person_id: TARGET.id, attempt_id: key }
     expect(stubs().prksOfflineBeginMerge).toHaveBeenCalledWith(attempt)
     expect(stubs().prksOfflineCommitMerge).toHaveBeenCalledWith(attempt)
     expect(stubs().prksOfflineSettleMergedPerson).not.toHaveBeenCalled()
@@ -249,9 +249,8 @@ describe('Person merge dialog', () => {
   it('drops the attempt after a refusal, and holds it when the answer was lost', async () => {
     const sentAttempt = (call: number): unknown => ({
       person_id: SOURCE.id, target_person_id: TARGET.id,
-      attempt_id: (JSON.parse(String((fetchMock.mock.calls[call] as unknown as [string, RequestInit])[1].body)) as {
-        attempt_id: string
-      }).attempt_id,
+      attempt_id: ((fetchMock.mock.calls[call] as unknown as [string, RequestInit])[1].headers as
+        Record<string, string>)['PRKS-Request-Key'],
     })
     await open()
     answers.push({ status: 200, body: previewPayload() })
@@ -263,12 +262,12 @@ describe('Person merge dialog', () => {
     expect(stubs().prksOfflineSettleMergedPerson).not.toHaveBeenCalled()
     let lost: unknown = null
     fetchMock.mockImplementationOnce(async (_url: string, init: RequestInit) => {
-      lost = JSON.parse(String(init.body))
+      lost = (init.headers as Record<string, string>)['PRKS-Request-Key']
       throw new TypeError('Failed to fetch')
     })
     confirm().click()
     await flush()
-    const held = { person_id: SOURCE.id, target_person_id: TARGET.id, attempt_id: (lost as { attempt_id: string }).attempt_id }
+    const held = { person_id: SOURCE.id, target_person_id: TARGET.id, attempt_id: lost as unknown as string }
     expect(stubs().prksOfflineHoldMerge).toHaveBeenCalledWith(held)
     expect(held).not.toEqual(sentAttempt(1))
     expect(stubs().prksOfflineSettleMergedPerson).not.toHaveBeenCalled()

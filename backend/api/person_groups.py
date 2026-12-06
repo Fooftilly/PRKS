@@ -36,7 +36,7 @@ from backend.api_contract.people import (
     PersonMembershipState,
 )
 from backend.web.http import Request, Response, error_response, json_response
-from backend.web.routing import route
+from backend.web.routing import Outcome, route
 
 
 def catalog(req: Request) -> Response:
@@ -140,25 +140,25 @@ ROUTES = (
     route("GET", "/api/person-groups", catalog, contract=revalidated_read(
         "listPersonGroups", "Every Person group with its counts", _TAG, list[PersonGroupCard],
         "Every group, by name.")),
-    route("POST", "/api/person-groups", create, contract=Operation(
+    route("POST", "/api/person-groups", create, outcome=Outcome.UNPROTECTED, contract=Operation(
         "createPersonGroup", "Create a Person group", _TAG,
         {200: ok(Created, "Created."), 400: _REFUSED}, request=body(PersonGroupCreateRequest))),
     route("GET", "/api/person-groups/{group_id}", detail, contract=Operation(
         "getPersonGroup", "A group with its children, members and parent", _TAG,
         {200: ok(PersonGroupDetail, "The group."), 404: plain("No group with that id.")})),
-    route("PATCH", "/api/person-groups/{group_id}", update, contract=Operation(
+    route("PATCH", "/api/person-groups/{group_id}", update, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "updatePersonGroup", "Change a group's fields", _TAG,
         {200: ok(Done, "Updated."), 400: _REFUSED},
         request=body(PersonGroupPatch, "Left out: nothing changes.", required=False))),
-    route("DELETE", "/api/person-groups/{group_id}", delete, contract=Operation(
+    route("DELETE", "/api/person-groups/{group_id}", delete, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deletePersonGroup", "Delete a group", _TAG, {200: ok(Done, "Deleted."), 400: _REFUSED})),
     route("GET", "/api/person-groups/{group_id}/sync-state", sync_state, contract=revalidated_read(
         "getPersonGroupSyncState", "A group's field and membership revisions", _TAG, PersonGroupState,
         "The revisions only, tombstones included.", {404: error("No group with that id.")})),
-    route("POST", "/api/person-groups/{group_id}/members", add_member, contract=Operation(
+    route("POST", "/api/person-groups/{group_id}/members", add_member, outcome=Outcome.UNPROTECTED, contract=Operation(
         "addPersonGroupMember", "Put a Person in a group", _TAG,
         {200: ok(Done, "Added."), 400: _REFUSED}, request=body(GroupMemberRequest))),
-    route("DELETE", "/api/person-groups/{group_id}/members/{person_id}", remove_member, contract=Operation(
+    route("DELETE", "/api/person-groups/{group_id}/members/{person_id}", remove_member, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "removePersonGroupMember", "Take a Person out of a group", _TAG,
         {200: ok(Done, "Removed (or was not a member).")})),
     route("GET", "/api/persons/{person_id}/group-state", person_state, contract=revalidated_read(
