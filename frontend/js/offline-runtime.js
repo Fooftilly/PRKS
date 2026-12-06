@@ -269,6 +269,10 @@
          * @type {Map<string, { opId: string, generation: number }>}
          */
         const ackFences = new Map();
+        /** A relayed ACK whose check could not read the cache, by entity key.
+         * @type {Map<string, PrksSyncEvent>}
+         */
+        const pendingRelays = new Map();
         // A sweep of a whole kind (`dropStaleKinds`) stales records this
         // device cannot name. Every key of the kind is at least at its
         // floor, so a read started before the sweep cannot publish after
@@ -631,6 +635,8 @@
         async function readThroughEntity(kind, id, path, opts) {
             const options2 = opts && typeof opts === 'object' ? opts : {};
             const domain = options2.domain ? String(options2.domain) : '';
+            const settling = settlePendingRelay(kind, id);
+            if (settling) await settling;
             const coherenceToken = currentEntityGeneration(kind, id);
             const domainToken = currentDomainGeneration(domain);
             const connectionToken = connectivityGeneration;
@@ -760,6 +766,8 @@
          */
         async function peekEntity(kind, id) {
             if (!store || typeof store.getEntity !== 'function') return null;
+            const settling = settlePendingRelay(kind, id);
+            if (settling) await settling;
             const repairing = checkMergeRepairs();
             const known = repairing ? await repairing : true;
             if (!known || isEntityIneligible(kind, id)) return null;
@@ -3092,8 +3100,12 @@
             if (!op || op.operation !== 'SET_PLAYLIST_FIELD' || !result || !store) return false;
             const id = String(result.playlist_id);
             const bodyKey = entityKey('playlist', id);
+            const opId = String(op.op_id || '');
             const generation = currentEntityGeneration('playlist', id);
-            if (!ownsAckFence(bodyKey, String(op.op_id || ''), generation)) return false;
+            const stillFenced = () => currentEntityGeneration('playlist', id) === generation &&
+                ownsAckFence(bodyKey, opId, generation);
+            pendingRelays.delete(bodyKey);
+            if (!stillFenced()) return false;
             const write = playlistFieldWrite(result.field, op);
             if (!write) return false;
             const field = write.field;
@@ -3104,9 +3116,10 @@
                     ? await Promise.all([store.readEntity('playlist', id), store.readEntity('playlist-state', id)])
                     : await Promise.all([store.getEntity('playlist', id), store.getEntity('playlist-state', id)]);
             } catch (_e) {
+                if (stillFenced()) pendingRelays.set(bodyKey, event);
                 return false;
             }
-            if (!ownsAckFence(bodyKey, String(op.op_id || ''), generation)) return false;
+            if (!stillFenced()) return false;
             const [held, state] = snapshots;
             const entry = state && state.value && state.value.fields ? state.value.fields[field] : null;
             if (entry && superseded(result.server_revision, entry.revision)) return false;
@@ -3114,6 +3127,18 @@
             ackFences.delete(bodyKey);
             ineligibleEntities.delete(bodyKey);
             return true;
+        }
+
+        /**
+         * Checks again, before a read of the entity, a relayed ACK whose
+         * check could not read the cache.
+         * @param {string} kind
+         * @param {string} id
+         * @returns {Promise<boolean> | null}
+         */
+        function settlePendingRelay(kind, id) {
+            const pending = kind === 'playlist' ? pendingRelays.get(entityKey(kind, id)) : undefined;
+            return pending ? settleRelayedPlaylistField(pending).catch(() => false) : null;
         }
 
         /**
@@ -3177,6 +3202,11 @@
                     ackFences.set(bodyKey, { opId, generation: bodyToken });
                 }
             };
+            /* A retry of this operation that proves the body may serve it again. */
+            const fenceForRetry = function () {
+                fenceEntity('playlist', id);
+                ackFences.set(bodyKey, { opId, generation: currentEntityGeneration('playlist', id) });
+            };
             /** @type {PrksEntityEnvelope<PrksCachedEntity<'playlist'>> | null} */
             let held;
             try {
@@ -3221,8 +3251,7 @@
                 /* The body is the only list of members, so it stays for the retry. */
                 if (!worksDropped) {
                     if (!bodyWritten) {
-                        fenceEntity('playlist', id);
-                        ackFences.set(bodyKey, { opId, generation: currentEntityGeneration('playlist', id) });
+                        fenceForRetry();
                     } else {
                         keepAckFence();
                     }
@@ -3244,7 +3273,7 @@
                  * above. What it wrote is not judged yet: it stays for the
                  * retry. */
                 if (await store.deleteEntityIfHeld('playlist', id, held) === 'kept') keepAckFence();
-                else fenceEntity('playlist', id);
+                else fenceForRetry();
                 return false;
             }
             return await dropUnprovenEntity('playlist', id) && stale;

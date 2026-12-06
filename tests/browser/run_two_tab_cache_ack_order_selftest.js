@@ -652,7 +652,7 @@ async function playlistRenameRetryCannotReadTheDetail() {
  * Tab two retries it and retires it. Its relayed ACK lets tab one serve the
  * detail again, unless a later change fenced it. */
 async function playlistRenameRetriedInAnotherTab() {
-    const run = async ({ laterChange, otherOp }) => {
+    const run = async ({ laterChange, otherOp, changeDuringRead, readFailsOnce }) => {
         readOrder.install();
         const [one, two] = twoRuntimes([null, null]);
         const detail = title => ({ id: 'PL', title, description: '', items: [] });
@@ -661,7 +661,14 @@ async function playlistRenameRetriedInAnotherTab() {
             payload: { field: 'title', value: 'New' } });
         const readEntity = one.cache.readEntity.bind(one.cache);
         let replaced = false;
+        /** @type {null | (() => void)} */
+        let duringRead = null;
         one.cache.readEntity = async (kind, id) => {
+            if (duringRead && kind === 'playlist') {
+                const run = duringRead;
+                duringRead = null;
+                run();
+            }
             const held = await readEntity(kind, id);
             if (kind === 'playlist' && !replaced) {
                 replaced = true;
@@ -676,6 +683,13 @@ async function playlistRenameRetriedInAnotherTab() {
         assert.equal(await one.offline.peekEntity('playlist', 'PL'), null);
         assert.equal(await two.offline.reconcilePlaylistField(ack, op), true, 'tab two retires it');
         if (laterChange) one.offline.markEntityChanged('playlist', 'PL');
+        if (changeDuringRead) {
+            /* A later change whose delete fails: only its fence hides the old detail. */
+            const deleteEntity = one.cache.deleteEntity.bind(one.cache);
+            one.cache.deleteEntity = async (kind, id) => (kind === 'playlist' ? false : deleteEntity(kind, id));
+            duringRead = () => one.offline.markEntityChanged('playlist', 'PL');
+        }
+        if (readFailsOnce) duringRead = () => { throw new Error('aborted'); };
         const relayed = { acknowledged: ack, operation: op.operation, op: otherOp ? { ...op, op_id: 'op-other' } : op };
         await one.offline.settleRelayedPlaylistField({ relayed });
         return one.offline.peekEntity('playlist', 'PL');
@@ -684,6 +698,45 @@ async function playlistRenameRetriedInAnotherTab() {
         'the detail is served offline in tab one');
     assert.equal(await run({ laterChange: true }), null, 'a later change still hides it');
     assert.equal(await run({ otherOp: true }), null, 'another operation does not release the fence');
+    assert.equal(await run({ changeDuringRead: true }), null, 'a change during the check still hides it');
+    assert.deepEqual(await run({ readFailsOnce: true }), { id: 'PL', title: 'New', description: '', items: [] },
+        'a check that could not read the cache runs again at the next offline open');
+}
+
+/* A description edit: another tab caches the accepted text between the
+ * handler's read and write, and the conditional delete then fails. The retry
+ * proves the detail, and this tab serves it again. */
+async function playlistDetailDeleteFails() {
+    readOrder.install();
+    const [one, two] = twoRuntimes([null, null]);
+    const detail = description => ({ id: 'PL', title: 'T', description, items: [] });
+    await one.cache.putEntity('playlist', 'PL', detail('before'), '', readOrder.watermark());
+    const op = readOrder.operation({ op_id: 'op-describe', payload: { field: 'description', value: 'mine' } });
+    const readEntity = one.cache.readEntity.bind(one.cache);
+    let write = detail('mine');
+    one.cache.readEntity = async (kind, id) => {
+        const held = await readEntity(kind, id);
+        if (kind === 'playlist' && write) {
+            const next = write;
+            write = null;
+            assert.equal(await two.cache.putEntity('playlist', id, next, '', readOrder.watermark()), true);
+        }
+        return held;
+    };
+    const deleteEntityIfHeld = one.cache.deleteEntityIfHeld.bind(one.cache);
+    let failDelete = true;
+    one.cache.deleteEntityIfHeld = async (...args) => {
+        if (failDelete) {
+            failDelete = false;
+            return false;
+        }
+        return deleteEntityIfHeld(...args);
+    };
+    const ack = { playlist_id: 'PL', field: 'description', server_revision: 1, changed: true };
+    assert.equal(await one.offline.reconcilePlaylistField(ack, op), false, 'the operation stays queued');
+    assert.equal(await one.offline.peekEntity('playlist', 'PL'), null);
+    assert.equal(await one.offline.reconcilePlaylistField(ack, op), true);
+    assert.deepEqual(await one.offline.peekEntity('playlist', 'PL'), detail('mine'), 'the detail is served offline');
 }
 
 /* A playlist this device never cached completes: an absent row is not a failed read. */
@@ -764,6 +817,7 @@ async function main() {
     await playlistRenameScanFailsTwice();
     await playlistRenameRetryCannotReadTheDetail();
     await playlistRenameRetriedInAnotherTab();
+    await playlistDetailDeleteFails();
     await playlistRenameWithoutADetail();
     await projectionsDuringAckPatch();
     console.log('All ' + checks + ' two-tab cache ACK ordering checks passed');
