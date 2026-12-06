@@ -942,10 +942,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
         if (!Array.isArray(folderRows)) folderRows = [];
         if (status) status.textContent = message || 'Folder set.';
         if (typeof fetchWorkDetails === 'function') {
-            const _fw = await fetchWorkDetails(wid);
-            if (_fw && typeof prksOfflineCacheEntityIfCurrent === 'function') {
-                void prksOfflineCacheEntityIfCurrent('work', wid, _fw, coherenceToken);
-            }
+            const _fw = await fetchWorkDetails(wid, { coherenceToken });
             if (typeof prksApplyOwnedWorkEntity === 'function' && prksApplyOwnedWorkEntity(ctx, wid, _fw)) {
                 if (ctx && ctx.ui) ctx.ui.workFolderEditing = false;
                 const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
@@ -1035,10 +1032,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
             if (!folderStill()) return;
             if (status) status.textContent = 'Folder updated.';
             if (typeof fetchWorkDetails === 'function') {
-                const _uw = await fetchWorkDetails(wid);
-                if (_uw && typeof prksOfflineCacheEntityIfCurrent === 'function') {
-                    void prksOfflineCacheEntityIfCurrent('work', wid, _uw, coherenceToken);
-                }
+                const _uw = await fetchWorkDetails(wid, { coherenceToken });
                 if (typeof prksApplyOwnedWorkEntity === 'function' && prksApplyOwnedWorkEntity(ctx, wid, _uw)) {
                     if (ctx && ctx.ui) ctx.ui.workFolderEditing = false;
                     const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
@@ -1061,10 +1055,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
             hidden.value = '';
             if (status) status.textContent = 'Removed from folder.';
             if (typeof fetchWorkDetails === 'function') {
-                const _rw = await fetchWorkDetails(wid);
-                if (_rw && typeof prksOfflineCacheEntityIfCurrent === 'function') {
-                    void prksOfflineCacheEntityIfCurrent('work', wid, _rw, coherenceToken);
-                }
+                const _rw = await fetchWorkDetails(wid, { coherenceToken });
                 if (typeof prksApplyOwnedWorkEntity === 'function' && prksApplyOwnedWorkEntity(ctx, wid, _rw)) {
                     const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
                     if (focused && ctx && focused.tabId === ctx.tabId && typeof updatePanelContent === 'function') {

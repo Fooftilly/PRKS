@@ -103,6 +103,9 @@ a check with a write.
   Callers that cache a server answer outside `readThroughEntity` /
   `readThroughList` pass the mark they took before the request
   (`prksOfflineCacheServerEntity(kind, id, value, prksOfflineReadMark())`).
+  A Work refresh after a mutation uses
+  `fetchWorkDetails(id, { coherenceToken })`, which caches its answer this
+  way. A server answer cached without a mark is a write and fences reads.
 - A read sent after this page began dropping its entity
   (`markEntityChanged`) or sweeping its domain names every such deletion
   still pending in its mark (`afterSweeps`). Each deletion row and kind fence
