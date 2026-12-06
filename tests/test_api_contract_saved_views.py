@@ -6,7 +6,6 @@ import re
 import unittest
 from pathlib import Path
 
-from openapi_core import OpenAPI
 from pydantic import ValidationError
 
 from backend.api_contract.boundary import dump_response
@@ -19,6 +18,7 @@ from backend.api_contract.saved_views import (
     SavedViewSearch,
 )
 from backend.domain.saved_views.rules import saved_view_api_row
+from tests.openapi_api import served_openapi
 
 _ROOT = Path(__file__).resolve().parents[1]
 _CLIENT = _ROOT / "frontend-app" / "src" / "api" / "saved-views.ts"
@@ -49,7 +49,7 @@ class SavedViewsContractTests(unittest.TestCase):
 
     def test_openapi_core_accepts_the_document(self):
         document = openapi_document()
-        OpenAPI.from_dict(document)
+        served_openapi()
         self.assertLessEqual({"/api/saved-views", "/api/saved-views/{view_id}"}, set(document["paths"]))
 
     def test_domain_row_is_the_wire_row(self):
