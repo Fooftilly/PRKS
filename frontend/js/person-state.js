@@ -136,7 +136,7 @@
             }
             return { conflict: out };
         },
-        reconcile: data => root.prksOfflineReconcileDeletedPerson(data),
+        reconcile: (data, op) => root.prksOfflineReconcileDeletedPerson(data, op),
     };
 
     const handler = {

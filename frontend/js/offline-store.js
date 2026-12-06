@@ -14,8 +14,8 @@
  * (browser-scope.js). Without a scope the cache is unavailable.
  *
  * Schema (version 1):
- *   entities  -- keyPath ["kind", "id"]    envelope: { kind, id, value, cachedAt, readOrder, readStart, sourceRevision, libraryEpoch, version, fence, tombstone?, sweeps? }
- *   lists     -- keyPath "listKey"          envelope: { listKey, value, cachedAt, readOrder, readStart, sourceRevision, libraryEpoch, version, fence, tombstone?, sweeps? }
+ *   entities  -- keyPath ["kind", "id"]    envelope: { kind, id, value, cachedAt, readOrder, readStart, readClock, sourceRevision, libraryEpoch, version, fence, tombstone?, sweeps? }
+ *   lists     -- keyPath "listKey"          envelope: { listKey, value, cachedAt, readOrder, readStart, readClock, sourceRevision, libraryEpoch, version, fence, tombstone?, sweeps? }
  *   metadata  -- keyPath "key"               small operational key/value (no private content):
  *                                            library_epoch, cache_clock, cleared_fence, kind_fence:<kind>
  *
@@ -471,31 +471,34 @@
         /* Each deletion in a row appends its sweep, its own clock and the
          * fence it replaced. Older links fall off: a read that names one is
          * refused, which is safe. */
-        function chained(chain, sweep, prior, clock) {
+        function chained(chain, sweep, prior, clock, since) {
             const held = Array.isArray(chain) ? chain : [];
-            return held.concat([{ sweep: String(sweep), at: clock, prior: prior }]).slice(-SWEEP_CHAIN);
+            const link = { sweep: String(sweep), at: clock, prior: prior, since: isClock(since) ? since : null };
+            return held.concat([link]).slice(-SWEEP_CHAIN);
         }
 
         /* A GET sent after this page began deletions is newer than them: only
          * the fence before the first of them counts for it. Peeling stops at
          * a fence that another write set between two of those deletions. */
-        function peeled(chain, fence, sweeps) {
+        function peeled(chain, fence, sweeps, start) {
             const held = Array.isArray(chain) ? chain : [];
             let at = fence;
             for (let i = held.length - 1; i >= 0; i -= 1) {
                 const link = held[i];
-                if (sweeps.indexOf(link.sweep) === -1 || link.at !== at) break;
+                /* A read begun after a sweep's cutoff already holds its change. */
+                const newer = isClock(link.since) && isClock(start) && start > link.since;
+                if ((sweeps.indexOf(link.sweep) === -1 && !newer) || link.at !== at) break;
                 at = isClock(link.prior) ? link.prior : 0;
             }
             return at;
         }
 
-        function fenceBefore(row, sweeps) {
-            return row ? peeled(row.sweeps, fenceOf(row), sweeps) : 0;
+        function fenceBefore(row, sweeps, start) {
+            return row ? peeled(row.sweeps, fenceOf(row), sweeps, start) : 0;
         }
 
-        function kindFenceBefore(row, sweeps) {
-            return peeled(row && row.sweeps, clockOf(row), sweeps);
+        function kindFenceBefore(row, sweeps, start) {
+            return peeled(row && row.sweeps, clockOf(row), sweeps, start);
         }
 
         /** A value this page may read: its own epoch, and not a deletion mark. */
@@ -580,32 +583,43 @@
                  * read is provably later (#1658). */
                 async function refuses(op, held) {
                     const sweeps = Array.isArray(op.serverRead.afterSweeps) ? op.serverRead.afterSweeps : [];
-                    let fenced = Math.max(fenceBefore(held, sweeps), clockOf(await meta.get(META_CLEARED)));
-                    if (!op.list) {
-                        fenced = Math.max(fenced, kindFenceBefore(await meta.get(kindFenceKey(op.envelope.kind)), sweeps));
-                    }
                     const start = op.serverRead.cacheStart;
+                    let fenced = Math.max(fenceBefore(held, sweeps, start), clockOf(await meta.get(META_CLEARED)));
+                    if (!op.list) {
+                        fenced = Math.max(fenced,
+                            kindFenceBefore(await meta.get(kindFenceKey(op.envelope.kind)), sweeps, start));
+                    }
                     if (fenced > 0 && !(isClock(start) && start >= fenced)) return true;
                     return !!held && !held.tombstone && olderRead(op.envelope, held);
+                }
+
+                /* A sweep with a cutoff fences only reads begun up to it: a
+                 * later read already includes the change it stands for. */
+                function sweepFence(op, prior, clock) {
+                    return isClock(op.since) ? Math.min(clock, Math.max(prior, op.since + 1)) : clock;
                 }
 
                 async function apply(op, clock) {
                     if (op.type === 'sweep') {
                         const prior = await meta.get(kindFenceKey(op.kind));
-                        const rows = op.sweep ? await scanKind(entities, op.kind) : [];
+                        const scanned = op.sweep || isClock(op.since) ? await scanKind(entities, op.kind) : [];
+                        const kept = scanned.filter(row => readAfter(op.since, row));
+                        const rows = op.sweep ? scanned.filter(row => !kept.includes(row)) : [];
                         await sweepKind(entities, op.kind);
+                        for (const row of kept) await entities.put(row);
                         /* A read that names this sweep still answers to the
                          * fence of each row it deletes, and only for that row. */
                         for (const row of rows) {
                             const mark = deletionMark(entityEnvelope(row.kind, row.id, null, '', null));
-                            mark.sweeps = chained(row.sweeps, op.sweep, fenceOf(row), clock);
-                            mark.fence = clock;
+                            mark.fence = sweepFence(op, fenceOf(row), clock);
+                            mark.sweeps = chained(row.sweeps, op.sweep, fenceOf(row), mark.fence, op.since);
                             mark.version = clock;
                             mark.libraryEpoch = epoch;
                             await entities.put(mark);
                         }
-                        await meta.put({ key: kindFenceKey(op.kind), value: clock,
-                            sweeps: op.sweep ? chained(prior && prior.sweeps, op.sweep, clockOf(prior), clock) : [] });
+                        const fenced = sweepFence(op, clockOf(prior), clock);
+                        await meta.put({ key: kindFenceKey(op.kind), value: fenced,
+                            sweeps: op.sweep ? chained(prior && prior.sweeps, op.sweep, clockOf(prior), fenced, op.since) : [] });
                         return true;
                     }
                     if (op.type === 'clear') {
@@ -617,6 +631,7 @@
                     const target = op.list ? lists : entities;
                     const row = await target.get(op.key);
                     const held = current(row) ? row : null;
+                    if (op.envelope.tombstone && readAfter(op.since, held)) return false;
                     let envelope = op.envelope;
                     if (op.type === 'merge') {
                         const next = op.merge(live(held) ? held.value : null);
@@ -629,12 +644,23 @@
                             return false;
                         }
                         envelope.readStart = orderRecord(op.serverRead.start);
+                        /* The cache clock the read began at: it began after
+                         * every envelope with a version up to this one. */
+                        envelope.readClock = isClock(op.serverRead.cacheStart) ? op.serverRead.cacheStart : null;
                         envelope.fence = fenceOf(held);
                         if (held && held.sweeps) envelope.sweeps = held.sweeps;
                     } else {
-                        if (op.type === 'merge') envelope.readStart = live(held) ? held.readStart || null : null;
-                        if (op.sweep) envelope.sweeps = chained(held && held.sweeps, op.sweep, fenceOf(held), clock);
-                        envelope.fence = clock;
+                        /* A merge or a patch keeps the clock of the content it
+                         * builds on: the fields it did not change are that old. */
+                        const base = op.type === 'merge' && live(held) ? held : null;
+                        if (op.type === 'merge') envelope.readStart = base ? base.readStart || null : null;
+                        envelope.readClock = base ? (isClock(base.readClock) ? base.readClock : null)
+                            : op.readClock !== undefined ? op.readClock : clock;
+                        envelope.fence = envelope.tombstone ? sweepFence(op, fenceOf(held), clock) : clock;
+                        if (op.sweep) {
+                            envelope.sweeps = chained(held && held.sweeps, op.sweep, fenceOf(held), envelope.fence,
+                                envelope.tombstone ? op.since : null);
+                        }
                     }
                     envelope.version = clock;
                     envelope.libraryEpoch = epoch;
@@ -764,10 +790,25 @@
             return putOp(true, envelope.listKey, envelope, serverRead);
         }
 
-        /* `sweep` names the domain sweep the deletion belongs to. */
-        function listDelete(listKey, sweep) {
+        /* `sweep` names the domain sweep the deletion belongs to; `since` as for sweepOp. */
+        function listDelete(listKey, sweep, since) {
             const envelope = deletionMark(listEnvelope(listKey, null, '', null));
-            return Object.assign(putOp(true, String(listKey), envelope, null), { sweep: sweep || null });
+            return Object.assign(putOp(true, String(listKey), envelope, null),
+                { sweep: sweep || null, since: isClock(since) ? since : null });
+        }
+
+        /* `since`, when given, is the cache clock the sweep was asked for at:
+         * a server read begun after a later commit is newer than the change
+         * the sweep stands for, so it is kept. */
+        function sweepOp(kind, sweep, since) {
+            return { type: 'sweep', kind: String(kind), sweep: sweep ? String(sweep) : null,
+                since: isClock(since) ? since : null };
+        }
+
+        /** @param {unknown} since @param {any} row */
+        function readAfter(since, row) {
+            return isClock(since) && !!row && !row.tombstone && isClock(row.readClock) &&
+                isClock(row.version) && row.readClock > since && row.readClock < row.version;
         }
 
         /* A write on a page older than the cache is refused (false). A
@@ -794,8 +835,18 @@
          * Every other write is unconditional. A value an acknowledgement
          * produced MUST reach the cache: a skipped write would let its
          * operation retire with the cache unchanged. */
-        function putEntity(kind, id, value, sourceRevision, readOrder, serverRead) {
-            return commitOne(entityPut(kind, id, value, sourceRevision, readOrder, serverRead), false);
+        /* `basis`, when given, is the cached envelope `value` was patched from. */
+        function patchedFrom(op, basis) {
+            if (basis) {
+                op.readClock = isClock(basis.readClock) ? basis.readClock : null;
+                /* A unit hands the buffered envelope to its next patch. */
+                op.envelope.readClock = op.readClock;
+            }
+            return op;
+        }
+
+        function putEntity(kind, id, value, sourceRevision, readOrder, serverRead, basis) {
+            return commitOne(patchedFrom(entityPut(kind, id, value, sourceRevision, readOrder, serverRead), basis), false);
         }
 
         /**
@@ -851,13 +902,13 @@
          * of that kind begun before the sweep is not written after it.
          * Resolves true only when the sweep committed.
          */
-        function deleteEntitiesByKind(kind, sweep) {
-            return commitOne({ type: 'sweep', kind: String(kind), sweep: sweep ? String(sweep) : null }, true);
+        function deleteEntitiesByKind(kind, sweep, since) {
+            return commitOne(sweepOp(kind, sweep, since), true);
         }
 
-        /* `readOrder` and `serverRead` as for putEntity. */
-        function putList(listKey, value, sourceRevision, readOrder, serverRead) {
-            return commitOne(listPut(listKey, value, sourceRevision, readOrder, serverRead), false);
+        /* `readOrder`, `serverRead` and `basis` as for putEntity. */
+        function putList(listKey, value, sourceRevision, readOrder, serverRead, basis) {
+            return commitOne(patchedFrom(listPut(listKey, value, sourceRevision, readOrder, serverRead), basis), false);
         }
 
         function getList(listKey) {
@@ -868,8 +919,8 @@
             });
         }
 
-        function deleteList(listKey, sweep) {
-            return commitOne(listDelete(listKey, sweep), true);
+        function deleteList(listKey, sweep, since) {
+            return commitOne(listDelete(listKey, sweep, since), true);
         }
 
         /**
@@ -915,7 +966,9 @@
             /* What this unit wrote, by entry: an envelope, or null once deleted. */
             const written = new Map();
             const swept = new Set();
-            const after = [];
+            /** @type {Array<() => void> | null} */
+            let after = [];
+            let committed = false;
             let closed = false;
             /* A read that failed: the unit decided without it and cannot commit. */
             let broken = false;
@@ -1025,9 +1078,9 @@
                     });
                 },
 
-                putEntity(kind, id, value, sourceRevision, readOrder) {
+                putEntity(kind, id, value, sourceRevision, readOrder, _serverRead, basis) {
                     open();
-                    const op = entityPut(kind, id, value, sourceRevision, readOrder, null);
+                    const op = patchedFrom(entityPut(kind, id, value, sourceRevision, readOrder, null), basis);
                     return buffer(entityName(kind, id), op, op.envelope);
                 },
 
@@ -1037,7 +1090,7 @@
                     return api.getEntity(kind, id).then(function (held) {
                         const next = merge(held ? held.value : null);
                         if (next == null) return true;
-                        const op = entityPut(kind, id, next, '', readOrder, null);
+                        const op = patchedFrom(entityPut(kind, id, next, '', readOrder, null), held);
                         op.envelope.readStart = held ? held.readStart || null : null;
                         return buffer(entityName(kind, id), op, op.envelope);
                     });
@@ -1048,7 +1101,7 @@
                     return buffer(entityName(kind, id), entityDelete(kind, id, sweep), null);
                 },
 
-                deleteEntitiesByKind(kind, sweep) {
+                deleteEntitiesByKind(kind, sweep, since) {
                     open();
                     const wanted = String(kind);
                     swept.add(wanted);
@@ -1057,47 +1110,55 @@
                             written.delete(entry);
                         }
                     });
-                    ops.push({ type: 'sweep', kind: wanted, sweep: sweep ? String(sweep) : null });
+                    ops.push(sweepOp(wanted, sweep, since));
                     return Promise.resolve(true);
                 },
 
-                putList(listKey, value, sourceRevision, readOrder) {
+                putList(listKey, value, sourceRevision, readOrder, _serverRead, basis) {
                     open();
-                    const op = listPut(listKey, value, sourceRevision, readOrder, null);
+                    const op = patchedFrom(listPut(listKey, value, sourceRevision, readOrder, null), basis);
                     return buffer(listName(listKey), op, op.envelope);
                 },
 
-                deleteList(listKey, sweep) {
+                deleteList(listKey, sweep, since) {
                     open();
-                    return buffer(listName(listKey), listDelete(listKey, sweep), null);
+                    return buffer(listName(listKey), listDelete(listKey, sweep, since), null);
                 },
 
                 /** Runs `fn` once the unit committed, never otherwise. */
                 afterCommit(fn) {
-                    after.push(fn);
+                    if (after) after.push(fn);
+                    else if (committed) runAll([fn]);
                 },
 
                 /** @returns {Promise<'committed' | 'conflict' | 'newer' | 'failed'>} */
                 commit() {
                     open();
                     closed = true;
-                    if (broken) return Promise.resolve(FAILED);
-                    if (!ops.length && !reads.size) return Promise.resolve(COMMITTED).then(runAfter);
-                    return commit(Array.from(reads.values()), ops).then(function (outcome) {
-                        return outcome === COMMITTED ? runAfter(outcome) : outcome;
-                    });
+                    if (broken) return settle(FAILED);
+                    if (!ops.length && !reads.size) return settle(COMMITTED);
+                    return commit(Array.from(reads.values()), ops).then(settle);
                 },
             };
 
-            function runAfter(outcome) {
-                after.forEach(function (fn) {
+            /** @param {'committed' | 'conflict' | 'newer' | 'failed'} outcome */
+            function settle(outcome) {
+                const queued = after || [];
+                after = null;
+                committed = outcome === COMMITTED;
+                if (committed) runAll(queued);
+                return Promise.resolve(outcome);
+            }
+
+            /** @param {Array<() => void>} fns */
+            function runAll(fns) {
+                fns.forEach(function (fn) {
                     try {
                         fn();
                     } catch (_e) {
                         /* a follow-up never undoes the commit */
                     }
                 });
-                return outcome;
             }
 
             return api;

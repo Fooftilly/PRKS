@@ -923,7 +923,7 @@
             return CREATE_REFUSALS.indexOf(data.code) !== -1;
         },
         terminal: data => ({ conflict: { code: data.code } }),
-        reconcile: data => root.prksOfflineReconcileCreatedArgument(data),
+        reconcile: (data, op) => root.prksOfflineReconcileCreatedArgument(data, op),
         /* Refused construction cannot satisfy its field/source/target edits.
          * Mark those dependents terminally failed so unrelated Work deletion
          * cannot remain blocked behind an impossible pending source. */
@@ -1021,7 +1021,7 @@
             return data.code === 'ACKNOWLEDGED' && typeof data.changed === 'boolean';
         },
         terminal: data => ({ conflict: { code: data.code } }),
-        reconcile: data => root.prksOfflineReconcileDeletedArgument(data),
+        reconcile: (data, op) => root.prksOfflineReconcileDeletedArgument(data, op),
     };
 
     Object.assign(root, {

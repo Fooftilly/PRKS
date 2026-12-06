@@ -26,6 +26,7 @@ interface PrksEntityEnvelope<T = PrksRecord> {
   readonly cachedAt: number
   readonly readOrder?: PrksSyncOrder | null
   readonly readStart?: PrksSyncOrder | null
+  readonly readClock?: number | null
   readonly version?: number
   readonly fence?: number
 }
@@ -65,6 +66,7 @@ interface PrksListEnvelope<T = unknown> {
   readonly cachedAt: number
   readonly readOrder?: PrksSyncOrder | null
   readonly readStart?: PrksSyncOrder | null
+  readonly readClock?: number | null
   readonly version?: number
   readonly fence?: number
 }
@@ -74,7 +76,8 @@ interface PrksListEnvelope<T = unknown> {
 interface PrksOfflineStore {
   isAvailable(): Promise<boolean>
   getEntity<K extends string>(kind: K, id: string): Promise<PrksEntityEnvelope<PrksCachedEntity<K>> | null>
-  putEntity(kind: string, id: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, serverRead?: PrksServerRead): Promise<boolean>
+  /** `basis` is the cached envelope `value` was patched from; the write keeps its read clock. */
+  putEntity(kind: string, id: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, serverRead?: PrksServerRead, basis?: { readonly readClock?: number | null } | null): Promise<boolean>
   /** Writes `merge(held)` in the transaction that read `held`; null writes nothing. */
   updateEntity?<K extends string>(
     kind: K,
@@ -85,10 +88,10 @@ interface PrksOfflineStore {
   deleteEntity?(kind: string, id: string, sweep?: string): Promise<boolean>
   /** Null when the read failed. */
   getEntitiesByKind?<K extends string>(kind: K): Promise<PrksEntityEnvelope<PrksCachedEntity<K>>[] | null>
-  deleteEntitiesByKind(kind: string, sweep?: string): Promise<boolean>
+  deleteEntitiesByKind(kind: string, sweep?: string, since?: number | null): Promise<boolean>
   getList<T = unknown>(listKey: string): Promise<PrksListEnvelope<T> | null>
-  putList?(listKey: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, serverRead?: PrksServerRead): Promise<boolean>
-  deleteList?(listKey: string, sweep?: string): Promise<boolean>
+  putList?(listKey: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, serverRead?: PrksServerRead, basis?: { readonly readClock?: number | null } | null): Promise<boolean>
+  deleteList?(listKey: string, sweep?: string, since?: number | null): Promise<boolean>
   clearAll(): Promise<boolean>
   stats(): Promise<{ available: boolean; entityCount: number; listCount: number; approxBytes: number }>
   /** The shared cache clock; null when the cache cannot be read. */
@@ -111,7 +114,7 @@ interface PrksCacheUnit {
   getEntity<K extends string>(kind: K, id: string): Promise<PrksEntityEnvelope<PrksCachedEntity<K>> | null>
   getEntitiesByKind<K extends string>(kind: K): Promise<PrksEntityEnvelope<PrksCachedEntity<K>>[] | null>
   getList<T = unknown>(listKey: string): Promise<PrksListEnvelope<T> | null>
-  putEntity(kind: string, id: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null): Promise<boolean>
+  putEntity(kind: string, id: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, serverRead?: PrksServerRead | null, basis?: { readonly readClock?: number | null } | null): Promise<boolean>
   updateEntity<K extends string>(
     kind: K,
     id: string,
@@ -119,9 +122,9 @@ interface PrksCacheUnit {
     readOrder: PrksSyncOrder | null | undefined,
   ): Promise<unknown>
   deleteEntity(kind: string, id: string, sweep?: string): Promise<boolean>
-  deleteEntitiesByKind(kind: string, sweep?: string): Promise<boolean>
-  putList(listKey: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null): Promise<boolean>
-  deleteList(listKey: string, sweep?: string): Promise<boolean>
+  deleteEntitiesByKind(kind: string, sweep?: string, since?: number | null): Promise<boolean>
+  putList(listKey: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, serverRead?: PrksServerRead | null, basis?: { readonly readClock?: number | null } | null): Promise<boolean>
+  deleteList(listKey: string, sweep?: string, since?: number | null): Promise<boolean>
   /** Runs `fn` after the commit, never when it does not commit. */
   afterCommit(fn: () => void): void
   commit(): Promise<PrksCacheUnitOutcome>
@@ -161,6 +164,8 @@ interface PrksRequestPolicy {
 interface PrksDomainSpec {
   entityKinds?: readonly string[]
   listKeys?: readonly string[]
+  /** The cache clock a sweep keeps server reads begun after; null keeps none. */
+  since?: number | null
 }
 
 /** A Work merge `{work_id, target_work_id}` or a Person merge
@@ -420,6 +425,11 @@ interface PrksConceptState extends PrksFieldRevisions {
 }
 interface PrksPlaylistState extends PrksFieldRevisions {
   order_revision?: number
+}
+/** One Person Group membership, as either membership projection records it. */
+interface PrksMembershipPair {
+  revision: number
+  present?: boolean
 }
 interface PrksPersonGroupState extends PrksFieldRevisions {
   members?: { person_id: string; revision: number; present: boolean }[]
