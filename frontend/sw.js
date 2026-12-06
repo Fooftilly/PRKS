@@ -126,12 +126,12 @@
         '/vendor/codemirror/show-hint.css',
         // <script src> in index.html, in source order
         '/js/i18n.js',
-        '/js/i18n-english.js',
         '/vendor/codemirror/codemirror.js',
         '/vendor/codemirror/show-hint.js',
         '/vendor/easymde/easymde.min.js',
         '/vendor/dompurify/purify.min.js',
         '/js/markdown-sanitize.js',
+        '/js/i18n-english.js',
         '/vendor/lucide/lucide.min.js',
         '/js/icons.js',
         '/js/date-format.js',

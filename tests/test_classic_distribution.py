@@ -1,8 +1,10 @@
 """Deterministic production classic-script package and offline-cache contracts."""
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 
@@ -65,6 +67,34 @@ class ClassicDistributionTests(unittest.TestCase):
         self.assertIn(f"'{HEAD_BUNDLE}',", worker)
         self.assertIn(f"'{BODY_BUNDLE}',", worker)
         self.assertIn("const CLASSIC_BUNDLE_REVISION = '", worker)
+
+    def test_body_bundle_carries_the_english_fallback_for_a_cached_head(self):
+        _html, bundles, _worker = render_assets(ROOT)
+        body = bundles[BODY_BUNDLE]
+        marker = "/* bundled source: /js/i18n-english.js */"
+        self.assertEqual(re.findall(r"/\* bundled source: (\S+) \*/", body)[0], "/js/i18n-english.js")
+        self.assertNotIn(marker, bundles[HEAD_BUNDLE])
+        fallback = body.split(marker, 1)[1].split("/* bundled source:", 1)[0]
+        older_head = (
+            "const vm = require('vm');"
+            "const runtime = { t: (key) => key };"
+            "const context = vm.createContext({ prksI18n: runtime, Intl });"
+            "vm.runInContext(process.argv[1], context);"
+            "process.stdout.write(JSON.stringify(["
+            "runtime.t('dialogs.deleteAnnotation.message'),"
+            "runtime.t('folders.panel.parent', { folder: 'Papers' })]));"
+        )
+        proc = subprocess.run(
+            ["node", "-e", older_head, fallback], capture_output=True, text=True, timeout=60, check=False
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        english = ROOT / "frontend-app/src/i18n/locales/en"
+        dialogs = json.loads((english / "dialogs.json").read_text(encoding="utf-8"))
+        folders = json.loads((english / "folders.json").read_text(encoding="utf-8"))
+        self.assertEqual(json.loads(proc.stdout), [
+            dialogs["deleteAnnotation"]["message"],
+            folders["panel"]["parent"].replace("{{folder}}", "Papers"),
+        ])
 
     def test_distribution_is_repeatable_and_preserves_the_source(self):
         with tempfile.TemporaryDirectory() as td:
