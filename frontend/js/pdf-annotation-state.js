@@ -241,7 +241,7 @@
     function pdfAnnotationBaseUnavailable() {
         return {
             code: 'base_unavailable',
-            message: 'This annotation has no synchronized base on this device yet.',
+            message: root.prksI18n.t('sync.annotationNoBase'),
         };
     }
 

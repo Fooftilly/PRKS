@@ -5031,7 +5031,7 @@
         function guardMutation(message) {
             if (!isMutationBlocked()) return false;
             if (typeof root.prksAlertMessage === 'function') {
-                root.prksAlertMessage(message || 'This change requires a connection to PRKS.', 'Offline');
+                root.prksAlertMessage(message || root.prksI18n.t('localSave.offlineRequired'), root.prksI18n.t('shell.ribbon.offline'));
             }
             return true;
         }

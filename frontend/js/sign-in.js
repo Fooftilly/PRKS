@@ -24,6 +24,7 @@
  */
 (function (root) {
     'use strict';
+    const T = (key, params) => root.prksI18n.t(key, params);
 
     const DIALOG_ID = 'prks-sign-in';
     const BACKDROP_ID = 'prks-sign-in-backdrop';
@@ -34,15 +35,15 @@
         if (result.status === 429) {
             const wait = result.retryAfter;
             return wait
-                ? 'Too many sign-in attempts. Try again in ' + wait + (wait === 1 ? ' second.' : ' seconds.')
-                : 'Too many sign-in attempts. Try again later.';
+                ? T('signIn.throttledWait', { count: wait })
+                : T('signIn.throttled');
         }
-        if (result.error === 'invalid_credentials') return 'The login or password is not right.';
+        if (result.error === 'invalid_credentials') return T('signIn.invalidCredentials');
         if (result.error === 'unreachable' || result.error === 'unavailable') {
-            return 'PRKS did not answer. Check that it is running, then try again.';
+            return T('signIn.unreachable');
         }
-        if (result.error === 'invalid_request') return 'Enter a login and a password.';
-        return 'PRKS could not sign you in. Try again.';
+        if (result.error === 'invalid_request') return T('signIn.missing');
+        return T('signIn.failed');
     }
 
     function element(doc, tag, attrs, text) {
@@ -80,7 +81,7 @@
             'aria-labelledby': DIALOG_ID + '-title',
         });
         const header = element(doc, 'div', { class: 'modal-header' });
-        header.appendChild(element(doc, 'h3', { id: DIALOG_ID + '-title' }, 'Sign in to PRKS'));
+        header.appendChild(element(doc, 'h3', { id: DIALOG_ID + '-title' }, T('signIn.title')));
         dialog.appendChild(header);
 
         const body = element(doc, 'div', { class: 'modal-body' });
@@ -104,8 +105,8 @@
             form.appendChild(wrap);
             return input;
         }
-        const login = field(DIALOG_ID + '-login', 'Login', 'text', 'username');
-        const password = field(DIALOG_ID + '-password', 'Password', 'password', 'current-password');
+        const login = field(DIALOG_ID + '-login', T('signIn.login'), 'text', 'username');
+        const password = field(DIALOG_ID + '-password', T('signIn.password'), 'password', 'current-password');
         login.setAttribute('autocapitalize', 'none');
 
         const error = element(doc, 'p', {
@@ -118,7 +119,7 @@
         form.appendChild(error);
 
         const actions = element(doc, 'div', { class: 'prks-form-actions' });
-        const button = element(doc, 'button', { type: 'submit', class: 'prks-btn prks-btn--primary' }, 'Sign in');
+        const button = element(doc, 'button', { type: 'submit', class: 'prks-btn prks-btn--primary' }, T('signIn.submit'));
         actions.appendChild(button);
         form.appendChild(actions);
         body.appendChild(form);
@@ -150,7 +151,7 @@
         function setBusy(busy) {
             const helper = (win && win.prksSetButtonBusy) || root.prksSetButtonBusy;
             if (typeof helper === 'function') {
-                helper(button, busy, { busyLabel: 'Signing in…' });
+                helper(button, busy, { busyLabel: T('signIn.busy') });
                 return;
             }
             button.disabled = busy;
@@ -162,7 +163,7 @@
         function submit() {
             if (pending) return Promise.resolve(null);
             if (!login.value || !password.value) {
-                showError('Enter a login and a password.');
+                showError(T('signIn.missing'));
                 (login.value ? password : login).focus();
                 return Promise.resolve(null);
             }

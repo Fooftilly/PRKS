@@ -9,13 +9,14 @@
  */
 (function (root) {
     'use strict';
+    const T = (key, params) => root.prksI18n.t(key, params);
 
     async function promptArgumentName(kindName, title) {
         const isStance = kindName === 'stance';
         if (typeof root.prksPromptTextDialog !== 'function') return null;
         const name = await root.prksPromptTextDialog({
-            title: title || (isStance ? 'New Stance' : 'New Argument'),
-            okLabel: 'Create',
+            title: title || (isStance ? T('arguments.index.newStance') : T('arguments.index.newArgument')),
+            okLabel: T('arguments.dialog.create'),
         });
         if (name == null || !String(name).trim()) return null;
         return String(name).trim();
@@ -44,7 +45,7 @@
         } catch (err) {
             if (typeof root.prksAlertDialog === 'function') {
                 await root.prksAlertDialog({
-                    title: 'Could not create',
+                    title: T('arguments.dialog.couldNotCreateAny'),
                     message: (err && err.message) || '',
                 });
             }

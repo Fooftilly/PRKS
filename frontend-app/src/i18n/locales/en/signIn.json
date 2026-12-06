@@ -1,0 +1,14 @@
+{
+  "title": "Sign in to PRKS",
+  "login": "Login",
+  "password": "Password",
+  "submit": "Sign in",
+  "busy": "Signing in…",
+  "throttledWait_one": "Too many sign-in attempts. Try again in {{count}} second.",
+  "throttledWait_other": "Too many sign-in attempts. Try again in {{count}} seconds.",
+  "throttled": "Too many sign-in attempts. Try again later.",
+  "invalidCredentials": "The login or password is not right.",
+  "unreachable": "PRKS did not answer. Check that it is running, then try again.",
+  "missing": "Enter a login and a password.",
+  "failed": "PRKS could not sign you in. Try again."
+}

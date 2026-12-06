@@ -1,0 +1,73 @@
+{
+  "dependencyFailed": "A change this one depends on could not be saved.",
+  "folder": {
+    "scopeBusy": "Part of this folder is syncing or needs a decision. Try again shortly.",
+    "deleted": "This folder is being deleted, so it cannot be changed.",
+    "invalid": "That is not a valid folder change.",
+    "failed": {
+      "moveFile": "Could not move this file locally. Please retry.",
+      "create": "Could not create this folder locally. Please retry.",
+      "save": "Could not save this folder locally. Please retry.",
+      "delete": "Could not delete this folder locally. Please retry."
+    }
+  },
+  "concept": {
+    "scopeBusy": "Part of this concept is syncing or needs a decision. Try again shortly.",
+    "deleted": "This concept is being deleted, so it cannot be changed.",
+    "invalid": "That is not a valid concept change.",
+    "failed": {
+      "create": "Could not create this concept locally. Please retry.",
+      "save": "Could not save this concept locally. Please retry.",
+      "rename": "Could not rename this concept locally. Please retry.",
+      "delete": "Could not delete this concept locally. Please retry.",
+      "reparent": "Could not reparent this concept locally. Please retry.",
+      "aliases": "Could not save these aliases locally. Please retry."
+    }
+  },
+  "position": {
+    "scopeBusy": "Part of this position is syncing or needs a decision. Try again shortly.",
+    "deleted": "This position is being deleted, so it cannot be changed.",
+    "invalid": "That is not a valid position change.",
+    "failed": {
+      "create": "Could not create this position locally. Please retry.",
+      "save": "Could not save this position locally. Please retry.",
+      "delete": "Could not delete this position locally. Please retry."
+    }
+  },
+  "argument": {
+    "scopeBusy": "That part of this Argument is syncing or needs a decision. Try again shortly.",
+    "deleted": "This Argument is being deleted, so it cannot be changed.",
+    "invalid": "That is not a valid Argument change.",
+    "workNotFound": "One source Work no longer exists on PRKS.",
+    "positionNotFound": "One target Position no longer exists on PRKS.",
+    "targetNotFound": "One target Argument no longer exists on PRKS.",
+    "invalidVerdict": "One selected verdict is no longer available.",
+    "cycle": "Those targets would create an Argument response cycle.",
+    "inUse": "Research notes still mention this Argument.",
+    "targeted": "Another Argument still targets this Argument.",
+    "notFound": "This Argument no longer exists on PRKS.",
+    "revisionConflict": "This part changed on another device and needs a decision.",
+    "futureRevision": "This device has a newer revision than PRKS can accept.",
+    "failed": {
+      "create": "Could not create this Argument locally. Please retry.",
+      "save": "Could not save this Argument locally. Please retry.",
+      "delete": "Could not delete this Argument locally. Please retry.",
+      "sources": "Could not save these sources locally. Please retry.",
+      "targets": "Could not save these targets locally. Please retry."
+    }
+  },
+  "playlist": {
+    "scopeBusy": "Part of this playlist is syncing or needs a decision. Try again shortly.",
+    "deleted": "This playlist is being deleted, so it cannot be changed.",
+    "invalid": "That is not a valid playlist change.",
+    "notPrepared": "This playlist cannot be changed offline yet. Open it once while connected to PRKS so its synchronization state is prepared.",
+    "videoNotPrepared": "This video cannot be added to a playlist offline yet. Open it once while connected to PRKS so its synchronization state is prepared.",
+    "failed": {
+      "save": "Could not save this playlist locally. Please retry.",
+      "membership": "Could not change this video’s playlist locally. Please retry.",
+      "reorder": "Could not reorder this playlist locally. Please retry.",
+      "delete": "Could not delete this playlist locally. Please retry."
+    }
+  },
+  "offlineRequired": "This change requires a connection to PRKS."
+}

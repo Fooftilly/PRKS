@@ -4,12 +4,15 @@
 const assert = require('assert');
 const path = require('path');
 
+require(path.join(__dirname, '../../frontend/js/i18n.js'));
+
 const conceptsPath = path.join(__dirname, '../../frontend/js/components/concepts.js');
 
 function loadApi(root) {
     const prevWindow = global.window;
     const prevDocument = global.document;
     const prevEasyMDE = global.EasyMDE;
+    root.prksI18n = root.prksI18n || globalThis.prksI18n;
     global.window = root;
     global.document = {
         createElement: () => ({ hidden: false, appendChild: () => {} }),

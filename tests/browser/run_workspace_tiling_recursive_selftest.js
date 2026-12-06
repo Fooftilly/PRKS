@@ -11,6 +11,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+require('../../frontend/js/i18n.js');
 
 const rootDir = path.resolve(__dirname, '../..');
 const tilingSrc = fs.readFileSync(
@@ -381,6 +382,7 @@ function makeSandbox() {
     const nestedRatios = Object.create(null);
 
     const sandbox = {
+        prksI18n: globalThis.prksI18n,
         window: {},
         document: dom.documentMock,
         ResizeObserver: FakeRO,

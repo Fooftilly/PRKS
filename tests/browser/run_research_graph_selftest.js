@@ -5,6 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const vm = require('vm');
 
+require(path.join(__dirname, '..', '..', 'frontend', 'js', 'i18n.js'));
 const ownerResource = require(path.join(__dirname, '..', '..', 'frontend', 'js', 'owner-resource.js'));
 
 function record(rows, name, ok, detail) {
@@ -208,6 +209,7 @@ const resizeObservers = [];
 let nextFrameId = 1;
 
 const sandbox = {
+    prksI18n: globalThis.prksI18n,
     window: {},
     global: {},
     module: { exports: {} },

@@ -7,6 +7,12 @@
  */
 (function (root) {
     'use strict';
+    const T = (key, params) => root.prksI18n.t(key, params);
+    const ROLE_KEYS = {
+        main: 'workspaces.overview.role.main',
+        split: 'workspaces.overview.role.split',
+        parked: 'workspaces.overview.role.parked',
+    };
 
     const POPOVER_ID = 'prks-workspace-overview';
     const BTN_ID = 'prks-workspace-overview-btn';
@@ -65,13 +71,13 @@
 
     function buildBodyHtml(snap) {
         if (!snap) {
-            return '<p class="meta-row">Workspace not ready.</p>';
+            return '<p class="meta-row">' + esc(T('workspaces.overview.notReady')) + '</p>';
         }
         const visual =
             typeof root.prksWorkspaceVisualTiled === 'function'
                 ? !!root.prksWorkspaceVisualTiled()
                 : snap.mode === 'tiled';
-        const mode = visual ? 'Split view' : 'Stacked';
+        const mode = visual ? T('workspaces.overview.split') : T('workspaces.overview.stacked');
         const visibleIds = collectVisibleTabIds(snap);
         const visibleSet = {};
         visibleIds.forEach(function (id) {
@@ -86,7 +92,7 @@
         let rows = '';
         function row(tab, role) {
             if (!tab) return '';
-            const title = String(tab.title || tab.route || 'Untitled').trim() || 'Untitled';
+            const title = String(tab.title || tab.route || '').trim() || T('common.untitled');
             const hash = String(tab.route || tab.hash || '').trim();
             const focused = String(snap.focusedTabId) === String(tab.id);
             const cls =
@@ -100,7 +106,7 @@
                 esc(String(tab.id)) +
                 '">' +
                 '<span class="prks-workspace-overview__role">' +
-                esc(role) +
+                esc(T(ROLE_KEYS[role])) +
                 '</span>' +
                 '<span class="prks-workspace-overview__title">' +
                 esc(title) +
@@ -113,22 +119,22 @@
         }
 
         const main = tabById(snap, snap.mainTabId);
-        rows += row(main, 'Main');
+        rows += row(main, 'main');
         visibleIds.forEach(function (id) {
             if (String(id) === String(snap.mainTabId)) return;
-            rows += row(tabById(snap, id), 'Split');
+            rows += row(tabById(snap, id), 'split');
         });
 
         let parkedHtml = '';
         if (parked.length) {
             parkedHtml =
                 '<div class="prks-workspace-overview__section">' +
-                '<p class="prks-workspace-overview__section-label">Parked · ' +
-                parked.length +
+                '<p class="prks-workspace-overview__section-label">' +
+                esc(T('workspaces.overview.parked', { count: parked.length })) +
                 '</p>' +
                 parked
                     .map(function (t) {
-                        return row(t, 'Parked');
+                        return row(t, 'parked');
                     })
                     .join('') +
                 '</div>';
@@ -139,13 +145,11 @@
                 ? root.prksPageSummaryHtml({
                       parts: [
                           mode,
-                          visibleIds.length +
-                              (visibleIds.length === 1 ? ' visible pane' : ' visible panes'),
+                          T('workspaces.overview.visible', { count: visibleIds.length }),
                           remaining
-                              ? remaining + ' of ' + maxVisible + ' remaining'
-                              : 'pane cap reached',
-                          (snap.tabs || []).length +
-                              ((snap.tabs || []).length === 1 ? ' tab' : ' tabs'),
+                              ? T('workspaces.overview.remaining', { remaining: remaining, max: maxVisible })
+                              : T('workspaces.overview.capReached'),
+                          T('workspaces.overview.tabs', { count: (snap.tabs || []).length }),
                       ],
                   })
                 : '';
@@ -153,7 +157,7 @@
         return (
             summary +
             '<div class="prks-workspace-overview__section">' +
-            '<p class="prks-workspace-overview__section-label">Open</p>' +
+            '<p class="prks-workspace-overview__section-label">' + esc(T('workspaces.overview.open')) + '</p>' +
             rows +
             '</div>' +
             parkedHtml
@@ -178,12 +182,13 @@
         el.hidden = true;
         el.setAttribute('role', 'dialog');
         el.setAttribute('aria-modal', 'true');
-        el.setAttribute('aria-label', 'Workspace overview');
+        el.setAttribute('aria-label', T('workspaces.overview.title'));
+        el.setAttribute('data-i18n-attr', 'aria-label:workspaces.overview.title');
         el.innerHTML =
             '<div class="prks-workspace-overview__panel" data-prks-overview-panel tabindex="-1">' +
             '<div class="prks-workspace-overview__head">' +
-            '<h2 class="prks-workspace-overview__title-head" id="prks-workspace-overview-title">Workspace overview</h2>' +
-            '<button type="button" class="prks-icon-btn prks-icon-btn--ghost" data-prks-overview-close aria-label="Close overview">' +
+            '<h2 class="prks-workspace-overview__title-head" id="prks-workspace-overview-title" data-i18n="workspaces.overview.title">' + esc(T('workspaces.overview.title')) + '</h2>' +
+            '<button type="button" class="prks-icon-btn prks-icon-btn--ghost" data-prks-overview-close data-i18n-attr="aria-label:workspaces.overview.close" aria-label="' + esc(T('workspaces.overview.close')) + '">' +
             (typeof root.prksIcon === 'function'
                 ? root.prksIcon('x', { size: 'sm' })
                 : '×') +

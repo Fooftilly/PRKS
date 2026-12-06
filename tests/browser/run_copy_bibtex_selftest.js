@@ -8,6 +8,7 @@
  */
 const assert = require('node:assert/strict');
 global.window = global;
+require('../../frontend/js/i18n.js');
 const { copyBibTeX, prksCopyBibTeXToClipboard } =
     require('../../frontend/js/components/works.js');
 

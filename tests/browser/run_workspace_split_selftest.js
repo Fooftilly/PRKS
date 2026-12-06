@@ -253,6 +253,7 @@ function runDomRegressions() {
             return 0.58;
         },
     };
+    sandbox.prksI18n = globalThis.prksI18n;
     sandbox.window = sandbox;
     sandbox.globalThis = sandbox;
     vm.runInNewContext(splitSrcCode, sandbox);

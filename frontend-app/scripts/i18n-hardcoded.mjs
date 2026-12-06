@@ -29,8 +29,11 @@ export const BASELINE_PATH = join(appRoot, 'src/i18n/untranslated-baseline.json'
 const LETTER = /\p{L}/u
 const TOKEN = /^[a-z0-9_.:/#?=&%@+*[\]-]+$/
 const KEY_PATH = /^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9_]+)+$/
+const CLASS_LIST = /^[a-z0-9]+[-_][a-z0-9_-]*( [a-z0-9]+[-_][a-z0-9_-]*)+$/
 const EXEMPT_TEXT = new Set(['PRKS'])
 const SKIP_TAGS = new Set(['code', 'kbd', 'samp', 'pre', 'script', 'style', 'svg', 'math'])
+/** HTML-string elements whose text is code, not copy. Their attributes still count. */
+const CODE_TEXT_TAGS = new Set(['code', 'kbd', 'samp', 'pre', 'script', 'style'])
 
 /** Attributes and component props whose value a person reads. */
 const USER_ATTRIBUTES = new Set([
@@ -118,7 +121,7 @@ function kebab(name) {
 function isUserText(text, { prose }) {
   const value = text.replace(/\0/g, ' ').replace(/\s+/g, ' ').trim()
   if (!value || !LETTER.test(value) || EXEMPT_TEXT.has(value)) return false
-  if (!prose && (TOKEN.test(value) || KEY_PATH.test(value))) return false
+  if (!prose && (TOKEN.test(value) || KEY_PATH.test(value) || CLASS_LIST.test(value))) return false
   if (/^&[a-z]+;$/.test(value)) return false
   return true
 }
@@ -126,12 +129,14 @@ function isUserText(text, { prose }) {
 /**
  * The text a person would see or hear in an HTML string, with `\0` where an
  * expression goes: text between tags and user-facing attribute values. Quoted
- * values may hold `>`; comments are skipped; a tag name may be an expression.
+ * values may hold `>`; comments and CODE_TEXT_TAGS text are skipped; a tag
+ * name may be an expression.
  */
 function htmlTextPieces(html) {
   const pieces = []
   let text = ''
   let i = 0
+  const codeOpen = []
   const space = (c) => c === ' ' || c === '\n' || c === '\t' || c === '\r' || c === '\f'
   while (i < html.length) {
     if (html.startsWith('<!--', i)) {
@@ -141,13 +146,15 @@ function htmlTextPieces(html) {
       continue
     }
     if (html[i] !== '<' || !/[a-z/\0]/i.test(html[i + 1] ?? '')) {
-      text += html[i++]
+      if (!codeOpen.length) text += html[i]
+      i += 1
       continue
     }
     text += '\0'
     i += 1
     const nameStart = i
-    while (i < html.length && !space(html[i]) && html[i] !== '>') i += 1
+    if (html[i] === '/') i += 1
+    while (i < html.length && !space(html[i]) && html[i] !== '>' && html[i] !== '/') i += 1
     const tag = html.slice(nameStart, i).toLowerCase()
     const attributes = new Map()
     while (i < html.length && html[i] !== '>') {
@@ -182,6 +189,12 @@ function htmlTextPieces(html) {
     }
     if (tag === 'input' && INPUT_CAPTION_TYPES.has((attributes.get('type') ?? '').toLowerCase()) && attributes.has('value')) {
       pieces.push(...attributes.get('value').split('\0'))
+    }
+    if (tag.startsWith('/')) {
+      const open = codeOpen.lastIndexOf(tag.slice(1))
+      if (open >= 0) codeOpen.length = open
+    } else if (CODE_TEXT_TAGS.has(tag) && html[i - 1] !== '/') {
+      codeOpen.push(tag)
     }
     i += 1
   }
@@ -223,12 +236,27 @@ export function scanScript(text, { fileName = 'x.ts', lineOffset = 0, fullText =
   const findings = []
   /** `html`: true for an HTML sink, false for a text sink, null where the output type is unknown. */
   function report(node, pieceText, html) {
+    const markup = html ?? MARKUP.test(pieceText)
+    emit(node, markup ? htmlTextPieces(pieceText) : pieceText.split('\0'), markup)
+  }
+  /** Reports text already taken out of its markup. */
+  function emit(node, pieces, prose) {
     const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + lineOffset
     if (exemptAt(fullText, line)) return
-    const markup = html ?? MARKUP.test(pieceText)
-    const pieces = markup ? htmlTextPieces(pieceText) : pieceText.split('\0')
     for (const piece of pieces) {
-      if (isUserText(piece, { prose: markup })) findings.push({ line: line + 1, text: piece.replace(/\s+/g, ' ').trim() })
+      if (isUserText(piece, { prose })) findings.push({ line: line + 1, text: piece.replace(/\s+/g, ' ').trim() })
+    }
+  }
+  /* A concatenation that builds markup is one HTML string: a tag may open in one literal and close in the next. */
+  function reportGroup(pieces, html) {
+    if (!pieces.length) return
+    if (!(html ?? pieces.some((piece) => MARKUP.test(piece.text)))) {
+      for (const piece of pieces) report(piece.node, piece.text, html)
+      return
+    }
+    for (const text of htmlTextPieces(pieces.map((piece) => piece.text).join('\0'))) {
+      const at = pieces.find((piece) => piece.text.includes(text.split('\0')[0])) ?? pieces[0]
+      emit(at.node, text.split('\0'), true)
     }
   }
   function visit(node) {
@@ -236,7 +264,7 @@ export function scanScript(text, { fileName = 'x.ts', lineOffset = 0, fullText =
       const name = node.left.name.text
       if (USER_PROPERTIES.has(name)) {
         const html = name === 'innerHTML' || name === 'outerHTML'
-        for (const piece of literalPieces(node.right)) report(piece.node, piece.text, html)
+        reportGroup(literalPieces(node.right), html)
       }
     } else if (ts.isCallExpression(node)) {
       const name = calleeName(node.expression)
@@ -244,19 +272,20 @@ export function scanScript(text, { fileName = 'x.ts', lineOffset = 0, fullText =
       if (name === 'setAttribute' && first && ts.isStringLiteral(first) && USER_ATTRIBUTES.has(first.text)) {
         for (const piece of literalPieces(second)) report(piece.node, piece.text, false)
       } else if (name === 'insertAdjacentHTML') {
-        for (const piece of literalPieces(second)) report(piece.node, piece.text, true)
+        reportGroup(literalPieces(second), true)
       } else if (name === 'createTextNode') {
         for (const arg of node.arguments) for (const piece of literalPieces(arg)) report(piece.node, piece.text, false)
       } else if (DIALOG_CALL.test(name)) {
         for (const arg of node.arguments) for (const piece of literalPieces(arg)) report(piece.node, piece.text, false)
       }
     } else if (ts.isReturnStatement(node) && node.expression) {
-      for (const piece of literalPieces(node.expression)) report(piece.node, piece.text, null)
+      reportGroup(literalPieces(node.expression), null)
     } else if (ts.isPropertyAssignment(node) && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name))) {
-      // Option fields are text wherever their object is built; `messageHtml` is the one markup field.
+      // Option fields are text wherever their object is built. Markup fields: `messageHtml` and the HTML map of `prksTHtml`.
       const key = node.name.text
-      if (key === 'messageHtml' || USER_OBJECT_KEYS.has(key)) {
-        for (const piece of literalPieces(node.initializer)) report(piece.node, piece.text, key === 'messageHtml')
+      const htmlMap = ts.isCallExpression(node.parent.parent) && calleeName(node.parent.parent.expression) === 'prksTHtml' && node.parent.parent.arguments[1] === node.parent
+      if (key === 'messageHtml' || htmlMap || USER_OBJECT_KEYS.has(key)) {
+        reportGroup(literalPieces(node.initializer), key === 'messageHtml' || htmlMap)
       }
     }
     ts.forEachChild(node, visit)

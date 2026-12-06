@@ -7,6 +7,7 @@ const vm = require('vm');
 
 const rootDir = path.resolve(__dirname, '../..');
 globalThis.prksOwnerResource = require(path.join(rootDir, 'frontend/js/owner-resource.js'));
+require(path.join(rootDir, 'frontend/js/i18n.js'));
 const tc = require(path.join(rootDir, 'frontend/js/tab-context.js'));
 const tilingApi = require(path.join(rootDir, 'frontend/js/workspace-tiling.js'));
 const worksSrc = fs.readFileSync(path.join(rootDir, 'frontend/js/components/works.js'), 'utf8');
@@ -171,6 +172,7 @@ ctxB.registerResource(ctxB.resourceTicket(), {
 
 const documentListeners = Object.create(null);
 const sandbox = {
+    prksI18n: globalThis.prksI18n,
     window: {},
     document: {
         documentElement: { classList: { contains: function () { return false; }, toggle: function () {} } },
@@ -359,7 +361,7 @@ async function runSaveGenerationRace() {
     ctxS.mounted = true;
     ctxS.tabId = 'notes-save';
     ctxS.setEntity('work', { id: 'W-save' });
-    const statusEl = { innerText: '' };
+    const statusEl = { innerText: '', dataset: {} };
     ctxS.query = function () {
         return statusEl;
     };
@@ -503,7 +505,7 @@ async function runWarmSaveSettlement() {
     ctxWarm.mounted = true;
     ctxWarm.suspended = false;
     ctxWarm.tabId = 'warm-notes-a';
-    const statusEl = { innerText: '' };
+    const statusEl = { innerText: '', dataset: {} };
     ctxWarm.query = function () {
         return statusEl;
     };
@@ -565,7 +567,7 @@ async function runWarmSaveErrorSettlement() {
     ctxWarmErr.mounted = true;
     ctxWarmErr.suspended = false;
     ctxWarmErr.tabId = 'warm-notes-err';
-    const statusEl = { innerText: '' };
+    const statusEl = { innerText: '', dataset: {} };
     ctxWarmErr.query = function () {
         return statusEl;
     };
@@ -638,7 +640,7 @@ function runDebounceBookkeeping() {
     ctxD.mounted = true;
     ctxD.tabId = 'notes-debounce';
     ctxD.setEntity('work', { id: 'W-debounce' });
-    const statusEl = { innerText: '' };
+    const statusEl = { innerText: '', dataset: {} };
     ctxD.query = function () {
         return statusEl;
     };

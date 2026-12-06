@@ -21,9 +21,12 @@
         Object.freeze(['title', 'description', 'private_notes', 'parent_id']);
 
     const LABELS = Object.freeze({
-        title: 'Folder name', description: 'Description',
-        private_notes: 'Private notes', parent_id: 'Parent folder',
+        title: 'fieldLabel.folder.title', description: 'fieldLabel.folder.description',
+        private_notes: 'fieldLabel.folder.privateNotes', parent_id: 'fieldLabel.folder.parentId',
     });
+    /* Field names in the reader's language, read when shown. */
+    const LABEL_TEXT = Object.freeze(Object.defineProperties({}, Object.fromEntries(Object.keys(LABELS).map(
+        field => [field, { enumerable: true, get: () => root.prksI18n.t(LABELS[field]) }]))));
 
     const DEFAULT_TITLE = 'Untitled Folder';
 
@@ -1081,7 +1084,7 @@
 
     Object.assign(root, {
         PRKS_FOLDER_FIELDS: FIELDS,
-        PRKS_FOLDER_FIELD_LABELS: LABELS,
+        PRKS_FOLDER_FIELD_LABELS: LABEL_TEXT,
         prksIsSupportedFolderField: isSupportedField,
         prksFolderRowFromOp: catalogRowFromOp,
         prksPendingFolderCreates: pendingCreates,

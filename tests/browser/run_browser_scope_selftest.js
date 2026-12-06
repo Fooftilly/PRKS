@@ -12,6 +12,7 @@ const path = require('path');
 
 const rootDir = path.resolve(__dirname, '..', '..');
 const scopeApi = require(path.join(rootDir, 'frontend/js/browser-scope.js'));
+require(path.join(rootDir, 'frontend/js/i18n.js'));
 const signInApi = require(path.join(rootDir, 'frontend/js/sign-in.js'));
 const sw = require(path.join(rootDir, 'frontend/sw.js'));
 const { createFakeIndexedDBFactory } = require(path.join(rootDir, 'tests/browser/lib/fake_indexeddb.js'));

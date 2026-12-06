@@ -12,6 +12,7 @@ const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js')
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
 const readOrder = require('./lib/read_order.js');
 readOrder.install();
+require('../../frontend/js/i18n.js');
 require('../../frontend/js/work-notes-state.js');
 
 let sequence = 0;
@@ -380,7 +381,7 @@ async function enqueuePathAtoBtoACancels() {
         },
         workNotesCanonical: { id: 'W-1', text_content: 'A', private_notes: '' },
     };
-    const statusEl = { innerText: '' };
+    const statusEl = { innerText: '', dataset: {} };
     const ctx = {
         timers: new Map(),
         tabId: 'notes-enqueue-cancel',
@@ -455,7 +456,7 @@ async function busyNoteHarness(tabId, options) {
             private: { value: '', revision: 0 },
         },
     };
-    const statusEl = { innerText: '' };
+    const statusEl = { innerText: '', dataset: {} };
     const cleanups = new Set();
     const ctx = {
         tabId,

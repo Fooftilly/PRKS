@@ -9,6 +9,7 @@
 
 const path = require('path');
 const rootDir = path.resolve(__dirname, '../..');
+require(path.join(rootDir, 'frontend/js/i18n.js'));
 const mod = require(path.join(rootDir, 'frontend/js/offline-runtime.js'));
 require(path.join(rootDir, 'frontend/js/folder-state.js'));
 

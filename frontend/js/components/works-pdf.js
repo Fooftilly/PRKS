@@ -504,12 +504,12 @@ function annotationToText(item) {
     // Fallback for highlights with no user-added text
     const typeRaw = item.type || item.annotationType || item.subtype || '';
     const type = (typeof typeRaw === 'string' ? typeRaw : String(typeRaw)).toLowerCase();
-    if (type.includes('highlight')) return 'Text Highlight';
-    if (type.includes('underline')) return 'Underline';
-    if (type.includes('strike')) return 'Strikethrough';
-    if (type.includes('squiggly')) return 'Squiggly underline';
-    if (type.includes('text') || type.includes('comment') || type.includes('note')) return 'Comment';
-    if (type.includes('ink')) return 'Ink drawing';
+    if (type.includes('highlight')) return prksI18n.t('work.annotations.type.highlight');
+    if (type.includes('underline')) return prksI18n.t('work.annotations.type.underline');
+    if (type.includes('strike')) return prksI18n.t('work.annotations.type.strike');
+    if (type.includes('squiggly')) return prksI18n.t('work.annotations.type.squiggly');
+    if (type.includes('text') || type.includes('comment') || type.includes('note')) return prksI18n.t('work.annotations.type.comment');
+    if (type.includes('ink')) return prksI18n.t('work.annotations.type.ink');
     return '';
 }
 
@@ -584,7 +584,7 @@ function prksPdfPageReference(labels, pageNumber) {
     if (bridge && typeof bridge.reference === 'function') {
         return bridge.reference(Array.isArray(labels) ? labels : null, pageNumber);
     }
-    return 'Page ' + pageNumber;
+    return prksI18n.t('pageLabels.refPage', { page: pageNumber });
 }
 
 function prksProjectPdfAnnotationDrawerItem(item, index, labels) {
@@ -863,7 +863,7 @@ window.deletePdfAnnotationFromList = async function (ctx, annId) {
     const confirmed =
         typeof prksConfirmDeletePdfAnnotation === 'function'
             ? await prksConfirmDeletePdfAnnotation()
-            : window.confirm('Delete this annotation and any comment on it?');
+            : window.confirm(prksI18n.t('dialogs.deleteAnnotation.fallback'));
     if (!confirmed) return false;
     if (owner && owner.destroyed) return false;
     const until = prksAnnotationMutationWaitDeadline();
@@ -1192,7 +1192,7 @@ window.deletePdfAnnotationFromEditor = async function (ctx, captured) {
     const confirmed =
         typeof prksConfirmDeletePdfAnnotation === 'function'
             ? await prksConfirmDeletePdfAnnotation()
-            : window.confirm('Delete this annotation and any comment on it?');
+            : window.confirm(prksI18n.t('dialogs.deleteAnnotation.fallback'));
     if (!confirmed) return;
     if (owner && owner.destroyed) return;
     try {
@@ -1706,8 +1706,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         row.setAttribute('data-prks-annotation-conflict', annId);
         const msg = document.createElement('span');
         msg.textContent = annId
-            ? ('Annotation ' + annId.slice(0, 8) + '… needs a decision. ')
-            : 'This annotation needs a decision. ';
+            ? prksI18n.t('work.annotations.conflictOne', { id: annId.slice(0, 8) })
+            : prksI18n.t('work.annotations.conflictAny');
         row.appendChild(msg);
 
         function action(label, apply) {
@@ -1826,7 +1826,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                     void maybeCatchUpMaterialization();
                 } catch (_err) {
                     button.disabled = false;
-                    button.textContent = 'Retry';
+                    button.textContent = prksI18n.t('common.action.retry');
                     return;
                 }
                 await refreshAnnotationSyncUi();
@@ -1835,10 +1835,10 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         }
 
         if (result.code === 'REVISION_CONFLICT' || result.code === 'FUTURE_REVISION') {
-            action('Keep server', false);
-            action('Apply mine', true);
+            action(prksI18n.t('work.annotations.keepServer'), false);
+            action(prksI18n.t('work.annotations.applyMine'), true);
         } else {
-            action('Discard local change', false);
+            action(prksI18n.t('sync.discardLocal'), false);
         }
         host.appendChild(row);
     }
@@ -3942,7 +3942,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
 }
 
 function prksPdfLastPageLocalKey(workId) {
-    return 'prks.pdf.lastPage.' + workId;
+    return 'prks.pdf.lastPage.' + workId; // i18n-exempt: storage key
 }
 
 const PRKS_PDF_LAST_PAGE_DEBOUNCE_MS = 900;
