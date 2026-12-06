@@ -759,11 +759,15 @@ class NoteSyncTests(SyncTestCase):
         self.assertEqual(self.state(), (2, 2))
         work = work_commands.detail(self.db, self.ctx, self.work)
         assert work is not None
-        self.assertEqual((work["text_content"], work["private_notes"]), ("Research B", "Private B"))
+        self.assertEqual((work["text_content"], work["research_note_revision"],
+                          work["private_notes"], work["private_note_revision"]), ("Research B", 2, "Private B", 2))
         work_commands.update_metadata(self.db, self.ctx, self.work, {"private_notes": "Reminder via PATCH"})
         self.assertEqual(self.state(), (2, 3))
         note_commands.save(self.db, self.ctx, self.work, "Research via PATCH")
         self.assertEqual(self.state(), (3, 3))
+        work = work_commands.detail(self.db, self.ctx, self.work)
+        assert work is not None
+        self.assertEqual((work["research_note_revision"], work["private_note_revision"]), (3, 3))
 
     def test_acknowledgements_and_conflicts_carry_sizes_never_prose(self) -> None:
         body, other = "Secret prose that must never appear in a durable result.", "A different secret."

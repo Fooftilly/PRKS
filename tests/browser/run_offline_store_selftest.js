@@ -466,7 +466,7 @@ async function run() {
         const idb = createFakeIndexedDBFactory();
         const scopeAt = function (epoch) {
             return {
-                dbName: function () { return Promise.resolve('prks-offline-v2:IN-a.LIB-a.U-a'); },
+                dbName: function () { return Promise.resolve('prks-offline-v3:IN-a.LIB-a.U-a'); },
                 pageEpoch: function () { return epoch; },
                 subscribe: function () { return function () {}; },
             };
@@ -504,7 +504,7 @@ async function run() {
         // epoch is read once it has, so the fence and the envelope use it.
         {
             const lateIdb = createFakeIndexedDBFactory();
-            const name = 'prks-offline-v2:IN-a.LIB-a.U-a';
+            const name = 'prks-offline-v3:IN-a.LIB-a.U-a';
             const seed = mod.createPrksOfflineStore({ idb: idbApi, indexedDB: lateIdb, scope: scopeAt('3') });
             assertEq('a page at epoch 3 caches', await seed.putEntity('work', 'W-9', { title: 'Kept' }, 'r3'), true);
             let bound = null;

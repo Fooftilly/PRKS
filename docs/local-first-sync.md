@@ -178,7 +178,7 @@ The coordinator names no family: adding one is a registration.
   while `/api/session` names that scope and that epoch, so a page loaded
   before the restore never stores the restored Library's files. The
   per-scope caches of earlier builds (`prks-pdf-v2:<scope>`) are retired.
-- `prks-offline-v2:<scope>` remains a disposable cache of acknowledged server data.
+- `prks-offline-v3:<scope>` remains a disposable cache of acknowledged server data.
 - `prks-local-v2:<scope>` holds semantic operations and a random device UUID. Its
   IndexedDB writes request strict durability and resolve only on transaction
   completion. Failures reject; the UI cannot report success on a failed write.
@@ -1297,6 +1297,31 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   ACK patches the value); a value cached without one proves nothing. Live
   owners' values carry it in memory through patches.
 - A value that already shows the ACK needs no proof.
+- Tabs of one browser share the cache. The answer of a server GET is not
+  written over a later read (`putList`, `putEntity` with `serverRead`). The
+  store decides inside the write transaction. An answer with a lower server
+  `revision` than the held value is older. Without revisions, an answer is
+  older only when it arrived before the request of the held read was sent
+  (`readOrder` of the answer before `readStart` of the held envelope). Two
+  reads that overlap, and orders that do not compare, prove nothing: the
+  write goes through. An answer that a caller got from a request another
+  caller started (a joined GET, the burst cache) takes the `readStart` of
+  that request.
+- This rule applies only to server GET answers. An ACK write is never
+  filtered: a skipped write would let its operation retire with the cache
+  unchanged. The envelope it writes has no `readStart`: an ACK is not a
+  read, so it proves nothing about a later answer.
+- A cached Work holds each note body with the revision it was read with
+  (`research_note_revision`, `private_note_revision`; `GET /api/works/:id`
+  reads both in the snapshot of the bodies). An edit MUST take its base body
+  and base revision from the same Work read. A note ACK replaces the cached
+  body and its revision together, and only when it is newer than the cached
+  pair. A cached Work without the revision is dropped. An ACK older than the
+  revision held by the mounted Work, its acknowledged copy or the edit base
+  changes none of them.
+- The cache name marks the envelope format (`prks-offline-v3`). A page
+  that runs another bundle has a cache of its own, and no page reconciles
+  the cache of another bundle. Reload every open page after an update.
 - An ACK with no revision that places a row (a create, a Recent open) writes
   it only into a list read before the operation. A list that already holds
   the row keeps it as read; its read was later. A later list that lacks the
@@ -2161,7 +2186,7 @@ batch commits — never between create and tags. Tags are not stuffed into the
 Acknowledgement fences folders, works-browse and recently-added always; playlists
 when construction carried a playlist; people and person-groups when it carried
 roles. Recent is deliberately untouched. Pending creates overlay Work detail
-from the durable envelope; never written into `prks-offline-v2:<scope>`.
+from the durable envelope; never written into `prks-offline-v3:<scope>`.
 
 ## Work deletion (DELETE_WORK)
 

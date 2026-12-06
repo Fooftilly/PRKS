@@ -239,8 +239,6 @@
     const DISCARD_INVALIDATES = Object.freeze({
         SET_WORK_METADATA_FIELD: 'work-metadata-state',
         SET_WORK_SOURCE: 'work-source-state',
-        SET_WORK_RESEARCH_NOTE: 'work-notes-state',
-        SET_WORK_PRIVATE_NOTE: 'work-notes-state',
         CREATE_FOLDER: 'folder-state',
         SET_FOLDER_FIELD: 'folder-state',
         DELETE_FOLDER: 'folder-state',

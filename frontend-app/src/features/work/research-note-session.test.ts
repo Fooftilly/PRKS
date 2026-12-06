@@ -25,7 +25,7 @@ type WorkCtx = {
   ui: { workResearchNoteSession: NoteEntry | null; researchNotesHints: unknown }
   root: HTMLElement
   domId: (name: string) => string
-  setEntity: (type: string, value: { id: string; text_content?: string; private_notes?: string } | null) => void
+  setEntity: (type: string, value: { id: string; text_content?: string; private_notes?: string; research_note_revision?: number; private_note_revision?: number } | null) => void
   getEntity: (type: string) => { id: string } | null
   setResource: (name: string, value: unknown) => void
   getResource: (name: string) => unknown
@@ -70,7 +70,7 @@ type NotesWindow = {
     work: { id?: string; text_content?: string; private_notes?: string } | null,
     options?: { publish?: boolean },
   ) => Promise<{ research?: { value: string; revision: number } } | null>
-  prksOfflineReadEntity?: (type: string, workId: string) => Promise<{ value: unknown }>
+  prksSync?: unknown
   prksRememberWorkNotesCanonical?: (ctx: WorkCtx, work: { id?: string }) => unknown
   prksRefreshPendingWorkNotes?: () => Promise<unknown>
   prksWorkNoteOperations?: (rows: unknown, workId: string, kind: string) => unknown[]
@@ -358,19 +358,23 @@ describe('work research notes session', () => {
     }
   })
 
-  it('keeps Work B base when a deferred Work A notes-state read completes', async () => {
+  it('keeps Work B base when a deferred Work A queue read completes', async () => {
     const ctx = mount('main')
-    ctx.setEntity('work', { id: 'work-a', text_content: 'A body', private_notes: 'A private' })
+    ctx.setEntity('work', {
+      id: 'work-a', text_content: 'A body', private_notes: 'A private', research_note_revision: 4, private_note_revision: 1,
+    })
     ctx.setResource('workNotesCanonical', {
       id: 'work-a',
       text_content: 'A body',
       private_notes: 'A private',
+      research_note_revision: 4,
+      private_note_revision: 1,
     })
     ctx.root.innerHTML = '<div data-prks-role="editor-status">Ready</div>'
     const status = ctx.root.querySelector('[data-prks-role="editor-status"]') as HTMLElement
     const prior = {
       ensure: notesWindow.prksEnsureWorkNotesBase,
-      read: notesWindow.prksOfflineReadEntity,
+      sync: notesWindow.prksSync,
       save: notesWindow.prksSaveWorkNoteDurably,
       refresh: notesWindow.prksRefreshPendingWorkNotes,
       ops: notesWindow.prksWorkNoteOperations,
@@ -379,12 +383,12 @@ describe('work research notes session', () => {
       pendingText: notesWindow.prksPendingWorkNoteText,
     }
     const saved: Array<{ workId: string; observed: { value: string; revision: number } | null | undefined }> = []
-    let releaseRead: (value: { value: unknown }) => void = () => {}
+    let releaseRead: (rows: unknown[]) => void = () => {}
     try {
       notesWindow.eval(workNotesStateSource)
-      notesWindow.prksOfflineReadEntity = () => new Promise((resolve) => {
+      notesWindow.prksSync = { store: { listOperations: () => new Promise((resolve) => {
         releaseRead = resolve
-      })
+      }) } }
       notesWindow.prksSaveWorkNoteDurably = async (workId, _kind, _text, observed) => {
         saved.push({ workId, observed })
         return { code: 'saved' }
@@ -404,18 +408,12 @@ describe('work research notes session', () => {
       })
       ctx.setResource('workNotesObserved', baseB)
       status.innerText = 'B ready'
-      releaseRead({
-        value: {
-          work_id: 'work-a',
-          research_note_revision: 4,
-          private_note_revision: 1,
-        },
-      })
+      releaseRead([])
       await pending
       expect(saved).toEqual([{
         workId: 'work-a',
-        // The read reported no source, so the base is not a verified server read.
-        observed: { value: 'A body', revision: 4, source: 'unknown' },
+        // The canonical note names no server read, so the base is not verified.
+        observed: { value: 'A body', revision: 4, source: 'cache' },
       }])
       expect(ctx.getResource('workNotesObserved')).toEqual(baseB)
       expect(ctx.getResource('workNotesCanonical')).toEqual({
@@ -427,7 +425,7 @@ describe('work research notes session', () => {
       expect(notesWindow.prksResearchNotesMayPaint(ctx, 'work-a')).toBe(false)
     } finally {
       notesWindow.prksEnsureWorkNotesBase = prior.ensure
-      notesWindow.prksOfflineReadEntity = prior.read
+      notesWindow.prksSync = prior.sync
       notesWindow.prksSaveWorkNoteDurably = prior.save
       notesWindow.prksRefreshPendingWorkNotes = prior.refresh
       notesWindow.prksWorkNoteOperations = prior.ops

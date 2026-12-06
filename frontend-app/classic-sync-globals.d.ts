@@ -14,11 +14,13 @@ declare var prksArmLiveWorkLifecycleHydration: (() => void) | undefined
 
 /* Read by offline-runtime.js behind a `typeof` guard. */
 declare var createPrksOfflineStore: (() => PrksOfflineStore) | undefined
-declare var prksNoteStateShape: ((value: unknown, workId: string) => value is PrksRecord) | undefined
 declare var prksPatchWorkDetailRoles: ((work: PrksRow, ack: PrksWorkRoleAck) => PrksRow | null) | undefined
 declare var prksFlattenedWorkCredit: ((links: PrksRow[]) => PrksRecord) | undefined
 declare var prksMergeRecentOpen: ((rows: unknown, ack: PrksRecentOpenAck) => PrksRow[] | null) | undefined
 declare var prksRecentShowsOpen: ((rows: unknown, ack: PrksRecentOpenAck) => boolean) | undefined
+/* request-coordinator.js: true when a caller got the answer of a request another caller started. */
+declare var prksResponseIsShared: ((response: unknown) => boolean) | undefined
+declare var prksSharedResponseStart: ((response: unknown) => PrksSyncOrder | null) | undefined
 declare var prksIsRecentIndexShape: ((value: unknown) => value is PrksRow[]) | undefined
 declare var prksMergeCreatedPerson: ((rows: unknown, ack: PrksPersonAck) => PrksRow[] | null) | undefined
 declare var prksIsPeopleIndexShape: ((value: unknown) => value is PrksRow[]) | undefined
