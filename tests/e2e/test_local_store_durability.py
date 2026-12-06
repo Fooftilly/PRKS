@@ -178,7 +178,7 @@ class LocalStoreDurabilityTests(unittest.TestCase):
         )
         local, offline = scoped
         self.assertTrue(local and local.startswith('prks-local-v2:'), local)
-        self.assertTrue(offline and offline.startswith('prks-offline-v2:'), offline)
+        self.assertTrue(offline and offline.startswith('prks-offline-v3:'), offline)
         self.assertIn(offline, names)
         self.assertIn(local, names)
         # Both are this account's: nothing unscoped is ever opened.

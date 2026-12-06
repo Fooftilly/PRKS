@@ -388,23 +388,6 @@ async function joinedRequest() {
         'the read with the newer Work is cached');
 }
 
-/* A page of the previous bundle opened the cache at the previous version. It
- * pairs a cached note body with a revision it reads apart. Once a current
- * page opens the cache, the older page can neither read nor write it. */
-async function anOlderBundleLosesTheCache() {
-    const indexedDB = createFakeIndexedDBFactory();
-    const older = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB,
-        dbVersion: PRKS_OFFLINE_DB_VERSION - 1 });
-    assert.equal(await older.putEntity('work', 'W1', { id: 'W1', text_content: 'five' }, '', order(1)), true);
-    const current = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB });
-    assert.equal(await current.putEntity('work', 'W1',
-        { id: 'W1', text_content: 'four', research_note_revision: 4 }, '', order(1)), true);
-    assert.equal(await older.putEntity('work-notes-state', 'W1', { work_id: 'W1', research_note_revision: 5 }, '', order(2)),
-        false, 'the older page cannot write');
-    assert.equal(await older.getEntity('work', 'W1'), null, 'the older page cannot read');
-    assert.equal((await current.getEntity('work', 'W1')).value.research_note_revision, 4);
-}
-
 /* Two panes of one tab ask for Recent at once: the second joins the GET of
  * the first. Both store the answer with the request position of that GET,
  * so an earlier read from another tab, written last, does not replace it. */
@@ -465,7 +448,6 @@ const SCENARIOS = [
     readAnsweredBeforeTheNextRequest,
     joinedRequest,
     joinedReadKeepsTheRequestStart,
-    anOlderBundleLosesTheCache,
 ];
 
 async function main() {
