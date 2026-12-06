@@ -1634,6 +1634,72 @@ async function ackDuringBaseInitialization() {
     }
 }
 
+/* The route renders the same Work again from a later server read. The
+ * retained copy takes each note that the read holds at a higher revision,
+ * body and revision together, and keeps a note it holds at a higher one. */
+async function aLaterReadOfTheSameWorkAdvancesTheBase() {
+    globalThis.prksSync = { subscribe() { return () => {}; }, store: { listOperations: async () => [] } };
+    const resources = {};
+    const ctx = {
+        destroyed: false, tabId: 'refresh', generation: 1,
+        registerCleanup() {},
+        getResource: key => resources[key],
+        setResource: (key, value) => { resources[key] = value; },
+    };
+    try {
+        globalThis.prksRememberWorkNotesCanonical(ctx, { id: 'W-R', text_content: 'one', private_notes: 'kept',
+            research_note_revision: 1, private_note_revision: 7 }, 'cache');
+        const later = { id: 'W-R', text_content: 'three', private_notes: 'older',
+            research_note_revision: 3, private_note_revision: 6 };
+        globalThis.prksRememberWorkNotesCanonical(ctx, later, 'server');
+        const base = await globalThis.prksEnsureWorkNotesBase(ctx, later);
+        assert.deepEqual([base.research.value, base.research.revision, base.research.source],
+            ['three', 3, 'server'], 'the later read is the research base');
+        assert.deepEqual([base.private.value, base.private.revision, base.private.source],
+            ['kept', 7, 'cache'], 'a note held at a higher revision stays');
+    } finally {
+        delete globalThis.prksSync;
+    }
+}
+
+/* A Work is created and its note acknowledged while the base of the pane is
+ * still being built for the pending create. The base keeps the acknowledged
+ * revision; the other note, never acknowledged, starts at 0. */
+async function ackDuringPendingCreateInitialization() {
+    const listeners = [];
+    let release;
+    const rows = new Promise(resolve => { release = resolve; });
+    globalThis.prksSync = { subscribe(fn) { listeners.push(fn); return () => {}; },
+        store: { listOperations: () => rows } };
+    const resources = {};
+    const work = { id: 'W-P', text_content: 'draft', private_notes: '' };
+    const ctx = {
+        destroyed: false, tabId: 'pending', generation: 1,
+        registerCleanup() {},
+        getEntity: () => work,
+        getResource: key => resources[key],
+        setResource: (key, value) => { resources[key] = value; },
+    };
+    try {
+        globalThis.prksRememberWorkNotesCanonical(ctx, work, 'pending-create');
+        globalThis.prksBindWorkNotesSync(ctx);
+        const pending = globalThis.prksEnsureWorkNotesBase(ctx, { ...work }, { pendingCreate: true });
+        for (const listener of listeners) {
+            listener({ acknowledged: { server_revision: 1 },
+                op: { operation: RESEARCH, entity_id: 'W-P', op_id: 'op-p', payload: { text: 'accepted' },
+                    ...readOrder.operation() } });
+        }
+        release([]);
+        await pending;
+        const base = resources.workNotesObserved;
+        assert.deepEqual([base.research.value, base.research.revision, base.research.source],
+            ['accepted', 1, 'server'], 'the base holds the acknowledged pair');
+        assert.deepEqual([base.private.revision, base.private.source], [0, 'pending-create']);
+    } finally {
+        delete globalThis.prksSync;
+    }
+}
+
 /* The cached Work holds each body with its revision. An ACK writes its text
  * and revision only when it is newer than the cached pair. */
 async function ackPatchesTheCachedPair() {
@@ -1701,6 +1767,8 @@ async function main() {
     await ackPatchesTheCachedPair();
     await ackDuringBaseInitialization();
     await delayedAckKeepsTheReadRevision();
+    await aLaterReadOfTheSameWorkAdvancesTheBase();
+    await ackDuringPendingCreateInitialization();
     console.log('All ' + checks + ' Work note checks passed');
 }
 

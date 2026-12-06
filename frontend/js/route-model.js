@@ -1,44 +1,5 @@
 var prksRouteModel = (function(exports) {
 	Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
-	// src/domain/people-roles.ts
-	/**
-	* The People/Processing bibliographic role subset. Intentionally excludes
-	* Mentioned, which stays a Work-role-only type. Mirrors backend
-	* role_rules.PEOPLE_ROLE_TYPES; pinned by tests/test_contract_parity.py.
-	*
-	* Domain owner: the route parser imports it to mark known `#/people/role/…`
-	* roles; People and Processing code import it directly, not through routing.
-	*/
-	var PEOPLE_ROLES = [
-		"Author",
-		"Editor",
-		"Reviewer",
-		"Translator",
-		"Introduction",
-		"Foreword",
-		"Afterword"
-	];
-	function isPeopleRole(value) {
-		return PEOPLE_ROLES.indexOf(value) >= 0;
-	}
-	// src/domain/work-status.ts
-	/**
-	* Work progress status vocabulary. Mirrors the DB check and backend
-	* metadata_rules.WORK_STATUSES; pinned by tests/test_contract_parity.py.
-	*
-	* Domain owner: the route parser imports it to validate `#/progress`, and
-	* Work and Progress code import it directly, not through routing.
-	*/
-	var WORK_STATUSES = [
-		"Not Started",
-		"Planned",
-		"In Progress",
-		"Completed",
-		"Paused"
-	];
-	function isWorkStatus(value) {
-		return WORK_STATUSES.indexOf(value) >= 0;
-	}
 	// src/i18n/source.ts
 	var englishPlural = new Intl.PluralRules("en");
 	var englishNumber = (value) => new Intl.NumberFormat("en").format(value);
@@ -78,6 +39,10 @@ var prksRouteModel = (function(exports) {
 		const format = runtime.format;
 		return sourceMessage(tree, key, params, typeof format?.number === "function" ? (value) => format.number(value) : void 0) ?? text;
 	}
+	/** The message for `key` in the active locale, English when that locale lacks it. */
+	function t$1(key, ...args) {
+		return lookup(key, args[0], source);
+	}
 	/** `t` for a bundle that carries only the English catalog of one surface, such as a classic script. */
 	function withSourceFallback(surface, english) {
 		const own = { [surface]: english };
@@ -85,6 +50,73 @@ var prksRouteModel = (function(exports) {
 			const text = lookup(key, params, source);
 			return text === key ? lookup(key, params, own) : text;
 		});
+	}
+	// src/domain/labels.ts
+	var WORK_STATUS_KEYS = {
+		"Not Started": "common.workStatus.notStarted",
+		Planned: "common.workStatus.planned",
+		"In Progress": "common.workStatus.inProgress",
+		Completed: "common.workStatus.completed",
+		Paused: "common.workStatus.paused"
+	};
+	/** The display label of a stored Work status. The stored value never changes with the language. */
+	function workStatusLabel(status) {
+		return t$1(WORK_STATUS_KEYS[status]);
+	}
+	var ROLE_KEYS = {
+		Author: "common.role.author",
+		Editor: "common.role.editor",
+		Reviewer: "common.role.reviewer",
+		Mentioned: "common.role.mentioned",
+		Translator: "common.role.translator",
+		Introduction: "common.role.introduction",
+		Foreword: "common.role.foreword",
+		Afterword: "common.role.afterword",
+		Linked: "common.role.linked"
+	};
+	/** The display label of a stored role type. An unknown stored value shows as stored. */
+	function roleLabel(role) {
+		const key = Object.hasOwn(ROLE_KEYS, role) ? ROLE_KEYS[role] : void 0;
+		return key ? t$1(key) : role;
+	}
+	// src/domain/people-roles.ts
+	/**
+	* The People/Processing bibliographic role subset. Intentionally excludes
+	* Mentioned, which stays a Work-role-only type. Mirrors backend
+	* role_rules.PEOPLE_ROLE_TYPES; pinned by tests/test_contract_parity.py.
+	*
+	* Domain owner: the route parser imports it to mark known `#/people/role/…`
+	* roles; People and Processing code import it directly, not through routing.
+	*/
+	var PEOPLE_ROLES = [
+		"Author",
+		"Editor",
+		"Reviewer",
+		"Translator",
+		"Introduction",
+		"Foreword",
+		"Afterword"
+	];
+	function isPeopleRole(value) {
+		return PEOPLE_ROLES.indexOf(value) >= 0;
+	}
+	// src/domain/work-status.ts
+	/**
+	* Work progress status vocabulary. Mirrors the DB check and backend
+	* metadata_rules.WORK_STATUSES; pinned by tests/test_contract_parity.py.
+	*
+	* Domain owner: the route parser imports it to validate `#/progress`, and
+	* Work and Progress code import it directly, not through routing.
+	*/
+	var WORK_STATUSES = [
+		"Not Started",
+		"Planned",
+		"In Progress",
+		"Completed",
+		"Paused"
+	];
+	function isWorkStatus(value) {
+		return WORK_STATUSES.indexOf(value) >= 0;
 	}
 	var routes_default = {
 		folders: { "title": "Folders" },
@@ -644,6 +676,8 @@ var prksRouteModel = (function(exports) {
 	exports.parseGraphFocus = parseGraphFocus;
 	exports.parseRoute = parseRoute;
 	exports.progressCanonicalHash = progressCanonicalHash;
+	exports.roleLabel = roleLabel;
+	exports.workStatusLabel = workStatusLabel;
 	return exports;
 })({});
 if (typeof module === "object" && module != null && module.exports) module.exports = prksRouteModel;

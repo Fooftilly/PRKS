@@ -148,15 +148,34 @@
         };
     }
 
+    const NOTE_FIELDS = [
+        ['text_content', 'research_note_revision', 'research'],
+        ['private_notes', 'private_note_revision', 'private'],
+    ];
+
     /**
      * Snapshot acknowledged note bodies, each with its revision, before any
      * overlay mutates the Work object. `source` is where the Work was read
-     * from.
+     * from. A later read of the same Work (a `source` is given) replaces a
+     * note only with a higher revision, body and revision together: the
+     * retained copy can hold an ACK the read predates.
      */
     function rememberCanonical(ctx, work, source) {
         if (!ctx || typeof ctx.setResource !== 'function') return null;
         const existing = ctx.getResource('workNotesCanonical');
-        if (existing && existing.id === work.id) return existing;
+        if (existing && existing.id === work.id) {
+            if (typeof source !== 'string') return existing;
+            const read = canonicalFrom(work, source);
+            for (const [body, revision, kind] of NOTE_FIELDS) {
+                if (isRevision(read[revision]) &&
+                    (!isRevision(existing[revision]) || read[revision] > existing[revision])) {
+                    existing[body] = read[body];
+                    existing[revision] = read[revision];
+                    if (existing.sources) existing.sources[kind] = read.sources[kind];
+                }
+            }
+            return existing;
+        }
         const canonical = canonicalFrom(work, source);
         ctx.setResource('workNotesCanonical', canonical);
         return canonical;
@@ -197,20 +216,27 @@
             ? canonicalFrom(work)
             : (rememberCanonical(ctx, work) || canonicalFrom(work));
         if (!canonical) return null;
-        /* A pending CREATE_WORK has no server row yet: its notes start at revision 0. */
+        /* A pending CREATE_WORK has no server row yet: a note starts at
+         * revision 0 until an ACK gives it one. */
         const pendingCreate = !!(options && options.pendingCreate);
         /* Read before the base is taken, with no await after it: an ACK
          * accepted during this read moves the canonical note, and a base
          * copied before it would publish the older revision. */
         const rows = await readPendingSnapshot();
-        const base = acknowledgedNoteBase(pendingCreate
-            ? { ...canonical, research_note_revision: 0, private_note_revision: 0 }
-            : canonical);
+        const unsent = {
+            research: pendingCreate && !isRevision(canonical.research_note_revision),
+            private: pendingCreate && !isRevision(canonical.private_note_revision),
+        };
+        const base = acknowledgedNoteBase({
+            ...canonical,
+            research_note_revision: unsent.research ? 0 : canonical.research_note_revision,
+            private_note_revision: unsent.private ? 0 : canonical.private_note_revision,
+        });
         /* Editor recovery (#466) restores or clears automatically only against
          * a base read from the server. */
         if (base) {
-            base.research.source = pendingCreate ? 'pending-create' : baseSource(canonical.sources.research);
-            base.private.source = pendingCreate ? 'pending-create' : baseSource(canonical.sources.private);
+            base.research.source = unsent.research ? 'pending-create' : baseSource(canonical.sources.research);
+            base.private.source = unsent.private ? 'pending-create' : baseSource(canonical.sources.private);
             keepQueuedBases(base, work.id, rows);
         }
         if (!deferPublish && typeof ctx.setResource === 'function') {

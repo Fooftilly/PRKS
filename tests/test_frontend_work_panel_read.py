@@ -1,9 +1,11 @@
 """Work right-panel read surface stays owner-scoped and leaves mutation mounts in place."""
 import unittest
+
+from tests.english_messages import with_english
 from pathlib import Path
 
 _PROJECT = Path(__file__).resolve().parents[1]
-_UI = (_PROJECT / "frontend" / "js" / "ui.js").read_text(encoding="utf-8")
+_UI = with_english((_PROJECT / "frontend" / "js" / "ui.js").read_text(encoding="utf-8"))
 _META = (_PROJECT / "frontend" / "js" / "work-metadata-editor.js").read_text(encoding="utf-8")
 _ROLES = (_PROJECT / "frontend" / "js" / "work-role-editor.js").read_text(encoding="utf-8")
 _TAGS = (_PROJECT / "frontend" / "js" / "work-tag-editor.js").read_text(encoding="utf-8")
@@ -88,9 +90,9 @@ class WorkPanelReadContractTests(unittest.TestCase):
         self.assertIn("return '';", helper)
         self.assertIn("const href = prksSafeHttpUrl(raw)", helper)
         self.assertIn(": escapeHtml(raw)", helper)
-        self.assertIn("prksExternalUrlRowHtml('Original playlist URL', originalUrl, true)", _UI)
-        self.assertIn("prksExternalUrlRowHtml('Original URL', parts.originalUrlPdf)", _UI)
-        self.assertIn("prksExternalUrlRowHtml('Original URL', originalUrlPdf)", _UI)
+        self.assertIn("prksExternalUrlRowHtml(prksI18n.t('Original playlist URL'), originalUrl, true)", _UI)
+        self.assertIn("prksExternalUrlRowHtml(prksI18n.t('Original URL'), parts.originalUrlPdf)", _UI)
+        self.assertIn("prksExternalUrlRowHtml(prksI18n.t('Original URL'), originalUrlPdf)", _UI)
         self.assertNotIn('href="${escapeHtml(originalUrl)}"', _UI)
         self.assertNotIn('href="${escapeHtml(parts.originalUrlPdf)}"', _UI)
         self.assertNotIn('href="${escapeHtml(originalUrlPdf)}"', _UI)

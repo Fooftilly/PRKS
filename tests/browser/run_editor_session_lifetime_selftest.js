@@ -135,6 +135,7 @@ require(path.join(rootDir, 'frontend/js/tab-context.js'));
 // The real classic app loads Work-note state before ui.js. The remount guard
 // must be installed by its production owner, not reimplemented as a test stub.
 require('../../frontend/js/work-notes-state.js');
+require('../../frontend/js/i18n.js');
 (0, eval)(fs.readFileSync(path.join(rootDir, 'frontend/js/ui.js'), 'utf8'));
 
 global.renderWorkMetaTab = function () {

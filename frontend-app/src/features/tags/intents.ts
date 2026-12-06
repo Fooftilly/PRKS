@@ -67,7 +67,7 @@ export function ownsTags(owner: TagsIntentOwner | null | undefined, generation: 
 
 function deleteMessage(err: unknown): LiveText {
   const fn = window.prksTagVocabularyMessage
-  if (typeof fn === 'function') return () => fn(err, 'delete this tag')
+  if (typeof fn === 'function') return () => fn(err, 'delete')
   return actionMessage(err, DELETE_FAILURE)
 }
 
