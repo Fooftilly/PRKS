@@ -19,7 +19,6 @@ from backend.runtime.performance import (
     SAMPLE_LIMIT,
     PerformanceRegistry,
     begin_request,
-    classify_sql_write,
     clear_request,
     finish_request,
     percentile_nearest_rank,
@@ -158,14 +157,6 @@ class TestContextIsolation(unittest.TestCase):
         finally:
             reset_registry_for_tests(prev)
             clear_request()
-
-
-class TestSqlClassification(unittest.TestCase):
-    def test_read_vs_write(self):
-        self.assertFalse(classify_sql_write("SELECT 1"))
-        self.assertFalse(classify_sql_write("  pragma foreign_keys"))
-        self.assertTrue(classify_sql_write("INSERT INTO works"))
-        self.assertTrue(classify_sql_write("UPDATE works SET title=?"))
 
 
 if __name__ == "__main__":

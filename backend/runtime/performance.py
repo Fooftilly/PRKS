@@ -143,21 +143,6 @@ def percentile_nearest_rank(samples: list[float], p: float) -> float | None:
     return samples[idx]
 
 
-def classify_sql_write(query: str) -> bool:
-    """True when the first SQL keyword is not a read form. Never logs SQL."""
-    word: list[str] = []
-    for ch in query or "":
-        if ch.isspace() or ch == "(":
-            if word:
-                break
-            continue
-        word.append(ch)
-        if len(word) > 12:
-            break
-    key = "".join(word).upper()
-    return key not in ("SELECT", "PRAGMA", "WITH")
-
-
 @dataclass
 class RequestContext:
     method: str

@@ -149,22 +149,6 @@ def mark_materialized(database: Database, ctx: RequestContext, work_id: str, *,
     return materialize_refused(marked)
 
 
-def etag_recent(database: Database, ctx: RequestContext) -> str:
-    """A validator over the opened Works: how many, and the newest open."""
-    from backend.domain.works import queries
-
-    count, newest = library_query(database, ctx, queries.recent_etag_parts)
-    return f'W/"prks-recent-{count}-{newest}"'
-
-
-def etag_recently_added(database: Database, ctx: RequestContext) -> str:
-    """A validator over the created Works: how many, and the newest creation."""
-    from backend.domain.works import queries
-
-    count, newest = library_query(database, ctx, queries.recently_added_etag_parts)
-    return f'W/"prks-recently-added-{count}-{newest}"'
-
-
 def content_url(asset: str, data: bytes) -> str:
     """The content URL a Work reports for Asset ``asset`` (an id or an answer label) holding ``data``."""
     import hashlib

@@ -51,14 +51,6 @@ class PDFTextExtraction:
     truncated: bool
 
 
-def extractor_available() -> bool:
-    try:
-        import pymupdf as fitz  # noqa: F401
-    except Exception:
-        return False
-    return True
-
-
 def extract_pdf(
     pdf_path: str, max_chars: int = _MAX_EXTRACTED_CHARS
 ) -> PDFTextExtraction:
