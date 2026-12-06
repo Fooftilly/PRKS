@@ -9,11 +9,13 @@ from typing import Any, Optional
 from backend.domain import request_outcomes
 from backend.domain.request_outcomes import RequestKey
 from backend.domain.identity.authorization import AccessRefused
+from backend.domain.entity_ids import generate
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.people import group_commands, merge, person_commands, persons, role_commands, roles
 from backend.sync.handlers.work_role import RoleFiling
 from tests import people_fixtures, works_fixtures
 from tests.pg.test_people_facade import PeopleFacadeTestCase
+from tests.pg.statements import scoped_statements
 from tests.pg.test_people_sync import PeopleSyncTestCase
 from tests.request_keys import test_key
 from tests.route_calls import call_route
@@ -152,6 +154,47 @@ class MergeTests(PersonMergeTestCase):
             "SELECT person_id FROM prks.processing_item_roles WHERE item_id = %s", (alone,))], [target])
         self.assertEqual({row["id"]: row["revision"] for row in self.sql(
             "SELECT id, revision FROM prks.processing_items")}, {both: 1, alone: 1})
+
+    def test_a_version_credit_is_shared_only_with_the_same_version(self) -> None:
+        source, target = self.person("Ann", "Lee"), self.person("Ann", "Leigh")
+        work = self.work("Essays")
+        version = generate("MF")
+        self.sql("INSERT INTO prks.manifestations (library_id, id, work_id) VALUES (%s, %s, %s)",
+                 (self.actor.library_id, version, work))
+        for order, (person_id, manifestation_id, credit_name) in enumerate((
+                (source, None, "A. Lee"), (target, None, None),
+                (source, version, "Lee, A."), (target, version, None))):
+            self.sql("INSERT INTO prks.roles (library_id, work_id, person_id, role_type, order_index, credit_name,"
+                     " manifestation_id) VALUES (%s, %s, %s, 'Translator', %s, %s, %s)",
+                     (self.actor.library_id, work, person_id, order, credit_name, manifestation_id))
+        other = self.work("Letters")
+        self.sql("INSERT INTO prks.roles (library_id, work_id, person_id, role_type, order_index, manifestation_id)"
+                 " VALUES (%s, %s, %s, 'Translator', 0, NULL)", (self.actor.library_id, other, source))
+        self.assertEqual(self.preview(source, target)["credits"], {"moved": 1, "shared": 2, "works": 2})
+        self.merge(source, target)
+        self.assertEqual(self.sql(
+            "SELECT work_id, manifestation_id, credit_name FROM prks.roles WHERE person_id = %s"
+            " ORDER BY work_id, manifestation_id NULLS FIRST", (target,)),
+            sorted([{"work_id": work, "manifestation_id": None, "credit_name": "A. Lee"},
+                    {"work_id": work, "manifestation_id": version, "credit_name": "Lee, A."},
+                    {"work_id": other, "manifestation_id": None, "credit_name": None}],
+                   key=lambda row: (row["work_id"], row["manifestation_id"] is not None)))
+        self.assertEqual(self.credits(source), [])
+
+    def test_the_statements_do_not_grow_with_the_credits(self) -> None:
+        def statements(n: int) -> int:
+            source, target = self.person("Ann", "Lee"), self.person("Ann", "Leigh")
+            for index in range(n):
+                shared, moved = self.work("Shared %d" % index), self.work("Moved %d" % index)
+                role_commands.add(self.db, self.ctx, source, shared, "Author", credit_name="A. Lee")
+                role_commands.add(self.db, self.ctx, target, shared, "Author")
+                role_commands.add(self.db, self.ctx, source, moved, "Editor")
+            self.draft((target, "Author"), (source, "Author"))
+            token = self.preview(source, target)["plan_token"]
+            return len(scoped_statements(lambda: person_commands.merge_persons(
+                self.db, self.ctx, source, target, token, merge_key()))[1])
+
+        self.assertEqual(statements(2), statements(7))
 
     def test_a_chain_is_flattened_and_the_old_id_reads_as_the_last_target(self) -> None:
         first, second, last = self.person("A", "One"), self.person("A", "Two"), self.person("A", "Three")

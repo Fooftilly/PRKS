@@ -281,7 +281,14 @@ class StatusTests(MetadataSyncTestCase):
         other = works_fixtures.add_work(self.db, self.ctx, self.storage, "Second", status="Planned")
         self.patch({"status": "Planned"})
         before = (self.state(), self.state(other))
-        with self.fail_on_advance(2), self.assertRaises(RuntimeError):
+        real = revisions.advance_many
+
+        def advance_then_fail(scope: Any, keys: Any) -> Any:
+            self.assertEqual(len(real(scope, keys)), 2)
+            raise RuntimeError("injected")
+
+        with mock.patch.object(revisions, "advance_many", side_effect=advance_then_fail), \
+                self.assertRaises(RuntimeError):
             self.bulk_status([self.work, other], "Completed")
         self.assertEqual((self.value("status"), self.value("status", other)), ("Planned", "Planned"))
         self.assertEqual((self.state(), self.state(other)), before)
