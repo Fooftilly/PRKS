@@ -8,10 +8,8 @@ contract is ``tests/pg/test_http_positions_contract.py``. Moved from
 
 from __future__ import annotations
 
-import json
 import os
 import unittest
-from pathlib import Path
 
 from openapi_core import OpenAPI
 from openapi_core.testing import MockRequest, MockResponse
@@ -30,13 +28,14 @@ from backend.api_contract.positions import (
     PositionUpdateRequest,
     parse_position_request,
 )
+from tests.openapi_api import served_openapi
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _openapi_api() -> OpenAPI:
     """openapi-core is a required test dep for this module (CI installs it)."""
-    return OpenAPI.from_dict(openapi_document())
+    return served_openapi()
 
 
 def _validate_http_against_openapi(

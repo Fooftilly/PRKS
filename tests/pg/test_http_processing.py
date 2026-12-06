@@ -421,9 +421,11 @@ class RequestSchemaParityTests(ProcessingHttpTestCase):
 
     def setUp(self) -> None:
         super().setUp()
-        from openapi_core import OpenAPI
+        from backend.api_contract.openapi import openapi_document
+        from tests.openapi_api import served_openapi
 
-        self.api = OpenAPI.from_dict(self.ok(self.get("/api/openapi.json")))
+        self.assertEqual(self.ok(self.get("/api/openapi.json")), openapi_document())
+        self.api = served_openapi()
 
     def schema_accepts(self, method: str, path: str, body: Any, *, raw: Optional[bytes] = None) -> bool:
         from openapi_core.testing import MockRequest

@@ -106,14 +106,14 @@ class SavedViewTests(ServerApiTestCase):
         ``schema_valid=False`` sends a body the schema refuses; only the
         response is checked then.
         """
-        from openapi_core import OpenAPI
         from openapi_core.testing import MockRequest, MockResponse
 
-        from backend.api_contract.openapi import openapi_document
+        from tests.openapi_api import served_openapi
+
 
         res = self.get(path) if method == "GET" else self.send(method, path, payload)
         data = None if payload is None else json.dumps(payload).encode()
-        api = OpenAPI.from_dict(openapi_document())
+        api = served_openapi()
         request = MockRequest(cookies={"prks_session": "token"}, host_url="http://127.0.0.1", method=method.lower(), path=urlsplit(path).path,
                               headers={"PRKS-Library-Epoch": "1"}, data=data)
         if schema_valid:
@@ -176,10 +176,10 @@ class SavedViewTests(ServerApiTestCase):
 
     def test_the_request_schema_matches_the_live_endpoint(self) -> None:
         """Inputs the schema accepts, the server accepts, and the reverse."""
-        from openapi_core import OpenAPI
         from openapi_core.testing import MockRequest
 
-        from backend.api_contract.openapi import openapi_document
+        from tests.openapi_api import served_openapi
+
 
         search = {**SEARCH, "q": "parity"}
         status, created = self.views("POST", "/api/saved-views", {"name": "Parity", "search": {**search, "extra": 1},
@@ -199,7 +199,7 @@ class SavedViewTests(ServerApiTestCase):
         short = {"name": "Short", "search": {"mode": "all", "q": "x"}}
         self.assertEqual(self.views("POST", "/api/saved-views", short, schema_valid=False),
                          (400, {"error": "Search definition is incomplete."}))
-        api = OpenAPI.from_dict(openapi_document())
+        api = served_openapi()
         with self.assertRaises(Exception):
             api.validate_request(MockRequest(cookies={"prks_session": "token"}, host_url="http://127.0.0.1", method="post", path="/api/saved-views",
                                              headers={"PRKS-Library-Epoch": "1"}, data=json.dumps(short).encode()))

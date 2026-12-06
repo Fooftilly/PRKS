@@ -15,11 +15,10 @@ import json
 from typing import Any
 
 from backend.domain.entity_ids import generate
-from tests.pg.server_api_fixtures import ServerApiTestCase
 from backend.domain.identity.library_scope import library_query
-from backend.domain.organization import links
-from backend.domain.organization import tag_commands
+from backend.domain.organization import links, tag_commands
 from tests.acting_context import current_context
+from tests.pg.server_api_fixtures import ServerApiTestCase
 
 
 class CatalogTests(ServerApiTestCase):
@@ -180,14 +179,14 @@ class CitationExportTests(ServerApiTestCase):
         ``schema_valid=False`` sends a body the schema refuses; only the
         response is checked then.
         """
-        from openapi_core import OpenAPI
         from openapi_core.testing import MockRequest, MockResponse
 
-        from backend.api_contract.openapi import openapi_document
+        from tests.openapi_api import served_openapi
+
 
         payload = {"work_ids": work_ids, "format": fmt}
         res = self.send("POST", "/api/citations", payload)
-        api = OpenAPI.from_dict(openapi_document())
+        api = served_openapi()
         request = MockRequest(cookies={"prks_session": "token"}, host_url="http://127.0.0.1", method="post", path="/api/citations",
                               data=json.dumps(payload).encode())
         if schema_valid:
