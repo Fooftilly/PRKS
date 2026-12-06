@@ -13,7 +13,9 @@
 
 import { isPeopleRole } from '../domain/people-roles'
 import { WORK_STATUSES, isWorkStatus, type WorkStatus } from '../domain/work-status'
-import { i18nRuntime, t, type PlainMessageKey } from '../i18n'
+import { i18nRuntime, type PlainMessageKey } from '../i18n'
+import routesEnglish from '../i18n/locales/en/routes.json'
+import { withSourceFallback } from '../i18n/source'
 
 export const HOME_HASH = '#/folders'
 
@@ -29,6 +31,9 @@ export interface RouteMeta {
 }
 
 type RouteLabels = 'title' | 'loadingTitle' | 'backLabel'
+
+// A cached i18n.js may lack a route message; a tab must never store the key as its name.
+const t = withSourceFallback('routes', routesEnglish)
 
 const TAB_TITLE_KEYS = new WeakMap<RouteMeta, { readonly route: PlainMessageKey; readonly loading: PlainMessageKey }>()
 

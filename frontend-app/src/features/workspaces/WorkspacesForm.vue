@@ -22,6 +22,7 @@ import {
   cycleShortcutDirection,
   duplicateName,
   namedWorkspaceErrorMessage,
+  sourceT,
   switchToNamedWorkspace,
   type NamedWorkspaceStore,
   type NamedWorkspaceSummary,
@@ -114,9 +115,9 @@ async function openItem(item: NamedWorkspaceSummary): Promise<void> {
 
 async function updateItem(item: NamedWorkspaceSummary): Promise<void> {
   const confirmed = await window.prksConfirmDialog?.({
-    title: t('workspaces.updateConfirmTitle'),
-    message: t('workspaces.updateConfirm', { name: item.name }),
-    confirmLabel: t('workspaces.updateConfirmLabel'),
+    title: sourceT('workspaces.updateConfirmTitle'),
+    message: sourceT('workspaces.updateConfirm', { name: item.name }),
+    confirmLabel: sourceT('workspaces.updateConfirmLabel'),
     danger: false,
   })
   if (!confirmed) return
@@ -148,9 +149,9 @@ async function setArchived(item: NamedWorkspaceSummary, archived: boolean): Prom
 
 async function deleteItem(item: NamedWorkspaceSummary): Promise<void> {
   const confirmed = await window.prksConfirmDestructive?.({
-    title: t('workspaces.deleteTitle'),
-    message: t('workspaces.deleteConfirm', { name: item.name }),
-    confirmLabel: t('workspaces.deleteConfirmLabel'),
+    title: sourceT('workspaces.deleteTitle'),
+    message: sourceT('workspaces.deleteConfirm', { name: item.name }),
+    confirmLabel: sourceT('workspaces.deleteConfirmLabel'),
   })
   if (!confirmed) return
   listError.value = failed(await store.remove(item.id))

@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, it } from 'vitest'
+import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 import {
   HOME_HASH,
   ROUTE_META,
@@ -114,6 +114,18 @@ describe('defaultRouteLabelKind', () => {
     expect(defaultRouteLabelKind('#/positions', 'routes.positions.title')).toBe('route')
     expect(defaultRouteLabelKind('#/people/groups', 'routes.peopleGroups.loading')).toBe('loading')
     expect(defaultRouteLabelKind('#/works/W-1', 'routes.work.loading')).toBeNull()
+  })
+
+  it('labels a route in English when a cached runtime lacks its message', () => {
+    const runtime = window.prksI18n!
+    const real = runtime.t.bind(runtime)
+    const spy = vi.spyOn(runtime, 't').mockImplementation((key, params) => (key.startsWith('routes.') ? key : real(key, params)))
+    try {
+      expect(ROUTE_META.work.loadingTitle).toBe('Work')
+      expect(ROUTE_META.positions.title).toBe('Positions')
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it('keeps record titles and other labels', () => {

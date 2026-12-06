@@ -5,6 +5,8 @@
  * Every storage call is asynchronous; only the list is the page's cached copy.
  */
 import { t } from '../../i18n'
+import workspacesEnglish from '../../i18n/locales/en/workspaces.json'
+import { withSourceFallback } from '../../i18n/source'
 import {
   MAX_WORKSPACE_NAME_LENGTH,
   normalizeWorkspaceName,
@@ -171,21 +173,19 @@ export function namedWorkspaceErrorMessage(error: NamedWorkspaceError, name = ''
   }
 }
 
+/** `t` with the bundled English messages, for text a cached older `i18n.js` may lack. */
+export const sourceT = withSourceFallback('workspaces', workspacesEnglish)
+
 /** “Name copy”, then “Name copy 2”, … until no saved workspace has it. */
 export function duplicateName(name: string, taken: readonly string[]): string {
   const folded = new Set(taken.map((item) => item.toLocaleLowerCase()))
   const stem = Array.from(normalizeWorkspaceName(name))
   const withSuffix = (suffix: string): string =>
     normalizeWorkspaceName(stem.slice(0, MAX_WORKSPACE_NAME_LENGTH - suffix.length).join('').trimEnd() + suffix)
-  const copy = t('workspaces.copySuffix')
-  // A cached i18n.js without these keys answers the key itself; a numbered suffix still ends the search.
-  if (copy !== 'workspaces.copySuffix') {
-    const base = withSuffix(copy)
-    if (!folded.has(base.toLocaleLowerCase())) return base
-  }
+  const base = withSuffix(sourceT('workspaces.copySuffix'))
+  if (!folded.has(base.toLocaleLowerCase())) return base
   for (let n = 2; ; n += 1) {
-    const numbered = t('workspaces.copySuffixN', { n })
-    const candidate = withSuffix(numbered === 'workspaces.copySuffixN' ? ` (${n})` : numbered)
+    const candidate = withSuffix(sourceT('workspaces.copySuffixN', { n }))
     if (!folded.has(candidate.toLocaleLowerCase())) return candidate
   }
 }

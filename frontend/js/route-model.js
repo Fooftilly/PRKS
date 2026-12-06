@@ -45,8 +45,83 @@ var prksRouteModel = (function(exports) {
 		return runtime;
 	}
 	/** The message for `key` in the active locale, English when that locale lacks it. */
-	function t(key, ...args) {
+	function t$1(key, ...args) {
 		return i18nRuntime().t(key, args[0]);
+	}
+	var routes_default = {
+		folders: { "title": "Folders" },
+		folderDetail: { "title": "Folder" },
+		recent: {
+			"title": "Recent",
+			"back": "Recently opened"
+		},
+		savedViews: { "title": "Saved Views" },
+		savedViewDetail: { "title": "Saved View" },
+		types: {
+			"title": "File Types",
+			"back": "File types"
+		},
+		typeDetail: {
+			"title": "File Type",
+			"back": "File type"
+		},
+		playlists: { "title": "Playlists" },
+		playlistDetail: { "title": "Playlist" },
+		tags: { "title": "Tags" },
+		publishers: { "title": "Publishers" },
+		people: { "title": "People" },
+		person: { "title": "Person" },
+		peopleRole: { "title": "People" },
+		peopleGroups: {
+			"title": "Groups",
+			"loading": "People Groups"
+		},
+		personGroupDetail: { "title": "Group" },
+		concepts: { "title": "Concepts" },
+		conceptDetail: { "title": "Concept" },
+		positions: { "title": "Positions" },
+		positionDetail: { "title": "Position" },
+		"arguments": { "title": "Arguments & Stances" },
+		argumentDetail: { "title": "Argument" },
+		researchGraph: { "title": "Research Graph" },
+		progress: { "title": "Progress" },
+		processingFiles: { "title": "Files for Processing" },
+		search: {
+			"title": "Search",
+			"back": "Search results"
+		},
+		work: {
+			"title": "File",
+			"loading": "Work"
+		},
+		unknown: {
+			"title": "Page not found",
+			"loading": "Loading",
+			"back": "Folders"
+		}
+	};
+	// src/i18n/source.ts
+	function sourceText(tree, path) {
+		let node = tree;
+		for (const part of path.split(".")) {
+			if (!node || typeof node === "string") return null;
+			node = node[part];
+		}
+		return typeof node === "string" ? node : null;
+	}
+	/**
+	* `t` for one catalog surface whose English messages this bundle also carries.
+	* A cached `i18n.js` from an older build answers a newer key with the key
+	* itself; the bundled English message then stands in, so the text stays readable.
+	*/
+	function withSourceFallback(surface, english) {
+		return ((key, params) => {
+			const text = t$1(key, params);
+			if (text !== key || !key.startsWith(surface + ".")) return text;
+			const source = sourceText(english, key.slice(surface.length + 1));
+			if (source == null) return text;
+			return source.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (match, name) => params && Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match);
+		});
 	}
 	// src/routing/route-model.ts
 	/**
@@ -62,6 +137,7 @@ var prksRouteModel = (function(exports) {
 	* which own those lists. Vue imports each module directly.
 	*/
 	var HOME_HASH = "#/folders";
+	var t = withSourceFallback("routes", routes_default);
 	var TAB_TITLE_KEYS = /* @__PURE__ */ new WeakMap();
 	/** Labels resolve on each read, so they follow the active language. */
 	function route([title, loading = title, back = title], meta) {

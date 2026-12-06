@@ -644,7 +644,7 @@ describe('named workspace copy', () => {
     expect(duplicateName('Thesis', ['Thesis', 'thesis COPY', 'Thesis copy 2'])).toBe('Thesis copy 3')
   })
 
-  it('ends with a free name when a cached runtime lacks the copy messages', () => {
+  it('suggests free English copy names when a cached runtime lacks the copy messages', () => {
     const runtime = window.prksI18n!
     const real = runtime.t.bind(runtime)
     const spy = vi.spyOn(runtime, 't').mockImplementation((key, params) => (key.startsWith('workspaces.copySuffix') ? key : real(key, params)))
@@ -656,7 +656,7 @@ describe('named workspace copy', () => {
         taken.push(name)
         made.push(name)
       }
-      expect(made).toEqual(['Library (2)', 'Library (3)', 'Library (4)'])
+      expect(made).toEqual(['Library copy', 'Library copy 2', 'Library copy 3'])
     } finally {
       spy.mockRestore()
     }
