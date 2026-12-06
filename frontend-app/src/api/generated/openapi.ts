@@ -1932,7 +1932,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Replace a Work's PDF, or store its annotated rendering */
+        /**
+         * Replace a Work's PDF, or store its annotated rendering
+         * @description The body is the PDF. Any answer sent before the whole body was read carries `Connection: close`.
+         */
         post: operations["writeWorkPdf"];
         delete?: never;
         options?: never;
@@ -4312,23 +4315,6 @@ export interface components {
             status: "success";
             /** Work Id */
             work_id: string;
-        };
-        PdfWriteRequest: {
-            /**
-             * File B64
-             * @description The PDF, base64 encoded.
-             */
-            file_b64: string;
-            /**
-             * Keep Page Labels
-             * @description On a replacement: keep the user's page-label mapping for the new document, without the ranges it has no page for. Left out or false: the mapping is dropped and the new document shows its own labels.
-             */
-            keep_page_labels?: boolean;
-            /**
-             * Materialized Annotation Set Revision
-             * @description The set revision the bytes render: they are the viewer's annotated PDF. Left out or null: the bytes replace the Work's PDF.
-             */
-            materialized_annotation_set_revision?: number | null;
         };
         /** @description Exact counter map the registry always emits (zeros included). */
         PerformanceCounters: {
@@ -7554,7 +7540,6 @@ export type PageLabelsStale = components['schemas']['PageLabelsStale'];
 export type PdfAnnotation = components['schemas']['PdfAnnotation'];
 export type PdfMaterialized = components['schemas']['PdfMaterialized'];
 export type PdfReplaced = components['schemas']['PdfReplaced'];
-export type PdfWriteRequest = components['schemas']['PdfWriteRequest'];
 export type PerformanceCounters = components['schemas']['PerformanceCounters'];
 export type PerformanceDiagnosticsReset = components['schemas']['PerformanceDiagnosticsReset'];
 export type PerformanceDiagnosticsResetRequest = components['schemas']['PerformanceDiagnosticsResetRequest'];
@@ -14187,8 +14172,14 @@ export interface operations {
     };
     writeWorkPdf: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description On a replacement: keep the user's page-label mapping for the new document, without the ranges it has no page for. Left out or false: the mapping is dropped and the new document shows its own labels. */
+                keep_page_labels?: boolean;
+                /** @description The set revision the bytes render: they are the viewer's annotated PDF. Left out: the bytes replace the Work's PDF. */
+                materialized_annotation_set_revision?: number;
+            };
             header: {
+                "Content-Length": number;
                 /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
                 "PRKS-Library-Epoch": string;
             };
@@ -14199,7 +14190,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PdfWriteRequest"];
+                "application/pdf": string;
             };
         };
         responses: {
@@ -14212,7 +14203,7 @@ export interface operations {
                     "application/json": components["schemas"]["PdfReplaced"] | components["schemas"]["PdfMaterialized"];
                 };
             };
-            /** @description No or invalid file_b64, an invalid materialization revision, a keep_page_labels that is not a boolean, or a mapping to keep for a file that cannot be read as a PDF (PAGE_LABELS_UNREADABLE). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description An invalid materialization revision, a keep_page_labels that is not true or false, a bad Content-Length (invalid_request), a body shorter than Content-Length (PDF_UPLOAD_INCOMPLETE), or a mapping to keep for a file that cannot be read as a PDF (PAGE_LABELS_UNREADABLE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -14232,6 +14223,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
+            /** @description The body stalled for 30 seconds, or did not arrive within 60 seconds plus its length at 256 KiB/s (PDF_UPLOAD_TIMEOUT). */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
             /** @description The claimed set revision is not the current one. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
@@ -14241,8 +14241,33 @@ export interface operations {
                     "application/json": components["schemas"]["MaterializationStale"] | components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            413: components["responses"]["RequestTooLarge"];
-            415: components["responses"]["UnsupportedMediaType"];
+            /** @description No Content-Length (PDF_LENGTH_REQUIRED). */
+            411: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Larger than the upload limit (PDF_UPLOAD_TOO_LARGE). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Not sent as application/pdf (unsupported_media_type), or the body does not start with %PDF- (PDF_NOT_A_PDF). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };

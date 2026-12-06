@@ -70,24 +70,22 @@ class PageLabelHttpTests(ServerApiTestCase):
     def test_a_replacement_keeps_the_mapping_only_when_asked(self) -> None:
         work_id = self.pdf_work(pdf(6))
         self.ok(self.put(work_id, {"base_revision": 0, "ranges": [rule(2)]}))
-        other = base64.b64encode(pdf(5, text="second")).decode("ascii")
-        self.ok(self.send("POST", f"/api/works/{work_id}/pdf", {"file_b64": other, "keep_page_labels": True}))
+        other = pdf(5, text="second")
+        self.ok(self.send("POST", f"/api/works/{work_id}/pdf?keep_page_labels=true", other))
         self.assertEqual(self.sql("SELECT custom_ranges FROM prks.asset_page_labels")[0]["custom_ranges"],
                          [rule(2)])
-        for flag in ("yes", 1, None):
+        for flag in ("yes", "1", "", "true&keep_page_labels=true"):
             with self.subTest(keep_page_labels=flag):
-                self.refused(self.send("POST", f"/api/works/{work_id}/pdf",
-                                       {"file_b64": other, "keep_page_labels": flag}), 400)
+                self.refused(self.send("POST", f"/api/works/{work_id}/pdf?keep_page_labels={flag}", other), 400)
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.asset_page_labels")[0]["n"], 1)
-        self.ok(self.send("POST", f"/api/works/{work_id}/pdf", {"file_b64": other}))
+        self.ok(self.send("POST", f"/api/works/{work_id}/pdf", other))
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.asset_page_labels")[0]["n"], 0)
         self.assertEqual(self.labels(work_id)["source"], "none")
 
     def test_a_mapping_is_not_kept_for_a_file_that_is_not_a_pdf(self) -> None:
         work_id = self.pdf_work(pdf(6))
         self.ok(self.put(work_id, {"base_revision": 0, "ranges": [rule(2)]}))
-        broken = base64.b64encode(b"%PDF-1.4\nnot really a document").decode("ascii")
-        refused = self.refused(self.send("POST", f"/api/works/{work_id}/pdf",
-                                         {"file_b64": broken, "keep_page_labels": True}), 400)
+        broken = b"%PDF-1.4\nnot really a document"
+        refused = self.refused(self.send("POST", f"/api/works/{work_id}/pdf?keep_page_labels=true", broken), 400)
         self.assertEqual(refused.get("code"), "PAGE_LABELS_UNREADABLE")
         self.assertEqual(self.labels(work_id)["ranges"], [rule(2)])

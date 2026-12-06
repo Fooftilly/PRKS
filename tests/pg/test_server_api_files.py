@@ -115,8 +115,7 @@ class ManagedPdfTests(ManagedPdfTestCase):
         self.assertIn(work["id"], self.found("oldtermreplacepdf"))
         original = self.ok(self.get(f"/api/works/{work['id']}"))["file_path"]
         new_pdf = pdf_bytes("newtermreplacepdf")
-        res = self.send("POST", f"/api/works/{work['id']}/pdf",
-                        {"file_b64": base64.b64encode(new_pdf).decode("ascii")})
+        res = self.send("POST", f"/api/works/{work['id']}/pdf", new_pdf)
         replaced = self.ok(res)
         self.assertIn("file_path", replaced)
         path = replaced["file_path"]
@@ -137,8 +136,7 @@ class ManagedPdfTests(ManagedPdfTestCase):
         work = self.upload("Overwrite Fail Work", "overwritefailoldterm", "overwrite_fail.pdf")
         self.run_jobs()
         self.assertIn(work["id"], self.found("overwritefailoldterm"))
-        self.ok(self.send("POST", f"/api/works/{work['id']}/pdf",
-                          {"file_b64": base64.b64encode(pdf_bytes("overwritefailnewterm")).decode("ascii")}))
+        self.ok(self.send("POST", f"/api/works/{work['id']}/pdf", pdf_bytes("overwritefailnewterm")))
         with mock.patch.object(pdf_text, "extract_pdf_bounded", side_effect=pdf_text.PDFTextExtractionError("bad")):
             self.run_jobs()
         self.assertNotIn(work["id"], self.found("overwritefailoldterm"))
@@ -294,8 +292,7 @@ class ManagedPdfTests(ManagedPdfTestCase):
         self.assertEqual(self.thumb_names(work["id"]), set())
 
     def replace_pdf(self, work_id: str, text: str) -> dict[str, Any]:
-        return self.ok(self.send("POST", f"/api/works/{work_id}/pdf",
-                                 {"file_b64": base64.b64encode(pdf_bytes(text)).decode("ascii")}))
+        return self.ok(self.send("POST", f"/api/works/{work_id}/pdf", pdf_bytes(text)))
 
     def thumb_names(self, work_id: str) -> set[str]:
         assert self.storage is not None

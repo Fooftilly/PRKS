@@ -20,7 +20,7 @@ own body (``Body.STREAM``), so every answer that leaves the body unread
 streams, so the body must arrive within a bound:
 each read waits at most ``UPLOAD_IDLE_SECONDS``, and the whole body must
 arrive by a deadline set from its declared length. A stalled or trickling
-upload is answered 408 and its connection closed.
+upload is answered 408 and its connection closed (``backend.web.upload_body``).
 
 Each command runs through :mod:`backend.domain.processing.commands` for the
 admitted :class:`~backend.domain.identity.request_context.RequestContext`, so
@@ -33,7 +33,6 @@ modules are imported when a route runs.
 from __future__ import annotations
 
 import logging
-import time
 from typing import TYPE_CHECKING, Any, Optional
 from urllib.parse import parse_qs, unquote
 
@@ -50,8 +49,11 @@ from backend.api_contract.processing_items import (
     ProcessingItemUploaded,
 )
 from backend.runtime.log_safety import safe_log_label
-from backend.web.http import Request, RequestBody, Response, json_response
+from backend.web.http import Request, Response, json_response
 from backend.web.routing import Body, Outcome, route
+from backend.web.upload_body import (
+    MAX_PDF_BYTES, PdfHeadRefused, TimedBody, UploadTimedOut, pdf_content_length, single_header,
+)
 
 if TYPE_CHECKING:
     from backend.library import PostgresLibrary
@@ -61,15 +63,7 @@ LOGGER = logging.getLogger("prks.api.processing")
 
 COLLECTION = "/api/processing-items"
 BATCH_IMPORT = COLLECTION + "/import"
-# The largest PDF one upload may carry.
-MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024
 MAX_BATCH = 500
-# How long one read of an upload's body may wait for a byte.
-UPLOAD_IDLE_SECONDS = 30.0
-# The whole body must arrive within the grace plus its length at this rate,
-# so a trickle cannot hold a request thread forever.
-UPLOAD_GRACE_SECONDS = 60.0
-UPLOAD_MIN_BYTES_PER_SECOND = 256 * 1024
 FILENAME_HEADER = "PRKS-Filename"
 IDEMPOTENCY_HEADER = "Idempotency-Key"
 
@@ -195,60 +189,22 @@ def pdf(req: Request) -> Response:
 # -- upload -------------------------------------------------------------------------
 
 
-def _single_header(req: Request, name: str) -> Optional[str]:
-    values = req.headers.get_all(name)
-    return values[0] if len(values) == 1 else None
-
-
-class UploadTimedOut(Exception):
-    """The body stalled for ``UPLOAD_IDLE_SECONDS`` or missed its deadline."""
-
-
-class TimedBody:
-    """The request body, read with an idle timeout and an overall deadline.
-
-    Each ``read`` makes at most one body read (``read1``), so a client that
-    sends a byte at a time cannot stretch one read past the deadline.
-    """
-
-    def __init__(self, body: RequestBody, content_length: int) -> None:
-        self._body = body
-        self._deadline = (time.monotonic() + UPLOAD_GRACE_SECONDS
-                          + content_length / UPLOAD_MIN_BYTES_PER_SECOND)
-
-    def read(self, size: int) -> bytes:
-        left = self._deadline - time.monotonic()
-        if left <= 0:
-            raise UploadTimedOut()
-        self._body.settimeout(min(UPLOAD_IDLE_SECONDS, left))
-        try:
-            return self._body.read1(size)
-        except TimeoutError as exc:
-            raise UploadTimedOut() from exc
-
-
 def upload(req: Request) -> Response:
     """``POST /api/processing-items``: one PDF into the queue (§11.5 "Upload")."""
-    from email.message import Message
-
     from backend.domain.objects.lifecycle import ObjectMissing
     from backend.domain.processing import commands, items, uploads
 
     library = _library(req)
-    if req.headers.get_all("Transfer-Encoding"):
-        return _error(req, 411, "PROCESSING_LENGTH_REQUIRED", "Send the PDF with Content-Length.")
-    raw_length = _single_header(req, "Content-Length")
-    if raw_length is None:
-        return _error(req, 411, "PROCESSING_LENGTH_REQUIRED", "Send the PDF with Content-Length.")
-    if not raw_length.isdigit() or len(raw_length) > 19:
-        return _invalid(req, "Invalid Content-Length.")
-    content_type = _single_header(req, "Content-Type")
-    parsed = Message()
-    parsed["content-type"] = content_type or ""
-    if content_type is None or parsed.get_content_type() != "application/pdf":
+    try:
+        content_length = pdf_content_length(req)
+    except PdfHeadRefused as refused:
+        if refused.reason == "length_required":
+            return _error(req, 411, "PROCESSING_LENGTH_REQUIRED", "Send the PDF with Content-Length.")
+        if refused.reason == "invalid_length":
+            return _invalid(req, "Invalid Content-Length.")
         return _error(req, 415, "unsupported_media_type", "Send the PDF as application/pdf.")
-    upload_key = _single_header(req, IDEMPOTENCY_HEADER)
-    raw_name = _single_header(req, FILENAME_HEADER) or ""
+    upload_key = single_header(req, IDEMPOTENCY_HEADER)
+    raw_name = single_header(req, FILENAME_HEADER) or ""
     try:
         filename = unquote(raw_name, errors="strict")
     except UnicodeDecodeError:
@@ -258,8 +214,8 @@ def upload(req: Request) -> Response:
         uploaded = commands.upload(
             library.database, req.ctx, _storage(library),
             upload_key=upload_key or "", filename=filename,
-            body=TimedBody(req.body, int(raw_length)),
-            content_length=int(raw_length), max_bytes=MAX_UPLOAD_BYTES)
+            body=TimedBody(req.body, content_length),
+            content_length=content_length, max_bytes=MAX_PDF_BYTES)
     except UploadTimedOut:
         # The body is unread, so this answer closes the connection.
         LOGGER.warning("processing_upload_timed_out")

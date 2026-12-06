@@ -20,6 +20,7 @@ from backend.db.errors import DatabaseError
 from backend.domain.identity.authorization import AccessRefused, Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
+from backend.domain.objects import ingest
 from backend.domain.objects.lifecycle import ObjectMissing
 from backend.domain.processing import imports, items, uploads
 from backend.storage.objects import StorageBackend
@@ -70,7 +71,7 @@ def _answer(found: uploads.Registered, body_read: bool) -> Uploaded:
 
 
 def upload(db: Database, ctx: RequestContext, storage: StorageBackend, *, upload_key: str, filename: str,
-           body: uploads.RequestBody, content_length: int, max_bytes: int, item_id: Optional[str] = None) -> Uploaded:
+           body: ingest.PdfBody, content_length: int, max_bytes: int, item_id: Optional[str] = None) -> Uploaded:
     """One file into the queue (§11.5 steps 1-5).
 
     Before reading the body: the key and filename are checked, the actor's

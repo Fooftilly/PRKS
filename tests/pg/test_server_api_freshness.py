@@ -63,8 +63,7 @@ class FreshnessTestCase(ServerApiTestCase):
         return self.ok(self.send("POST", "/api/tags", {"name": name}))["id"]
 
     def replace_pdf(self, work_id: str, text: str) -> None:
-        self.ok(self.send("POST", f"/api/works/{work_id}/pdf",
-                          {"file_b64": base64.b64encode(pdf_bytes(text)).decode("ascii")}))
+        self.ok(self.send("POST", f"/api/works/{work_id}/pdf", pdf_bytes(text)))
 
 
 class CatalogEtagTests(FreshnessTestCase):

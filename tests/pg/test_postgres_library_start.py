@@ -108,7 +108,10 @@ class PostgresLibraryStartTests(RootPairingTestCase):
             if method in MUTATION_METHODS:
                 sent.setdefault(REQUEST_KEY_HEADER, str(uuid.uuid4()))
             payload = None
-            if body is not None:
+            if isinstance(body, bytes):
+                payload = body
+                sent["Content-Type"] = "application/pdf"
+            elif body is not None:
                 payload = json.dumps(body).encode("utf-8")
                 sent["Content-Type"] = "application/json"
             conn.request(method, path, body=payload, headers=sent)
@@ -294,17 +297,14 @@ class PostgresLibraryStartTests(RootPairingTestCase):
                             work["file_path"])
             self.assertEqual(self.pdf(port, work["file_path"]), first)
             second = b"%PDF-1.7\n% replaced\n%%EOF\n"
-            status, replaced, _headers = self.call(port, "POST", f"/api/works/{work_id}/pdf", {
-                "file_b64": base64.b64encode(second).decode("ascii")}, headers)
+            status, replaced, _headers = self.call(port, "POST", f"/api/works/{work_id}/pdf", second, headers)
             self.assertEqual((status, replaced["status"]), (200, "success"), replaced)
             self.assertEqual(self.pdf(port, replaced["file_path"]), second)
-            status, missing, _headers = self.call(port, "POST", f"/api/works/W-{'0' * 32}/pdf", {
-                "file_b64": base64.b64encode(second).decode("ascii")}, headers)
+            status, missing, _headers = self.call(port, "POST", f"/api/works/W-{'0' * 32}/pdf", second, headers)
             self.assertEqual((status, missing), (404, {"error": "Work not found"}))
             # A Work without a managed PDF is told apart from a missing one.
             _status, bare, _headers = self.call(port, "POST", "/api/works", {"title": "No PDF"}, headers)
-            status, refused, _headers = self.call(port, "POST", f"/api/works/{bare['id']}/pdf", {
-                "file_b64": base64.b64encode(second).decode("ascii")}, headers)
+            status, refused, _headers = self.call(port, "POST", f"/api/works/{bare['id']}/pdf", second, headers)
             self.assertEqual((status, refused), (404, {"error": "Work has no managed PDF"}))
             self.assertEqual(self.call(port, "DELETE", f"/api/works/{bare['id']}", None, headers)[0], 200)
             status, _body, _headers = self.call(port, "DELETE", f"/api/works/{work_id}", None, headers)
