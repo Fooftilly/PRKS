@@ -77,6 +77,12 @@
         if (route.name === 'people-role' && route.params && route.params.role) {
             return String(route.params.role);
         }
+        return prksRecordBackLabel(route, ctx) || prksMeta(route).backLabel || 'Folders';
+    }
+
+    /** The Library record's name for a Back label, or '' when the label is the route's own. */
+    function prksRecordBackLabel(route, ctx) {
+        if (!route) return '';
         const owner =
             ctx ||
             (typeof root.prksGetFocusedTabContext === 'function' ? root.prksGetFocusedTabContext() : null);
@@ -118,7 +124,7 @@
                 if (t) return t;
             }
         }
-        return prksMeta(route).backLabel || 'Folders';
+        return '';
     }
 
     function prksEmptyStore() {
@@ -387,9 +393,8 @@
         const parsed = prksParseRoute(raw.hash);
         if (!prksIsRecognizedRoute(parsed)) return null;
         if (parsed.canonicalHash.charAt(0) !== '#' || parsed.canonicalHash.charAt(1) !== '/') return null;
-        let label = typeof raw.label === 'string' ? raw.label : prksBackLabelForRoute(parsed);
-        label = String(label || '').replace(/\s+/g, ' ').trim().slice(0, 80);
-        if (!label) label = prksBackLabelForRoute(parsed);
+        // An empty label is the route's own: it resolves when the Back link renders, in the language then active.
+        const label = String(typeof raw.label === 'string' ? raw.label : '').replace(/\s+/g, ' ').trim().slice(0, 80);
         return { hash: parsed.canonicalHash, name: parsed.name, label: label };
     }
 
@@ -400,7 +405,7 @@
         const rec = prksValidateOriginRecord({
             hash: fromRoute.canonicalHash,
             name: fromRoute.name,
-            label: prksBackLabelForRoute(fromRoute, ctx),
+            label: prksRecordBackLabel(fromRoute, ctx),
         });
         if (!rec) return;
         const key = destRoute.canonicalHash;
@@ -540,6 +545,11 @@
         });
     }
 
+    /** The route's own title for `hash`, in the active language. */
+    function prksRouteTitle(hash) {
+        return prksResolvedRouteTitle(prksParseRoute(hash), {});
+    }
+
     function prksRouteLoadingTitle(hash) {
         const route = prksParseRoute(hash);
         return prksMeta(route).loadingTitle || 'Loading';
@@ -576,7 +586,7 @@
             const snap = root.prksWorkspaceSnapshot();
             if (snap && Array.isArray(snap.tabs)) {
                 for (let i = 0; i < snap.tabs.length; i++) {
-                    if (snap.tabs[i].id === ctx.tabId && snap.tabs[i].title) {
+                    if (snap.tabs[i].id === ctx.tabId && snap.tabs[i].title && !snap.tabs[i].titleBuiltIn) {
                         opts.entityTitle = snap.tabs[i].title;
                         break;
                     }
@@ -676,11 +686,12 @@
         }
 
         const resolvedTitle = prksResolvedRouteTitle(route, opts);
+        const builtInTitle = !opts.notFound && !(opts.entityTitle != null && String(opts.entityTitle).trim());
         const routeHash = route ? route.canonicalHash || route.hash : '';
         if (typeof root.prksWorkspaceSetResolvedTitleForTab === 'function') {
-            root.prksWorkspaceSetResolvedTitleForTab(ctx.tabId, routeHash, resolvedTitle, generation);
+            root.prksWorkspaceSetResolvedTitleForTab(ctx.tabId, routeHash, resolvedTitle, generation, builtInTitle);
         } else if (typeof root.prksWorkspaceSetResolvedTitle === 'function') {
-            root.prksWorkspaceSetResolvedTitle(routeHash, resolvedTitle, generation);
+            root.prksWorkspaceSetResolvedTitle(routeHash, resolvedTitle, generation, builtInTitle);
         }
 
         if (typeof root.prksIsMainTabContext === 'function' && root.prksIsMainTabContext(ctx)) {
@@ -728,6 +739,7 @@
         prksResolvedRouteTitle: prksResolvedRouteTitle,
         prksDocumentTitleText: prksDocumentTitleText,
         prksRouteLoadingTitle: prksRouteLoadingTitle,
+        prksRouteTitle: prksRouteTitle,
         prksRouteTabIcon: prksRouteTabIcon,
         prksRouteSupportsTile: prksRouteSupportsTile,
         prksPublishMainShell: prksPublishMainShell,

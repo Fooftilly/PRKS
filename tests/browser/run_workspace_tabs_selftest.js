@@ -2969,6 +2969,53 @@ async function run() {
         assertEq('an ordinary navigation is not a refresh', opened.internalRefresh, false);
     }
 
+    {
+        // Built-in tab titles and Back labels follow the language; record titles stay.
+        const i18n = globalThis.prksI18n;
+        const first = makeHarness({ hash: '#/folders' });
+        await first.ws.navigate('#/folders');
+        await first.ws.navigate('#/tags', { target: 'new-tab', activate: false });
+        await first.ws.navigate('#/works/WA', { target: 'new-tab', activate: false });
+        const snap0 = first.ws.snapshot();
+        const byRoute = function (snap, route) {
+            return snap.tabs.find(function (t) { return t.route === route; });
+        };
+        first.ws.setResolvedTitleForTab(byRoute(snap0, '#/folders').id, '#/folders', nav.prksRouteTitle('#/folders'), null, true);
+        first.ws.setResolvedTitleForTab(byRoute(snap0, '#/works/WA').id, '#/works/WA', 'A Work', null, false);
+        i18n.setPreference('en-XA');
+        try {
+            first.ws.retitleBuiltIn();
+            const pseudo = first.ws.snapshot();
+            assert('built-in tab title follows the language', byRoute(pseudo, '#/folders').title.indexOf('\u27e6') === 0);
+            assert('background built-in tab title follows the language', byRoute(pseudo, '#/tags').title.indexOf('\u27e6') === 0);
+            assertEq('record tab title stays', byRoute(pseudo, '#/works/WA').title, 'A Work');
+            const stored = persist.prksSerializeWorkspaceSnapshot(pseudo);
+            const storedTags = stored.tabs.find(function (t) { return t.route === '#/tags'; });
+            assertEq('built-in tab title is stored as none', storedTags.title, undefined);
+            assertEq('record tab title is stored', stored.tabs.find(function (t) { return t.route === '#/works/WA'; }).title, 'A Work');
+            i18n.setPreference('en');
+            const restored = createPrksWorkspaceTabs({
+                parseRoute: nav.prksParseRoute,
+                routeLoadingTitle: nav.prksRouteLoadingTitle,
+                routeTitle: nav.prksRouteTitle,
+                routeTabIcon: nav.prksRouteTabIcon,
+                historyAdapter: makeHistory('#/folders'),
+                loadSnapshot: function () { return jsonClone(stored); },
+            });
+            restored.bootstrap('#/folders');
+            assertEq('restored built-in tab title is in the language then active', byRoute(restored.snapshot(), '#/tags').title, nav.prksRouteLoadingTitle('#/tags'));
+            assertEq('restored record tab title stays', byRoute(restored.snapshot(), '#/works/WA').title, 'A Work');
+
+            const ctx = { navigation: { origins: new Map() } };
+            nav.prksRememberOrigin(nav.prksParseRoute('#/works/WB'), nav.prksParseRoute('#/tags'), ctx);
+            i18n.setPreference('en-XA');
+            const back = nav.prksResolveBackTarget(ctx, nav.prksParseRoute('#/works/WB'));
+            assert('remembered Back label follows the language', String(back.label).indexOf('\u27e6') === 0, JSON.stringify(back));
+        } finally {
+            i18n.setPreference('en');
+        }
+    }
+
     console.log('\n' + passed + ' passed, ' + failed + ' failed');
     process.exit(failed ? 1 : 0);
 }

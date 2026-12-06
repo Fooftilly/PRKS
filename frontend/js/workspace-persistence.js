@@ -176,8 +176,12 @@
         let changed = false;
         const tabs = state.tabs.map(function (tab) {
             if (!tab || routeIsKnown(tab.route)) {
-                if (tab) routes[tab.id] = tab.route;
-                return tab;
+                if (!tab) return tab;
+                routes[tab.id] = tab.route;
+                if (!tab.titleBuiltIn) return tab;
+                // A built-in title is stored as none, so a restore names the tab in the language then active.
+                changed = true;
+                return Object.assign({}, tab, { title: '' });
             }
             changed = true;
             const route = lastKnownRoute(tab);
