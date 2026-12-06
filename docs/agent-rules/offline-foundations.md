@@ -127,6 +127,39 @@ a check with a write.
   unit read changed meanwhile. Otherwise it answers `conflict` and writes
   nothing. A read that failed makes the unit fail. Never add a second write
   path to the cache.
+- Each ACK handler runs in one unit (`runAckUnit`, #1681). The cache helpers
+  an ACK reaches live in `cacheScope(store, afterCommit)` in
+  `offline-runtime.js`; the runtime binds them to the page's store for reads
+  and to a new unit for each ACK attempt. All writes of one ACK commit
+  together. On `conflict` the handler runs again from fresh reads. A handler
+  that answers false writes nothing, and its operation stays queued.
+- In a unit a write resolves true at once and can still fail at commit. So
+  an in-memory step that a write allows (clear an ineligible key, unblock a
+  domain, refill a dropped Work) MUST go through `afterCommit`. An in-memory
+  fence MUST be set before the write, never only when a write reports
+  failure. A domain unblocks only once its sweep committed. When the unit
+  does not commit, the server change still stands, so the sweep runs again
+  on its own (`afterCommit(fn, otherwise)`).
+- An in-memory fence that an attempt set stays until an attempt of the same
+  ACK commits (`afterCommit(fn, otherwise, release)`). An ACK that gives up
+  keeps its fences by `op_id`, and its replay lifts them when it commits,
+  also after an attempt that threw. A release lifts only its own fence: a
+  later block of the key takes it over.
+- A superseded ACK keeps the newer state. A body cached from a read that
+  began before that state was stored is dropped (`readClock` <
+  state `version`, `dropBodyOlderThanState`). A patch keeps the read clock
+  of the body it patched (`putEntity(..., basis)`): its other fields are
+  that old.
+- A handler MUST NOT call a function outside `cacheScope` that reaches the
+  page's store, except through `afterCommit`
+  (`test_ack_handlers_reach_the_cache_only_through_their_unit`).
+- A superseded ACK MUST NOT leave two projections of one value at different
+  server states: a projection older than the newer one held takes the newer
+  value, or is dropped.
+- A superseded ACK still owes the invalidation its change caused. It MUST
+  sweep the domains that embed the value, or drop each copy older than the
+  newer state, before it retires. A replay in another tab or after a reload
+  knows nothing of earlier attempts.
 
 A family becomes durable only by being *implemented* as one — a semantic
 operation with validation, a revision or an explicit "no base revision" rule,

@@ -869,7 +869,7 @@
             return data.code === 'ACKNOWLEDGED' && typeof data.changed === 'boolean';
         },
         terminal: data => ({ conflict: { code: data.code } }),
-        reconcile: data => root.prksOfflineReconcileDeletedPlaylist(data),
+        reconcile: (data, op) => root.prksOfflineReconcileDeletedPlaylist(data, op),
     };
 
     Object.assign(root, {

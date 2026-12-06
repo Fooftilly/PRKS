@@ -2642,7 +2642,6 @@ var prksI18nRuntime = (function() {
 				"newFile": "New File",
 				"more": "More",
 				"moreCreate": "More create actions",
-				"create": "Create",
 				"offline": "Offline",
 				"reconnecting": "Reconnecting…",
 				"queuedChanges": "Queued changes",

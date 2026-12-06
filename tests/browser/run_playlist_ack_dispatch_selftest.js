@@ -287,8 +287,8 @@ async function main() {
             "the newer revision stays");
         assert.equal(await cache.getEntity("playlist", ID), null,
             "the body is dropped rather than given the older value");
-        assert.equal((await cache.getList("playlists:index")).value[0].description, "Old description",
-            "the catalogue row is not given the older value either");
+        assert.equal(await cache.getList("playlists:index"), null,
+            "a catalogue read before the newer revision is dropped, not given the older value");
     }
     /* A body write that fails still evicts the member Works: the retry has no body to name them. */
     readOrder.install();

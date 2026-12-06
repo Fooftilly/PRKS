@@ -15,6 +15,7 @@ const assert = new Proxy(function (...args) { checks += 1; return strict(...args
     { get: (_target, key) => (...args) => { checks += 1; return strict[key](...args); } });
 const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
 const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
+const { hookCacheMethods, pushCacheHook, unhookCache } = require('./lib/cache_faults.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
 const { createPrksLocalStore } = require('../../frontend/js/local-store.js');
 globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
@@ -37,10 +38,8 @@ function setup() {
     const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
         indexedDB: createFakeIndexedDBFactory() }));
     const fail = new Set();
-    for (const method of ['putEntity', 'updateEntity', 'deleteEntity']) {
-        const real = cache[method].bind(cache);
-        cache[method] = (kind, ...rest) => (fail.has(kind) ? Promise.resolve(false) : real(kind, ...rest));
-    }
+    hookCacheMethods(cache, ['putEntity', 'updateEntity', 'deleteEntity'], (_method, [kind]) =>
+        (fail.has(kind) ? false : undefined));
     const offline = createPrksOfflineRuntime({ store: cache, window: null,
         setTimeout: () => 0, clearTimeout: () => {},
         prksRequest: async () => { throw new Error('no network in this test'); } });
@@ -571,7 +570,8 @@ const REPLAYS = [
         op: () => createdNow({ payload: { value: 'Mine' } }),
         async kept(cache) {
             assert.equal((await value(cache, 'argument-state', 'A')).fields.name.revision, 2);
-            assert.equal((await value(cache, 'argument', 'A')).name, 'Newer');
+            /* The rename still happened: the Arguments that embed the name are swept. */
+            assert.equal(await cache.getEntity('argument', 'A'), null);
         },
     },
     {
@@ -638,8 +638,8 @@ const REPLAYS = [
             assert.deepEqual((await value(cache, 'playlist', 'L')).items.map(item => item.id), ['W1', 'W2']);
         },
     },
-    /* A create replay: the first reconcile adds the row to a catalogue read
-     * before the create, and its state write fails. Another device then
+    /* A create replay: the first reconcile fails its state write, so it
+     * writes nothing, not even the catalogue row. Another device then
      * renames the record, or deletes it, and this device reads the newer
      * catalogue and state. The replay keeps the row as read, in its read
      * position, and does not give a deleted record back. */
@@ -692,8 +692,8 @@ const REPLAYS = [
             },
             op: () => createdNow(),
             async failed(cache) {
-                assert.deepEqual((await cache.getList(listKey)).value.map(row => row.id).sort(), ['A', id, 'Z'].sort(),
-                    this.name + ' adds the row to a catalogue read before the create');
+                assert.deepEqual((await cache.getList(listKey)).value.map(row => row.id).sort(), ['A', 'Z'],
+                    this.name + ' leaves the catalogue as read');
             },
             async newer(cache) {
                 await cache.putEntity(kind, id, newer());
@@ -829,11 +829,9 @@ async function mergedWorkFenceWindow() {
     await later();
     let release;
     const held = new Promise(resolve => { release = resolve; });
-    const deleteEntity = cache.deleteEntity.bind(cache);
-    cache.deleteEntity = async (kind, id) => {
+    pushCacheHook(cache, 'deleteEntity', async ([kind, id]) => {
         if (id === 'W') await held;
-        return deleteEntity(kind, id);
-    };
+    });
     const merged = offline.reconcileMergedWork({ work_id: 'W', target_work_id: 'T' });
     await later();
     assert.equal(await servedOffline(offline, 'work', 'T'), false,
@@ -842,7 +840,7 @@ async function mergedWorkFenceWindow() {
         'the pre-merge target is not peeked while the source deletion is pending');
     release();
     assert.equal(await merged, true);
-    cache.deleteEntity = deleteEntity;
+    unhookCache(cache, 'deleteEntity');
     online = true;
     offline.noteRequestSuccess();
     assert.equal((await offline.readThroughEntity('work', 'T', '/api/test/T', {})).source, 'server');
@@ -872,11 +870,10 @@ async function mergedPersonDropsWorks() {
     await cache.putEntity('person-group-state', 'G', { group_id: 'G', fields: {},
         members: [{ person_id: 'S', present: true, revision: 1 }] });
     await later();
-    const sweep = cache.deleteEntitiesByKind.bind(cache);
-    cache.deleteEntitiesByKind = async kind => (kind === 'work-people-state' ? false : sweep(kind));
+    pushCacheHook(cache, 'deleteEntitiesByKind', ([kind]) => (kind === 'work-people-state' ? false : undefined));
     assert.equal(await runtime().reconcileMergedPerson({ person_id: 'S', target_person_id: 'T' }), false,
         'a failed sweep keeps the refusal queued');
-    cache.deleteEntitiesByKind = sweep;
+    unhookCache(cache, 'deleteEntitiesByKind');
     assert.equal(await runtime().reconcileMergedPerson({ person_id: 'S', target_person_id: 'T' }), true);
     for (const [kind, id] of [['work', 'W'], ['work-people-state', 'W'], ['person', 'T'],
         ['person-group-state', 'G']]) {
@@ -901,14 +898,13 @@ async function mergedPersonRepairSurvivesRestart() {
     };
     await cache.putEntity('work', 'W', { id: 'W', title: 'Credited' });
     await later();
-    const sweep = cache.deleteEntitiesByKind.bind(cache);
-    cache.deleteEntitiesByKind = async kind => (kind === 'work' ? false : sweep(kind));
+    pushCacheHook(cache, 'deleteEntitiesByKind', ([kind]) => (kind === 'work' ? false : undefined));
     const merge = { person_id: 'S', target_person_id: 'T' };
     assert.equal(await page().settleMergedPerson(merge), false, 'the failed sweep is reported');
     assert.deepEqual(await local().listMergeRepairs(), [merge], 'and kept as a durable repair');
 
     assert.equal(await servedOffline(page(), 'work', 'W'), false, 'a restarted page does not serve the stale Work');
-    cache.deleteEntitiesByKind = sweep;
+    unhookCache(cache, 'deleteEntitiesByKind');
     assert.equal(await servedOffline(page(), 'work', 'W'), false, 'nothing is served while the repair runs');
     for (let i = 0; i < 20 && await cache.getEntity('work', 'W'); i += 1) await later();
     assert.equal(await value(cache, 'work', 'W'), null, 'the restarted page repairs the cache');
@@ -1051,8 +1047,7 @@ async function committedAttemptKeepsItsRecord() {
     const held = world.local();
     let recordFails = true;
     const timers = [];
-    const deleteKind = world.cache.deleteEntitiesByKind.bind(world.cache);
-    world.cache.deleteEntitiesByKind = async () => false;
+    pushCacheHook(world.cache, 'deleteEntitiesByKind', () => false);
     const page = createPrksOfflineRuntime({ store: world.cache, window: null, now: () => world.clock,
         setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout: () => {},
         mergeRepairs: {
@@ -1065,7 +1060,7 @@ async function committedAttemptKeepsItsRecord() {
         prksRequest: async () => { throw new Error('no network in this test'); } });
     const retries = async () => {
         timers.splice(0).forEach(fn => fn());
-        for (let i = 0; i < 20; i += 1) await later();
+        for (let i = 0; i < 100; i += 1) await later();
     };
     const attempt = { person_id: 'S', target_person_id: 'T', attempt_id: 'kept' };
     assert.equal(await page.beginMerge(attempt), true);
@@ -1074,7 +1069,7 @@ async function committedAttemptKeepsItsRecord() {
     recordFails = false;
     await retries();
     assert.deepEqual(await world.listed(), ['S'], 'a retry makes the repair durable and retires the attempt');
-    world.cache.deleteEntitiesByKind = deleteKind;
+    unhookCache(world.cache, 'deleteEntitiesByKind');
     await retries();
     assert.deepEqual(await world.listed(), [], 'and the repair is done without another call');
     await world.cache.putEntity('work', 'W', { id: 'W', title: 'Read after the merge' });
@@ -1227,13 +1222,10 @@ async function mergedWorkCollectionSweep() {
     await later();
     let release;
     const held = new Promise(resolve => { release = resolve; });
-    const deleteEntity = cache.deleteEntity.bind(cache);
-    const deleteList = cache.deleteList.bind(cache);
-    cache.deleteEntity = async (kind, id) => {
+    pushCacheHook(cache, 'deleteEntity', async ([kind, id]) => {
         if (id === 'W') await held;
-        return deleteEntity(kind, id);
-    };
-    cache.deleteList = async key => (key === 'recent:index' ? false : deleteList(key));
+    });
+    pushCacheHook(cache, 'deleteList', ([key]) => (key === 'recent:index' ? false : undefined));
     const first = runtime();
     const merged = first.reconcileMergedWork({ work_id: 'W', target_work_id: 'T' });
     await later();
@@ -1243,8 +1235,8 @@ async function mergedWorkCollectionSweep() {
     assert.notEqual(read && read.source, 'cache', 'Recent is not served while the source deletion is pending');
     release();
     assert.equal(await merged, false, 'a failed collection sweep keeps the refusal queued');
-    cache.deleteEntity = deleteEntity;
-    cache.deleteList = deleteList;
+    unhookCache(cache, 'deleteEntity');
+    unhookCache(cache, 'deleteList');
     assert.equal(await runtime().reconcileMergedWork({ work_id: 'W', target_work_id: 'T' }), true,
         'the replay after a restart retires it');
     assert.equal(await cache.getList('recent:index'), null, 'the replay sweeps Recent');
@@ -1274,14 +1266,13 @@ async function mergedWorkRepairSurvivesRestart() {
     };
     await cache.putList('recent:index', [{ id: 'W', title: 'Source' }], '');
     await later();
-    const deleteList = cache.deleteList.bind(cache);
-    cache.deleteList = async key => (key === 'recent:index' ? false : deleteList(key));
+    pushCacheHook(cache, 'deleteList', ([key]) => (key === 'recent:index' ? false : undefined));
     const merge = { work_id: 'W', target_work_id: 'T', manifestations_moved: 1 };
     assert.equal(await page().settleMergedWork(merge), false, 'the failed sweep is reported');
 
     assert.equal(await servedRecent(page()), false, 'a restarted page does not serve the stale Recent');
 
-    cache.deleteList = deleteList;
+    unhookCache(cache, 'deleteList');
     const healed = page();
     assert.equal(await servedRecent(healed), false, 'nothing is served while the repair runs');
     for (let i = 0; i < 20 && await cache.getList('recent:index'); i += 1) await later();
@@ -1293,7 +1284,7 @@ async function mergedWorkRepairSurvivesRestart() {
     /* Within one page the repair retries on its own, with no dialog. */
     await cache.putList('recent:index', [{ id: 'V', title: 'Source' }], '');
     await later();
-    cache.deleteList = async key => (key === 'recent:index' ? false : deleteList(key));
+    pushCacheHook(cache, 'deleteList', ([key]) => (key === 'recent:index' ? false : undefined));
     const timers = [];
     const live = createPrksOfflineRuntime({ store: cache, window: null,
         setTimeout: fn => timers.push(fn), clearTimeout: () => {},
@@ -1302,7 +1293,7 @@ async function mergedWorkRepairSurvivesRestart() {
         prksRequest: async () => { throw new Error('no network in this test'); } });
     assert.equal(await live.settleMergedWork({ work_id: 'V', target_work_id: 'T' }), false);
     assert.equal(timers.length, 1, 'a retry is scheduled');
-    cache.deleteList = deleteList;
+    unhookCache(cache, 'deleteList');
     timers.shift()();
     for (let i = 0; i < 20 && (await local.listMergeRepairs()).length; i += 1) await later();
     assert.equal(await cache.getList('recent:index'), null, 'the retry repairs Recent');
@@ -1339,12 +1330,14 @@ async function mergeRepairDiscoveryGatesTheCache() {
     slow.offline.noteRequestFailure();
     const read = slow.offline.readThroughEntity('work', 'W', '/api/test/W', {}).catch(() => null);
     await later();
+    const other = slow.offline.peekEntity('work', 'X');
     slow.timeout();
-    assert.equal(await peek, null, 'a slow listing does not let peek serve the cache');
-    assert.notEqual((await read || {}).source, 'cache', 'nor an offline fallback');
+    assert.notEqual((await read || {}).source, 'cache', 'a slow listing does not let an offline fallback serve');
     answer(pendingRepairs);
+    assert.equal(await peek, null, 'a peek waits for the listing, which fences the merged Work');
+    assert.equal((await other || {}).title, 'Unrelated', 'and then serves the rest');
     await later();
-    assert.equal(await slow.offline.peekEntity('work', 'W'), null, 'the late listing fences the merged Work');
+    assert.equal(await slow.offline.peekEntity('work', 'W'), null, 'the merged Work stays fenced');
     assert.equal((await slow.offline.peekEntity('work', 'X') || {}).title, 'Unrelated', 'and lets the rest serve');
 
     let lists = 0;
@@ -1367,8 +1360,7 @@ async function mergeRepairRecordIsRetried() {
         indexedDB: createFakeIndexedDBFactory() }));
     await cache.putList('recent:index', [{ id: 'W', title: 'Source' }], '');
     await later();
-    const deleteList = cache.deleteList.bind(cache);
-    cache.deleteList = async key => (key === 'recent:index' ? false : deleteList(key));
+    pushCacheHook(cache, 'deleteList', ([key]) => (key === 'recent:index' ? false : undefined));
     const stored = [];
     let writes = 0;
     const timers = [];
@@ -1389,7 +1381,7 @@ async function mergeRepairRecordIsRetried() {
     timers.shift()();
     for (let i = 0; i < 20 && !stored.length; i += 1) await later();
     assert.deepEqual(stored, [{ work_id: 'W', target_work_id: 'T' }], 'the retry writes the record again');
-    cache.deleteList = deleteList;
+    unhookCache(cache, 'deleteList');
 }
 
 /* A Playlist field ACK MUST fence the body before it reads it. A GET begun
@@ -1425,16 +1417,14 @@ async function playlistBodyOrdering() {
         await cache.putList('playlists:index', [body('Old')], '');
         await later();
         const op = createdNow({ base_revision: 0, payload: { field: 'title', value: 'New' } });
-        const putList = cache.putList.bind(cache);
-        cache.putList = async (...args) => {
+        pushCacheHook(cache, 'putList', async () => {
             await later();
             await cache.putEntity('playlist', 'L', body('Newer'));
-            return putList(...args);
-        };
+        });
         try {
             assert.equal(await offline.reconcilePlaylistField(ack, op), true);
         } finally {
-            cache.putList = putList;
+            unhookCache(cache, 'putList');
         }
         const held = await value(cache, 'playlist', 'L');
         assert.ok(!held || held.title === 'Newer',
@@ -1461,9 +1451,11 @@ async function runCase(spec, [kind, id, mode]) {
     assert.equal(await spec.run(offline, op), false, label + ': the row MUST stay queued');
     fail.delete(kind);
     if (mode === 'write') {
-        assert.deepEqual(await value(cache, kind, id), before, label + ': the failed write changed nothing');
+        /* A domain the handler swept is swept again on its own: the server change stands. */
+        const held = await value(cache, kind, id);
+        assert.ok(held === null || require('util').isDeepStrictEqual(held, before),
+            label + ': the failed write did not land');
     } else {
-        assert.notEqual(await value(cache, kind, id), null, label + ': the stale value is still on disk');
         assert.equal(await servedOffline(offline, kind, id), false, label + ': the stale value MUST NOT be served');
     }
     assert.equal(await spec.run(offline, op), true, label + ': the replay retires the row');

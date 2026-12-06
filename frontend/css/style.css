@@ -960,6 +960,11 @@ body {
     box-shadow: var(--shadow-sm);
 }
 
+/* Reka positions its popper wrapper and measures this content inside it. */
+[data-reka-popper-content-wrapper] > .prks-workspace-menu {
+    position: static;
+}
+
 .prks-workspace-menu[hidden] {
     display: none;
 }
@@ -982,7 +987,8 @@ body {
 
 .prks-workspace-menu__item:hover,
 .prks-workspace-menu__item:focus-visible,
-.prks-workspace-menu__item.is-active {
+.prks-workspace-menu__item.is-active,
+.prks-workspace-menu__item[data-highlighted] {
     background: var(--hover-overlay);
     outline: none;
 }

@@ -7,6 +7,7 @@ const assert = new Proxy(function (...args) { checks += 1; return strict(...args
     { get: (_target, key) => (...args) => { checks += 1; return strict[key](...args); } });
 const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
 const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
+const { pushCacheHook } = require('./lib/cache_faults.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
 globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
 
@@ -132,7 +133,7 @@ async function main() {
         const op = createdNow();
         await later();
         await cache.putEntity(KIND, 'W', snapshot([], {}, 1));
-        cache.deleteEntity = async () => { throw new Error('quota'); };
+        pushCacheHook(cache, 'deleteEntity', () => { throw new Error('quota'); });
         assert.equal(await offline.reconcilePdfAnnotation(ack('N', 1, 'new'), op), false,
             'a snapshot that could not be dropped keeps the operation queued');
     }
