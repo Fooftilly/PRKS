@@ -428,7 +428,6 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     **_state("processing-items", "item_id", "item", "", "/pdf"),
     "HEAD /api/processing-items/{item_id}/pdf": Case(path={"item_id": "@item"}),
     "DELETE /api/processing-items/{item_id}": Case(path={"item_id": "@item"}),
-    "POST /api/processing-items/{item_id}/import": Case(path={"item_id": "@item"}, body={}, ok=(201,)),
 }.items()}
 
 # Routes whose inputs one request cannot all fill: one request per shape.
@@ -457,6 +456,9 @@ CASES.update({
     "PUT /api/arguments/{argument_id}/targets": (
         Case(path={"argument_id": "@argument"}, body={"targets": [_POSITION_TARGET]}),
         Case(path={"argument_id": "@argument"}, body={"targets": [_ARGUMENT_TARGET]})),
+    "POST /api/processing-items/{item_id}/import": (Case(
+        path={"item_id": "@item"}, body={"target_folder_id": "@folder", "person_ids": ["@person"]}, ok=(201,),
+        setup=_link("PATCH", "/api/processing-items/@item", {"revision": 0, "roles": [_ROLE]})),),
     "PATCH /api/processing-items/{item_id}": (Case(path={"item_id": "@item"}, body={
         "revision": 0, "target_folder_id": "@folder",
         "roles": [{"person_id": "@person", "person_name": "@person.name", "role_type": "Author", "order_index": 0}],
@@ -673,7 +675,11 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "path.playlist_id": (400, "Playlist not found."),
     },
     "POST /api/processing-items/import": {"body.item_ids": (200, None)},
-    "POST /api/processing-items/{item_id}/import": {"path.item_id": (404, "ENTITY_NOT_FOUND")},
+    "POST /api/processing-items/{item_id}/import": {
+        "body.person_ids": (409, "PERSON_NOT_FOUND"),
+        "body.target_folder_id": (409, "FOLDER_NOT_FOUND"),
+        "path.item_id": (404, "ENTITY_NOT_FOUND"),
+    },
     "POST /api/publishers/{publisher_id}/aliases": {"path.publisher_id": (400, "publisher not found")},
     "POST /api/roles": {"body.person_id": (400, "Person not found."), "body.work_id": (400, "Work not found.")},
     "POST /api/tags/merge": {
