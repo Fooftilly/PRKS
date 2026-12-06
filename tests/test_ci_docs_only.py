@@ -308,7 +308,10 @@ class DocsOnlyCIClassifierTests(unittest.TestCase):
                         text = path.read_text(encoding="utf-8")
                     except (OSError, UnicodeError):
                         continue
-                    texts.append(_code_text(path.suffix, text))
+                    # Every name looked for ends in .md, and _code_text only
+                    # removes text, so a file without ".md" adds no match.
+                    if ".md" in text:
+                        texts.append(_code_text(path.suffix, text))
         for script in ("run_tests.py", "prks_app.py", "Dockerfile", "docker-compose.yml"):
             texts.append(_code_text(Path(script).suffix, (ROOT / script).read_text(encoding="utf-8")))
         code = "\n".join(texts)
