@@ -65,6 +65,8 @@ interface PrksCacheBasis {
 interface PrksOfflineStore {
   isAvailable(): Promise<boolean>
   getEntity<K extends string>(kind: K, id: string): Promise<PrksEntityEnvelope<PrksCachedEntity<K>> | null>
+  /** Rejects when the read fails; null is only an absent row. */
+  readEntity?<K extends string>(kind: K, id: string): Promise<PrksEntityEnvelope<PrksCachedEntity<K>> | null>
   putEntity(kind: string, id: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, basis?: PrksCacheBasis | null, readStart?: PrksSyncOrder | null): Promise<boolean>
   /** Writes `merge(held)` in the transaction that read `held`; null writes nothing. */
   updateEntity?<K extends string>(

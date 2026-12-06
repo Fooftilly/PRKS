@@ -813,6 +813,16 @@
             });
         }
 
+        /** Like getEntity, but rejects when the read fails: null is only an absent row. */
+        function readEntity(kind, id) {
+            return runRequest(STORE_ENTITIES, 'readonly', function (store) {
+                return store.get([String(kind), String(id)]);
+            }).then(function (r) {
+                if (!r.ok) throw new Error('offline cache read failed');
+                return current(r.value) ? r.value : null;
+            });
+        }
+
         function deleteEntity(kind, id) {
             return deleteCurrent(STORE_ENTITIES, [String(kind), String(id)]);
         }
@@ -1031,6 +1041,7 @@
             isAvailable: isAvailable,
             putEntity: putEntity,
             getEntity: getEntity,
+            readEntity: readEntity,
             updateEntity: updateEntity,
             getEntitiesByKind: getEntitiesByKind,
             deleteEntity: deleteEntity,

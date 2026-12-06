@@ -3111,7 +3111,20 @@
             ackFences.delete(bodyKey);
             const bodyToken = currentEntityGeneration('playlist', id) + 1;
             entityCoherence.set(bodyKey, bodyToken);
-            const held = await store.getEntity('playlist', id).catch(function () { return null; });
+            /* The retry still owns the fence, unless a later change moved the generation. */
+            const keepAckFence = function () {
+                if (fencedByAck && currentEntityGeneration('playlist', id) === bodyToken) ackFences.set(bodyKey, bodyToken);
+            };
+            /** @type {PrksEntityEnvelope<PrksCachedEntity<'playlist'>> | null} */
+            let held;
+            try {
+                held = typeof store.readEntity === 'function'
+                    ? await store.readEntity('playlist', id)
+                    : await store.getEntity('playlist', id);
+            } catch (_e) {
+                keepAckFence();
+                return false;
+            }
             const bodyPlan = held && held.value ? reconcileCore.planAck({
                 ackRevision: result.server_revision, agrees: sameValue(held.value),
                 observedOrder: readOrderOf(held), operationOrder: operationOrderOf(op),
@@ -3148,6 +3161,8 @@
                     if (!bodyWritten) {
                         fenceEntity('playlist', id);
                         ackFences.set(bodyKey, currentEntityGeneration('playlist', id));
+                    } else {
+                        keepAckFence();
                     }
                     return false;
                 }
@@ -3166,7 +3181,8 @@
                 /* Another tab may have replaced or dropped the body read
                  * above. What it wrote is not judged yet: it stays for the
                  * retry. */
-                if (await store.deleteEntityIfHeld('playlist', id, held) !== 'kept') fenceEntity('playlist', id);
+                if (await store.deleteEntityIfHeld('playlist', id, held) === 'kept') keepAckFence();
+                else fenceEntity('playlist', id);
                 return false;
             }
             return await dropUnprovenEntity('playlist', id) && stale;
