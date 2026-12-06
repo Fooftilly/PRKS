@@ -1568,9 +1568,8 @@ async function prksPersonRecordFor(personId) {
      * to overlay. The cache is what reconcile just patched (or what the
      * pending op still overlays). */
     try {
-        if (typeof createPrksOfflineStore === 'function') {
-            const row = await createPrksOfflineStore().getEntity('person', personId);
-            cached = row && row.value;
+        if (typeof prksOfflinePeekEntity === 'function') {
+            cached = await prksOfflinePeekEntity('person', personId);
         }
     } catch (_e) { cached = null; }
     if (!cached) {
@@ -1599,9 +1598,8 @@ async function prksPersonGroupRecordFor(groupId) {
      * race a just-acknowledged durable write and return a pre-mutation body
      * after the op has already retired. */
     try {
-        if (typeof createPrksOfflineStore === 'function') {
-            const row = await createPrksOfflineStore().getEntity('person-group', groupId);
-            cached = row && row.value;
+        if (typeof prksOfflinePeekEntity === 'function') {
+            cached = await prksOfflinePeekEntity('person-group', groupId);
         }
     } catch (_e) { cached = null; }
     if (!cached) {
@@ -3839,13 +3837,13 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     }
                     return ops;
                 });
-                let cachedWorkRow = null;
+                let cachedWork = null;
                 try {
-                    if (typeof createPrksOfflineStore === 'function') {
-                        cachedWorkRow = await createPrksOfflineStore().getEntity('work', workId);
+                    if (typeof prksOfflinePeekEntity === 'function') {
+                        cachedWork = await prksOfflinePeekEntity('work', workId);
                     }
                 } catch (_e) {
-                    cachedWorkRow = null;
+                    cachedWork = null;
                 }
                 if (stale()) return;
                 let workOps = [];
@@ -3859,7 +3857,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 const liveUnsent = lifecycle === 'create';
                 let workDeleted = false;
                 let work = null;
-                if (cachedWorkRow && cachedWorkRow.value) {
+                if (cachedWork) {
                     if (liveDeleted) {
                         offlineWork = { value: null, source: 'unavailable', cachedAt: null };
                         workOps = await workOpsPromise;
