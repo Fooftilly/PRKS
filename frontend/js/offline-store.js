@@ -869,9 +869,9 @@
             return commitOne({ type: 'sweep', kind: String(kind), sweep: sweep ? String(sweep) : null }, true);
         }
 
-        /* `readOrder` and `serverRead` as for putEntity. */
-        function putList(listKey, value, sourceRevision, readOrder, serverRead) {
-            return commitOne(listPut(listKey, value, sourceRevision, readOrder, serverRead), false);
+        /* `readOrder`, `serverRead` and `basis` as for putEntity. */
+        function putList(listKey, value, sourceRevision, readOrder, serverRead, basis) {
+            return commitOne(patchedFrom(listPut(listKey, value, sourceRevision, readOrder, serverRead), basis), false);
         }
 
         function getList(listKey) {
@@ -1077,9 +1077,9 @@
                     return Promise.resolve(true);
                 },
 
-                putList(listKey, value, sourceRevision, readOrder) {
+                putList(listKey, value, sourceRevision, readOrder, _serverRead, basis) {
                     open();
-                    const op = listPut(listKey, value, sourceRevision, readOrder, null);
+                    const op = patchedFrom(listPut(listKey, value, sourceRevision, readOrder, null), basis);
                     return buffer(listName(listKey), op, op.envelope);
                 },
 

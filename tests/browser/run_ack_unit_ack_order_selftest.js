@@ -636,6 +636,53 @@ async function aSupersededRoleRetryDropsADisagreeingWork() {
     assert.equal(await c.cache.getEntity('work', 'W'), null, 'the Work without the link is dropped');
 }
 
+/* A credit change keeps the link present, and the newer state holds no
+ * credit. A Work read before that state MUST NOT keep the old credit. */
+async function aSupersededCreditRetryDropsAnUnprovenWork() {
+    readOrder.install();
+    const world = browser();
+    const [a, b] = [world.tab(), world.tab()];
+    const scope = revision => ({ person_id: 'P', role_type: 'Author', revision, present: true });
+    await storeRead(a, 'work-people-state', 'W', { work_id: 'W', scopes: [scope(0)] });
+    await storeRead(a, 'work', 'W', { id: 'W', title: 'Paper', linked_people: [{ person_id: 'P',
+        role_type: 'Author', order_index: 0, canonical_name: 'Ada', credit_name: 'Old', display_name: 'Old' }] });
+    const op = readOrder.operation({ operation: 'SET_WORK_PERSON_ROLE_CREDIT', entity_id: 'W' });
+    let between = () => storeRead(b, 'work-people-state', 'W', { work_id: 'W', scopes: [scope(2)] });
+    const unhook = afterCacheCall(a.cache, 'getList', async () => {
+        const write = between;
+        if (!write) return;
+        between = null;
+        await write();
+    });
+    assert.equal(await a.offline.reconcileWorkRole({ code: 'ACKNOWLEDGED', work_id: 'W', person_id: 'P',
+        role_type: 'Author', present: true, changed: true, server_revision: 1, credit_name: 'Mine',
+        canonical_name: 'Ada', first_name: 'Ada', last_name: '' }, op), true, 'the operation retires');
+    unhook();
+    assert.equal(between, null, 'the first attempt conflicted with the newer credit');
+    assert.equal(await world.tab().cache.getEntity('work', 'W'), null, 'the Work with the old credit is dropped');
+}
+
+/* A list patch keeps the list's read clock: the rows it did not change are
+ * that old. A later superseded rename then drops the index. */
+async function aListPatchKeepsTheListsReadClock() {
+    readOrder.install();
+    const world = browser();
+    const a = world.tab();
+    await storeListRead(a, 'positions:index', [{ id: 'P', name: 'Old', description: '' }]);
+    const state = root.prksNewPositionState('P');
+    state.fields.name.revision = 2;
+    await storeRead(a, 'position-state', 'P', state);
+    const described = readOrder.operation({ base_revision: 0, payload: { field: 'description', value: 'Text' } });
+    assert.equal(await a.offline.reconcilePositionField({ position_id: 'P', field: 'description',
+        server_revision: 1, changed: true, value: 'Text' }, described), true);
+    const patched = await a.cache.getList('positions:index');
+    assert.equal(patched && patched.value[0].description, 'Text', 'the description is patched');
+    const renamed = readOrder.operation({ base_revision: 0, payload: { field: 'name', value: 'New' } });
+    assert.equal(await a.offline.reconcilePositionField({ position_id: 'P', field: 'name', server_revision: 1,
+        changed: true }, renamed), true, 'the superseded rename retires');
+    assert.equal(await world.tab().cache.getList('positions:index'), null, 'the index with the old name is dropped');
+}
+
 /* Tab A reconciles removing P from Group G (revision 1). Meanwhile tab B
  * stores the absence at revision 2. The retry MUST NOT keep a Group detail
  * or a Person that still shows the membership. */
@@ -678,6 +725,8 @@ async function main() {
     await aSupersededFilingRetryDropsADisagreeingWork();
     await aSupersededPlaylistRetryDropsADisagreeingWork();
     await aSupersededRoleRetryDropsADisagreeingWork();
+    await aSupersededCreditRetryDropsAnUnprovenWork();
+    await aListPatchKeepsTheListsReadClock();
     await aSupersededMembershipRetryDropsDisagreeingCopies();
     await aRetryLiftsTheFenceOfAnAttemptThatDidNotCommit();
     await aReplayLiftsTheFencesOfAnAckThatGaveUp();
