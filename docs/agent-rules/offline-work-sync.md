@@ -328,7 +328,7 @@ remain connection-required. The Work-Tag implementation contract is in
 [docs/local-first-sync.md](../local-first-sync.md).
 
 - `local-store.js` owns `prks-local-v2:<scope>`, physically separate from the disposable
-  `prks-offline-v2:<scope>`. Clear offline cache must never touch durable operations.
+  `prks-offline-v3:<scope>`. Clear offline cache must never touch durable operations.
   Writes request strict durability, resolve on transaction completion, and reject
   on failure. Never optimistically claim success before that commit.
 - `work-tag-state.js` owns strict Tag catalog/tag-options validators and the pure

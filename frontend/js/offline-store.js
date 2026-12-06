@@ -10,7 +10,7 @@
  *     rejects) and degrades to a safe "unavailable" result if IndexedDB is
  *     missing, blocked, corrupt, or over quota.
  *
- * One cache per signed-in scope, `prks-offline-v2:<scope key>`
+ * One cache per signed-in scope, `prks-offline-v3:<scope key>`
  * (browser-scope.js). Without a scope the cache is unavailable.
  *
  * Schema (version 1):
@@ -41,6 +41,20 @@
     const STORE_ENTITIES = 'entities';
     const STORE_LISTS = 'lists';
     const STORE_METADATA = 'metadata';
+
+    /* The shared read-order rule (frontend-app/src/sync/reconcile.ts), built
+     * as frontend/js/sync-reconcile.js and loaded before this file. */
+    const reconcileCore = loadReconcileCore();
+
+    function loadReconcileCore() {
+        const core =
+            root.prksSyncReconcile ||
+            (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+                ? require('./sync-reconcile.js')
+                : null);
+        if (!core) throw new Error('offline-store.js requires sync-reconcile.js');
+        return core;
+    }
 
     function defaultIndexedDB() {
         if (typeof indexedDB !== 'undefined') return indexedDB;
@@ -409,7 +423,7 @@
         const unwrap = idbApi && typeof idbApi.unwrap === 'function' ? idbApi.unwrap : null;
         const now = options.now || defaultNow;
         // A name the caller gives (tests), or the signed-in scope's cache
-        // (`prks-offline-v2:<scope key>`, browser-scope.js). Without a scope
+        // (`prks-offline-v3:<scope key>`, browser-scope.js). Without a scope
         // the cache is unavailable, never an unscoped database.
         const scope = options.dbName ? null : (options.scope || root.prksBrowserScope || null);
         // The Library epoch this page caches under: the scope's page epoch,
@@ -644,11 +658,47 @@
             });
         }
 
-        /** Writes one envelope stamped with this page's epoch; refused (false) on a page older than the cache. */
-        function putCurrent(storeName, envelope) {
+        function revisionOf(value) {
+            return value && typeof value === 'object' && !Array.isArray(value) &&
+                reconcileCore.isRevision(value.revision) ? value.revision : null;
+        }
+
+        /* A server revision orders two reads. Without one, a read is older
+         * only when it was answered before the other was requested: the
+         * answer of a request that overlaps another can be the older one. */
+        function olderRead(envelope, held) {
+            const offered = revisionOf(envelope.value);
+            const kept = revisionOf(held.value);
+            if (offered !== null && kept !== null && offered !== kept) return offered < kept;
+            return reconcileCore.readBefore(envelope.readOrder, held.readStart);
+        }
+
+        /**
+         * Writes one envelope stamped with this page's epoch; refused (false)
+         * on a page older than the cache.
+         *
+         * With `serverRead` the envelope holds the answer of a server GET.
+         * Another tab may have stored `key` from a later read: an answer
+         * that is older than the held envelope (olderRead) is not written,
+         * and the call still resolves true.
+         *
+         * Every other write is unconditional. A value an acknowledgement
+         * produced MUST reach the cache: a skipped write would let its
+         * operation retire with the cache unchanged. It has no `readStart`:
+         * the request behind the snapshot it was built from is not known
+         * here.
+         */
+        function putCurrent(storeName, key, envelope, serverRead) {
             return inCurrentEpoch(storeName, function (store, epoch) {
-                envelope.libraryEpoch = epoch;
-                return store.put(envelope);
+                return store.get(key).then(function (row) {
+                    const held = current(row) ? row : null;
+                    if (serverRead) {
+                        if (held && olderRead(envelope, held)) return undefined;
+                        envelope.readStart = orderRecord(serverRead.start);
+                    }
+                    envelope.libraryEpoch = epoch;
+                    return store.put(envelope);
+                });
             }, false);
         }
 
@@ -670,8 +720,10 @@
 
         /* `readOrder` is the durable-queue watermark taken after the server
          * read behind `value` (offline-runtime). There is no default: a value
-         * stored without one proves nothing to the sync reconcile core. */
-        function putEntity(kind, id, value, sourceRevision, readOrder) {
+         * stored without one proves nothing to the sync reconcile core.
+         * `serverRead` is `{ start }` only when `value` is the answer of a
+         * server GET: `start` is the watermark taken before its request. */
+        function putEntity(kind, id, value, sourceRevision, readOrder, serverRead) {
             const cachedAt = now();
             const envelope = {
                 kind: String(kind),
@@ -679,10 +731,11 @@
                 value: value,
                 cachedAt: cachedAt,
                 readOrder: orderRecord(readOrder),
+                readStart: null,
                 sourceRevision: sourceRevision != null ? String(sourceRevision) : '',
                 libraryEpoch: null,
             };
-            return putCurrent(STORE_ENTITIES, envelope);
+            return putCurrent(STORE_ENTITIES, [envelope.kind, envelope.id], envelope, serverRead);
         }
 
         /**
@@ -703,6 +756,7 @@
                         value: next,
                         cachedAt: cachedAt,
                         readOrder: readOrder || null,
+                        readStart: current(row) ? row.readStart || null : null,
                         sourceRevision: '',
                         libraryEpoch: epoch,
                     });
@@ -763,17 +817,19 @@
         }
 
         /* `readOrder` as for putEntity. */
-        function putList(listKey, value, sourceRevision, readOrder) {
+        /* `readOrder` and `serverRead` as for putEntity. */
+        function putList(listKey, value, sourceRevision, readOrder, serverRead) {
             const cachedAt = now();
             const envelope = {
                 listKey: String(listKey),
                 value: value,
                 cachedAt: cachedAt,
                 readOrder: orderRecord(readOrder),
+                readStart: null,
                 sourceRevision: sourceRevision != null ? String(sourceRevision) : '',
                 libraryEpoch: null,
             };
-            return putCurrent(STORE_LISTS, envelope);
+            return putCurrent(STORE_LISTS, envelope.listKey, envelope, serverRead);
         }
 
         function getList(listKey) {

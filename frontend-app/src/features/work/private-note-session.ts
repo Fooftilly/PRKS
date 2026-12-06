@@ -17,14 +17,7 @@ export interface WorkPrivateNoteOwner {
   getEntity?: (type: string) => { id?: unknown; private_notes?: unknown } | null
 }
 
-interface PrivateNoteGlobals {
-  prksEnsureWorkPrivateNoteSession?: (
-    owner: WorkPrivateNoteOwner,
-    workId: string,
-    initialText: string,
-  ) => { text: string; retired?: boolean } | null
-  prksPrivateNotesTextForEntity?: (entityType: string, entityId: string, serverText: string) => string
-}
+type PrivateNoteGlobals = Pick<Window, 'prksEnsureWorkPrivateNoteSession' | 'prksPrivateNotesTextForEntity'>
 
 interface MountedNotes {
   anchor: HTMLElement
@@ -58,7 +51,7 @@ export function presentWorkPrivateNotes(ctx: WorkPrivateNoteOwner, workId: strin
   const id = String(workId)
   const work = ctx.getEntity ? ctx.getEntity('work') : null
   if (!work || String(work.id || '') !== id) return false
-  const root = window as unknown as PrivateNoteGlobals
+  const root = window as PrivateNoteGlobals
   const server = work.private_notes == null ? '' : String(work.private_notes)
   const painted = typeof root.prksPrivateNotesTextForEntity === 'function'
     ? root.prksPrivateNotesTextForEntity('work', id, server)

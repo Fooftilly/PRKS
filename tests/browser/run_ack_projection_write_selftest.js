@@ -445,7 +445,7 @@ const CASES = [
     {
         name: 'reconcileDeletedWork',
         targets: ['work', 'work-metadata-state', 'work-source-state', 'work-tag-options', 'work-people-state',
-            'work-folder-state', 'work-playlist-state', 'work-notes-state'].map(kind => [kind, 'W', 'drop']),
+            'work-folder-state', 'work-playlist-state'].map(kind => [kind, 'W', 'drop']),
         async seed(cache) {
             for (const [kind, id] of this.targets) await cache.putEntity(kind, id, { id });
         },
@@ -457,7 +457,7 @@ const CASES = [
     {
         name: 'reconcileMergedWork',
         targets: ['work', 'work-metadata-state', 'work-source-state', 'work-tag-options', 'work-people-state',
-            'work-folder-state', 'work-playlist-state', 'work-notes-state']
+            'work-folder-state', 'work-playlist-state']
             .flatMap(kind => [[kind, 'W', 'drop'], [kind, 'T', 'drop']]),
         async seed(cache) {
             for (const [kind, id] of this.targets) await cache.putEntity(kind, id, { id });
@@ -793,7 +793,7 @@ async function argumentPeopleGraphOptional() {
  * before the merge answered MUST NOT publish its pre-merge value after it. */
 async function mergedWorkReadOrdering() {
     const ok = body => ({ ok: true, status: 200, json: async () => body });
-    for (const [kind, id] of [['work', 'T'], ['work-notes-state', 'T'], ['work', 'W']]) {
+    for (const [kind, id] of [['work', 'T'], ['work-metadata-state', 'T'], ['work', 'W']]) {
         const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
             indexedDB: createFakeIndexedDBFactory() }));
         let answer;

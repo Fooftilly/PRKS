@@ -110,7 +110,7 @@ function startPage() {
 }
 
 function work() {
-  return { id: 'w1', title: 'Alpha', text_content: '', private_notes: server.text, status: 'Not Started', doc_type: 'article' }
+  return { id: 'w1', title: 'Alpha', text_content: '', private_notes: server.text, research_note_revision: 0, private_note_revision: server.revision, status: 'Not Started', doc_type: 'article' }
 }
 
 /** The right panel shows Work w1's Reminders field for the focused pane. */

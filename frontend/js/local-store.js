@@ -2,7 +2,7 @@
  * PRKS local store -- DURABLE user-owned local state, IndexedDB only.
  *
  * This is NOT the offline cache. `offline-store.js` holds downloaded server
- * data in `prks-offline-v2:<scope key>`, which is deliberately disposable: it may be
+ * data in `prks-offline-v3:<scope key>`, which is deliberately disposable: it may be
  * discarded when corrupt, and "Clear offline cache" empties it. Unsynchronized
  * user work cannot share that lifecycle, so it lives in a **separate database**
  * (`prks-local-v2:<scope key>`). The separation is physical, not a convention: even a bug

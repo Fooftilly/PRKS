@@ -84,7 +84,7 @@ let opening = false
 function readAnswer(type: string, workId: string) {
   return {
     value: type === 'work'
-      ? { id: workId, text_content: workId === WORK ? server.text : '', private_notes: '' }
+      ? { id: workId, text_content: workId === WORK ? server.text : '', private_notes: '', research_note_revision: workId === WORK ? server.revision : 0, private_note_revision: 0 }
       : { work_id: workId, research_note_revision: workId === WORK ? server.revision : 0, private_note_revision: 0 },
     source: 'server',
     cachedAt: null,
@@ -148,7 +148,7 @@ async function routeTo(owner: Ctx, workId: string) {
   try {
     owner.beginRoute({ name: 'work', params: { workId } })
     owner.root.innerHTML = '<div data-prks-role="editor-status"></div><textarea data-prks-role="research-notes-editor"></textarea>'
-    const work = { id: workId, text_content: workId === WORK ? server.text : '', private_notes: '' }
+    const work = { id: workId, text_content: workId === WORK ? server.text : '', private_notes: '', research_note_revision: workId === WORK ? server.revision : 0, private_note_revision: 0 }
     owner.setEntity('work', work)
     win.prksBindWorkNotesSync(owner)
     await page!.rt.start()

@@ -120,10 +120,15 @@ def apply_note_operation(scope: LibraryScope, operation: str, work_id: str, text
     return 200, result
 
 
+def note_revisions(scope: LibraryScope, work_id: str) -> dict[str, int]:
+    """The two notes' revisions, keyed as the Work detail and notes-state carry them."""
+    research = revisions.read(scope, rules.RESEARCH_SCOPE_TYPE, [work_id])[work_id]
+    private = revisions.read(scope, rules.PRIVATE_SCOPE_TYPE, [work_id])[work_id]
+    return {"research_note_revision": research, "private_note_revision": private}
+
+
 def notes_state(scope: LibraryScope, work_id: str) -> Optional[dict[str, Any]]:
     """``get_work_notes_state``: the two revisions (the bodies are on the Work)."""
     if scope.execute(_WORK_EXISTS, {"work_id": work_id}).fetchone() is None:
         return None
-    research = revisions.read(scope, rules.RESEARCH_SCOPE_TYPE, [work_id])[work_id]
-    private = revisions.read(scope, rules.PRIVATE_SCOPE_TYPE, [work_id])[work_id]
-    return {"work_id": work_id, "research_note_revision": research, "private_note_revision": private}
+    return {"work_id": work_id, **note_revisions(scope, work_id)}

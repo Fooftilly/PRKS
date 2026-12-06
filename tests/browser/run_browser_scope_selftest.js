@@ -69,7 +69,7 @@ async function testResolve() {
     record('a confirmed session gives its scope', !!scope && scope.key === KEY_A, scope && scope.key);
     record('the scoped store name carries the scope key',
         (await a.dbName('local')) === 'prks-local-v2:' + KEY_A
-        && (await a.dbName('offline')) === 'prks-offline-v2:' + KEY_A
+        && (await a.dbName('offline')) === 'prks-offline-v3:' + KEY_A
         && (await a.dbName('pdf')) === 'prks-pdf-v3:' + KEY_A + ':1');
     record('an unknown store kind has no name', (await a.dbName('other')) === null);
 
@@ -529,7 +529,7 @@ async function testStores() {
     const cacheA = createPrksOfflineStore({ indexedDB: idb, scope: stubScope('A') });
     const cacheNone = createPrksOfflineStore({ indexedDB: idb, scope: stubScope(null) });
     await cacheA.putEntity('work', 'W-1', { title: 'T' }, '1');
-    record('each scope has its own offline cache', idb.__databases.has('prks-offline-v2:A'));
+    record('each scope has its own offline cache', idb.__databases.has('prks-offline-v3:A'));
     record('without a scope the cache is unavailable', (await cacheNone.isAvailable()) === false
         && (await cacheNone.putEntity('work', 'W-1', { title: 'T' }, '1')) === false);
 

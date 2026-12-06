@@ -25585,6 +25585,16 @@
             "$ref": "#/components/schemas/WorkByteLimitedRevisions",
             "description": "Each byte-limited field's revision, read with the values above."
           },
+          "research_note_revision": {
+            "description": "The revision of text_content, read with it.",
+            "title": "Research Note Revision",
+            "type": "integer"
+          },
+          "private_note_revision": {
+            "description": "The revision of private_notes, read with it.",
+            "title": "Private Note Revision",
+            "type": "integer"
+          },
           "merged_from": {
             "description": "The id asked for, when it was merged into this Work; left out otherwise.",
             "title": "Merged From",
@@ -25641,7 +25651,9 @@
           "annotations",
           "arguments",
           "research_refs",
-          "field_revisions"
+          "field_revisions",
+          "research_note_revision",
+          "private_note_revision"
         ],
         "type": "object"
       },

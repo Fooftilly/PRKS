@@ -1,7 +1,10 @@
 'use strict';
 /* #1473: an ACK is ordered against a cached read by the durable operation
  * sequence, never by a clock. Runs the real local store, offline store and
- * offline runtime over one fake IndexedDB per scenario. */
+ * offline runtime over one fake IndexedDB per scenario. A note ACK itself
+ * is ordered by the revision the Work read carries, so each scenario asks
+ * the reconcile core whether the cached read is proven older than the
+ * operation. */
 const strict = require('assert/strict');
 let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },
@@ -27,7 +30,8 @@ function queue(factory, extra) {
 /* One browser tab: its queue, its disposable cache and its runtime. The
  * server answers each Work read with `server.work`, after `server.gate`. */
 function tab(factory, local, extra) {
-    const server = { work: { id: 'W', text_content: 'A', private_notes: '' }, gate: null, reads: 0 };
+    const server = { work: { id: 'W', text_content: 'A', private_notes: '',
+        research_note_revision: 0, private_note_revision: 0 }, gate: null, reads: 0 };
     const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory,
         now: extra && extra.now });
     const offline = createPrksOfflineRuntime({ store: cache, window: null,
@@ -56,6 +60,9 @@ const cached = async t => {
     const row = await t.cache.getEntity('work', 'W');
     return row ? row.value.text_content : null;
 };
+/** The cached Work read is proven older than `op`, by `local`'s queue. */
+const readBeforeOp = async (t, op, local) => globalThis.prksSyncReconcile.readBefore(
+    (await t.cache.getEntity('work', 'W')).readOrder, (local || t.local).operationOrder(op));
 
 async function watermarks() {
     const local = queue(createFakeIndexedDBFactory());
@@ -81,8 +88,7 @@ async function beforeAndAfter() {
         const t = tab(factory, local);
         await read(t);
         const op = await save(local, 'B');
-        assert(await t.offline.reconcileWorkNote(ack(1), op));
-        assert.equal(await cached(t), 'B', 'a read before the save takes its ACK');
+        assert.equal(await readBeforeOp(t, op), true, 'a read before the save is proven older');
     }
     /* Save and send, then read: the read may hold a newer body, so it is dropped. */
     {
@@ -92,10 +98,8 @@ async function beforeAndAfter() {
         const t = tab(factory, local);
         const op = await save(local, 'B');
         await local.claimOperation(op.op_id);
-        t.server.work.text_content = 'C';
         await read(t);
-        assert(await t.offline.reconcileWorkNote(ack(1), op));
-        assert.equal(await cached(t), null, 'a read after the send is not overwritten by its ACK');
+        assert.equal(await readBeforeOp(t, op), false, 'a read after the send is not proven older');
     }
     /* Save, read on reconnect, then send: the server had not seen the save. */
     {
@@ -106,8 +110,7 @@ async function beforeAndAfter() {
         const op = await save(local, 'B');
         await read(t);
         await local.claimOperation(op.op_id);
-        assert(await t.offline.reconcileWorkNote(ack(1), op));
-        assert.equal(await cached(t), 'B', 'a read before the send takes its ACK');
+        assert.equal(await readBeforeOp(t, op), true, 'a read before the send is proven older');
     }
 }
 
@@ -127,9 +130,8 @@ async function concurrentReadAndSave() {
     const [, op] = await Promise.all([reading, saving]);
     const order = (await t.cache.getEntity('work', 'W')).readOrder;
     assert(order, 'the read has a watermark');
-    assert(await t.offline.reconcileWorkNote(ack(1), op));
-    const expected = order.sequence < op.sequence ? 'B' : null;
-    assert.equal(await cached(t), expected, 'the ACK follows the watermark, whichever commit came first');
+    assert.equal(await readBeforeOp(t, op), order.sequence < op.sequence,
+        'the order follows the watermark, whichever commit came first');
 
     /* A save that committed before the response was validated. */
     const t2 = tab(createFakeIndexedDBFactory(), local);
@@ -143,8 +145,7 @@ async function concurrentReadAndSave() {
     await reading2;
     assert((await t2.cache.getEntity('work', 'W')).readOrder.sequence >= op2.sequence,
         'a send claimed before the watermark is never ordered after the read');
-    assert(await t2.offline.reconcileWorkNote(ack(2), op2));
-    assert.equal(await cached(t2), null, 'so its ACK cannot overwrite that read');
+    assert.equal(await readBeforeOp(t2, op2), false, 'so that read is not proven older');
 }
 
 /* Operation identity. A coalesced note edit replaces its never-sent row
@@ -165,8 +166,7 @@ async function coalescingAndRetry() {
     await local.updateOperationSyncState(merged.op_id, { status: 'pending', attempt_count: 0 });
     const retried = await local.claimOperation(merged.op_id);
     assert.equal(retried.sequence, merged.sequence, 'a retry keeps the sequence');
-    assert(await t.offline.reconcileWorkNote(ack(1), retried));
-    assert.equal(await cached(t), 'C', 'the read predates the replacement, so its ACK is proven');
+    assert.equal(await readBeforeOp(t, retried), true, 'the read predates the replacement');
 }
 
 /* A delayed ACK: two saves, a read between them, ACKs in order. */
@@ -197,8 +197,7 @@ async function backwardClock() {
     const op = await save(local, 'B');
     assert(Date.parse(op.created_at) < (await t.cache.getEntity('work', 'W')).cachedAt + 1,
         'the save is stamped earlier than the read');
-    assert(await t.offline.reconcileWorkNote(ack(1), op));
-    assert.equal(await cached(t), 'B', 'the ACK is still proven by sequence');
+    assert.equal(await readBeforeOp(t, op), true, 'the read is still proven older by sequence');
 
     /* #1473: save, step the clock back, read a newer server body, then the
      * old ACK arrives. */
@@ -206,13 +205,11 @@ async function backwardClock() {
     const op2 = await saved.saveWorkNote('W', RESEARCH, 'C', { value: 'B', revision: 1 });
     await saved.claimOperation(op2.op_id);
     const t2 = tab(createFakeIndexedDBFactory(), local, { now: () => Date.UTC(2029, 0, 1) });
-    t2.server.work.text_content = 'D';
     await read(t2);
     const envelope = await t2.cache.getEntity('work', 'W');
     assert(envelope.cachedAt < Date.parse(op2.created_at), 'the read is stamped before the save');
     assert(envelope.readOrder.sequence >= op2.sequence, 'but its watermark is not before the send');
-    assert(await t2.offline.reconcileWorkNote(ack(2), op2));
-    assert.equal(await cached(t2), null, 'the old ACK drops the newer read instead of overwriting it');
+    assert.equal(await readBeforeOp(t2, op2, saved), false, 'so the read is not proven older');
 }
 
 /* Reload and a second tab share the queue database: one sequence. */
@@ -225,8 +222,7 @@ async function reloadAndSecondTab() {
     const reloaded = queue(factory);
     const op = await save(reloaded, 'B');
     const after = tab(factory, reloaded);
-    assert(await after.offline.reconcileWorkNote(ack(1), op));
-    assert.equal(await cached(after), 'B', 'a read before the reload proves a save after it');
+    assert.equal(await readBeforeOp(after, op), true, 'a read before the reload is proven older than a save after it');
 
     const other = queue(factory);
     const op2 = await other.saveWorkNote('W', RESEARCH, 'C', { value: 'B', revision: 1 });
@@ -234,8 +230,7 @@ async function reloadAndSecondTab() {
     await other.claimOperation(op2.op_id);
     await read(after);
     const op3 = await other.saveWorkNote('W', 'SET_WORK_PRIVATE_NOTE', 'P', { value: '', revision: 0 });
-    assert(await after.offline.reconcileWorkNote(ack(2), op2));
-    assert.equal(await cached(after), null, 'a second tab send before this read is not proven');
+    assert.equal(await readBeforeOp(after, op2), false, 'a second tab send before this read is not proven');
     await other.claimOperation(op3.op_id);
     await read(after);
     let order = null;
@@ -260,8 +255,7 @@ async function resetsAndEpochs() {
     assert.notEqual(op.device_id, before.device, 'a reset gives a new device id');
     assert.equal(op.sequence, 1, 'the new queue restarts its sequence');
     const t2 = tab(factory, fresh);
-    assert(await t2.offline.reconcileWorkNote(ack(1), op));
-    assert.equal(await cached(t2), null, 'a read from before the reset proves nothing');
+    assert.equal(await readBeforeOp(t2, op), false, 'a read from before the reset proves nothing');
 
     let epoch = '1';
     const restoring = createFakeIndexedDBFactory();
@@ -272,8 +266,7 @@ async function resetsAndEpochs() {
     epoch = '2';
     const op2 = await save(local2, 'B');
     assert.equal(op2.library_epoch, '2');
-    assert(await t3.offline.reconcileWorkNote(ack(1), op2));
-    assert.equal(await cached(t3), null, 'a read under another Library epoch proves nothing');
+    assert.equal(await readBeforeOp(t3, op2), false, 'a read under another Library epoch proves nothing');
     epoch = '1';
     assert.equal(await local2.readWatermark(), null, 'an older page gets no watermark after a restore');
 }
@@ -289,8 +282,7 @@ async function transactionFailures() {
     assert.equal(answer.source, 'server', 'the read itself still succeeds');
     assert.equal((await t.cache.getEntity('work', 'W')).readOrder, null, 'with no watermark');
     const op = await save(local, 'B');
-    assert(await t.offline.reconcileWorkNote(ack(1), op));
-    assert.equal(await cached(t), null, 'an unordered read is dropped, not overwritten');
+    assert.equal(await readBeforeOp(t, op, local), false, 'an unordered read proves nothing');
 
     const before = (await local.readWatermark()).sequence;
     await assert.rejects(local.enqueueOperation({ op_id: op.op_id, operation: RESEARCH, entity_type: 'work',
