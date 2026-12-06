@@ -160,7 +160,7 @@ class PlaylistsVueContracts(unittest.TestCase):
             )
         ]
         self.assertNotIn("prksSetButtonBusy", delete_fn)
-        self.assertIn("will stay in your library", delete_fn)
+        self.assertIn("will stay in your library", with_english(delete_fn))
         detail = with_english((FEATURE / "PlaylistDetailRoute.vue").read_text())
         self.assertIn("Deleting…", detail)
         for label in ("Saving…", "Adding…", "Removing…", "Reordering…", "Renaming…"):
@@ -181,7 +181,7 @@ class PlaylistsVueContracts(unittest.TestCase):
         script = r"""
 const fs = require('fs');
 const vm = require('vm');
-const context = { console };
+const context = { console, prksI18n: globalThis.prksI18n };
 context.window = context;
 context.globalThis = context;
 vm.createContext(context);
@@ -254,5 +254,5 @@ context.prksNavigate = (hash, opts) => { context.navigated = { hash, tabId: opts
   process.exit(1);
 });
 """
-        proc = subprocess.run(["node", "-e", script], cwd=ROOT, capture_output=True, text=True)
+        proc = subprocess.run(["node", "-e", "require('./frontend/js/i18n.js');\n" + script], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)

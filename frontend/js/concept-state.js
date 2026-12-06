@@ -17,7 +17,12 @@
 
     const FIELDS = root.PRKS_LOCAL_CONCEPT_FIELDS || Object.freeze(['description']);
 
-    const LABELS = Object.freeze({ description: 'Definition' });
+    const LABELS = Object.freeze({
+        description: 'fieldLabel.concept.description',
+    });
+    /* Field names in the reader's language, read when shown. */
+    const LABEL_TEXT = Object.freeze(Object.defineProperties({}, Object.fromEntries(Object.keys(LABELS).map(
+        field => [field, { enumerable: true, get: () => root.prksI18n.t(LABELS[field]) }]))));
 
     function isSupportedField(field) {
         return typeof field === 'string' && FIELDS.indexOf(field) !== -1;
@@ -841,7 +846,7 @@
 
     Object.assign(root, {
         PRKS_CONCEPT_FIELDS: FIELDS,
-        PRKS_CONCEPT_FIELD_LABELS: LABELS,
+        PRKS_CONCEPT_FIELD_LABELS: LABEL_TEXT,
         prksIsSupportedConceptField: isSupportedField,
         prksConceptRowFromOp: catalogRowFromOp,
         prksPendingConceptCreates: pendingCreates,

@@ -99,5 +99,9 @@
     "cannotSplit": "Cannot split",
     "paneLimit": "Pane limit",
     "openInSplit": "Open in split view"
+  },
+  "offlineBanner": {
+    "offline": "Offline",
+    "cachedAt": "Offline · cached {{at}}"
   }
 }

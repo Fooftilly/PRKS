@@ -35,224 +35,196 @@
         if (value.length <= PREVIEW_CHARS) return '';
         const bytes = typeof root.prksWorkFieldUtf8Bytes === 'function'
             ? root.prksWorkFieldUtf8Bytes(value) : value.length;
-        return ' · ' + Math.ceil(bytes / 1024) + ' KB';
+        return ' · ' + root.prksI18n.t('sync.sizeKb', { size: Math.ceil(bytes / 1024) });
     }
 
     function status(op) {
-        if (op.status === 'conflict') return 'Needs a decision';
-        if (op.status === 'syncing') return 'Syncing…';
-        if (op.last_error) return 'Sync failed · retry scheduled';
-        return root.prksOfflineRuntimeState() === 'online' ? 'Waiting to sync' : 'Offline · saved locally';
+        const t = root.prksI18n.t;
+        if (op.status === 'conflict') return t('sync.status.conflict');
+        if (op.status === 'syncing') return t('sync.status.syncing');
+        if (op.last_error) return t('sync.status.failed');
+        return root.prksOfflineRuntimeState() === 'online' ? t('sync.status.waiting') : t('sync.status.offline');
     }
 
+    const DELETION_KEYS = {
+        folder: ['sync.op.deleteFolder', 'sync.op.deleteFolderUnnamed'],
+        position: ['sync.op.deletePosition', 'sync.op.deletePositionUnnamed'],
+        argument: ['sync.op.deleteArgument', 'sync.op.deleteArgumentUnnamed'],
+        concept: ['sync.op.deleteConcept', 'sync.op.deleteConceptUnnamed'],
+        playlist: ['sync.op.deletePlaylist', 'sync.op.deletePlaylistUnnamed'],
+        tag: ['sync.op.deleteTag', 'sync.op.deleteTagUnnamed'],
+        person: ['sync.op.deletePerson', 'sync.op.deletePersonUnnamed'],
+        group: ['sync.op.deleteGroup', 'sync.op.deleteGroupUnnamed'],
+    };
+
     /** What the user actually changed, in their words rather than the protocol's. */
-    function deletion(op, noun, unnamed) {
+    function deletion(op, kind) {
         const label = op.local_context && op.local_context.label;
-        return label ? 'Delete ' + noun + ' "' + bounded(label) + '"' : 'Delete ' + unnamed;
+        const keys = DELETION_KEYS[kind];
+        return label ? root.prksI18n.t(keys[0], { name: bounded(label) }) : root.prksI18n.t(keys[1]);
+    }
+
+    function fieldValue(label, value) {
+        return root.prksI18n.t('sync.op.fieldValue', { field: label, value: bounded(value) });
+    }
+
+    function roleText(role) {
+        return typeof root.prksRoleLabel === 'function' ? root.prksRoleLabel(role) : role;
     }
 
     function describe(op) {
+        const t = root.prksI18n.t;
         const context = op.local_context || {};
+        const length = (list) => (Array.isArray(list) ? list.length : 0);
         if (op.operation === 'MARK_WORK_OPENED') {
-            return 'Opened ' + ((context.recent_item && context.recent_item.title) || 'a file');
+            const title = context.recent_item && context.recent_item.title;
+            return title ? t('sync.op.opened', { title }) : t('sync.op.openedUnnamed');
         }
         if (op.operation === 'SET_WORK_METADATA_FIELD') {
             const labels = root.PRKS_SYNCED_WORK_FIELD_LABELS || {};
             const field = op.payload.field;
             // Bounded: an Abstract may be a megabyte, and Diagnostics is a
             // status list, not a place to render -- or log -- a whole value.
-            return (labels[field] || field) + ' = "' + bounded(op.payload.value) + '"';
+            return fieldValue(labels[field] || field, op.payload.value);
         }
-        if (op.operation === 'SET_WORK_SOURCE') {
-            return 'Video source = "' + bounded(payloadValue(op)) + '"';
-        }
-        if (op.operation === 'SET_WORK_RESEARCH_NOTE') {
-            return 'Research notes = "' + bounded(payloadValue(op)) + '"';
-        }
-        if (op.operation === 'SET_WORK_PRIVATE_NOTE') {
-            return 'Reminders = "' + bounded(payloadValue(op)) + '"';
-        }
+        if (op.operation === 'SET_WORK_SOURCE') return fieldValue(t('sync.field.videoSource'), payloadValue(op));
+        if (op.operation === 'SET_WORK_RESEARCH_NOTE') return fieldValue(t('sync.field.researchNotes'), payloadValue(op));
+        if (op.operation === 'SET_WORK_PRIVATE_NOTE') return fieldValue(t('sync.field.reminders'), payloadValue(op));
         if (root.PRKS_WORK_ROLE_OPERATION_TYPES &&
             root.PRKS_WORK_ROLE_OPERATION_TYPES.indexOf(op.operation) !== -1) {
             const who = (context.person && context.person.canonical_name) || op.payload.person_id;
-            const role = op.payload.role_type;
-            if (op.operation === 'REMOVE_WORK_PERSON_ROLE') return 'Unlink ' + who + ' (' + role + ')';
+            const role = roleText(op.payload.role_type);
+            if (op.operation === 'REMOVE_WORK_PERSON_ROLE') return t('sync.op.unlink', { who, role });
             if (op.operation === 'SET_WORK_PERSON_ROLE_CREDIT') {
-                return 'Credit ' + who + ' (' + role + ') as "' +
-                    bounded(op.payload.credit_name) + '"';
+                return t('sync.op.credit', { who, role, name: bounded(op.payload.credit_name) });
             }
-            return 'Link ' + who + ' as ' + role;
+            return t('sync.op.link', { who, role });
         }
         if (root.PRKS_PDF_ANNOTATION_OPERATION_TYPES &&
             root.PRKS_PDF_ANNOTATION_OPERATION_TYPES.indexOf(op.operation) !== -1) {
-            const annId = op.payload.annotation_id || '?';
-            if (op.operation === 'DELETE_PDF_ANNOTATION') return 'Delete PDF annotation ' + annId;
-            if (op.operation === 'CREATE_PDF_ANNOTATION') return 'Create PDF annotation ' + annId;
-            return 'Edit PDF annotation ' + annId;
+            const id = op.payload.annotation_id || '?';
+            if (op.operation === 'DELETE_PDF_ANNOTATION') return t('sync.op.deleteAnnotation', { id });
+            if (op.operation === 'CREATE_PDF_ANNOTATION') return t('sync.op.createAnnotation', { id });
+            return t('sync.op.editAnnotation', { id });
         }
         if (op.operation === 'SET_PERSON_METADATA_FIELD') {
             const labels = root.PRKS_PERSON_FIELD_LABELS || {};
             const field = op.payload.field;
             // Bounded: a Biography has no length limit, and Diagnostics is a
             // status list, not a place to render -- or log -- a whole value.
-            return (labels[field] || field) + ' = "' + bounded(op.payload.value) + '"';
+            return fieldValue(labels[field] || field, op.payload.value);
         }
         if (op.operation === 'CREATE_PERSON') {
             const who = [op.payload.first_name, op.payload.last_name].filter(Boolean).join(' ') ||
                 op.entity_id;
-            return 'Create ' + who;
+            return t('sync.op.createPerson', { who });
         }
-        if (op.operation === 'CREATE_FOLDER') {
-            return 'Create folder "' + bounded(op.payload.title) + '"';
-        }
+        if (op.operation === 'CREATE_FOLDER') return t('sync.op.createFolder', { name: bounded(op.payload.title) });
         if (op.operation === 'SET_FOLDER_FIELD') {
             const labels = root.PRKS_FOLDER_FIELD_LABELS || {};
             const field = op.payload.field;
             if (field === 'parent_id') {
                 return op.payload.value
-                    ? 'Move folder into ' + op.payload.value : 'Move folder to the top level';
+                    ? t('sync.op.moveFolderInto', { id: op.payload.value }) : t('sync.op.moveFolderTop');
             }
-            return (labels[field] || field) + ' = "' + bounded(op.payload.value) + '"';
+            return fieldValue(labels[field] || field, op.payload.value);
         }
-        if (op.operation === 'DELETE_FOLDER') {
-            return deletion(op, 'folder', 'a folder');
-        }
+        if (op.operation === 'DELETE_FOLDER') return deletion(op, 'folder');
         if (op.operation === 'SET_WORK_FOLDER') {
             const where = (context.folder && context.folder.title) || op.payload.folder_id;
-            return op.payload.folder_id ? 'File in ' + where : 'Remove from its folder';
+            return op.payload.folder_id ? t('sync.op.fileIn', { where }) : t('sync.op.removeFromFolder');
         }
-        if (op.operation === 'CREATE_POSITION') {
-            return 'Create position "' + bounded(op.payload.name) + '"';
-        }
+        if (op.operation === 'CREATE_POSITION') return t('sync.op.createPosition', { name: bounded(op.payload.name) });
         if (op.operation === 'SET_POSITION_FIELD') {
             const labels = root.PRKS_POSITION_FIELD_LABELS || {};
             const field = op.payload.field;
-            return (labels[field] || field) + ' = "' + bounded(op.payload.value) + '"';
+            return fieldValue(labels[field] || field, op.payload.value);
         }
-        if (op.operation === 'DELETE_POSITION') {
-            return deletion(op, 'position', 'a position');
-        }
+        if (op.operation === 'DELETE_POSITION') return deletion(op, 'position');
         if (op.operation === 'CREATE_ARGUMENT') {
-            const kind = op.payload.kind === 'stance' ? 'stance' : 'argument';
-            const sources = Array.isArray(op.payload.sources) ? op.payload.sources.length : 0;
-            const targets = Array.isArray(op.payload.targets) ? op.payload.targets.length : 0;
-            return 'Create ' + kind + ' "' + bounded(op.payload.name) + '" with ' +
-                sources + (sources === 1 ? ' source and ' : ' sources and ') +
-                targets + (targets === 1 ? ' target' : ' targets');
+            const params = {
+                name: bounded(op.payload.name),
+                sources: t('sync.count.sources', { count: length(op.payload.sources) }),
+                targets: t('sync.count.targets', { count: length(op.payload.targets) }),
+            };
+            return op.payload.kind === 'stance' ? t('sync.op.createStance', params) : t('sync.op.createArgument', params);
         }
         if (op.operation === 'SET_ARGUMENT_FIELD') {
             const labels = root.PRKS_ARGUMENT_FIELD_LABELS || {};
             const field = op.payload.field;
-            return (labels[field] || field) + ' = "' + bounded(op.payload.value) + '"';
+            return fieldValue(labels[field] || field, op.payload.value);
         }
         if (op.operation === 'SET_ARGUMENT_SOURCES') {
-            const count = Array.isArray(op.payload.sources) ? op.payload.sources.length : 0;
-            return 'Replace ordered source list with ' + count +
-                (count === 1 ? ' source' : ' sources');
+            return t('sync.op.replaceSources', { count: length(op.payload.sources) });
         }
         if (op.operation === 'SET_ARGUMENT_TARGETS') {
-            const count = Array.isArray(op.payload.targets) ? op.payload.targets.length : 0;
-            return 'Replace ordered target list with ' + count +
-                (count === 1 ? ' target' : ' targets');
+            return t('sync.op.replaceTargets', { count: length(op.payload.targets) });
         }
-        if (op.operation === 'DELETE_ARGUMENT') {
-            return deletion(op, 'argument or stance', 'an argument or stance');
-        }
-        if (op.operation === 'CREATE_CONCEPT') {
-            return 'Create concept "' + bounded(op.payload.name) + '"';
-        }
+        if (op.operation === 'DELETE_ARGUMENT') return deletion(op, 'argument');
+        if (op.operation === 'CREATE_CONCEPT') return t('sync.op.createConcept', { name: bounded(op.payload.name) });
         if (op.operation === 'SET_CONCEPT_FIELD') {
             const labels = root.PRKS_CONCEPT_FIELD_LABELS || {};
             const field = op.payload.field;
-            return (labels[field] || field) + ' = "' + bounded(op.payload.value) + '"';
+            return fieldValue(labels[field] || field, op.payload.value);
         }
         if (op.operation === 'SET_CONCEPT_IDENTITY') {
             /* Named together, because they ARE one decision -- a rename writes
              * an alias, so reporting them apart would describe two changes the
              * user never made separately. */
-            const aliases = Array.isArray(op.payload.aliases) ? op.payload.aliases.length : 0;
-            return 'Name = "' + bounded(op.payload.name) + '" with ' + aliases +
-                (aliases === 1 ? ' alias' : ' aliases');
+            return t('sync.op.conceptIdentity', { name: bounded(op.payload.name), count: length(op.payload.aliases) });
         }
         if (op.operation === 'SET_CONCEPT_PARENTS') {
-            const count = Array.isArray(op.payload.parent_ids) ? op.payload.parent_ids.length : 0;
-            return count
-                ? 'Put under ' + count + (count === 1 ? ' concept' : ' concepts')
-                : 'Move concept to the top level';
+            const count = length(op.payload.parent_ids);
+            return count ? t('sync.op.conceptParents', { count }) : t('sync.op.conceptTop');
         }
-        if (op.operation === 'DELETE_CONCEPT') {
-            return deletion(op, 'concept', 'a concept');
-        }
-        if (op.operation === 'CREATE_PLAYLIST') {
-            return 'Create playlist "' + bounded(op.payload.title) + '"';
-        }
+        if (op.operation === 'DELETE_CONCEPT') return deletion(op, 'concept');
+        if (op.operation === 'CREATE_PLAYLIST') return t('sync.op.createPlaylist', { name: bounded(op.payload.title) });
         if (op.operation === 'SET_PLAYLIST_FIELD') {
             const labels = root.PRKS_PLAYLIST_FIELD_LABELS || {};
             const field = op.payload.field;
-            return (labels[field] || field) + ' = "' + bounded(op.payload.value) + '"';
+            return fieldValue(labels[field] || field, op.payload.value);
         }
         if (op.operation === 'REORDER_PLAYLIST_ITEMS') {
             /* The COUNT, not the ids: an order is one decision, and listing
              * thirty video ids says nothing a user can act on. */
-            const count = Array.isArray(op.payload.work_ids) ? op.payload.work_ids.length : 0;
-            return 'Reorder ' + count + (count === 1 ? ' video' : ' videos') + ' in a playlist';
+            return t('sync.op.reorderPlaylist', { count: length(op.payload.work_ids) });
         }
-        if (op.operation === 'DELETE_PLAYLIST') {
-            return deletion(op, 'playlist', 'a playlist');
-        }
+        if (op.operation === 'DELETE_PLAYLIST') return deletion(op, 'playlist');
         if (op.operation === 'SET_WORK_PLAYLIST') {
             const where = (context.playlist && context.playlist.title) || op.payload.playlist_id;
-            return op.payload.playlist_id
-                ? 'Add to ' + where : 'Remove from its playlist';
+            return op.payload.playlist_id ? t('sync.op.addToPlaylist', { where }) : t('sync.op.removeFromPlaylist');
         }
-        if (op.operation === 'CREATE_TAG') {
-            return 'Create tag "' + bounded(op.payload.name) + '"';
-        }
-        if (op.operation === 'DELETE_TAG') {
-            return deletion(op, 'tag', 'a tag');
-        }
-        if (op.operation === 'MERGE_TAG') {
-            return 'Merge a tag into ' + bounded(op.payload.target_tag_id);
-        }
+        if (op.operation === 'CREATE_TAG') return t('sync.op.createTag', { name: bounded(op.payload.name) });
+        if (op.operation === 'DELETE_TAG') return deletion(op, 'tag');
+        if (op.operation === 'MERGE_TAG') return t('sync.op.mergeTag', { id: bounded(op.payload.target_tag_id) });
         if (op.operation === 'CREATE_WORK') {
-            return 'Create file "' + bounded(op.payload.title || 'Untitled') + '"';
+            return t('sync.op.createWork', { name: bounded(op.payload.title || t('common.untitled')) });
         }
-        if (op.operation === 'DELETE_WORK') {
-            return 'Delete a file';
-        }
-        if (op.operation === 'DELETE_PERSON') {
-            return deletion(op, 'person', 'a person');
-        }
-        if (op.operation === 'CREATE_PERSON_GROUP') {
-            return 'Create group "' + bounded(op.payload.name) + '"';
-        }
+        if (op.operation === 'DELETE_WORK') return t('sync.op.deleteWork');
+        if (op.operation === 'DELETE_PERSON') return deletion(op, 'person');
+        if (op.operation === 'CREATE_PERSON_GROUP') return t('sync.op.createGroup', { name: bounded(op.payload.name) });
         if (op.operation === 'SET_PERSON_GROUP_FIELD') {
             const labels = root.PRKS_PERSON_GROUP_FIELD_LABELS || {};
             const field = op.payload.field;
             if (field === 'parent_id') {
                 return op.payload.value
-                    ? 'Move group into ' + op.payload.value : 'Move group to the top level';
+                    ? t('sync.op.moveGroupInto', { id: op.payload.value }) : t('sync.op.moveGroupTop');
             }
-            return (labels[field] || field) + ' = "' + bounded(op.payload.value) + '"';
+            return fieldValue(labels[field] || field, op.payload.value);
         }
         if (op.operation === 'ADD_PERSON_GROUP_MEMBER' ||
             op.operation === 'REMOVE_PERSON_GROUP_MEMBER') {
             const who = (context.person && context.person.canonical_name) ||
                 op.payload.person_id;
-            return (op.operation === 'ADD_PERSON_GROUP_MEMBER' ? 'Add ' : 'Remove ') +
-                who + (op.operation === 'ADD_PERSON_GROUP_MEMBER' ? ' to' : ' from') +
-                ' a group';
+            return op.operation === 'ADD_PERSON_GROUP_MEMBER'
+                ? t('sync.op.addToGroup', { who }) : t('sync.op.removeFromGroup', { who });
         }
-        if (op.operation === 'DELETE_PERSON_GROUP') {
-            return deletion(op, 'group', 'a group');
-        }
-        if (op.operation === 'ADD_WORK_TAG' || op.operation === 'REMOVE_WORK_TAG') {
-            return (op.operation === 'ADD_WORK_TAG' ? 'Add ' : 'Remove ') +
-                ((context.tag && context.tag.name) || 'Tag');
-        }
-        if (op.operation === 'ADD_FOLDER_TAG' || op.operation === 'REMOVE_FOLDER_TAG') {
-            return (op.operation === 'ADD_FOLDER_TAG' ? 'Add ' : 'Remove ') +
-                ((context.tag && context.tag.name) || 'Tag');
+        if (op.operation === 'DELETE_PERSON_GROUP') return deletion(op, 'group');
+        if (op.operation === 'ADD_WORK_TAG' || op.operation === 'REMOVE_WORK_TAG' ||
+            op.operation === 'ADD_FOLDER_TAG' || op.operation === 'REMOVE_FOLDER_TAG') {
+            const tag = (context.tag && context.tag.name) || t('sync.op.tagFallback');
+            return op.operation === 'ADD_WORK_TAG' || op.operation === 'ADD_FOLDER_TAG'
+                ? t('sync.op.addTag', { tag }) : t('sync.op.removeTag', { tag });
         }
         /* Never a guess. Describing an unknown family as a Tag edit is how a
          * source operation came to be labelled "Remove Tag" -- and to
@@ -438,103 +410,105 @@
      * durable row holds a CODE -- a closed vocabulary the store validates --
      * and this is the one place it becomes a sentence. */
     const NAMED_REFUSALS = Object.freeze({
-        NAME_TAKEN: 'Something else already has that name.',
-        TAG_MERGED: 'That tag was merged into another one.',
-        WORK_MERGED: 'That file was merged into another one. Open it to make the change there.',
-        PERSON_MERGED: 'That person was merged into another one. Open them to make the change there.',
-        TITLE_TAKEN: 'Something here already has that name.',
-        FOLDER_NOT_FOUND: 'That folder no longer exists on the server.',
-        FOLDER_NOT_EMPTY: 'It still holds files, so it cannot be deleted.',
-        FOLDER_HAS_SUBFOLDERS: 'It still has subfolders, so it cannot be deleted.',
-        TAG_DELETED: 'That tag was deleted on the server.',
-        PARENT_NOT_FOUND: 'The group it would go inside no longer exists.',
-        PARENT_CYCLE: 'That would put the group inside one of its own subgroups.',
-        PERSON_NOT_FOUND: 'That person no longer exists on the server.',
-        PERSON_HAS_LINKS: 'They are still credited on a file, so they cannot be deleted.',
-        PLAYLIST_NOT_FOUND: 'That playlist no longer exists on the server.',
-        POSITION_IN_USE: 'An argument or stance still targets it, so it cannot be deleted.',
-        WORK_NOT_FOUND: 'A source Work no longer exists on the server.',
-        POSITION_NOT_FOUND: 'A target Position no longer exists on the server.',
-        TARGET_NOT_FOUND: 'A target Argument no longer exists on the server.',
-        INVALID_VERDICT: 'A selected verdict is not available on the server.',
-        ARGUMENT_CYCLE: 'Those targets would create a response cycle.',
-        ARGUMENT_IN_USE: 'It is still referenced in research notes, so it cannot be deleted.',
-        ARGUMENT_TARGETED: 'Another Argument still targets it, so it cannot be deleted.',
-        CONCEPT_EXISTS: 'Another concept already has that name or alias.',
-        AMBIGUOUS_CONCEPT: 'More than one concept matches that name.',
-        ALIAS_CONFLICT: 'That search key already belongs to another concept.',
-        CONCEPT_CYCLE: 'That would put the concept inside one of its own subconcepts.',
-        CONCEPT_IN_USE: 'It is still referenced in research notes, so it cannot be deleted.',
-        ENTITY_NOT_FOUND: 'It no longer exists on the server.',
-        INVALID_ENVELOPE: 'The server does not accept one of its values. A name or text may be too long.',
+        NAME_TAKEN: 'sync.refusal.nameTaken',
+        TAG_MERGED: 'sync.refusal.tagMerged',
+        WORK_MERGED: 'sync.refusal.workMerged',
+        PERSON_MERGED: 'sync.refusal.personMerged',
+        TITLE_TAKEN: 'sync.refusal.titleTaken',
+        FOLDER_NOT_FOUND: 'sync.refusal.folderNotFound',
+        FOLDER_NOT_EMPTY: 'sync.refusal.folderNotEmpty',
+        FOLDER_HAS_SUBFOLDERS: 'sync.refusal.folderHasSubfolders',
+        TAG_DELETED: 'sync.refusal.tagDeleted',
+        PARENT_NOT_FOUND: 'sync.refusal.parentNotFound',
+        PARENT_CYCLE: 'sync.refusal.parentCycle',
+        PERSON_NOT_FOUND: 'sync.refusal.personNotFound',
+        PERSON_HAS_LINKS: 'sync.refusal.personHasLinks',
+        PLAYLIST_NOT_FOUND: 'sync.refusal.playlistNotFound',
+        POSITION_IN_USE: 'sync.refusal.positionInUse',
+        WORK_NOT_FOUND: 'sync.refusal.workNotFound',
+        POSITION_NOT_FOUND: 'sync.refusal.positionNotFound',
+        TARGET_NOT_FOUND: 'sync.refusal.targetNotFound',
+        INVALID_VERDICT: 'sync.refusal.invalidVerdict',
+        ARGUMENT_CYCLE: 'sync.refusal.argumentCycle',
+        ARGUMENT_IN_USE: 'sync.refusal.argumentInUse',
+        ARGUMENT_TARGETED: 'sync.refusal.argumentTargeted',
+        CONCEPT_EXISTS: 'sync.refusal.conceptExists',
+        AMBIGUOUS_CONCEPT: 'sync.refusal.ambiguousConcept',
+        ALIAS_CONFLICT: 'sync.refusal.aliasConflict',
+        CONCEPT_CYCLE: 'sync.refusal.conceptCycle',
+        CONCEPT_IN_USE: 'sync.refusal.conceptInUse',
+        ENTITY_NOT_FOUND: 'sync.refusal.entityNotFound',
+        INVALID_ENVELOPE: 'sync.refusal.invalidEnvelope',
     });
 
     /* A code shared by families needs each family's words. */
     const FAMILY_REFUSALS = Object.freeze({
-        concept: Object.freeze({ PARENT_NOT_FOUND: 'A concept it would go under no longer exists.' }),
+        concept: Object.freeze({ PARENT_NOT_FOUND: 'sync.refusal.concept.parentNotFound' }),
         folder: Object.freeze({
-            PARENT_NOT_FOUND: 'The folder it would go inside no longer exists.',
-            PARENT_CYCLE: 'That would put the folder inside one of its own subfolders.',
+            PARENT_NOT_FOUND: 'sync.refusal.folder.parentNotFound',
+            PARENT_CYCLE: 'sync.refusal.folder.parentCycle',
         }),
     });
 
     function conflictDetail(op) {
+        const t = root.prksI18n.t;
         const result = op.server_result || {};
         /* Named, not left blank. This operation never reached the server at
          * all, so there is no "server currently has" to report -- and a bare
          * "Needs a decision" with no reason is exactly the stranded state the
          * dependency walk exists to prevent the user from being left in. */
         if (result.code === 'DEPENDENCY_FAILED') {
-            return ' It was waiting on another change that could not be saved.';
+            return ' ' + t('sync.refusal.dependencyFailed');
         }
         /* Named per code. A group refused because its name is taken and one
          * refused because its parent would make a cycle are different problems
          * with different fixes, and "Needs a decision" is neither of them. */
         const family = FAMILY_REFUSALS[op.entity_type];
-        if (family && family[result.code]) return ' ' + family[result.code];
-        if (NAMED_REFUSALS[result.code]) return ' ' + NAMED_REFUSALS[result.code];
+        if (family && family[result.code]) return ' ' + t(family[result.code]);
+        if (NAMED_REFUSALS[result.code]) return ' ' + t(NAMED_REFUSALS[result.code]);
         /* An order carries no "current value" to report -- a long playlist's
          * ids would not fit the durable result -- so it says what actually
          * happened instead of leaving a bare "Needs a decision". */
         if (op.operation === 'REORDER_PLAYLIST_ITEMS') {
-            return ' This playlist was reordered somewhere else, so there are two'
-                + ' orders and only one can stand.';
+            return ' ' + t('sync.refusal.playlistReordered');
         }
         /* The hierarchy carries no "current value" either -- a deep one's ids
          * would not fit the durable result -- so it says what happened. */
         if (op.operation === 'SET_CONCEPT_PARENTS') {
-            return ' This concept was reparented somewhere else, so there are two'
-                + ' hierarchies and only one can stand.';
+            return ' ' + t('sync.refusal.conceptReparented');
         }
         if (op.operation === 'SET_ARGUMENT_SOURCES' &&
             (result.code === 'REVISION_CONFLICT' || result.code === 'FUTURE_REVISION')) {
-            return ' Its ordered source list changed somewhere else; server revision is ' +
-                String(result.current_revision) + '.';
+            return ' ' + t('sync.refusal.sourcesChanged', { revision: String(result.current_revision) });
         }
         if (op.operation === 'SET_ARGUMENT_TARGETS' &&
             (result.code === 'REVISION_CONFLICT' || result.code === 'FUTURE_REVISION')) {
-            return ' Its ordered Position-and-Argument target list changed somewhere else; server revision is ' +
-                String(result.current_revision) + '.';
+            return ' ' + t('sync.refusal.targetsChanged', { revision: String(result.current_revision) });
         }
         if ((op.operation === 'SET_WORK_RESEARCH_NOTE' || op.operation === 'SET_WORK_PRIVATE_NOTE') &&
             (result.code === 'REVISION_CONFLICT' || result.code === 'FUTURE_REVISION')) {
-            const label = op.operation === 'SET_WORK_RESEARCH_NOTE' ? 'Research notes' : 'Reminders';
-            return ' ' + label + ' changed somewhere else; server revision is ' +
-                String(result.current_revision) + ' (' +
-                String(result.current_bytes) + ' bytes).';
+            const key = op.operation === 'SET_WORK_RESEARCH_NOTE'
+                ? 'sync.refusal.researchNotesChanged'
+                : 'sync.refusal.remindersChanged';
+            return ' ' + t(key, {
+                revision: String(result.current_revision),
+                bytes: String(result.current_bytes),
+            });
         }
         if (typeof result.current_state === 'boolean' &&
             typeof result.current_value !== 'string') {
             return result.current_state
-                ? ' The server already has this relationship.'
-                : ' The server does not have this relationship.';
+                ? ' ' + t('sync.refusal.relationshipPresent')
+                : ' ' + t('sync.refusal.relationshipAbsent');
         }
         if (typeof result.current_preview === 'string') {
-            return ' Server currently has "' + bounded(result.current_preview) + '" (' +
-                Math.ceil((result.current_bytes || 0) / 1024) + ' KB).';
+            return ' ' + t('sync.refusal.serverPreview', {
+                value: bounded(result.current_preview),
+                size: Math.ceil((result.current_bytes || 0) / 1024),
+            });
         }
         if (typeof result.current_value !== 'string') return '';
-        return ' Server currently has "' + bounded(result.current_value) + '".';
+        return ' ' + t('sync.refusal.serverValue', { value: bounded(result.current_value) });
     }
 
     /**
@@ -586,8 +560,7 @@
         if (scopeRetired() || !restored.length) return;
         const heading = document.createElement('p');
         heading.dataset.prksRole = 'restored-changes-heading';
-        heading.textContent = 'Unsent changes from before this library was restored (' + restored.length +
-            '). They will not be sent. Copy what you want to keep, then discard them.';
+        heading.textContent = root.prksI18n.t('sync.restored.heading', { count: restored.length });
         section.appendChild(heading);
         for (const op of restored) {
             const row = document.createElement('p');
@@ -597,7 +570,7 @@
             const copy = document.createElement('button');
             copy.type = 'button';
             copy.className = 'prks-btn prks-btn--secondary prks-btn--sm';
-            copy.textContent = 'Copy text';
+            copy.textContent = root.prksI18n.t('sync.copyText');
             copy.onclick = async () => {
                 if (scopeRetired()) {
                     row.remove();
@@ -605,22 +578,21 @@
                 }
                 try {
                     await root.prksCopyTextToClipboard(copyableText(op));
-                    copy.textContent = 'Copied';
+                    copy.textContent = root.prksI18n.t('common.status.copied');
                 } catch (_) {
-                    copy.textContent = 'Could not copy; retry';
+                    copy.textContent = root.prksI18n.t('sync.copyRetry');
                 }
             };
             const discard = document.createElement('button');
             discard.type = 'button';
             discard.className = 'prks-btn prks-btn--secondary prks-btn--sm';
-            discard.textContent = 'Discard';
+            discard.textContent = root.prksI18n.t('sync.restored.discard');
             discard.onclick = async () => {
                 // This row may be the only copy of what was typed: never on one click.
                 const confirmed = typeof root.prksConfirmDestructive === 'function' && await root.prksConfirmDestructive({
-                    title: 'Discard this change?',
-                    message: 'It was made before this library was restored and was never sent. Discarding removes ' +
-                        'it from this browser for good. Copy its text first if you want to keep it.',
-                    confirmLabel: 'Discard change',
+                    title: root.prksI18n.t('sync.discardTitle'),
+                    message: root.prksI18n.t('sync.restored.discardMessage'),
+                    confirmLabel: root.prksI18n.t('sync.discardConfirm'),
                 });
                 if (!confirmed) return;
                 discard.disabled = true;
@@ -629,7 +601,7 @@
                     await root.prksRenderSyncDiagnostics(host);
                 } catch (_) {
                     discard.disabled = false;
-                    discard.textContent = 'Could not discard; retry';
+                    discard.textContent = root.prksI18n.t('sync.discardRetry');
                 }
             };
             row.append(copy, document.createTextNode(' '), discard);
@@ -686,10 +658,10 @@
             const result = op.status === 'conflict' ? op.server_result : null;
             const merged = result && result.code === 'WORK_MERGED' && result.target_work_id
                 ? { href: '#/works/' + encodeURIComponent(result.target_work_id), noun: 'file',
-                    role: 'merged-change-target', label: 'Open the file it was merged into' }
+                    role: 'merged-change-target', label: root.prksI18n.t('sync.merged.openFile') }
                 : result && result.code === 'PERSON_MERGED' && result.target_person_id
                     ? { href: '#/people/' + encodeURIComponent(result.target_person_id), noun: 'person',
-                        role: 'merged-person-target', label: 'Open the person it was merged into' }
+                        role: 'merged-person-target', label: root.prksI18n.t('sync.merged.openPerson') }
                     : null;
             if (merged) {
                 row.dataset.prksRole = 'merged-change';
@@ -700,7 +672,7 @@
                 const copy = document.createElement('button');
                 copy.type = 'button';
                 copy.className = 'prks-btn prks-btn--secondary prks-btn--sm';
-                copy.textContent = 'Copy text';
+                copy.textContent = root.prksI18n.t('sync.copyText');
                 copy.onclick = async () => {
                     if (scopeRetired()) {
                         row.remove();
@@ -708,9 +680,9 @@
                     }
                     try {
                         await root.prksCopyTextToClipboard(copyableText(op));
-                        copy.textContent = 'Copied';
+                        copy.textContent = root.prksI18n.t('common.status.copied');
                     } catch (_) {
-                        copy.textContent = 'Could not copy; retry';
+                        copy.textContent = root.prksI18n.t('sync.copyRetry');
                     }
                 };
                 row.append(kept, document.createTextNode(' '), copy, document.createTextNode(' '));
@@ -719,17 +691,16 @@
                 const discard = document.createElement('button');
                 discard.type = 'button';
                 discard.className = 'prks-btn prks-btn--secondary prks-btn--sm';
-                discard.textContent = 'Discard local change';
+                discard.textContent = root.prksI18n.t('sync.discardLocal');
                 discard.onclick = async () => {
                     if (merged) {
                         const confirmed = typeof root.prksConfirmDestructive === 'function' &&
                             await root.prksConfirmDestructive({
-                                title: 'Discard this change?',
-                                message: 'Its ' + merged.noun + ' was merged into another one, so the change ' +
-                                    'was not saved. Discarding removes it from this browser for good. Copy its ' +
-                                    'text first if you want to make the change on the ' + merged.noun +
-                                    ' that was kept.',
-                                confirmLabel: 'Discard change',
+                                title: root.prksI18n.t('sync.discardTitle'),
+                                message: merged.noun === 'file'
+                                    ? root.prksI18n.t('sync.merged.discardFileMessage')
+                                    : root.prksI18n.t('sync.merged.discardPersonMessage'),
+                                confirmLabel: root.prksI18n.t('sync.discardConfirm'),
                             });
                         if (!confirmed) return;
                     }
@@ -747,7 +718,7 @@
                         await root.prksRenderSyncDiagnostics(host);
                     } catch (_) {
                         discard.disabled = false;
-                        discard.textContent = 'Could not discard; retry';
+                        discard.textContent = root.prksI18n.t('sync.discardRetry');
                     }
                 };
                 row.appendChild(discard);

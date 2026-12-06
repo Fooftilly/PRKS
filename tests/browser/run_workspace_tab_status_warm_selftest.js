@@ -8,6 +8,7 @@
 const path = require('path');
 
 const rootDir = path.resolve(__dirname, '../..');
+require(path.join(rootDir, 'frontend/js/i18n.js'));
 const wsApi = require(path.join(rootDir, 'frontend/js/workspace-tabs.js'));
 
 let passed = 0;

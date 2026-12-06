@@ -5,8 +5,9 @@
  * A session numbers its edits (`editGeneration`) and its saves (tokens). A
  * save captures the edit generation it sends. Only the newest save may
  * settle the session: an older answer cannot overwrite the state of a newer
- * save or of newer typing. `committed` means the server holds exactly the
- * text the session shows.
+ * save or of newer typing. `committed` means the durable save path holds
+ * exactly the text the session shows. The server may not have acknowledged
+ * it yet: the save result's `pending` says so, not this state.
  *
  * Callers own the durable queue, recovery storage and the editor. They
  * change these fields only through the functions below.

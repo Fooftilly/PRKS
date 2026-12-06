@@ -15,8 +15,8 @@
 (function (root) {
     'use strict';
 
-    const unavailable = 'Linked people are not available offline for this file yet. '
-        + 'Connect once and open this file to prepare them.';
+    const T = (key, params) => root.prksI18n.t(key, params);
+    const unavailable = () => T('sync.roleEditor.unavailable');
 
     function panelOf() { return document.getElementById('panel-content'); }
 
@@ -193,14 +193,14 @@
     }
 
     function statusText(operations) {
-        if (operations.some(o => o.status === 'conflict')) return 'Some links need your decision.';
-        if (operations.some(o => o.status === 'syncing')) return 'Syncing…';
-        if (operations.some(o => o.last_error)) return 'Sync failed · retry scheduled';
+        if (operations.some(o => o.status === 'conflict')) return T('sync.roleEditor.conflict');
+        if (operations.some(o => o.status === 'syncing')) return T('sync.editor.syncing');
+        if (operations.some(o => o.last_error)) return T('sync.editor.failed');
         if (operations.length) {
             return root.prksOfflineRuntimeState() === 'online'
-                ? 'Waiting to sync' : 'Offline · saved locally';
+                ? T('sync.status.waiting') : T('sync.status.offline');
         }
-        return 'All changes synced';
+        return T('sync.editor.allSynced');
     }
 
     async function paint(ctx, state) {
@@ -229,12 +229,12 @@
         const linkButton = panel.querySelector('.work-link-person-btn');
         if (linkButton) {
             linkButton.disabled = !editable;
-            linkButton.title = editable ? 'Link a person to this file' : unavailable;
+            linkButton.title = editable ? T('sync.roleEditor.link') : unavailable();
         }
         const status = panel.querySelector('[data-prks-role="work-people-sync"]');
         if (status) {
             status.textContent = state.error ||
-                (editable ? statusText(state.operations) : unavailable);
+                (editable ? statusText(state.operations) : unavailable());
         }
     }
 

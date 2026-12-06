@@ -5,6 +5,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
+require('../../../frontend/js/i18n.js');
+
 function loadTopLevelFunction(source, name) {
     const marker = 'function ' + name + '(';
     let at = source.indexOf('async ' + marker);

@@ -15,6 +15,7 @@
  */
 (function (root) {
     'use strict';
+    const T = (key, params) => root.prksI18n.t(key, params);
 
     /* Single source of truth for minimum pane widths (do not scatter literals in CSS/JS). */
     const PRKS_SPLIT_MAIN_MIN_PX = 360;
@@ -135,7 +136,7 @@
             canvas.style.setProperty('--prks-main-split-width', mainPx + 'px');
         }
         updateAria(el, clamped, bounds, 'left-right', function (now) {
-            return 'Main ' + now + '%, secondary ' + (100 - now) + '%';
+            return T('workspaces.split.ratio', { main: now, secondary: 100 - now });
         });
         return clamped;
     }
@@ -283,7 +284,7 @@
                 ? root.prksWorkspaceDefaultSplitRatio()
                 : DEFAULT_RATIO_FALLBACK;
         commitRatio(def);
-        liveAnnounce('Split size reset.');
+        liveAnnounce(T('workspaces.split.reset'));
     }
 
     function ratioFromClientX(canvas, clientX) {
@@ -335,7 +336,7 @@
         el.className = 'prks-splitter prks-splitter--vertical';
         el.setAttribute('role', 'separator');
         el.setAttribute('tabindex', '0');
-        el.setAttribute('aria-label', 'Resize split view');
+        el.setAttribute('aria-label', T('workspaces.split.resizeView'));
         el.setAttribute('aria-orientation', 'vertical');
         bindSeparatorEvents(el);
         el.setAttribute('data-prks-splitter-bound', '1');
@@ -497,7 +498,7 @@
         const container = nestedContainerFor(el);
         if (!container) return;
         commitNestedRatio(splitId, container, el, axis, DEFAULT_NESTED_RATIO_FALLBACK);
-        liveAnnounce('Split size reset.');
+        liveAnnounce(T('workspaces.split.reset'));
     }
 
     function ratioFromClientPointNested(container, axis, clientX, clientY) {
@@ -540,7 +541,7 @@
         el.className = 'prks-splitter ' + (axis === 'top-bottom' ? 'prks-splitter--horizontal' : 'prks-splitter--vertical');
         el.setAttribute('role', 'separator');
         el.setAttribute('tabindex', '0');
-        el.setAttribute('aria-label', 'Resize split pane');
+        el.setAttribute('aria-label', T('workspaces.split.resizePane'));
         el.setAttribute('aria-orientation', axis === 'top-bottom' ? 'horizontal' : 'vertical');
         bindNestedSeparatorEvents(el, splitId, axis);
         return el;
@@ -662,7 +663,7 @@
         el.setAttribute('role', 'separator');
         el.setAttribute('tabindex', '0');
         el.setAttribute('aria-orientation', 'vertical');
-        el.setAttribute('aria-label', 'Annotation list width');
+        el.setAttribute('aria-label', T('workspaces.split.annotationWidth'));
         el.setAttribute('aria-valuemin', String(min));
         el.setAttribute('aria-valuemax', String(max));
         el.setAttribute('aria-valuenow', String(now));

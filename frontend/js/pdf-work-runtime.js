@@ -445,10 +445,10 @@
 
     function pdfSearchMatchLabel(search) {
         if (!search || !search.open) return '';
-        if (search.status === 'pending') return 'Searching';
-        if (search.status === 'empty') return 'No matches';
+        if (search.status === 'pending') return root.prksI18n.t('work.pdfSearch.searching');
+        if (search.status === 'empty') return root.prksI18n.t('work.pdfSearch.none');
         if (search.status === 'ready' && search.total > 0 && search.activeIndex >= 0) {
-            return String(search.activeIndex + 1) + ' of ' + String(search.total);
+            return root.prksI18n.t('work.pdfSearch.position', { current: search.activeIndex + 1, total: search.total });
         }
         return '';
     }

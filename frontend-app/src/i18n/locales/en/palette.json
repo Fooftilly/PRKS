@@ -1,0 +1,83 @@
+{
+  "command": {
+    "folders": "Folders",
+    "recent": "Recent",
+    "savedViews": "Saved Views",
+    "types": "File Types",
+    "playlists": "Playlists",
+    "tags": "Tags",
+    "publishers": "Publishers",
+    "people": "People",
+    "peopleGroups": "People Groups",
+    "concepts": "Concepts",
+    "positions": "Positions",
+    "arguments": "Arguments & Stances",
+    "researchGraph": "Research Graph",
+    "peopleAuthors": "Authors",
+    "peopleEditors": "Editors",
+    "peopleReviewers": "Reviewers",
+    "peopleTranslators": "Translators",
+    "peopleIntroduction": "Introduction writers",
+    "peopleForeword": "Foreword writers",
+    "peopleAfterword": "Afterword writers",
+    "processing": "Files for Processing",
+    "workspaces": "Saved workspaces",
+    "workspaceNext": "Next saved workspace",
+    "workspacePrevious": "Previous saved workspace",
+    "workspaceOverview": "Workspace overview",
+    "progressNotStarted": "Not Started",
+    "progressPlanned": "Planned",
+    "progressInProgress": "In Progress",
+    "progressPaused": "Paused",
+    "progressCompleted": "Completed",
+    "newFile": "New File",
+    "newFolder": "New Folder",
+    "newPerson": "New Person",
+    "newGroup": "New Group",
+    "linkPerson": "Link Person to Work",
+    "settings": "Settings"
+  },
+  "search": {
+    "all": "Search all for “{{query}}”",
+    "keywords": "Search keywords for “{{query}}”",
+    "people": "Search people for “{{query}}”",
+    "publishers": "Search publishers for “{{query}}”"
+  },
+  "savedWorkspace": "Saved workspace",
+  "context": {
+    "selectFiles": "Select files on this page",
+    "exitSelection": "Exit file selection",
+    "saveSearch": "Save current search as view",
+    "editSavedView": "Edit this Saved View",
+    "viewInGraph": "View this record in graph"
+  },
+  "section": {
+    "goto": "Go to",
+    "create": "Create",
+    "progress": "Progress",
+    "open": "Quick open",
+    "search": "Search",
+    "actions": "Actions",
+    "openTabs": "Open tabs",
+    "workspaces": "Workspaces"
+  },
+  "split": {
+    "empty": "Search for a detail page that supports split — Work, Person, Playlist, Concept, Position, Argument, or Folder.",
+    "blocked": "{{label}} can’t open in split view. Search for a Work, Person, Playlist, Concept, Position, Argument, or Folder.",
+    "noMatch": "No matching pages that can open in split view."
+  },
+  "untitledPage": "Page",
+  "status": {
+    "fetchFailed": "Some quick-open results could not be loaded.",
+    "noCreate": "No create command matches.",
+    "searching": "Searching library…"
+  },
+  "createTitle": "Create…",
+  "newTabTitle": "Open in new tab",
+  "splitTitle": "Open in split view",
+  "newTabPlaceholder": "Open in new tab…",
+  "splitPlaceholder": "Open in split view…",
+  "keys": "Enter  Open   Ctrl+Enter  New tab   Alt+Enter  Split",
+  "keysMac": "Enter  Open   ⌘+Enter  New tab   Alt+Enter  Split",
+  "here": "Here · {{title}}"
+}

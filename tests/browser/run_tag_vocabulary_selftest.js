@@ -342,6 +342,7 @@ async function actualFolderTagEditorReportsQueueFailure() {
     const env = {
         window: null,
         prksSync: runtime,
+        prksI18n: globalThis.prksI18n,
         prksFolderTagBase: () => ({ present: false, revision: 0 }),
         prksRightPanelOwnedBy: () => false,
         prksOwnerTabIsFocused: () => false,

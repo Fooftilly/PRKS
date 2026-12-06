@@ -82,7 +82,9 @@ the owning TabContext, so Main and Secondary never share a draft.
   `frontend-app/src/lifecycle/note-save.ts` (`prksNoteSave`) makes every
   change to it. A save captures the edit generation it sends; only the newest
   save settles the session, so an older answer never changes it. `committed`
-  means the server holds exactly the text the session shows. The editor
+  means the durable save path holds exactly the text the session shows. A
+  queued save is not yet acknowledged and can still be refused; the editor
+  shows "Waiting to sync" from the save result until it is. The editor
   status, the tab marker and every reader derive from that record
   (`noteSaveView`); the editor resource stores no copy. A Vitest check fails
   any other write to these fields in `works.js`, `ui.js`,

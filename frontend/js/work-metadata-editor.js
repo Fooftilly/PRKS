@@ -7,15 +7,15 @@
  */
 (function (root) {
     'use strict';
-    const unavailable = 'Bibliographic details not available offline for this Work yet. Connect once and open Edit metadata to prepare them.';
+    const unavailable = () => root.prksI18n.t('sync.metadataEditor.unavailable');
     /* Durable storage could not be read. The editor still opens -- the
      * online-only controls above are unaffected -- but these fields must not
      * become editable from a base we cannot trust: a pending edit may exist
      * that this session simply could not see, and saving over it would destroy
      * work. Falling back to a direct PATCH is equally out: online and offline
      * keep the same durable-first contract, always. */
-    const unreadable = 'Local changes could not be read from browser storage. Bibliographic editing is temporarily unavailable.';
-    const unbasedText = 'This field is waiting for a fresh copy of this Work. Reconnect, then reopen Edit metadata.';
+    const unreadable = () => root.prksI18n.t('sync.metadataEditor.unreadable');
+    const unbasedText = () => root.prksI18n.t('sync.metadataEditor.unbased');
 
     /* Looked up at use: tests may load the core after this file. */
     function reconcileCore() {
@@ -43,13 +43,13 @@
     const SAVE_GROUPS = Object.freeze([
         { name: 'identity', role: 'work-identity-editor', saveId: 'save-work-identity-btn',
           syncRole: 'work-identity-sync',
-          failure: 'Could not save the identity locally. Please retry.' },
+          failure: 'sync.metadataEditor.failedIdentity' },
         { name: 'status', role: 'work-status-editor', saveId: 'save-work-status-btn',
           syncRole: 'work-status-sync',
-          failure: 'Could not save the status locally. Please retry.' },
+          failure: 'sync.metadataEditor.failedStatus' },
         { name: 'bib', role: 'work-bib-editor', saveId: 'save-work-bib-btn',
           syncRole: 'work-bib-sync',
-          failure: 'Could not save these details locally. Please retry.' },
+          failure: 'sync.metadataEditor.failedBib' },
     ]);
 
     function groupSection(group) {
@@ -76,11 +76,12 @@
     }
 
     function statusText(ops) {
-        if (ops.some(o => o.status === 'conflict')) return 'Some fields need your decision below.';
-        if (ops.some(o => o.status === 'syncing')) return 'Syncing…';
-        if (ops.some(o => o.last_error)) return 'Sync failed · retry scheduled';
-        if (ops.length) return root.prksOfflineRuntimeState() === 'online' ? 'Waiting to sync' : 'Offline · saved locally';
-        return 'All changes synced';
+        const t = root.prksI18n.t;
+        if (ops.some(o => o.status === 'conflict')) return t('sync.metadataEditor.conflict');
+        if (ops.some(o => o.status === 'syncing')) return t('sync.editor.syncing');
+        if (ops.some(o => o.last_error)) return t('sync.editor.failed');
+        if (ops.length) return t(root.prksOfflineRuntimeState() === 'online' ? 'sync.status.waiting' : 'sync.status.offline');
+        return t('sync.editor.allSynced');
     }
     /* A byte-limited field whose session pin has no revision has no base to save against. */
     function unbased(state, field) {
@@ -172,7 +173,7 @@
             ? root.prksPendingWorkMetadataState() : 'ready';
         const readable = durable !== 'unavailable';
         const editable = !!state.observed && readable;
-        const blockedText = readable ? unavailable : unreadable;
+        const blockedText = readable ? unavailable() : unreadable();
 
         if (typeof root.prksVueApplyWorkMetadataChrome === 'function' &&
             typeof root.prksVueWorkMetadataEditorOwns === 'function' &&
@@ -188,8 +189,8 @@
                     fieldChrome[field] = {
                         disabled: blocked,
                         title: blocked
-                            ? (!readable ? unreadable : (noBase ? unbasedText
-                                : (state.observed ? 'This field is syncing or needs resolution.' : unavailable)))
+                            ? (!readable ? unreadable() : (noBase ? unbasedText()
+                                : (state.observed ? root.prksI18n.t('sync.metadataEditor.busy') : unavailable())))
                             : '',
                     };
                 });
@@ -214,8 +215,8 @@
                 const blocked = !editable || busy(state, input.dataset.prksWorkField) || noBase;
                 input.disabled = blocked;
                 input.title = blocked
-                    ? (!readable ? unreadable : (noBase ? unbasedText
-                        : (state.observed ? 'This field is syncing or needs resolution.' : unavailable)))
+                    ? (!readable ? unreadable() : (noBase ? unbasedText()
+                        : (state.observed ? root.prksI18n.t('sync.metadataEditor.busy') : unavailable())))
                     : '';
                 /* A segmented control's field value lives on a HIDDEN input,
                  * so disabling that alone leaves the buttons the user actually
@@ -253,7 +254,7 @@
     }
 
     /* Painting must never become an unhandled rejection. The durable store
-     * REJECTS when IndexedDB is unavailable -- that is its whole contract --
+     * REJECTS when IndexedDB is unavailable() -- that is its whole contract --
      * and a browser with storage blocked has to keep working online exactly as
      * it did before, not surface a page error from a background repaint. */
     function safePaint(ctx, state) {
@@ -266,8 +267,8 @@
      * nothing at all. Each message belongs to the field whose codec can
      * produce the refusal. */
     const FIELD_ERRORS = Object.freeze({
-        published_date: 'Use dd/mm/yyyy.',
-        thumb_page: 'Enter a page number of 1 or more, or leave it empty for page 1.',
+        published_date: 'createForms.newFile.error.badDate',
+        thumb_page: 'sync.metadataEditor.badThumbPage',
     });
 
     /** The error element that belongs to one field's control, by convention. */
@@ -277,7 +278,7 @@
 
     /** Inline, field-local feedback for a value the codec rejected. */
     function showFieldError(ctx, field) {
-        const message = FIELD_ERRORS[field] || 'That value cannot be saved.';
+        const message = root.prksI18n.t(FIELD_ERRORS[field] || 'sync.metadataEditor.badValue');
         if (typeof root.prksVueSetWorkMetadataFieldError === 'function' &&
             typeof root.prksVueWorkMetadataEditorOwns === 'function' &&
             root.prksVueWorkMetadataEditorOwns(ctx)) {
@@ -316,8 +317,10 @@
     }
 
     function sizeLabel(bytes) {
-        if (!Number.isSafeInteger(bytes)) return 'unknown size';
-        return bytes < 1024 ? bytes + ' bytes' : Math.ceil(bytes / 1024) + ' KB';
+        if (!Number.isSafeInteger(bytes)) return root.prksI18n.t('sync.metadataEditor.unknownSize');
+        return bytes < 1024
+            ? root.prksI18n.t('sync.metadataEditor.bytes', { count: bytes })
+            : root.prksI18n.t('common.fileSize.kilobytes', { size: Math.ceil(bytes / 1024) });
     }
 
     function conflictDescriptor(op, groupName) {
@@ -331,24 +334,36 @@
              * sizes, which is what the user needs to tell the two apart. */
             if (typeof result.current_preview === 'string') {
                 const mine = op.payload.value;
-                text = label + ' differs. This device (' + sizeLabel(root.prksWorkFieldUtf8Bytes(mine)) +
-                    '): "' + preview(mine) + '". Server (' + sizeLabel(result.current_bytes) +
-                    '): "' + preview(result.current_preview) + '". ';
+                text = root.prksI18n.t('sync.metadataEditor.differsSized', {
+                    field: label,
+                    localSize: sizeLabel(root.prksWorkFieldUtf8Bytes(mine)),
+                    local: preview(mine),
+                    serverSize: sizeLabel(result.current_bytes),
+                    server: preview(result.current_preview),
+                }) + ' ';
             } else {
-                text = label + ' — this device: "' + op.payload.value + '". Server: "' +
-                    (result.current_value || '') + '". ';
+                text = root.prksI18n.t('sync.metadataEditor.differs', {
+                    field: label,
+                    local: op.payload.value,
+                    server: result.current_value || '',
+                }) + ' ';
             }
         } else if (result.code === 'ENTITY_NOT_FOUND') {
-            text = 'This Work no longer exists on the server. ';
+            text = root.prksI18n.t('sync.metadataEditor.notFound') + ' ';
         } else if (result.code === 'WRONG_OPERATION_FOR_SOURCE') {
-            text = 'This file\u2019s source is a video, so its URL is part of the video\u2019s '
-                + 'identity and is changed from the Video source section instead. ';
+            text = root.prksI18n.t('sync.metadataEditor.videoUrl') + ' ';
         } else {
-            text = label + ' could not synchronize (' + (result.code || 'protocol error') + '). ';
+            text = root.prksI18n.t('sync.metadataEditor.protocol', {
+                field: label,
+                code: result.code || root.prksI18n.t('sync.editor.protocolError'),
+            }) + ' ';
         }
         const reappliable = result.code === 'REVISION_CONFLICT' && Number.isSafeInteger(result.current_revision);
-        const actions = [{ label: reappliable ? 'Use server' : 'Discard my value', apply: false }];
-        if (reappliable) actions.push({ label: 'Apply my value', apply: true });
+        const actions = [{
+            label: root.prksI18n.t(reappliable ? 'sync.metadataEditor.useServer' : 'sync.metadataEditor.discardMine'),
+            apply: false,
+        }];
+        if (reappliable) actions.push({ label: root.prksI18n.t('sync.metadataEditor.applyMine'), apply: true });
         return { opId: op.op_id, field: field, group: groupName, text: text, actions: actions };
     }
 
@@ -684,7 +699,7 @@
         if (!sessionOwned()) return;
         const section = groupSection(group);
         const button = section && section.querySelector('#' + group.saveId);
-        if (button && root.prksSetButtonBusy) root.prksSetButtonBusy(button, true, { busyLabel: 'Saving…' });
+        if (button && root.prksSetButtonBusy) root.prksSetButtonBusy(button, true, { busyLabel: root.prksI18n.t('common.status.saving') });
         try {
             if (state.preparing) await state.preparing;
             if (!sessionOwned()) return;
@@ -764,8 +779,8 @@
             if (!sessionOwned()) return;
             if (!live(ctx, state)) return;
             setError(state, group, error && error.prksLocalStoreCode === 'scope_busy'
-                ? 'One of these fields is still syncing or needs a decision below.'
-                : group.failure);
+                ? root.prksI18n.t('sync.metadataEditor.stillSyncing')
+                : root.prksI18n.t(group.failure));
             await safePaint(ctx, state);
         } finally {
             if (button && root.prksSetButtonBusy) root.prksSetButtonBusy(button, false);
@@ -798,7 +813,7 @@
         if (!dirty.length) return;
         const panel = panelOf();
         const button = panel && panel.querySelector('#save-work-metadata-btn');
-        if (button && root.prksSetButtonBusy) root.prksSetButtonBusy(button, true, { busyLabel: 'Saving…' });
+        if (button && root.prksSetButtonBusy) root.prksSetButtonBusy(button, true, { busyLabel: root.prksI18n.t('common.status.saving') });
         state.savingEdits = true;
         try {
             for (const group of dirty) {
@@ -867,7 +882,7 @@
         } catch (_) {
             if (!still()) return;
             if (!live(ctx, state)) return;
-            setError(state, group, 'Could not save that resolution locally. Please retry.');
+            setError(state, group, root.prksI18n.t('sync.editor.resolutionFailedThat'));
         }
         if (!still()) return;
         if (!live(ctx, state)) return;

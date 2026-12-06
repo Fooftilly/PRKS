@@ -35,8 +35,12 @@
         Object.freeze(['name', 'kind', 'main_text']);
 
     const LABELS = Object.freeze({
-        name: 'Title', kind: 'Kind', main_text: 'Body',
+        name: 'fieldLabel.argument.name', kind: 'fieldLabel.argument.kind',
+        main_text: 'fieldLabel.argument.mainText',
     });
+    /* Field names in the reader's language, read when shown. */
+    const LABEL_TEXT = Object.freeze(Object.defineProperties({}, Object.fromEntries(Object.keys(LABELS).map(
+        field => [field, { enumerable: true, get: () => root.prksI18n.t(LABELS[field]) }]))));
 
     function isSupportedField(field) {
         return typeof field === 'string' && FIELDS.indexOf(field) !== -1;
@@ -1022,7 +1026,7 @@
 
     Object.assign(root, {
         PRKS_ARGUMENT_FIELDS: FIELDS,
-        PRKS_ARGUMENT_FIELD_LABELS: LABELS,
+        PRKS_ARGUMENT_FIELD_LABELS: LABEL_TEXT,
         prksIsSupportedArgumentField: isSupportedField,
         prksArgumentRowFromOp: catalogRowFromOp,
         prksArgumentDetailFromOp: detailFromOp,
