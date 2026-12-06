@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
 import { BODIES_STORE, DRAFTS_STORE, UNKNOWN_BASE, recoveryNames, type DraftOwner, type DraftPipeline, type DraftRecord } from './schema'
 import { createRecoveryStore, forkedDraftId, recoveryDatabaseExists, type CreateLineage, type RecoveryStore } from './store'
 import { createFakeIdb, loadVendorIdb, type FakeIdbControls } from './test-support/fake-idb'
@@ -90,18 +90,11 @@ describe('recovery store', () => {
     expect(await store.getBody('d-a')).toMatchObject({ generation: 2, body: 'kept' })
   })
 
-  it('rolls back every request and reports aborted when a check throws mid-transaction', async () => {
-    let fail = false
-    const { idb, store } = setup({
-      fingerprint: (text: string) => {
-        if (fail) throw new Error('fingerprint failed')
-        return text.length.toString(16).padStart(32, '0')
-      },
-    })
+  it('rolls back a staged delete and reports aborted when a later request throws', async () => {
+    const { idb, store } = setup()
     await seed(store, 'd-a', 'p-a', 1, 'body one')
-    fail = true
+    idb.throwOnDelete = 2
     await expect(store.deleteIfEqual('d-a', 'body one')).rejects.toMatchObject({ code: 'aborted' })
-    fail = false
     expect(idb.rows(TEST_NAMES.dbName, DRAFTS_STORE)).toHaveLength(1)
     expect(await store.getBody('d-a')).toMatchObject({ generation: 1, body: 'body one' })
     expect(await store.deleteIfEqual('d-a', 'body one')).toBe('deleted')
@@ -269,11 +262,11 @@ describe('recovery store', () => {
 
   describe('durability', () => {
     it('requests relaxed durability when the prototype exposes it', async () => {
-      ;(globalThis as { IDBTransaction?: unknown }).IDBTransaction = class {
-        get durability() {
-          return 'default'
-        }
-      }
+      const proto = (globalThis as unknown as { IDBTransaction: { prototype: object } }).IDBTransaction.prototype
+      Object.defineProperty(proto, 'durability', { configurable: true, get: () => 'default' })
+      onTestFinished(() => {
+        delete (proto as { durability?: unknown }).durability
+      })
       const { idb, store } = setup()
       await seed(store)
       const writes = idb.log.filter((e) => e.mode === 'readwrite')
@@ -283,7 +276,6 @@ describe('recovery store', () => {
     })
 
     it('falls back to a plain transaction when the prototype has no durability', async () => {
-      ;(globalThis as { IDBTransaction?: unknown }).IDBTransaction = class {}
       const { idb, store } = setup()
       await seed(store)
       expect(idb.log.filter((e) => e.mode === 'readwrite').every((e) => e.options === undefined)).toBe(true)

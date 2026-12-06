@@ -6,7 +6,8 @@
  * overlapping readwrite scopes and what compare-and-set depends on. Writes are
  * staged and applied only at commit; `failCommits` aborts with a
  * QuotaExceededError after the requests succeeded; `failPuts` fails a put
- * request itself with one and leaves the abort to the caller. `rejectOptions` makes
+ * request itself with one and leaves the abort to the caller; `throwOnDelete: n` makes
+ * the nth next `delete()` throw a DataError synchronously. `rejectOptions` makes
  * `transaction()` throw when given an options argument (no durability support).
  */
 
@@ -25,6 +26,7 @@ export interface FakeIdbControls {
   log: Array<{ mode: string; options: unknown }>
   failCommits: number
   failPuts: number
+  throwOnDelete: number
   rejectOptions: boolean
   openFails: boolean
   /** Opens fire `blocked` and never succeed. */
@@ -201,6 +203,9 @@ class FakeTx extends EventTarget {
       },
       delete: (key) => {
         writable()
+        if (this.db.controls.throwOnDelete > 0 && --this.db.controls.throwOnDelete === 0) {
+          throw Object.assign(new Error('DataError'), { name: 'DataError' })
+        }
         return request((rows) => {
           rows.delete(key)
           return undefined
@@ -247,6 +252,7 @@ export function createFakeIdb(): FakeIdbControls {
     log: [],
     failCommits: 0,
     failPuts: 0,
+    throwOnDelete: 0,
     rejectOptions: false,
     openFails: false,
     openBlocked: false,
