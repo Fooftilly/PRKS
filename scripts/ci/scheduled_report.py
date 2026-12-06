@@ -74,6 +74,7 @@ MUTATION_TITLE = "Mutation testing report"
 ACCURACY_LABEL = "e2e-selection-report"
 CI_LABEL = "ci-report"
 CI_TITLE = "CI cost and failure report"
+MASTER_CI = "Master CI after merges"
 # Only the workflow token's own comments are state; anyone else's marker is ignored.
 REPORTER_LOGIN = "github-actions[bot]"
 _LABEL_COLORS = {FAILURE_LABEL: "d73a4a", MUTATION_LABEL: "fbca04", ACCURACY_LABEL: "0e8a16",
@@ -232,6 +233,16 @@ def _create_issue(client: Client, label: str, title: str, body: str) -> dict[str
 # --- failure issues ---------------------------------------------------------
 
 
+def _master_ci_failures(client: Client) -> list[str]:
+    # One master CI job waits for every workflow, so its job name does not say which one failed.
+    root = str(Path(__file__).resolve().parents[2])
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from scripts.ci.master_ci import failing_runs
+
+    return failing_runs(client)
+
+
 def failure_title(workflow: str) -> str:
     return f"Scheduled check failing: {workflow}"
 
@@ -244,12 +255,14 @@ def failed_jobs(client: Client, run_id: int) -> list[str]:
     )
 
 
-def failure_text(workflow: str, run_url: str, jobs: list[str]) -> str:
+def failure_text(workflow: str, run_url: str, jobs: list[str], workflows: list[str] | None = None) -> str:
     lines = [f"The scheduled run of **{workflow}** failed: {run_url}", ""]
     if jobs:
         lines += ["Failed jobs:", *(f"- {name}" for name in jobs)]
     else:
         lines.append("No job reported a failure; open the run for the reason.")
+    if workflows:
+        lines += ["", "Workflows whose last master CI run did not pass:", *(f"- {name}" for name in workflows)]
     lines += ["", "This issue closes itself when the next scheduled run passes."]
     return "\n".join(lines) + _FOOTER
 
@@ -265,7 +278,8 @@ def report_failure(client: Client, workflow: str, run_id: int, run_url: str, con
                        {"body": f"The scheduled run passes again: {run_url}" + _FOOTER})
         client.request("PATCH", f"issues/{issue['number']}", {"state": "closed", "state_reason": "completed"})
         return f"closed #{issue['number']}"
-    text = failure_text(workflow, run_url, failed_jobs(client, run_id))
+    text = failure_text(workflow, run_url, failed_jobs(client, run_id),
+                        _master_ci_failures(client) if workflow == MASTER_CI else None)
     if issue is None:
         # A failure that comes back reopens its old issue, keeping the history in one place.
         closed = _find_issue(client, FAILURE_LABEL, title, state="closed")

@@ -126,6 +126,18 @@ class FailureIssueTests(unittest.TestCase):
         self.assertEqual((issue["state"], len(gh.issues)), ("open", 1))
         self.assertTrue(gh.bodies(2)[-1].startswith("Failing again."))
 
+    def test_a_master_ci_failure_names_each_failing_workflow(self):
+        gh = FakeGitHub(jobs=[{"name": "Run the full workflows on master", "conclusion": "failure"}])
+        failing = ["test-gate.yml: failure https://example.test/runs/5"]
+        with mock.patch.object(report, "_master_ci_failures", return_value=failing) as read:
+            report.report_failure(gh, report.MASTER_CI, 7, URL, "failure")
+            report.report_failure(gh, "Nightly", 7, URL, "failure")
+        read.assert_called_once_with(gh)
+        bodies = {issue["title"]: issue["body"] for issue in gh.issues.values()}
+        self.assertIn("did not pass:\n- test-gate.yml: failure https://example.test/runs/5\n",
+                      bodies["Scheduled check failing: Master CI after merges"])
+        self.assertNotIn("did not pass", bodies["Scheduled check failing: Nightly"])
+
     def test_each_workflow_has_its_own_issue_and_pull_requests_are_ignored(self):
         gh = FakeGitHub()
         gh.issues[50] = {"number": 50, "state": "open", "labels": ["scheduled-check"], "comments": [],

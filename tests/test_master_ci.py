@@ -210,6 +210,82 @@ class PerWorkflow(FakeActions):
         return super().request(method, path, body)
 
 
+class Several(FakeActions):
+    """Runs per workflow with their own ids; each dispatched run ends with that workflow's conclusion."""
+
+    def __init__(self, seed: dict[str, list[dict[str, Any]]], conclusions: dict[str, str] | None = None) -> None:
+        super().__init__([])
+        self.by_workflow = {name: [dict(run) for run in runs] for name, runs in seed.items()}
+        self.conclusions = conclusions or {}
+        self.next_id = 1000
+
+    def request(self, method, path, body=None):
+        if path == "branches/master":
+            return {"commit": {"sha": self.head}}
+        if path.startswith("actions/runs/"):
+            self.polls += 1
+            run_id = int(path.rsplit("/", 1)[1])
+            for name, runs in self.by_workflow.items():
+                for run in runs:
+                    if run["id"] == run_id:
+                        if self.polls >= 2 and run["status"] != "completed":
+                            run.update(status="completed", conclusion=self.conclusions.get(name, "success"))
+                        return dict(run)
+            raise AssertionError(path)
+        name = path.split("/")[2]
+        self.runs = self.by_workflow.setdefault(name, [])
+        if method == "POST":
+            self.dispatched.append((path, body))
+            self.next_id += 1
+            self.runs.insert(0, _run(self.next_id, self.ran_on, status="queued", conclusion=None))
+            return None
+        return super().request(method, path, body)
+
+
+class RunAllTests(unittest.TestCase):
+    def test_every_workflow_that_needs_a_run_starts_before_any_is_awaited(self):
+        gh = Several({name: [_run(i, OLD)] for i, name in enumerate(master_ci.WORKFLOWS)})
+        passed, messages = master_ci.run_all(gh, sleep=_no_sleep)
+        self.assertTrue(passed, messages)
+        self.assertEqual([path for path, _ in gh.dispatched],
+                         [f"actions/workflows/{name}/dispatches" for name in master_ci.WORKFLOWS])
+        self.assertEqual(len(messages), len(master_ci.WORKFLOWS))
+        self.assertTrue(all(": success at aaaaaaaa" in message for message in messages), messages)
+
+    def test_one_failure_fails_the_night_and_names_its_workflow(self):
+        gh = Several({name: [_run(i, OLD)] for i, name in enumerate(master_ci.WORKFLOWS)},
+                     conclusions={"test-gate.yml": "failure"})
+        passed, messages = master_ci.run_all(gh, sleep=_no_sleep)
+        self.assertFalse(passed)
+        self.assertEqual([m for m in messages if "failure" in m][0].split(":")[0], "test-gate.yml")
+
+    def test_an_up_to_date_workflow_is_not_awaited(self):
+        gh = Several({"e2e-gate.yml": [_run(1, HEAD)], "test-gate.yml": [_run(2, OLD)]})
+        passed, messages = master_ci.run_all(gh, ("e2e-gate.yml", "test-gate.yml"), sleep=_no_sleep)
+        self.assertTrue(passed)
+        self.assertEqual(gh.dispatched, [("actions/workflows/test-gate.yml/dispatches", {"ref": "master"})])
+        self.assertIn("e2e-gate.yml: skipped", messages[0])
+        self.assertFalse(any("e2e-gate.yml: success" in m for m in messages))
+
+    def test_a_run_in_progress_is_awaited_with_the_new_ones(self):
+        gh = Several({"e2e-gate.yml": [_run(1, HEAD, status="in_progress", conclusion=None)],
+                      "test-gate.yml": [_run(2, OLD)]}, conclusions={"e2e-gate.yml": "failure"})
+        passed, messages = master_ci.run_all(gh, ("e2e-gate.yml", "test-gate.yml"), sleep=_no_sleep)
+        self.assertFalse(passed)
+        self.assertEqual(len(gh.dispatched), 1)
+        self.assertIn("e2e-gate.yml: failure at aaaaaaaa https://example.test/runs/1", messages)
+
+    def test_failing_runs_names_each_workflow_whose_last_run_did_not_pass(self):
+        seed = {name: [_run(i, HEAD)] for i, name in enumerate(master_ci.WORKFLOWS)}
+        seed["e2e-gate.yml"] = [_run(50, HEAD, conclusion="failure"), _run(49, OLD)]
+        seed["test-gate.yml"] = [_run(60, HEAD, conclusion="cancelled")]
+        gh = Several(seed)
+        self.assertEqual(master_ci.failing_runs(gh), [
+            "e2e-gate.yml: failure https://example.test/runs/50",
+            "test-gate.yml: cancelled https://example.test/runs/60",
+        ])
+
+
 class WeeklyScanTests(unittest.TestCase):
     def test_on_monday_every_advisory_scan_starts_on_master_without_waiting(self):
         gh = PerWorkflow([_run(1, OLD)])
@@ -264,28 +340,31 @@ class WiringTests(unittest.TestCase):
     def _text(self, name):
         return (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
 
-    def test_the_matrix_lists_every_workflow_and_each_is_dispatchable_and_not_run_on_push(self):
+    def test_one_job_runs_every_workflow_and_each_is_dispatchable_and_not_run_on_push(self):
         text = self._text("master-ci.yml")
-        matrix = re.search(r"        workflow:\n((?:          - .+\n)+)", text)
-        assert matrix is not None
-        self.assertEqual([line.strip()[2:] for line in matrix.group(1).splitlines()], list(master_ci.WORKFLOWS))
-        self.assertIn("actions: write", text)
+        self.assertNotIn("matrix:", text)
+        self.assertEqual(re.findall(r"\n  ([a-z_-]+):\n    name:", text), ["run"])
+        self.assertIn("        run: python3 scripts/ci/master_ci.py --all\n", text)
         for name in master_ci.WORKFLOWS:
             with self.subTest(workflow=name):
                 triggers = re.search(r"\non:\n(.*?)\n(?=[a-z])", self._text(name), re.DOTALL).group(1)  # type: ignore[union-attr]
                 self.assertIn("workflow_dispatch:", triggers)
                 self.assertNotIn("push:", triggers)
 
-    def test_the_weekly_job_dispatches_the_advisory_scans_with_the_least_permissions(self):
+    def test_the_job_starts_the_advisory_scans_first_with_the_least_permissions(self):
         text = self._text("master-ci.yml")
-        job = text.split("\n  weekly:\n", 1)[1]
+        job = text.split("\n  run:\n", 1)[1]
         self.assertIn("    if: ${{ github.ref == 'refs/heads/master' }}", job)
         self.assertIn("permissions:\n      contents: read\n      actions: write", job)
         self.assertNotIn("issues:", job)
         self.assertIn("uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", job)
-        self.assertIn('if [[ "$EVENT" == "workflow_dispatch" ]]; then\n'
-                      "            python3 scripts/ci/master_ci.py --weekly --any-day\n"
-                      "          else\n            python3 scripts/ci/master_ci.py --weekly\n", job)
+        weekly = job.index('if [[ "$EVENT" == "workflow_dispatch" ]]; then\n'
+                           "            python3 scripts/ci/master_ci.py --weekly --any-day\n"
+                           "          else\n            python3 scripts/ci/master_ci.py --weekly\n")
+        full = job.index("python3 scripts/ci/master_ci.py --all")
+        self.assertLess(weekly, full)
+        # A failed scan start must not stop the full workflows.
+        self.assertIn("if: ${{ !cancelled() }}", job[weekly:full])
         for name in master_ci.WEEKLY:
             with self.subTest(workflow=name):
                 triggers = re.search(r"\non:\n(.*?)\n(?=[a-z])", self._text(name), re.DOTALL).group(1)  # type: ignore[union-attr]
