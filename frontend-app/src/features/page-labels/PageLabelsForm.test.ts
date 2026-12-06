@@ -567,6 +567,22 @@ describe('PageLabelsForm', () => {
     expect(document.getElementById('page-labels-save-btn')).not.toBeNull()
   })
 
+  it('says when PRKS answers the read in a form the dialog cannot read', async () => {
+    await open({ unexpected: true })
+    const failure = document.querySelector('[data-prks-role="page-labels-load-error"]')!
+    expect(failure.textContent).toContain('PRKS answered in a form this page cannot read.')
+  })
+
+  it('says when PRKS answers the save in a form the dialog cannot read and nothing was saved', async () => {
+    await open(state())
+    await click('page-labels-number-here-btn')
+    answers.push({ status: 200, body: { unexpected: true } })
+    answers.push({ status: 200, body: state() })
+    await click('page-labels-save-btn')
+    expect(byId('page-labels-error').textContent)
+      .toBe('PRKS answered in a form this page cannot read. Nothing was saved.')
+  })
+
   it('says when the stored PDF is still being written', async () => {
     await open(state({ source: 'custom', revision: 1, ranges: [BODY], pdf_current: false }))
     expect(document.querySelector('[data-prks-role="page-labels-pending"]')).not.toBeNull()

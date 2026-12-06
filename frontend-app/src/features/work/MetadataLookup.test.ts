@@ -147,6 +147,18 @@ describe('MetadataLookup', () => {
     expect(wrapper.find('[data-metadata-lookup-review]').exists()).toBe(false)
   })
 
+  it('tells an unreadable answer from a lost connection', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => answer(200, {})))
+    const wrapper = mountLookup({})
+    await wrapper.get('[data-metadata-lookup-run]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-metadata-lookup-error]').text()).toBe('PRKS answered in a form this page cannot read.')
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    await wrapper.get('[data-metadata-lookup-run]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-metadata-lookup-error]').text()).not.toBe('PRKS answered in a form this page cannot read.')
+  })
+
   it('discards the review without applying', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => answer(200, FOUND)))
     const wrapper = mountLookup()

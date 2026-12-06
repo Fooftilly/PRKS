@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { computed, inject } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
-import { playlistItemCountLabel } from './format'
+import { playlistItemCountLabel, playlistTitleText } from './format'
 import { playlistIntentsKey } from './intents'
 import type { PlaylistIndexProjection } from './projection'
 
@@ -36,23 +37,23 @@ function activateRouteLink(event: KeyboardEvent): void {
   <div data-prks-playlists-index-view>
     <template v-if="unavailable">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">Playlists not available offline</h2>
+        <h2 class="prks-page-title">{{ t('playlists.index.unavailable') }}</h2>
       </div>
       <PrksInlineMessage data-prks-role="offline-unavailable">
-        This item is not available offline.
+        {{ t('common.offline.itemUnavailable') }}
       </PrksInlineMessage>
     </template>
     <div v-else class="playlists-page">
       <div class="prks-page-header page-header tags-page__header">
         <div class="page-header__title-row">
-          <h2 class="prks-page-title">Playlists</h2>
+          <h2 class="prks-page-title">{{ t('playlists.index.title') }}</h2>
           <div class="page-header__actions">
             <PrksButton id="prks-playlists-header-new" @click="onCreate">
-              New playlist
+              {{ t('playlists.index.new') }}
             </PrksButton>
           </div>
         </div>
-        <p class="tags-page__sub playlists-page__sub">Open playlist row to view or edit ordered items.</p>
+        <p class="tags-page__sub playlists-page__sub">{{ t('playlists.index.sub') }}</p>
       </div>
       <div class="list-view playlists-page__list">
         <template v-if="items.length">
@@ -69,7 +70,7 @@ function activateRouteLink(event: KeyboardEvent): void {
             <div class="playlists-page__list-main">
               <span class="playlists-page__badge">
                 <span v-html="icon('clapperboard')"></span>
-                <span>{{ item.title }}</span>
+                <span>{{ playlistTitleText(item.title) }}</span>
               </span>
               <p class="meta-row playlists-page__list-stats">{{ playlistItemCountLabel(item.itemCount) }}</p>
             </div>
@@ -80,10 +81,10 @@ function activateRouteLink(event: KeyboardEvent): void {
           </div>
         </template>
         <div v-else class="playlists-page__empty">
-          <p class="meta-row">No playlists yet.</p>
+          <p class="meta-row">{{ t('playlists.index.empty') }}</p>
           <p>
             <PrksButton id="prks-playlists-empty-new" variant="primary" @click="onCreate">
-              New playlist
+              {{ t('playlists.index.new') }}
             </PrksButton>
           </p>
         </div>

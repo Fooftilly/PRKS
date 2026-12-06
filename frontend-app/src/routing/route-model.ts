@@ -13,6 +13,9 @@
 
 import { isPeopleRole } from '../domain/people-roles'
 import { WORK_STATUSES, isWorkStatus, type WorkStatus } from '../domain/work-status'
+import { i18nRuntime, withSourceFallback, type PlainMessageKey } from '../i18n'
+import { sourceMessage } from '../i18n/source'
+import routesEnglish from '../i18n/locales/en/routes.json'
 
 export const HOME_HASH = '#/folders'
 
@@ -27,270 +30,208 @@ export interface RouteMeta {
   readonly tabIcon: string
 }
 
+type RouteLabels = 'title' | 'loadingTitle' | 'backLabel'
+
+// A cached i18n.js may lack a route message; a tab must never store the key as its name.
+const t = withSourceFallback('routes', routesEnglish)
+
+const TAB_TITLE_KEYS = new WeakMap<RouteMeta, { readonly route: PlainMessageKey; readonly loading: PlainMessageKey }>()
+
+/** Labels resolve on each read, so they follow the active language. */
+function route(
+  [title, loading = title, back = title]: [PlainMessageKey, PlainMessageKey?, PlainMessageKey?],
+  meta: Omit<RouteMeta, RouteLabels>,
+): RouteMeta {
+  const resolved: RouteMeta = {
+    ...meta,
+    get title() { return t(title) },
+    get loadingTitle() { return t(loading) },
+    get backLabel() { return t(back) },
+  }
+  TAB_TITLE_KEYS.set(resolved, { route: title, loading })
+  return resolved
+}
+
 export const ROUTE_META = {
-  folders: {
-    title: 'Folders',
-    loadingTitle: 'Folders',
-    backLabel: 'Folders',
+  folders: route(['routes.folders.title'], {
     navHref: '#/folders',
     fallbackBack: '#/folders',
     sectionHash: '#/folders',
     tabIcon: 'folder',
-  },
-  'folder-detail': {
-    title: 'Folder',
-    loadingTitle: 'Folder',
-    backLabel: 'Folder',
+  }),
+  'folder-detail': route(['routes.folderDetail.title'], {
     navHref: '#/folders',
     fallbackBack: '#/folders',
     sectionHash: '#/folders',
     detail: true,
     tabIcon: 'folder',
-  },
-  recent: {
-    title: 'Recent',
-    loadingTitle: 'Recent',
-    backLabel: 'Recently opened',
+  }),
+  recent: route(['routes.recent.title', undefined, 'routes.recent.back'], {
     navHref: '#/recent',
     fallbackBack: '#/folders',
     sectionHash: '#/recent',
     tabIcon: 'clock',
-  },
-  'saved-views': {
-    title: 'Saved Views',
-    loadingTitle: 'Saved Views',
-    backLabel: 'Saved Views',
+  }),
+  'saved-views': route(['routes.savedViews.title'], {
     navHref: '#/views',
     fallbackBack: '#/views',
     sectionHash: '#/views',
     tabIcon: 'bookmark',
-  },
-  'saved-view-detail': {
-    title: 'Saved View',
-    loadingTitle: 'Saved View',
-    backLabel: 'Saved View',
+  }),
+  'saved-view-detail': route(['routes.savedViewDetail.title'], {
     navHref: '#/views',
     fallbackBack: '#/views',
     sectionHash: '#/views',
     detail: true,
     tabIcon: 'bookmark',
-  },
-  types: {
-    title: 'File Types',
-    loadingTitle: 'File Types',
-    backLabel: 'File types',
+  }),
+  types: route(['routes.types.title', undefined, 'routes.types.back'], {
     navHref: '#/types',
     fallbackBack: '#/types',
     sectionHash: '#/types',
     tabIcon: 'library',
-  },
-  'type-detail': {
-    title: 'File Type',
-    loadingTitle: 'File Type',
-    backLabel: 'File type',
+  }),
+  'type-detail': route(['routes.typeDetail.title', undefined, 'routes.typeDetail.back'], {
     navHref: '#/types',
     fallbackBack: '#/types',
     sectionHash: '#/types',
     detail: true,
     tabIcon: 'library',
-  },
-  playlists: {
-    title: 'Playlists',
-    loadingTitle: 'Playlists',
-    backLabel: 'Playlists',
+  }),
+  playlists: route(['routes.playlists.title'], {
     navHref: '#/playlists',
     fallbackBack: '#/playlists',
     sectionHash: '#/playlists',
     tabIcon: 'clapperboard',
-  },
-  'playlist-detail': {
-    title: 'Playlist',
-    loadingTitle: 'Playlist',
-    backLabel: 'Playlist',
+  }),
+  'playlist-detail': route(['routes.playlistDetail.title'], {
     navHref: '#/playlists',
     fallbackBack: '#/playlists',
     sectionHash: '#/playlists',
     detail: true,
     tabIcon: 'clapperboard',
-  },
-  tags: {
-    title: 'Tags',
-    loadingTitle: 'Tags',
-    backLabel: 'Tags',
+  }),
+  tags: route(['routes.tags.title'], {
     navHref: '#/tags',
     fallbackBack: '#/folders',
     sectionHash: '#/tags',
     tabIcon: 'tags',
-  },
-  publishers: {
-    title: 'Publishers',
-    loadingTitle: 'Publishers',
-    backLabel: 'Publishers',
+  }),
+  publishers: route(['routes.publishers.title'], {
     navHref: '#/publishers',
     fallbackBack: '#/folders',
     sectionHash: '#/publishers',
     tabIcon: 'building-2',
-  },
-  people: {
-    title: 'People',
-    loadingTitle: 'People',
-    backLabel: 'People',
+  }),
+  people: route(['routes.people.title'], {
     navHref: '#/people',
     fallbackBack: '#/people',
     sectionHash: '#/people',
     tabIcon: 'users',
-  },
-  person: {
-    title: 'Person',
-    loadingTitle: 'Person',
-    backLabel: 'Person',
+  }),
+  person: route(['routes.person.title'], {
     navHref: '#/people',
     fallbackBack: '#/people',
     sectionHash: '#/people',
     detail: true,
     tabIcon: 'user',
-  },
-  'people-role': {
-    title: 'People',
-    loadingTitle: 'People',
-    backLabel: 'People',
+  }),
+  'people-role': route(['routes.peopleRole.title'], {
     navHref: null,
     fallbackBack: '#/people',
     sectionHash: '#/people',
     tabIcon: 'users',
-  },
-  'people-groups': {
-    title: 'Groups',
-    loadingTitle: 'People Groups',
-    backLabel: 'Groups',
+  }),
+  'people-groups': route(['routes.peopleGroups.title', 'routes.peopleGroups.loading'], {
     navHref: '#/people/groups',
     fallbackBack: '#/people/groups',
     sectionHash: '#/people/groups',
     tabIcon: 'folders',
-  },
-  'person-group-detail': {
-    title: 'Group',
-    loadingTitle: 'Group',
-    backLabel: 'Group',
+  }),
+  'person-group-detail': route(['routes.personGroupDetail.title'], {
     navHref: '#/people/groups',
     fallbackBack: '#/people/groups',
     sectionHash: '#/people/groups',
     detail: true,
     tabIcon: 'folders',
-  },
-  concepts: {
-    title: 'Concepts',
-    loadingTitle: 'Concepts',
-    backLabel: 'Concepts',
+  }),
+  concepts: route(['routes.concepts.title'], {
     navHref: '#/concepts',
     fallbackBack: '#/concepts',
     sectionHash: '#/concepts',
     tabIcon: 'network',
-  },
-  'concept-detail': {
-    title: 'Concept',
-    loadingTitle: 'Concept',
-    backLabel: 'Concept',
+  }),
+  'concept-detail': route(['routes.conceptDetail.title'], {
     navHref: '#/concepts',
     fallbackBack: '#/concepts',
     sectionHash: '#/concepts',
     detail: true,
     tabIcon: 'network',
-  },
-  positions: {
-    title: 'Positions',
-    loadingTitle: 'Positions',
-    backLabel: 'Positions',
+  }),
+  positions: route(['routes.positions.title'], {
     navHref: '#/positions',
     fallbackBack: '#/positions',
     sectionHash: '#/positions',
     tabIcon: 'flag',
-  },
-  'position-detail': {
-    title: 'Position',
-    loadingTitle: 'Position',
-    backLabel: 'Position',
+  }),
+  'position-detail': route(['routes.positionDetail.title'], {
     navHref: '#/positions',
     fallbackBack: '#/positions',
     sectionHash: '#/positions',
     detail: true,
     tabIcon: 'flag',
-  },
-  arguments: {
-    title: 'Arguments & Stances',
-    loadingTitle: 'Arguments & Stances',
-    backLabel: 'Arguments & Stances',
+  }),
+  arguments: route(['routes.arguments.title'], {
     navHref: '#/arguments',
     fallbackBack: '#/arguments',
     sectionHash: '#/arguments',
     tabIcon: 'messages-square',
-  },
-  'argument-detail': {
-    title: 'Argument',
-    loadingTitle: 'Argument',
-    backLabel: 'Argument',
+  }),
+  'argument-detail': route(['routes.argumentDetail.title'], {
     navHref: '#/arguments',
     fallbackBack: '#/arguments',
     sectionHash: '#/arguments',
     detail: true,
     tabIcon: 'messages-square',
-  },
-  'research-graph': {
-    title: 'Research Graph',
-    loadingTitle: 'Research Graph',
-    backLabel: 'Research Graph',
+  }),
+  'research-graph': route(['routes.researchGraph.title'], {
     navHref: '#/graph',
     fallbackBack: '#/graph',
     sectionHash: '#/graph',
     tabIcon: 'share-2',
-  },
-  progress: {
-    title: 'Progress',
-    loadingTitle: 'Progress',
-    backLabel: 'Progress',
+  }),
+  progress: route(['routes.progress.title'], {
     navHref: null,
     fallbackBack: '#/folders',
     sectionHash: '#/progress',
     tabIcon: 'list',
-  },
-  'processing-files': {
-    title: 'Files for Processing',
-    loadingTitle: 'Files for Processing',
-    backLabel: 'Files for Processing',
+  }),
+  'processing-files': route(['routes.processingFiles.title'], {
     navHref: '#/processing-files',
     fallbackBack: '#/folders',
     sectionHash: '#/processing-files',
     tabIcon: 'inbox',
-  },
-  search: {
-    title: 'Search',
-    loadingTitle: 'Search',
-    backLabel: 'Search results',
+  }),
+  search: route(['routes.search.title', undefined, 'routes.search.back'], {
     navHref: null,
     fallbackBack: '#/folders',
     sectionHash: '#/search',
     tabIcon: 'search',
-  },
-  work: {
-    title: 'File',
-    loadingTitle: 'Work',
-    backLabel: 'File',
+  }),
+  work: route(['routes.work.title', 'routes.work.loading'], {
     navHref: '#/folders',
     fallbackBack: '#/folders',
     sectionHash: '#/folders',
     detail: true,
     tabIcon: 'file-text',
-  },
-  unknown: {
-    title: 'Page not found',
-    loadingTitle: 'Loading',
-    backLabel: 'Folders',
+  }),
+  unknown: route(['routes.unknown.title', 'routes.unknown.loading', 'routes.unknown.back'], {
     navHref: null,
     fallbackBack: '#/folders',
     sectionHash: null,
     tabIcon: 'file',
-  },
-} as const satisfies Record<string, RouteMeta>
+  }),
+} satisfies Record<string, RouteMeta>
 
 export type PrksRouteName = keyof typeof ROUTE_META
 
@@ -633,4 +574,33 @@ export function parseRoute(hash: unknown): PrksParsedRoute {
 /** True for every parsed route except `unknown`. */
 export function isRecognizedRoute(route: { readonly name?: unknown } | null | undefined): boolean {
   return !!(route && route.name && route.name !== 'unknown')
+}
+
+/** Detail routes whose tab title is always the route's own title, never a Library record's name. */
+const ROUTE_TITLED_DETAIL: ReadonlySet<PrksRouteName> = new Set<PrksRouteName>(['type-detail'])
+
+/**
+ * Which built-in tab title of `hash` the stored `label` is, in English or the
+ * active language; null for a record title or another label. A layout saved
+ * before tab titles followed the language holds these labels as plain text.
+ * Detail routes that show a record's name answer null: a record may be named like the route.
+ */
+export function defaultRouteLabelKind(hash: unknown, label: string): 'route' | 'loading' | null {
+  const name = parseRoute(hash).name
+  const meta: RouteMeta = ROUTE_META[name]
+  const keys = TAB_TITLE_KEYS.get(meta)
+  if (!keys || (meta.detail && !ROUTE_TITLED_DETAIL.has(name)) || !label) return null
+  const runtime = i18nRuntime()
+  // A cached i18n.js from an older build may lack `english`; the stored title then stays as it is.
+  if (typeof runtime.english !== 'function') return null
+  // A cached i18n.js without the key answers the key itself, and a tab may have stored it.
+  const matches = (key: PlainMessageKey) => label === key || label === runtime.t(key) || label === runtime.english(key)
+  if (matches(keys.route)) return 'route'
+  return matches(keys.loading) ? 'loading' : null
+}
+
+/** The route's own tab title in English, stored beside `titleKind` so a reader from an older build shows readable text. */
+export function englishRouteTitle(hash: unknown): string {
+  const keys = TAB_TITLE_KEYS.get(ROUTE_META[parseRoute(hash).name])
+  return keys ? (sourceMessage({ routes: routesEnglish }, keys.route, undefined) ?? '') : ''
 }

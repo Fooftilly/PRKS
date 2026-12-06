@@ -1,9 +1,17 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { parseWorkMergePreview } from '../../api/work-merge'
 import { previewPayload } from '../../api/work-merge.fixtures'
 import {
   mergeAnswers, mergeDecisions, mergeRefusalMessage, mergeSummary, mergeVersionChoices, workDetail,
 } from './model'
+
+/** A cached `i18n.js` from an older build: it answers every key under `prefix` with the key itself. */
+function cachedRuntimeLacks(prefix: string): () => void {
+  const runtime = window.prksI18n!
+  const real = runtime.t.bind(runtime)
+  const spy = vi.spyOn(runtime, 't').mockImplementation((key, params) => (key.startsWith(prefix) ? key : real(key, params)))
+  return () => spy.mockRestore()
+}
 
 const preview = parseWorkMergePreview(previewPayload())
 const prefix = 'p'.repeat(200)
@@ -56,6 +64,35 @@ describe('Work merge model', () => {
       .toEqual(['version:MF-11111111:title', 'version:MF-11111111:abstract'])
     expect(groups[1]?.choices.map((choice) => choice.choice)).toEqual(['version:MF-22222222:title'])
     expect(groups[0]?.choices[0]?.inherit).toBe(groups[1]?.choices[0]?.inherit)
+  })
+
+  it('keeps each Version choice distinct when a cached runtime lacks the merge messages', () => {
+    const restore = cachedRuntimeLacks('workMerge.')
+    try {
+      const frozen = (field: string, value: string, target: string) => ({
+        manifestation_id: 'MF-11111111', field, value, target_value: target, choice: `version:MF-11111111:${field}`,
+      })
+      const conflicted = parseWorkMergePreview(previewPayload({
+        versions: {
+          moved: 1, files: 1, version_credits: 0, shows_target: [],
+          frozen: [frozen('title', 'Draft copy', 'Ethics'), frozen('abstract', 'Old abstract', 'New abstract')],
+        },
+      }))
+      const [group] = mergeVersionChoices(conflicted)
+      expect(group?.label).toBe('Version MF-11111111')
+      const [title, abstract] = group?.choices ?? []
+      expect(title?.inherit).toContain('“Ethics”')
+      expect(abstract?.inherit).toContain('“New abstract”')
+      expect(abstract?.keep).toContain('“Old abstract”')
+      expect(title?.inherit).not.toBe(abstract?.inherit)
+      const answers = mergeAnswers(conflicted, Object.fromEntries(conflicted.choices.map((name) => [name, 'target' as const])), {
+        [abstract!.choice]: true,
+      })
+      expect(answers?.[abstract!.choice]).toBe('target')
+      expect(answers?.[title!.choice]).toBeUndefined()
+    } finally {
+      restore()
+    }
   })
 
   it('names a Work by what tells two with one title apart', () => {

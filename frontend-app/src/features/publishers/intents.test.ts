@@ -3,7 +3,11 @@ import { QueryObserver } from '@tanstack/vue-query'
 import { listPublishersInUse } from '../../api/publishers'
 import { createPrksQueryClient } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
-import { browserPublishersIntents, type PublishersIntentOwner } from './intents'
+import { browserPublishersIntents, type PublishersActionOutcome, type PublishersIntentOwner } from './intents'
+
+function shown(outcome: PublishersActionOutcome): unknown {
+  return outcome.status === 'error' ? { status: 'error', message: outcome.message() } : outcome
+}
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -18,6 +22,14 @@ function owner(state: { generation: number }): PublishersIntentOwner {
     isCurrent: (generation) => generation === state.generation,
     lastResolvedRoute: { name: 'publishers' },
   }
+}
+
+/** A cached `i18n.js` from an older build: it answers every key under `prefix` with the key itself. */
+function cachedRuntimeLacks(prefix: string): () => void {
+  const runtime = window.prksI18n!
+  const real = runtime.t.bind(runtime)
+  const spy = vi.spyOn(runtime, 't').mockImplementation((key, params) => (key.startsWith(prefix) ? key : real(key, params)))
+  return () => spy.mockRestore()
 }
 
 type Reply = { status?: number; body: unknown }
@@ -47,6 +59,18 @@ function primedClient() {
 }
 
 describe('Publishers intents', () => {
+  it('resolves a local fallback in the language on screen', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>Unavailable</html>', { status: 503 })))
+    const outcome = await browserPublishersIntents(owner({ generation: 1 }), 1, primedClient()).create('OUP')
+    expect(shown(outcome)).toEqual({ status: 'error', message: 'Could not add publisher.' })
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      expect(shown(outcome)).toEqual({ status: 'error', message: expect.stringContaining('⟦') })
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
+  })
+
   it('opens search on the owning tab only while that page is current', () => {
     const navigate = vi.fn()
     window.prksNavigate = navigate
@@ -86,8 +110,8 @@ describe('Publishers intents', () => {
       { status: 500, body: null },
     )
     const intents = browserPublishersIntents(owner({ generation: 1 }), 1, primedClient())
-    expect(await intents.addAlias('R-1', 'OUP')).toEqual({ status: 'error', message: 'alias already used' })
-    expect(await intents.create('OUP')).toEqual({ status: 'error', message: 'Could not add publisher.' })
+    expect(shown(await intents.addAlias('R-1', 'OUP'))).toEqual({ status: 'error', message: 'alias already used' })
+    expect(shown(await intents.create('OUP'))).toEqual({ status: 'error', message: 'Could not add publisher.' })
   })
 
   it('does not retry a write and reports a transport failure as the action failure', async () => {
@@ -98,7 +122,7 @@ describe('Publishers intents', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
     const outcome = await browserPublishersIntents(owner({ generation: 1 }), 1, primedClient()).create('OUP')
-    expect(outcome).toEqual({ status: 'error', message: 'Could not add publisher.' })
+    expect(shown(outcome)).toEqual({ status: 'error', message: 'Could not add publisher.' })
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(failure).toHaveBeenCalledTimes(1)
   })
@@ -134,7 +158,7 @@ describe('Publishers intents', () => {
     const unsubscribe = observer.subscribe(() => {})
     await vi.waitFor(() => expect(observer.getCurrentResult().data).toHaveLength(1))
     const outcome = await browserPublishersIntents(owner({ generation: 1 }), 1, client).create('OUP')
-    expect(outcome).toEqual({ status: 'error', message: 'Could not add publisher.' })
+    expect(shown(outcome)).toEqual({ status: 'error', message: 'Could not add publisher.' })
     expect(requests).toEqual(['GET /api/publishers?used=1', 'POST /api/publishers', 'GET /api/publishers?used=1'])
     expect(observer.getCurrentResult().data?.map((row) => row.id)).toEqual(['R-0', 'R-1'])
     unsubscribe()
@@ -181,6 +205,26 @@ describe('Publishers intents', () => {
     const outcome = await browserPublishersIntents(owner(state), 4, primedClient()).remove('p1', 'OUP')
     expect(outcome.status).toBe('quiet')
     expect(calls).toEqual([])
+  })
+
+  it('names each publisher and the effect of deleting it when a cached runtime lacks the messages', async () => {
+    const restore = cachedRuntimeLacks('publishers.')
+    try {
+      const calls = stubFetch({ body: { status: 'deleted' } }, { body: [] }, { body: { status: 'deleted' } }, { body: [] })
+      const seen: { title: string; message?: string; confirmLabel?: string }[] = []
+      window.prksConfirmDestructive = async (opts) => {
+        seen.push(opts)
+        return true
+      }
+      await browserPublishersIntents(owner({ generation: 4 }), 4, primedClient()).remove('p1', 'North Press')
+      await browserPublishersIntents(owner({ generation: 4 }), 4, primedClient()).remove('p2', 'South Press')
+      expect(seen.map((opts) => opts.title)).toEqual(['Delete publisher “North Press”?', 'Delete publisher “South Press”?'])
+      expect(seen[0]?.message).toContain('aliases')
+      expect(seen[0]?.confirmLabel).toBe('Delete publisher')
+      expect(calls.filter((call) => call.method === 'DELETE').map((call) => call.url)).toEqual(['/api/publishers/p1', '/api/publishers/p2'])
+    } finally {
+      restore()
+    }
   })
 
   it('confirms, deletes, and invalidates', async () => {

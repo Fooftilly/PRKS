@@ -1,4 +1,5 @@
-import { computed, ref, watch } from 'vue'
+import { NO_TEXT, t, type LiveText } from '../../i18n'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import {
   getPerformanceDiagnostics,
@@ -10,8 +11,14 @@ import { prksQueryKeys } from '../../query/keys'
 import { performanceDiagnosticsEnabled } from './activation'
 import { readClientRequestSnapshot, resetClientRequestCoordinator, type ClientRequestSnapshot } from './client-snapshot'
 
-const LOAD_ERROR = 'Could not load performance diagnostics.'
-const RESET_ERROR = 'Could not reset measurements.'
+const LOAD_ERROR: LiveText = () => t('performance.loadError')
+const RESET_ERROR: LiveText = () => t('performance.resetError')
+
+/** The server's explanation as sent; otherwise `fallback`, resolved at render. */
+function failureText(error: unknown, fallback: LiveText): LiveText {
+  const explained = performanceDiagnosticsErrorMessage(error, '')
+  return explained ? () => explained : fallback
+}
 
 /**
  * Server snapshot is TanStack Query state (stale until Refresh or Reset).
@@ -21,7 +28,8 @@ const RESET_ERROR = 'Could not reset measurements.'
 export function usePerformanceDiagnostics() {
   const queryClient = useQueryClient()
   const clientSnapshot = ref<ClientRequestSnapshot | null>(null)
-  const statusText = ref('')
+  /** Resolved at render, so a status already shown follows a language change. */
+  const statusText = shallowRef<LiveText>(NO_TEXT)
   const refreshLocked = ref(false)
   const resetLocked = ref(false)
   const enabled = performanceDiagnosticsEnabled()
@@ -43,7 +51,7 @@ export function usePerformanceDiagnostics() {
 
   watch(query.error, (error) => {
     if (!error || isAbortError(error)) return
-    statusText.value = performanceDiagnosticsErrorMessage(error, LOAD_ERROR)
+    statusText.value = failureText(error, LOAD_ERROR)
   })
 
   async function reloadFromServer(): Promise<void> {
@@ -59,15 +67,15 @@ export function usePerformanceDiagnostics() {
     },
   })
 
-  function applyLoadError(error: unknown, fallback: string): void {
+  function applyLoadError(error: unknown, fallback: LiveText): void {
     if (isAbortError(error)) return
-    statusText.value = performanceDiagnosticsErrorMessage(error, fallback)
+    statusText.value = failureText(error, fallback)
   }
 
   async function refresh(): Promise<void> {
     if (refreshLocked.value || resetLocked.value) return
     refreshLocked.value = true
-    statusText.value = ''
+    statusText.value = NO_TEXT
     try {
       await reloadFromServer()
     } catch (error) {
@@ -82,7 +90,7 @@ export function usePerformanceDiagnostics() {
   async function resetMeasurements(): Promise<void> {
     if (resetLocked.value) return
     resetLocked.value = true
-    statusText.value = ''
+    statusText.value = NO_TEXT
     try {
       await resetMutation.mutateAsync()
     } catch (error) {
@@ -95,7 +103,7 @@ export function usePerformanceDiagnostics() {
       applyLoadError(query.error.value, RESET_ERROR)
       return
     }
-    statusText.value = 'Measurements reset.'
+    statusText.value = () => t('performance.wasReset')
   }
 
   const isRefreshPending = computed(() => refreshLocked.value)

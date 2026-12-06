@@ -11,8 +11,12 @@ vi.mock('../../api/citations', () => ({
   fetchCslItems: vi.fn(async () => ({ items: [{ id: 'W-1', type: 'book', title: 'T' }], missing: [] })),
 }))
 vi.mock('./engine', () => ({ formatCitations }))
+vi.mock('./export', () => ({ copyRichText: vi.fn(async () => {}) }))
 
 import { PrksApiError } from '../../api/http'
+import { bundledCatalogs } from '../../i18n/catalog'
+import { createI18nRuntime } from '../../i18n/runtime'
+import { installLocaleReactivity } from '../../i18n/vue'
 import WorkCitation from './WorkCitation.vue'
 import { CITATION_STYLE_EVENT, resetImportedStylesForTests } from './styles'
 
@@ -78,5 +82,35 @@ describe('WorkCitation', () => {
     expect(wrapper.get('[data-prks-role="work-citation-text"]').text()).toBe('Cited in apa')
     expect(wrapper.get('[data-prks-role="work-citation-style"]').text()).toContain('APA')
     wrapper.unmount()
+  })
+
+  it('labels the copy button and its feedback in the current language', async () => {
+    const original = window.prksI18n
+    const runtime = createI18nRuntime({
+      catalogs: { en: bundledCatalogs().en!, de: { citations: { copy: 'Zitat kopieren' }, common: { status: { copied: 'Kopiert' } } } },
+      locales: [
+        { code: 'en', nativeName: 'English', dir: 'ltr' },
+        { code: 'de', nativeName: 'Deutsch', dir: 'ltr' },
+      ],
+      storage: null,
+      languages: () => ['de'],
+    })
+    window.prksI18n = runtime
+    installLocaleReactivity(runtime)
+    try {
+      const wrapper = mount(WorkCitation, { props: { workId: 'W-1', workStyle: '', revision: 'r1' } })
+      await flushPromises()
+      const button = () => wrapper.get('[data-prks-role="work-citation-copy"]')
+      expect(button().text()).toBe('Zitat kopieren')
+      await button().trigger('click')
+      await flushPromises()
+      expect(button().text()).toBe('Kopiert')
+      runtime.setPreference('en')
+      await flushPromises()
+      expect(button().text()).toBe('Copied')
+      wrapper.unmount()
+    } finally {
+      window.prksI18n = original
+    }
   })
 })

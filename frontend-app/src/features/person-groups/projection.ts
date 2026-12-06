@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import type {
   PersonGroupChildItem,
   PersonGroupDetail,
@@ -57,7 +58,7 @@ export function personGroupIndexItem(row: unknown): PersonGroupIndexItem | null 
   if (!id) return null
   return {
     id,
-    name: text(record.name) || 'Group',
+    name: text(record.name) || t('personGroups.index.fallbackName'),
     parentId: text(record.parent_id),
     memberCount: count(record.member_count),
     childCount: count(record.child_count),
@@ -69,7 +70,7 @@ function parentOf(value: unknown): PersonGroupParentItem | null {
   const record = value as { id?: unknown; name?: unknown }
   const id = text(record.id)
   if (!id) return null
-  return { id, name: text(record.name) || 'Group' }
+  return { id, name: text(record.name) || t('personGroups.index.fallbackName') }
 }
 
 function childrenOf(value: unknown): PersonGroupChildItem[] {
@@ -80,7 +81,7 @@ function childrenOf(value: unknown): PersonGroupChildItem[] {
       const record = row as { id?: unknown; name?: unknown }
       const id = text(record.id)
       if (!id) return null
-      return { id, name: text(record.name) || 'Group' }
+      return { id, name: text(record.name) || t('personGroups.index.fallbackName') }
     })
     .filter((row): row is PersonGroupChildItem => !!row)
 }
@@ -121,7 +122,7 @@ export function personGroupDetailFromRow(row: unknown, groupId = ''): PersonGrou
   if (!id) return null
   return {
     id,
-    name: text(record.name) || 'Group',
+    name: text(record.name) || t('personGroups.index.fallbackName'),
     description: text(record.description),
     parent: parentOf(record.parent),
     children: childrenOf(record.children),
@@ -176,8 +177,8 @@ function compareName(a: { name: string; id: string }, b: { name: string; id: str
 
 function metaLabel(node: PersonGroupIndexItem): string {
   const bits: string[] = []
-  if (node.memberCount) bits.push(`${node.memberCount} member${node.memberCount === 1 ? '' : 's'}`)
-  if (node.childCount) bits.push(`${node.childCount} subgroup${node.childCount === 1 ? '' : 's'}`)
+  if (node.memberCount) bits.push(t('personGroups.index.members', { count: node.memberCount }))
+  if (node.childCount) bits.push(t('personGroups.index.subgroups', { count: node.childCount }))
   return bits.join(' · ')
 }
 

@@ -300,6 +300,38 @@ describe('Workspaces dialog', () => {
     expect(update).toHaveBeenCalledWith('ws-test1')
   })
 
+  it('names the workspace in Update and Delete when a cached runtime lacks their messages', async () => {
+    await saveAs('North')
+    await saveAs('South')
+    const runtime = window.prksI18n!
+    const real = runtime.t.bind(runtime)
+    const spy = vi
+      .spyOn(runtime, 't')
+      .mockImplementation((key, params) => (/^workspaces\.(update|delete)(Confirm|Title)/.test(key) ? key : real(key, params)))
+    try {
+      const update = vi.fn(async (_opts: object) => false)
+      window.prksConfirmDialog = update as typeof window.prksConfirmDialog
+      button('Update South with the open layout').click()
+      await flush()
+      expect(update.mock.calls[0]?.[0]).toMatchObject({
+        title: 'Update workspace?',
+        message: 'Replace the layout saved as “South” with the tabs and panes open now?',
+        confirmLabel: 'Update workspace',
+      })
+      const remove = vi.fn(async (_opts: object) => false)
+      window.prksConfirmDestructive = remove as typeof window.prksConfirmDestructive
+      button('Delete South').click()
+      await flush()
+      expect(remove.mock.calls[0]?.[0]).toMatchObject({
+        title: 'Delete workspace?',
+        message: 'Delete the saved workspace “South”? The tabs open now stay open.',
+        confirmLabel: 'Delete workspace',
+      })
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it('closes the dialog and switches when a workspace is opened', async () => {
     await saveAs('Thesis')
     const closed = vi.fn(() => true)

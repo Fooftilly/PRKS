@@ -1,7 +1,8 @@
+import { t, type LiveText } from '../../i18n'
 import type { SearchRequest, SearchResultRow, SearchResultsProjection } from './types'
 
-export const SEARCH_NO_RESULTS = 'No results found matching your query.'
-export const SEARCH_NO_TAGGED_FILES = 'No files have this tag yet.'
+export const SEARCH_NO_RESULTS = (): string => t('search.noResults')
+export const SEARCH_NO_TAGGED_FILES = (): string => t('search.noTaggedFiles')
 
 function text(value: unknown): string {
   return value == null ? '' : String(value).trim()
@@ -26,19 +27,17 @@ export function acceptSearchRequest(params: unknown): SearchRequest {
 
 export function searchTitle(request: SearchRequest): string {
   const { q, tag, author, publisher } = request
-  if (tag) return `Files tagged “${tag}”`
-  if (author && q && publisher) {
-    return `Search: “${q}” · author “${author}” · publisher “${publisher}”`
-  }
-  if (author && publisher && !q) return `Author “${author}” · publisher “${publisher}”`
-  if (publisher && q && !author) return `Search: “${q}” · publisher “${publisher}”`
-  if (publisher && !q && !author) return `Files with publisher matching “${publisher}”`
-  if (author && q) return `Search: “${q}” · author “${author}”`
-  if (author) return `Files with author matching “${author}”`
-  return `Search results for “${q}”`
+  if (tag) return t('search.title.tag', { tag })
+  if (author && q && publisher) return t('search.title.queryAuthorPublisher', { q, author, publisher })
+  if (author && publisher && !q) return t('search.title.authorPublisher', { author, publisher })
+  if (publisher && q && !author) return t('search.title.queryPublisher', { q, publisher })
+  if (publisher && !q && !author) return t('search.title.publisher', { publisher })
+  if (author && q) return t('search.title.queryAuthor', { q, author })
+  if (author) return t('search.title.author', { author })
+  return t('search.title.query', { q })
 }
 
-export function searchEmptyMessage(request: SearchRequest): string {
+export function searchEmptyMessage(request: SearchRequest): LiveText {
   return request.tag ? SEARCH_NO_TAGGED_FILES : SEARCH_NO_RESULTS
 }
 
@@ -59,12 +58,12 @@ export function acceptSearchRows(value: unknown): SearchResultRow[] {
 
 export function buildSearchResultsProjection(input: {
   rows?: unknown
-  emptyMessage?: string
+  emptyMessage?: LiveText
   generation: number
 }): SearchResultsProjection {
   return {
     rows: acceptSearchRows(input.rows),
-    emptyMessage: input.emptyMessage || SEARCH_NO_RESULTS,
+    emptyMessage: input.emptyMessage ?? SEARCH_NO_RESULTS,
     generation: input.generation,
   }
 }
@@ -72,7 +71,6 @@ export function buildSearchResultsProjection(input: {
 export interface SearchRouteProjection {
   readonly request: SearchRequest
   readonly canonicalHash: string
-  readonly title: string
   readonly canOfferSave: boolean
   readonly results: SearchResultsProjection
   readonly generation: number
@@ -88,7 +86,6 @@ export function buildSearchRouteProjection(input: {
   return {
     request,
     canonicalHash: input.canonicalHash,
-    title: searchTitle(request),
     canOfferSave: searchCanOfferSave(request),
     results: buildSearchResultsProjection({
       rows: input.rows,

@@ -38,13 +38,14 @@ describe('hard-coded user-facing strings', () => {
     <h2>Saved views</h2>
     <button aria-label="Close dialog" :title="busy ? 'Saving' : t('a.b')">{{ t('a.c') }}</button>
     <PrksState heading="Nothing here" :kind="'empty'" />
+    <PrksButton busy-label="Saving…" @click="save">{{ t('a.e') }}</PrksButton>
     <span>{{ count }} · {{ 42 }}</span>
     <code>prks.locale</code>
     <span translate="no">ISBN</span>
     <p>{{ status === 'Open' ? t('a.d') : 'Closed' }}</p>
   </div>
 </template>`
-    expect(texts(scanner.scanVue(sfc))).toEqual(['Saved views', 'Close dialog', 'Saving', 'Nothing here', 'Closed'])
+    expect(texts(scanner.scanVue(sfc))).toEqual(['Saved views', 'Close dialog', 'Saving', 'Nothing here', 'Saving…', 'Closed'])
   })
 
   it('find text in classic sinks, not in identifiers or keys', () => {

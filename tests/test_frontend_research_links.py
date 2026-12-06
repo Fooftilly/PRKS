@@ -3,6 +3,8 @@ import os
 import subprocess
 import unittest
 
+from tests.english_messages import with_english
+
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _FRONTEND = os.path.join(_PROJECT_DIR, "frontend")
 _INDEX = os.path.join(_FRONTEND, "index.html")
@@ -49,7 +51,8 @@ _CREATE_FLOW_SELFTEST = os.path.join(
 
 def _read(path: str) -> str:
     with open(path, encoding="utf-8") as fh:
-        return fh.read()
+        text = fh.read()
+    return with_english(text) if "frontend-app" in path else text
 
 
 class FrontendResearchLinksTests(unittest.TestCase):
@@ -330,7 +333,8 @@ class FrontendResearchLinksTests(unittest.TestCase):
         # hardcoded "Arguments or Stances" -- an empty Stances route must not claim the
         # whole research-network subsystem is empty.
         self.assertIn("{{ kindUi.empty }}", index)
-        self.assertIn("No {{ scopeLabel }} match", index)
+        self.assertIn("{{ kindUi.noMatch(normalizedQuery) }}", index)
+        self.assertIn("No Stances match “{{query}}”.", kind_ui)
         self.assertNotIn("No Arguments or Stances match", index)
 
     def test_argument_editor_uses_form_pane_controls(self):

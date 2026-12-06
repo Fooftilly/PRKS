@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildPeopleIndexProjection, buildPersonDetailProjection, personDetailFromRow } from './projection'
+import { buildPeopleIndexProjection, buildPersonDetailProjection, personDetailFromRow, roleLabel } from './projection'
 
 const ada = {
   id: 'P1',
@@ -43,7 +43,7 @@ describe('People projections', () => {
     expect(projection.availability).toBe('ready')
     expect(projection.people.map((person) => person.id)).toEqual(['P1', 'P2'])
     expect(projection.roleFilter).toBe('Author')
-    expect(projection.roleLabel).toBe('Authors')
+    expect(roleLabel('Author')).toBe('Authors')
     expect(projection.generation).toBe(3)
   })
 
@@ -67,7 +67,14 @@ describe('People projections', () => {
     expect(person?.works[0]?.sizeBytes).toBe(1200)
     expect(person?.works[0]?.thumbPage).toBe(2)
     expect(person?.groups[0]?.name).toBe('Analysts')
-    expect(person?.links.map((link) => link.label)).toEqual(['Wikipedia', 'Notes'])
+    expect(person?.links.map((link) => link.label())).toEqual(['Wikipedia', 'Notes'])
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      expect(person?.links.map((link) => link.label())).toEqual([expect.stringContaining('⟦'), 'Notes'])
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
+    expect(person?.links.map((link) => link.label())).toEqual(['Wikipedia', 'Notes'])
     expect(person?.referenceCount).toBe(2)
   })
 

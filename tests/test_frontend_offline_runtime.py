@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import unittest
+from tests.english_messages import with_english
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _FRONTEND = os.path.join(_PROJECT_DIR, "frontend")
@@ -38,7 +39,8 @@ def _role_rule(runtime: str) -> str:
 
 def _read(path: str) -> str:
     with open(path, encoding="utf-8") as fh:
-        return fh.read()
+        text = fh.read()
+    return with_english(text) if "frontend-app" in str(path) else text
 
 
 class FrontendOfflineRuntimeTests(unittest.TestCase):

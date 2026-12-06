@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
+import I18nText from '../../i18n/I18nText'
+import { roleLabel } from '../../domain/labels'
 import { computed, inject, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { peopleIntentsKey } from './intents'
-import type { PeopleIndexProjection } from './projection'
+import { roleLabel as peopleRoleLabel, type PeopleIndexProjection } from './projection'
 import type { PersonIndexItem } from './types'
 
 const FILTER_KEY = 'prks-people-library-filter'
@@ -19,9 +22,10 @@ const query = ref(readFilter())
 const unavailable = computed(() => props.projection.availability === 'unavailable')
 const unknownRole = computed(() => props.projection.availability === 'unknown-role')
 const roleFilter = computed(() => props.projection.roleFilter)
-const title = computed(() =>
-  props.projection.roleLabel ? `People — ${props.projection.roleLabel}` : 'People',
-)
+const title = computed(() => {
+  const role = peopleRoleLabel(props.projection.roleFilter)
+  return role ? t('people.index.titleRole', { role }) : t('people.index.title')
+})
 
 const rolePeople = computed(() => {
   const role = roleFilter.value
@@ -55,7 +59,7 @@ function readFilter(): string {
 
 function matches(person: PersonIndexItem, q: string): boolean {
   const name = `${person.firstName} ${person.lastName}`.trim().toLowerCase()
-  const hay = [name, person.aliases, person.about, ...person.roles, ...person.groups.map((group) => group.name)]
+  const hay = [name, person.aliases, person.about, ...person.roles, ...person.roles.map(roleLabel), ...person.groups.map((group) => group.name)]
   return hay.some((value) => value.toLowerCase().includes(q))
 }
 
@@ -67,7 +71,7 @@ function preview(text: string): string {
 
 function visibleRoles(person: PersonIndexItem): string[] {
   const role = roleFilter.value
-  return role ? person.roles.filter((item) => item !== role) : person.roles.slice()
+  return (role ? person.roles.filter((item) => item !== role) : person.roles).map(roleLabel)
 }
 
 function rowHref(id: string): string {
@@ -111,17 +115,17 @@ watch(query, (value) => {
   <div data-prks-people-index-view>
     <template v-if="unavailable">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">People not available offline</h2>
+        <h2 class="prks-page-title">{{ t('people.index.unavailable') }}</h2>
       </div>
       <PrksInlineMessage data-prks-role="offline-unavailable">
-        This list has not been cached on this device.
+        {{ t('common.offline.listNotCached') }}
       </PrksInlineMessage>
     </template>
     <template v-else-if="unknownRole">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">People</h2>
+        <h2 class="prks-page-title">{{ t('people.index.title') }}</h2>
       </div>
-      <PrksInlineMessage>Unknown role filter.</PrksInlineMessage>
+      <PrksInlineMessage>{{ t('people.index.unknownRole') }}</PrksInlineMessage>
     </template>
     <div v-else class="prks-people-library">
       <div class="prks-page-header page-header prks-people-library__header">
@@ -132,14 +136,14 @@ watch(query, (value) => {
           :data-prks-role="collectionEmpty ? undefined : 'person-create-control'"
           @click="onCreate"
         >
-          New Person
+          {{ t('people.index.newPerson') }}
         </PrksButton>
         <PrksScopeLine
           v-if="rolePeople.length"
           :shown="shown.length"
           :total="rolePeople.length"
           :filter="query.trim()"
-          :label="roleFilter || 'People'"
+          :label="roleFilter ? roleLabel(roleFilter) : t('people.index.title')"
         />
       </div>
       <div v-if="rolePeople.length" class="prks-people-library__toolbar">
@@ -150,17 +154,17 @@ watch(query, (value) => {
               v-model="query"
               type="text"
               class="tag-add-shell__input"
-              placeholder="Search people…"
+              :placeholder="t('people.index.search')"
               maxlength="300"
               autocomplete="off"
-              aria-label="Filter people"
+              :aria-label="t('people.index.filter')"
             />
             <button
               id="prks-people-library-search-clear"
               type="button"
               class="tag-add-shell__clear"
-              aria-label="Clear search"
-              title="Clear search"
+              :aria-label="t('common.clearSearch')"
+              :title="t('common.clearSearch')"
               :hidden="!query.trim()"
               @click="query = ''"
             >
@@ -195,7 +199,7 @@ watch(query, (value) => {
                 </span>
                 <span class="prks-people-list__title-row">
                   <span class="prks-people-list__title">{{
-                    `${person.firstName} ${person.lastName}`.trim() || 'Person'
+                    `${person.firstName} ${person.lastName}`.trim() || t('people.index.person')
                   }}</span>
                   <span v-if="person.lifespan" class="prks-people-list__lifespan">{{ person.lifespan }}</span>
                 </span>
@@ -226,21 +230,23 @@ watch(query, (value) => {
       </div>
       <div v-else class="prks-people-library__empty">
         <div v-if="collectionEmpty" class="prks-people-list__empty-state">
-          <PrksInlineMessage class="prks-people-list__empty">No people yet.</PrksInlineMessage>
+          <PrksInlineMessage class="prks-people-list__empty">{{ t('people.index.empty') }}</PrksInlineMessage>
           <PrksButton
             id="prks-people-empty-new"
             variant="primary"
             data-prks-role="person-create-control"
             @click="onCreate"
           >
-            New Person
+            {{ t('people.index.newPerson') }}
           </PrksButton>
         </div>
         <PrksInlineMessage v-else-if="roleEmpty" class="prks-people-list__empty">
-          No people with the <strong>{{ roleFilter }}</strong> role yet. Use
-          <strong>Link Person to Work</strong> in the ribbon to assign roles.
+          <I18nText keypath="people.index.roleEmpty">
+            <template #role><strong>{{ roleLabel(roleFilter) }}</strong></template>
+            <template #action><strong>{{ t('people.index.linkAction') }}</strong></template>
+          </I18nText>
         </PrksInlineMessage>
-        <PrksInlineMessage v-else-if="searchMiss" class="prks-people-list__empty">No people match your search.</PrksInlineMessage>
+        <PrksInlineMessage v-else-if="searchMiss" class="prks-people-list__empty">{{ t('people.index.noMatch') }}</PrksInlineMessage>
       </div>
     </div>
   </div>

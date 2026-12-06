@@ -322,3 +322,18 @@ describe('setup service', () => {
     expect(calls).toBe(2)
   })
 })
+
+describe('SetupApp literals', () => {
+  it('keeps DATA_ROOT unchanged in a translated token help', async () => {
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      const { wrapper } = await mounted()
+      const help = wrapper.text()
+      expect(help).toContain('⟦')
+      expect(help.match(/DATA_ROOT/g)?.length).toBeGreaterThanOrEqual(2)
+      wrapper.unmount()
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
+  })
+})

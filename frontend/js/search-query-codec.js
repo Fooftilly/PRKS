@@ -1,5 +1,48 @@
 var prksSearchQueryCodec = (function(exports) {
 	Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
+	// src/i18n/source.ts
+	var englishPlural = new Intl.PluralRules("en");
+	var englishNumber = (value) => new Intl.NumberFormat("en").format(value);
+	/**
+	* The English message for `key` in `tree`, with its parameters, or null when the tree lacks it.
+	* Numbers go through `formatNumber`: the wording is English, the digits follow the device.
+	*/
+	function sourceMessage(tree, key, params, formatNumber = englishNumber) {
+		const parts = key.split(".");
+		const leaf = parts.pop();
+		let node = tree;
+		for (const part of parts) {
+			if (!node || typeof node === "string") return null;
+			node = node[part];
+		}
+		if (!node || typeof node === "string") return null;
+		const count = params?.count;
+		let text = node[leaf];
+		if (typeof text !== "string" && typeof count === "number") text = node[`${leaf}_${englishPlural.select(count)}`] ?? node[`${leaf}_other`];
+		if (typeof text !== "string") return null;
+		return text.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (match, name) => {
+			if (!params || !Object.prototype.hasOwnProperty.call(params, name)) return match;
+			const value = params[name];
+			return typeof value === "number" ? formatNumber(value) : String(value);
+		});
+	}
+	function i18nRuntime() {
+		const runtime = globalThis.prksI18n;
+		if (!runtime) throw new Error("PRKS i18n: /js/i18n.js did not load before this module");
+		return runtime;
+	}
+	var source = null;
+	function lookup(key, params, tree) {
+		const runtime = i18nRuntime();
+		const text = runtime.t(key, params);
+		if (text !== key || !tree) return text;
+		const format = runtime.format;
+		return sourceMessage(tree, key, params, typeof format?.number === "function" ? (value) => format.number(value) : void 0) ?? text;
+	}
+	/** The message for `key` in the active locale, English when that locale lacks it. */
+	function t(key, ...args) {
+		return lookup(key, args[0], source);
+	}
 	// src/features/search/codec.ts
 	/**
 	* Canonical Search / Saved View query codec.
@@ -11,7 +54,7 @@ var prksSearchQueryCodec = (function(exports) {
 	* This module does not parse hashes. `parseRoute` in `routing/route-model.ts`
 	* is the only hash parser. A search definition is already-parsed route params.
 	*/
-	var SEARCH_UNSAVABLE_MESSAGE = "This search combination cannot be saved as a view.";
+	var SEARCH_UNSAVABLE_MESSAGE = () => t("search.unsavable");
 	function recordOf(value) {
 		if (value && typeof value === "object") return value;
 		return {};
@@ -34,11 +77,11 @@ var prksSearchQueryCodec = (function(exports) {
 			ok: false,
 			empty: true,
 			unsavable: true,
-			message: SEARCH_UNSAVABLE_MESSAGE
+			message: SEARCH_UNSAVABLE_MESSAGE()
 		} : {
 			ok: false,
 			unsavable: true,
-			message: SEARCH_UNSAVABLE_MESSAGE
+			message: SEARCH_UNSAVABLE_MESSAGE()
 		};
 	}
 	/** Route params → a savable definition, or the existing unsavable result. */
@@ -142,17 +185,12 @@ var prksSearchQueryCodec = (function(exports) {
 	function summaryText(definition) {
 		const d = recordOf(definition);
 		const parts = [];
-		if (d.mode === "all") return "All: " + String(d.q || "");
-		if (d.mode === "tag") {
-			parts.push("Tag: " + String(d.tag || ""));
-			if (d.author) parts.push("Author: " + d.author);
-			if (d.publisher) parts.push("Publisher: " + d.publisher);
-			return parts.join(" · ");
-		}
-		if (d.q) parts.push("Keywords: " + d.q);
-		if (d.author) parts.push("Author: " + d.author);
-		if (d.publisher) parts.push("Publisher: " + d.publisher);
-		return parts.join(" · ");
+		if (d.mode === "all") return t("search.summary.all", { q: String(d.q || "") });
+		if (d.mode === "tag") parts.push(t("search.summary.tag", { tag: String(d.tag || "") }));
+		else if (d.q) parts.push(t("search.summary.keywords", { q: String(d.q) }));
+		if (d.author) parts.push(t("search.summary.author", { author: String(d.author) }));
+		if (d.publisher) parts.push(t("search.summary.publisher", { publisher: String(d.publisher) }));
+		return parts.join(t("search.summary.separator"));
 	}
 	exports.definitionFromRoute = definitionFromRoute;
 	exports.hashFromDefinition = hashFromDefinition;

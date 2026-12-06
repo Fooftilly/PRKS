@@ -7,6 +7,7 @@ import unittest
 from backend.domain.organization import playlist_rules
 from backend.sync import envelope
 from tests.narrowing import must_search
+from tests.english_messages import with_english
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / 'frontend' / 'js'
@@ -158,7 +159,7 @@ class PlaylistSyncFrontendTests(unittest.TestCase):
         that path, warn that videos survive, and stay off the online-only
         mutation selector (Add-video search)."""
         pl = (FRONTEND / 'components' / 'playlists.js').read_text()
-        vue = (ROOT / 'frontend-app' / 'src' / 'features' / 'playlists' / 'PlaylistDetailRoute.vue').read_text()
+        vue = with_english((ROOT / 'frontend-app' / 'src' / 'features' / 'playlists' / 'PlaylistDetailRoute.vue').read_text())
         self.assertIn('id="prks-playlist-delete-btn"', vue)
         self.assertIn('Delete playlist', vue)
         at = pl.index('async function deletePlaylistFromDetail(')

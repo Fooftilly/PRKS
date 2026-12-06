@@ -203,6 +203,45 @@ describe('People route surface', () => {
     expect(clicks).toHaveBeenCalledOnce()
   })
 
+  it('repaints the missing last name message and an untitled Work name when the language changes', async () => {
+    window.prksBindPersonProfileDraft = vi.fn()
+    window.savePersonProfileDraft = vi.fn()
+    const pane = owner()
+    pane.ui.personDetailEditing = true
+    pane.ui.personWorksEditing = true
+    const el = host()
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      presentPersonDetail({
+        owner: pane,
+        host: el,
+        person: { ...ada, works: [{ id: 'W1', title: '', role_type: 'Author', order_index: '0' }] },
+        editing: true,
+        worksEditing: true,
+        generation: 1,
+      })
+      await flushView()
+      const last = el.querySelector<HTMLInputElement>('#pd-last-name')
+      if (!last) throw new Error('editor missing')
+      last.value = ''
+      last.dispatchEvent(new Event('input', { bubbles: true }))
+      await nextTick()
+      el.querySelector<HTMLButtonElement>('#pd-save-btn')?.click()
+      await flushView()
+      const status = () => el.querySelector('[data-prks-role="person-save-status"]')?.textContent?.trim()
+      const unlink = () => el.querySelector('.person-profile__card-unlink')?.getAttribute('aria-label')
+      expect(status()).toContain('⟦')
+      expect(unlink()).toContain('⟦')
+      window.prksI18n!.setPreference('en')
+      await flushView()
+      expect(status()).toBe('Last name is required.')
+      expect(unlink()).toBe('Remove link to Untitled (Author)')
+      expect(window.savePersonProfileDraft).not.toHaveBeenCalled()
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
+  })
+
   it('renders detail states from the projection', () => {
     const pane = owner()
     const el = host()

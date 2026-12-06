@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksState from '../../components/PrksState.vue'
+import { t } from '../../i18n'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
 import { workCardCollectionFingerprint, workCardThumbOptions } from '../../components/work-card'
 import { progressCardSubtitle, progressFileCountLabel, progressPageTitle, progressVisibleRows } from './rows'
@@ -71,5 +72,5 @@ watch(
       :options="workCardThumbOptions(offlineCached, { subtitle: progressCardSubtitle(work) })"
     />
   </div>
-  <PrksState v-else kind="empty" heading="No files with this progress status yet." />
+  <PrksState v-else kind="empty" :heading="t('progress.empty')" />
 </template>

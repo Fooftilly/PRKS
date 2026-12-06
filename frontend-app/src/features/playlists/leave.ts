@@ -9,6 +9,7 @@
  * session on purpose. A pressed Save is not dirty: it outlives the route and
  * the form, and holds the reload warning until its write is queued.
  */
+import { t } from '../../i18n'
 import { pageLeaveGuard } from '../../lifecycle/page-leave-guard'
 import type { LeaveAssessResult, LeaveProbe } from '../../lifecycle/tab-leave'
 
@@ -102,8 +103,8 @@ export async function assessPlaylistEditLeave(ctx: unknown): Promise<LeaveAssess
   const confirm = window.prksConfirmUnsavedRouteLeave
   if (typeof confirm !== 'function') return blocked
   const ok = await confirm({
-    title: 'Discard playlist changes?',
-    message: 'Your unsaved Playlist changes will be discarded.',
+    title: t('playlists.leave.title'),
+    message: t('playlists.leave.message'),
   })
   return ok ? null : blocked
 }

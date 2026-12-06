@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import FolderIcon from './FolderIcon.vue'
 import type { FolderTreeNode } from './tree'
 
@@ -48,7 +49,7 @@ const treeItem = props.role === 'treeitem'
       type="button"
       class="prks-folder-tree__toggle"
       :aria-expanded="node.collapsed ? 'false' : 'true'"
-      :title="node.collapsed ? 'Expand subfolders' : 'Collapse subfolders'"
+      :title="node.collapsed ? t('folders.tree.expand') : t('folders.tree.collapse')"
       @click="onToggle"
     >
       <FolderIcon name="chevron-right" :size="14" />
@@ -60,7 +61,7 @@ const treeItem = props.role === 'treeitem'
       :aria-current="node.selected ? 'page' : undefined"
     >
       <span class="prks-folder-tree__icon"><FolderIcon name="folder" /></span>
-      <span class="prks-folder-tree__title">{{ node.title || 'Folder' }}</span>
+      <span class="prks-folder-tree__title">{{ node.title || t('folders.tree.fallbackTitle') }}</span>
     </a>
     <span v-if="node.meta" class="prks-folder-tree__meta">{{ node.meta }}</span>
     <span v-else class="prks-folder-tree__meta" aria-hidden="true"></span>

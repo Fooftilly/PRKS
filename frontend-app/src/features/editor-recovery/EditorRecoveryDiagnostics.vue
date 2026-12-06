@@ -337,7 +337,7 @@ async function discard(row: Row): Promise<void> {
           <template v-if="row.item.source === 'record'">
             {{ t('editorRecovery.diagnostics.lastTyped', { time: typedAtText(row.item.updatedAt) }) }} · {{ lengthText(row.item.bodyLength) }} ·
             {{ diagnosticsOriginText(row.item.lineage) }} · {{ draftStateText(row.item) }} ·
-            {{ row.item.baseRevision === null ? pipelineText(row.item.pipelineState) : t('editorRecovery.diagnostics.atRevision', { state: pipelineText(row.item.pipelineState), revision: row.item.baseRevision }) }}
+            {{ row.item.baseRevision === null ? pipelineText(row.item.pipelineState) : t('editorRecovery.diagnostics.atRevision', { state: pipelineText(row.item.pipelineState), revision: String(row.item.baseRevision) }) }}
             <template v-for="flag in draftFlags(row.item)" :key="flag"> · {{ flag }}</template>
           </template>
           <template v-else-if="row.item.source === 'emergency'">

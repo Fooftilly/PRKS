@@ -4,6 +4,7 @@ from __future__ import annotations
 import subprocess
 import unittest
 from pathlib import Path
+from tests.english_messages import with_english
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / "frontend" / "js"
@@ -63,7 +64,7 @@ class PlaylistsVueContracts(unittest.TestCase):
         self.assertIn("ctx.ui.playlistEditing", refresh)
 
     def test_vue_calls_public_wrappers_and_not_the_durable_store(self):
-        combined = "\n".join(path.read_text() for path in FEATURE.rglob("*") if path.is_file())
+        combined = "\n".join(with_english(path.read_text()) for path in FEATURE.rglob("*") if path.is_file())
         self.assertNotIn("listOperations", combined)
         self.assertNotIn("prksDurable", combined)
         self.assertNotIn("fetch(", combined)
@@ -72,7 +73,7 @@ class PlaylistsVueContracts(unittest.TestCase):
         self.assertNotIn("useEventListener", combined)
         self.assertNotIn("createPinia", combined)
         self.assertNotIn("vue-router", combined)
-        intents = (FEATURE / "intents.ts").read_text()
+        intents = with_english((FEATURE / "intents.ts").read_text())
         for wrapper in (
             "updatePlaylist",
             "addWorkToPlaylist",
@@ -87,13 +88,13 @@ class PlaylistsVueContracts(unittest.TestCase):
         self.assertNotIn("prksReorderPlaylistItemsDurably", intents)
         self.assertNotIn("prksSetWorkPlaylistDurably", intents)
         self.assertNotIn("prksDeletePlaylistDurably", intents)
-        index = (FEATURE / "PlaylistsIndexRoute.vue").read_text()
+        index = with_english((FEATURE / "PlaylistsIndexRoute.vue").read_text())
         self.assertIn('id="prks-playlists-header-new"', index)
         self.assertIn('id="prks-playlists-empty-new"', index)
         self.assertIn("No playlists yet.", index)
         self.assertIn("New playlist", index)
         self.assertIn('data-prks-role="offline-unavailable"', index)
-        detail = (FEATURE / "PlaylistDetailRoute.vue").read_text()
+        detail = with_english((FEATURE / "PlaylistDetailRoute.vue").read_text())
         self.assertIn('id="prks-playlist-edit-title"', detail)
         self.assertIn('id="prks-playlist-edit-desc"', detail)
         self.assertIn('id="prks-playlist-edit-original-url"', detail)
@@ -160,7 +161,7 @@ class PlaylistsVueContracts(unittest.TestCase):
         ]
         self.assertNotIn("prksSetButtonBusy", delete_fn)
         self.assertIn("will stay in your library", delete_fn)
-        detail = (FEATURE / "PlaylistDetailRoute.vue").read_text()
+        detail = with_english((FEATURE / "PlaylistDetailRoute.vue").read_text())
         self.assertIn("Deleting…", detail)
         for label in ("Saving…", "Adding…", "Removing…", "Reordering…", "Renaming…"):
             self.assertIn(f'busy-label="{label}"', detail)
@@ -169,7 +170,7 @@ class PlaylistsVueContracts(unittest.TestCase):
         self.assertNotIn(":key=\"playlist.id\"", detail)
         self.assertIn('role="link"', detail)
         self.assertIn('@keydown.enter.prevent="activateRouteLink"', detail)
-        index = (FEATURE / "PlaylistsIndexRoute.vue").read_text()
+        index = with_english((FEATURE / "PlaylistsIndexRoute.vue").read_text())
         self.assertIn('role="link"', index)
         self.assertIn('tabindex="0"', index)
         self.assertIn('@keydown.enter.prevent="activateRouteLink"', index)

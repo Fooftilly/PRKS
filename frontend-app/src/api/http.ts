@@ -13,14 +13,22 @@ export class PrksApiError extends Error {
    * itself), or null.
    */
   readonly detail: unknown
+  /** The message is this client's own English text, not an explanation the server sent. */
+  readonly local: boolean
 
-  constructor(message: string, status: number, code: string | null = null, detail: unknown = null) {
+  constructor(message: string, status: number, code: string | null = null, detail: unknown = null, local = false) {
     super(message)
     this.name = 'PrksApiError'
     this.status = status
     this.code = code
     this.detail = detail
+    this.local = local || code === 'invalid_response'
   }
+}
+
+/** The server's own explanation of a failure, or '' when the text came from this client. */
+export function serverExplanation(error: unknown): string {
+  return error instanceof PrksApiError && !error.local ? error.message.trim() : ''
 }
 
 export function isAbortError(error: unknown): boolean {
@@ -248,6 +256,7 @@ async function readAnswer(response: Response, readError?: (payload: unknown) => 
       response.status,
       envelope?.code ?? null,
       readError ? readError(payload) : null,
+      !envelope,
     )
   }
   return payload
@@ -274,7 +283,7 @@ export async function prksCoordinatedMutation(
   const apiPath = resolvePrksApiPath(path)
   const send = (globalThis as PrksCoordinatorRoot).prksRequest
   if (typeof send !== 'function') {
-    throw new PrksApiError(PRKS_API_FALLBACK_ERROR, 0, 'coordinator_unavailable')
+    throw new PrksApiError(PRKS_API_FALLBACK_ERROR, 0, 'coordinator_unavailable', null, true)
   }
   const response = await send(apiPath, {
     method: init.method ?? 'POST',

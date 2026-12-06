@@ -4,6 +4,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksLinkButton from '../../components/PrksLinkButton.vue'
 import PrksState from '../../components/PrksState.vue'
+import { t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
 import type { SavedViewIntents } from './intents'
 import { SAVED_VIEWS_EMPTY, SAVED_VIEWS_EMPTY_HINT } from './projection'
@@ -17,7 +18,7 @@ const { rows, loaded, loading, loadError, refreshError, retry } = useSavedViewsL
 
 const { actionBusy, actionBlocked, withBusy } = usePendingAction()
 const rootEl = ref<HTMLElement | null>(null)
-const rowErrors = ref<Record<string, string>>({})
+const rowErrors = ref<Record<string, LiveText>>({})
 const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('bookmark') ?? '')
 const bookmarkIcon = computed(() => window.prksIcon?.('bookmark', { size: 'sm' }) ?? '')
 
@@ -29,8 +30,13 @@ function editKey(viewId: string): string {
   return `edit:${viewId}`
 }
 
-function showRowError(viewId: string, message: string): void {
+function showRowError(viewId: string, message: LiveText): void {
   rowErrors.value = { ...rowErrors.value, [viewId]: message }
+}
+
+function thrown(err: unknown): LiveText | null {
+  const said = err instanceof Error ? err.message.trim() : ''
+  return said ? () => said : null
 }
 
 function clearRowError(viewId: string): void {
@@ -49,7 +55,7 @@ function edit(viewId: string, event?: MouseEvent): void {
       if (outcome.status === 'error') showRowError(viewId, outcome.message)
       else if (outcome.status === 'success') clearRowError(viewId)
     } catch (err) {
-      showRowError(viewId, err instanceof Error && err.message.trim() ? err.message.trim() : 'Could not open Saved View.')
+      showRowError(viewId, thrown(err) ?? (() => t('savedViews.error.edit')))
     }
   })
 }
@@ -61,7 +67,7 @@ function remove(viewId: string): void {
       if (outcome.status === 'error') showRowError(viewId, outcome.message)
       else if (outcome.status === 'success') clearRowError(viewId)
     } catch (err) {
-      showRowError(viewId, err instanceof Error && err.message.trim() ? err.message.trim() : 'Could not delete Saved View.')
+      showRowError(viewId, thrown(err) ?? (() => t('savedViews.error.delete')))
     }
   })
 }
@@ -81,15 +87,15 @@ watch(rows, refreshIcons, { flush: 'post' })
     <div class="prks-page-header page-header">
       <h2 class="prks-page-title">
         <span class="work-html-slot" v-html="headerIcon"></span>
-        Saved Views
+        {{ t('savedViews.title') }}
       </h2>
     </div>
     <PrksInlineMessage v-if="refreshError" tone="error" status data-saved-views-refresh-error>
       {{ refreshError }}
     </PrksInlineMessage>
-    <PrksState v-if="loading" kind="loading" message="Loading Saved Views…" data-saved-views-loading />
+    <PrksState v-if="loading" kind="loading" :message="t('savedViews.loading')" data-saved-views-loading />
     <PrksState v-else-if="loadError" kind="error" :message="loadError" data-saved-views-load-error>
-      <PrksButton variant="secondary" size="sm" @click="retry">Try again</PrksButton>
+      <PrksButton variant="secondary" size="sm" @click="retry">{{ t('savedViews.tryAgain') }}</PrksButton>
     </PrksState>
     <div v-if="loaded" class="list-view saved-views-page__list">
       <template v-if="rows.length">
@@ -102,17 +108,17 @@ watch(rows, refreshIcons, { flush: 'post' })
             <p class="meta-row saved-views-page__summary">{{ row.summary }}</p>
           </a>
           <div class="saved-views-page__row-actions">
-            <PrksLinkButton :href="row.href" size="sm">Open</PrksLinkButton>
+            <PrksLinkButton :href="row.href" size="sm">{{ t('savedViews.open') }}</PrksLinkButton>
             <PrksButton
               variant="secondary"
               size="sm"
               :data-sv-index-edit="row.id"
               :busy="actionBusy(editKey(row.id))"
               :disabled="actionBlocked(editKey(row.id))"
-              busy-label="Opening…"
+              :busy-label="t('savedViews.opening')"
               @click="edit(row.id, $event)"
             >
-              Edit
+              {{ t('common.action.edit') }}
             </PrksButton>
             <PrksButton
               variant="danger"
@@ -120,10 +126,10 @@ watch(rows, refreshIcons, { flush: 'post' })
               :data-sv-index-delete="row.id"
               :busy="actionBusy(deleteKey(row.id))"
               :disabled="actionBlocked(deleteKey(row.id))"
-              busy-label="Deleting…"
+              :busy-label="t('common.status.deleting')"
               @click="remove(row.id)"
             >
-              Delete
+              {{ t('common.action.delete') }}
             </PrksButton>
           </div>
           <PrksInlineMessage
@@ -133,16 +139,16 @@ watch(rows, refreshIcons, { flush: 'post' })
             class="saved-views-page__row-error"
             :data-sv-index-error="row.id"
           >
-            {{ rowErrors[row.id] }}
+            {{ rowErrors[row.id]?.() }}
           </PrksInlineMessage>
         </div>
       </template>
       <template v-else-if="!refreshError">
-        <p class="meta-row saved-views-page__empty">{{ SAVED_VIEWS_EMPTY }}</p>
-        <p class="meta-row">{{ SAVED_VIEWS_EMPTY_HINT }}</p>
+        <p class="meta-row saved-views-page__empty">{{ SAVED_VIEWS_EMPTY() }}</p>
+        <p class="meta-row">{{ SAVED_VIEWS_EMPTY_HINT() }}</p>
         <p>
           <PrksButton id="prks-saved-views-empty-search" @click="intents.openSearch()">
-            Search or jump
+            {{ t('savedViews.searchOrJump') }}
           </PrksButton>
         </p>
       </template>
