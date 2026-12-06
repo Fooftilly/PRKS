@@ -1408,6 +1408,27 @@ class FrontendBrowseProjectionTests(unittest.TestCase):
         # genuinely opened, so the event is no longer gated on a server read.
         self.assertNotIn("offlineWork.source === 'server'", body)
 
+    def test_a_work_refresh_is_cached_as_a_server_read(self):
+        """A raw Work GET is a read, not a write: it MUST carry the mark taken
+        before its request, or it fences a newer read of another tab."""
+        callers = []
+        for path in pathlib.Path(_FRONTEND, "js").rglob("*.js"):
+            if path.name == "offline-runtime.js":
+                continue
+            if "prksOfflineCacheEntityIfCurrent(" in path.read_text(encoding="utf-8"):
+                callers.append(path.name)
+        self.assertEqual(callers, ["api.js"])
+        api = _read(os.path.join(_FRONTEND, "js", "api.js"))
+        body = api[api.index("async function fetchWorkDetails("):]
+        body = body[: body.index("\n}\n")]
+        self.assertLess(body.index("prksOfflineReadMark("), body.index("prksRequest("))
+        self.assertIn("prksOfflineReadMark({ kind: 'work', id, token })", body)
+        self.assertIn("caches ? options.coherenceToken : prksOfflineEntityGeneration('work', id)", body)
+        self.assertIn("marks ? prksRequest(path, init, { startEvidence: mark })", body)
+        self.assertNotIn("options.coherenceToken != null && typeof prksOfflineReadMark", body)
+        self.assertIn("prksSharedResponseStart(res)", body)
+        self.assertIn("options.coherenceToken, mark)", body)
+
     def test_only_the_work_route_records_an_open_event(self):
         """Every other fetchWorkDetails() call site is an INTERNAL refresh --
         a post-save reload, or a folder/playlist/tag/role/notes refresh. None

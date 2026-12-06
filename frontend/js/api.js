@@ -274,11 +274,30 @@ async function fetchPersons(options = {}) {
         return [];
     }
 }
+/* `options.coherenceToken`: cache the answer as a server read of that Work
+ * generation. Its mark is taken before the request, so a write made since
+ * still wins over it. */
 async function fetchWorkDetails(id, options = {}) {
     const errorOwner = prksApiErrorOwner(options);
+    const marks = typeof prksOfflineReadMark === 'function';
+    const caches = marks && options.coherenceToken != null && typeof prksOfflineCacheEntityIfCurrent === 'function';
     try {
-        const res = await prksRequest('/api/works/' + encodeURIComponent(id), { signal: prksApiSignal(options) });
-        return await prksParseJsonResponse(res, null, 'work-details', errorOwner);
+        /* Every flight carries a mark that names this Work's pending drop: a
+         * read that joins it is cached with it, even when this caller does not cache. */
+        let mark = null;
+        if (marks) {
+            const token = caches ? options.coherenceToken : prksOfflineEntityGeneration('work', id);
+            mark = await prksOfflineReadMark({ kind: 'work', id, token });
+        }
+        const init = { signal: prksApiSignal(options) };
+        const path = '/api/works/' + encodeURIComponent(id);
+        const res = await (marks ? prksRequest(path, init, { startEvidence: mark }) : prksRequest(path, init));
+        if (caches && typeof prksResponseIsShared === 'function' && prksResponseIsShared(res)) {
+            mark = typeof prksSharedResponseStart === 'function' ? prksSharedResponseStart(res) : null;
+        }
+        const work = await prksParseJsonResponse(res, null, 'work-details', errorOwner);
+        if (caches && work) void prksOfflineCacheEntityIfCurrent('work', id, work, options.coherenceToken, mark);
+        return work;
     } catch (e) {
         if (prksAbortFallback(e)) return null;
         prksSetApiError('work-details', 'Could not load file details.', '', errorOwner);

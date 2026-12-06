@@ -187,11 +187,14 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         catch_up_at = works_pdf.index("async function maybeCatchUpMaterialization")
         catch_up_end = works_pdf.index("function enqueueDurableAnnotationWrite", catch_up_at)
         catch_up_body = works_pdf[catch_up_at:catch_up_end]
-        self.assertIn("/annotations-snapshot", catch_up_body)
+        snapshot_at = works_pdf.index("async function prksRequestAnnotationSnapshot")
+        snapshot_end = works_pdf.index("\n}\n", snapshot_at)
+        self.assertIn("/annotations-snapshot", works_pdf[snapshot_at:snapshot_end])
+        self.assertIn("prksRequestAnnotationSnapshot(workId)", catch_up_body)
         self.assertIn("applyAnnotationSnapshotToRuntime", catch_up_body)
         self.assertNotIn("/pdf-materialization", catch_up_body)
         self.assertLess(
-            catch_up_body.index("/annotations-snapshot"),
+            catch_up_body.index("prksRequestAnnotationSnapshot(workId)"),
             catch_up_body.index("if (canonical <= materialized)"),
         )
         # Fresh snapshot must project into live viewer+sidebar before unlock /

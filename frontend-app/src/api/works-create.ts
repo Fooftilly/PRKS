@@ -9,6 +9,7 @@
  * New File submit coordinator.
  */
 import { PrksApiError, noteFinalPrksTransportFailure, prksApiRequest } from './http'
+import { PRKS_REQUEST_KEY_HEADER, newRequestId } from './request-id'
 
 /** One Person a new Work is born with. */
 export interface WorkCreateRole {
@@ -87,9 +88,9 @@ export function isInvalidCreateAnswer(error: unknown): boolean {
  * failure is final here and is reported to the offline runtime at once
  * (the classic mutation coordinator did the same).
  */
-async function postOnce(path: string, body: unknown): Promise<unknown> {
+async function postOnce(path: string, body: unknown, headers?: Record<string, string>): Promise<unknown> {
   try {
-    return await prksApiRequest(path, { method: 'POST', body: JSON.stringify(body) })
+    return await prksApiRequest(path, { method: 'POST', body: JSON.stringify(body), headers })
   } catch (error) {
     noteFinalPrksTransportFailure(error)
     throw error
@@ -97,7 +98,7 @@ async function postOnce(path: string, body: unknown): Promise<unknown> {
 }
 
 export async function createPdfWork(request: PdfWorkCreateRequest): Promise<WorkCreated> {
-  return parseWorkCreated(await postOnce('/api/works', request))
+  return parseWorkCreated(await postOnce('/api/works', request, { [PRKS_REQUEST_KEY_HEADER]: newRequestId() }))
 }
 
 export async function attachTagToWork(workId: string, tagId: string): Promise<void> {

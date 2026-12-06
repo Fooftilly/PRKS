@@ -259,8 +259,8 @@ export function mergeRefusal(error: unknown): MergeRefusalDetail {
     : { plan_token: null, choices: [], work_id: null, target_work_id: null }
 }
 
-function postOnce(path: string, body: unknown): Promise<unknown> {
-  return prksCoordinatedMutation(path, { body: JSON.stringify(body), readError: readMergeRefusal })
+function postOnce(path: string, body: unknown, requestKey?: string): Promise<unknown> {
+  return prksCoordinatedMutation(path, { body: JSON.stringify(body), readError: readMergeRefusal, requestKey })
 }
 
 function mergePath(sourceId: string, action: 'merge-preview' | 'merge'): string {
@@ -279,6 +279,6 @@ export async function mergeWork(
   attemptId: string,
 ): Promise<WorkMerged> {
   return parseWorkMerged(await postOnce(mergePath(sourceId, 'merge'), {
-    target_work_id: targetId, plan_token: planToken, choices, attempt_id: attemptId,
-  }))
+    target_work_id: targetId, plan_token: planToken, choices,
+  }, attemptId))
 }

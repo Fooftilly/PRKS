@@ -89,7 +89,7 @@ const REFUSALS: Record<string, PlainMessageKey> = {
   ENTITY_NOT_FOUND: 'personMerge.refusal.notFound',
   PERSON_MERGED: 'personMerge.refusal.merged',
   MERGE_PLAN_CHANGED: 'personMerge.refusal.planChanged',
-  MERGE_ATTEMPT_CLOSED: 'personMerge.refusal.closed',
+  REQUEST_CLOSED: 'personMerge.refusal.closed',
 }
 
 export function mergeRefusalMessage(code: string | null | undefined): string {

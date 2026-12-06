@@ -29,6 +29,10 @@ const PREVIEW = {
   errors: [{ number: 4, line: 4, key: 'broken', message: 'The { opened here is never closed.' }],
 }
 
+function keyOf(init: RequestInit | undefined): string | undefined {
+  return (init?.headers as Record<string, string> | undefined)?.['PRKS-Request-Key']
+}
+
 function answer(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
@@ -80,8 +84,8 @@ describe('CitationImport', () => {
     await review.get('[data-citation-import-run]').trigger('click')
     await flushPromises()
     const sent = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))
-    expect(sent).toEqual({ format: 'bibtex', text: BIB, entries: [3], import_key: expect.any(String) })
-    expect(sent.import_key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    expect(sent).toEqual({ format: 'bibtex', text: BIB, entries: [3] })
+    expect(keyOf(fetchMock.mock.calls[1]?.[1])).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
     expect(wrapper.find('[data-citation-import-review]').exists()).toBe(false)
     expect(wrapper.get('[data-citation-import-created] a').attributes('href')).toBe('#/works/W-3')
     expect(wrapper.get('[data-citation-import-created]').text()).toBe('Imported Three.')
@@ -107,10 +111,9 @@ describe('CitationImport', () => {
     expect(review.get('[data-citation-import-entry="5"] [data-citation-import-duplicate]').text()).toBe('Same DOI or ISBN as entry 3.')
     await review.get('[data-citation-import-run]').trigger('click')
     await flushPromises()
-    const [refusedImport, next] = [1, 2].map((n) => JSON.parse(String(fetchMock.mock.calls[n]?.[1]?.body)))
-    expect(next.entries).toEqual([3])
+    expect(JSON.parse(String(fetchMock.mock.calls[2]?.[1]?.body)).entries).toEqual([3])
     // A refused import created nothing; the next one is a new import.
-    expect(next.import_key).not.toBe(refusedImport.import_key)
+    expect(keyOf(fetchMock.mock.calls[2]?.[1])).not.toBe(keyOf(fetchMock.mock.calls[1]?.[1]))
   })
 
   it('keeps every refused duplicate out until a fresh preview', async () => {
@@ -206,7 +209,7 @@ describe('CitationImport', () => {
     expect(wrapper.get('[data-citation-import-run]').text()).toBe('Try the import again')
     await wrapper.get('[data-citation-import-run]').trigger('click')
     await flushPromises()
-    const keys = fetchMock.mock.calls.slice(1).map((call) => JSON.parse(String(call[1]?.body)).import_key)
+    const keys = fetchMock.mock.calls.slice(1).map((call) => keyOf(call[1]))
     expect(new Set(keys).size).toBe(1)
     expect(wrapper.findAll('[data-citation-import-created] li').map((li) => li.text())).toEqual(['Imported One.'])
     wrapper.unmount()
@@ -287,8 +290,7 @@ describe('CitationImport', () => {
     expect(wrapper.get('[data-citation-import-run]').text()).toBe('Import 2 entries')
     await wrapper.get('[data-citation-import-run]').trigger('click')
     await flushPromises()
-    const [first, second] = [1, 3].map((n) => JSON.parse(String(fetchMock.mock.calls[n]?.[1]?.body)))
-    expect(second.import_key).not.toBe(first.import_key)
+    expect(keyOf(fetchMock.mock.calls[3]?.[1])).not.toBe(keyOf(fetchMock.mock.calls[1]?.[1]))
   })
 
   it('marks the offline caches changed for every import sent, even a refused or lost one', async () => {

@@ -857,6 +857,24 @@ function renderFolderAttachControlsHtml(work, ownerCtx) {
     `;
 }
 
+/** Repaints the folder of the Work panel after its held Work changed. An open
+ *  folder editor keeps its draft. */
+function prksRefreshOwnedWorkFolder(ctx, work) {
+    const panel = document.getElementById('panel-content');
+    if (!panel || !work || typeof prksRightPanelOwnedBy !== 'function' || !prksRightPanelOwnedBy(ctx, panel)) return;
+    if (!(ctx && ctx.ui && ctx.ui.workFolderEditing)) {
+        const card = panel.querySelector('.prks-work-folder-card');
+        if (card) {
+            card.outerHTML = renderFolderAttachControlsHtml(work, ctx);
+            void mountFolderAttachControlsForWork(work, ctx);
+        }
+    }
+    if (typeof prksPublishWorkPanelRead === 'function' && typeof prksWorkDetailsMode === 'function' &&
+        prksWorkDetailsMode(ctx, work) === 'view') {
+        prksPublishWorkPanelRead(ctx, work);
+    }
+}
+
 async function mountFolderAttachControlsForWork(work, ownerCtx) {
     const wid = work && work.id ? String(work.id) : '';
     if (!wid) return;
@@ -945,10 +963,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
         if (!Array.isArray(folderRows)) folderRows = [];
         if (status) status.textContent = message || prksI18n.t('folders.attach.setDone');
         if (typeof fetchWorkDetails === 'function') {
-            const _fw = await fetchWorkDetails(wid);
-            if (_fw && typeof prksOfflineCacheEntityIfCurrent === 'function') {
-                void prksOfflineCacheEntityIfCurrent('work', wid, _fw, coherenceToken);
-            }
+            const _fw = await fetchWorkDetails(wid, { coherenceToken });
             if (typeof prksApplyOwnedWorkEntity === 'function' && prksApplyOwnedWorkEntity(ctx, wid, _fw)) {
                 if (ctx && ctx.ui) ctx.ui.workFolderEditing = false;
                 const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
@@ -1038,10 +1053,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
             if (!folderStill()) return;
             if (status) status.textContent = prksI18n.t('folders.attach.updated');
             if (typeof fetchWorkDetails === 'function') {
-                const _uw = await fetchWorkDetails(wid);
-                if (_uw && typeof prksOfflineCacheEntityIfCurrent === 'function') {
-                    void prksOfflineCacheEntityIfCurrent('work', wid, _uw, coherenceToken);
-                }
+                const _uw = await fetchWorkDetails(wid, { coherenceToken });
                 if (typeof prksApplyOwnedWorkEntity === 'function' && prksApplyOwnedWorkEntity(ctx, wid, _uw)) {
                     if (ctx && ctx.ui) ctx.ui.workFolderEditing = false;
                     const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
@@ -1064,10 +1076,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
             hidden.value = '';
             if (status) status.textContent = prksI18n.t('folders.attach.removed');
             if (typeof fetchWorkDetails === 'function') {
-                const _rw = await fetchWorkDetails(wid);
-                if (_rw && typeof prksOfflineCacheEntityIfCurrent === 'function') {
-                    void prksOfflineCacheEntityIfCurrent('work', wid, _rw, coherenceToken);
-                }
+                const _rw = await fetchWorkDetails(wid, { coherenceToken });
                 if (typeof prksApplyOwnedWorkEntity === 'function' && prksApplyOwnedWorkEntity(ctx, wid, _rw)) {
                     const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
                     if (focused && ctx && focused.tabId === ctx.tabId && typeof updatePanelContent === 'function') {
@@ -1083,6 +1092,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
 
 window.renderFolderAttachControlsHtml = renderFolderAttachControlsHtml;
 window.mountFolderAttachControlsForWork = mountFolderAttachControlsForWork;
+window.prksRefreshOwnedWorkFolder = prksRefreshOwnedWorkFolder;
 window.prksFolderRowLabel = prksFolderRowLabel;
 window.prksCollectFolderDescendantIds = prksCollectFolderDescendantIds;
 window.prksRefreshLiveFolderDetailTrees = prksRefreshLiveFolderDetailTrees;

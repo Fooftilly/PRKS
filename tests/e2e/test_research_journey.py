@@ -312,6 +312,12 @@ class ResearchJourneyTests(_JourneyPage):
         page.locator("#prks-work-folder-search").fill(FOLDER_TITLE)
         page.locator("#prks-work-folder-results .result-item", has_text=FOLDER_TITLE).dispatch_event("mousedown")
         page.locator("#prks-work-folder-set-btn").click()
+        # Set closes the editor after its Work refresh. The panel still names
+        # the Folder once the filing is acknowledged.
+        page.wait_for_function("() => !document.getElementById('prks-work-folder-search')")
+        wait_for_async(page, "() => prksSync.store.listOperations()"
+                       ".then(rows => rows.every(op => op.operation !== 'SET_WORK_FOLDER'"
+                       " || op.status === 'acknowledged'))")
         page.wait_for_function(
             "title => document.getElementById('panel-content').innerText.includes(title)", arg=FOLDER_TITLE)
 

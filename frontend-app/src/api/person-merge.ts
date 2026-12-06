@@ -154,8 +154,8 @@ export function personMergeRefusal(error: unknown): PersonMergeRefusal {
     : { plan_token: null, person_id: null, target_person_id: null }
 }
 
-function postOnce(path: string, body: unknown): Promise<unknown> {
-  return prksCoordinatedMutation(path, { body: JSON.stringify(body), readError: readPersonMergeRefusal })
+function postOnce(path: string, body: unknown, requestKey?: string): Promise<unknown> {
+  return prksCoordinatedMutation(path, { body: JSON.stringify(body), readError: readPersonMergeRefusal, requestKey })
 }
 
 function mergePath(sourceId: string, action: 'merge-preview' | 'merge'): string {
@@ -173,6 +173,6 @@ export async function mergePerson(
   attemptId: string,
 ): Promise<PersonMerged> {
   return parsePersonMerged(await postOnce(mergePath(sourceId, 'merge'), {
-    target_person_id: targetId, plan_token: planToken, attempt_id: attemptId,
-  }))
+    target_person_id: targetId, plan_token: planToken,
+  }, attemptId))
 }

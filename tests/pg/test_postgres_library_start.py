@@ -26,6 +26,7 @@ from typing import Any, Iterator, Optional
 from backend.api_contract.operation import EPOCH_SCHEMA
 from backend.storage import root_binding
 from backend.storage.config import StorageConfig
+from backend.web.routing import MUTATION_METHODS, REQUEST_KEY_HEADER
 from tests.pg.harness import fixture_rows
 from tests.pg.test_readiness import _free_port, _wait_for
 from tests.pg.test_root_pairing import RootPairingTestCase
@@ -104,6 +105,8 @@ class PostgresLibraryStartTests(RootPairingTestCase):
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
         try:
             sent = dict(headers or {})
+            if method in MUTATION_METHODS:
+                sent.setdefault(REQUEST_KEY_HEADER, str(uuid.uuid4()))
             payload = None
             if body is not None:
                 payload = json.dumps(body).encode("utf-8")
