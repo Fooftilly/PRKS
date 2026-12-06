@@ -1306,7 +1306,9 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   reads that overlap, and orders that do not compare, prove nothing: the
   write goes through. An answer that a caller got from a request another
   caller started (a joined GET, the burst cache) takes the read mark of
-  that request (`startEvidence`).
+  that request (`startEvidence`). A caller that passes a mark never shares
+  a request whose starter passed none, such as an existence probe: it
+  sends its own GET.
 - This rule applies only to server GET answers. An ACK write is never
   filtered: a skipped write would let its operation retire with the cache
   unchanged. The envelope it writes has no `readStart`: an ACK is not a

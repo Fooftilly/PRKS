@@ -498,6 +498,49 @@ async function aRefusedReadKeepsTheDropHidden() {
     assert.notEqual(read && read.source, 'cache', 'the old body is not served offline');
 }
 
+/* An existence probe sends an unmarked GET. A read of the same record that
+ * starts while the probe is in flight MUST NOT join it: the answer of a
+ * request with no known start is refused on a fenced key, here a deletion. */
+async function aReadDoesNotJoinAnUnmarkedRequest() {
+    const coordinatorApi = require('../../frontend/js/request-coordinator.js');
+    const path = '/api/works/' + WORK;
+    const held = [];
+    const coordinator = coordinatorApi.createPrksRequestCoordinator({ origin: 'http://127.0.0.1',
+        sleep: async () => {}, random: () => 0.5, setTimeout: () => 0, clearTimeout: () => {},
+        fetchImpl: () => new Promise(resolve => {
+            held.push(() => resolve(new Response(JSON.stringify(workBody('B', 2)),
+                { status: 200, headers: { 'Content-Type': 'application/json' } })));
+        }) });
+    globalThis.prksResponseIsShared = coordinatorApi.prksResponseIsShared;
+    globalThis.prksSharedResponseStart = coordinatorApi.prksSharedResponseStart;
+    try {
+        const world = await browser();
+        const indexedDB = createFakeIndexedDBFactory({ ordered: true });
+        const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB });
+        const offline = createPrksOfflineRuntime({ store: cache, window: null, syncOrder: world.syncOrder,
+            prksRequest: (url, init, policy) => coordinator.prksRequest(url, init, policy) });
+        assert.equal(await cache.putEntity('work', WORK, workBody('A', 1), '', null), true);
+        assert.equal(await cache.deleteEntity('work', WORK), true);
+        const probe = coordinator.prksRequest(path);
+        await settle();
+        const reading = offline.readThroughEntity('work', WORK, path);
+        await settle();
+        held.splice(0).forEach(answer => answer());
+        assert.equal((await probe).status, 200);
+        assert.equal((await reading).value.text_content, 'B');
+        await settle();
+        assert.equal(coordinator.snapshot().counts.dedupeJoins, 0, 'the read sends its own request');
+        assert.equal((await cache.getEntity('work', WORK)).value.text_content, 'B', 'the answer is cached');
+        const reopened = createPrksOfflineRuntime({ store: createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
+            indexedDB }), window: null, prksRequest: async () => { throw new TypeError('Failed to fetch'); } });
+        assert.equal((await reopened.readThroughEntity('work', WORK, path)).source, 'cache',
+            'a fresh offline tab reads the record');
+    } finally {
+        delete globalThis.prksResponseIsShared;
+        delete globalThis.prksSharedResponseStart;
+    }
+}
+
 async function main() {
     await entityPatchSurvivesAnOlderRead();
     await refusalDoesNotDependOnReadOrder();
@@ -512,6 +555,7 @@ async function main() {
     await aSweptWriteFencesOnlyItsOwnWork();
     await aWorkRefreshIsAServerRead();
     await aRefusedReadKeepsTheDropHidden();
+    await aReadDoesNotJoinAnUnmarkedRequest();
     console.log('All ' + checks + ' cache publication ACK ordering checks passed');
 }
 
