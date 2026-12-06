@@ -104,9 +104,11 @@ a check with a write.
   `readThroughList` pass the mark they took before the request
   (`prksOfflineCacheServerEntity(kind, id, value, prksOfflineReadMark())`).
 - A read sent after this page began dropping its entity
-  (`markEntityChanged`) or sweeping its domain names that deletion in its
-  mark (`afterSweeps`). The deletion's own fence then does not refuse the
-  answer; the fence it replaced, and any later one, still does.
+  (`markEntityChanged`) or sweeping its domain names every such deletion
+  still pending in its mark (`afterSweeps`). Each deletion row and kind fence
+  keeps a chain of its sweeps with the fence each one replaced. The named
+  sweeps at the newest end of the chain then do not refuse the answer; the
+  fence before them, and any later one, still does.
 - `store.unit()` is the reconciliation unit. Its reads record the envelope
   they saw and see the unit's own writes; its writes are buffered.
   `commit()` writes them all in one transaction, and only if nothing the

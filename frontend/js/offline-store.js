@@ -14,8 +14,8 @@
  * (browser-scope.js). Without a scope the cache is unavailable.
  *
  * Schema (version 1):
- *   entities  -- keyPath ["kind", "id"]    envelope: { kind, id, value, cachedAt, readOrder, readStart, readClock, sourceRevision, libraryEpoch, version, fence, tombstone?, sweep?, priorFence? }
- *   lists     -- keyPath "listKey"          envelope: { listKey, value, cachedAt, readOrder, readStart, readClock, sourceRevision, libraryEpoch, version, fence, tombstone?, sweep?, priorFence? }
+ *   entities  -- keyPath ["kind", "id"]    envelope: { kind, id, value, cachedAt, readOrder, readStart, readClock, sourceRevision, libraryEpoch, version, fence, tombstone?, sweeps? }
+ *   lists     -- keyPath "listKey"          envelope: { listKey, value, cachedAt, readOrder, readStart, readClock, sourceRevision, libraryEpoch, version, fence, tombstone?, sweeps? }
  *   metadata  -- keyPath "key"               small operational key/value (no private content):
  *                                            library_epoch, cache_clock, cleared_fence, kind_fence:<kind>
  *
@@ -471,6 +471,7 @@
          * in the metadata store. */
         const META_CLOCK = 'cache_clock';
         const META_CLEARED = 'cleared_fence';
+        const SWEEP_CHAIN = 8;
 
         function kindFenceKey(kind) {
             return 'kind_fence:' + kind;
@@ -488,18 +489,31 @@
             return row && isClock(row.fence) ? row.fence : 0;
         }
 
-        /* A GET sent after this page began a deletion is newer than it: only
-         * the fence the deletion replaced counts for it. */
-        function fenceBefore(row, sweeps) {
-            if (row && row.sweep && sweeps.indexOf(row.sweep) !== -1) {
-                return isClock(row.priorFence) ? row.priorFence : 0;
+        /* Each deletion in a row appends its sweep and the fence it
+         * replaced. Older links fall off: a read that names one is refused,
+         * which is safe. */
+        function chained(chain, sweep, prior) {
+            const held = Array.isArray(chain) ? chain : [];
+            return held.concat([{ sweep: String(sweep), prior: prior }]).slice(-SWEEP_CHAIN);
+        }
+
+        /* A GET sent after this page began deletions is newer than them: only
+         * the fence before the first of them counts for it. */
+        function peeled(chain, fence, sweeps) {
+            const held = Array.isArray(chain) ? chain : [];
+            let at = fence;
+            for (let i = held.length - 1; i >= 0 && sweeps.indexOf(held[i].sweep) !== -1; i -= 1) {
+                at = isClock(held[i].prior) ? held[i].prior : 0;
             }
-            return fenceOf(row);
+            return at;
+        }
+
+        function fenceBefore(row, sweeps) {
+            return row ? peeled(row.sweeps, fenceOf(row), sweeps) : 0;
         }
 
         function kindFenceBefore(row, sweeps) {
-            if (row && row.sweep && sweeps.indexOf(row.sweep) !== -1) return isClock(row.prior) ? row.prior : 0;
-            return clockOf(row);
+            return peeled(row && row.sweeps, clockOf(row), sweeps);
         }
 
         /** A value this page may read: its own epoch, and not a deletion mark. */
@@ -597,8 +611,8 @@
                     if (op.type === 'sweep') {
                         const prior = await meta.get(kindFenceKey(op.kind));
                         await sweepKind(entities, op.kind);
-                        await meta.put({ key: kindFenceKey(op.kind), value: clock, sweep: op.sweep || null,
-                            prior: clockOf(prior) });
+                        await meta.put({ key: kindFenceKey(op.kind), value: clock,
+                            sweeps: op.sweep ? chained(prior && prior.sweeps, op.sweep, clockOf(prior)) : [] });
                         return true;
                     }
                     if (op.type === 'clear') {
@@ -626,16 +640,13 @@
                          * every envelope with a version up to this one. */
                         envelope.readClock = isClock(op.serverRead.cacheStart) ? op.serverRead.cacheStart : null;
                         envelope.fence = fenceOf(held);
-                        if (held && held.sweep) {
-                            envelope.sweep = held.sweep;
-                            envelope.priorFence = held.priorFence;
-                        }
+                        if (held && held.sweeps) envelope.sweeps = held.sweeps;
                     } else {
                         /* A merge keeps the clock of the content it builds on. */
                         const base = op.type === 'merge' && live(held) ? held : null;
                         if (op.type === 'merge') envelope.readStart = base ? base.readStart || null : null;
                         envelope.readClock = base ? (isClock(base.readClock) ? base.readClock : null) : clock;
-                        if (envelope.sweep) envelope.priorFence = fenceOf(held);
+                        if (op.sweep) envelope.sweeps = chained(held && held.sweeps, op.sweep, fenceOf(held));
                         envelope.fence = clock;
                     }
                     envelope.version = clock;
@@ -755,8 +766,7 @@
         /* `sweep` names the deletion for reads sent after it. */
         function entityDelete(kind, id, sweep) {
             const envelope = deletionMark(entityEnvelope(kind, id, null, '', null));
-            if (sweep) envelope.sweep = String(sweep);
-            return putOp(false, [envelope.kind, envelope.id], envelope, null);
+            return Object.assign(putOp(false, [envelope.kind, envelope.id], envelope, null), { sweep: sweep || null });
         }
 
         function listPut(listKey, value, sourceRevision, readOrder, serverRead) {
@@ -767,8 +777,7 @@
         /* `sweep` names the domain sweep the deletion belongs to. */
         function listDelete(listKey, sweep) {
             const envelope = deletionMark(listEnvelope(listKey, null, '', null));
-            if (sweep) envelope.sweep = String(sweep);
-            return putOp(true, String(listKey), envelope, null);
+            return Object.assign(putOp(true, String(listKey), envelope, null), { sweep: sweep || null });
         }
 
         /* A write on a page older than the cache is refused (false). A

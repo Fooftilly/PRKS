@@ -300,13 +300,13 @@
         const blockedDomains = new Set();
         /* `promise` is the sweep as its own unit sees it; `committed` settles
          * once the sweep is durable, so only it may unblock the domain. */
-        /** @type {Map<string, {generation: number, promise: Promise<boolean>, committed: Promise<boolean>, sweep: string}>} */
+        /** @type {Map<string, {generation: number, promise: Promise<boolean>, committed: Promise<boolean>, sweeps: string[]}>} */
         const domainInvalidation = new Map();
         /** Domains an ACK unit swept that did not commit.
          * @type {Map<string, PrksDomainSpec>} */
         const unsweptDomains = new Map();
         /** The drop markEntityChanged began, until it settles.
-         * @type {Map<string, {generation: number, sweep: string}>} */
+         * @type {Map<string, {generation: number, sweeps: string[]}>} */
         const entityInvalidation = new Map();
         /* Names this page's drops and domain sweeps in the shared cache; tabs share it. */
         const SWEEP_PREFIX = 'sweep:' + Math.random().toString(36).slice(2) + ':';
@@ -382,7 +382,7 @@
                     return ok;
                 });
                 domainInvalidation.set(key, { generation: next, promise: pending.promise, committed: committed,
-                    sweep: pending.sweep });
+                    sweeps: pending.sweeps });
             }
             return next;
         }
@@ -867,9 +867,9 @@
             /** @type {string[]} */
             const sweeps = [];
             const pending = domain ? domainInvalidation.get(domain) : null;
-            if (pending && pending.generation === domainToken) sweeps.push(pending.sweep);
+            if (pending && pending.generation === domainToken) sweeps.push(...pending.sweeps);
             const dropped = entity ? entityInvalidation.get(entityKey(entity.kind, entity.id)) : null;
-            if (dropped && entity && dropped.generation === entity.token) sweeps.push(dropped.sweep);
+            if (dropped && entity && dropped.generation === entity.token) sweeps.push(...dropped.sweeps);
             const mark = readMarkNow();
             if (!sweeps.length) return mark;
             /** @param {PrksServerRead} read */
@@ -4369,11 +4369,12 @@
                 entityCoherence.set(key, next);
                 ineligibleEntities.add(key);
                 const sweep = SWEEP_PREFIX + (sweepCount += 1);
-                entityInvalidation.set(key, { generation: next, sweep: sweep });
+                const before = entityInvalidation.get(key);
+                entityInvalidation.set(key, { generation: next, sweeps: (before ? before.sweeps : []).concat(sweep) });
                 const dropped = invalidateEntity(kind, id, sweep);
                 const settled = function () {
                     const held = entityInvalidation.get(key);
-                    if (held && held.sweep === sweep) entityInvalidation.delete(key);
+                    if (held && held.generation === next) entityInvalidation.delete(key);
                 };
                 void dropped.then(function () { afterCommit(settled, settled); });
                 if (options && options.refill) {
@@ -4494,6 +4495,7 @@
                 const kinds = Array.isArray(options3.entityKinds) ? options3.entityKinds : [];
                 const listKeys = Array.isArray(options3.listKeys) ? options3.listKeys : [];
                 const sweep = SWEEP_PREFIX + (sweepCount += 1);
+                const before = domainInvalidation.get(key);
                 /** @type {(ok: boolean) => void} */
                 let settleCommitted = function () {};
                 /** @type {Promise<boolean>} */
@@ -4544,7 +4546,8 @@
                     settleCommitted(false);
                     unsweptDomains.set(key, options3);
                 });
-                domainInvalidation.set(key, { generation: next, promise: cleanup, committed: committed, sweep: sweep });
+                domainInvalidation.set(key, { generation: next, promise: cleanup, committed: committed,
+                    sweeps: (before ? before.sweeps : []).concat(sweep) });
                 return next;
             }
 
