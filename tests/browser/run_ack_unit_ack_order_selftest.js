@@ -20,6 +20,9 @@ require('../../frontend/js/playlist-state.js');
 require('../../frontend/js/position-state.js');
 require('../../frontend/js/person-group-state.js');
 require('../../frontend/js/folder-tag-state.js');
+['argument', 'concept', 'tag-vocabulary', 'work-metadata', 'person-metadata', 'work-role', 'work-tag',
+    'pdf-annotation', 'person', 'work-lifecycle', 'work-notes', 'work-open', 'work-source']
+    .forEach(name => require('../../frontend/js/' + name + '-state.js'));
 const readOrder = require('./lib/read_order.js');
 
 const FOLDER = 'F-1';
@@ -947,6 +950,30 @@ async function aRetryKeepsTheFirstAttemptsCutoff() {
     assert.equal(kept && kept.value[0].target_name, 'Newer', 'the fresh index stays');
 }
 
+/* A replay keeps its cutoff only when the ACK unit learns its op_id, so
+ * every queue handler passes its operation on. */
+async function everyHandlerNamesItsOperation() {
+    const source = require('fs').readFileSync(require.resolve('../../frontend/js/offline-runtime.js'), 'utf8');
+    const hooks = Array.from(new Set(source.match(/prksOfflineReconcile[A-Za-z]+(?=:)/g)));
+    const saved = new Map(hooks.map(name => [name, root[name]]));
+    /** @type {Array<unknown[]>} */
+    const calls = [];
+    hooks.forEach(name => { root[name] = async (...args) => { calls.push(args); return true; }; });
+    try {
+        const handlers = Object.keys(root).filter(key => /SyncHandler$/.test(key)
+            && root[key] && typeof root[key].reconcile === 'function');
+        assert.ok(handlers.length >= 40, 'the queue handlers load');
+        for (const key of handlers) {
+            const op = { op_id: 'op-' + key, entity_id: 'X', operation: 'X', payload: {}, local_context: {} };
+            calls.length = 0;
+            await root[key].reconcile({ code: 'ACKNOWLEDGED', server_revision: 1 }, op);
+            assert.ok(calls.length > 0 && calls.every(args => args.includes(op)), key + ' passes its operation');
+        }
+    } finally {
+        saved.forEach((value, name) => { root[name] = value; });
+    }
+}
+
 async function main() {
     await aFailedAttemptWritesNothing();
     await anAbortedUnitWritesNothing();
@@ -977,6 +1004,7 @@ async function main() {
     await anInheritedSweepKeepsItsOwnCutoff();
     await aFailedUnitsCleanupKeepsItsCutoff();
     await aRetryKeepsTheFirstAttemptsCutoff();
+    await everyHandlerNamesItsOperation();
     console.log('All ' + checks + ' ACK unit: ACK ordering checks passed');
 }
 

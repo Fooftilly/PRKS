@@ -154,7 +154,7 @@
             if (typeof data.target_tag_id === 'string') out.target_tag_id = data.target_tag_id;
             return { conflict: out };
         },
-        reconcile: data => root.prksOfflineReconcileDeletedTag(data),
+        reconcile: (data, op) => root.prksOfflineReconcileDeletedTag(data, op),
     };
 
     const mergeHandler = {
@@ -173,7 +173,7 @@
             if (typeof data.target_tag_id === 'string') out.target_tag_id = data.target_tag_id;
             return { conflict: out };
         },
-        reconcile: data => root.prksOfflineReconcileMergedTag(data),
+        reconcile: (data, op) => root.prksOfflineReconcileMergedTag(data, op),
     };
 
     Object.assign(root, {

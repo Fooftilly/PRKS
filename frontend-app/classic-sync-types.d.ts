@@ -193,8 +193,8 @@ interface PrksSyncRuntimeDeps {
   readonly lock?: ((fn: () => Promise<void>) => Promise<unknown>) | null
   readonly now?: () => number
   /** Stales the cache for a merged refusal; false keeps the row. */
-  readonly reconcileWorkMerged?: (ids: PrksMergedIds) => boolean | Promise<boolean>
-  readonly reconcilePersonMerged?: (ids: PrksMergedIds) => boolean | Promise<boolean>
+  readonly reconcileWorkMerged?: (ids: PrksMergedIds, op: PrksSyncOperation) => boolean | Promise<boolean>
+  readonly reconcilePersonMerged?: (ids: PrksMergedIds, op: PrksSyncOperation) => boolean | Promise<boolean>
 }
 
 interface PrksSyncRuntime {
