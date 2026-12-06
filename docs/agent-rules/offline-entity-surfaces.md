@@ -80,6 +80,24 @@ These rules cover the browser sessions of the Work Research Notes editor
 and the Folder Reminders field (`folderPrivateNoteSession`). All three live on
 the owning TabContext, so Main and Secondary never share a draft.
 
+- One record owns a session's save state: its text, edit generation, save
+  tokens and state (`committed`, `drafting`, `saving`, `blocked`, `error`).
+  `frontend-app/src/lifecycle/note-save.ts` (`prksNoteSave`) makes every
+  change to it. A save captures the edit generation it sends; only the newest
+  save settles the session, so an older answer never changes it. `committed`
+  means the durable save path holds exactly the text the session shows. A
+  queued save is not yet acknowledged and can still be refused; the editor
+  shows "Waiting to sync" from the save result until it is. The editor
+  status, the tab marker and every reader derive from that record
+  (`noteSaveView`); the editor resource stores no copy. A Vitest check fails
+  any other write to these fields in `works.js`, `ui.js`,
+  `work-note-recovery.js`, `work-notes-state.js` or `workspace-tabs.js`.
+  Research Notes map `scope_busy` to `blocked`; Reminders map it to `retry`
+  (drafting, sent again). A Reminders session that carries a body saved by
+  the previous session of its tab starts from `handOffNoteSave`; one that
+  shows the body another session saved becomes committed through
+  `adoptConfirmed`.
+
 - A save started for one Work never paints onto another. A same-Work refresh
   still receives that save's settlement when no newer edit replaced it. A
   later generation of the TabContext does not take the save's status.

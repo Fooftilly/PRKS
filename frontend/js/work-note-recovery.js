@@ -305,7 +305,7 @@
                 taken = item.writer;
                 entry.recovery = taken;
                 /* Continue the adopted lineage past its stored generation. */
-                entry.editGeneration = Math.max(entry.editGeneration, item.generation + 1);
+                root.prksNoteSave.continueEdits(entry, item.generation + 1);
                 entry.recoveryBase = item.base;
                 entry.recoveryQueued = { opId: opId, generation: item.generation, text: item.text };
                 entry.recoveryPipeline = item.pipeline;

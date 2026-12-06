@@ -133,37 +133,29 @@ function makeCtx(opts) {
     };
 }
 
+const noteSave = require(path.join(rootDir, 'frontend/js/note-save.js'));
+
+function notesWith(save) {
+    return { saveView: function () { return noteSave.noteSaveView(save); } };
+}
+
 function savingNotes() {
-    return {
-        saveError: false,
-        latestSaveToken: 2,
-        settledSaveToken: 1,
-        editGeneration: 0,
-        latestSaveEditGeneration: 0,
-        drafting: false,
-    };
+    const save = noteSave.createNoteSave('');
+    noteSave.settleSave(save, noteSave.beginSave(save, 'a'), 'saved');
+    noteSave.beginSave(save, 'ab');
+    return notesWith(save);
 }
 
 function errorNotes() {
-    return {
-        saveError: true,
-        latestSaveToken: 1,
-        settledSaveToken: 1,
-        editGeneration: 0,
-        latestSaveEditGeneration: 0,
-        drafting: false,
-    };
+    const save = noteSave.createNoteSave('');
+    noteSave.settleSave(save, noteSave.beginSave(save, 'a'), 'refused');
+    return notesWith(save);
 }
 
 function idleNotes() {
-    return {
-        saveError: false,
-        latestSaveToken: 1,
-        settledSaveToken: 1,
-        editGeneration: 0,
-        latestSaveEditGeneration: 0,
-        drafting: false,
-    };
+    const save = noteSave.createNoteSave('');
+    noteSave.settleSave(save, noteSave.beginSave(save, 'a'), 'saved');
+    return notesWith(save);
 }
 
 /* A mounted, B warm-suspended, equivalent pending Research Notes saves; C cold parked. */

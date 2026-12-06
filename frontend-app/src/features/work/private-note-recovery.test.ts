@@ -8,6 +8,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import uiSource from '../../../../frontend/js/ui.js?raw'
+import noteSaveSource from '../../../../frontend/js/note-save.js?raw'
 import workNotesStateClassic from '../../../../frontend/js/work-notes-state.js?raw'
 import syncReconcileSource from '../../../../frontend/js/sync-reconcile.js?raw'
 import workLifecycleSource from '../../../../frontend/js/work-lifecycle-state.js?raw'
@@ -24,7 +25,7 @@ const workNotesStateSource = syncReconcileSource + '\n' + workNotesStateClassic
 type Session = {
   key: string
   workId: string
-  draftText: string
+  text: string
   state: string
   dirty: boolean
   editGeneration: number
@@ -247,6 +248,7 @@ beforeAll(() => {
   win.eval(tabContextSource)
   win.eval(workNotesStateSource)
   win.eval(workNoteRecoverySource)
+  win.eval(noteSaveSource)
   win.eval(uiSource)
   win.eval(workLifecycleSource)
 })
@@ -345,7 +347,7 @@ describe('Work Reminders edits reach the recovery writer', () => {
     win.prksEnsureWorkPrivateNoteSession(ctx, 'w2', '')
     expect(ctx.ui.workPrivateNoteSession!.workId).toBe('w2')
     const back = win.prksEnsureWorkPrivateNoteSession(ctx, 'w1', server.text)!
-    expect(back.draftText).toBe('Saved reminder. Before switch')
+    expect(back.text).toBe('Saved reminder. Before switch')
     expect(back.recovery!.draftId()).toBe(draftId)
     expect(first.recovery).toBeNull()
     const ta2 = bindField(ctx)
@@ -365,7 +367,7 @@ describe('Work Reminders edits reach the recovery writer', () => {
     win.prksFlushPendingPrivateNotes(ctx)
     win.prksEnsureWorkPrivateNoteSession(ctx, 'w2', '')
     const back = win.prksEnsureWorkPrivateNoteSession(ctx, 'w1', server.text)!
-    expect(back.draftText).toBe(text)
+    expect(back.text).toBe(text)
     const field = bindField(ctx)
     expect(field.value).toBe(text)
     return { ctx, back, field }
