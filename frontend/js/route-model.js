@@ -41,9 +41,12 @@ var prksRouteModel = (function(exports) {
 	}
 	// src/i18n/source.ts
 	var englishPlural = new Intl.PluralRules("en");
-	var englishNumber = new Intl.NumberFormat("en");
-	/** The English message for `key` in `tree`, with its parameters, or null when the tree lacks it. */
-	function sourceMessage(tree, key, params) {
+	var englishNumber = (value) => new Intl.NumberFormat("en").format(value);
+	/**
+	* The English message for `key` in `tree`, with its parameters, or null when the tree lacks it.
+	* Numbers go through `formatNumber`: the wording is English, the digits follow the device.
+	*/
+	function sourceMessage(tree, key, params, formatNumber = englishNumber) {
 		const parts = key.split(".");
 		const leaf = parts.pop();
 		let node = tree;
@@ -59,7 +62,7 @@ var prksRouteModel = (function(exports) {
 		return text.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (match, name) => {
 			if (!params || !Object.prototype.hasOwnProperty.call(params, name)) return match;
 			const value = params[name];
-			return typeof value === "number" ? englishNumber.format(value) : String(value);
+			return typeof value === "number" ? formatNumber(value) : String(value);
 		});
 	}
 	function i18nRuntime() {
@@ -69,16 +72,18 @@ var prksRouteModel = (function(exports) {
 	}
 	var source = null;
 	function lookup(key, params, tree) {
-		const text = i18nRuntime().t(key, params);
+		const runtime = i18nRuntime();
+		const text = runtime.t(key, params);
 		if (text !== key || !tree) return text;
-		return sourceMessage(tree, key, params) ?? text;
+		const format = runtime.format;
+		return sourceMessage(tree, key, params, typeof format?.number === "function" ? (value) => format.number(value) : void 0) ?? text;
 	}
 	/** `t` for a bundle that carries only the English catalog of one surface, such as a classic script. */
 	function withSourceFallback(surface, english) {
 		const own = { [surface]: english };
 		return ((key, params) => {
 			const text = lookup(key, params, source);
-			return text === key ? sourceMessage(own, key, params) ?? text : text;
+			return text === key ? lookup(key, params, own) : text;
 		});
 	}
 	var routes_default = {

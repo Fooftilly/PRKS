@@ -48,9 +48,12 @@ export function setSourceMessages(tree: SourceTree | null): void {
 
 function lookup(key: string, params: Readonly<Record<string, string | number>> | undefined, tree: SourceTree | null): string {
   track()
-  const text = i18nRuntime().t(key, params)
+  const runtime = i18nRuntime()
+  const text = runtime.t(key, params)
   if (text !== key || !tree) return text
-  return sourceMessage(tree, key, params) ?? text
+  const format = runtime.format
+  const formatNumber = typeof format?.number === 'function' ? (value: number) => format.number(value) : undefined
+  return sourceMessage(tree, key, params, formatNumber) ?? text
 }
 
 /** The message for `key` in the active locale, English when that locale lacks it. */
@@ -63,7 +66,7 @@ export function withSourceFallback(surface: string, english: SourceTree): typeof
   const own: SourceTree = { [surface]: english }
   return ((key: MessageKey, params?: Readonly<Record<string, string | number>>) => {
     const text = lookup(key, params, source)
-    return text === key ? (sourceMessage(own, key, params) ?? text) : text
+    return text === key ? lookup(key, params, own) : text
   }) as typeof t
 }
 
