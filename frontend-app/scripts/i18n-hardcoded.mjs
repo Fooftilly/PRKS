@@ -96,6 +96,8 @@ const USER_OBJECT_KEYS = new Set([
 ])
 const DIALOG_CALL = /^(alert|confirm|prompt|prks\w*(Alert|Confirm|Prompt|Announce)\w*)$/
 const MARKUP = /<\/?[a-z][a-z0-9-]*[\s>/]/i
+/** Input types whose `value` is the button caption. */
+const INPUT_CAPTION_TYPES = new Set(['submit', 'button', 'reset'])
 /** HTML attributes whose value a person reads or hears. */
 const HTML_USER_ATTRIBUTES = new Set([
   'alt',
@@ -130,7 +132,8 @@ function htmlTextPieces(html) {
   const pieces = []
   let text = ''
   let i = 0
-  const space = (c) => c === ' ' || c === '\n' || c === '\t' || c === '\r' || c === '\f'
+  // An expression (`\0`) may hold whole attributes, so it ends a name like whitespace.
+  const space = (c) => c === ' ' || c === '\n' || c === '\t' || c === '\r' || c === '\f' || c === '\0'
   while (i < html.length) {
     if (html.startsWith('<!--', i)) {
       const end = html.indexOf('-->', i + 4)
@@ -144,7 +147,10 @@ function htmlTextPieces(html) {
     }
     text += '\0'
     i += 1
+    const nameStart = i
     while (i < html.length && !space(html[i]) && html[i] !== '>') i += 1
+    const tag = html.slice(nameStart, i).toLowerCase()
+    const attributes = new Map()
     while (i < html.length && html[i] !== '>') {
       if (space(html[i]) || html[i] === '/') {
         i += 1
@@ -165,7 +171,11 @@ function htmlTextPieces(html) {
       } else {
         while (i < html.length && !space(html[i]) && html[i] !== '>') value += html[i++]
       }
+      attributes.set(name.toLowerCase(), value)
       if (HTML_USER_ATTRIBUTES.has(name.toLowerCase())) pieces.push(value)
+    }
+    if (tag === 'input' && INPUT_CAPTION_TYPES.has((attributes.get('type') ?? '').toLowerCase()) && attributes.has('value')) {
+      pieces.push(attributes.get('value'))
     }
     i += 1
   }

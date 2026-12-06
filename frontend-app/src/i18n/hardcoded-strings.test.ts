@@ -105,9 +105,13 @@ el.innerHTML = "<span data-title='internal-id' data-alt=x></span>";
 el.innerHTML = '<button aria-label="Rating > 4"></button>';
 el.innerHTML = \`<\${tag} class="x" aria-label="Close panel"></\${tag}>\`;
 el.innerHTML = "<!-- <b title='Old label'>Old text</b> --><i></i>";
+el.innerHTML = \`<button \${busy ? 'disabled ' : ''}aria-label="Hide panel"></button><i data-\${name}="Internal"></i>\`;
+function f() { return '<input type="submit" value="Save changes"><input value="Reset all" TYPE=reset>'; }
+function g() { return '<input type="hidden" value="Hidden token"><input type="button" value="Undo">'; }
 `
     expect(texts(scanner.scanScript(js, { fileName: 'x.js' }))).toEqual([
       'Delete file', 'Rename file', 'Cover', 'Muted', 'Close file', 'Rating > 4', 'Close panel',
+      'Hide panel', 'Save changes', 'Reset all', 'Undo',
     ])
   })
 
