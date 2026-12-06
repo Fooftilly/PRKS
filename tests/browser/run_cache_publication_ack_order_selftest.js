@@ -319,6 +319,45 @@ async function aReadAfterThisTabsEntityDropIsCached() {
     assert.equal(await a.cache.getEntity('work', WORK), null, 'a drop made after the read still refuses it');
 }
 
+/* Every sweep or drop begun before a read is older than it, however many
+ * there are. */
+async function aReadAfterSeveralOfThisTabsSweepsIsCached() {
+    const world = await browser();
+    const listPath = '/api/works/recent';
+    const validate = rows => Array.isArray(rows);
+    world.server.routes[listPath] = [recentRow('W-NEW', '2026-01-01 10:00:00.000')];
+    const a = world.fastTab();
+    a.offline.markDomainChanged('recent', { listKeys: [RECENT] });
+    a.offline.markDomainChanged('recent', { listKeys: [RECENT] });
+    await a.offline.readThroughList(RECENT, listPath, { domain: 'recent', validate });
+    await settle();
+    assert.deepEqual(((await a.cache.getList(RECENT)) || { value: [] }).value.map(row => row.id), ['W-NEW'],
+        'a read sent after two sweeps of its list is cached');
+
+    /* An entity answer publishes only once its domain is unblocked: hold it
+     * until both sweeps commit. */
+    const path = '/api/works/' + WORK;
+    world.server.routes[path] = workBody('B', 2);
+    const b = world.slowTab();
+    b.offline.markDomainChanged('works', { entityKinds: ['work'] });
+    b.offline.markDomainChanged('works', { entityKinds: ['work'] });
+    const reading = b.offline.readThroughEntity('work', WORK, path, { domain: 'works' });
+    await settle();
+    await world.release();
+    await reading;
+    await settle();
+    assert.equal(((await a.cache.getEntity('work', WORK)) || { value: {} }).value.text_content, 'B',
+        'a read sent after two sweeps of its kind is cached');
+
+    world.server.routes[path] = workBody('C', 3);
+    a.offline.markEntityChanged('work', WORK);
+    a.offline.markEntityChanged('work', WORK);
+    await a.offline.readThroughEntity('work', WORK, path);
+    await settle();
+    assert.equal(((await a.cache.getEntity('work', WORK)) || { value: {} }).value.text_content, 'C',
+        'a read sent after two drops of its Work is cached');
+}
+
 async function main() {
     await entityPatchSurvivesAnOlderRead();
     await refusalDoesNotDependOnReadOrder();
@@ -327,6 +366,7 @@ async function main() {
     await joinedReadTakesTheStartersMark();
     await aReadAfterThisTabsSweepIsCached();
     await aReadAfterThisTabsEntityDropIsCached();
+    await aReadAfterSeveralOfThisTabsSweepsIsCached();
     console.log('All ' + checks + ' cache publication ACK ordering checks passed');
 }
 

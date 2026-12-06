@@ -298,10 +298,10 @@
         const domainGeneration = new Map();
         /** @type {Set<string>} */
         const blockedDomains = new Set();
-        /** @type {Map<string, {generation: number, promise: Promise<boolean>, sweep: string}>} */
+        /** @type {Map<string, {generation: number, promise: Promise<boolean>, sweeps: string[]}>} */
         const domainInvalidation = new Map();
         /** The drop markEntityChanged began, until it settles.
-         * @type {Map<string, {generation: number, sweep: string}>} */
+         * @type {Map<string, {generation: number, sweeps: string[]}>} */
         const entityInvalidation = new Map();
         /* Names this page's drops and domain sweeps in the shared cache; tabs share it. */
         const SWEEP_PREFIX = 'sweep:' + Math.random().toString(36).slice(2) + ':';
@@ -376,7 +376,7 @@
                     }
                     return ok;
                 });
-                domainInvalidation.set(key, { generation: next, promise: promise, sweep: pending.sweep });
+                domainInvalidation.set(key, { generation: next, promise: promise, sweeps: pending.sweeps });
             }
             return next;
         }
@@ -861,9 +861,9 @@
             /** @type {string[]} */
             const sweeps = [];
             const pending = domain ? domainInvalidation.get(domain) : null;
-            if (pending && pending.generation === domainToken) sweeps.push(pending.sweep);
+            if (pending && pending.generation === domainToken) sweeps.push(...pending.sweeps);
             const dropped = entity ? entityInvalidation.get(entityKey(entity.kind, entity.id)) : null;
-            if (dropped && entity && dropped.generation === entity.token) sweeps.push(dropped.sweep);
+            if (dropped && entity && dropped.generation === entity.token) sweeps.push(...dropped.sweeps);
             const mark = readMarkNow();
             if (!sweeps.length) return mark;
             /** @param {PrksServerRead} read */
@@ -4680,11 +4680,12 @@
             entityCoherence.set(key, next);
             ineligibleEntities.add(key);
             const sweep = SWEEP_PREFIX + (sweepCount += 1);
-            entityInvalidation.set(key, { generation: next, sweep: sweep });
+            const before = entityInvalidation.get(key);
+            entityInvalidation.set(key, { generation: next, sweeps: (before ? before.sweeps : []).concat(sweep) });
             const dropped = invalidateEntity(kind, id, sweep);
             void dropped.then(function () {
                 const held = entityInvalidation.get(key);
-                if (held && held.sweep === sweep) entityInvalidation.delete(key);
+                if (held && held.generation === next) entityInvalidation.delete(key);
             });
             if (options && options.refill) {
                 void dropped.then(function (ok) { if (ok === true) refillDroppedWork(kind, id); });
@@ -4802,6 +4803,7 @@
             const kinds = Array.isArray(options3.entityKinds) ? options3.entityKinds : [];
             const listKeys = Array.isArray(options3.listKeys) ? options3.listKeys : [];
             const sweep = SWEEP_PREFIX + (sweepCount += 1);
+            const before = domainInvalidation.get(key);
             /** @type {Array<Promise<boolean>>} */
             const jobs = [];
             kinds.forEach(function (kind) {
@@ -4842,7 +4844,8 @@
                     }
                     return ok;
                 });
-            domainInvalidation.set(key, { generation: next, promise: cleanup, sweep: sweep });
+            domainInvalidation.set(key, { generation: next, promise: cleanup,
+                sweeps: (before ? before.sweeps : []).concat(sweep) });
             return next;
         }
 
