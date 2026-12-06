@@ -24,6 +24,14 @@ function owner(state: { generation: number }): PublishersIntentOwner {
   }
 }
 
+/** A cached `i18n.js` from an older build: it answers every key under `prefix` with the key itself. */
+function cachedRuntimeLacks(prefix: string): () => void {
+  const runtime = window.prksI18n!
+  const real = runtime.t.bind(runtime)
+  const spy = vi.spyOn(runtime, 't').mockImplementation((key, params) => (key.startsWith(prefix) ? key : real(key, params)))
+  return () => spy.mockRestore()
+}
+
 type Reply = { status?: number; body: unknown }
 
 /** Answer each request in order and record what was sent. */
@@ -197,6 +205,26 @@ describe('Publishers intents', () => {
     const outcome = await browserPublishersIntents(owner(state), 4, primedClient()).remove('p1', 'OUP')
     expect(outcome.status).toBe('quiet')
     expect(calls).toEqual([])
+  })
+
+  it('names each publisher and the effect of deleting it when a cached runtime lacks the messages', async () => {
+    const restore = cachedRuntimeLacks('publishers.')
+    try {
+      const calls = stubFetch({ body: { status: 'deleted' } }, { body: [] }, { body: { status: 'deleted' } }, { body: [] })
+      const seen: { title: string; message?: string; confirmLabel?: string }[] = []
+      window.prksConfirmDestructive = async (opts) => {
+        seen.push(opts)
+        return true
+      }
+      await browserPublishersIntents(owner({ generation: 4 }), 4, primedClient()).remove('p1', 'North Press')
+      await browserPublishersIntents(owner({ generation: 4 }), 4, primedClient()).remove('p2', 'South Press')
+      expect(seen.map((opts) => opts.title)).toEqual(['Delete publisher “North Press”?', 'Delete publisher “South Press”?'])
+      expect(seen[0]?.message).toContain('aliases')
+      expect(seen[0]?.confirmLabel).toBe('Delete publisher')
+      expect(calls.filter((call) => call.method === 'DELETE').map((call) => call.url)).toEqual(['/api/publishers/p1', '/api/publishers/p2'])
+    } finally {
+      restore()
+    }
   })
 
   it('confirms, deletes, and invalidates', async () => {

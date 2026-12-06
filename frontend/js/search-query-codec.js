@@ -1,13 +1,42 @@
 var prksSearchQueryCodec = (function(exports) {
 	Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
+	// src/i18n/source.ts
+	var englishPlural = new Intl.PluralRules("en");
+	var englishNumber = new Intl.NumberFormat("en");
+	/** The English message for `key` in `tree`, with its parameters, or null when the tree lacks it. */
+	function sourceMessage(tree, key, params) {
+		const parts = key.split(".");
+		const leaf = parts.pop();
+		let node = tree;
+		for (const part of parts) {
+			if (!node || typeof node === "string") return null;
+			node = node[part];
+		}
+		if (!node || typeof node === "string") return null;
+		const count = params?.count;
+		let text = node[leaf];
+		if (typeof text !== "string" && typeof count === "number") text = node[`${leaf}_${englishPlural.select(count)}`] ?? node[`${leaf}_other`];
+		if (typeof text !== "string") return null;
+		return text.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (match, name) => {
+			if (!params || !Object.prototype.hasOwnProperty.call(params, name)) return match;
+			const value = params[name];
+			return typeof value === "number" ? englishNumber.format(value) : String(value);
+		});
+	}
 	function i18nRuntime() {
 		const runtime = globalThis.prksI18n;
 		if (!runtime) throw new Error("PRKS i18n: /js/i18n.js did not load before this module");
 		return runtime;
 	}
+	var source = null;
+	function lookup(key, params, tree) {
+		const text = i18nRuntime().t(key, params);
+		if (text !== key || !tree) return text;
+		return sourceMessage(tree, key, params) ?? text;
+	}
 	/** The message for `key` in the active locale, English when that locale lacks it. */
 	function t(key, ...args) {
-		return i18nRuntime().t(key, args[0]);
+		return lookup(key, args[0], source);
 	}
 	// src/features/search/codec.ts
 	/**

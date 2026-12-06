@@ -9,6 +9,7 @@
 import type { MessageParams } from './generated/messages'
 import type { Formatters } from './format'
 import type { PrksI18nRuntime } from './runtime'
+import { sourceMessage, type SourceTree } from './source'
 
 export type MessageKey = keyof MessageParams
 /** Keys of messages without parameters: the type for lookup tables (`Record<Status, PlainMessageKey>`). */
@@ -34,10 +35,36 @@ export function i18nRuntime(): PrksI18nRuntime {
   return runtime
 }
 
+let source: SourceTree | null = null
+
+/**
+ * English messages this bundle carries. During an upgrade the service worker can
+ * serve a cached `i18n.js` from an older build, which answers a newer key with
+ * the key itself; `t` then shows the bundled English message instead.
+ */
+export function setSourceMessages(tree: SourceTree | null): void {
+  source = tree
+}
+
+function lookup(key: string, params: Readonly<Record<string, string | number>> | undefined, tree: SourceTree | null): string {
+  track()
+  const text = i18nRuntime().t(key, params)
+  if (text !== key || !tree) return text
+  return sourceMessage(tree, key, params) ?? text
+}
+
 /** The message for `key` in the active locale, English when that locale lacks it. */
 export function t<K extends MessageKey>(key: K, ...args: MessageArgs<K>): string {
-  track()
-  return i18nRuntime().t(key, args[0] as Readonly<Record<string, string | number>> | undefined)
+  return lookup(key, args[0] as Readonly<Record<string, string | number>> | undefined, source)
+}
+
+/** `t` for a bundle that carries only the English catalog of one surface, such as a classic script. */
+export function withSourceFallback(surface: string, english: SourceTree): typeof t {
+  const own: SourceTree = { [surface]: english }
+  return ((key: MessageKey, params?: Readonly<Record<string, string | number>>) => {
+    const text = lookup(key, params, source)
+    return text === key ? (sourceMessage(own, key, params) ?? text) : text
+  }) as typeof t
 }
 
 /** Date, time, number and list formatters for the active formatting locale. */

@@ -39,14 +39,47 @@ var prksRouteModel = (function(exports) {
 	function isWorkStatus(value) {
 		return WORK_STATUSES.indexOf(value) >= 0;
 	}
+	// src/i18n/source.ts
+	var englishPlural = new Intl.PluralRules("en");
+	var englishNumber = new Intl.NumberFormat("en");
+	/** The English message for `key` in `tree`, with its parameters, or null when the tree lacks it. */
+	function sourceMessage(tree, key, params) {
+		const parts = key.split(".");
+		const leaf = parts.pop();
+		let node = tree;
+		for (const part of parts) {
+			if (!node || typeof node === "string") return null;
+			node = node[part];
+		}
+		if (!node || typeof node === "string") return null;
+		const count = params?.count;
+		let text = node[leaf];
+		if (typeof text !== "string" && typeof count === "number") text = node[`${leaf}_${englishPlural.select(count)}`] ?? node[`${leaf}_other`];
+		if (typeof text !== "string") return null;
+		return text.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (match, name) => {
+			if (!params || !Object.prototype.hasOwnProperty.call(params, name)) return match;
+			const value = params[name];
+			return typeof value === "number" ? englishNumber.format(value) : String(value);
+		});
+	}
 	function i18nRuntime() {
 		const runtime = globalThis.prksI18n;
 		if (!runtime) throw new Error("PRKS i18n: /js/i18n.js did not load before this module");
 		return runtime;
 	}
-	/** The message for `key` in the active locale, English when that locale lacks it. */
-	function t$1(key, ...args) {
-		return i18nRuntime().t(key, args[0]);
+	var source = null;
+	function lookup(key, params, tree) {
+		const text = i18nRuntime().t(key, params);
+		if (text !== key || !tree) return text;
+		return sourceMessage(tree, key, params) ?? text;
+	}
+	/** `t` for a bundle that carries only the English catalog of one surface, such as a classic script. */
+	function withSourceFallback(surface, english) {
+		const own = { [surface]: english };
+		return ((key, params) => {
+			const text = lookup(key, params, source);
+			return text === key ? sourceMessage(own, key, params) ?? text : text;
+		});
 	}
 	var routes_default = {
 		folders: { "title": "Folders" },
@@ -100,29 +133,6 @@ var prksRouteModel = (function(exports) {
 			"back": "Folders"
 		}
 	};
-	// src/i18n/source.ts
-	function sourceText(tree, path) {
-		let node = tree;
-		for (const part of path.split(".")) {
-			if (!node || typeof node === "string") return null;
-			node = node[part];
-		}
-		return typeof node === "string" ? node : null;
-	}
-	/**
-	* `t` for one catalog surface whose English messages this bundle also carries.
-	* A cached `i18n.js` from an older build answers a newer key with the key
-	* itself; the bundled English message then stands in, so the text stays readable.
-	*/
-	function withSourceFallback(surface, english) {
-		return ((key, params) => {
-			const text = t$1(key, params);
-			if (text !== key || !key.startsWith(surface + ".")) return text;
-			const source = sourceText(english, key.slice(surface.length + 1));
-			if (source == null) return text;
-			return source.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (match, name) => params && Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match);
-		});
-	}
 	// src/routing/route-model.ts
 	/**
 	* Typed PRKS route model: the hash parser, the route registry, and
