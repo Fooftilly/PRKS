@@ -164,6 +164,8 @@ interface PrksRequestPolicy {
 interface PrksDomainSpec {
   entityKinds?: readonly string[]
   listKeys?: readonly string[]
+  /** The cache clock a sweep keeps server reads begun after; null keeps none. */
+  since?: number | null
 }
 
 /** A Work merge `{work_id, target_work_id}` or a Person merge

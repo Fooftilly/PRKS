@@ -4779,8 +4779,12 @@
                     (entry && Array.isArray(entry[field]) ? entry[field] : []))));
                 const kinds = union('entityKinds');
                 const listKeys = union('listKeys');
+                /* A kept read must be newer than every change this sweep stands
+                 * for; an obligation without a clock keeps nothing. */
+                const cutoffs = [since, ...owed.slice(0, 2).filter(Boolean).map(entry => entry && entry.since)];
+                const cutoff = cutoffs.every(isSafeInteger) ? Math.max(...cutoffs.map(Number)) : null;
                 /** @type {PrksDomainSpec} */
-                const options3 = { entityKinds: kinds, listKeys };
+                const options3 = { entityKinds: kinds, listKeys, since: cutoff };
                 const sweep = SWEEP_PREFIX + (sweepCount += 1);
                 latestSweeps.set(key, sweep);
                 unsweptDomains.delete(key);
@@ -4800,7 +4804,7 @@
                         return;
                     }
                     jobs.push(
-                        Promise.resolve(store.deleteEntitiesByKind(kind, sweep, since)).catch(function () {
+                        Promise.resolve(store.deleteEntitiesByKind(kind, sweep, cutoff)).catch(function () {
                             return false;
                         })
                     );
@@ -4810,7 +4814,7 @@
                         jobs.push(Promise.resolve(!store));
                         return;
                     }
-                    jobs.push(invalidateList(listKey, sweep, since));
+                    jobs.push(invalidateList(listKey, sweep, cutoff));
                 });
                 const cleanup = (jobs.length ? Promise.all(jobs) : Promise.resolve([]))
                     .then(function (results) {

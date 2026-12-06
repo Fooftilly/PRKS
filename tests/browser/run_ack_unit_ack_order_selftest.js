@@ -833,6 +833,43 @@ async function aBufferedSweepKeepsAReadNewerThanItsAck() {
     assert.equal(kept && kept.value[0].target_name, 'New', 'the fresh index stays');
 }
 
+/* A Position rename ACK opens its unit. Another tab then stores an
+ * Arguments index that includes the rename, and a later change sweeps
+ * Arguments, which fails. The ACK's sweep takes that debt over: the index
+ * predates the later change, so the sweep MUST delete it. */
+async function anInheritedSweepKeepsItsOwnCutoff() {
+    readOrder.install();
+    const world = browser();
+    const [a, b] = [world.tab(), world.tab()];
+    const wait = () => new Promise(resolve => setTimeout(resolve, 50));
+    await storeRead(a, 'position-state', 'P', root.prksNewPositionState('P'));
+    await storeRead(a, 'position', 'P', { id: 'P', name: 'Old' });
+    let between = async () => {
+        await b.cache.putEntity('folder', 'X', { id: 'X' }, '', null);
+        await storeListRead(b, 'arguments:index', [{ id: 'A', target_name: 'New', source: 'Old title' }]);
+        await storeRead(b, 'argument', 'A', { id: 'A', target_name: 'New', source: 'Old title' });
+        const [directList, directKind] = [a.cache.deleteList, a.cache.deleteEntitiesByKind];
+        a.cache.deleteList = async () => false;
+        a.cache.deleteEntitiesByKind = async () => false;
+        a.offline.markArgumentsChanged();
+        await wait();
+        [a.cache.deleteList, a.cache.deleteEntitiesByKind] = [directList, directKind];
+    };
+    const unhook = afterCacheCall(a.cache, 'getEntity', async ([kind]) => {
+        const write = between;
+        if (kind !== 'position' || !write) return;
+        between = null;
+        await write();
+    });
+    const op = readOrder.operation({ base_revision: 0, payload: { field: 'name', value: 'New' } });
+    await a.offline.reconcilePositionField({ position_id: 'P', field: 'name', server_revision: 1, changed: true }, op);
+    unhook();
+    assert.equal(between, null, 'the later change ran while the ACK was open');
+    await wait();
+    assert.equal(await world.tab().cache.getList('arguments:index'), null, 'the index read before the later change is gone');
+    assert.equal(await world.tab().cache.getEntity('argument', 'A'), null, 'and so is the detail');
+}
+
 async function main() {
     await aFailedAttemptWritesNothing();
     await anAbortedUnitWritesNothing();
@@ -860,6 +897,7 @@ async function main() {
     await aNarrowerSweepKeepsWhatAFailedSweepOwes();
     await anOlderFailedSweepDoesNotUndoANewerOne();
     await aBufferedSweepKeepsAReadNewerThanItsAck();
+    await anInheritedSweepKeepsItsOwnCutoff();
     console.log('All ' + checks + ' ACK unit: ACK ordering checks passed');
 }
 
