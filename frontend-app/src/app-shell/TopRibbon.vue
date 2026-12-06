@@ -32,8 +32,9 @@ const syncBadge = computed(() => {
   return window.prksNavAttentionBadgeHtml?.({ count: queue.count, ariaLabel: syncQueueLabel(queue) }) ?? ''
 })
 
-function newFile(): void {
-  window.openModal?.('work-modal')
+function newFile(event: MouseEvent): void {
+  // WebKit does not focus a clicked button, so the dialog cannot infer its return target.
+  window.openModal?.('work-modal', { returnFocus: event.currentTarget as HTMLElement })
 }
 
 let pendingModal: string | null = null

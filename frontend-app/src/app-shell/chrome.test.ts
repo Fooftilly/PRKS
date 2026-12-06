@@ -216,12 +216,15 @@ describe('app chrome presentation', () => {
   it('runs create actions from the ribbon and restores focus when the menu closes', async () => {
     const modals: string[] = []
     let focusAtOpen: Element | null = null
-    window.openModal = (id) => {
+    let returnFocus: HTMLElement | null | undefined
+    window.openModal = (id, options) => {
       modals.push(id)
       focusAtOpen = document.activeElement
+      returnFocus = options?.returnFocus
     }
     await click('#prks-ribbon-new-file')
     expect(modals).toEqual(['work-modal'])
+    expect(returnFocus).toBe(document.getElementById('prks-ribbon-new-file'))
 
     const chevron = document.getElementById('prks-ribbon-new-more') as HTMLButtonElement
     expect(chevron.getAttribute('aria-haspopup')).toBe('menu')
