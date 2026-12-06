@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.ci.pg_test_shards import discover_modules, shard_modules
+from scripts.ci.pg_test_shards import discover_modules, load_seconds, module_seconds, shard_modules
 
 
 class PGHelperShardsTests(unittest.TestCase):
@@ -31,3 +31,33 @@ class PGHelperShardsTests(unittest.TestCase):
                     shard_modules(["x", "y"], index, total)
         with self.assertRaises(ValueError):
             shard_modules([], 1, 2)
+
+    def test_shards_balance_the_measured_seconds(self):
+        seconds = {"a": 9.0, "b": 5.0, "c": 4.0, "d": 1.0}
+        shards = [shard_modules(list(seconds), index, 2, seconds) for index in (1, 2)]
+        self.assertEqual(shards, [["a", "d"], ["b", "c"]])
+
+    def test_an_unmeasured_module_counts_as_the_median(self):
+        seconds = {"a": 10.0, "b": 2.0, "c": 3.0}
+        shards = [shard_modules(["a", "b", "c", "new"], index, 2, seconds) for index in (1, 2)]
+        self.assertEqual(shards, [["a"], ["b", "c", "new"]])
+
+    def test_every_module_has_a_positive_measure_or_the_median(self):
+        seconds = load_seconds()
+        self.assertTrue(set(seconds) & set(discover_modules()))
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "seconds.json"
+            for invalid in ('{"a": 0}', '{"a": "1"}', '[]'):
+                with self.subTest(invalid=invalid):
+                    path.write_text(invalid, encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        load_seconds(path)
+
+    def test_module_seconds_reads_timestamped_verbose_lines(self):
+        lines = [
+            "\ufeff2026-12-06T17:24:44.0000000Z test_x (tests.pg.test_one.OneTests.test_x) ... ok",
+            "2026-12-06T17:24:46.5000000Z test_y (tests.pg.test_one.OneTests.test_y) ... ok",
+            "2026-12-06T17:24:47.0000000Z Ran 3 tests",
+            "2026-12-06T17:24:50.0000000Z test_z (tests.pg.sub.test_two.TwoTests.test_z) ... ok",
+        ]
+        self.assertEqual(module_seconds(lines), {"tests.pg.test_one": 2.5, "tests.pg.sub.test_two": 3.5})

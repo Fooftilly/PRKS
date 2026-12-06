@@ -1,11 +1,23 @@
 #!/usr/bin/env python3
-"""Deterministic, complete PostgreSQL helper module partition for CI."""
+"""Deterministic, complete PostgreSQL helper module partition for CI.
+
+Shards balance the measured seconds of each module in
+``pg_module_seconds.json``. A module without a measure counts as the median.
+Refresh the measures from the downloaded logs of all shards of one Test Gate
+run: ``pg_test_shards.py --refresh job1.log job2.log ...``.
+"""
 import argparse
+import datetime
+import json
 import re
+import statistics
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parents[2] / "tests" / "pg"
+SECONDS = Path(__file__).with_name("pg_module_seconds.json")
 SHARD = re.compile(r"^([1-9][0-9]*)/([1-9][0-9]*)$")
+LOG_LINE = re.compile(r"^\ufeff?(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{1,6})\d*Z (.*)$")
+CASE = re.compile(r"\((tests\.pg\.[\w.]+)\.\w+\.\w+\) \.\.\. ")
 
 
 def discover_modules(root=TESTS):
@@ -25,18 +37,75 @@ def discover_modules(root=TESTS):
     return modules
 
 
-def shard_modules(modules, index, total):
+def load_seconds(path=SECONDS):
+    seconds = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(seconds, dict) or not all(
+            isinstance(value, (int, float)) and value > 0 for value in seconds.values()):
+        raise ValueError("Invalid PostgreSQL module seconds")
+    return seconds
+
+
+def shard_modules(modules, index, total, seconds=None):
     if not 1 <= total <= 12 or not 1 <= index <= total:
         raise ValueError("Invalid PostgreSQL shard index/total")
     if len(modules) < total or len(set(modules)) != len(modules):
         raise ValueError("Unshardable PostgreSQL module inventory")
-    return [name for i, name in enumerate(modules) if i % total == index - 1]
+    seconds = load_seconds() if seconds is None else seconds
+    known = [seconds[name] for name in modules if name in seconds]
+    default = statistics.median(known) if known else 1.0
+    cost = {name: seconds.get(name, default) for name in modules}
+    loads = [0.0] * total
+    shards = [[] for _ in range(total)]
+    for name in sorted(modules, key=lambda name: (-cost[name], name)):
+        lightest = min(range(total), key=lambda i: (loads[i], i))
+        shards[lightest].append(name)
+        loads[lightest] += cost[name]
+    return sorted(shards[index - 1])
+
+
+def module_seconds(lines):
+    """Seconds per module from timestamped ``unittest -v`` lines.
+
+    A case's time runs from the previous case line to its own, so a module
+    also carries its class setup.
+    """
+    seconds = {}
+    previous = None
+    for line in lines:
+        stamped = LOG_LINE.match(line)
+        case = CASE.search(stamped[2]) if stamped else None
+        if case is None:
+            continue
+        at = datetime.datetime.fromisoformat(stamped[1])
+        if previous is not None:
+            seconds[case[1]] = seconds.get(case[1], 0.0) + (at - previous).total_seconds()
+        previous = at
+    return seconds
+
+
+def refresh(logs, path=SECONDS):
+    seconds = {}
+    for log in logs:
+        with open(log, encoding="utf-8", errors="replace") as lines:
+            seconds.update(module_seconds(lines))
+    if not seconds:
+        raise ValueError("No PostgreSQL test cases in the logs")
+    rounded = {name: max(round(value, 1), 0.1) for name, value in sorted(seconds.items())}
+    path.write_text(json.dumps(rounded, indent=1) + "\n", encoding="utf-8")
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--shard", required=True)
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--shard")
+    action.add_argument("--refresh", nargs="+", metavar="LOG")
     args = parser.parse_args()
+    if args.refresh:
+        try:
+            refresh(args.refresh)
+        except ValueError as exc:
+            parser.error(str(exc))
+        return
     match = SHARD.fullmatch(args.shard)
     if match is None:
         parser.error("Invalid PostgreSQL shard")
