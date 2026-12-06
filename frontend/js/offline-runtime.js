@@ -868,16 +868,6 @@
             }
         }
 
-        /** True when the cache no longer holds `envelope` under its key.
-         * @param {string} kind
-         * @param {string} id
-         * @param {PrksCacheBasis} envelope
-         */
-        async function replaced(kind, id, envelope) {
-            const now = await requireStore().getEntity(kind, id).catch(function () { return null; });
-            return !!now && now.writeId !== envelope.writeId;
-        }
-
         /** Merge into a cached entity in one store transaction (`store.updateEntity`).
          * @template {string} K
          * @param {K} kind
@@ -3155,9 +3145,13 @@
              * would be paired with them, so it goes. Only a stale body retires
              * the ACK once it is gone. */
             if (bodyWritten) return true;
-            /* A body another tab stored since the read above is not judged
-             * yet: it stays for the retry. */
-            if (!stale && held && await replaced('playlist', id, held)) return false;
+            if (!stale && held && typeof store.deleteEntityIfHeld === 'function') {
+                /* Another tab may have replaced or dropped the body read
+                 * above. What it wrote is not judged yet: it stays for the
+                 * retry. */
+                if (await store.deleteEntityIfHeld('playlist', id, held) !== 'kept') fenceEntity('playlist', id);
+                return false;
+            }
             return await dropUnprovenEntity('playlist', id) && stale;
         }
 

@@ -74,6 +74,8 @@ interface PrksOfflineStore {
     readOrder: PrksSyncOrder | null | undefined,
   ): Promise<unknown>
   deleteEntity?(kind: string, id: string): Promise<boolean>
+  /** Deletes only while `basis` is the held write, in one transaction. */
+  deleteEntityIfHeld?(kind: string, id: string, basis: PrksCacheBasis): Promise<'deleted' | 'kept' | false>
   /** Null when the read failed. */
   getEntitiesByKind?<K extends string>(kind: K): Promise<PrksEntityEnvelope<PrksCachedEntity<K>>[] | null>
   deleteEntitiesByKind(kind: string): Promise<boolean>

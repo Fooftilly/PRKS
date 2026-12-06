@@ -37,7 +37,7 @@ function setup() {
     const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
         indexedDB: createFakeIndexedDBFactory() }));
     const fail = new Set();
-    for (const method of ['putEntity', 'updateEntity', 'deleteEntity']) {
+    for (const method of ['putEntity', 'updateEntity', 'deleteEntity', 'deleteEntityIfHeld']) {
         const real = cache[method].bind(cache);
         cache[method] = (kind, ...rest) => (fail.has(kind) ? Promise.resolve(false) : real(kind, ...rest));
     }

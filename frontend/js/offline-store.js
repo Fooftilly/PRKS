@@ -805,6 +805,30 @@
             return deleteCurrent(STORE_ENTITIES, [String(kind), String(id)]);
         }
 
+        /**
+         * Deletes one entity only while `basis` is still the held write, in
+         * one transaction. Resolves 'deleted', 'kept' when another write
+         * replaced or removed `basis`, or false when the delete failed. A
+         * held envelope without a `writeId` cannot be told from `basis`,
+         * and is deleted.
+         */
+        function deleteEntityIfHeld(kind, id, basis) {
+            const key = [String(kind), String(id)];
+            let kept = false;
+            return inCurrentEpoch(STORE_ENTITIES, function (store) {
+                return store.get(key).then(function (held) {
+                    if (!current(held) || (held.writeId && held.writeId !== basis.writeId)) {
+                        kept = true;
+                        return undefined;
+                    }
+                    return store.delete(key);
+                });
+            }, true).then(function (ok) {
+                if (!ok) return false;
+                return kept ? 'kept' : 'deleted';
+            });
+        }
+
         function kindKeyRange(kind) {
             return kindKeyRangeFor(keyRangeApi, kind);
         }
@@ -999,6 +1023,7 @@
             updateEntity: updateEntity,
             getEntitiesByKind: getEntitiesByKind,
             deleteEntity: deleteEntity,
+            deleteEntityIfHeld: deleteEntityIfHeld,
             deleteEntitiesByKind: deleteEntitiesByKind,
             putList: putList,
             getList: getList,

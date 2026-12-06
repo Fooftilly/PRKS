@@ -460,6 +460,42 @@ async function playlistDetailDuringAckPatch() {
         'the detail is served offline');
 }
 
+/* Another tab dropped the playlist detail before the handler's write, and
+ * stored a fresh read before the handler could act on the failed write. The
+ * fresh read stays. */
+async function playlistDetailDroppedAndReadAgain() {
+    readOrder.install();
+    const [one, two] = twoRuntimes([null, null]);
+    const detail = description => ({ id: 'PL', title: 'T', description, items: [] });
+    await one.cache.putEntity('playlist', 'PL', detail('before'), '', readOrder.watermark());
+    const op = readOrder.operation({ payload: { field: 'description', value: 'mine' } });
+    /* Tab two stores its fresh read just before the handler deletes. */
+    let refetched = false;
+    const refetch = async () => {
+        if (refetched) return;
+        refetched = true;
+        assert.equal(await two.cache.putEntity('playlist', 'PL', detail('mine'), '', readOrder.watermark()), true);
+    };
+    const getEntity = one.cache.getEntity.bind(one.cache);
+    let reads = 0;
+    one.cache.getEntity = async (kind, id) => {
+        if (kind === 'playlist') reads += 1;
+        const held = await getEntity(kind, id);
+        if (kind === 'playlist' && reads === 1) assert.equal(await two.cache.deleteEntity('playlist', id), true);
+        return held;
+    };
+    const deleteEntityIfHeld = one.cache.deleteEntityIfHeld.bind(one.cache);
+    one.cache.deleteEntityIfHeld = async (...args) => { await refetch(); return deleteEntityIfHeld(...args); };
+    const deleteEntity = one.cache.deleteEntity.bind(one.cache);
+    one.cache.deleteEntity = async (...args) => { await refetch(); return deleteEntity(...args); };
+    const ack = { playlist_id: 'PL', field: 'description', server_revision: 1, changed: true };
+    assert.equal(await one.offline.reconcilePlaylistField(ack, op), false, 'the operation stays queued');
+    assert.deepEqual((await two.cache.getEntity('playlist', 'PL')).value, detail('mine'), 'the fresh read stays');
+    assert.equal(await one.offline.reconcilePlaylistField(ack, op), true);
+    assert.deepEqual((await one.offline.peekEntity('playlist', 'PL')), detail('mine'),
+        'the detail is served offline');
+}
+
 /* The revision projections of a Work are ACK patches too: another tab's
  * newer projection, stored between the handler's read and its write, stays. */
 async function projectionsDuringAckPatch() {
@@ -523,6 +559,7 @@ async function main() {
     await readAnsweredBeforeTheNextRequest();
     await joinedRequest();
     await playlistDetailDuringAckPatch();
+    await playlistDetailDroppedAndReadAgain();
     await projectionsDuringAckPatch();
     console.log('All ' + checks + ' two-tab cache ACK ordering checks passed');
 }
