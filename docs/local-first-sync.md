@@ -1309,7 +1309,9 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   - Otherwise an envelope also holds `readStart`, a queue position that the
     page had read before it sent the request. A read is not written only
     when its `readOrder` is provably before the `readStart` of the held
-    value: it was answered before the held read was requested.
+    value: it was answered before the held read was requested. An answer
+    that the request coordinator shares from a request another caller
+    started (a joined GET) has no `readStart`.
   - Reads that overlap, and orders that do not compare, prove nothing, and
     the write goes through.
 - A value derived from a cached envelope (an ACK patch) MUST name that

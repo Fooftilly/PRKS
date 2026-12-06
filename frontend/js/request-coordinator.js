@@ -418,6 +418,20 @@
         };
     }
 
+    /* Responses a caller got from a request that another caller started
+     * (a joined flight or the burst cache): they are as old as that request. */
+    const sharedResponses = typeof WeakSet === 'function' ? new WeakSet() : null;
+
+    function markShared(response) {
+        if (sharedResponses && response && typeof response === 'object') sharedResponses.add(response);
+        return response;
+    }
+
+    /** True when `response` answers a request that another caller started. */
+    function prksResponseIsShared(response) {
+        return !!(sharedResponses && response && typeof response === 'object' && sharedResponses.has(response));
+    }
+
     function createPrksRequestCoordinator(deps) {
         const options = deps && typeof deps === 'object' ? deps : {};
         const fetchImpl = options.fetchImpl || defaultFetch;
@@ -567,7 +581,8 @@
         function deliverClone(sub, response) {
             detachSubscriber(sub);
             try {
-                sub.resolve(response.clone());
+                const clone = response.clone();
+                sub.resolve(sub.joined ? markShared(clone) : clone);
                 counts.completed += 1;
             } catch (err) {
                 counts.failed += 1;
@@ -611,9 +626,10 @@
             }
         }
 
-        function addReadSubscriber(flight, signal) {
+        function addReadSubscriber(flight, signal, joined) {
             return new Promise(function (resolve, reject) {
-                const sub = { resolve: resolve, reject: reject, signal: signal || null, onAbort: null };
+                const sub = { resolve: resolve, reject: reject, signal: signal || null, onAbort: null,
+                    joined: !!joined };
                 if (signal && signal.aborted) {
                     rejectAborted(sub);
                     abortUnderlyingIfOrphaned(flight);
@@ -927,7 +943,7 @@
                     counts.burstCacheHits += 1;
                     counts.completed += 1;
                     try {
-                        return Promise.resolve(cached.clone());
+                        return Promise.resolve(markShared(cached.clone()));
                     } catch (err) {
                         counts.failed += 1;
                         return Promise.reject(err);
@@ -937,7 +953,7 @@
 
             if (dedupeEnabled && inFlightReads[cacheKey]) {
                 counts.dedupeJoins += 1;
-                return addReadSubscriber(inFlightReads[cacheKey], callerSignal);
+                return addReadSubscriber(inFlightReads[cacheKey], callerSignal, true);
             }
 
             const flight = {
@@ -1053,6 +1069,7 @@
         prksRequestCoordinatorSnapshot: prksRequestCoordinatorSnapshot,
         prksResetRequestCoordinatorDiagnostics: prksResetRequestCoordinatorDiagnostics,
         prksIsAbortError: prksIsAbortError,
+        prksResponseIsShared: prksResponseIsShared,
         prksLibraryEpochHeaders: libraryEpoch.headers,
         prksNoteLibraryEpoch: libraryEpoch.note,
         createPrksRequestCoordinator: createPrksRequestCoordinator,

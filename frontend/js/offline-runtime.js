@@ -543,7 +543,13 @@
          * @param {PrksOfflineReadOptions} opts
          * @returns {Promise<unknown>}
          */
-        async function fetchJsonStrict(path, opts) {
+        /** `evidence.shared` is set when the answer is shared with a
+         * request that another caller started (request-coordinator.js).
+         * @param {string} path
+         * @param {PrksOfflineReadOptions} [opts]
+         * @param {{ shared?: boolean }} [evidence]
+         */
+        async function fetchJsonStrict(path, opts, evidence) {
             if (!requestImpl) {
                 const err = new Error('No request implementation configured.');
                 throw err;
@@ -555,6 +561,9 @@
             const res = await (opts && opts.requestPolicy
                 ? requestImpl(path, init, opts.requestPolicy)
                 : requestImpl(path, init));
+            if (evidence && typeof root.prksResponseIsShared === 'function' && root.prksResponseIsShared(res)) {
+                evidence.shared = true;
+            }
             if (!res || !res.ok) {
                 /** @type {PrksDomainError} */
                 const err = new Error('Request failed (' + (res ? res.status : 0) + ')');
@@ -656,11 +665,13 @@
             // Capture reachability at real network start, after optional
             // IndexedDB cache lookup. The earlier connectionToken still
             // guards a stale cached result across offline transitions.
-            const started = lastWatermark;
+            /** @type {{ shared?: boolean }} */
+            const evidence = {};
+            const ownStart = lastWatermark;
             const networkToken = connectivityGeneration;
             let raw;
             try {
-                raw = await fetchJsonStrict(path, options2);
+                raw = await fetchJsonStrict(path, options2, evidence);
             } catch (err) {
                 if (isAbort(root, err)) throw err;
                 if (isDomainError(err)) {
@@ -707,6 +718,8 @@
             assertAcceptableShape(options2.validate, raw);
             const readAt = now();
             const order = await readWatermark();
+            /* A shared answer is as old as a request this call did not start. */
+            const started = evidence.shared ? null : ownStart;
             void cacheEntityForDomain(kind, id, raw, coherenceToken, domain, domainToken, order, started);
             reconcileCore.observe(raw, order);
             return { value: raw, source: 'server', cachedAt: readAt };
@@ -5016,11 +5029,13 @@
             // Capture reachability at real network start, after optional
             // IndexedDB cache lookup. The earlier connectionToken still
             // guards a stale cached result across offline transitions.
-            const started = lastWatermark;
+            /** @type {{ shared?: boolean }} */
+            const evidence = {};
+            const ownStart = lastWatermark;
             const networkToken = connectivityGeneration;
             let raw;
             try {
-                raw = await fetchJsonStrict(path, options2);
+                raw = await fetchJsonStrict(path, options2, evidence);
             } catch (err) {
                 if (isAbort(root, err)) throw err;
                 if (isDomainError(err)) {
@@ -5065,6 +5080,7 @@
             // delete, then stores the list. A skipped write stays skipped.
             const readAt = now();
             const order = await readWatermark();
+            const started = evidence.shared ? null : ownStart;
             void publishListAfterSameGenerationSweep(listKey, raw, domain, domainToken, order, started);
             reconcileCore.observe(raw, order);
             return { value: raw, source: 'server', cachedAt: readAt };

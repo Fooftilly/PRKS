@@ -381,6 +381,56 @@ async function readAnsweredBeforeTheNextRequest() {
     assert.deepEqual((await slow.cache.getList(LIST)).value.map(row => row.id), ['W2', 'W1']);
 }
 
+/* The request coordinator joins a second caller to the GET that is already
+ * in flight. That caller's answer is as old as the first request, so it is
+ * not ordered after a read that another tab made meanwhile. */
+async function joinedRequest() {
+    readOrder.install();
+    const { createPrksRequestCoordinator } = require('../../frontend/js/request-coordinator.js');
+    const older = [recentRow('W1', '2026-01-01 09:00:00.000')];
+    const newer = [recentRow('W2', '2026-01-01 10:00:00.000'), ...older];
+    const response = body => new Response(JSON.stringify(body),
+        { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const pending = [];
+    const coordinator = createPrksRequestCoordinator({ origin: 'http://127.0.0.1', sleep: async () => {},
+        random: () => 0.5, setTimeout: () => 0, clearTimeout: () => {}, fetchImpl: () => new Promise(resolve => { pending.push(body => resolve(response(body))); }) });
+    const [a, b] = twoRuntimes([async () => response(newer), (url, init, policy) => coordinator.prksRequest(url, init, policy)]);
+    const read = tab => tab.offline.readThroughList(LIST, '/api/recent', { domain: 'recent', validate: Array.isArray });
+    const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise(resolve => setTimeout(resolve, 0)); };
+    await b.cache.putList('tags:index', [], '', readOrder.watermark());
+    const first = read(b);
+    await settle();
+    assert.equal(pending.length, 1, 'the first GET is in flight');
+    readOrder.operation();
+    let release;
+    const paused = new Promise(resolve => { release = resolve; });
+    const putList = a.cache.putList.bind(a.cache);
+    let written = null;
+    a.cache.putList = (...args) => { written = paused.then(() => putList(...args)); return written; };
+    await read(a);
+    await settle();
+    assert(written, 'the newer read is waiting to be written');
+    readOrder.operation();
+    /* Tab B reads the queue position, then asks for Recent again. */
+    const tags = b.offline.readThroughList('tags:index', '/api/tags', { domain: 'tags', validate: Array.isArray });
+    await settle();
+    pending.splice(1).forEach(answer => answer([]));
+    await tags;
+    await settle();
+    const second = read(b);
+    await settle();
+    assert.equal(coordinator.snapshot().counts.dedupeJoins, 1, 'the second caller joined the first GET');
+    pending[0](older);
+    await first;
+    await second;
+    await settle();
+    assert.deepEqual((await a.cache.getList(LIST)).value, older);
+    release();
+    assert.equal(await written, true);
+    assert.deepEqual((await b.cache.getList(LIST)).value.map(row => row.id), ['W2', 'W1'],
+        'the read with the newer Work is cached');
+}
+
 /* Another tab stored a playlist detail that already shows the acknowledged
  * value, between the handler's read and its write. The detail stays. */
 async function playlistDetailDuringAckPatch() {
@@ -471,6 +521,7 @@ async function main() {
     await overlappingReads();
     await overlappingRecentReads();
     await readAnsweredBeforeTheNextRequest();
+    await joinedRequest();
     await playlistDetailDuringAckPatch();
     await projectionsDuringAckPatch();
     console.log('All ' + checks + ' two-tab cache ACK ordering checks passed');
