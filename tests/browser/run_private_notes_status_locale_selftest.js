@@ -86,12 +86,13 @@ function shownStatusFollowsTheLanguage(entityType) {
 }
 
 async function discardedConflictClearsAfterLanguageChange(entityType) {
-    const { fns, editor, queue, status } = setUp(entityType);
+    const { fns, editor, queue, repaint, status } = setUp(entityType);
     i18n.setPreference("en-XA");
     queue.rows = [{ status: "conflict", text: "Buy ink", server_result: { code: "REVISION_CONFLICT" } }];
     await fns.prksCheckPrivateNotesRefused(editor);
     assert.equal(status.textContent, i18n.t("notes.reminders.conflict"));
-    i18n.setPreference("en");
+    repaint("en");
+    assert.equal(status.textContent, "Not saved: this reminder changed elsewhere. Resolve it in Diagnostics.");
     assert.equal(fns.prksPrivateNotesShowsRefusal(editor), true, `${entityType}: refusal is still recognised`);
     queue.rows = [];
     const reads = queue.reads;
@@ -102,10 +103,11 @@ async function discardedConflictClearsAfterLanguageChange(entityType) {
 }
 
 function savedTimerClearsAfterLanguageChange(entityType) {
-    const { fns, editor, timers, status } = setUp(entityType);
+    const { fns, editor, timers, repaint, status } = setUp(entityType);
     i18n.setPreference("en-XA");
     fns.prksPrivateNotesShowSaved(editor);
-    i18n.setPreference("en");
+    repaint("en");
+    assert.equal(status.textContent, "Saved");
     timers.shift()();
     assert.equal(status.textContent, "", `${entityType}: the Saved timer clears the status`);
     assert.equal(status.dataset.i18n, undefined, `${entityType}: no key repaints a cleared status`);
@@ -113,7 +115,7 @@ function savedTimerClearsAfterLanguageChange(entityType) {
 }
 
 function remountedDraftSettlesAfterLanguageChange(entityType) {
-    const { fns, editor, status } = setUp(entityType);
+    const { fns, editor, repaint, status } = setUp(entityType);
     i18n.setPreference("en-XA");
     const settled = { entityId: "E-1" };
     const current = {
@@ -122,7 +124,8 @@ function remountedDraftSettlesAfterLanguageChange(entityType) {
     };
     editor.ctx.ui.privateNoteSession = current;
     fns.prksPrivateNotesSetStatus(editor, "notes.reminders.drafting");
-    i18n.setPreference("en");
+    repaint("en");
+    assert.equal(status.textContent, "Drafting…");
     fns.prksReconcileSavedPrivateNote({ entityType, sessionSlot: "privateNoteSession", holdsSlot: "privateNoteHolds" },
         editor.ctx, settled, "E-1", "Buy ink");
     assert.equal(status.textContent, "Saved", `${entityType}: the remounted draft shows its settled save`);
