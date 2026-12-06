@@ -300,7 +300,10 @@
         const blockedDomains = new Set();
         /** @type {Map<string, {generation: number, promise: Promise<boolean>, sweep: string}>} */
         const domainInvalidation = new Map();
-        /* Names this page's domain sweeps in the shared cache; tabs share it. */
+        /** The drop markEntityChanged began, until it settles.
+         * @type {Map<string, {generation: number, sweep: string}>} */
+        const entityInvalidation = new Map();
+        /* Names this page's drops and domain sweeps in the shared cache; tabs share it. */
         const SWEEP_PREFIX = 'sweep:' + Math.random().toString(36).slice(2) + ':';
         let sweepCount = 0;
 
@@ -685,7 +688,7 @@
             // Capture reachability at real network start, after optional
             // IndexedDB cache lookup. The earlier connectionToken still
             // guards a stale cached result across offline transitions.
-            const pendingMark = readMarkInDomain(domain, domainToken);
+            const pendingMark = readMarkFor(domain, domainToken, { kind, id, token: coherenceToken });
             const evidence = { mark: pendingMark instanceof Promise ? await pendingMark : pendingMark };
             const networkToken = connectivityGeneration;
             let raw;
@@ -846,19 +849,25 @@
             return readCacheClock(start);
         }
 
-        /** The mark of a read in `domain`. A read sent after this page began
-         * a sweep there is newer than that sweep, so the mark names it.
+        /** The mark of a read. A read sent after this page began dropping
+         * its entity or sweeping its domain is newer than that deletion, so the
+         * mark names it.
          * @param {string} domain
          * @param {number} domainToken
+         * @param {{ kind: string, id: string, token: number }} [entity]
          * @returns {PrksServerRead | Promise<PrksServerRead>}
          */
-        function readMarkInDomain(domain, domainToken) {
+        function readMarkFor(domain, domainToken, entity) {
+            /** @type {string[]} */
+            const sweeps = [];
             const pending = domain ? domainInvalidation.get(domain) : null;
-            const sweep = pending && pending.generation === domainToken ? pending.sweep : null;
+            if (pending && pending.generation === domainToken) sweeps.push(pending.sweep);
+            const dropped = entity ? entityInvalidation.get(entityKey(entity.kind, entity.id)) : null;
+            if (dropped && entity && dropped.generation === entity.token) sweeps.push(dropped.sweep);
             const mark = readMarkNow();
-            if (!sweep) return mark;
+            if (!sweeps.length) return mark;
             /** @param {PrksServerRead} read */
-            const after = read => Object.assign({}, read, { afterSweep: sweep });
+            const after = read => Object.assign({}, read, { afterSweeps: sweeps });
             return mark instanceof Promise ? mark.then(after) : after(mark);
         }
 
@@ -4641,12 +4650,13 @@
         /** Remove a disposable entity snapshot. Never changes connectivity or server state.
          * @param {string} kind
          * @param {string} id
+         * @param {string} [sweep] names the deletion for reads sent after it
          * @returns {Promise<boolean>}
          */
-        function invalidateEntity(kind, id) {
+        function invalidateEntity(kind, id, sweep) {
             if (!store || typeof store.deleteEntity !== 'function') return Promise.resolve(false);
             try {
-                return Promise.resolve(store.deleteEntity(kind, id)).catch(function () {
+                return Promise.resolve(store.deleteEntity(kind, id, sweep)).catch(function () {
                     return false;
                 });
             } catch (_e) {
@@ -4669,7 +4679,13 @@
             const next = currentEntityGeneration(kind, id) + 1;
             entityCoherence.set(key, next);
             ineligibleEntities.add(key);
-            const dropped = invalidateEntity(kind, id);
+            const sweep = SWEEP_PREFIX + (sweepCount += 1);
+            entityInvalidation.set(key, { generation: next, sweep: sweep });
+            const dropped = invalidateEntity(kind, id, sweep);
+            void dropped.then(function () {
+                const held = entityInvalidation.get(key);
+                if (held && held.sweep === sweep) entityInvalidation.delete(key);
+            });
             if (options && options.refill) {
                 void dropped.then(function (ok) { if (ok === true) refillDroppedWork(kind, id); });
             }
@@ -5041,7 +5057,7 @@
             // Capture reachability at real network start, after optional
             // IndexedDB cache lookup. The earlier connectionToken still
             // guards a stale cached result across offline transitions.
-            const pendingMark = readMarkInDomain(domain, domainToken);
+            const pendingMark = readMarkFor(domain, domainToken);
             const evidence = { mark: pendingMark instanceof Promise ? await pendingMark : pendingMark };
             const networkToken = connectivityGeneration;
             let raw;
