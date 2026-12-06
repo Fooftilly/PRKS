@@ -2,9 +2,9 @@
 """Run master's full CI on a schedule, only when something was merged since the last run.
 
 Pull requests already pass the full gates before they merge, so master no
-longer reruns them on every push. Once a night, ``master-ci.yml`` runs one job
-per workflow in ``WORKFLOWS``; each calls this script, which finds the last run
-of that workflow it started (a ``workflow_dispatch`` run on master by
+longer reruns them on every push. Once a night, one ``master-ci.yml`` job
+calls this script, which looks at each workflow in ``WORKFLOWS``: it finds the
+last run of that workflow it started (a ``workflow_dispatch`` run on master by
 ``github-actions[bot]``) and decides:
 
 - it tested an older commit, or there is none: start one;
@@ -13,17 +13,18 @@ of that workflow it started (a ``workflow_dispatch`` run on master by
 - it tested this commit and failed, timed out or was cancelled: start one
   again, so a flaky failure gets its retry and a real one keeps reporting.
 
-The job then waits for that run and fails when it fails, so the scheduled
-"Master CI after merges" run fails too and ``scheduled-report.yml`` opens
-(or updates, or closes) the issue "Scheduled check failing: Master CI after
-merges", naming the failed job, which names the workflow.
+The job then waits for every run it started or found and fails when any of
+them fails, so the scheduled "Master CI after merges" run fails too and
+``scheduled-report.yml`` opens (or updates, or closes) the issue "Scheduled
+check failing: Master CI after merges", naming each failed workflow and its
+run from this job's annotations (``ANNOTATION_TITLE``).
 
-On Monday night one more job starts each advisory scan in ``WEEKLY`` on
+On Monday night the same job starts each advisory scan in ``WEEKLY`` on
 master, without waiting for it, for the weekly CI report.
 
 Usage::
 
-    python scripts/ci/master_ci.py --workflow e2e-gate.yml [--dry-run]
+    python scripts/ci/master_ci.py --all [--dry-run]
     python scripts/ci/master_ci.py --weekly [--any-day] [--dry-run]
 """
 from __future__ import annotations
@@ -50,7 +51,7 @@ from scripts.ci.scheduled_report import Client, GitHubClient  # noqa: E402
 BRANCH = "master"
 DISPATCHER = "github-actions[bot]"
 # The full gates a merge could break, plus the scanners whose master results
-# pull requests are compared against. master-ci.yml runs one job for each.
+# pull requests are compared against.
 WORKFLOWS = (
     "e2e-gate.yml",
     "test-gate.yml",
@@ -188,14 +189,6 @@ def start(client: Client, workflow: str, known: set[int], body: dict[str, Any], 
         waited += 10
 
 
-def wait(client: Client, run: dict[str, Any], *,
-         sleep: Callable[[float], None] = time.sleep) -> dict[str, Any]:
-    while run.get("status") != "completed":
-        sleep(POLL_SECONDS)
-        run = client.request("GET", f"actions/runs/{run['id']}")
-    return run
-
-
 def _time(value: Any) -> datetime | None:
     try:
         return datetime.fromisoformat(str(value).replace("Z", "+00:00")) if value else None
@@ -203,15 +196,9 @@ def _time(value: Any) -> datetime | None:
         return None
 
 
-def run_workflow(client: Client, workflow: str, *, dry_run: bool = False,
-                 sleep: Callable[[float], None] = time.sleep, now: datetime | None = None) -> tuple[bool, str]:
-    """Bring ``workflow`` up to date with master's head. Returns (passed, message).
-
-    The head is read live, not from the scheduled run's own commit, because
-    a dispatch always runs on the branch's current head: deciding and
-    dispatching on the same commit keeps every job of one night on it.
-    """
-    head = master_head(client)
+def begin(client: Client, workflow: str, head: str, *, dry_run: bool = False,
+          sleep: Callable[[float], None] = time.sleep, now: datetime | None = None) -> tuple[dict[str, Any] | None, str]:
+    """Bring ``workflow`` toward master's ``head``: the run to wait for (None: nothing to wait for) and why."""
     runs = dispatched_runs(client, workflow)
     previous = runs[0] if runs else None
     action, reason = decide(previous, head)
@@ -220,16 +207,79 @@ def run_workflow(client: Client, workflow: str, *, dry_run: bool = False,
         if started and (now or datetime.now(UTC)) - started > timedelta(days=REFRESH_DAYS[workflow]):
             action, reason = "start", f"refreshing a pass older than {REFRESH_DAYS[workflow]} days"
     if dry_run or action == "done":
-        return True, f"{workflow}: {'would ' + action if dry_run else 'skipped'} ({reason})"
+        return None, f"{workflow}: {'would ' + action if dry_run else 'skipped'} ({reason})"
     run = previous if action == "wait" and previous else start(
         client, workflow, {r["id"] for r in runs}, dispatch_body(client, workflow), sleep=sleep)
-    print(f"{workflow}: {'waiting for' if action == 'wait' else 'started'} {run.get('html_url')} ({reason})",
-          flush=True)
-    run = wait(client, run, sleep=sleep)
-    conclusion = run.get("conclusion")
-    tested = str(run.get("head_sha"))
-    note = "" if tested == head else f" (master moved from {head[:8]} during the dispatch)"
-    return conclusion == "success", f"{workflow}: {conclusion} at {tested[:8]} {run.get('html_url')}{note}"
+    return run, f"{workflow}: {'waiting for' if action == 'wait' else 'started'} {run.get('html_url')} ({reason})"
+
+
+ANNOTATION_TITLE = "Master CI workflow"
+
+
+def annotate(message: str) -> None:
+    """An error annotation on this job: the failure report reads which workflows failed from it."""
+    data = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print(f"::error title={ANNOTATION_TITLE}::{data}", flush=True)
+
+
+def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: bool = False,
+            sleep: Callable[[float], None] = time.sleep, now: datetime | None = None) -> tuple[bool, list[str]]:
+    """Bring every workflow up to date with master's head, then wait for all. Returns (passed, messages).
+
+    The head is read live once, not from the scheduled run's own commit,
+    because a dispatch always runs on the branch's current head: deciding and
+    dispatching on the same commit keeps every workflow of one night on it.
+    """
+    head = master_head(client)
+    messages: list[str] = []
+    pending: dict[str, dict[str, Any]] = {}
+    finished: dict[str, str] = {}
+    passed = True
+
+    def finish(workflow: str, run: dict[str, Any]) -> None:
+        # Annotated as soon as it is seen: the job may time out waiting for the others.
+        nonlocal passed
+        conclusion = run.get("conclusion")
+        tested = str(run.get("head_sha"))
+        note = "" if tested == head else f" (master moved from {head[:8]} during the dispatch)"
+        finished[workflow] = f"{workflow}: {conclusion} at {tested[:8]} {run.get('html_url')}{note}"
+        if conclusion != "success":
+            passed = False
+            annotate(finished[workflow])
+
+    for workflow in workflows:
+        try:
+            run, message = begin(client, workflow, head, dry_run=dry_run, sleep=sleep, now=now)
+        except Exception as error:  # noqa: BLE001 - one workflow's failure must not stop the others
+            passed = False
+            message, run = f"{workflow}: could not start: {error}", None
+            annotate(message)
+        print(message, flush=True)
+        if run is None:
+            messages.append(message)
+        else:
+            pending[workflow] = run
+            if run.get("status") == "completed":
+                finish(workflow, run)
+    while len(finished) < len(pending):
+        sleep(POLL_SECONDS)
+        for workflow, run in pending.items():
+            if workflow not in finished:
+                try:
+                    pending[workflow] = client.request("GET", f"actions/runs/{run['id']}")
+                except Exception as error:  # noqa: BLE001 - one workflow's failure must not stop the others
+                    pending[workflow] = dict(run, status="completed", conclusion=f"unknown ({error})")
+                if pending[workflow].get("status") == "completed":
+                    finish(workflow, pending[workflow])
+    messages += [finished[workflow] for workflow in pending]
+    return passed, messages
+
+
+def run_workflow(client: Client, workflow: str, *, dry_run: bool = False,
+                 sleep: Callable[[float], None] = time.sleep, now: datetime | None = None) -> tuple[bool, str]:
+    """:func:`run_all` for one workflow (a release gate job). Returns (passed, message)."""
+    passed, messages = run_all(client, (workflow,), dry_run=dry_run, sleep=sleep, now=now)
+    return passed, messages[0]
 
 
 def start_weekly(client: Client, workflow: str, *, dry_run: bool = False,
@@ -255,7 +305,7 @@ def weekly_scans(client: Client, today: date, *, any_day: bool = False, dry_run:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     which = parser.add_mutually_exclusive_group(required=True)
-    which.add_argument("--workflow", choices=WORKFLOWS)
+    which.add_argument("--all", action="store_true", help="start and wait for every full workflow")
     which.add_argument("--weekly", action="store_true", help="start the advisory scans on master on Monday")
     parser.add_argument("--any-day", action="store_true", help="with --weekly: start them whatever the day")
     parser.add_argument("--dry-run", action="store_true", help="print the decision, start nothing")
@@ -268,8 +318,7 @@ def main(argv: list[str] | None = None) -> int:
         today = datetime.now(ZoneInfo(WEEKLY_ZONE)).date()
         passed, messages = True, weekly_scans(client, today, any_day=args.any_day, dry_run=args.dry_run)
     else:
-        passed, message = run_workflow(client, args.workflow, dry_run=args.dry_run)
-        messages = [message]
+        passed, messages = run_all(client, dry_run=args.dry_run)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     for message in messages:
         print(message)
