@@ -3464,7 +3464,7 @@
                      * The detail this device holds names some, and every cached
                      * Work that shows this playlist names itself: the detail may
                      * be gone or older than a video's move into it. */
-                    const members = await playlistMembers(id, held, ['work']);
+                    const members = await playlistMembers(id, held, ['work'], true);
                     /* A failed read is not "no Work shows it". */
                     let worksDropped = !!members;
                     /* Each is fenced before it is deleted: a Work read that
@@ -3472,9 +3472,6 @@
                      * it, and one that could not be deleted is served by no read
                      * before the retry. */
                     for (const workId of members || []) {
-                        /* The detail may be older than a move out of this playlist. */
-                        const work = await store.getEntity('work', workId).catch(function () { return null; });
-                        if (work && work.value && (work.value.playlist_id || null) !== id) continue;
                         if (!await dropUnprovenEntity('work', workId)) worksDropped = false;
                     }
                     if (members && members.size) {
@@ -3647,13 +3644,16 @@
             /** The videos a Playlist holds, as far as this device's cache knows:
              * those its cached detail lists, and every cached record of `kinds`
              * that names the Playlist itself. The detail may be gone, or older
-             * than a video's move into it. Null when a cache read failed.
+             * than a video's move into it. Null when a cache read failed. With
+             * `skipMoved`, a listed video whose cached record of `kinds` names
+             * another playlist, or none, is left out: the detail predates its move.
              * @param {string} id
              * @param {PrksEntityEnvelope | null | undefined} held
              * @param {readonly string[]} kinds
+             * @param {boolean} [skipMoved]
              * @returns {Promise<Set<string> | null>}
              */
-            async function playlistMembers(id, held, kinds) {
+            async function playlistMembers(id, held, kinds, skipMoved) {
                 const items = held && held.value && isList(held.value.items) ? held.value.items : [];
                 const members = new Set(items.map(item => (isRow(item) ? item.id : null))
                     .filter(isId));
@@ -3663,7 +3663,9 @@
                     const rows = await db.getEntitiesByKind(kinds[i]).catch(function () { return null; });
                     if (!Array.isArray(rows)) return null;
                     rows.forEach(function (row) {
-                        if (row && row.value && row.value.playlist_id === id) members.add(row.id);
+                        if (!row || !row.value) return;
+                        if (row.value.playlist_id === id) members.add(row.id);
+                        else if (skipMoved) members.delete(row.id);
                     });
                 }
                 return members;
