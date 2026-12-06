@@ -1330,12 +1330,14 @@ async function mergeRepairDiscoveryGatesTheCache() {
     slow.offline.noteRequestFailure();
     const read = slow.offline.readThroughEntity('work', 'W', '/api/test/W', {}).catch(() => null);
     await later();
+    const other = slow.offline.peekEntity('work', 'X');
     slow.timeout();
-    assert.equal(await peek, null, 'a slow listing does not let peek serve the cache');
-    assert.notEqual((await read || {}).source, 'cache', 'nor an offline fallback');
+    assert.notEqual((await read || {}).source, 'cache', 'a slow listing does not let an offline fallback serve');
     answer(pendingRepairs);
+    assert.equal(await peek, null, 'a peek waits for the listing, which fences the merged Work');
+    assert.equal((await other || {}).title, 'Unrelated', 'and then serves the rest');
     await later();
-    assert.equal(await slow.offline.peekEntity('work', 'W'), null, 'the late listing fences the merged Work');
+    assert.equal(await slow.offline.peekEntity('work', 'W'), null, 'the merged Work stays fenced');
     assert.equal((await slow.offline.peekEntity('work', 'X') || {}).title, 'Unrelated', 'and lets the rest serve');
 
     let lists = 0;

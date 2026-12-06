@@ -800,7 +800,8 @@
          */
         async function peekEntity(kind, id) {
             if (!store || typeof store.getEntity !== 'function') return null;
-            const repairing = checkMergeRepairs();
+            /* A peek has no network to fall back on: a slow listing is not an absent entity. */
+            const repairing = checkMergeRepairs(true);
             const known = repairing ? await repairing : true;
             if (!known || isEntityIneligible(kind, id)) return null;
             const generation = currentEntityGeneration(kind, id);
@@ -5631,9 +5632,10 @@
          * elsewhere. Resolves true once that is done; false while the listing
          * is still running after the watermark timeout, or failed. The cache
          * is not served on false. Null when there is no record store.
+         * @param {boolean} [untimed] wait for the listing however long it takes
          * @returns {Promise<boolean> | null}
          */
-        function checkMergeRepairs() {
+        function checkMergeRepairs(untimed) {
             const repairs = mergeRepairs();
             if (!repairs || typeof repairs.list !== 'function') return null;
             if (!repairsListing) {
@@ -5671,6 +5673,7 @@
                     return false;
                 });
             }
+            if (untimed) return repairsListing;
             /** @type {number | null} */
             let timer = null;
             /** @type {Promise<boolean>} */
