@@ -9,6 +9,7 @@ import ShellIcon from './ShellIcon.vue'
 
 const chrome = useAppChrome()
 
+const menuOpen = ref(false)
 const chevron = ref<HTMLButtonElement | null>(null)
 const split = ref<HTMLElement | null>(null)
 const shortcutHint = computed(paletteShortcutHint)
@@ -56,6 +57,20 @@ function onCloseAutoFocus(event: Event): void {
   event.preventDefault()
   chevron.value?.focus({ preventScroll: true })
   window.openModal?.(modalId)
+}
+
+/**
+ * The menu is portaled to the body, so Tab acts as if it sat right after the
+ * chevron (APG menu): Shift+Tab lands on the chevron, Tab moves on from it.
+ */
+function onMenuKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return
+  // Reka keeps Tab inside an open menu.
+  event.stopPropagation()
+  chevron.value?.focus({ preventScroll: true })
+  if (!event.shiftKey) return
+  event.preventDefault()
+  menuOpen.value = false
 }
 
 function openPalette(): void {
@@ -120,7 +135,7 @@ function openSyncDiagnostics(): void {
         <ShellIcon class="ribbon-btn__icon" name="plus" size="ribbon" />
         <span class="ribbon-btn__label">{{ t('shell.ribbon.newFile') }}</span>
       </PrksButton>
-      <DropdownMenuRoot :modal="false">
+      <DropdownMenuRoot v-model:open="menuOpen" :modal="false">
         <DropdownMenuTrigger as-child>
           <button
             ref="chevron"
@@ -144,6 +159,7 @@ function openSyncDiagnostics(): void {
             :collision-padding="8"
             @open-auto-focus="onOpenAutoFocus"
             @close-auto-focus="onCloseAutoFocus"
+            @keydown.capture="onMenuKeydown"
           >
             <DropdownMenuItem
               v-for="action in CREATE_ACTIONS"

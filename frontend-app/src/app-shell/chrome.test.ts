@@ -258,6 +258,39 @@ describe('app chrome presentation', () => {
     expect(modals).toEqual(['work-modal', 'folder-modal'])
   })
 
+  it('moves Tab on from the chevron and Shift+Tab back to it', async () => {
+    const modals: string[] = []
+    window.openModal = (id) => {
+      modals.push(id)
+    }
+    const chevron = await pointerOpen()
+    const next = document.createElement('button')
+    document.body.appendChild(next)
+    const item = document.activeElement
+    expect(item?.getAttribute('data-create-id')).toBe('new-file')
+
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    item?.dispatchEvent(tab)
+    // The browser's own Tab step starts from the chevron.
+    expect(tab.defaultPrevented).toBe(false)
+    expect(document.activeElement).toBe(chevron)
+    next.focus()
+    await settle()
+    expect(createMenu()).toBeNull()
+    expect(document.activeElement).toBe(next)
+
+    await pointerOpen()
+    expect(document.activeElement?.getAttribute('data-create-id')).toBe('new-file')
+    const shiftTab = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true })
+    document.activeElement?.dispatchEvent(shiftTab)
+    await settle()
+    expect(shiftTab.defaultPrevented).toBe(true)
+    expect(createMenu()).toBeNull()
+    expect(document.activeElement).toBe(chevron)
+    expect(chevron.getAttribute('aria-expanded')).toBe('false')
+    expect(modals).toEqual([])
+  })
+
   it('leaves keys outside the create menu alone and closes when focus leaves it', async () => {
     const modals: string[] = []
     window.openModal = (id) => {
