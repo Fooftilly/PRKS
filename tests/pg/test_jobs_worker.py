@@ -211,8 +211,8 @@ class IdleTickTests(WorkerTestCase):
 class PruneTests(WorkerTestCase):
     def finished(self, state: str, days: float) -> Any:
         rows = self.run_sql(
-            "INSERT INTO prks.jobs (kind, state, finished_at) "
-            "VALUES ('test.old', %s, CASE WHEN %s THEN now() - make_interval(secs => %s) END) RETURNING id",
+            "INSERT INTO prks.jobs (kind, state, attempts, finished_at) "
+            "VALUES ('test.old', %s, 1, CASE WHEN %s THEN now() - make_interval(secs => %s) END) RETURNING id",
             (state, state in ("succeeded", "failed", "cancelled"), days * 86400),
         )
         return rows[0]["id"]
@@ -422,7 +422,7 @@ class GracefulStopTests(WorkerTestCase):
                 row = self.row(job_id)  # type: ignore[arg-type]
                 self.assertEqual((row["state"], row["attempts"], row["last_error"]), ("running", 1, None))
                 self.assertEqual(self.effects(), [])
-                self.run_sql("UPDATE prks.jobs SET state = 'cancelled', finished_at = now() WHERE state = 'running'")
+                self.run_sql("UPDATE prks.jobs SET state = 'cancelled', lease_id = NULL, locked_by = NULL, locked_until = NULL, finished_at = now() WHERE state = 'running'")
 
     def test_sigterm_lets_the_running_job_finish_then_the_process_exits(self) -> None:
         go_file = os.path.join(self.tmp_dir(), "go")

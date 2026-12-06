@@ -128,7 +128,8 @@ class MaintenanceApiTests(unittest.TestCase):
             lines.append(line)
             if len(lines) == 50:  # far past any old deadline in polls: the worker finishes
                 with psycopg.connect(self.harness.fixture_conninfo(self.db_name), autocommit=True) as conn:
-                    conn.execute("UPDATE prks.jobs SET state = 'succeeded', progress = %s::jsonb"
+                    conn.execute("UPDATE prks.jobs SET state = 'succeeded', attempts = GREATEST(attempts, 1), lease_id = NULL,"
+                               " locked_by = NULL, locked_until = NULL, finished_at = now(), progress = %s::jsonb"
                                " WHERE library_id = %s AND kind = 'backup.create'",
                                (json.dumps({"backup_run": str(run)}), ctx.library_id))
 
