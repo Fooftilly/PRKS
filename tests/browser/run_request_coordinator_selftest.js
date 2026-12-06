@@ -150,6 +150,7 @@ function makeCoordinator(extra) {
         setTimeout: extra.setTimeout,
         clearTimeout: extra.clearTimeout,
         readHeaderTimeoutMs: extra.readHeaderTimeoutMs,
+        online: extra.online,
     });
     coord.__now = function (v) {
         nowMs = v;
@@ -739,7 +740,7 @@ async function testRetry() {
     );
     record('exhausted retry still three attempts', max.calls.length === 3, 'calls=' + max.calls.length);
 
-    async function noRetry(name, factory, method) {
+    async function noRetry(name, factory, method, online) {
         const calls = [];
         const fetchImpl = function (url, init) {
             calls.push(1);
@@ -750,6 +751,7 @@ async function testRetry() {
             sleep: function () {
                 throw new Error('sleep should not run');
             },
+            online: online,
         });
         const opts = method ? { method: method, body: '{}' } : {};
         try {
@@ -775,6 +777,16 @@ async function testRetry() {
             return Promise.reject(new TypeError('network'));
         },
         'POST'
+    );
+    await noRetry(
+        'a network error while the browser is offline does not retry',
+        function () {
+            return Promise.reject(new TypeError('network'));
+        },
+        undefined,
+        function () {
+            return false;
+        }
     );
     await noRetry(
         'PATCH does not retry',

@@ -93,6 +93,10 @@
         return Math.random();
     }
 
+    function defaultOnline() {
+        return typeof navigator === 'undefined' || navigator.onLine !== false;
+    }
+
     function defaultSleep(ms, signal) {
         return new Promise(function (resolve, reject) {
             if (signal && signal.aborted) {
@@ -447,6 +451,7 @@
         const now = options.now || defaultNow;
         const sleep = options.sleep || defaultSleep;
         const random = options.random || defaultRandom;
+        const online = options.online || defaultOnline;
         const origin = options.origin || defaultOrigin();
         const setTimer = options.setTimeout || (typeof setTimeout === 'function' ? setTimeout : null);
         const clearTimer = options.clearTimeout || (typeof clearTimeout === 'function' ? clearTimeout : null);
@@ -729,7 +734,8 @@
                 } catch (err) {
                     if (prksIsAbortError(err) || signal.aborted) throw makeAbortError();
                     lastError = err;
-                    if (retryEnabled && isRetryableNetworkError(err) && attempt < PRKS_REQUEST_RETRY_MAX) {
+                    // A browser without a network fails a retry too, only later.
+                    if (retryEnabled && isRetryableNetworkError(err) && attempt < PRKS_REQUEST_RETRY_MAX && online()) {
                         counts.retries += 1;
                         attempt += 1;
                         const delay = jitteredDelay(PRKS_REQUEST_RETRY_DELAYS_MS[attempt - 1] || 750, random);
