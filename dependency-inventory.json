@@ -471,6 +471,20 @@
       "notes": "P3 annotation popup position and collision only. Does not own annotation state, selection, lifecycle, persistence, or the viewer."
     },
     {
+      "name": "reka-ui",
+      "scope": "build",
+      "authoritative_source": "frontend-app/package.json -> dependencies.reka-ui",
+      "manifest": "frontend-app/package.json",
+      "lockfile": "frontend-app/package-lock.json",
+      "generated_assets": [
+        "frontend/vue/prks-vue.js"
+      ],
+      "version_metadata": null,
+      "exact_installed_version_check": false,
+      "dependabot_monitored": true,
+      "notes": "#1698 accessible Vue primitives, adopted per primitive (create menu: DropdownMenu). Owns keyboard, focus and dismissal mechanics only; PRKS keeps actions, dialog opening and focus return. Its nested @vueuse/core 14 copy goes with reka-ui 3."
+    },
+    {
       "name": "i18next",
       "scope": "build",
       "authoritative_source": "frontend-app/package.json -> dependencies.i18next",
