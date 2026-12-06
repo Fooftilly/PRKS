@@ -358,6 +358,40 @@ async function aReadAfterSeveralOfThisTabsSweepsIsCached() {
         'a read sent after two drops of its Work is cached');
 }
 
+/* Tab B sweeps the Works twice and reads a Work; both sweeps are still
+ * pending when the read begins. Between the two sweeps, tab A writes the
+ * Work; the second sweep deletes it. B's answer is older than A's write and
+ * MUST NOT be cached. */
+async function aWriteBetweenTwoSweepsStillRefusesAnOlderRead() {
+    const world = await browser();
+    const path = '/api/works/' + WORK;
+    world.server.routes[path] = workBody('A', 1);
+    const a = world.fastTab();
+    const b = world.slowTab();
+    const gates = [];
+    const sweep = b.cache.deleteEntitiesByKind;
+    b.cache.deleteEntitiesByKind = (kind, id) => new Promise(open => gates.push(open))
+        .then(() => sweep(kind, id));
+    b.offline.markDomainChanged('works', { entityKinds: ['work'] });
+    b.offline.markDomainChanged('works', { entityKinds: ['work'] });
+    const reading = b.offline.readThroughEntity('work', WORK, path, { domain: 'works' });
+    await settle();
+    assert.equal(gates.length, 2, 'both sweeps wait');
+    gates[0]();
+    await settle();
+    assert.equal(await a.cache.putEntity('work', WORK, workBody('B', 2), '', null), true);
+    gates[1]();
+    await settle();
+    assert.equal(await a.cache.getEntity('work', WORK), null, 'the second sweep deleted the write');
+    await world.release();
+    await reading;
+    await settle();
+    assert.equal(await a.cache.getEntity('work', WORK), null, 'the older answer is refused');
+    const opened = await world.offlineTab().offline.readThroughEntity('work', WORK, path,
+        { preferCacheWhenOffline: true }).catch(() => null);
+    assert.notEqual(opened && opened.source, 'cache', 'a fresh offline tab does not read the older answer');
+}
+
 /* A Work refresh after a mutation is a server read too. Tab A's refresh
  * began first and answers revision 1; tab B's later read answers revision
  * 2. Whichever order they store in, the cache keeps revision 2. */
@@ -416,6 +450,7 @@ async function main() {
     await aReadAfterThisTabsSweepIsCached();
     await aReadAfterThisTabsEntityDropIsCached();
     await aReadAfterSeveralOfThisTabsSweepsIsCached();
+    await aWriteBetweenTwoSweepsStillRefusesAnOlderRead();
     await aWorkRefreshIsAServerRead();
     await aRefusedReadKeepsTheDropHidden();
     console.log('All ' + checks + ' cache publication ACK ordering checks passed');
