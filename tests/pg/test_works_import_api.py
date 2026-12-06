@@ -256,9 +256,9 @@ class ImportIsolationTests(WorksFacadeTestCase):
         key = str(uuid.uuid4())
         created = bib_import.commit(self.db, self.ctx, request, test_key(_IMPORT_ROUTE, key, request))
         with facade_context.acting_as(self.other_actor().context):
-            self.assertEqual(request_outcomes.close_request(self.db, self.ctx, key),
+            self.assertEqual(request_outcomes.close_request(self.db, self.ctx, key)[0],
                              {"request_key": key, "outcome": "closed"})
-        self.assertEqual(request_outcomes.close_request(self.db, self.ctx, key),
+        self.assertEqual(request_outcomes.close_request(self.db, self.ctx, key)[0],
                          {"request_key": key, "outcome": "committed", "route": _IMPORT_ROUTE, "response": created})
 
     def test_a_duplicate_request_waits_for_the_first_and_answers_its_works(self) -> None:

@@ -177,14 +177,32 @@ def held(db: Database, ctx: RequestContext, key: str) -> AbstractContextManager[
     return db.session_lock(f"prks.request_key:{ctx.library_id}:{key}")
 
 
-def recall(db: Database, ctx: RequestContext, key: RequestKey) -> None:
-    """Load ``key``'s recorded answer into it; refuse a closed or reused key. An unused key changes nothing."""
+def _read(db: Database, ctx: RequestContext, key: str) -> tuple[Optional[dict[str, Any]], int]:
+    """``key``'s row in any epoch and maintenance state, and the epoch of the snapshot that read it."""
     if ctx.user_id is None:
         raise RequestKeyReused()
-    row = library_query(db, ctx, lambda scope: scope.execute(_RECORDED, {"request_key": key.key}).fetchone(),
-                        capability=Capability.EDIT_LIBRARY)
+
+    def read(scope: LibraryScope) -> tuple[Optional[dict[str, Any]], int]:
+        row = scope.execute(_RECORDED, {"request_key": key}).fetchone()
+        return (None if row is None else dict(row)), scope.epoch
+
+    return library_query(db, ctx, read, capability=Capability.EDIT_LIBRARY)
+
+
+def recall(db: Database, ctx: RequestContext, key: RequestKey) -> int:
+    """Load ``key``'s recorded answer into it; refuse a closed or reused key. The snapshot's epoch.
+
+    An unused key changes nothing.
+    """
+    row, epoch = _read(db, ctx, key.key)
     if row is not None:
-        _replay(dict(row), ctx, key)
+        _replay(row, ctx, key)
+    return epoch
+
+
+def fence(db: Database, ctx: RequestContext) -> int:
+    """The Library epoch, once ``ctx.epoch`` is current and no maintenance runs; else the command's refusal."""
+    return library_command(db, ctx, Capability.EDIT_LIBRARY, lambda scope: scope.epoch)
 
 
 def keyed(scope: LibraryScope, ctx: RequestContext, key: RequestKey,
@@ -207,7 +225,10 @@ def close(scope: LibraryScope, ctx: RequestContext, key: str) -> dict[str, Any]:
         raise RequestKeyReused()
     if scope.execute(_CLOSE, {"request_key": key, "user_id": ctx.user_id}).fetchone() is not None:
         return {"request_key": key, "outcome": "closed"}
-    row = _recorded(scope, key)
+    return _closed_answer(_recorded(scope, key), ctx, key)
+
+
+def _closed_answer(row: dict[str, Any], ctx: RequestContext, key: str) -> dict[str, Any]:
     if row["user_id"] != ctx.user_id:
         raise RequestKeyReused()
     if row["outcome"] == "closed":
@@ -215,12 +236,17 @@ def close(scope: LibraryScope, ctx: RequestContext, key: str) -> dict[str, Any]:
     return {"request_key": key, "outcome": "committed", "route": row["route"], "response": row["response"]}
 
 
-def close_request(db: Database, ctx: RequestContext, key: str) -> dict[str, Any]:
-    """:func:`close` in its own transaction, once no request holds ``key``.
+def close_request(db: Database, ctx: RequestContext, key: str) -> tuple[dict[str, Any], int]:
+    """:func:`close` once no request holds ``key``; the answer and the epoch it was decided in.
 
     The key is held before a pooled connection is borrowed, as a keyed route
     holds it, so a close never waits for the key while it holds the
-    connection the request needs to commit.
+    connection the request needs to commit. A recorded outcome is read and
+    answered in any epoch; only the ``closed`` row a close inserts meets the
+    epoch fence.
     """
     with held(db, ctx, key):
-        return library_command(db, ctx, Capability.EDIT_LIBRARY, lambda scope: close(scope, ctx, key))
+        row, epoch = _read(db, ctx, key)
+        if row is not None:
+            return _closed_answer(row, ctx, key), epoch
+        return library_command(db, ctx, Capability.EDIT_LIBRARY, lambda scope: (close(scope, ctx, key), scope.epoch))

@@ -284,10 +284,10 @@ def dispatch(request: Request) -> Response:
         return refused
     if not request.path.startswith("/api/"):
         return _public(request)
-    admitted = _admit(request)
+    found = request.app.routes.resolve(request.method, request.path)
+    admitted = _admit(request, isinstance(found, Match) and found.route.recalls_outcome)
     if admitted is not None:
         return admitted
-    found = request.app.routes.resolve(request.method, request.path)
     if not isinstance(found, Match):
         if found.allowed:
             answer = error_response(405, "Method Not Allowed")
@@ -317,7 +317,7 @@ def _is_api_pattern(pattern: str) -> bool:
     return pattern == "/api" or pattern.startswith("/api/")
 
 
-def _admit(request: Request) -> Optional[Response]:
+def _admit(request: Request, recalls_outcome: bool = False) -> Optional[Response]:
     """Authentication admission for an ``/api/`` request (L-ID-1 #626).
 
     ``None`` to run the route, with ``request.context`` and the epoch set;
@@ -358,6 +358,7 @@ def _admit(request: Request) -> Optional[Response]:
         parse_origin=parse_request_origin,
         read_json=read_json,
         route_fences_epoch=True,
+        recalls_outcome=recalls_outcome,
     )
     app = request.app
     if app.setup is not None:
@@ -407,18 +408,21 @@ def _run(request: Request, found: Match) -> Response:
 def run_keyed(request: Request, found: Match) -> Response:
     """The keyed route's answer, run while its key is held, so an overlapping duplicate waits and replays.
 
-    A recorded answer is returned before the route runs: a replay validates
-    nothing and prepares nothing, so a state change since the commit (such as
-    maintenance) cannot refuse it.
+    Admission left the epoch fence here. A recorded answer is returned
+    before it, in the epoch of the snapshot that read it: a replay validates
+    nothing and prepares nothing, so maintenance or a restore since the commit
+    cannot refuse it. An unused key meets the fence before the route runs.
     """
     from backend.domain import request_outcomes
 
     key = read_request_key(request, found.route.pattern)
     db, ctx = request.actor
     with request_outcomes.held(db, ctx, key.key):
-        request_outcomes.recall(db, ctx, key)
+        epoch = request_outcomes.recall(db, ctx, key)
         if key.recorded is not None:
+            request.library_epoch = epoch
             return json_response(request, 200, key.recorded)
+        request.library_epoch = request_outcomes.fence(db, ctx)
         return found.route.handler(request)
 
 

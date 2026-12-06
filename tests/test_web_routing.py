@@ -260,7 +260,8 @@ class KeyedDispatchTests(unittest.TestCase):
     """The dispatcher reads a keyed route's key and refuses a success that recorded no outcome."""
 
     def setUp(self) -> None:
-        for patch in (mock.patch("backend.domain.request_outcomes.recall"),
+        for patch in (mock.patch("backend.domain.request_outcomes.recall", return_value=1),
+                      mock.patch("backend.domain.request_outcomes.fence", return_value=1),
                       mock.patch("backend.domain.request_outcomes.held", return_value=contextlib.nullcontext()),
                       mock.patch.object(Request, "actor", new_callable=mock.PropertyMock, return_value=(None, None))):
             patch.start()
@@ -301,13 +302,15 @@ class KeyedDispatchTests(unittest.TestCase):
     def test_a_recorded_answer_is_returned_before_the_route_runs(self) -> None:
         from backend.domain import request_outcomes
 
-        def recorded(_db: Any, _ctx: Any, key: Any) -> None:
+        def recorded(_db: Any, _ctx: Any, key: Any) -> int:
             key.claimed, key.replayed, key.recorded = True, True, {"id": "W1"}
+            return 7
 
         handler = mock.Mock(side_effect=AssertionError("the route ran on a replay"))
-        with mock.patch.object(request_outcomes, "recall", side_effect=recorded):
-            res, _request = self.run_keyed(handler, "00000000-0000-4000-8000-000000000001")
-        self.assertEqual((res.status, json.loads(res.body)), (200, {"id": "W1"}))
+        with mock.patch.object(request_outcomes, "recall", side_effect=recorded), \
+                mock.patch.object(request_outcomes, "fence", side_effect=AssertionError("fenced a replay")):
+            res, request = self.run_keyed(handler, "00000000-0000-4000-8000-000000000001")
+        self.assertEqual((res.status, json.loads(res.body), request.library_epoch), (200, {"id": "W1"}, 7))
         handler.assert_not_called()
 
     def test_the_key_names_the_path_parameters(self) -> None:

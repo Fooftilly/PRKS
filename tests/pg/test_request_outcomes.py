@@ -69,6 +69,45 @@ class RequestOutcomeTests(ServerApiTestCase):
                 other.join(60)
         return answers["first"], answers["second"]
 
+    def stale(self, method: str, path: str, epoch: int, key: str = "", body: Any = None) -> Any:
+        headers = [(_KEY, key)] if key else None
+        return self.call(method, path, body=body, cookies=self.cookies, epoch=epoch, headers=headers)
+
+    def assert_refused(self, res: Any, status: int, code: str) -> None:
+        self.assertEqual(self.refused(res, status)["error"], code)
+
+    def test_a_recorded_outcome_answers_during_maintenance(self) -> None:
+        key = str(uuid.uuid4())
+        work_id = self.ok(self.create(key))["id"]
+        self.sql("UPDATE prks.libraries SET maintenance = 'restore', maintenance_run = gen_random_uuid()")
+        self.assertEqual(self.ok(self.create(key))["id"], work_id)
+        self.assertEqual(self.ok(self.close(key))["outcome"], "committed")
+        unused = str(uuid.uuid4())
+        self.assert_refused(self.create(unused, "During"), 503, "MAINTENANCE")
+        self.assert_refused(self.close(unused), 503, "MAINTENANCE")
+        self.sql("UPDATE prks.libraries SET maintenance = NULL, maintenance_run = NULL")
+        self.assertEqual(self.works(), ["Keyed"])
+        self.assertEqual(self.ok(self.close(unused))["outcome"], "closed")
+
+    def test_a_recorded_outcome_survives_an_epoch_change_and_an_unused_key_is_fenced(self) -> None:
+        key = str(uuid.uuid4())
+        acted_on = self.library_epoch()
+        work_id = self.ok(self.create(key))["id"]
+        self.sql("UPDATE prks.libraries SET epoch = epoch + 1")  # a restore that kept the outcome row
+        replay = self.stale("POST", "/api/works", acted_on, key, {"title": "Keyed"})
+        self.assertEqual(self.ok(replay)["id"], work_id)
+        self.assertEqual(replay.header("PRKS-Library-Epoch"), [str(acted_on + 1)])
+        closed = self.stale("POST", f"/api/request-outcomes/{key}/close", acted_on)
+        self.assertEqual(self.ok(closed)["outcome"], "committed")
+        self.assertEqual(closed.header("PRKS-Library-Epoch"), [str(acted_on + 1)])
+        unused = str(uuid.uuid4())
+        self.assert_refused(self.stale("POST", "/api/works", acted_on, unused, {"title": "Old"}),
+                            409, "LIBRARY_EPOCH_CHANGED")
+        self.assert_refused(self.stale("POST", f"/api/request-outcomes/{unused}/close", acted_on),
+                            409, "LIBRARY_EPOCH_CHANGED")
+        self.assertEqual(self.works(), ["Keyed"])
+        self.assertEqual(self.ok(self.close(unused))["outcome"], "closed")
+
     def test_the_key_lock_leaves_a_pool_of_one_to_the_request(self) -> None:
         db = self.open_db(pool_max=1)
         with db.session_lock("prks.request_key:test"):
@@ -102,7 +141,7 @@ class RequestOutcomeTests(ServerApiTestCase):
             first.start()
             self.assertTrue(holding.wait(30))
             closing = threading.Thread(target=lambda: answers.__setitem__(
-                "close", request_outcomes.close_request(db, ctx, key)))
+                "close", request_outcomes.close_request(db, ctx, key)[0]))
             closing.start()
             try:
                 self.wait_for_key_waiter()

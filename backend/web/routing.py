@@ -111,6 +111,11 @@ class Route:
     body: Optional[Body] = None
     contract: Optional[Operation] = field(default=None, compare=False)
     outcome: Optional[Outcome] = None
+    recalls_outcome: bool = False
+    """Admission leaves the epoch fence to the route, which answers a recorded outcome first.
+
+    Always true for a ``KEYED`` route: a recorded outcome is final, and a
+    restore keeps it, so maintenance or an epoch change must not hide it."""
     segments: tuple[Segment, ...] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -120,6 +125,8 @@ class Route:
             raise ValueError(f"{self.method} {self.pattern}: a mutation route declares its outcome, no other route does")
         if self.body is None:
             object.__setattr__(self, "body", Body.JSON if self.method in _BODY_METHODS else Body.NONE)
+        if self.outcome is Outcome.KEYED:
+            object.__setattr__(self, "recalls_outcome", True)
 
     @property
     def body_kind(self) -> Body:
@@ -164,8 +171,9 @@ class Route:
 
 
 def route(method: str, pattern: str, handler: Handler, body: Optional[Body] = None, *,
-          contract: Optional[Operation] = None, outcome: Optional[Outcome] = None) -> Route:
-    return Route(method, pattern, handler, body, contract, outcome)
+          contract: Optional[Operation] = None, outcome: Optional[Outcome] = None,
+          recalls_outcome: bool = False) -> Route:
+    return Route(method, pattern, handler, body, contract, outcome, recalls_outcome)
 
 
 @dataclass(frozen=True)

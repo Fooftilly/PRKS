@@ -143,7 +143,9 @@ class OpenApiDocumentTests(unittest.TestCase):
             with self.subTest(method=method, path=path):
                 if epoch_fenced(method.upper(), path):
                     self.assertIn("PRKS-Library-Epoch", headers)
-                    self.assertEqual(headers["PRKS-Library-Epoch"]["required"], path != "/api/sync/operations")
+                    answers_first = (path in {"/api/sync/operations", "/api/request-outcomes/{request_key}/close"}
+                                     or "PRKS-Request-Key" in headers)
+                    self.assertEqual(headers["PRKS-Library-Epoch"]["required"], not answers_first)
                 else:
                     self.assertNotIn("PRKS-Library-Epoch", headers)
 

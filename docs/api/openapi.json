@@ -4820,13 +4820,13 @@
           {
             "name": "PRKS-Library-Epoch",
             "in": "header",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "pattern": "^[1-9][0-9]{0,18}$",
               "description": "1 to 9223372036854775807, in decimal."
             },
-            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+            "description": "The Library epoch the client acted on. A request without it, or with another epoch, is refused unless its key has a recorded outcome, which is answered in any epoch."
           },
           {
             "name": "PRKS-Request-Key",
@@ -7794,13 +7794,13 @@
           {
             "name": "PRKS-Library-Epoch",
             "in": "header",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "pattern": "^[1-9][0-9]{0,18}$",
               "description": "1 to 9223372036854775807, in decimal."
             },
-            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+            "description": "The Library epoch the client acted on. A request without it, or with another epoch, is refused unless its key has a recorded outcome, which is answered in any epoch."
           }
         ],
         "responses": {
@@ -9659,13 +9659,13 @@
           {
             "name": "PRKS-Library-Epoch",
             "in": "header",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "pattern": "^[1-9][0-9]{0,18}$",
               "description": "1 to 9223372036854775807, in decimal."
             },
-            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+            "description": "The Library epoch the client acted on. A request without it, or with another epoch, is refused unless its key has a recorded outcome, which is answered in any epoch."
           },
           {
             "name": "PRKS-Request-Key",
@@ -9873,13 +9873,13 @@
           {
             "name": "PRKS-Library-Epoch",
             "in": "header",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "pattern": "^[1-9][0-9]{0,18}$",
               "description": "1 to 9223372036854775807, in decimal."
             },
-            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+            "description": "The Library epoch the client acted on. A request without it, or with another epoch, is refused unless its key has a recorded outcome, which is answered in any epoch."
           },
           {
             "name": "PRKS-Request-Key",
@@ -11290,13 +11290,13 @@
           {
             "name": "PRKS-Library-Epoch",
             "in": "header",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "pattern": "^[1-9][0-9]{0,18}$",
               "description": "1 to 9223372036854775807, in decimal."
             },
-            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+            "description": "The Library epoch the client acted on. A request without it, or with another epoch, is refused unless its key has a recorded outcome, which is answered in any epoch."
           },
           {
             "name": "PRKS-Request-Key",

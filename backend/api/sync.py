@@ -55,7 +55,8 @@ def close_request(req: Request) -> Response:
     key = request_outcomes.parse_key(req.params["request_key"])
     if key is None:
         return json_response(req, 400, {"error": "request_key must be a UUID", "code": "invalid_request"})
-    return json_response(req, 200, request_outcomes.close_request(*req.actor, key))
+    answer, req.library_epoch = request_outcomes.close_request(*req.actor, key)
+    return json_response(req, 200, answer)
 
 
 ROUTES = (
@@ -68,7 +69,7 @@ ROUTES = (
         request=body(SyncOperation),
         description="The operation, its effects and its ledger row commit in one transaction.")),
     route("POST", "/api/request-outcomes/{request_key}/close", close_request, Body.NONE,
-          outcome=Outcome.IDEMPOTENT, contract=Operation(
+          outcome=Outcome.IDEMPOTENT, recalls_outcome=True, contract=Operation(
         "closeRequest", "Learn a keyed request's final outcome; it can no longer run", "sync",
         {200: ok(RequestOutcome, "``committed`` with the answer when the request committed first, else ``closed``."),
          400: error("Not a UUID (invalid_request)."),

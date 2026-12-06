@@ -294,7 +294,7 @@ class RequestKeyTests(PersonMergeTestCase):
     """The merge is a keyed request: its outcome row commits with it (#822)."""
 
     def close(self, key: str) -> dict[str, Any]:
-        return request_outcomes.close_request(self.db, self.ctx, key)
+        return request_outcomes.close_request(self.db, self.ctx, key)[0]
 
     def test_a_closed_key_never_merges(self) -> None:
         source, target = self.person("Ann", "Lee"), self.person("Ann", "Leigh")

@@ -172,6 +172,10 @@ def _epoch_param(route: Any) -> tuple[Param, ...]:
         return (Param(EPOCH_HEADER, "header", EPOCH_SCHEMA, required=False, description=(
             "The Library epoch the client acted on. A new operation without it, or with another "
             "epoch, is refused; a replay of a ledgered op_id answers its ledgered result.")),)
+    if getattr(route, "recalls_outcome", False):
+        return (Param(EPOCH_HEADER, "header", EPOCH_SCHEMA, required=False, description=(
+            "The Library epoch the client acted on. A request without it, or with another epoch, is "
+            "refused unless its key has a recorded outcome, which is answered in any epoch.")),)
     return (Param(EPOCH_HEADER, "header", EPOCH_SCHEMA, required=True,
                   description="The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, "
                               "LIBRARY_EPOCH_CHANGED)."),)
