@@ -299,7 +299,7 @@ class RunAllTests(unittest.TestCase):
         class Unreadable(Several):
             def request(self, method, path, body=None):
                 run = super().request(method, path, body)
-                if path.startswith("actions/runs/") and run["id"] == 1:
+                if path.startswith("actions/runs/") and run is not None and run["id"] == 1:
                     raise RuntimeError("HTTP 502")
                 return run
 
