@@ -265,8 +265,8 @@
         const entityCoherence = new Map();
         /** @type {Set<string>} */
         const ineligibleEntities = new Set();
-        /** The generation an ACK attempt left on an entity it fenced, by entity key.
-         * @type {Map<string, number>}
+        /** The operation whose ACK attempt fenced an entity, and the generation it left, by entity key.
+         * @type {Map<string, { opId: string, generation: number }>}
          */
         const ackFences = new Map();
         // A sweep of a whole kind (`dropStaleKinds`) stales records this
@@ -3048,23 +3048,84 @@
         }
 
         /**
+         * The server stores the canonical text, so the body, the catalogue
+         * row and the edit base take it: an edit base holding the payload
+         * would not match the text a later read shows, and the next Edit
+         * would see a change made elsewhere.
+         * @param {unknown} field
+         * @param {PrksSyncOperation | null | undefined} op
+         */
+        function playlistFieldWrite(field, op) {
+            if (!root.prksIsSupportedPlaylistField ||
+                !root.prksIsSupportedPlaylistField(field)) return null;
+            if (typeof root.prksCanonicalPlaylistFieldValue !== 'function') return null;
+            const canonical = root.prksCanonicalPlaylistFieldValue(field,
+                String((op && op.payload && op.payload.value) || ''));
+            const value = field === 'original_url' ? (canonical || null) : canonical;
+            /** @param {PrksRow} record */
+            const sameValue = record => (field === 'original_url' ? (record[field] || null) : record[field]) === value;
+            return { field, canonical, value, sameValue };
+        }
+
+        /**
+         * @param {string} key
+         * @param {string} opId
+         * @param {number} generation
+         */
+        function ownsAckFence(key, opId, generation) {
+            const fence = ackFences.get(key);
+            return !!fence && !!opId && fence.opId === opId && fence.generation === generation;
+        }
+
+        /**
+         * Another tab retired a playlist field write whose earlier attempt
+         * fenced the detail here. The fence goes only while nothing else
+         * changed the detail and the held detail shows the acknowledged value.
+         * @param {PrksSyncEvent | null | undefined} event
+         * @returns {Promise<boolean>}
+         */
+        async function settleRelayedPlaylistField(event) {
+            const relayed = event && event.relayed;
+            const op = relayed && relayed.op;
+            const result = /** @type {PrksRevisioned<PrksPlaylistAck> | null | undefined} */ (
+                relayed && relayed.acknowledged);
+            if (!op || op.operation !== 'SET_PLAYLIST_FIELD' || !result || !store) return false;
+            const id = String(result.playlist_id);
+            const bodyKey = entityKey('playlist', id);
+            const generation = currentEntityGeneration('playlist', id);
+            if (!ownsAckFence(bodyKey, String(op.op_id || ''), generation)) return false;
+            const write = playlistFieldWrite(result.field, op);
+            if (!write) return false;
+            const field = write.field;
+            /** @type {[PrksEntityEnvelope<PrksCachedEntity<'playlist'>> | null, PrksEntityEnvelope<PrksCachedEntity<'playlist-state'>> | null]} */
+            let snapshots;
+            try {
+                snapshots = typeof store.readEntity === 'function'
+                    ? await Promise.all([store.readEntity('playlist', id), store.readEntity('playlist-state', id)])
+                    : await Promise.all([store.getEntity('playlist', id), store.getEntity('playlist-state', id)]);
+            } catch (_e) {
+                return false;
+            }
+            if (!ownsAckFence(bodyKey, String(op.op_id || ''), generation)) return false;
+            const [held, state] = snapshots;
+            const entry = state && state.value && state.value.fields ? state.value.fields[field] : null;
+            if (entry && superseded(result.server_revision, entry.revision)) return false;
+            if (!held || !held.value || held.value.id !== id || !write.sameValue(held.value)) return false;
+            ackFences.delete(bodyKey);
+            ineligibleEntities.delete(bodyKey);
+            return true;
+        }
+
+        /**
          * @param {PrksRevisioned<PrksPlaylistAck>} result
          * @param {PrksSyncOperation} op
          */
         async function reconcilePlaylistField(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.playlist_id;
-            const field = result.field;
-            if (!root.prksIsSupportedPlaylistField ||
-                !root.prksIsSupportedPlaylistField(field)) return false;
-            if (typeof root.prksCanonicalPlaylistFieldValue !== 'function') return false;
-            /* The server stores the canonical text, so the body, the catalogue
-             * row and the edit base take it: an edit base holding the payload
-             * would not match the text a later read shows, and the next Edit
-             * would see a change made elsewhere. */
-            const canonical = root.prksCanonicalPlaylistFieldValue(field,
-                String((op && op.payload && op.payload.value) || ''));
-            const value = field === 'original_url' ? (canonical || null) : canonical;
+            const write = playlistFieldWrite(result.field, op);
+            if (!write) return false;
+            const { field, canonical, value, sameValue } = write;
             let stateNewer = false;
             const stateWritten = await patchEntity('playlist-state', id, function (state) {
                 if (typeof root.prksIsPlaylistStateShape === 'function' &&
@@ -3079,8 +3140,6 @@
             });
             if (!stateWritten) return false;
             if (!await patchEditBase('playlist-edit-base', id, field, canonical, op, result.server_revision)) return false;
-            /** @param {PrksRow} record */
-            const sameValue = record => (field === 'original_url' ? (record[field] || null) : record[field]) === value;
             if (!stateNewer && !await patchProvenList(PLAYLISTS_LIST_KEY, DOMAIN_PLAYLISTS,
                 result.server_revision, op,
                 rows => rows.every(row => !row || row.id !== id || sameValue(row)),
@@ -3106,14 +3165,17 @@
              * fenced at once and dropped only after the member Works are
              * evicted. */
             const bodyKey = entityKey('playlist', id);
-            /* An earlier attempt of an ACK fenced the body, and nothing changed it since. */
-            const fencedByAck = ackFences.get(bodyKey) === currentEntityGeneration('playlist', id);
+            const opId = String((op && op.op_id) || '');
+            /* An earlier attempt of this ACK fenced the body, and nothing changed it since. */
+            const fencedByAck = ownsAckFence(bodyKey, opId, currentEntityGeneration('playlist', id));
             ackFences.delete(bodyKey);
             const bodyToken = currentEntityGeneration('playlist', id) + 1;
             entityCoherence.set(bodyKey, bodyToken);
             /* The retry still owns the fence, unless a later change moved the generation. */
             const keepAckFence = function () {
-                if (fencedByAck && currentEntityGeneration('playlist', id) === bodyToken) ackFences.set(bodyKey, bodyToken);
+                if (fencedByAck && currentEntityGeneration('playlist', id) === bodyToken) {
+                    ackFences.set(bodyKey, { opId, generation: bodyToken });
+                }
             };
             /** @type {PrksEntityEnvelope<PrksCachedEntity<'playlist'>> | null} */
             let held;
@@ -3160,7 +3222,7 @@
                 if (!worksDropped) {
                     if (!bodyWritten) {
                         fenceEntity('playlist', id);
-                        ackFences.set(bodyKey, currentEntityGeneration('playlist', id));
+                        ackFences.set(bodyKey, { opId, generation: currentEntityGeneration('playlist', id) });
                     } else {
                         keepAckFence();
                     }
@@ -5227,6 +5289,7 @@
             reconcileDeletedFolder,
             reconcileCreatedPlaylist,
             reconcilePlaylistField,
+            settleRelayedPlaylistField,
             reconcileWorkPlaylist,
             reconcilePlaylistOrder,
             reconcileDeletedPlaylist,
@@ -5476,6 +5539,7 @@
         prksOfflineReconcileDeletedFolder: production.reconcileDeletedFolder,
         prksOfflineReconcileCreatedPlaylist: production.reconcileCreatedPlaylist,
         prksOfflineReconcilePlaylistField: production.reconcilePlaylistField,
+        prksOfflineSettleRelayedPlaylistField: production.settleRelayedPlaylistField,
         prksOfflineReconcileWorkPlaylist: production.reconcileWorkPlaylist,
         prksOfflineReconcilePlaylistOrder: production.reconcilePlaylistOrder,
         prksOfflineReconcileDeletedPlaylist: production.reconcileDeletedPlaylist,

@@ -735,6 +735,12 @@
         lock: root.navigator.locks ? fn => root.navigator.locks.request('prks-sync', { ifAvailable: true }, lock => lock ? fn() : undefined) : null,
     });
     root.prksSync = runtime;
+    // An attempt in this tab may have hidden a playlist detail that another tab's retry proved.
+    runtime.subscribe(event => {
+        if (event.relayed && typeof root.prksOfflineSettleRelayedPlaylistField === 'function') {
+            void Promise.resolve(root.prksOfflineSettleRelayedPlaylistField(event)).catch(() => {});
+        }
+    });
     root.addEventListener('focus', () => runtime.changed());
     // Durable rows, including conflicts, are discoverable after cache clearing.
     root.prksSyncDiagnostics = async () => Object.assign(await store.stats(),

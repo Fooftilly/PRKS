@@ -1324,6 +1324,11 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   `writeId` (both from an older page), the two cannot be told apart, and the
   held envelope is deleted. A held envelope without a `writeId` and a basis
   with one differ: the held one stays.
+- An ACK attempt that cannot prove a cached entity hides it in its tab
+  (a fence) until a later attempt of the same operation proves it. A failed
+  cache read proves nothing, and the fence stays. When another tab retires
+  the operation, its relayed ACK releases the fence only while nothing else
+  changed the entity and the held value shows the acknowledged one.
 - A value that already shows the ACK needs no proof.
 - An ACK with no revision that places a row (a create, a Recent open) writes
   it only into a list read before the operation. A list that already holds
