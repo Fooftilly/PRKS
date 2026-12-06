@@ -4834,8 +4834,11 @@
              * that gives up keeps them. */
             /** @type {Array<() => void>} */
             const abandoned = [];
+            /** Domains this ACK's attempts swept without committing. @type {Set<string>} */
+            const unswept = new Set();
             for (let attempt = 0; attempt < ACK_UNIT_ATTEMPTS; attempt += 1) {
                 const unit = store.unit();
+                const before = new Set(unsweptDomains.keys());
                 /** @type {Array<() => void> | null} */
                 let dropped = [];
                 /** @type {Array<() => void>} */
@@ -4861,13 +4864,18 @@
                     if (!committed) {
                         queued.forEach(function (fn) { fn(); });
                         abandoned.push(...releases);
+                        unsweptDomains.forEach(function (_spec, domain) {
+                            if (!before.has(domain)) unswept.add(domain);
+                        });
                     }
                 }
                 if (committed) abandoned.forEach(function (release) { release(); });
                 /* A committed retry may no longer sweep what a conflicted attempt did. */
                 if (outcome !== 'conflict') {
+                    /* A sweep of its own that does not commit keeps the
+                     * operation queued: its replay sweeps again. */
                     await sweepUnswept();
-                    return committed;
+                    return committed && !Array.from(unswept).some(domain => unsweptDomains.has(domain));
                 }
             }
             await sweepUnswept();
@@ -4876,21 +4884,31 @@
 
         /** Sweeps, in one unit, the domains of ACK unit attempts that did not commit. The
          * server changes stand, and a handler that patches a blocked domain
-         * before it sweeps it could otherwise never commit.
-         * @returns {Promise<unknown>}
+         * before it sweeps it could otherwise never commit. False when the
+         * sweep did not commit; its domains then stay to be swept again.
+         * @returns {Promise<boolean>}
          */
         function sweepUnswept() {
-            if (!store || typeof store.unit !== 'function' || !unsweptDomains.size) return Promise.resolve(null);
+            if (!store || typeof store.unit !== 'function' || !unsweptDomains.size) return Promise.resolve(true);
             const domains = Array.from(unsweptDomains);
             unsweptDomains.clear();
             const unit = store.unit();
-            const scope = cacheScope(unit, function (fn) { unit.afterCommit(fn); });
+            /** @type {Array<() => void>} */
+            const dropped = [];
+            const scope = cacheScope(unit, function (fn, otherwise) {
+                unit.afterCommit(fn);
+                if (otherwise) dropped.push(otherwise);
+            });
             return Promise.all(domains.map(function ([domain, spec]) {
                 scope.markDomainChanged(domain, spec);
                 return scope.domainSweep(domain);
             })).then(function (results) {
-                return results.every(Boolean) ? unit.commit() : null;
-            }).catch(function () { return null; });
+                return results.every(Boolean) ? unit.commit() : 'failed';
+            }).catch(function () { return 'failed'; }).then(function (outcome) {
+                if (outcome === 'committed') return true;
+                dropped.forEach(function (fn) { fn(); });
+                return false;
+            });
         }
 
         /**

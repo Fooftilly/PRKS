@@ -318,6 +318,46 @@ async function aSupersededMembershipAckLeavesHeldPairs() {
         'the read begun before the ACK is stored');
 }
 
+/* As above, but the sweep the retry runs does not commit. The operation
+ * MUST stay queued, and its replay sweeps the domain. */
+async function aFailedOutstandingSweepKeepsTheAckQueued() {
+    readOrder.install();
+    const world = browser();
+    const [a, b] = [world.tab(), world.tab()];
+    const settle = async () => { for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+    await storeRead(a, 'position-state', 'P', root.prksNewPositionState('P'));
+    await storeRead(a, 'position', 'P', { id: 'P', name: 'Old' });
+    await storeListRead(a, 'arguments:index', [{ id: 'A', target_name: 'Old' }]);
+    const newer = root.prksNewPositionState('P');
+    newer.fields.name.revision = 2;
+    let between = () => storeRead(b, 'position-state', 'P', newer);
+    const unhook = afterCacheCall(a.cache, 'getEntity', async ([kind]) => {
+        const write = between;
+        if (kind !== 'research-graph-core' || !write) return;
+        between = null;
+        await write();
+    });
+    let deletes = 0;
+    const failSweep = hookCache(a.cache, 'deleteList', ([key]) => {
+        if (key !== 'arguments:index') return undefined;
+        deletes += 1;
+        return deletes === 2 ? false : undefined;
+    });
+    const op = readOrder.operation({ base_revision: 0, payload: { field: 'name', value: 'New' } });
+    const ack = { position_id: 'P', field: 'name', server_revision: 1, changed: true };
+    assert.equal(await a.offline.reconcilePositionField(ack, op), false, 'the operation stays queued');
+    unhook();
+    assert.equal(deletes, 2, 'the retry ran the outstanding sweep');
+    await settle();
+    assert.equal((await a.cache.getList('arguments:index')).value[0].target_name, 'Old', 'the sweep wrote nothing');
+    assert.equal(a.offline.isDomainBlocked('arguments'), true, 'the domain stays blocked');
+    assert.equal(await a.offline.reconcilePositionField(ack, op), true, 'the replay retires');
+    failSweep();
+    await settle();
+    assert.equal(await a.cache.getList('arguments:index'), null, 'the replay swept the list');
+    assert.equal(a.offline.isDomainBlocked('arguments'), false);
+}
+
 async function main() {
     await aFailedAttemptWritesNothing();
     await aReadStoredMeanwhileIsKept();
@@ -325,6 +365,7 @@ async function main() {
     await anUncommittedSweepKeepsTheDomainBlocked();
     await aDroppedDetailComesBackFromALaterRead();
     await aSupersededRetryStillSweeps();
+    await aFailedOutstandingSweepKeepsTheAckQueued();
     await aRetryLiftsTheFenceOfAnAttemptThatDidNotCommit();
     await aSupersededMembershipAckLeavesHeldPairs();
     console.log('All ' + checks + ' ACK unit: ACK ordering checks passed');
