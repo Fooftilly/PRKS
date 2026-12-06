@@ -544,6 +544,17 @@ describe('Playlists route surface', () => {
     expect(el.textContent).not.toContain('No videos found')
     expect(el.querySelector('#prks-playlist-edit-title')).not.toBeNull()
     expect(el.querySelector<HTMLInputElement>('#prks-playlist-edit-title')?.value).toBe('Draft title')
+
+    window.addWorkToPlaylist = vi.fn(async () => null)
+    el.querySelector<HTMLButtonElement>('.prks-playlist-add-result button')!.click()
+    const status = () => el.querySelector('#prks-playlist-add-status')?.textContent
+    await vi.waitFor(() => expect(status()).toBe('Added.'))
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      await vi.waitFor(() => expect(status()).toContain('⟦'))
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
   })
 
   it('discards a catalogue that finishes after this detail no longer owns the route', async () => {

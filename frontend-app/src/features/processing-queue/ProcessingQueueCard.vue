@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { formatters, t } from '../../i18n'
+import { formatters, NO_TEXT, t, type LiveText } from '../../i18n'
 import { fileSizeText } from '../../domain/labels'
 import { parseServerInstant } from '../../domain/server-time'
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -39,7 +39,7 @@ type MountPreview = (target: HTMLElement, src: string, title: string) => Promise
 
 const previewing = ref(false)
 const previewHost = ref<HTMLElement | null>(null)
-const previewError = ref('')
+const previewError = shallowRef<LiveText>(NO_TEXT)
 let preview: PdfPreview | null = null
 let previewRun = 0
 
@@ -60,13 +60,13 @@ async function togglePreview(): Promise<void> {
     return
   }
   previewing.value = true
-  previewError.value = ''
+  previewError.value = NO_TEXT
   const run = ++previewRun
   await nextTick()
   const mount = (globalThis as { prksMountPdfPreview?: MountPreview }).prksMountPdfPreview
   const host = previewHost.value
   if (typeof mount !== 'function' || !host) {
-    previewError.value = t('processing.card.viewerMissing')
+    previewError.value = () => t('processing.card.viewerMissing')
     return
   }
   try {
@@ -77,7 +77,7 @@ async function togglePreview(): Promise<void> {
     }
     preview = viewer
   } catch {
-    if (run === previewRun) previewError.value = t('processing.card.previewFailed')
+    if (run === previewRun) previewError.value = () => t('processing.card.previewFailed')
   }
 }
 
@@ -231,7 +231,7 @@ watch(draft, () => {
       :aria-label="t('processing.card.previewOf', { file: item.original_filename })"
       data-processing-preview-host
     ></div>
-    <PrksInlineMessage v-if="previewing && previewError" tone="error" status data-processing-preview-error>{{ previewError }}</PrksInlineMessage>
+    <PrksInlineMessage v-if="previewing && previewError()" tone="error" status data-processing-preview-error>{{ previewError() }}</PrksInlineMessage>
   </article>
 </template>
 

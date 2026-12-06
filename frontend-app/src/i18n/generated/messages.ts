@@ -129,6 +129,7 @@ export interface MessageParams {
   'common.noneYet': never
   'common.offline.itemUnavailable': never
   'common.offline.listNotCached': never
+  'common.requestFailed': never
   'common.required': never
   'common.role.afterword': never
   'common.role.author': never

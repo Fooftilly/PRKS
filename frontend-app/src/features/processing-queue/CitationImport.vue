@@ -4,7 +4,7 @@ import I18nText from '../../i18n/I18nText'
 import { computed, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
-import { PrksApiError } from '../../api/http'
+import { PrksApiError, serverExplanation } from '../../api/http'
 import { newRequestId } from '../../api/request-id'
 import {
   importFormat,
@@ -56,7 +56,7 @@ function blocked(entry: ImportEntry): boolean {
 }
 
 function message(caught: unknown, fallback: LiveText): string | LiveText {
-  return caught instanceof PrksApiError && caught.status > 0 && caught.message ? caught.message : fallback
+  return (caught instanceof PrksApiError && caught.status > 0 && serverExplanation(caught)) || fallback
 }
 
 /**
@@ -141,7 +141,7 @@ async function runImport(): Promise<void> {
     if (refused(caught)) {
       // A refused retry proves the first request failed only when the refusal came after the key lookup.
       if (attempt !== unconfirmed.value || caught.code === 'IMPORT_DUPLICATE') unconfirmed.value = null
-      error.value = caught.message || (() => t('processing.citation.refused'))
+      error.value = serverExplanation(caught) || (() => t('processing.citation.refused'))
       if (caught.code === 'IMPORT_DUPLICATE' && Array.isArray(caught.detail)) {
         markConflicts(caught.detail as ImportConflict[])
       }

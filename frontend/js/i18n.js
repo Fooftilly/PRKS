@@ -231,7 +231,8 @@ var prksI18nRuntime = (function() {
 				"position": "Position"
 			},
 			expandAll: "Expand all",
-			collapseAll: "Collapse all"
+			collapseAll: "Collapse all",
+			requestFailed: "PRKS could not complete the request."
 		},
 		"./locales/en/components.json": {
 			editStatus: {

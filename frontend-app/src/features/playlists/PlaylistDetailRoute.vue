@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { t } from '../../i18n'
+import { t, type LiveText } from '../../i18n'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
@@ -24,7 +24,7 @@ const draft = ref<PlaylistFieldDraft>({ title: '', description: '', original_url
 const fieldBaseline = ref<PlaylistFieldDraft>({ title: '', description: '', original_url: '' })
 const status = ref<EditStatus | null>(null)
 const addQuery = ref('')
-const addStatus = ref('')
+const addStatus = shallowRef<string | LiveText>('')
 const addOpen = ref(false)
 const choices = ref<PlaylistVideoChoice[]>([])
 const catalogueUnavailable = ref(false)
@@ -289,7 +289,7 @@ async function onAdd(workId: string): Promise<void> {
     if (!viewStill(identity) || !result) return
     if (!result.ok) addStatus.value = result.message
     else {
-      addStatus.value = t('playlists.detail.added')
+      addStatus.value = () => t('playlists.detail.added')
       addQuery.value = ''
       addOpen.value = false
     }
@@ -522,7 +522,7 @@ function onAddBlur(): void {
             </div>
           </div>
         </div>
-        <p id="prks-playlist-add-status" class="meta-row meta-row--spaced" aria-live="polite">{{ addStatus }}</p>
+        <p id="prks-playlist-add-status" class="meta-row meta-row--spaced" aria-live="polite">{{ typeof addStatus === 'function' ? addStatus() : addStatus }}</p>
       </div>
       <div class="list-view prks-playlist-detail__list">
         <template v-if="playlist.items.length">

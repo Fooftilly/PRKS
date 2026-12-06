@@ -1,6 +1,6 @@
 import { t } from '../../i18n'
 import { MutationObserver, type QueryClient } from '@tanstack/vue-query'
-import { PRKS_API_FALLBACK_ERROR, PrksApiError } from '../../api/http'
+import { serverExplanation } from '../../api/http'
 import {
   addPublisherAlias,
   createPublisher,
@@ -51,10 +51,7 @@ function failure(message: string): PublishersActionOutcome {
 
 /** The server's refusal text when it sent one; otherwise the action's own failure. */
 function actionMessage(err: unknown, fallback: string): string {
-  if (err instanceof PrksApiError && err.message.trim() && err.message !== PRKS_API_FALLBACK_ERROR) {
-    return err.message.trim()
-  }
-  return fallback
+  return serverExplanation(err) || fallback
 }
 
 /** True when the offline runtime refused the write and already told the user. */

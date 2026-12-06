@@ -16,7 +16,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
-import { PrksApiError, PRKS_API_FALLBACK_ERROR } from '../../api/http'
+import { PrksApiError, serverExplanation } from '../../api/http'
 import { readPageLabels, savePageLabels, type PageLabelsState } from '../../api/page-labels'
 import {
   MAX_FIRST_NUMBER,
@@ -201,7 +201,7 @@ async function load(): Promise<void> {
     if (mine !== opening) return
     state.value = null
     loadError.value = failure instanceof PrksApiError
-      ? failure.message
+      ? serverExplanation(failure) || t('common.requestFailed')
       : t('pageLabels.needsConnection')
   } finally {
     if (mine === opening) loading.value = false
@@ -234,7 +234,7 @@ async function onSave(): Promise<void> {
     const refusal = failure instanceof PrksApiError ? failure : null
     if (!refusal || refusal.code === 'invalid_response' || refusal.status >= 500) {
       // The save may be stored: the readers and the cached Work need it after this dialog closed too.
-      await afterUnansweredSave(target.id, held, sent, mine, refusal?.message ?? PRKS_API_FALLBACK_ERROR)
+      await afterUnansweredSave(target.id, held, sent, mine, serverExplanation(refusal) || t('common.requestFailed'))
     } else if (mine !== opening) {
       return
     } else if (refusal.code === 'PAGE_LABELS_STALE') {
@@ -242,7 +242,7 @@ async function onSave(): Promise<void> {
       if (mine !== opening) return
       notice.value = STALE_NOTICE()
     } else {
-      error.value = refusal.message
+      error.value = serverExplanation(refusal) || t('common.requestFailed')
     }
   } finally {
     if (mine === opening) busy.value = false

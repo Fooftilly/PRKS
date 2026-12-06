@@ -5,7 +5,7 @@
  * parsers still check response shape. This module does not own caching or
  * write sequencing: the queue page does.
  */
-import { PrksApiError, prksApiRequest } from './http'
+import { PrksApiError, prksApiRequest, serverExplanation } from './http'
 import type { components } from './generated/openapi'
 
 type Schemas = components['schemas']
@@ -117,7 +117,8 @@ export function processingRefusal(error: unknown): ProcessingRefusal | null {
 export function processingErrorMessage(error: unknown, fallback: string): string {
   const refusal = processingRefusal(error)
   if (refusal?.message) return refusal.message
-  if (error instanceof PrksApiError && error.message && !/^[A-Z_]+$/.test(error.message)) return error.message
+  const explained = serverExplanation(error)
+  if (explained && !/^[A-Z_]+$/.test(explained)) return explained
   return fallback
 }
 

@@ -555,6 +555,13 @@ describe('Saved View detail route', () => {
     expect(button().disabled).toBe(false)
     expect(button().getAttribute('aria-busy')).toBeNull()
     expect(mainHost.querySelector('[data-sv-delete-error]')?.textContent?.trim()).toBe('Could not delete Saved View.')
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      await flush()
+      expect(mainHost.querySelector('[data-sv-delete-error]')?.textContent).toContain('⟦')
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
     expect(otherHost.querySelector('[data-sv-delete-error]')).toBeNull()
     expect(navigate).not.toHaveBeenCalled()
   })

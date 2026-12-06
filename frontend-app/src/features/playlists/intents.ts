@@ -309,7 +309,7 @@ export function browserPlaylistIntents(
             owner.ui.playlistStale = playlistId
           }
           const conflict = code === 'pending_elsewhere' || code === 'entity_deleted'
-          return refused(messageOf(err, 'Could not save this playlist.'), conflict ? 'conflict' : 'error')
+          return refused(messageOf(err, t('playlists.error.save')), conflict ? 'conflict' : 'error')
         }
       } finally {
         release()

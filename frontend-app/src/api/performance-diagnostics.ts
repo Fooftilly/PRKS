@@ -4,7 +4,7 @@
  * Runtime parsers still check response shape. This module does not own query
  * caching, invalidation, or reset behavior.
  */
-import { PrksApiError, prksApiRequest } from './http'
+import { PrksApiError, prksApiRequest, serverExplanation } from './http'
 import type {
   PerformanceCounters,
   PerformanceDiagnosticsReset,
@@ -196,6 +196,5 @@ export async function resetPerformanceDiagnostics(signal?: AbortSignal): Promise
 }
 
 export function performanceDiagnosticsErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof PrksApiError && error.message) return error.message
-  return fallback
+  return serverExplanation(error) || fallback
 }
