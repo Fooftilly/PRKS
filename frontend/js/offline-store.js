@@ -449,6 +449,11 @@
         function current(envelope) {
             return !!envelope && (envelope.libraryEpoch == null ? null : envelope.libraryEpoch) === pageEpoch();
         }
+
+        /* A value marked unproven is served by no reader (markUnproven). */
+        function servable(envelope) {
+            return current(envelope) && envelope.unproven == null;
+        }
         let fenced = null;
         const dbVersion = options.dbVersion || DB_VERSION;
         const keyRangeApi = defaultKeyRangeApi(options);
@@ -563,10 +568,19 @@
             return dbPromise;
         }
 
+        /* A read that failed looks like an absent row to most callers. */
+        let readFailures = 0;
+
         function runRequest(storeName, mode, fn) {
             return fence().then(function () {
                 return runIdbStoreRequest(openDb, storeName, mode, fn);
             });
+        }
+
+        /** @param {{ ok: boolean }} r */
+        function counted(r) {
+            if (!r.ok) readFailures += 1;
+            return r.ok;
         }
 
         /**
@@ -711,6 +725,10 @@
          * provably answered before the held read was requested, is not
          * written, and the call still resolves true.
          *
+         * A held envelope marked unproven is replaced only by a server read
+         * requested after the mark; any other read is not written, and the
+         * call resolves true.
+         *
          * With `basis` the envelope is derived from that cached envelope. It
          * keeps the `readStart` of `basis`, and it
          * is written only while `basis` is still the held write; otherwise
@@ -727,6 +745,10 @@
                         if (same !== true) {
                             refused = true;
                             return same === null ? store.delete(key) : undefined;
+                        }
+                    } else if (current(held) && held.unproven != null) {
+                        if (!(typeof envelope.requestedAt === 'number' && envelope.requestedAt > held.unproven)) {
+                            return undefined;
                         }
                     } else if (current(held) && olderRead(envelope, held)) {
                         return undefined;
@@ -763,7 +785,7 @@
          * stored without one proves nothing to the sync reconcile core.
          * `basis` is the cached envelope `value` was derived from, when it
          * was not read from the server (putCurrent). */
-        function putEntity(kind, id, value, sourceRevision, readOrder, basis, readStart) {
+        function putEntity(kind, id, value, sourceRevision, readOrder, basis, readStart, requestedAt) {
             const cachedAt = now();
             const envelope = {
                 kind: String(kind),
@@ -772,6 +794,7 @@
                 cachedAt: cachedAt,
                 readOrder: orderRecord(readOrder),
                 readStart: orderRecord(readStart),
+                requestedAt: typeof requestedAt === 'number' ? requestedAt : null,
                 sourceRevision: sourceRevision != null ? String(sourceRevision) : '',
                 libraryEpoch: null,
             };
@@ -787,6 +810,7 @@
         function updateEntity(kind, id, merge, readOrder) {
             return inCurrentEpoch(STORE_ENTITIES, function (store, epoch) {
                 return store.get([String(kind), String(id)]).then(function (row) {
+                    if (current(row) && row.unproven != null) return undefined;
                     const next = merge(current(row) ? row.value : null);
                     if (next == null) return undefined;
                     const cachedAt = now();
@@ -809,18 +833,51 @@
             return runRequest(STORE_ENTITIES, 'readonly', function (store) {
                 return store.get([String(kind), String(id)]);
             }).then(function (r) {
-                return r.ok && current(r.value) ? r.value : null;
+                return counted(r) && servable(r.value) ? r.value : null;
             });
         }
 
-        /** Like getEntity, but rejects when the read fails: null is only an absent row. */
-        function readEntity(kind, id) {
+        /**
+         * Like getEntity, but rejects when the read fails: null is only an
+         * absent row. With `{ unproven: true }` an envelope marked unproven
+         * is returned too, its mark in `unproven`.
+         */
+        function readEntity(kind, id, options) {
+            const marked = !!(options && options.unproven);
             return runRequest(STORE_ENTITIES, 'readonly', function (store) {
                 return store.get([String(kind), String(id)]);
             }).then(function (r) {
-                if (!r.ok) throw new Error('offline cache read failed');
-                return current(r.value) ? r.value : null;
+                if (!counted(r)) throw new Error('offline cache read failed');
+                return (marked ? current(r.value) : servable(r.value)) ? r.value : null;
             });
+        }
+
+        /**
+         * Marks one entity unproven, in every tab: no reader serves it until
+         * a server read requested after `since` replaces it. The held value
+         * stays for a caller that asks for it (readEntity). Resolves true
+         * when the mark committed.
+         */
+        function markUnproven(kind, id, since) {
+            const key = [String(kind), String(id)];
+            return inCurrentEpoch(STORE_ENTITIES, function (store, epoch) {
+                return store.get(key).then(function (held) {
+                    const kept = current(held) ? held : null;
+                    return store.put({
+                        kind: key[0],
+                        id: key[1],
+                        value: kept ? kept.value : null,
+                        cachedAt: now(),
+                        readOrder: kept ? kept.readOrder || null : null,
+                        readStart: kept ? kept.readStart || null : null,
+                        requestedAt: null,
+                        sourceRevision: '',
+                        libraryEpoch: epoch,
+                        writeId: nextWriteId(),
+                        unproven: kept && kept.unproven != null ? Math.max(kept.unproven, since) : since,
+                    });
+                });
+            }, true);
         }
 
         function deleteEntity(kind, id) {
@@ -863,9 +920,9 @@
             return runRequest(STORE_ENTITIES, 'readonly', function (store) {
                 return range ? store.getAll(range) : store.getAll();
             }).then(function (r) {
-                if (!r.ok || !Array.isArray(r.value)) return null;
+                if (!counted(r) || !Array.isArray(r.value)) return null;
                 return r.value.filter(function (row) {
-                    return current(row) && (range || String(row.kind) === String(kind));
+                    return servable(row) && (range || String(row.kind) === String(kind));
                 });
             }).catch(function () {
                 return null;
@@ -909,7 +966,7 @@
             return runRequest(STORE_LISTS, 'readonly', function (store) {
                 return store.get(String(listKey));
             }).then(function (r) {
-                return r.ok && current(r.value) ? r.value : null;
+                return counted(r) && current(r.value) ? r.value : null;
             });
         }
 
@@ -1042,6 +1099,8 @@
             putEntity: putEntity,
             getEntity: getEntity,
             readEntity: readEntity,
+            markUnproven: markUnproven,
+            readFailures: function () { return readFailures; },
             updateEntity: updateEntity,
             getEntitiesByKind: getEntitiesByKind,
             deleteEntity: deleteEntity,

@@ -16,6 +16,8 @@ interface PrksEntityEnvelope<T = PrksRecord> {
   readonly cachedAt: number
   readonly readOrder?: PrksSyncOrder | null
   readonly writeId?: string
+  /** Served by no reader until a server read requested after this time replaces it. */
+  readonly unproven?: number | null
 }
 
 /** The cached shape of each entity kind the runtime patches, as an
@@ -66,8 +68,12 @@ interface PrksOfflineStore {
   isAvailable(): Promise<boolean>
   getEntity<K extends string>(kind: K, id: string): Promise<PrksEntityEnvelope<PrksCachedEntity<K>> | null>
   /** Rejects when the read fails; null is only an absent row. */
-  readEntity?<K extends string>(kind: K, id: string): Promise<PrksEntityEnvelope<PrksCachedEntity<K>> | null>
-  putEntity(kind: string, id: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, basis?: PrksCacheBasis | null, readStart?: PrksSyncOrder | null): Promise<boolean>
+  readEntity?<K extends string>(kind: K, id: string, options?: { unproven?: boolean }): Promise<PrksEntityEnvelope<PrksCachedEntity<K>> | null>
+  /** No tab serves the entity until a server read requested after `since` replaces it. */
+  markUnproven?(kind: string, id: string, since: number): Promise<boolean>
+  /** How many reads have failed since the store was made. */
+  readFailures?(): number
+  putEntity(kind: string, id: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, basis?: PrksCacheBasis | null, readStart?: PrksSyncOrder | null, requestedAt?: number | null): Promise<boolean>
   /** Writes `merge(held)` in the transaction that read `held`; null writes nothing. */
   updateEntity?<K extends string>(
     kind: K,

@@ -118,6 +118,13 @@
         return Date.now();
     }
 
+    /* Tabs share this clock, and it keeps time below a millisecond. */
+    function defaultRequestClock() {
+        const perf = root.performance;
+        return perf && typeof perf.now === 'function' && typeof perf.timeOrigin === 'number'
+            ? perf.timeOrigin + perf.now() : Date.now();
+    }
+
     /**
      * @param {{ prksIsAbortError?: (err: unknown) => boolean }} root2
      * @param {unknown} err
@@ -205,6 +212,7 @@
     function createPrksOfflineRuntime(deps) {
         const options = deps && typeof deps === 'object' ? deps : {};
         const now = options.now || defaultNow;
+        const requestClock = options.now || defaultRequestClock;
         const requestImpl = Object.prototype.hasOwnProperty.call(options, 'prksRequest')
             ? options.prksRequest
             : typeof root.prksRequest === 'function'
@@ -668,6 +676,7 @@
             /** @type {{ shared?: boolean }} */
             const evidence = {};
             const ownStart = lastWatermark;
+            const requestedAt = requestClock();
             const networkToken = connectivityGeneration;
             let raw;
             try {
@@ -720,7 +729,8 @@
             const order = await readWatermark();
             /* A shared answer is as old as a request this call did not start. */
             const started = evidence.shared ? null : ownStart;
-            void cacheEntityForDomain(kind, id, raw, coherenceToken, domain, domainToken, order, started);
+            void cacheEntityForDomain(kind, id, raw, coherenceToken, domain, domainToken, order, started,
+                evidence.shared ? null : requestedAt);
             reconcileCore.observe(raw, order);
             return { value: raw, source: 'server', cachedAt: readAt };
         }
@@ -847,14 +857,16 @@
          * @param {PrksSyncOrder | null} [readOrder]
          * @param {PrksCacheBasis | null} [basis]
          * @param {PrksSyncOrder | null} [readStart] taken before the request of a server read
+         * @param {number | null} [requestedAt] the request time of a server read
          * @returns {Promise<boolean>}
          */
-        function cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrder, basis, readStart) {
+        function cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrder, basis, readStart, requestedAt) {
             if (value == null || !store || typeof store.putEntity !== 'function') return Promise.resolve(false);
             const key = entityKey(kind, id);
             if (coherenceToken !== currentEntityGeneration(kind, id)) return Promise.resolve(false);
             try {
-                return Promise.resolve(store.putEntity(kind, id, value, coherenceToken, readOrder || null, basis, readStart || null)).then(function (ok) {
+                return Promise.resolve(store.putEntity(kind, id, value, coherenceToken, readOrder || null, basis, readStart || null,
+                    requestedAt == null ? null : requestedAt)).then(function (ok) {
                     if (ok && coherenceToken === currentEntityGeneration(kind, id)) {
                         /* A value derived from a hidden one proves nothing; its caller decides. */
                         if (!basis) ineligibleEntities.delete(key);
@@ -1540,8 +1552,9 @@
         async function reconcileWorkSource(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.work_id;
-            const source = result.source;
-            if (!source || !reconcileCore.isRevision(result.server_revision)) return false;
+            if (!result.source || !reconcileCore.isRevision(result.server_revision)) return false;
+            /** @type {Record<string, unknown>} */
+            let source = result.source;
             const operationOrder = operationOrderOf(op);
             /** @param {PrksRow} row */
             const agreesWith = row => Object.keys(source).every(column =>
@@ -1568,10 +1581,16 @@
             const snapshots = await Promise.all(kinds.map(kind => store.getEntity(kind, id)));
             const work = snapshots[0] && snapshots[0].value;
             const state = snapshots[1] && snapshots[1].value;
-            if (state && reconcileCore.isRevision(state.revision) && reconcileCore.decideAck({
+            const superseded = !!state && reconcileCore.isRevision(state.revision) && reconcileCore.decideAck({
                 ackRevision: result.server_revision, heldRevision: state.revision,
-            }) === 'superseded') {
-                return true;
+            }) === 'superseded';
+            /* A newer revision is cached: every copy takes its source, not
+             * this ACK's. A copy may hold the source from before this ACK. */
+            if (superseded) {
+                const held = state;
+                source = Object.fromEntries(Object.keys(result.source)
+                    .filter(column => Object.prototype.hasOwnProperty.call(held, column))
+                    .map(column => [column, held[column]]));
             }
             if (work) {
                 const plan = planFor(work, snapshots[0]);
@@ -1585,7 +1604,7 @@
                     }
                 }
             }
-            if (state) {
+            if (state && !superseded) {
                 const next = Object.assign({}, state, source, { revision: result.server_revision });
                 if (!await cacheEntityIfCurrent('work-source-state', id, next, tokens[1],
                     readOrderOf(snapshots[1]), snapshots[1])) return false;
@@ -1696,6 +1715,14 @@
                     ackRevision: result.server_revision, heldRevision: state[revisionKey],
                 }) === 'superseded';
             const body = field === 'private_notes' ? (text || null) : text;
+            /* A body read before this operation, held with a revision read
+             * after it, is older than that revision, which a later edit takes
+             * as its base. It may be this ACK's own body from an attempt whose
+             * revision write failed. */
+            const opOrder = operationOrderOf(op);
+            if (work && superseded && reconcileCore.readBefore(readOrderOf(snapshots[0]), opOrder) &&
+                !reconcileCore.readBefore(readOrderOf(snapshots[1]), opOrder) &&
+                !await dropUnprovenEntity('work', id)) return false;
             if (work && !superseded) {
                 const plan = reconcileCore.planAck({
                     ackRevision: result.server_revision,
@@ -3065,6 +3092,34 @@
         }
 
         /**
+         * `get_work()` embeds `playlist_title`, so renaming a playlist stales
+         * the cached Work of every video in it. Unlike the Folder family the
+         * acknowledgement does not name the members. The detail this device
+         * holds names some, and every cached Work that shows this playlist
+         * names itself: the detail may be gone or older than a video's move
+         * into it. Each is fenced before it is deleted: a Work read that
+         * started before the ACK cannot cache the old title after it, and one
+         * that could not be deleted is served by no read before the retry.
+         * @param {string} id
+         * @param {PrksEntityEnvelope<PrksCachedEntity<'playlist'>> | null} held
+         * @returns {Promise<boolean>} true when every member Work is gone
+         */
+        async function dropMemberWorks(id, held) {
+            const members = await playlistMembers(id, held, ['work']);
+            /* A failed read is not "no Work shows it". */
+            let dropped = !!members;
+            for (const workId of members || []) {
+                if (!await dropUnprovenEntity('work', workId)) dropped = false;
+            }
+            if (members && members.size) {
+                markWorksBrowseChanged();
+                markRecentChanged();
+                markRecentlyAddedChanged();
+            }
+            return dropped;
+        }
+
+        /**
          * @param {PrksRevisioned<PrksPlaylistAck>} result
          * @param {PrksSyncOperation} op
          */
@@ -3115,69 +3170,36 @@
             const bodyKey = entityKey('playlist', id);
             const bodyToken = currentEntityGeneration('playlist', id) + 1;
             entityCoherence.set(bodyKey, bodyToken);
-            /* A body this attempt could not prove stays hidden in this tab
-             * until a server read caches the playlist again; the operation
-             * stays queued. */
+            /* A body this attempt cannot prove is marked unproven in the
+             * shared cache: no tab serves it until a server read requested
+             * after the mark replaces it. A marked body still names members. */
             /** @type {PrksEntityEnvelope<PrksCachedEntity<'playlist'>> | null} */
             let held;
             try {
                 held = typeof store.readEntity === 'function'
-                    ? await store.readEntity('playlist', id)
+                    ? await store.readEntity('playlist', id, { unproven: true })
                     : await store.getEntity('playlist', id);
             } catch (_e) {
-                fenceEntity('playlist', id);
+                await hideUnproven('playlist', id);
+                /* Each cached Work that shows this playlist names itself. */
+                if (field === 'title' && result.changed) await dropMemberWorks(id, null);
                 return false;
             }
-            const bodyPlan = held && held.value ? reconcileCore.planAck({
+            const hidden = !!held && held.unproven != null;
+            const bodyPlan = held && held.value && !hidden ? reconcileCore.planAck({
                 ackRevision: result.server_revision, agrees: sameValue(held.value),
                 observedOrder: readOrderOf(held), operationOrder: operationOrderOf(op),
             }) : 'unchanged';
-            const stale = stateNewer || bodyPlan === 'unproven';
-            if (stale) fenceEntity('playlist', id);
+            const stale = hidden || stateNewer || bodyPlan === 'unproven';
+            /* A marked body is hidden in every tab already, until any tab's server read. */
+            if (stale && !hidden) fenceEntity('playlist', id);
             const bodyWritten = !stale && (bodyPlan !== 'apply' || !held || held.value.id !== id || (
                 await cacheEntityIfCurrent('playlist', id, Object.assign({}, held.value, { [field]: value }),
                     bodyToken, readOrderOf(held), held)));
-            if (field === 'title' && result.changed) {
-                /* `get_work()` embeds `playlist_title`, so renaming a playlist
-                 * stales the cached Work of every video in it. Unlike the
-                 * Folder family the acknowledgement does not name the members.
-                 * The detail this device holds names some, and every cached
-                 * Work that shows this playlist names itself: the detail may
-                 * be gone or older than a video's move into it. */
-                const members = await playlistMembers(id, held, ['work']);
-                /* A failed read is not "no Work shows it". */
-                let worksDropped = !!members;
-                /* Each is fenced before it is deleted: a Work read that
-                 * started before this ACK cannot cache the old title after
-                 * it, and one that could not be deleted is served by no read
-                 * before the retry. */
-                for (const workId of members || []) {
-                    if (!await dropUnprovenEntity('work', workId)) worksDropped = false;
-                }
-                if (members && members.size) {
-                    markWorksBrowseChanged();
-                    markRecentChanged();
-                    markRecentlyAddedChanged();
-                }
-                /* The body is the only list of members, so it stays for the retry. */
-                if (!worksDropped) {
-                    if (!bodyWritten) fenceEntity('playlist', id);
-                    return false;
-                }
-            }
-            /* The revisions already moved: a body left at the older value
-             * would be paired with them, so it goes. Only a stale body retires
-             * the ACK once it is gone. */
-            if (bodyWritten) return true;
-            if (!stale && held && typeof store.deleteEntityIfHeld === 'function') {
-                /* Another tab may have replaced or dropped the body read
-                 * above. What it wrote is not judged here: it stays in the
-                 * shared cache, hidden in this tab. */
-                await store.deleteEntityIfHeld('playlist', id, held);
-                fenceEntity('playlist', id);
-                return false;
-            }
-            return await dropUnprovenEntity('playlist', id) && stale;
+            /* The body is stale, or another tab replaced it after the read. */
+            const settled = bodyWritten || hidden || await hideUnproven('playlist', id);
+            if (field === 'title' && result.changed && !await dropMemberWorks(id, held)) return false;
+            return settled;
         }
 
         /** Which playlist a Work is in, as the server now has it.
@@ -4544,6 +4566,35 @@
             return true;
         }
 
+        /**
+         * No tab serves this entity until a server read requested after now
+         * replaces it. True when the mark committed.
+         * @param {string} kind
+         * @param {string} id
+         * @returns {Promise<boolean>}
+         */
+        async function hideUnproven(kind, id) {
+            fenceEntity(kind, id);
+            if (!store || typeof store.markUnproven !== 'function') return false;
+            return await store.markUnproven(kind, id, requestClock()).catch(() => false) === true;
+        }
+
+        /**
+         * An ACK attempt that met a failed cache read proves nothing: the
+         * read looked like an absent row. The operation stays queued.
+         * @template {(...args: any[]) => Promise<unknown>} F
+         * @param {F} handler
+         * @returns {F}
+         */
+        function ackAttempt(handler) {
+            const failures = () => (store && typeof store.readFailures === 'function' ? store.readFailures() : 0);
+            return /** @type {F} */ (async function (/** @type {any[]} */ ...args) {
+                const before = failures();
+                const settled = await handler(...args);
+                return settled === true && failures() !== before ? false : settled;
+            });
+        }
+
         /* An unproven cached value must go before its operation retires: it
          * is fenced from publication and reads at once, and the result is
          * whether the deletion COMMITTED. False keeps the operation, so a
@@ -4727,11 +4778,12 @@
          * @param {number} domainToken
          * @param {PrksSyncOrder | null} readOrder
          * @param {PrksSyncOrder | null} readStart
+         * @param {number | null} requestedAt
          * @returns {Promise<boolean>}
          */
-        function cacheEntityForDomain(kind, id, value, coherenceToken, domain, domainToken, readOrder, readStart) {
+        function cacheEntityForDomain(kind, id, value, coherenceToken, domain, domainToken, readOrder, readStart, requestedAt) {
             if (!domainCacheEligible(domain, domainToken)) return Promise.resolve(false);
-            return cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrder, null, readStart).then(function (ok) {
+            return cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrder, null, readStart, requestedAt).then(function (ok) {
                 if (!ok) return false;
                 if (domainCacheEligible(domain, domainToken)) return true;
                 ineligibleEntities.add(entityKey(kind, id));
@@ -5204,42 +5256,42 @@
             noteRequestFailure: noteRequestFailure,
             readThroughEntity: readThroughEntity,
             readThroughList: readThroughList,
-            reconcileWorkTag,
-            reconcileFolderTag,
-            reconcileWorkField,
-            reconcileWorkSource,
-            reconcileWorkNote,
-            reconcilePrivateNote,
-            reconcileWorkRole,
-            reconcilePdfAnnotation,
-            reconcileRecentOpen,
-            reconcileCreatedFolder,
-            reconcileFolderField,
-            reconcileWorkFolder,
-            reconcileDeletedFolder,
-            reconcileCreatedPlaylist,
-            reconcilePlaylistField,
-            reconcileWorkPlaylist,
-            reconcilePlaylistOrder,
-            reconcileDeletedPlaylist,
-            reconcileCreatedConcept,
-            reconcileConceptField,
-            reconcileConceptIdentity,
-            reconcileConceptParents,
-            reconcileDeletedConcept,
-            reconcileCreatedPosition,
-            reconcilePositionField,
-            reconcileDeletedPosition,
-            reconcileCreatedArgument,
-            reconcileArgumentField,
-            reconcileArgumentSources,
-            reconcileArgumentTargets,
-            reconcileDeletedArgument,
-            reconcileCreatedTag,
-            reconcileDeletedTag,
-            reconcileMergedTag,
-            reconcileCreatedWork,
-            reconcileDeletedWork,
+            reconcileWorkTag: ackAttempt(reconcileWorkTag),
+            reconcileFolderTag: ackAttempt(reconcileFolderTag),
+            reconcileWorkField: ackAttempt(reconcileWorkField),
+            reconcileWorkSource: ackAttempt(reconcileWorkSource),
+            reconcileWorkNote: ackAttempt(reconcileWorkNote),
+            reconcilePrivateNote: ackAttempt(reconcilePrivateNote),
+            reconcileWorkRole: ackAttempt(reconcileWorkRole),
+            reconcilePdfAnnotation: ackAttempt(reconcilePdfAnnotation),
+            reconcileRecentOpen: ackAttempt(reconcileRecentOpen),
+            reconcileCreatedFolder: ackAttempt(reconcileCreatedFolder),
+            reconcileFolderField: ackAttempt(reconcileFolderField),
+            reconcileWorkFolder: ackAttempt(reconcileWorkFolder),
+            reconcileDeletedFolder: ackAttempt(reconcileDeletedFolder),
+            reconcileCreatedPlaylist: ackAttempt(reconcileCreatedPlaylist),
+            reconcilePlaylistField: ackAttempt(reconcilePlaylistField),
+            reconcileWorkPlaylist: ackAttempt(reconcileWorkPlaylist),
+            reconcilePlaylistOrder: ackAttempt(reconcilePlaylistOrder),
+            reconcileDeletedPlaylist: ackAttempt(reconcileDeletedPlaylist),
+            reconcileCreatedConcept: ackAttempt(reconcileCreatedConcept),
+            reconcileConceptField: ackAttempt(reconcileConceptField),
+            reconcileConceptIdentity: ackAttempt(reconcileConceptIdentity),
+            reconcileConceptParents: ackAttempt(reconcileConceptParents),
+            reconcileDeletedConcept: ackAttempt(reconcileDeletedConcept),
+            reconcileCreatedPosition: ackAttempt(reconcileCreatedPosition),
+            reconcilePositionField: ackAttempt(reconcilePositionField),
+            reconcileDeletedPosition: ackAttempt(reconcileDeletedPosition),
+            reconcileCreatedArgument: ackAttempt(reconcileCreatedArgument),
+            reconcileArgumentField: ackAttempt(reconcileArgumentField),
+            reconcileArgumentSources: ackAttempt(reconcileArgumentSources),
+            reconcileArgumentTargets: ackAttempt(reconcileArgumentTargets),
+            reconcileDeletedArgument: ackAttempt(reconcileDeletedArgument),
+            reconcileCreatedTag: ackAttempt(reconcileCreatedTag),
+            reconcileDeletedTag: ackAttempt(reconcileDeletedTag),
+            reconcileMergedTag: ackAttempt(reconcileMergedTag),
+            reconcileCreatedWork: ackAttempt(reconcileCreatedWork),
+            reconcileDeletedWork: ackAttempt(reconcileDeletedWork),
             /** @param {PrksMergeRepair} result */
             reconcileMergedWork: result => { announceMerge(result); return reconcileMergedWork(result); },
             settleMergedWork,
@@ -5249,15 +5301,15 @@
             commitMerge,
             holdMerge,
             resolveMergeAttempt,
-            reconcileCreatedPerson,
-            reconcilePersonField,
-            reconcileDeletedPerson,
+            reconcileCreatedPerson: ackAttempt(reconcileCreatedPerson),
+            reconcilePersonField: ackAttempt(reconcilePersonField),
+            reconcileDeletedPerson: ackAttempt(reconcileDeletedPerson),
             /** @param {PrksMergeRepair} result */
             reconcileMergedPerson: result => { announceMerge(result); return reconcileMergedPerson(result); },
-            reconcileCreatedPersonGroup,
-            reconcilePersonGroupField,
-            reconcilePersonGroupMember,
-            reconcileDeletedPersonGroup,
+            reconcileCreatedPersonGroup: ackAttempt(reconcileCreatedPersonGroup),
+            reconcilePersonGroupField: ackAttempt(reconcilePersonGroupField),
+            reconcilePersonGroupMember: ackAttempt(reconcilePersonGroupMember),
+            reconcileDeletedPersonGroup: ackAttempt(reconcileDeletedPersonGroup),
             cacheEntity: cacheEntity,
             cacheServerEntity: cacheServerEntity,
             operationOrder: operationOrderOf,

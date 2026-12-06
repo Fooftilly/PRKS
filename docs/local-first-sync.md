@@ -1324,13 +1324,24 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   `writeId` (both from an older page), the two cannot be told apart, and the
   held envelope is deleted. A held envelope without a `writeId` and a basis
   with one differ: the held one stays.
+- A cache read that fails is not an absent row. An ACK attempt that met a
+  failed read (`readFailures`) does not retire: the operation stays queued
+  and retries.
 - An ACK attempt that cannot prove a cached entity hides it in its tab (a
-  fence). A failed cache read proves nothing. The operation stays queued and
-  retries. The entity stays hidden in that tab until a server read caches it
+  fence). The entity stays hidden in that tab until a server read caches it
   again: a later ACK, a retry, or another tab's ACK never makes it visible.
   A write derived from a cached value (with a `basis`) never makes a hidden
   entity visible.
+- A playlist detail that a field ACK cannot prove is marked unproven in the
+  shared cache (`markUnproven`). No tab serves it, also after a reload. Only
+  a server read requested after the mark replaces it; an older read is not
+  written. The marked envelope keeps its member list for a later rename.
   Recovery without a server read is #1676.
+- A note ACK superseded by a held revision drops a cached Work body read
+  before the operation when the held revision was read after it: an edit
+  MUST NOT take that body with that revision as its base.
+- A source ACK superseded by a held revision patches the cached copies with
+  the held revision's source, not the ACK's.
 - A value that already shows the ACK needs no proof.
 - An ACK with no revision that places a row (a create, a Recent open) writes
   it only into a list read before the operation. A list that already holds

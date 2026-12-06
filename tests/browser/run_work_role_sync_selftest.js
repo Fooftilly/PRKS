@@ -656,7 +656,9 @@ async function delayedAcknowledgement() {
         const op = opNow();
         assert.equal(await offline.reconcileWorkRole(ack, op), true);
         assert.equal((await cache.getEntity('work', 'W-1')).value.roles[0].person_id, ED, 'a proven ACK applies');
-        assert.equal((await cache.getList('works-browse:index')).value[0].linked_people[0].person_id, ED);
+        /* An Editor ACK also sweeps the browse list (markWorkRoleDependenciesChanged), without awaiting it. */
+        const browse = await cache.getList('works-browse:index');
+        assert(browse === null || browse.value[0].linked_people[0].person_id === ED, 'the old credit is not kept');
         assert.equal((await cache.getEntity('work-people-state', 'W-1')).value.scopes[0].revision, 2);
     }
     /* A parked owner follows the same rule. */

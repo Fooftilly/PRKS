@@ -321,8 +321,32 @@ function twoRuntimes(answers) {
     const indexedDB = createFakeIndexedDBFactory();
     return answers.map(answer => {
         const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB });
-        return { cache, offline: createPrksOfflineRuntime({ store: cache, window: null, prksRequest: answer }) };
+        return { cache, indexedDB,
+            offline: createPrksOfflineRuntime({ store: cache, window: null, prksRequest: answer }) };
     });
+}
+
+/** Every request on one object store of the shared cache fails until the returned function runs. */
+async function failRequests(tab, storeName) {
+    await tab.cache.isAvailable();
+    const db = tab.indexedDB.__databases.get('prks-offline-v2:test');
+    db._stores.get(storeName).forceError = true;
+    return () => { db._stores.get(storeName).forceError = false; };
+}
+
+/** Another tab writes `kind` right after tab one's first write of `after`. */
+function writeAfterTheFirst(tab, other, after, kind, id, value) {
+    const putEntity = tab.cache.putEntity.bind(tab.cache);
+    let pending = value;
+    tab.cache.putEntity = async (...args) => {
+        const written = await putEntity(...args);
+        if (args[0] === after && pending) {
+            const next = pending;
+            pending = null;
+            assert.equal(await other.cache.putEntity(kind, id, next, '', readOrder.watermark()), true);
+        }
+        return written;
+    };
 }
 const json = body => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
 
@@ -512,7 +536,20 @@ function playlistTabs() {
         return json(server.body);
     };
     const [one, two] = twoRuntimes([answer, null]);
-    return { one, two, server };
+    /** Tab one again after a reload: a new runtime on the same cache. */
+    const reload = () => {
+        const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: one.indexedDB });
+        return { cache, indexedDB: one.indexedDB,
+            offline: createPrksOfflineRuntime({ store: cache, window: null, prksRequest: answer }) };
+    };
+    return { one, two, server, reload };
+}
+
+/** No tab serves the detail: tab one, tab two, and tab one after a reload. */
+async function hiddenEverywhere(tabs, why) {
+    await hiddenOffline(tabs, why);
+    assert.equal(await tabs.two.offline.peekEntity('playlist', 'PL'), null, why + ' (tab two)');
+    await hiddenOffline({ ...tabs, one: tabs.reload() }, why + ' (after a reload)');
 }
 
 /** Tab one reads the playlist from the server, then opens it offline. */
@@ -542,8 +579,8 @@ async function hiddenOffline(tabs, why) {
 function writeAfterTheHandlersRead(tabs, next) {
     const readEntity = tabs.one.cache.readEntity.bind(tabs.one.cache);
     let pending = next;
-    tabs.one.cache.readEntity = async (kind, id) => {
-        const held = await readEntity(kind, id);
+    tabs.one.cache.readEntity = async (kind, id, options) => {
+        const held = await readEntity(kind, id, options);
         if (kind === 'playlist' && pending) {
             const value = pending;
             pending = null;
@@ -581,46 +618,36 @@ async function playlistDetailDuringAckPatch() {
     const op = fieldOp('op-describe', 'description', 'mine');
     writeAfterTheHandlersRead(tabs, playlistDetail('T', { description: 'mine' }));
     const ack = fieldAck('description', 1);
-    assert.equal(await tabs.one.offline.reconcilePlaylistField(ack, op), false, 'the operation stays queued');
-    assert.deepEqual((await tabs.two.cache.getEntity('playlist', 'PL')).value,
-        playlistDetail('T', { description: 'mine' }), 'the replacement stays');
-    await hiddenOffline(tabs, 'tab one did not prove the replacement');
-    assert.equal(await tabs.one.offline.reconcilePlaylistField(ack, op), true, 'the retry retires the operation');
-    await hiddenOffline(tabs, 'the retry does not make it visible');
+    assert.equal(await tabs.one.offline.reconcilePlaylistField(ack, op), true, 'the mark retires the operation');
+    await hiddenEverywhere(tabs, 'tab one did not prove the replacement');
+    assert.equal(await tabs.two.offline.reconcilePlaylistField(ack, op), true, 'a replay finds it marked');
+    await hiddenEverywhere(tabs, 'the replay does not make it visible');
     await refreshThenOpenOffline(tabs, playlistDetail('T', { description: 'mine' }));
+    assert.deepEqual(await tabs.two.offline.peekEntity('playlist', 'PL'), playlistDetail('T', { description: 'mine' }),
+        'the server read shows it in every tab');
 }
 
-/* Another tab drops the detail before the handler's write and stores a
- * fresh read just before the handler's delete step. The fresh read stays. */
-async function playlistDetailDroppedAndReadAgain() {
+/* Tab one holds a two-member detail. A delayed GET of another tab stores
+ * an older one-member detail between the rename's read and its write. The
+ * mark hides it in every tab, also after a reload. A GET requested before
+ * the mark cannot show it again; one requested after it can. */
+async function reloadKeepsTheDetailHidden() {
     const tabs = playlistTabs();
-    await tabs.one.cache.putEntity('playlist', 'PL', playlistDetail('T', { description: 'before' }), '',
-        readOrder.watermark());
-    const op = fieldOp('op-describe', 'description', 'mine');
-    let refetched = false;
-    const refetch = async () => {
-        if (refetched) return;
-        refetched = true;
-        assert.equal(await tabs.two.cache.putEntity('playlist', 'PL', playlistDetail('T', { description: 'mine' }),
-            '', readOrder.watermark()), true);
-    };
-    const readEntity = tabs.one.cache.readEntity.bind(tabs.one.cache);
-    let reads = 0;
-    tabs.one.cache.readEntity = async (kind, id) => {
-        if (kind === 'playlist') reads += 1;
-        const held = await readEntity(kind, id);
-        if (kind === 'playlist' && reads === 1) assert.equal(await tabs.two.cache.deleteEntity('playlist', id), true);
-        return held;
-    };
-    const deleteEntityIfHeld = tabs.one.cache.deleteEntityIfHeld.bind(tabs.one.cache);
-    tabs.one.cache.deleteEntityIfHeld = async (...args) => { await refetch(); return deleteEntityIfHeld(...args); };
-    const ack = fieldAck('description', 1);
-    assert.equal(await tabs.one.offline.reconcilePlaylistField(ack, op), false, 'the operation stays queued');
-    assert.deepEqual((await tabs.two.cache.getEntity('playlist', 'PL')).value,
-        playlistDetail('T', { description: 'mine' }), 'the fresh read stays');
+    const twoMembers = playlistDetail('Old', { items: [{ work_id: 'W1', position: 0 }, { work_id: 'W2', position: 1 }] });
+    const oneMember = playlistDetail('Old', { items: [{ work_id: 'W1', position: 0 }] });
+    await tabs.one.cache.putEntity('playlist', 'PL', twoMembers, '', readOrder.watermark());
+    const op = fieldOp('op-rename', 'title', 'New');
+    writeAfterTheHandlersRead(tabs, oneMember);
+    const ack = fieldAck('title', 1);
     assert.equal(await tabs.one.offline.reconcilePlaylistField(ack, op), true);
-    await hiddenOffline(tabs, 'tab one did not prove the fresh read');
-    await refreshThenOpenOffline(tabs, playlistDetail('T', { description: 'mine' }));
+    assert.equal(await tabs.two.offline.reconcilePlaylistField(ack, op), true, 'tab two finds it marked');
+    await hiddenEverywhere(tabs, 'the one-member detail is not proven');
+    const marked = await tabs.one.cache.readEntity('playlist', 'PL', { unproven: true });
+    assert.equal(await tabs.two.cache.putEntity('playlist', 'PL', playlistDetail('New', { items: oneMember.items }),
+        '', readOrder.watermark(), null, null, marked.unproven - 1), true, 'an older GET is skipped');
+    await hiddenEverywhere(tabs, 'a GET requested before the mark does not show it');
+    await refreshThenOpenOffline({ ...tabs, one: tabs.reload() },
+        playlistDetail('New', { items: twoMembers.items }));
 }
 
 /* A rename: another tab caches the renamed detail between the handler's
@@ -648,25 +675,23 @@ async function playlistRenameCannotReadTheDetail() {
     const op = fieldOp('op-rename', 'title', 'New');
     const readEntity = tabs.one.cache.readEntity.bind(tabs.one.cache);
     let failRead = true;
-    tabs.one.cache.readEntity = async (kind, id) => {
+    tabs.one.cache.readEntity = async (kind, id, options) => {
         if (kind === 'playlist' && failRead) {
             failRead = false;
             throw new Error('aborted');
         }
-        return readEntity(kind, id);
+        return readEntity(kind, id, options);
     };
     const ack = fieldAck('title', 1);
     assert.equal(await tabs.one.offline.reconcilePlaylistField(ack, op), false, 'the detail read failed');
-    await hiddenOffline(tabs, 'the old title stays hidden');
-    assert.deepEqual((await tabs.one.cache.getEntity('playlist', 'PL')).value, playlistDetail('Old'),
-        'the row is not changed');
-    assert.equal(await tabs.one.offline.reconcilePlaylistField(ack, op), true, 'the retry renames the row');
-    await hiddenOffline(tabs, 'the retry does not make it visible');
+    await hiddenEverywhere(tabs, 'the old title stays hidden');
+    assert.equal(await tabs.one.offline.reconcilePlaylistField(ack, op), true, 'the retry finds it marked');
+    await hiddenEverywhere(tabs, 'the retry does not make it visible');
     await refreshThenOpenOffline(tabs, playlistDetail('New'));
 }
 
-/* Tab one hides the detail after a failed attempt. Tab two retires the
- * operation. Tab one keeps the detail hidden until its own server read. */
+/* Tab one marks the detail and its member scan fails. Tab two retires the
+ * operation. No tab shows the detail until a server read. */
 async function playlistRenameRetiredInAnotherTab() {
     const tabs = playlistTabs();
     await tabs.one.cache.putEntity('playlist', 'PL', playlistDetail('Old'), '', readOrder.watermark());
@@ -675,9 +700,9 @@ async function playlistRenameRetiredInAnotherTab() {
     memberScanFails(tabs, 1);
     const ack = fieldAck('title', 1);
     assert.equal(await tabs.one.offline.reconcilePlaylistField(ack, op), false, 'the operation stays queued');
+    await hiddenEverywhere(tabs, 'the mark comes before the member scan');
     assert.equal(await tabs.two.offline.reconcilePlaylistField(ack, op), true, 'tab two retires it');
-    assert.deepEqual(await tabs.two.offline.peekEntity('playlist', 'PL'), playlistDetail('New'));
-    await hiddenOffline(tabs, 'tab one still hides it');
+    await hiddenEverywhere(tabs, 'retiring it does not show it');
     await refreshThenOpenOffline(tabs, playlistDetail('New'));
 }
 
@@ -693,43 +718,42 @@ async function unrelatedEditKeepsTheDetailHidden() {
     const rename = fieldOp('op-rename', 'title', 'New');
     const readEntity = tabs.one.cache.readEntity.bind(tabs.one.cache);
     let failRead = true;
-    tabs.one.cache.readEntity = async (kind, id) => {
+    tabs.one.cache.readEntity = async (kind, id, options) => {
         if (kind === 'playlist' && failRead) {
             failRead = false;
             throw new Error('aborted');
         }
-        return readEntity(kind, id);
+        return readEntity(kind, id, options);
     };
     assert.equal(await tabs.one.offline.reconcilePlaylistField(fieldAck('title', 1), rename), false);
     await hiddenOffline(tabs, 'the rename did not prove the detail');
     const describe = fieldOp('op-describe', 'description', 'E');
     assert.equal(await tabs.one.offline.reconcilePlaylistField(fieldAck('description', 1), describe), true);
-    assert.equal((await tabs.one.cache.getEntity('playlist', 'PL')).value.description, 'E',
-        'the edit is written into the cached body');
-    await hiddenOffline(tabs, 'an unrelated edit does not make the stale detail visible');
+    await hiddenEverywhere(tabs, 'an unrelated edit does not make the stale detail visible');
     await refreshThenOpenOffline(tabs, playlistDetail('New', { description: 'E',
         items: [{ work_id: 'W1', position: 0 }, { work_id: 'W2', position: 1 }] }));
 }
 
-/* The conditional delete fails after another tab cached the accepted text. */
-async function playlistDetailDeleteFails() {
+/* The mark fails after another tab cached the accepted text: the
+ * operation stays queued and the detail stays hidden in this tab. */
+async function playlistDetailMarkFails() {
     const tabs = playlistTabs();
     await tabs.one.cache.putEntity('playlist', 'PL', playlistDetail('T', { description: 'before' }), '',
         readOrder.watermark());
     const op = fieldOp('op-describe', 'description', 'mine');
     writeAfterTheHandlersRead(tabs, playlistDetail('T', { description: 'mine' }));
-    const deleteEntityIfHeld = tabs.one.cache.deleteEntityIfHeld.bind(tabs.one.cache);
-    let failDelete = true;
-    tabs.one.cache.deleteEntityIfHeld = async (...args) => {
-        if (failDelete) {
-            failDelete = false;
+    const markUnproven = tabs.one.cache.markUnproven.bind(tabs.one.cache);
+    let failMark = true;
+    tabs.one.cache.markUnproven = async (...args) => {
+        if (failMark) {
+            failMark = false;
             return false;
         }
-        return deleteEntityIfHeld(...args);
+        return markUnproven(...args);
     };
     const ack = fieldAck('description', 1);
     assert.equal(await tabs.one.offline.reconcilePlaylistField(ack, op), false, 'the operation stays queued');
-    await hiddenOffline(tabs, 'the failed delete leaves it hidden');
+    await hiddenOffline(tabs, 'the failed mark leaves it hidden in this tab');
     assert.equal(await tabs.one.offline.reconcilePlaylistField(ack, op), true);
     await hiddenOffline(tabs, 'the retry does not make it visible');
     await refreshThenOpenOffline(tabs, playlistDetail('T', { description: 'mine' }));
@@ -740,6 +764,20 @@ async function playlistRenameWithoutADetail() {
     const tabs = playlistTabs();
     assert.equal(await tabs.one.offline.reconcilePlaylistField(fieldAck('title', 1),
         fieldOp('op-rename', 'title', 'New')), true);
+}
+
+/* The detail cannot be read on a rename: a cached Work that shows the
+ * playlist still loses its old title before the attempt ends. */
+async function renameScansMembersWithoutTheDetail() {
+    const tabs = playlistTabs();
+    await tabs.one.cache.putEntity('playlist', 'PL', playlistDetail('Old'), '', readOrder.watermark());
+    await tabs.one.cache.putEntity('work', 'W1', { id: 'W1', playlist_id: 'PL', playlist_title: 'Old' }, '',
+        readOrder.watermark());
+    const op = fieldOp('op-rename', 'title', 'New');
+    tabs.one.cache.readEntity = async () => { throw new Error('aborted'); };
+    assert.equal(await tabs.one.offline.reconcilePlaylistField(fieldAck('title', 1), op), false);
+    assert.equal(await tabs.two.cache.getEntity('work', 'W1'), null, 'the member Work is dropped');
+    await hiddenOffline(tabs, 'the old title stays hidden');
 }
 
 /* The revision projections of a Work are ACK patches too: another tab's
@@ -792,6 +830,80 @@ async function projectionsDuringAckPatch() {
     }
 }
 
+/* A failed cache read is not an absent row: the operation stays queued. */
+async function failedReadsKeepTheOperation() {
+    readOrder.install();
+    {
+        const [one] = twoRuntimes([null]);
+        await one.cache.putList(LIST, [recentRow('W-OLD', '2026-01-01 09:00:00.000')], '', readOrder.watermark());
+        const op = readOrder.operation();
+        const restore = await failRequests(one, 'lists');
+        assert.equal(await one.offline.reconcileRecentOpen(openAck('W-A', '2026-01-01 10:00:00.000'), op), false,
+            'Recent could not be read');
+        restore();
+        assert.equal(await one.offline.reconcileRecentOpen(openAck('W-A', '2026-01-01 10:00:00.000'), op), true);
+        assert.deepEqual((await one.cache.getList(LIST)).value.map(row => row.id), ['W-A', 'W-OLD']);
+    }
+    {
+        const [one] = twoRuntimes([null]);
+        await one.cache.putEntity('work', 'W', { id: 'W', provider_id: 'AAA' }, '', readOrder.watermark());
+        await one.cache.putEntity('work-source-state', 'W', { work_id: 'W', revision: 2, provider_id: 'AAA' },
+            '', readOrder.watermark());
+        const op = readOrder.operation();
+        const ack = { work_id: 'W', server_revision: 3, source: { provider_id: 'BBB' } };
+        const restore = await failRequests(one, 'entities');
+        assert.equal(await one.offline.reconcileWorkSource(ack, op), false, 'the Work could not be read');
+        restore();
+        assert.equal(await one.offline.reconcileWorkSource(ack, op), true);
+        assert.equal((await one.cache.getEntity('work-source-state', 'W')).value.provider_id, 'BBB');
+    }
+}
+
+/* A source ACK patches the Work, then another tab caches a newer source
+ * revision before the source-state write. The retry finds the ACK
+ * superseded. No cached copy keeps the source from before the ACK. */
+async function sourceSupersededAfterAPartialPatch() {
+    readOrder.install();
+    const [one, two] = twoRuntimes([null, null]);
+    const row = { id: 'W', title: 'W', status: 'Not Started', doc_type: 'video', provider_id: 'AAA',
+        last_opened_at: '2026-01-01 09:00:00.000' };
+    await one.cache.putEntity('work', 'W', { id: 'W', provider_id: 'AAA' }, '', readOrder.watermark());
+    await one.cache.putEntity('work-source-state', 'W', { work_id: 'W', revision: 2, provider_id: 'AAA' },
+        '', readOrder.watermark());
+    await one.cache.putList(LIST, [row], '', readOrder.watermark());
+    const op = readOrder.operation();
+    writeAfterTheFirst(one, two, 'work', 'work-source-state', 'W', { work_id: 'W', revision: 5, provider_id: 'BBB' });
+    const ack = { work_id: 'W', server_revision: 3, source: { provider_id: 'BBB' } };
+    assert.equal(await one.offline.reconcileWorkSource(ack, op), false, 'the source-state write failed');
+    assert.equal(await one.offline.reconcileWorkSource(ack, op), true);
+    const recent = await two.cache.getList(LIST);
+    assert.equal(recent.value[0].provider_id, 'BBB', 'Recent takes the newer source');
+    assert.equal((await two.cache.getEntity('work', 'W')).value.provider_id, 'BBB');
+    assert.equal((await two.cache.getEntity('work-source-state', 'W')).value.revision, 5);
+}
+
+/* A note ACK writes the Work body, then another tab caches a newer note
+ * revision before the notes-state write. The body and that revision are
+ * not one pair, so an edit cannot use them as its base. */
+async function noteSupersededAfterAPartialPatch() {
+    readOrder.install();
+    const [one, two] = twoRuntimes([null, null]);
+    await one.cache.putEntity('work', 'W', { id: 'W', private_notes: 'old' }, '', readOrder.watermark());
+    await one.cache.putEntity('work-notes-state', 'W',
+        { work_id: 'W', research_note_revision: 2, private_note_revision: 2 }, '', readOrder.watermark());
+    const op = { operation: 'SET_WORK_PRIVATE_NOTE', entity_id: 'W', payload: { text: 'mine' },
+        ...readOrder.operation() };
+    writeAfterTheFirst(one, two, 'work', 'work-notes-state', 'W',
+        { work_id: 'W', research_note_revision: 2, private_note_revision: 4 });
+    const ack = { code: 'ACKNOWLEDGED', work_id: 'W', note_kind: 'work-private-note', changed: true,
+        server_revision: 3, value_omitted: true };
+    assert.equal(await one.offline.reconcilePrivateNote(ack, op), false, 'the notes-state write failed');
+    assert.equal(await one.offline.reconcilePrivateNote(ack, op), true);
+    assert.equal((await two.cache.getEntity('work-notes-state', 'W')).value.private_note_revision, 4);
+    assert.equal(await two.cache.getEntity('work', 'W'), null, 'the body of revision 3 is not paired with 4');
+    assert.equal(await one.offline.peekEntity('work', 'W'), null);
+}
+
 const SCENARIOS = [
     lists,
     entities,
@@ -806,14 +918,18 @@ const SCENARIOS = [
     readAnsweredBeforeTheNextRequest,
     joinedRequest,
     playlistDetailDuringAckPatch,
-    playlistDetailDroppedAndReadAgain,
+    reloadKeepsTheDetailHidden,
     playlistRenameRetriedAfterFailedScans,
     playlistRenameCannotReadTheDetail,
     playlistRenameRetiredInAnotherTab,
     unrelatedEditKeepsTheDetailHidden,
-    playlistDetailDeleteFails,
+    playlistDetailMarkFails,
     playlistRenameWithoutADetail,
+    renameScansMembersWithoutTheDetail,
     projectionsDuringAckPatch,
+    failedReadsKeepTheOperation,
+    sourceSupersededAfterAPartialPatch,
+    noteSupersededAfterAPartialPatch,
 ];
 
 async function main() {
