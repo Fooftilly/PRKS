@@ -66,15 +66,6 @@ class PlaylistSyncFrontendTests(unittest.TestCase):
                 self.assertIn('%s:' % family, runtime)
                 self.assertIn(family, diagnostics)
 
-    def test_a_relayed_field_ack_reaches_the_offline_runtime(self):
-        """Another tab's retry can release a fence this tab's attempt left."""
-        runtime = (FRONTEND / 'sync-runtime.js').read_text()
-        bootstrap = runtime[runtime.index('root.prksSync = runtime;'):]
-        self.assertIn('event.relayed', bootstrap)
-        self.assertIn('root.prksOfflineSettleRelayedPlaylistField(event)', bootstrap)
-        offline = (FRONTEND / 'offline-runtime.js').read_text()
-        self.assertIn('prksOfflineSettleRelayedPlaylistField: production.settleRelayedPlaylistField', offline)
-
     def test_construction_mints_a_permanent_distributed_id(self):
         at = self.store.index('function createPlaylist(')
         body = self.store[at: self.store.index('\n        /**', at)]
