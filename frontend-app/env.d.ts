@@ -864,6 +864,8 @@ interface PrksVueGlobals {
 interface PrksVendorGlobals {
   /** citeproc-js, loaded on first use by `features/citations/engine.ts`. */
   CSL?: unknown
+  /** `frontend/vendor/idb/idb.min.js`, loaded before `editor-recovery.js`. */
+  idb?: import('./src/lifecycle/editor-recovery/store').IdbApi
 }
 
 interface Window extends PrksClassicGlobals, PrksVueGlobals, PrksVendorGlobals {}

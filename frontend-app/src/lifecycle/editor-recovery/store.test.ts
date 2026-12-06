@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { BODIES_STORE, DRAFTS_STORE, UNKNOWN_BASE, recoveryNames, type DraftOwner, type DraftPipeline, type DraftRecord } from './schema'
 import { createRecoveryStore, forkedDraftId, recoveryDatabaseExists, type CreateLineage, type RecoveryStore } from './store'
-import { createFakeIdb, type FakeIdbControls } from './test-support/fake-idb'
+import { createFakeIdb, loadVendorIdb, type FakeIdbControls } from './test-support/fake-idb'
+import vendorIdbVersion from '../../../../frontend/vendor/idb/VERSION?raw'
+import packageJson from '../../../package.json'
 import { TEST_NAMES } from './test-support/fake-env'
 
 const owner = (pageInstanceId: string, runtimeId = 'r-1'): DraftOwner => ({ runtimeId, pageInstanceId, paneId: 'tab-1', claimedAt: 1 })
@@ -23,9 +25,10 @@ async function seed(store: RecoveryStore, draftId = 'd-a', page = 'p-a', generat
 }
 
 describe('recovery store', () => {
-  const originalTx = (globalThis as { IDBTransaction?: unknown }).IDBTransaction
+  const idbGlobals = ['IDBRequest', 'IDBTransaction', 'IDBObjectStore', 'IDBIndex', 'IDBCursor', 'IDBDatabase'] as const
+  const originals = Object.fromEntries(idbGlobals.map((key) => [key, (globalThis as Record<string, unknown>)[key]]))
   afterEach(() => {
-    ;(globalThis as { IDBTransaction?: unknown }).IDBTransaction = originalTx
+    Object.assign(globalThis, originals)
   })
 
   it("uses its scope's own database, never the queue's", async () => {
@@ -72,6 +75,32 @@ describe('recovery store', () => {
     })
     expect((await store.get('d-a'))?.generation).toBe(1)
     expect(await store.getBody('d-a')).toMatchObject({ generation: 1, body: 'body one' })
+  })
+
+  it('rolls back every request and reports aborted when a check throws mid-transaction', async () => {
+    let fail = false
+    const { idb, store } = setup({
+      fingerprint: (text: string) => {
+        if (fail) throw new Error('fingerprint failed')
+        return text.length.toString(16).padStart(32, '0')
+      },
+    })
+    await seed(store, 'd-a', 'p-a', 1, 'body one')
+    fail = true
+    await expect(store.deleteIfEqual('d-a', 'body one')).rejects.toMatchObject({ code: 'aborted' })
+    fail = false
+    expect(idb.rows(TEST_NAMES.dbName, DRAFTS_STORE)).toHaveLength(1)
+    expect(await store.getBody('d-a')).toMatchObject({ generation: 1, body: 'body one' })
+    expect(await store.deleteIfEqual('d-a', 'body one')).toBe('deleted')
+  })
+
+  it('reports a blocked open and opens again on the next call', async () => {
+    const { idb, store } = setup()
+    idb.openBlocked = true
+    await expect(store.get('d-a')).rejects.toMatchObject({ code: 'blocked' })
+    idb.openBlocked = false
+    await seed(store)
+    expect(await store.getBody('d-a')).toMatchObject({ body: 'body one' })
   })
 
   it('keeps generations monotonic and lets only the owner page write', async () => {
@@ -265,6 +294,10 @@ describe('recovery store', () => {
     expect(await store.listAll()).toEqual([])
   })
 
+  it('types the store against the idb version the page loads', () => {
+    expect(vendorIdbVersion.split('\n')[0]).toBe(packageJson.devDependencies.idb)
+  })
+
   it('works against the repository fake IndexedDB used by the classic selftests', async () => {
     // CommonJS selftest helper; loaded through Node's require (no Node typings in this package).
     const nodeModule = 'node:module'
@@ -275,7 +308,9 @@ describe('recovery store', () => {
     const { createFakeIndexedDBFactory } = require('../../../../tests/browser/lib/fake_indexeddb.js') as {
       createFakeIndexedDBFactory: () => IDBFactory
     }
-    const store = createRecoveryStore({ name: TEST_NAMES.dbName, indexedDB: createFakeIndexedDBFactory() })
+    const indexedDB = createFakeIndexedDBFactory()
+    const idb = await loadVendorIdb()
+    const store = createRecoveryStore({ name: TEST_NAMES.dbName, indexedDB, idb })
     expect(await store.writeGeneration({ draftId: 'd-r', pageInstanceId: 'p-a', generation: 1, body: 'repo fake', create: lineage('p-a') })).toBe(
       'ok',
     )
