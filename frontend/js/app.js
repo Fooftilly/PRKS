@@ -5213,10 +5213,7 @@ function initForms() {
                     }
                     if (!still()) return;
                     if (typeof fetchWorkDetails === 'function') {
-                        const _aw = await fetchWorkDetails(attachWid);
-                        if (_aw && typeof prksOfflineCacheEntityIfCurrent === 'function' && attachCoherenceToken != null) {
-                            void prksOfflineCacheEntityIfCurrent('work', attachWid, _aw, attachCoherenceToken);
-                        }
+                        const _aw = await fetchWorkDetails(attachWid, { coherenceToken: attachCoherenceToken });
                         if (typeof prksApplyOwnedWorkEntity === 'function' && prksApplyOwnedWorkEntity(opener, attachWid, _aw)) {
                             if (opener && opener.ui) opener.ui.workFolderEditing = false;
                             if (typeof prksTabContextIsFocused === 'function' ? prksTabContextIsFocused(opener) : false) {

@@ -12,6 +12,8 @@ const {
     createPrksRequestCoordinator,
     createPrksLibraryEpoch,
     prksIsAbortError,
+    prksResponseIsShared,
+    prksSharedResponseStart,
     PRKS_REQUEST_BURST_FRESH_MS,
 } = api;
 
@@ -1649,6 +1651,46 @@ async function testLibraryEpoch() {
         && kept.length === 0, abortName);
 }
 
+/* A read that caches its answer needs the start of its request. It never
+ * shares a flight or a burst entry whose starter gave none. */
+async function testMarkedReadsShareOnlyMarkedRequests() {
+    const mark = { cacheStart: 1 };
+    const box = makeDeferredFetch();
+    const coord = makeCoordinator({ fetchBundle: box, nowMs: 1000 });
+    const unmarked = coord.prksRequest('/api/persons/P1');
+    const marked = coord.prksRequest('/api/persons/P1', {}, { startEvidence: mark });
+    const joined = coord.prksRequest('/api/persons/P1');
+    await waitUntil(function () {
+        return box.calls.length === 2;
+    });
+    record('a marked read does not join an unmarked flight', box.calls.length === 2, 'calls=' + box.calls.length);
+    box.calls.forEach(function (c) {
+        c.resolve(jsonResponse({ id: 'P1' }));
+    });
+    const [r1, r2, r3] = await Promise.all([unmarked, marked, joined]);
+    record('the marked read owns its answer', !prksResponseIsShared(r2) && !prksResponseIsShared(r1), '');
+    record('an unmarked read joins the marked flight', prksSharedResponseStart(r3) === mark, '');
+
+    const policy = { freshForMs: PRKS_REQUEST_BURST_FRESH_MS };
+    const bBox = makeDeferredFetch();
+    const bCoord = makeCoordinator({ fetchBundle: bBox, nowMs: 1000 });
+    const first = bCoord.prksRequest('/api/works', {}, policy);
+    await waitUntil(function () {
+        return bBox.calls.length === 1;
+    });
+    bBox.calls[0].resolve(jsonResponse([]));
+    await first;
+    const second = bCoord.prksRequest('/api/works', {}, Object.assign({ startEvidence: mark }, policy));
+    await waitUntil(function () {
+        return bBox.calls.length === 2;
+    });
+    record('a marked read skips an unmarked burst entry', bBox.calls.length === 2, 'calls=' + bBox.calls.length);
+    bBox.calls[1].resolve(jsonResponse([]));
+    await second;
+    const third = await bCoord.prksRequest('/api/works', {}, Object.assign({ startEvidence: { cacheStart: 2 } }, policy));
+    record('a marked read takes a marked burst entry', bBox.calls.length === 2 && prksSharedResponseStart(third) === mark, '');
+}
+
 async function main() {
     record('exports createPrksRequestCoordinator', typeof createPrksRequestCoordinator === 'function', '');
     record('does not monkeypatch fetch', typeof fetch === 'function', '');
@@ -1659,6 +1701,7 @@ async function main() {
     await testMutationFifo();
     await testOptInCancellableMutation();
     await testDedupe();
+    await testMarkedReadsShareOnlyMarkedRequests();
     await testSubscriberAbort();
     await testRetry();
     await testCacheAndEpoch();
