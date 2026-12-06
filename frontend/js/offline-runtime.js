@@ -538,11 +538,13 @@
             win.addEventListener('offline', runProbe);
         }
 
-        /** `evidence.shared` is set when the answer is shared with a
-         * request that another caller started (request-coordinator.js).
+        /** `evidence.start` is the queue position before this request. When
+         * the answer is shared with a request that another caller started
+         * (request-coordinator.js), it becomes that caller's position, or
+         * null when that caller gave none.
          * @param {string} path
          * @param {PrksOfflineReadOptions} [opts]
-         * @param {{ shared?: boolean }} [evidence]
+         * @param {{ start: PrksSyncOrder | null }} [evidence]
          * @returns {Promise<unknown>}
          */
         async function fetchJsonStrict(path, opts, evidence) {
@@ -554,11 +556,13 @@
              * caller that must read after an earlier answer passes
              * `{ dedupe: false }` so it never joins a flight already started. */
             const init = { signal: opts && opts.signal };
-            const res = await (opts && opts.requestPolicy
-                ? requestImpl(path, init, opts.requestPolicy)
-                : requestImpl(path, init));
+            const policy = evidence
+                ? Object.assign({}, opts && opts.requestPolicy, { startEvidence: evidence.start })
+                : opts && opts.requestPolicy;
+            const res = await (policy ? requestImpl(path, init, policy) : requestImpl(path, init));
             if (evidence && typeof root.prksResponseIsShared === 'function' && root.prksResponseIsShared(res)) {
-                evidence.shared = true;
+                evidence.start = typeof root.prksSharedResponseStart === 'function'
+                    ? root.prksSharedResponseStart(res) || null : null;
             }
             if (!res || !res.ok) {
                 /** @type {PrksDomainError} */
@@ -661,9 +665,7 @@
             // Capture reachability at real network start, after optional
             // IndexedDB cache lookup. The earlier connectionToken still
             // guards a stale cached result across offline transitions.
-            /** @type {{ shared?: boolean }} */
-            const evidence = {};
-            const ownStart = lastWatermark;
+            const evidence = { start: lastWatermark };
             const networkToken = connectivityGeneration;
             let raw;
             try {
@@ -715,7 +717,7 @@
             const readAt = now();
             const order = await readWatermark();
             void cacheEntityForDomain(kind, id, raw, coherenceToken, domain, domainToken, order,
-                { start: evidence.shared ? null : ownStart });
+                { start: evidence.start });
             reconcileCore.observe(raw, order);
             return { value: raw, source: 'server', cachedAt: readAt };
         }
@@ -4960,9 +4962,7 @@
             // Capture reachability at real network start, after optional
             // IndexedDB cache lookup. The earlier connectionToken still
             // guards a stale cached result across offline transitions.
-            /** @type {{ shared?: boolean }} */
-            const evidence = {};
-            const ownStart = lastWatermark;
+            const evidence = { start: lastWatermark };
             const networkToken = connectivityGeneration;
             let raw;
             try {
@@ -5012,7 +5012,7 @@
             const readAt = now();
             const order = await readWatermark();
             void publishListAfterSameGenerationSweep(listKey, raw, domain, domainToken, order,
-                { start: evidence.shared ? null : ownStart });
+                { start: evidence.start });
             reconcileCore.observe(raw, order);
             return { value: raw, source: 'server', cachedAt: readAt };
         }

@@ -37,7 +37,10 @@
 (function (root) {
     'use strict';
 
-    const DB_VERSION = 1;
+    /* A page of an older bundle cannot open a newer version: raise it when
+     * older code would misread or overwrite rows. Version 2: a cached Work
+     * holds each note body with its revision. */
+    const DB_VERSION = 2;
     const STORE_ENTITIES = 'entities';
     const STORE_LISTS = 'lists';
     const STORE_METADATA = 'metadata';
@@ -684,7 +687,9 @@
          *
          * Every other write is unconditional. A value an acknowledgement
          * produced MUST reach the cache: a skipped write would let its
-         * operation retire with the cache unchanged.
+         * operation retire with the cache unchanged. It has no `readStart`:
+         * the request behind the snapshot it was built from is not known
+         * here.
          */
         function putCurrent(storeName, key, envelope, serverRead) {
             return inCurrentEpoch(storeName, function (store, epoch) {
@@ -693,8 +698,6 @@
                     if (serverRead) {
                         if (held && olderRead(envelope, held)) return undefined;
                         envelope.readStart = orderRecord(serverRead.start);
-                    } else {
-                        envelope.readStart = held ? held.readStart || null : null;
                     }
                     envelope.libraryEpoch = epoch;
                     return store.put(envelope);
@@ -731,6 +734,7 @@
                 value: value,
                 cachedAt: cachedAt,
                 readOrder: orderRecord(readOrder),
+                readStart: null,
                 sourceRevision: sourceRevision != null ? String(sourceRevision) : '',
                 libraryEpoch: null,
             };
@@ -824,6 +828,7 @@
                 value: value,
                 cachedAt: cachedAt,
                 readOrder: orderRecord(readOrder),
+                readStart: null,
                 sourceRevision: sourceRevision != null ? String(sourceRevision) : '',
                 libraryEpoch: null,
             };

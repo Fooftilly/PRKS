@@ -7,7 +7,7 @@ const assert = new Proxy(function (...args) { checks += 1; return strict(...args
     { get: (_target, key) => (...args) => { checks += 1; return strict[key](...args); } });
 const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
 globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
-const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
+const { createPrksOfflineStore, PRKS_OFFLINE_DB_VERSION } = require('../../frontend/js/offline-store.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
 require('../../frontend/js/work-open-state.js');
 require('../../frontend/js/person-metadata-state.js');
@@ -135,10 +135,18 @@ async function ackWritesAreNotFiltered() {
         assert.equal(await a.putList(LIST, ['patched'], '', order(3)), true);
         const held = await b.getList(LIST);
         assert.deepEqual(held.value, ['patched']);
-        assert.deepEqual(held.readStart, order(5), 'the patch keeps the request position of the list it replaced');
-        /* A GET answered before that request is still older than the patch. */
-        await putRead(a, ['older read'], order(1), order(3));
-        assert.deepEqual((await b.getList(LIST)).value, ['patched']);
+        assert.equal(held.readStart, null, 'the patch does not borrow the request position of the list it replaced');
+    }
+    /* An ACK patch built from a list with P1 replaces a later list. A GET
+     * that saw the accepted edit and P2 was answered before that later list
+     * was requested, and is written after the patch: it is not refused. */
+    {
+        const [a, b] = twoTabs();
+        const people = 'people:index';
+        await b.putList(people, ['P1', 'P2', 'P3'], '', order(7), { start: order(5) });
+        await a.putList(people, ['P1 edited'], '', order(1));
+        await b.putList(people, ['P1 edited', 'P2'], '', order(3), { start: order(2) });
+        assert.deepEqual((await a.getList(people)).value, ['P1 edited', 'P2']);
     }
     {
         const [a, b] = twoTabs();
@@ -380,6 +388,72 @@ async function joinedRequest() {
         'the read with the newer Work is cached');
 }
 
+/* A page of the previous bundle opened the cache at the previous version. It
+ * pairs a cached note body with a revision it reads apart. Once a current
+ * page opens the cache, the older page can neither read nor write it. */
+async function anOlderBundleLosesTheCache() {
+    const indexedDB = createFakeIndexedDBFactory();
+    const older = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB,
+        dbVersion: PRKS_OFFLINE_DB_VERSION - 1 });
+    assert.equal(await older.putEntity('work', 'W1', { id: 'W1', text_content: 'five' }, '', order(1)), true);
+    const current = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB });
+    assert.equal(await current.putEntity('work', 'W1',
+        { id: 'W1', text_content: 'four', research_note_revision: 4 }, '', order(1)), true);
+    assert.equal(await older.putEntity('work-notes-state', 'W1', { work_id: 'W1', research_note_revision: 5 }, '', order(2)),
+        false, 'the older page cannot write');
+    assert.equal(await older.getEntity('work', 'W1'), null, 'the older page cannot read');
+    assert.equal((await current.getEntity('work', 'W1')).value.research_note_revision, 4);
+}
+
+/* Two panes of one tab ask for Recent at once: the second joins the GET of
+ * the first. Both store the answer with the request position of that GET,
+ * so an earlier read from another tab, written last, does not replace it. */
+async function joinedReadKeepsTheRequestStart() {
+    readOrder.install();
+    const { createPrksRequestCoordinator } = require('../../frontend/js/request-coordinator.js');
+    const older = [recentRow('W1', '2026-01-01 09:00:00.000')];
+    const newer = [recentRow('W2', '2026-01-01 10:00:00.000'), ...older];
+    const response = body => new Response(JSON.stringify(body),
+        { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const pending = [];
+    const coordinator = createPrksRequestCoordinator({ origin: 'http://127.0.0.1', sleep: async () => {},
+        random: () => 0.5, setTimeout: () => 0, clearTimeout: () => {},
+        fetchImpl: url => (String(url).includes('/api/tags')
+            ? Promise.resolve(response([]))
+            : new Promise(resolve => { pending.push(body => resolve(response(body))); })) });
+    const [early, late] = twoRuntimes([async () => response(older),
+        (url, init, policy) => coordinator.prksRequest(url, init, policy)]);
+    const read = tab => tab.offline.readThroughList(LIST, '/api/recent', { domain: 'recent', validate: Array.isArray });
+    const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise(resolve => setTimeout(resolve, 0)); };
+    let release;
+    const paused = new Promise(resolve => { release = resolve; });
+    const putList = early.cache.putList.bind(early.cache);
+    let written = null;
+    early.cache.putList = (...args) => { written = paused.then(() => putList(...args)); return written; };
+    await read(early);
+    await settle();
+    assert(written, 'the earlier read is waiting to be written');
+    readOrder.operation();
+    /* The later tab reads the queue position, then two panes ask for Recent. */
+    await late.offline.readThroughList('tags:index', '/api/tags', { domain: 'tags', validate: Array.isArray });
+    const first = read(late);
+    const second = read(late);
+    await settle();
+    assert.equal(pending.length, 1, 'one GET serves both panes');
+    assert.equal(coordinator.snapshot().counts.dedupeJoins, 1);
+    pending[0](newer);
+    await first;
+    await second;
+    await settle();
+    const held = await late.cache.getList(LIST);
+    assert.deepEqual(held.value, newer);
+    assert.deepEqual(held.readStart, readOrder.watermark(), 'the joined pane stores the request position of the GET');
+    release();
+    assert.equal(await written, true);
+    assert.deepEqual((await early.cache.getList(LIST)).value.map(row => row.id), ['W2', 'W1'],
+        'the earlier read does not replace it');
+}
+
 const SCENARIOS = [
     lists,
     entities,
@@ -390,6 +464,8 @@ const SCENARIOS = [
     overlappingRecentReads,
     readAnsweredBeforeTheNextRequest,
     joinedRequest,
+    joinedReadKeepsTheRequestStart,
+    anOlderBundleLosesTheCache,
 ];
 
 async function main() {

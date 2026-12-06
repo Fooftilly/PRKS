@@ -1305,16 +1305,23 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   (`readOrder` of the answer before `readStart` of the held envelope). Two
   reads that overlap, and orders that do not compare, prove nothing: the
   write goes through. An answer that a caller got from a request another
-  caller started (a joined GET, the burst cache) has no `readStart`.
+  caller started (a joined GET, the burst cache) takes the `readStart` of
+  that request.
 - This rule applies only to server GET answers. An ACK write is never
   filtered: a skipped write would let its operation retire with the cache
-  unchanged. It keeps the `readStart` of the envelope it replaces.
+  unchanged. The envelope it writes has no `readStart`: an ACK is not a
+  read, so it proves nothing about a later answer.
 - A cached Work holds each note body with the revision it was read with
   (`research_note_revision`, `private_note_revision`; `GET /api/works/:id`
   reads both in the snapshot of the bodies). An edit MUST take its base body
   and base revision from the same Work read. A note ACK replaces the cached
   body and its revision together, and only when it is newer than the cached
-  pair. A cached Work without the revision is dropped.
+  pair. A cached Work without the revision is dropped. An ACK older than the
+  revision held by the mounted Work, its acknowledged copy or the edit base
+  changes none of them.
+- The cache database version marks the envelope format. A page that runs a
+  bundle with a lower version cannot open the cache and works without one
+  until it reloads.
 - An ACK with no revision that places a row (a create, a Recent open) writes
   it only into a list read before the operation. A list that already holds
   the row keeps it as read; its read was later. A later list that lacks the

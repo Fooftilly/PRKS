@@ -240,13 +240,25 @@
         const observed = ctx.getResource && ctx.getResource('workNotesObserved');
         const held = observed ? (op.operation === RESEARCH_OP ? observed.research : observed.private) : null;
         const field = op.operation === RESEARCH_OP ? 'text_content' : 'private_notes';
-        /* Shared ordering rule (#1425, #1105). The observed base's revision
-         * proves an older ACK superseded: the Work body, canonical body and
-         * base all stay on the newer text. Without a base, the Work body is
-         * proven by its read time; an unproven body is patched and re-read. */
+        const revisionKey = op.operation === RESEARCH_OP ? 'research_note_revision' : 'private_note_revision';
+        /** @type {number | null} */
+        let heldRevision = null;
+        for (const revision of [
+            held ? held.revision : null,
+            work[revisionKey],
+            canonical && canonical.id === op.entity_id ? canonical[revisionKey] : null,
+        ]) {
+            if (reconcileCore.isRevision(revision) && (heldRevision === null || revision > heldRevision)) {
+                heldRevision = revision;
+            }
+        }
+        /* Shared ordering rule (#1425, #1105). A held revision (base, Work or
+         * canonical copy) proves an older ACK superseded: all three stay on
+         * the newer text. Without one, the Work body is proven by its read
+         * time; an unproven body is patched and re-read. */
         const plan = reconcileCore.planAck({
             ackRevision: rev,
-            heldRevision: held && reconcileCore.isRevision(held.revision) ? held.revision : null,
+            heldRevision,
             agrees: (work[field] == null ? '' : String(work[field])) === text,
             observedOrder: reconcileCore.observedOrder(work),
             operationOrder: operationOrder(op),
