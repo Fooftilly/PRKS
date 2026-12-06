@@ -1,7 +1,7 @@
 """Static paths, PDF payloads, Folder filing and Publishers over HTTP on the PostgreSQL Library (PG-C2 #641).
 
-A static path never climbs out of the served tree. A PDF replace with a body
-that is not base64 is a 400. A Work is filed in Uncategorized unless told
+A static path never climbs out of the served tree. A PDF replace takes only
+the PDF itself, sent as application/pdf. A Work is filed in Uncategorized unless told
 otherwise, can be filed in one Folder only, and moves or leaves its Folder
 through ``PATCH``. Publishers are listed, created (a second create answers
 the first), aliased and deleted, every request and response checked against
@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import json
 from typing import Any, Optional
+from unittest import mock
 from urllib.parse import parse_qsl, quote, urlsplit
 
+from backend.api import annotations as annotations_api
 from tests.pg.server_api_fixtures import ServerApiTestCase
 
 
@@ -22,10 +24,20 @@ class RouteTests(ServerApiTestCase):
     def test_a_static_path_never_leaves_the_served_tree(self) -> None:
         self.assertEqual(self.call("GET", "/../../backend/server.py", cookies=self.cookies).status, 404)
 
-    def test_a_pdf_body_that_is_not_base64_is_refused(self) -> None:
-        work_id = self.create_work("bad b64", status="Planned")["id"]
-        self.assertIn("error", self.refused(self.send("POST", f"/api/works/{work_id}/pdf",
-                                                      {"file_b64": "!!not-base64!!"}), 400))
+    def test_a_pdf_body_is_refused_unless_it_is_a_whole_pdf(self) -> None:
+        work_id = self.create_work("bad body", **self.upload_fields("bad body", "bad.pdf"))["id"]
+        path = f"/api/works/{work_id}/pdf"
+        cases = (
+            (self.send("POST", path, b"<html>not a pdf</html>"), 415, "PDF_NOT_A_PDF"),
+            (self.send("POST", path, {"file_b64": "JVBERi0="}), 415, "unsupported_media_type"),
+            (self.send("POST", path, b"%PD"), 415, "PDF_NOT_A_PDF"),
+        )
+        for res, status, code in cases:
+            with self.subTest(code=code):
+                self.assertEqual(self.refused(res, status).get("code"), code)
+        with mock.patch.object(annotations_api, "MAX_PDF_BYTES", 10):
+            self.assertEqual(self.refused(self.send("POST", path, b"%PDF-" + b"x" * 20), 413).get("code"),
+                             "PDF_UPLOAD_TOO_LARGE")
 
     def test_a_work_is_filed_in_uncategorized_by_default(self) -> None:
         work = self.ok(self.get(f"/api/works/{quote(self.create_work('Default Folder Work')['id'])}"))

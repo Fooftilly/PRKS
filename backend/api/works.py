@@ -228,7 +228,7 @@ def _new_work(req: Request, file_path: str, upload: Optional[tuple[str, bytes]],
 
     writing = None
     if upload is not None:
-        from backend.domain.processing.uploads import PDF_MAGIC
+        from backend.domain.objects.ingest import PDF_MAGIC
 
         name, data = upload
         # The same rule as a Processing upload (#772): nothing is stored
