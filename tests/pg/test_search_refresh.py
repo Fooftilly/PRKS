@@ -204,7 +204,10 @@ class RefreshTests(SearchTestCase):
             return [prefix + "".join(code) for code in itertools.islice(codes, 30000)]
 
         title, people, abstract, note = (corpus(p) for p in "qxyz")
-        work = works_fixtures.add_work(self.db, self.ctx, self.storage, " ".join(title), abstract=" ".join(abstract), text_content=" ".join(note), author_text=" ".join(people))
+        work = works_fixtures.add_work(self.db, self.ctx, self.storage, "Long", text_content=" ".join(note))
+        # Over the create and edit limits, so written directly.
+        self.sql("UPDATE prks.works SET title = %s, abstract = %s, author_text = %s WHERE id = %s",
+                 (" ".join(title), " ".join(abstract), " ".join(people), work))
         self.assertEqual(self.refresh(work), [work])
         for words in (title, people, abstract, note):
             self.assertTrue(self.matches(work, words[0]))
