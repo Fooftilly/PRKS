@@ -90,34 +90,45 @@ async function prksResolvePersonGroupParent(parentId, parentName, selfId, stillO
         if (dropped()) return undefined;
         if (!created || !created.entity_id) {
             await prksAlertMessage(prksPersonGroupSaveMessage(
-                { prksLocalStoreCode: 'invalid_envelope' }, 'create that parent group'),
-                'Could not save');
+                { prksLocalStoreCode: 'invalid_envelope' }, 'createParent'),
+                prksI18n.t('common.dialogTitle.couldNotSave'));
             return undefined;
         }
         return created.entity_id;
     } catch (error) {
         if (dropped() || (error && error.prksLocalStoreCode === 'ownership_lost')) return undefined;
-        await prksAlertMessage(prksPersonGroupSaveMessage(error, 'create that parent group'),
-            'Could not save');
+        await prksAlertMessage(prksPersonGroupSaveMessage(error, 'createParent'),
+            prksI18n.t('common.dialogTitle.couldNotSave'));
         return undefined;
     }
 }
 
-/** One message per refusal the store can produce. Never a generic bucket. */
+const PRKS_PERSON_GROUP_ACTION_FAILED = Object.freeze({
+    createParent: 'personGroups.save.createParentFailed',
+    membership: 'personGroups.save.membershipFailed',
+    save: 'personGroups.save.saveFailed',
+    delete: 'personGroups.save.deleteFailed',
+    create: 'personGroups.save.createFailed',
+});
+
+/**
+ * One message per refusal the store can produce. Never a generic bucket.
+ * `action` is a key of PRKS_PERSON_GROUP_ACTION_FAILED.
+ */
 function prksPersonGroupSaveMessage(error, action) {
     switch (error && error.prksLocalStoreCode) {
         case 'scope_busy':
-            return 'Part of this group is syncing or needs a decision. Try again shortly.';
+            return prksI18n.t('personGroups.save.scopeBusy');
         case 'dependency_failed':
-            return String(error.message || 'A change this one depends on could not be saved.');
+            return String(error.message || prksI18n.t('personGroups.save.dependencyFailed'));
         case 'entity_deleted':
-            return 'This group is being deleted, so it cannot be changed.';
+            return prksI18n.t('personGroups.save.entityDeleted');
         case 'pending_elsewhere':
-            return 'Another tab on this device has an unsent change here. Finish or cancel that edit first, then edit again.';
+            return prksI18n.t('personGroups.save.pendingElsewhere');
         case 'invalid_envelope':
-            return String(error.message || 'That is not a valid group.');
+            return String(error.message || prksI18n.t('personGroups.save.invalid'));
         default:
-            return 'Could not ' + action + ' locally. Please retry.';
+            return prksI18n.t(PRKS_PERSON_GROUP_ACTION_FAILED[action]);
     }
 }
 
@@ -157,7 +168,7 @@ async function prksSetPersonGroupMembership(groupId, personId, present, quiet, s
     } catch (error) {
         if (dropped()) return false;
         return await say(
-            prksPersonGroupSaveMessage(error, 'change this membership'), 'Could not save');
+            prksPersonGroupSaveMessage(error, 'membership'), prksI18n.t('common.dialogTitle.couldNotSave'));
     }
     if (dropped()) return false;
     return true;
@@ -216,7 +227,7 @@ function prksBindGroupSearchComboboxElements(input, results, hidden, excludedIds
         results.innerHTML = '';
         if (filtered.length === 0) {
             results.innerHTML =
-                '<div class="result-item no-results">No matching groups — type a new name to create the parent when you save.</div>';
+                '<div class="result-item no-results">' + escapeHtmlGroup(prksI18n.t('personGroups.detail.parentNoMatch')) + '</div>';
         } else {
             filtered.slice(0, 80).forEach((g) => {
                 const div = document.createElement('div');
@@ -473,14 +484,14 @@ function renderPersonGroupSummarySidebarHtml(g, notice) {
     const shown = notice && String(notice.groupId) === String(g.id) ? notice : null;
     return `
         <div class="group-sidebar-pane">
-            <p class="saved-view-detail__kicker">Group</p>
+            <p class="saved-view-detail__kicker">${escapeHtmlGroup(prksI18n.t('personGroups.index.fallbackName'))}</p>
             <ul class="person-sidebar__stats">
-                <li>${nMem} member${nMem === 1 ? '' : 's'}</li>
-                <li>${nSub} subgroup${nSub === 1 ? '' : 's'}</li>
+                <li>${escapeHtmlGroup(prksI18n.t('personGroups.index.members', { count: nMem }))}</li>
+                <li>${escapeHtmlGroup(prksI18n.t('personGroups.index.subgroups', { count: nSub }))}</li>
             </ul>
-            <button type="button" class="prks-btn prks-btn--primary group-sidebar__primary-btn" data-prks-role="group-mutation-control" data-prks-action="person-group-edit">Edit group</button>
+            <button type="button" class="prks-btn prks-btn--primary group-sidebar__primary-btn" data-prks-role="group-mutation-control" data-prks-action="person-group-edit">${escapeHtmlGroup(prksI18n.t('personGroups.detail.edit'))}</button>
             <div class="prks-edit-status" aria-live="polite" data-prks-group-edit-notice="${prksEscapeHtml(String(g.id))}">${prksPersonGroupEditNoticeHtml(shown)}</div>
-            <p class="route-sidebar__action"><a href="#/people/groups" class="route-sidebar__link">All groups</a></p>
+            <p class="route-sidebar__action"><a href="#/people/groups" class="route-sidebar__link">${escapeHtmlGroup(prksI18n.t('personGroups.detail.all'))}</a></p>
         </div>`;
 }
 
@@ -640,7 +651,7 @@ async function savePersonGroupEditor(ctx, groupId, draft, baseline, session) {
     const stillOwns = () => prksPersonGroupEditSessionStill(ctx, groupId, session);
     if (!stillOwns()) return { ok: true, quiet: true };
     const name = String(draft && draft.name || '').trim();
-    if (!name) return { ok: false, kind: 'error', reason: 'invalid', message: 'Name is required.' };
+    if (!name) return { ok: false, kind: 'error', reason: 'invalid', message: prksI18n.t('personGroups.save.nameRequired') };
     let pinned = await prksPersonGroupEditPin(ctx, groupId, session);
     if (!stillOwns()) return { ok: true, quiet: true };
     if (!pinned) {
@@ -660,12 +671,11 @@ async function savePersonGroupEditor(ctx, groupId, draft, baseline, session) {
     }
     if (pinned && pinned.prksDeleted) {
         return { ok: false, kind: 'conflict', reason: 'deleted',
-            message: 'This group was deleted in another tab or on another device. Your changes were not saved.' };
+            message: prksI18n.t('personGroups.save.deletedElsewhere') };
     }
     if (!pinned) {
         return { ok: false, kind: 'error', reason: 'unavailable',
-            message: 'This group cannot be edited offline yet. Open it once while connected to PRKS '
-                + 'so its synchronization state is prepared.' };
+            message: prksI18n.t('personGroups.save.notPrepared') };
     }
     const baseFields = baseline || {};
     const parentDraftId = String(draft && draft.parent_id || '').trim();
@@ -702,8 +712,7 @@ async function savePersonGroupEditor(ctx, groupId, draft, baseline, session) {
     if (edits.unknown.length || (createParent && !base.parent_id)) {
         if (ctx && ctx.ui) ctx.ui.personGroupStale = String(groupId);
         return { ok: false, kind: 'conflict', reason: 'changed_elsewhere',
-            message: 'This group changed in another tab or on another device after you started editing. '
-                + 'Cancel and edit it again to see the current version.' };
+            message: prksI18n.t('personGroups.save.changedElsewhere') };
     }
     try {
         await prksSavePersonGroupFieldsDurably(groupId, changes, base, stillOwns, createParent);
@@ -713,7 +722,7 @@ async function savePersonGroupEditor(ctx, groupId, draft, baseline, session) {
             ctx.ui.personGroupLocalRefresh = String(groupId);
         }
         return { ok: false, kind: prksPersonGroupRefusalKind(error), reason: 'save_failed',
-            message: prksPersonGroupSaveMessage(error, 'save this group') };
+            message: prksPersonGroupSaveMessage(error, 'save') };
     }
     if (!stillOwns()) return { ok: true, quiet: true };
     return { ok: true };
@@ -724,11 +733,12 @@ async function deletePersonGroupEditor(ctx, groupId, session) {
     const stillOwns = () => prksPersonGroupEditSessionStill(ctx, groupId, session);
     if (!stillOwns()) return { ok: true, quiet: true };
     const group = ctx && ctx.getEntity ? ctx.getEntity('personGroup') : null;
-    const name = group && group.name ? group.name : 'this group';
     const confirmed = await prksConfirmDestructive({
-        title: `Delete group “${name}”?`,
-        message: 'Members stay in the database; subgroups become children of this group’s parent (or top-level).',
-        confirmLabel: 'Delete group',
+        title: group && group.name
+            ? prksI18n.t('personGroups.delete.title', { name: group.name })
+            : prksI18n.t('personGroups.delete.titleUnnamed'),
+        message: prksI18n.t('personGroups.delete.message'),
+        confirmLabel: prksI18n.t('personGroups.detail.delete'),
     });
     if (!confirmed || !stillOwns()) return { ok: true, quiet: true };
     try {
@@ -736,7 +746,7 @@ async function deletePersonGroupEditor(ctx, groupId, session) {
     } catch (error) {
         if (!stillOwns()) return { ok: true, quiet: true };
         return { ok: false, kind: prksPersonGroupRefusalKind(error), reason: 'delete_failed',
-            message: prksPersonGroupSaveMessage(error, 'delete this group') };
+            message: prksPersonGroupSaveMessage(error, 'delete') };
     }
     if (!stillOwns()) return { ok: true, quiet: true };
     if (typeof prksNavigate === 'function') {
@@ -803,13 +813,16 @@ function mountPersonGroupMemberRemoveButtons(g, ownerCtx) {
             if (!pid) return;
             const member = (g.members || []).find((m) => String(m.id) === String(pid));
             const personName = member
-                ? `${member.first_name || ''} ${member.last_name || ''}`.trim() || 'this person'
-                : 'this person';
-            const groupName = g.name || 'this group';
+                ? `${member.first_name || ''} ${member.last_name || ''}`.trim()
+                : '';
             const confirmed = await prksConfirmDestructive({
-                title: `Remove ${personName} from group?`,
-                message: `They will be removed from “${groupName}” only. Their person profile is not deleted.`,
-                confirmLabel: 'Remove from group',
+                title: personName
+                    ? prksI18n.t('personGroups.removeMember.title', { name: personName })
+                    : prksI18n.t('personGroups.removeMember.titleUnnamed'),
+                message: g.name
+                    ? prksI18n.t('personGroups.removeMember.message', { group: g.name })
+                    : prksI18n.t('personGroups.removeMember.messageUnnamed'),
+                confirmLabel: prksI18n.t('personGroups.detail.removeFromGroup'),
             });
             if (!confirmed || !stillOwns()) return;
             if (typeof prksSetButtonBusy === 'function') prksSetButtonBusy(btn, true);
@@ -818,7 +831,7 @@ function mountPersonGroupMemberRemoveButtons(g, ownerCtx) {
                 await prksRerenderPersonGroupDetail(ownerCtx, g.id);
             } catch (e) {
                 console.error(e);
-                if (stillOwns()) await prksAlertMessage('Could not remove member.', 'Error');
+                if (stillOwns()) await prksAlertMessage(prksI18n.t('personGroups.removeMember.failed'), prksI18n.t('common.dialogTitle.error'));
             } finally {
                 if (typeof prksSetButtonBusy === 'function') prksSetButtonBusy(btn, false);
             }
@@ -896,17 +909,17 @@ async function mountPersonGroupAddMemberControls(g, ownerCtx) {
             const idInput = ownerCtx && ownerCtx.query ? ownerCtx.query('#group-add-member-id') : null;
             const pid = idInput ? idInput.value : '';
             if (!pid) {
-                await prksAlertMessage('Choose a person from the search list.', 'Validation');
+                await prksAlertMessage(prksI18n.t('personGroups.addMember.choose'), prksI18n.t('common.dialogTitle.validation'));
                 return;
             }
-            if (typeof prksSetButtonBusy === 'function') prksSetButtonBusy(addBtn, true, { busyLabel: 'Adding…' });
+            if (typeof prksSetButtonBusy === 'function') prksSetButtonBusy(addBtn, true, { busyLabel: prksI18n.t('common.status.adding') });
             try {
                 if (!await prksSetPersonGroupMembership(g.id, pid, true, false, stillOwns)) return;
                 if (idInput) idInput.value = '';
                 await prksRerenderPersonGroupDetail(ownerCtx, g.id);
             } catch (e) {
                 console.error(e);
-                if (stillOwns()) await prksAlertMessage('Could not add member.', 'Error');
+                if (stillOwns()) await prksAlertMessage(prksI18n.t('personGroups.addMember.failed'), prksI18n.t('common.dialogTitle.error'));
             } finally {
                 if (typeof prksSetButtonBusy === 'function') prksSetButtonBusy(addBtn, false);
             }
@@ -924,16 +937,18 @@ function prksRenderPersonGroupChips(container, groups) {
     if (!container) return;
     const list = groups || [];
     if (!list.length) {
-        container.innerHTML = '<span class="meta-row meta-row--compact-empty">No groups yet.</span>';
+        container.innerHTML = '<span class="meta-row meta-row--compact-empty">' + escapeHtmlGroup(prksI18n.t('personGroups.chips.empty')) + '</span>';
         return;
     }
     container.innerHTML = list
         .map((g) => {
             const nm = escapeHtmlGroup(g.name || '');
             const id = escapeHtmlGroup(g.id);
+            const remove = escapeHtmlGroup(prksI18n.t('common.action.remove'));
+            const removeNamed = escapeHtmlGroup(prksI18n.t('personGroups.chips.remove', { name: g.name || '' }));
             return `<span class="tag pd-group-chip prks-chip" data-group-id="${id}">
                 ${nm}
-                <button type="button" class="pd-group-chip-remove prks-chip__remove" data-group-id="${id}" title="Remove" aria-label="Remove ${nm}">&times;</button>
+                <button type="button" class="pd-group-chip-remove prks-chip__remove" data-group-id="${id}" title="${remove}" aria-label="${removeNamed}">&times;</button>
             </span>`;
         })
         .join(' ');
@@ -1043,7 +1058,7 @@ async function prksMountPersonProfileGroupPicker(ctx, person, editor) {
             return;
         }
         if (!typed) {
-            await prksAlertMessage('Search and pick a group, or type a new group name to create.', 'Validation');
+            await prksAlertMessage(prksI18n.t('personGroups.chips.pickOrType'), prksI18n.t('common.dialogTitle.validation'));
             return;
         }
         const existing = prksPersonEditFindGroupByNameInsensitive(typed, window.allGroups);
@@ -1067,7 +1082,7 @@ async function prksMountPersonProfileGroupPicker(ctx, person, editor) {
         } catch (error) {
             if (logicalSessionCurrent() && typeof prksRightPanelOwnedBy === 'function' && prksRightPanelOwnedBy(ctx)) {
                 await prksAlertMessage(
-                    prksPersonGroupSaveMessage(error, 'create this group'), 'Could not save');
+                    prksPersonGroupSaveMessage(error, 'create'), prksI18n.t('common.dialogTitle.couldNotSave'));
             }
         }
     };

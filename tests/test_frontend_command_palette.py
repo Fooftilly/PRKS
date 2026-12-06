@@ -109,7 +109,7 @@ class FrontendCommandPaletteTests(unittest.TestCase):
         self.assertNotIn("All tags", html)
 
     def test_palette_allowlist_and_no_backend_api(self):
-        src = _read(_PALETTE)
+        src = with_english(_read(_PALETTE))
         self.assertIn("prksNavigate", src)
         self.assertIn("prksOpenCommandPalette", src)
         self.assertIn("Open in split view", src)
@@ -138,7 +138,7 @@ class FrontendCommandPaletteTests(unittest.TestCase):
         self.assertIn(".prks-command-palette__status:empty", css)
         self.assertNotIn(".prks-command-palette__status[hidden]", css)
         # Loading must win over split empty guidance while catalog fetch is in flight.
-        loading_idx = src.index("return 'Searching library…'")
+        loading_idx = src.index("return T('Searching library…')")
         split_empty_idx = src.index("return splitPaletteEmptyMessage()")
         self.assertLess(loading_idx, split_empty_idx)
         self.assertNotIn("emptyGuidanceHtml", src)

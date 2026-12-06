@@ -2,20 +2,20 @@
  * BibTeX-aligned document types: stored value = @entry type. Colors shared by badges and graph nodes.
  */
 const PRKS_DOC_TYPES = [
-    { value: 'article', label: 'Article', color: '#3b82f6', border: '#1d4ed8' },
-    { value: 'book', label: 'Book', color: '#a855f7', border: '#6d28d9' },
-    { value: 'booklet', label: 'Booklet', color: '#c084fc', border: '#7c3aed' },
-    { value: 'inbook', label: 'Inbook (chapter)', color: '#8b5cf6', border: '#5b21b6' },
-    { value: 'incollection', label: 'Incollection', color: '#6366f1', border: '#4338ca' },
-    { value: 'inproceedings', label: 'In proceedings', color: '#0ea5e9', border: '#0369a1' },
-    { value: 'proceedings', label: 'Proceedings', color: '#06b6d4', border: '#0e7490' },
-    { value: 'online', label: 'Online', color: '#22c55e', border: '#15803d' },
-    { value: 'manual', label: 'Manual', color: '#64748b', border: '#334155' },
-    { value: 'mastersthesis', label: "Master's thesis", color: '#f59e0b', border: '#b45309' },
-    { value: 'phdthesis', label: 'PhD thesis', color: '#d97706', border: '#92400e' },
-    { value: 'techreport', label: 'Technical report', color: '#10b981', border: '#047857' },
-    { value: 'unpublished', label: 'Unpublished', color: '#94a3b8', border: '#475569' },
-    { value: 'misc', label: 'Misc', color: '#78716c', border: '#44403c' },
+    { value: 'article', get label() { return prksI18n.t('types.docType.article'); }, color: '#3b82f6', border: '#1d4ed8' },
+    { value: 'book', get label() { return prksI18n.t('types.docType.book'); }, color: '#a855f7', border: '#6d28d9' },
+    { value: 'booklet', get label() { return prksI18n.t('types.docType.booklet'); }, color: '#c084fc', border: '#7c3aed' },
+    { value: 'inbook', get label() { return prksI18n.t('types.docType.inbook'); }, color: '#8b5cf6', border: '#5b21b6' },
+    { value: 'incollection', get label() { return prksI18n.t('types.docType.incollection'); }, color: '#6366f1', border: '#4338ca' },
+    { value: 'inproceedings', get label() { return prksI18n.t('types.docType.inproceedings'); }, color: '#0ea5e9', border: '#0369a1' },
+    { value: 'proceedings', get label() { return prksI18n.t('types.docType.proceedings'); }, color: '#06b6d4', border: '#0e7490' },
+    { value: 'online', get label() { return prksI18n.t('types.docType.online'); }, color: '#22c55e', border: '#15803d' },
+    { value: 'manual', get label() { return prksI18n.t('types.docType.manual'); }, color: '#64748b', border: '#334155' },
+    { value: 'mastersthesis', get label() { return prksI18n.t('types.docType.mastersthesis'); }, color: '#f59e0b', border: '#b45309' },
+    { value: 'phdthesis', get label() { return prksI18n.t('types.docType.phdthesis'); }, color: '#d97706', border: '#92400e' },
+    { value: 'techreport', get label() { return prksI18n.t('types.docType.techreport'); }, color: '#10b981', border: '#047857' },
+    { value: 'unpublished', get label() { return prksI18n.t('types.docType.unpublished'); }, color: '#94a3b8', border: '#475569' },
+    { value: 'misc', get label() { return prksI18n.t('types.docType.misc'); }, color: '#78716c', border: '#44403c' },
 ];
 
 const PRKS_DOC_TYPE_BY_VALUE = Object.fromEntries(PRKS_DOC_TYPES.map((d) => [d.value, d]));
@@ -45,8 +45,8 @@ function prksDocTypeBadgeHtml(docType) {
         '<span class="doc-type-badge ' +
         prksCssVarClass('--doc-type-color', m.color) + ' ' +
         prksCssVarClass('--doc-type-border', m.border) +
-        '" title="BibTeX type: @' +
-        prksEscapeDocTypeAttr(m.value) +
+        '" title="' +
+        prksEscapeDocTypeAttr(prksI18n.t('types.bibtexType', { type: m.value })) +
         '">' +
         label +
         '</span>'
@@ -74,7 +74,7 @@ function prksDocTypeMenuShellHtml(prefix, selectedValue, disabled, options) {
         `<input type="hidden" id="${prefix}" name="${prefix}" value="${prksEscapeDocTypeAttr(sel)}"${workField}>` +
         `<button type="button" class="prks-doc-type-menu__trigger" id="${prefix}-trigger"${dis}${ariaDis} ` +
         `aria-haspopup="listbox" aria-expanded="false" aria-controls="${prefix}-listbox" ` +
-        `aria-label="BibLaTeX document type">` +
+        `aria-label="${prksEscapeDocTypeAttr(prksI18n.t('types.docTypeMenu'))}">` +
         `<span class="prks-doc-type-menu__label">${prksEscapeDocTypeAttr(meta.label)}</span>` +
         `<span class="prks-doc-type-menu__caret">${typeof prksIcon === 'function' ? prksIcon('chevronDown', { size: 12 }) : ''}</span>` +
         `</button>` +

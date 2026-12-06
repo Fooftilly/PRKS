@@ -28,6 +28,7 @@ require("../../frontend/js/person-group-state.js");
 require("../../frontend/js/work-role-state.js");
 globalThis.window = globalThis.window || globalThis;
 globalThis.prksSyncReconcile = require("../../frontend/js/sync-reconcile.js");
+require("../../frontend/js/i18n.js");
 require("../../frontend/js/components/people-groups.js");
 
 let sequence = 0;

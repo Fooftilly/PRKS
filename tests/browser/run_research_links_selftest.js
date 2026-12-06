@@ -72,6 +72,7 @@ record('valid argument remains linked', missingArg.indexOf('#/arguments/A-REAL')
 // Import the real production helpers using works.js's existing Node export
 // guard. This avoids executing extracted source strings in a test VM.
 global.window = global;
+require('../../frontend/js/i18n.js');
 const workApi = require('../../frontend/js/components/works.js');
 for (const name of ['Category]] Theory',
     'Math [A] ' + String.fromCharCode(92) + ' Slash ]] name',

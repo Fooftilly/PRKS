@@ -9,6 +9,10 @@ from tests.english_messages import with_english
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / "frontend" / "js"
+
+
+def _with_i18n(script):
+    return "require(%s);\n" % json.dumps(str(FRONTEND / "i18n.js")) + script
 FEATURE = ROOT / "frontend-app" / "src" / "features" / "people"
 
 
@@ -104,7 +108,7 @@ class PeopleVueContracts(unittest.TestCase):
         self.assertIn("t('Remove link to {{title}} ({{role}})', { title: workCardTitle(work), role: roleLabel(work.roleType) })", detail)
         people = (FRONTEND / "components" / "people.js").read_text()
         people_delete = people[people.index("async function deletePerson(") : people.index("function prksTogglePersonWorksEdit(")]
-        self.assertIn("busyLabel: 'Deleting…'", people_delete)
+        self.assertIn("busyLabel: prksI18n.t('common.status.deleting')", people_delete)
         self.assertIn("prksConfirmDestructive", people_delete)
         self.assertIn("prksUniquePersonWorks(p).length", people_delete)
         self.assertIn("data-prks-person-cancel", detail)
@@ -119,7 +123,8 @@ class PeopleVueContracts(unittest.TestCase):
         ).read_text()
         self.assertIn("new Event('input'", template)
         self.assertNotIn("PERSON_STANDARD_TEMPLATE_FIELDS", people)
-        sidebar = people[people.index("function renderPersonProfileDetailsSidebarHtml") : people.index("const PRKS_PERSON_PROFILE_FIELDS")]
+        english = with_english(people)
+        sidebar = english[english.index("function renderPersonProfileDetailsSidebarHtml") : english.index("const PRKS_PERSON_PROFILE_FIELDS")]
         self.assertIn("Edit profile", sidebar)
         self.assertIn("Done", sidebar)
         self.assertIn('id="prks-person-view-graph"', sidebar)
@@ -193,7 +198,7 @@ globalThis.prksNavigate = (hash, opts) => { navigated = { hash, tabId: opts && o
 """,
             )
         )
-        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False, timeout=15)
+        proc = subprocess.run(["node", "-e", _with_i18n(script)], capture_output=True, text=True, check=False, timeout=15)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(json.loads(proc.stdout)["calls"], 1)
 
@@ -243,7 +248,7 @@ const ctx = {
 })().catch((error) => { console.error(error); process.exit(1); });
 """,
         )
-        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False, timeout=15)
+        proc = subprocess.run(["node", "-e", _with_i18n(script)], capture_output=True, text=True, check=False, timeout=15)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(json.loads(proc.stdout)["writes"], 0)
 
@@ -308,7 +313,7 @@ function moved() {
 })().catch((error) => { console.error(error); process.exit(1); });
 """,
         )
-        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False, timeout=15)
+        proc = subprocess.run(["node", "-e", _with_i18n(script)], capture_output=True, text=True, check=False, timeout=15)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         payload = json.loads(proc.stdout)
         self.assertEqual(payload["writes"], 0)
@@ -347,7 +352,7 @@ const ctx = {
 })().catch((error) => { console.error(error); process.exit(1); });
 """,
         )
-        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False, timeout=15)
+        proc = subprocess.run(["node", "-e", _with_i18n(script)], capture_output=True, text=True, check=False, timeout=15)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         payload = json.loads(proc.stdout)
         self.assertEqual(payload["base"], {"value": "First", "revision": 4})
@@ -401,7 +406,7 @@ const ctx = {
 })().catch((error) => { console.error(error); process.exit(1); });
 """,
         )
-        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False, timeout=15)
+        proc = subprocess.run(["node", "-e", _with_i18n(script)], capture_output=True, text=True, check=False, timeout=15)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(json.loads(proc.stdout)["writes"], 1)
 
@@ -441,7 +446,7 @@ process.stdout.write(JSON.stringify({ editing: editing.works.map(w => w.subtitle
 """,
             )
         )
-        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False, timeout=15)
+        proc = subprocess.run(["node", "-e", _with_i18n(script)], capture_output=True, text=True, check=False, timeout=15)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         payload = json.loads(proc.stdout)
         self.assertEqual(payload["editing"], ["Author", "Editor"])
@@ -485,7 +490,7 @@ process.stdout.write(JSON.stringify({ painted: painted.length }));
 """,
             )
         )
-        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False, timeout=15)
+        proc = subprocess.run(["node", "-e", _with_i18n(script)], capture_output=True, text=True, check=False, timeout=15)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(json.loads(proc.stdout)["painted"], 1)
 
@@ -532,7 +537,7 @@ process.stdout.write(JSON.stringify({ ok: true }));
 """,
             )
         )
-        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False, timeout=15)
+        proc = subprocess.run(["node", "-e", _with_i18n(script)], capture_output=True, text=True, check=False, timeout=15)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertTrue(json.loads(proc.stdout)["ok"])
 

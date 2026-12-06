@@ -8,6 +8,7 @@ const path = require('path');
 const rootDir = path.resolve(__dirname, '../..');
 globalThis.prksOwnerResource = require(path.join(rootDir, 'frontend/js/owner-resource.js'));
 const tabContext = require(path.join(rootDir, 'frontend/js/tab-context.js'));
+require(path.join(rootDir, 'frontend/js/i18n.js'));
 const pdfRuntime = require(path.join(rootDir, 'frontend/js/pdf-work-runtime.js'));
 
 const { prksMountTabContext, prksDestroyAllTabContexts } = tabContext;
@@ -454,6 +455,7 @@ function testCommitSearchFailurePaths() {
         'import { ViewerController } from ' + JSON.stringify(controllerPath) + ';',
         'import { createRequire } from "node:module";',
         'const require = createRequire(import.meta.url);',
+        'require(' + JSON.stringify(path.join(rootDir, 'frontend/js/i18n.js')) + ');',
         'const pdfRuntime = require(' + JSON.stringify(runtimePath) + ');',
         'const rows = [];',
         'function check(name, got, want) {',

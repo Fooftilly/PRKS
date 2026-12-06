@@ -83,7 +83,7 @@ function groupWindow(): GroupWindow {
 export function groupCreateFailureMessage(error: unknown): string {
   const w = groupWindow()
   if (typeof w.prksPersonGroupSaveMessage === 'function') {
-    return w.prksPersonGroupSaveMessage(error, 'create this group')
+    return w.prksPersonGroupSaveMessage(error, 'create')
   }
   return t('createForms.group.createFailed')
 }

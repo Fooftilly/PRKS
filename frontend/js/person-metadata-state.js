@@ -26,13 +26,16 @@
      * messages. Never a raw column name: "link_stanford_encyclopedia = ..." is
      * the protocol talking, not the product. */
     const LABELS = Object.freeze({
-        first_name: 'First name', last_name: 'Last name', aliases: 'Also known as',
-        about: 'Biography', image_url: 'Portrait URL',
-        link_wikipedia: 'Wikipedia link',
-        link_stanford_encyclopedia: 'Stanford Encyclopedia link',
-        link_iep: 'Internet Encyclopedia link', links_other: 'Other links',
-        birth_date: 'Born', death_date: 'Died',
+        first_name: 'fieldLabel.person.firstName', last_name: 'fieldLabel.person.lastName',
+        aliases: 'fieldLabel.person.aliases', about: 'fieldLabel.person.about',
+        image_url: 'fieldLabel.person.imageUrl', link_wikipedia: 'fieldLabel.person.linkWikipedia',
+        link_stanford_encyclopedia: 'fieldLabel.person.linkStanfordEncyclopedia',
+        link_iep: 'fieldLabel.person.linkIep', links_other: 'fieldLabel.person.linksOther',
+        birth_date: 'fieldLabel.person.birthDate', death_date: 'fieldLabel.person.deathDate',
     });
+    /* Field names in the reader's language, read when shown. */
+    const LABEL_TEXT = Object.freeze(Object.defineProperties({}, Object.fromEntries(Object.keys(LABELS).map(
+        field => [field, { enumerable: true, get: () => root.prksI18n.t(LABELS[field]) }]))));
 
     /* Fields whose value is DISPLAYED outside the Person's own record: a Work
      * card's credit line, a Graph label, a cached Argument's source. Changing
@@ -360,7 +363,7 @@
 
     Object.assign(root, {
         PRKS_PERSON_METADATA_FIELDS: FIELDS,
-        PRKS_PERSON_FIELD_LABELS: LABELS,
+        PRKS_PERSON_FIELD_LABELS: LABEL_TEXT,
         PRKS_PERSON_DISPLAY_FIELDS: DISPLAY_FIELDS,
         prksIsSupportedPersonField: isSupportedField,
         prksPendingPersonFieldOps: pendingFieldOps,

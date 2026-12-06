@@ -7,7 +7,8 @@
     "empty": "No playlists yet.",
     "itemCount_one": "{{count}} item",
     "itemCount_other": "{{count}} items",
-    "fallbackTitle": "Playlist"
+    "fallbackTitle": "Playlist",
+    "uiUnavailable": "Playlist UI unavailable."
   },
   "detail": {
     "unavailable": "Playlist not available offline",
@@ -53,5 +54,31 @@
   "leave": {
     "title": "Discard playlist changes?",
     "message": "Your unsaved Playlist changes will be discarded."
+  },
+  "delete": {
+    "thisPlaylist": "this playlist",
+    "withItems_one": "Delete “{{title}}”? The {{count}} video in it will stay in your library; only the playlist is removed.",
+    "withItems_other": "Delete “{{title}}”? The {{count}} videos in it will stay in your library; only the playlist is removed.",
+    "empty": "Delete “{{title}}”? This removes the playlist from your library.",
+    "title": "Delete playlist?",
+    "confirm": "Delete playlist",
+    "failed": "Could not delete this playlist."
+  },
+  "attach": {
+    "current": "Current: {{title}}",
+    "none": "Not in a playlist.",
+    "hint": "Group this video into a course playlist.",
+    "searchPlaceholder": "Search playlists…",
+    "search": "Search playlists",
+    "set": "Set playlist",
+    "new": "New…",
+    "position": "Item {{index}} of {{total}}",
+    "prev": "Prev",
+    "next": "Next",
+    "noResults": "No playlists found",
+    "setDone": "Playlist set.",
+    "setFailed": "Could not set playlist.",
+    "removed": "Removed from playlist.",
+    "removeFailed": "Could not remove."
   }
 }

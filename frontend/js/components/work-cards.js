@@ -154,11 +154,14 @@ function prksWorkBrowseModeToggleHtml(hiddenId) {
     const mode = prksGetWorkBrowseMode();
     const labels = ['Cards', 'List'];
     const selected = mode === 'list' ? 'List' : 'Cards';
+    const labelOf = (l) => prksI18n.t(l === 'List' ? 'work.browse.list' : 'work.browse.cards');
+    const layout = prksI18n.t('work.browse.layout');
     if (typeof prksSegmentedControlHtml === 'function') {
         return (
             `<div class="work-browse-mode" data-prks-role="work-browse-mode">` +
-            prksSegmentedControlHtml(id, 'Work browse layout', labels, selected, '', {
+            prksSegmentedControlHtml(id, layout, labels, selected, '', {
                 compact: true,
+                labelOf: labelOf,
                 icons: { Cards: 'layout-grid', List: 'list' },
             }) +
             `</div>`
@@ -168,13 +171,13 @@ function prksWorkBrowseModeToggleHtml(hiddenId) {
         `<div class="work-browse-mode" data-prks-role="work-browse-mode">` +
         `<div class="prks-segmented-wrap prks-segmented-wrap--compact">` +
         `<input type="hidden" id="${prksWorkCardsEscapeHtml(id)}" value="${prksWorkCardsEscapeHtml(selected)}">` +
-        `<div class="prks-segmented prks-segmented--normal prks-segmented--compact" role="radiogroup" aria-label="Work browse layout">` +
+        `<div class="prks-segmented prks-segmented--normal prks-segmented--compact" role="radiogroup" aria-label="${prksWorkCardsEscapeHtml(layout)}">` +
         labels
             .map((l) => {
                 const on = l === selected;
                 return (
                     `<button type="button" class="prks-segmented__btn${on ? ' prks-segmented__btn--active' : ''}"` +
-                    ` data-value="${prksWorkCardsEscapeHtml(l)}" aria-checked="${on ? 'true' : 'false'}" role="radio">${prksWorkCardsEscapeHtml(l)}</button>`
+                    ` data-value="${prksWorkCardsEscapeHtml(l)}" aria-checked="${on ? 'true' : 'false'}" role="radio">${prksWorkCardsEscapeHtml(labelOf(l))}</button>`
                 );
             })
             .join('') +

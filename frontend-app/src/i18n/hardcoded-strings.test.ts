@@ -63,6 +63,10 @@ el.textContent = 'none';
 el.placeholder = 'e.g. 2026';
 function label(kind) { return kind === 'pdf' ? 'Document' : 'video'; }
 function card(n) { return \`<div class="card">\${n}</div><p class="x">Empty card</p>\`; }
+function edgeClass() { return 'graph-edge graph-edge--source'; }
+function link(id, label) { return '<a href="#/works/' + id + '" class="internal" title="Open">' + label + '</a>'; }
+el.innerHTML = '<p>Run <code title="Shell">prks check</code> now</p>';
+el.innerHTML = prksTHtml('a.b', { title: \`<strong>\${name}</strong>\`, link: '<a title="Go">Open list</a>' });
 `
     expect(texts(scanner.scanScript(js, { fileName: 'x.js' }))).toEqual([
       'Saved',
@@ -74,6 +78,12 @@ function card(n) { return \`<div class="card">\${n}</div><p class="x">Empty card
       'Light',
       'Document',
       'Empty card',
+      'Open',
+      'Shell',
+      'Run',
+      'now',
+      'Go',
+      'Open list',
     ])
   })
 
@@ -112,6 +122,30 @@ function g() { return '<input type="hidden" value="Hidden token"><input type="bu
     expect(texts(scanner.scanScript(js, { fileName: 'x.js' }))).toEqual([
       'Delete file', 'Rename file', 'Cover', 'Muted', 'Close file', 'Rating > 4', 'Close panel',
       'Hide panel', 'Save changes', 'Reset all', 'Undo',
+    ])
+  })
+
+  it('skip only the text of code elements, between their real boundaries', () => {
+    const js = `
+el.innerHTML = '<svg class="icon"/><button aria-label="Close panel">Close</button>';
+el.innerHTML = '<svg role="img" aria-label="Sync failed"><path d="M0 0"/></svg><span>Retry</span>';
+el.innerHTML = '<code title="Shell command">prks check</code> runs <kbd>Ctrl</kbd> now';
+el.innerHTML = '<code/><b>Bold copy</b>';
+el.innerHTML = '<pre><code>raw text</code> still raw</pre><p>After code</p>';
+`
+    expect(texts(scanner.scanScript(js, { fileName: 'x.js' }))).toEqual([
+      'Close panel', 'Close', 'Sync failed', 'Retry', 'Shell command', 'runs', 'now', 'Bold copy', 'After code',
+    ])
+  })
+
+  it('report extracted HTML text once, also across a concatenation', () => {
+    const js = `
+el.innerHTML = '<button aria-label="<Untitled>"></button>';
+el.innerHTML = '<button title="<Draft>" aria-label=' + label + ' alt="Open <list>">' + '<b>Keep</b></button>';
+el.innerHTML = '<i data-' + prefix + 'aria-label="Internal"></i><span title="a < b">x</span>';
+`
+    expect(texts(scanner.scanScript(js, { fileName: 'x.js' }))).toEqual([
+      '<Untitled>', '<Draft>', 'Open <list>', 'Keep', 'a < b', 'x',
     ])
   })
 

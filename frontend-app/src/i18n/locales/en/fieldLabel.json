@@ -1,0 +1,64 @@
+{
+  "work": {
+    "title": "Title",
+    "status": "Progress",
+    "docType": "Document type",
+    "thumbPage": "Thumbnail page",
+    "authorText": "Author",
+    "year": "Year",
+    "publishedDate": "Published date",
+    "abstract": "Abstract",
+    "publisher": "Publisher",
+    "location": "Location",
+    "edition": "Edition",
+    "journal": "Journal",
+    "volume": "Volume",
+    "issue": "Issue",
+    "pages": "Pages",
+    "isbn": "ISBN",
+    "doi": "DOI",
+    "sourceUrl": "Original URL",
+    "citationStyle": "Citation style"
+  },
+  "folder": {
+    "title": "Folder name",
+    "description": "Description",
+    "privateNotes": "Private notes",
+    "parentId": "Parent folder"
+  },
+  "playlist": {
+    "title": "Playlist name",
+    "description": "Description",
+    "originalUrl": "Original URL"
+  },
+  "concept": {
+    "description": "Definition"
+  },
+  "personGroup": {
+    "name": "Group name",
+    "description": "Description",
+    "parentId": "Parent group"
+  },
+  "position": {
+    "name": "Position name",
+    "description": "Description"
+  },
+  "person": {
+    "firstName": "First name",
+    "lastName": "Last name",
+    "aliases": "Also known as",
+    "about": "Biography",
+    "imageUrl": "Portrait URL",
+    "linkWikipedia": "Wikipedia link",
+    "linkStanfordEncyclopedia": "Stanford Encyclopedia link",
+    "linkIep": "Internet Encyclopedia link",
+    "linksOther": "Other links",
+    "birthDate": "Born",
+    "deathDate": "Died"
+  },
+  "argument": {
+    "name": "Title",
+    "kind": "Kind",
+    "mainText": "Body"
+  }
+}

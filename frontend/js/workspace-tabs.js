@@ -5,6 +5,7 @@
  */
 (function (root) {
     'use strict';
+    const T = (key, params) => root.prksI18n.t(key, params);
 
     function loadWorkspaceModel() {
         /* Require only when it is a real function. A VM that injects `module`
@@ -106,7 +107,7 @@
         const routeLoadingTitle =
             deps.routeLoadingTitle ||
             function () {
-                return 'Loading';
+                return T('routes.unknown.loading');
             };
         /* A built-in title follows the language: `titleBuiltIn` is 'loading' or 'route', null for a record's title. */
         const routeTitle = deps.routeTitle || routeLoadingTitle;
@@ -2467,7 +2468,7 @@
      * double-announced. Repeated identical calls only refresh the dismiss timer. */
     const WORKSPACE_STATUS_MS = 5000;
     const WORKSPACE_NOTICE_MS = 12000;
-    const NARROW_SPLIT_MESSAGE = 'Split view needs a wider workspace. The tab remains open.';
+    const narrowSplitMessage = () => T('workspaces.split.narrow');
     let workspaceStatusTimer = null;
     let workspaceLiveRestoreTimer = null;
 
@@ -2533,7 +2534,7 @@
         if (narrowBlocked) {
             if (labelEl) labelEl.textContent = t('shell.tabs.showSplit');
             btn.setAttribute('aria-label', t('shell.tabs.splitUnavailable'));
-            btn.setAttribute('title', NARROW_SPLIT_MESSAGE);
+            btn.setAttribute('title', narrowSplitMessage());
             return;
         }
         if (visual) {
@@ -2554,22 +2555,22 @@
     }
 
     function announce(title, kind) {
-        const label = String(title || 'page');
+        const label = String(title || T('workspaces.split.page'));
         let text = '';
         if (kind === 'promote') {
-            text = 'Opened as main because this view is not available in split view yet.';
+            text = T('workspaces.split.promoted');
         } else if (kind === 'narrow') {
-            text = NARROW_SPLIT_MESSAGE;
+            text = narrowSplitMessage();
         } else if (kind === 'cap') {
-            text = 'Maximum of 4 visible panes. Close or hide a pane to split again.';
+            text = T('workspaces.split.cap');
         } else if (kind === 'ambiguous') {
-            text = 'Focus a split pane, then use Split right or Split down.';
+            text = T('workspaces.split.ambiguous');
         } else if (kind === 'hide-pane') {
-            text = 'Hid ' + label + ' from split view. It remains open as a tab.';
+            text = T('workspaces.split.hidden', { label: label });
         } else if (kind === 'split' || kind === 'tile') {
-            text = 'Opened ' + label + ' in split view';
+            text = T('workspaces.split.opened', { label: label });
         } else {
-            text = 'Opened ' + label + ' in a new PRKS tab';
+            text = T('workspaces.split.openedTab', { label: label });
         }
         announceText(text);
         /* Visible feedback only for the narrow refusal: other announce kinds already have a
@@ -2604,9 +2605,9 @@
     }
 
     function statusLabel(kind) {
-        if (kind === 'error') return 'Save error';
-        if (kind === 'saving') return 'Saving';
-        if (kind === 'drafting') return 'Drafting';
+        if (kind === 'error') return T('workspaces.tabStatus.error');
+        if (kind === 'saving') return T('workspaces.tabStatus.saving');
+        if (kind === 'drafting') return T('workspaces.tabStatus.drafting');
         return '';
     }
 
@@ -3457,7 +3458,9 @@
         /* Test seam for the production announce/status path (Node selftests stub document). */
         prksWorkspaceAnnounceForTest: announce,
         prksWorkspaceShowStatusForTest: showWorkspaceStatus,
-        prksWorkspaceNarrowSplitMessageForTest: NARROW_SPLIT_MESSAGE,
+        get prksWorkspaceNarrowSplitMessageForTest() {
+            return narrowSplitMessage();
+        },
     };
 
     Object.keys(api).forEach(function (k) {
