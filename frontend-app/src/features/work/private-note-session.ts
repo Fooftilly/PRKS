@@ -11,7 +11,7 @@ export interface WorkPrivateNoteOwner {
   generation?: unknown
   destroyed?: boolean
   ui?: {
-    workPrivateNoteSession?: { draftText?: string; retired?: boolean; dirty?: boolean } | null
+    workPrivateNoteSession?: { text?: string; retired?: boolean; dirty?: boolean } | null
     workMetaDraft?: unknown
   } | null
   getEntity?: (type: string) => { id?: unknown; private_notes?: unknown } | null
@@ -22,7 +22,7 @@ interface PrivateNoteGlobals {
     owner: WorkPrivateNoteOwner,
     workId: string,
     initialText: string,
-  ) => { draftText: string; retired?: boolean } | null
+  ) => { text: string; retired?: boolean } | null
   prksPrivateNotesTextForEntity?: (entityType: string, entityId: string, serverText: string) => string
 }
 
@@ -64,7 +64,7 @@ export function presentWorkPrivateNotes(ctx: WorkPrivateNoteOwner, workId: strin
     ? root.prksPrivateNotesTextForEntity('work', id, server)
     : server
   const session = root.prksEnsureWorkPrivateNoteSession?.(ctx, id, painted) || null
-  const initialText = session && !session.retired ? String(session.draftText || '') : painted
+  const initialText = session && !session.retired ? String(session.text || '') : painted
   const generation = String(ctx.generation ?? '')
   const sameMount = !!(
     mounted &&

@@ -14,8 +14,14 @@
 
 export type NoteSaveState = 'committed' | 'drafting' | 'saving' | 'blocked' | 'error'
 
-/** How a save ended: `saved` queued it, `scope_busy` met an earlier unsettled save, `refused` is any other failure. */
-export type NoteSaveOutcome = 'saved' | 'scope_busy' | 'refused'
+/**
+ * How a save ended: `saved` queued it; `scope_busy` met an earlier unsettled
+ * save and waits for it (`blocked`); `retry` was not saved and is sent again
+ * as a draft; `refused` is any other failure.
+ */
+export type NoteSaveOutcome = 'saved' | 'scope_busy' | 'retry' | 'refused'
+
+const OUTCOMES: readonly NoteSaveOutcome[] = ['saved', 'scope_busy', 'retry', 'refused']
 
 export interface NoteSave {
   text: string
@@ -113,13 +119,37 @@ export function beginSave(save: NoteSave, text: string): number {
  */
 export function settleSave(save: NoteSave, token: number, outcome: NoteSaveOutcome): boolean {
   check(save)
-  if (outcome !== 'saved' && outcome !== 'scope_busy' && outcome !== 'refused') throw new TypeError('unknown save outcome')
+  if (!OUTCOMES.includes(outcome)) throw new TypeError('unknown save outcome')
   if (token !== save.latestSaveToken || token <= save.settledSaveToken) return false
   save.settledSaveToken = token
-  if (save.editGeneration > save.latestSaveEditGeneration) save.state = 'drafting'
+  if (save.editGeneration > save.latestSaveEditGeneration || outcome === 'retry') save.state = 'drafting'
   else if (outcome === 'saved') save.state = 'committed'
   else if (outcome === 'scope_busy') save.state = 'blocked'
   else save.state = 'error'
+  return true
+}
+
+/**
+ * A session that carries a body another session of this tab saved. It
+ * starts committed and keeps that save's token, so a later handoff can
+ * prove the body was settled here.
+ */
+export function handOffNoteSave(from: NoteSave): NoteSave {
+  check(from)
+  if (from.state !== 'committed' || from.latestSaveToken !== from.settledSaveToken) {
+    throw new TypeError('only a settled committed session hands off')
+  }
+  return { ...createNoteSave(from.text), latestSaveToken: from.settledSaveToken, settledSaveToken: from.settledSaveToken }
+}
+
+/**
+ * Another save settled `text` as saved. A session with no save in flight
+ * that shows exactly that text is committed. Returns whether it was.
+ */
+export function adoptConfirmed(save: NoteSave, text: string): boolean {
+  check(save)
+  if (saveInFlight(save) || save.text !== String(text)) return false
+  save.state = 'committed'
   return true
 }
 

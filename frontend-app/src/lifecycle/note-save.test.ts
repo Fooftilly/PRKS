@@ -2,12 +2,17 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import worksSource from '../../../frontend/js/components/works.js?raw'
 import workspaceTabsSource from '../../../frontend/js/workspace-tabs.js?raw'
+import uiSource from '../../../frontend/js/ui.js?raw'
+import workNoteRecoverySource from '../../../frontend/js/work-note-recovery.js?raw'
+import workNotesStateSource from '../../../frontend/js/work-notes-state.js?raw'
 import {
   abandonBlocked,
+  adoptConfirmed,
   beginSave,
   continueEdits,
   createNoteSave,
   editNote,
+  handOffNoteSave,
   noteSaveView,
   restoreNote,
   saveInFlight,
@@ -44,12 +49,37 @@ describe('note save session', () => {
   })
 
   it('maps each outcome to its state', () => {
-    const outcomes: Array<[NoteSaveOutcome, string]> = [['saved', 'committed'], ['scope_busy', 'blocked'], ['refused', 'error']]
+    const outcomes: Array<[NoteSaveOutcome, string]> = [
+      ['saved', 'committed'], ['scope_busy', 'blocked'], ['retry', 'drafting'], ['refused', 'error'],
+    ]
     for (const [outcome, state] of outcomes) {
       const save = createNoteSave('')
       settleSave(save, beginSave(save, 'n'), outcome)
       expect(save.state).toBe(state)
     }
+  })
+
+  it('hands off only a settled committed session, keeping its token', () => {
+    const save = createNoteSave('')
+    expect(() => handOffNoteSave({ ...save, state: 'drafting' })).toThrow(TypeError)
+    settleSave(save, beginSave(save, 'kept'), 'saved')
+    const next = handOffNoteSave(save)
+    expect(next).toMatchObject({ text: 'kept', state: 'committed', editGeneration: 0, latestSaveToken: 1, settledSaveToken: 1 })
+    beginSave(save, 'newer')
+    expect(() => handOffNoteSave(save)).toThrow(TypeError)
+  })
+
+  it('adopts another save only for the same text with nothing in flight', () => {
+    const save = createNoteSave('')
+    editNote(save, 'x')
+    expect(adoptConfirmed(save, 'y')).toBe(false)
+    beginSave(save, 'x')
+    expect(adoptConfirmed(save, 'x')).toBe(false)
+    expect(save.state).toBe('saving')
+    const other = createNoteSave('')
+    editNote(other, 'x')
+    expect(adoptConfirmed(other, 'x')).toBe(true)
+    expect(other.state).toBe('committed')
   })
 
   it('counts a save of text it never saw typed as an edit', () => {
@@ -103,6 +133,7 @@ type Step =
   | { kind: 'settle'; pick: number; outcome: NoteSaveOutcome }
   | { kind: 'restore'; text: string; generation: number; blocked: boolean }
   | { kind: 'abandon' }
+  | { kind: 'adopt'; text: string }
 
 const step: fc.Arbitrary<Step> = fc.oneof(
   fc.record({ kind: fc.constant('edit' as const), text: fc.constantFrom('a', 'b', 'c', '') }),
@@ -110,7 +141,7 @@ const step: fc.Arbitrary<Step> = fc.oneof(
   fc.record({
     kind: fc.constant('settle' as const),
     pick: fc.nat(8),
-    outcome: fc.constantFrom<NoteSaveOutcome>('saved', 'scope_busy', 'refused'),
+    outcome: fc.constantFrom<NoteSaveOutcome>('saved', 'scope_busy', 'retry', 'refused'),
   }),
   fc.record({
     kind: fc.constant('restore' as const),
@@ -119,6 +150,7 @@ const step: fc.Arbitrary<Step> = fc.oneof(
     blocked: fc.boolean(),
   }),
   fc.constant({ kind: 'abandon' as const }),
+  fc.record({ kind: fc.constant('adopt' as const), text: fc.constantFrom('a', 'b', '') }),
 )
 
 describe('generated note save orders', () => {
@@ -128,7 +160,7 @@ describe('generated note save orders', () => {
         const save: NoteSave = createNoteSave('')
         const sent = new Map<number, { text: string; generation: number }>()
         const answered = new Set<number>()
-        let confirmed: { token: number; text: string } | null = null
+        let confirmed: { token: number; text: string; generation: number } | null = null
         for (const s of steps) {
           const before = { ...save }
           if (s.kind === 'edit') editNote(save, s.text)
@@ -143,10 +175,15 @@ describe('generated note save orders', () => {
             const applied = settleSave(save, token, s.outcome)
             expect(applied).toBe(token === before.latestSaveToken && token > before.settledSaveToken)
             if (!applied) expect(save).toEqual(before)
-            if (applied && s.outcome === 'saved') confirmed = { token, text: sent.get(token)!.text }
+            if (applied && s.outcome === 'saved') confirmed = { token, ...sent.get(token)! }
           } else if (s.kind === 'restore') {
             if (saveInFlight(save)) continue
             restoreNote(save, s.text, s.generation, s.blocked ? 'blocked' : 'drafting')
+          } else if (s.kind === 'adopt') {
+            const adopted = adoptConfirmed(save, s.text)
+            expect(adopted).toBe(!before.latestSaveToken || before.latestSaveToken === before.settledSaveToken ? before.text === s.text : false)
+            if (!adopted) continue
+            confirmed = { token: save.latestSaveToken, text: s.text, generation: save.editGeneration }
           } else if (save.state === 'blocked') abandonBlocked(save)
           else continue
 
@@ -155,11 +192,11 @@ describe('generated note save orders', () => {
           expect(save.settledSaveToken).toBeGreaterThanOrEqual(before.settledSaveToken)
           const view = noteSaveView(save)
           expect(view.saving).toBe(save.latestSaveToken > save.settledSaveToken)
-          if (save.state === 'committed' && save.latestSaveToken > 0) {
+          if (save.state === 'committed' && (save.latestSaveToken > 0 || confirmed)) {
             expect(confirmed).not.toBeNull()
             expect(confirmed!.token).toBe(save.latestSaveToken)
             expect(confirmed!.text).toBe(save.text)
-            expect(sent.get(confirmed!.token)!.generation).toBe(save.editGeneration)
+            expect(confirmed!.generation).toBe(save.editGeneration)
           }
         }
       }),
@@ -171,8 +208,15 @@ describe('generated note save orders', () => {
 describe('save state owner', () => {
   const SAVE_FIELD_WRITE = /\.(state|text|editGeneration|latestSaveToken|latestSaveEditGeneration|settledSaveToken|saveSequence|saveError|pendingSave|drafting)\s*(=(?!=)|\+\+|\+=|--|-=)/g
 
-  it('leaves every Research Notes save field write to this module', () => {
-    for (const [name, source] of [['works.js', worksSource], ['workspace-tabs.js', workspaceTabsSource]] as const) {
+  it('leaves every note session save field write to this module', () => {
+    const sources = [
+      ['works.js', worksSource],
+      ['ui.js', uiSource],
+      ['work-note-recovery.js', workNoteRecoverySource],
+      ['work-notes-state.js', workNotesStateSource],
+      ['workspace-tabs.js', workspaceTabsSource],
+    ] as const
+    for (const [name, source] of sources) {
       const writes = [...source.matchAll(SAVE_FIELD_WRITE)].map((m) => {
         const line = source.slice(0, m.index).split('\n').length
         return name + ':' + line + ' ' + source.split('\n')[line - 1]!.trim()

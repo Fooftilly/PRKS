@@ -85,8 +85,13 @@ the owning TabContext, so Main and Secondary never share a draft.
   means the server holds exactly the text the session shows. The editor
   status, the tab marker and every reader derive from that record
   (`noteSaveView`); the editor resource stores no copy. A Vitest check fails
-  any other write to these fields in `works.js` or `workspace-tabs.js`. The
-  Research Notes session uses it; Reminders still keep their own fields.
+  any other write to these fields in `works.js`, `ui.js`,
+  `work-note-recovery.js`, `work-notes-state.js` or `workspace-tabs.js`.
+  Research Notes map `scope_busy` to `blocked`; Reminders map it to `retry`
+  (drafting, sent again). A Reminders session that carries a body saved by
+  the previous session of its tab starts from `handOffNoteSave`; one that
+  shows the body another session saved becomes committed through
+  `adoptConfirmed`.
 
 - A save started for one Work never paints onto another. A same-Work refresh
   still receives that save's settlement when no newer edit replaced it. A

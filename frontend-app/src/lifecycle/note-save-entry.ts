@@ -4,10 +4,12 @@
  */
 export {
   abandonBlocked,
+  adoptConfirmed,
   beginSave,
   continueEdits,
   createNoteSave,
   editNote,
+  handOffNoteSave,
   noteSaveView,
   restoreNote,
   saveInFlight,

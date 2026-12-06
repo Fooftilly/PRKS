@@ -174,7 +174,7 @@
       "runtime_files": [
         {
           "path": "/js/note-save.js",
-          "sha256": "5798181dea25d4a351a24839eb23a5cc3ebe3d2ed6f170611c9f5a66f2f7c793"
+          "sha256": "a4903589915d883dca7ea5fdc44225396a27ed89bfd967156e13a2a0b9dff5cb"
         }
       ],
       "source_category": "frontend-app:note-save",
@@ -259,7 +259,7 @@
       "runtime_files": [
         {
           "path": "/vue/prks-vue.js",
-          "sha256": "3aed9159ab36d4deaaf2f527816fcc3be061047a13ec568668c97e51f5344c94"
+          "sha256": "a4fa9a1cfc814cc46111af6351a93392493c85303062070694de3314c65fe0da"
         }
       ],
       "source_category": "npm:frontend-app",

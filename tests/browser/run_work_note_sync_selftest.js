@@ -1304,7 +1304,7 @@ function committedReminderRemountRequiresExactEvidence() {
         entityId: 'W', ownerTabId: 'tab',
         state: 'committed', retired: false, dirty: false,
         promise: null, latestSaveToken: 1, settledSaveToken: 1,
-        draftText: 'locally queued X',
+        text: 'locally queued X',
         settledBase: {value: 'previous V', revision: 4},
     };
     function probe(options = {}) {
