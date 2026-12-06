@@ -312,6 +312,9 @@
         /** Domains an ACK unit swept that did not commit.
          * @type {Map<string, PrksDomainSpec>} */
         const unsweptDomains = new Map();
+        /** The newest sweep of each domain. It owes what every older one did.
+         * @type {Map<string, string>} */
+        const latestSweeps = new Map();
         /** The drop markEntityChanged began, until it settles.
          * @type {Map<string, {generation: number, sweeps: string[]}>} */
         const entityInvalidation = new Map();
@@ -4776,7 +4779,12 @@
                 /** @type {PrksDomainSpec} */
                 const options3 = { entityKinds: kinds, listKeys };
                 const sweep = SWEEP_PREFIX + (sweepCount += 1);
+                latestSweeps.set(key, sweep);
                 unsweptDomains.delete(key);
+                /* A newer sweep already covers this one, so only the newest records a failure. */
+                const owe = function () {
+                    if (latestSweeps.get(key) === sweep) unsweptDomains.set(key, options3);
+                };
                 /** @type {(ok: boolean) => void} */
                 let settleCommitted = function () {};
                 /** @type {Promise<boolean>} */
@@ -4815,7 +4823,7 @@
                     void cleanup.then(function (ok) {
                         settleCommitted(ok);
                         if (!ok) {
-                            unsweptDomains.set(key, options3);
+                            owe();
                             return;
                         }
                         // Only the current generation may settle the domain: an
@@ -4827,7 +4835,7 @@
                     });
                 }, function () {
                     settleCommitted(false);
-                    unsweptDomains.set(key, options3);
+                    owe();
                 });
                 domainInvalidation.set(key, { generation: next, promise: cleanup, committed: committed,
                     sweeps: (before ? before.sweeps : []).concat(sweep), spec: options3 });

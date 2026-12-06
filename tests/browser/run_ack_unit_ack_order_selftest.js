@@ -771,6 +771,37 @@ async function aNarrowerSweepKeepsWhatAFailedSweepOwes() {
     }
 }
 
+/* An older sweep fails after a newer sweep of the same domain committed and
+ * another tab stored a fresh read. The newer sweep covered the older one, so
+ * the next ACK MUST NOT sweep the fresh read away. */
+async function anOlderFailedSweepDoesNotUndoANewerOne() {
+    readOrder.install();
+    const world = browser();
+    const [a, b] = [world.tab(), world.tab()];
+    const settle = () => new Promise(resolve => setTimeout(resolve, 50));
+    await storeListRead(a, 'people:index', [{ id: 'P', name: 'Old' }]);
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    let calls = 0;
+    const holdFirst = hookCache(a.cache, 'deleteList', async ([key]) => {
+        if (key !== 'people:index' || (calls += 1) > 1) return undefined;
+        await gate;
+        return false;
+    });
+    a.offline.markDomainChanged('people', { entityKinds: [], listKeys: ['people:index'] });
+    a.offline.markDomainChanged('people', { entityKinds: [], listKeys: ['people:index'] });
+    await settle();
+    assert.equal(a.offline.isDomainBlocked('people'), false, 'the newer sweep committed');
+    await storeListRead(b, 'people:index', [{ id: 'P', name: 'Fresh' }]);
+    release();
+    await settle();
+    holdFirst();
+    await storeRead(a, 'folder-state', FOLDER, folderState(0));
+    await a.offline.reconcileFolderField(remindersAck(1), readOrder.operation({ payload: { value: 'x' } }));
+    const kept = await world.tab().cache.getList('people:index');
+    assert.equal(kept && kept.value[0].name, 'Fresh', 'the fresh read stays');
+}
+
 async function main() {
     await aFailedAttemptWritesNothing();
     await anAbortedUnitWritesNothing();
@@ -796,6 +827,7 @@ async function main() {
     await aTagPatchKeepsTheBodysReadClock();
     await aSupersededMembershipAckLeavesHeldPairs();
     await aNarrowerSweepKeepsWhatAFailedSweepOwes();
+    await anOlderFailedSweepDoesNotUndoANewerOne();
     console.log('All ' + checks + ' ACK unit: ACK ordering checks passed');
 }
 
