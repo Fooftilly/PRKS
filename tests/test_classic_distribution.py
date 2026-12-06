@@ -79,13 +79,14 @@ class ClassicDistributionTests(unittest.TestCase):
             "const vm = require('vm');"
             "const runtime = { t: (key) => key };"
             "const context = vm.createContext({ prksI18n: runtime, Intl });"
-            "vm.runInContext(process.argv[1], context);"
+            "vm.runInContext(require('fs').readFileSync(0, 'utf8'), context);"
             "process.stdout.write(JSON.stringify(["
             "runtime.t('dialogs.deleteAnnotation.message'),"
             "runtime.t('folders.panel.parent', { folder: 'Papers' })]));"
         )
         proc = subprocess.run(
-            ["node", "-e", older_head, fallback], capture_output=True, text=True, timeout=60, check=False
+            ["node", "-e", older_head], input=fallback, capture_output=True,
+            text=True, encoding="utf-8", timeout=60, check=False,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         english = ROOT / "frontend-app/src/i18n/locales/en"
