@@ -277,6 +277,10 @@
          * @type {Map<string, Promise<boolean>>}
          */
         const settlingRelays = new Map();
+        /** The last step queued on each playlist's fence, by entity key.
+         * @type {Map<string, Promise<unknown>>}
+         */
+        const fenceTurns = new Map();
         // A sweep of a whole kind (`dropStaleKinds`) stales records this
         // device cannot name. Every key of the kind is at least at its
         // floor, so a read started before the sweep cannot publish after
@@ -3101,13 +3105,44 @@
         }
 
         /**
+         * Runs the ACK steps of one playlist one at a time: a relay check
+         * never reads a fence that a local ACK is replacing.
+         * @template T
+         * @param {unknown} id
+         * @param {() => Promise<T>} step
+         * @returns {Promise<T>}
+         */
+        function inFenceTurn(id, step) {
+            const key = entityKey('playlist', String(id));
+            const run = (fenceTurns.get(key) || Promise.resolve()).then(step);
+            const settled = run.then(() => undefined, () => undefined);
+            fenceTurns.set(key, settled);
+            void settled.then(function () {
+                if (fenceTurns.get(key) === settled) fenceTurns.delete(key);
+            });
+            return run;
+        }
+
+        /**
          * Another tab retired a playlist field write whose earlier attempt
          * fenced the detail here. The fence goes only while nothing else
          * changed the detail and the held detail shows the acknowledged value.
          * @param {PrksSyncEvent | null | undefined} event
          * @returns {Promise<boolean>}
          */
-        async function settleRelayedPlaylistField(event) {
+        function settleRelayedPlaylistField(event) {
+            const relayed = event && event.relayed;
+            const result = relayed && relayed.acknowledged;
+            if (!result || !relayed.op || relayed.op.operation !== 'SET_PLAYLIST_FIELD') return Promise.resolve(false);
+            return inFenceTurn(/** @type {PrksPlaylistAck} */ (result).playlist_id,
+                () => checkRelayedPlaylistField(event));
+        }
+
+        /**
+         * @param {PrksSyncEvent | null | undefined} event
+         * @returns {Promise<boolean>}
+         */
+        async function checkRelayedPlaylistField(event) {
             const relayed = event && event.relayed;
             const op = relayed && relayed.op;
             const result = /** @type {PrksRevisioned<PrksPlaylistAck> | null | undefined} */ (
@@ -3194,8 +3229,17 @@
         /**
          * @param {PrksRevisioned<PrksPlaylistAck>} result
          * @param {PrksSyncOperation} op
+         * @returns {Promise<boolean>}
          */
-        async function reconcilePlaylistField(result, op) {
+        function reconcilePlaylistField(result, op) {
+            return inFenceTurn(result.playlist_id, () => reconcilePlaylistFieldInTurn(result, op));
+        }
+
+        /**
+         * @param {PrksRevisioned<PrksPlaylistAck>} result
+         * @param {PrksSyncOperation} op
+         */
+        async function reconcilePlaylistFieldInTurn(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.playlist_id;
             const write = playlistFieldWrite(result.field, op);

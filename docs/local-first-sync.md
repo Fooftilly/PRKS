@@ -1336,6 +1336,8 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   for several writes: an ACK that leaves the entity as it was keeps the
   fences of other writes, and the entity is served again only when every one
   is released.
+  The ACK steps of one entity (a local ACK, a relay check) run one at a
+  time, so a check never reads a fence that another step is replacing.
 - A value that already shows the ACK needs no proof.
 - An ACK with no revision that places a row (a create, a Recent open) writes
   it only into a list read before the operation. A list that already holds
