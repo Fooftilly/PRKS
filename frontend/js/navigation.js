@@ -31,6 +31,7 @@
     const prksGraphFocusHash = prksRouteModel.graphFocusHash;
     const prksIsRecognizedRoute = prksRouteModel.isRecognizedRoute;
     const prksDefaultRouteLabelKind = prksRouteModel.defaultRouteLabelKind;
+    const prksEnglishRouteTitle = prksRouteModel.englishRouteTitle;
 
     function prksIsRouteGenCurrent(a, b) {
         // Transition helper: accept either (ctx, generation) or (generation, ctx).
@@ -765,6 +766,7 @@
         prksRouteLoadingTitle: prksRouteLoadingTitle,
         prksRouteTitle: prksRouteTitle,
         prksDefaultRouteLabelKind: prksDefaultRouteLabelKind,
+        prksEnglishRouteTitle: prksEnglishRouteTitle,
         prksRouteTabIcon: prksRouteTabIcon,
         prksRouteSupportsTile: prksRouteSupportsTile,
         prksPublishMainShell: prksPublishMainShell,

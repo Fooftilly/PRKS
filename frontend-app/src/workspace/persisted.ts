@@ -39,7 +39,7 @@ export interface PersistedTab {
   readonly id: string
   readonly route: string
   readonly title?: string
-  /** `route`: the tab had resolved its route's own title, stored as none so it follows the language. */
+  /** `route`: the tab showed its route's own title; `title` then holds it in English for older readers, and a restore names the tab in the active language. */
   readonly titleKind?: 'route'
   readonly icon?: string
 }
@@ -169,7 +169,7 @@ function unstorableShape(value: unknown): boolean {
 function tabOut(id: string, route: string, title: unknown, titleKind: unknown, icon: unknown): PersistedTab {
   const t = cleanTitle(title)
   const i = cleanIcon(icon)
-  return { id, route, ...(t ? { title: t } : titleKind === 'route' ? { titleKind } : {}), ...(i ? { icon: i } : {}) }
+  return { id, route, ...(t ? { title: t } : {}), ...(titleKind === 'route' ? { titleKind } : {}), ...(i ? { icon: i } : {}) }
 }
 
 function treeOut(node: unknown): PersistedPaneNode | null {

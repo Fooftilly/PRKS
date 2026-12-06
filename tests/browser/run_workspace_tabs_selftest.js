@@ -3062,9 +3062,11 @@ async function run() {
             assert('older layout: the File Type label follows the language', byRoute(snap, '#/types/article').title.indexOf('\u27e6') === 0);
             assertEq('older layout: a Person named "File Type" keeps its title', byRoute(snap, '#/people/P1').title, 'File Type');
             const saved = persist.prksSerializeWorkspaceSnapshot(snap);
-            assertEq('older layout: a recognized label is stored as none', byRoute(saved, '#/tags').title, undefined);
+            assertEq('older layout: a recognized label is stored in English', byRoute(saved, '#/tags').title, 'Tags');
+            assertEq('older layout: a recognized label is stored with its kind', byRoute(saved, '#/tags').titleKind, 'route');
             assertEq('older layout: the Work title is stored', byRoute(saved, '#/works/WA').title, 'Tags');
-            assertEq('older layout: the File Type label is stored as none', byRoute(saved, '#/types/article').title, undefined);
+            assertEq('older layout: the File Type label is stored in English', byRoute(saved, '#/types/article').title, 'File Type');
+            assertEq('older layout: the Person title has no kind', byRoute(saved, '#/people/P1').titleKind, undefined);
             assertEq('older layout: the Person title is stored', byRoute(saved, '#/people/P1').title, 'File Type');
             i18n.setPreference('en');
             restored.retitleBuiltIn();
@@ -3084,7 +3086,7 @@ async function run() {
         const stored = persist.prksSerializeWorkspaceSnapshot(parked.ws.snapshot());
         const storedGroups = stored.tabs.find(function (t) { return t.route === '#/people/groups'; });
         assertEq('a resolved built-in title is stored as its kind', storedGroups.titleKind, 'route');
-        assertEq('a resolved built-in title is stored without text', storedGroups.title, undefined);
+        assertEq('a resolved built-in title is stored in English', storedGroups.title, 'Groups');
         const restored = createPrksWorkspaceTabs({
             parseRoute: nav.prksParseRoute,
             routeLoadingTitle: nav.prksRouteLoadingTitle,

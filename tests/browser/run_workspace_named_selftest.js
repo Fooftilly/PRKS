@@ -7,6 +7,7 @@ const path = require('path');
 const rootDir = path.resolve(__dirname, '../..');
 require(path.join(rootDir, 'frontend/js/i18n.js'));
 const nav = require(path.join(rootDir, 'frontend/js/navigation.js'));
+require(path.join(rootDir, 'frontend/js/workspace-tree.js'));
 const { createPrksWorkspaceTabs } = require(path.join(rootDir, 'frontend/js/workspace-tabs.js'));
 const env = require('./lib/workspace_persistence_env.js');
 
@@ -861,6 +862,80 @@ async function olderModel() {
     assertEq('older model: a current restore treats it as built-in', restored.titleBuiltIn, 'route');
 }
 
+/* A tab from an older build reads the stored English title; a current reader then names the tab in its language. */
+async function olderReader() {
+    const older = Object.assign({}, env.MODEL, {
+        serializePersistedWorkspace: (state) => withoutTitleKind(env.MODEL.serializePersistedWorkspace(state)),
+    });
+    const w = profile();
+    const N = await w.open('n0');
+    const live = createPrksWorkspaceTabs({
+        parseRoute: nav.prksParseRoute,
+        routeLoadingTitle: nav.prksRouteLoadingTitle,
+        routeTitle: nav.prksRouteTitle,
+        defaultRouteLabelKind: nav.prksDefaultRouteLabelKind,
+        routeTabIcon: nav.prksRouteTabIcon,
+        historyAdapter: staticHistory('#/folders'),
+    });
+    live.bootstrap('#/folders');
+    await live.navigate('#/people/groups', { target: 'new-tab', activate: false });
+    const groups = live.snapshot().tabs.find((tab) => tab.route === '#/people/groups');
+    live.setResolvedTitleForTab(groups.id, '#/people/groups', nav.prksRouteTitle('#/people/groups'), null, true);
+    N.live = live.snapshot();
+    const id = (await N.prksSaveNamedWorkspace('Groups', N.live)).workspace.id;
+    const first = (await N.prksReadNamedWorkspace(id)).workspace.tabs.find((tab) => tab.route === '#/people/groups');
+    assertEq('new writer: the resolved title is stored in English', first.title, 'Groups');
+    assertEq('new writer: the resolved title is stored with its kind', first.titleKind, 'route');
+
+    const O = env.loadPage({
+        storage: w.storage,
+        db: w.db,
+        bus: w.bus,
+        snapshot: (ctx) => ctx.live,
+        globals: { prksWorkspaceModel: older, addEventListener: function () {} },
+    });
+    await O.prksWorkspacePersistenceReady();
+    const oldRead = withoutTitleKind((await O.prksReadNamedWorkspace(id)).workspace);
+    const oldPage = createPrksWorkspaceTabs({
+        parseRoute: nav.prksParseRoute,
+        routeLoadingTitle: nav.prksRouteLoadingTitle,
+        routeTabIcon: nav.prksRouteTabIcon,
+        historyAdapter: staticHistory('#/folders'),
+        loadSnapshot: () => JSON.parse(JSON.stringify(oldRead)),
+    });
+    oldPage.bootstrap('#/folders');
+    const oldGroups = oldPage.snapshot().tabs.find((tab) => tab.route === '#/people/groups');
+    assertEq('old reader: shows the stored English title', oldGroups.title, 'Groups');
+    O.live = Object.assign({}, oldPage.snapshot(), {
+        tabs: oldPage.snapshot().tabs.map((tab) => Object.assign({}, tab, { titleBuiltIn: null })),
+    });
+    const rewrite = await O.prksSaveNamedWorkspace('', O.live, { id: id });
+    assert('old reader: rewrites the same workspace', rewrite.ok, JSON.stringify(rewrite));
+    const second = (await O.prksReadNamedWorkspace(id)).workspace.tabs.find((tab) => tab.route === '#/people/groups');
+    assertEq('old reader: keeps the English title', second.title, 'Groups');
+
+    const i18n = globalThis.prksI18n;
+    i18n.setPreference('en-XA');
+    try {
+        const stored = (await N.prksReadNamedWorkspace(id)).workspace;
+        const current = createPrksWorkspaceTabs({
+            parseRoute: nav.prksParseRoute,
+            routeLoadingTitle: nav.prksRouteLoadingTitle,
+            routeTitle: nav.prksRouteTitle,
+            defaultRouteLabelKind: nav.prksDefaultRouteLabelKind,
+            routeTabIcon: nav.prksRouteTabIcon,
+            historyAdapter: staticHistory('#/folders'),
+            loadSnapshot: () => JSON.parse(JSON.stringify(stored)),
+        });
+        current.bootstrap('#/folders');
+        const back = current.snapshot().tabs.find((tab) => tab.route === '#/people/groups');
+        assertEq('new reader: names the tab in the active language', back.title, nav.prksRouteTitle('#/people/groups'));
+        assert('new reader: the title is translated', back.title.indexOf('\u27e6') === 0, back.title);
+    } finally {
+        i18n.setPreference('en');
+    }
+}
+
 /* A damaged record is never written, listed or removed; a change to it waits as its obligation. */
 async function damage() {
     const { w, A, B, id } = await linkedPair();
@@ -1233,6 +1308,7 @@ async function run() {
     await reloads();
     await olderRuntime();
     await olderModel();
+    await olderReader();
     await damage();
     await migration();
     await carriedRules();

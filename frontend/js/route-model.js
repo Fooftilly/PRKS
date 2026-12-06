@@ -621,12 +621,18 @@ var prksRouteModel = (function(exports) {
 		if (matches(keys.route)) return "route";
 		return matches(keys.loading) ? "loading" : null;
 	}
+	/** The route's own tab title in English, stored beside `titleKind` so a reader from an older build shows readable text. */
+	function englishRouteTitle(hash) {
+		const keys = TAB_TITLE_KEYS.get(ROUTE_META[parseRoute(hash).name]);
+		return keys ? sourceMessage({ routes: routes_default }, keys.route, void 0) ?? "" : "";
+	}
 	exports.HOME_HASH = HOME_HASH;
 	exports.PEOPLE_ROLES = PEOPLE_ROLES;
 	exports.ROUTE_META = ROUTE_META;
 	exports.ROUTE_NAMES = ROUTE_NAMES;
 	exports.WORK_STATUSES = WORK_STATUSES;
 	exports.defaultRouteLabelKind = defaultRouteLabelKind;
+	exports.englishRouteTitle = englishRouteTitle;
 	exports.graphFocusHash = graphFocusHash;
 	exports.isRecognizedRoute = isRecognizedRoute;
 	exports.normalizeHashInput = normalizeHashInput;

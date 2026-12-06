@@ -14,6 +14,7 @@
 import { isPeopleRole } from '../domain/people-roles'
 import { WORK_STATUSES, isWorkStatus, type WorkStatus } from '../domain/work-status'
 import { i18nRuntime, withSourceFallback, type PlainMessageKey } from '../i18n'
+import { sourceMessage } from '../i18n/source'
 import routesEnglish from '../i18n/locales/en/routes.json'
 
 export const HOME_HASH = '#/folders'
@@ -596,4 +597,10 @@ export function defaultRouteLabelKind(hash: unknown, label: string): 'route' | '
   const matches = (key: PlainMessageKey) => label === key || label === runtime.t(key) || label === runtime.english(key)
   if (matches(keys.route)) return 'route'
   return matches(keys.loading) ? 'loading' : null
+}
+
+/** The route's own tab title in English, stored beside `titleKind` so a reader from an older build shows readable text. */
+export function englishRouteTitle(hash: unknown): string {
+  const keys = TAB_TITLE_KEYS.get(ROUTE_META[parseRoute(hash).name])
+  return keys ? (sourceMessage({ routes: routesEnglish }, keys.route, undefined) ?? '') : ''
 }

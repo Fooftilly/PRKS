@@ -1015,7 +1015,8 @@ var prksWorkspaceModel = (function(exports) {
 		return {
 			id,
 			route,
-			...t ? { title: t } : titleKind === "route" ? { titleKind } : {},
+			...t ? { title: t } : {},
+			...titleKind === "route" ? { titleKind } : {},
 			...i ? { icon: i } : {}
 		};
 	}

@@ -144,17 +144,17 @@ describe('parsePersistedWorkspace', () => {
 })
 
 describe('stored title kind', () => {
-  it('keeps a resolved built-in title as a kind without a title', () => {
+  it('keeps a resolved built-in title with its kind', () => {
     const out = serializePersistedWorkspace({
       tabs: [
-        { id: 'tab-1', route: '#/people/groups', title: '', titleKind: 'route' },
+        { id: 'tab-1', route: '#/people/groups', title: 'Groups', titleKind: 'route' },
         { id: 'tab-2', route: '#/tags', title: '', titleKind: 'loading' },
-        { id: 'tab-3', route: '#/works/W-1', title: 'Paper', titleKind: 'route' },
+        { id: 'tab-3', route: '#/works/W-1', title: 'Paper' },
       ],
       mainTabId: 'tab-1',
     })!
     expect(out.tabs).toEqual([
-      { id: 'tab-1', route: '#/people/groups', titleKind: 'route' },
+      { id: 'tab-1', route: '#/people/groups', title: 'Groups', titleKind: 'route' },
       { id: 'tab-2', route: '#/tags' },
       { id: 'tab-3', route: '#/works/W-1', title: 'Paper' },
     ])
