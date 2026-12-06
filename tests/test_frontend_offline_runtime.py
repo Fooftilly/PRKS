@@ -154,7 +154,7 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
 
     def test_ack_handlers_reach_the_cache_only_through_their_unit(self):
         src = _read(_RUNTIME)
-        head = "function cacheScope(store, afterCommit)"
+        head = "function cacheScope(store, afterCommit, since)"
         scope_at = src.index(head)
         scope = _braced(src, scope_at)
         outer = src[:scope_at] + src[scope_at + len(head) + len(scope):]

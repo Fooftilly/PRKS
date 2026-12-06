@@ -802,6 +802,37 @@ async function anOlderFailedSweepDoesNotUndoANewerOne() {
     assert.equal(kept && kept.value[0].name, 'Fresh', 'the fresh read stays');
 }
 
+/* A Position rename ACK sweeps Arguments in its unit. Before the unit
+ * commits, a newer sweep of Arguments commits and another tab stores a fresh
+ * index. The ACK's sweep MUST keep that index: the read began after the ACK. */
+async function aBufferedSweepKeepsAReadNewerThanItsAck() {
+    readOrder.install();
+    const world = browser();
+    const [a, b] = [world.tab(), world.tab()];
+    const wait = () => new Promise(resolve => setTimeout(resolve, 50));
+    await storeRead(a, 'position-state', 'P', root.prksNewPositionState('P'));
+    await storeListRead(a, 'arguments:index', [{ id: 'A', target_name: 'Old' }]);
+    let between = async () => {
+        a.offline.markDomainChanged('arguments', { entityKinds: [], listKeys: ['arguments:index'] });
+        await wait();
+        await storeListRead(b, 'arguments:index', [{ id: 'A', target_name: 'New' }]);
+    };
+    const unhook = afterCacheCall(a.cache, 'getEntity', async ([kind]) => {
+        const write = between;
+        if (kind !== 'research-graph-core' || !write) return;
+        between = null;
+        await write();
+    });
+    const op = readOrder.operation({ base_revision: 0, payload: { field: 'name', value: 'New' } });
+    assert.equal(await a.offline.reconcilePositionField({ position_id: 'P', field: 'name', server_revision: 1,
+        changed: true }, op), true, 'the ACK retires');
+    unhook();
+    assert.equal(between, null, 'the newer sweep and the fresh read ran while the ACK was open');
+    await wait();
+    const kept = await world.tab().cache.getList('arguments:index');
+    assert.equal(kept && kept.value[0].target_name, 'New', 'the fresh index stays');
+}
+
 async function main() {
     await aFailedAttemptWritesNothing();
     await anAbortedUnitWritesNothing();
@@ -828,6 +859,7 @@ async function main() {
     await aSupersededMembershipAckLeavesHeldPairs();
     await aNarrowerSweepKeepsWhatAFailedSweepOwes();
     await anOlderFailedSweepDoesNotUndoANewerOne();
+    await aBufferedSweepKeepsAReadNewerThanItsAck();
     console.log('All ' + checks + ' ACK unit: ACK ordering checks passed');
 }
 

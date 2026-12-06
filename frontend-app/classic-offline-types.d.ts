@@ -88,10 +88,10 @@ interface PrksOfflineStore {
   deleteEntity?(kind: string, id: string, sweep?: string): Promise<boolean>
   /** Null when the read failed. */
   getEntitiesByKind?<K extends string>(kind: K): Promise<PrksEntityEnvelope<PrksCachedEntity<K>>[] | null>
-  deleteEntitiesByKind(kind: string, sweep?: string): Promise<boolean>
+  deleteEntitiesByKind(kind: string, sweep?: string, since?: number | null): Promise<boolean>
   getList<T = unknown>(listKey: string): Promise<PrksListEnvelope<T> | null>
   putList?(listKey: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, serverRead?: PrksServerRead, basis?: { readonly readClock?: number | null } | null): Promise<boolean>
-  deleteList?(listKey: string, sweep?: string): Promise<boolean>
+  deleteList?(listKey: string, sweep?: string, since?: number | null): Promise<boolean>
   clearAll(): Promise<boolean>
   stats(): Promise<{ available: boolean; entityCount: number; listCount: number; approxBytes: number }>
   /** The shared cache clock; null when the cache cannot be read. */
@@ -122,9 +122,9 @@ interface PrksCacheUnit {
     readOrder: PrksSyncOrder | null | undefined,
   ): Promise<unknown>
   deleteEntity(kind: string, id: string, sweep?: string): Promise<boolean>
-  deleteEntitiesByKind(kind: string, sweep?: string): Promise<boolean>
+  deleteEntitiesByKind(kind: string, sweep?: string, since?: number | null): Promise<boolean>
   putList(listKey: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, serverRead?: PrksServerRead | null, basis?: { readonly readClock?: number | null } | null): Promise<boolean>
-  deleteList(listKey: string, sweep?: string): Promise<boolean>
+  deleteList(listKey: string, sweep?: string, since?: number | null): Promise<boolean>
   /** Runs `fn` after the commit, never when it does not commit. */
   afterCommit(fn: () => void): void
   commit(): Promise<PrksCacheUnitOutcome>

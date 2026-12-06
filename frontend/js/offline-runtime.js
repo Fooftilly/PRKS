@@ -1055,8 +1055,10 @@
          *   Runs `fn` once the writes so far committed, else `otherwise`.
          *   `release` lifts an in-memory fence when this attempt did not
          *   commit and a later attempt of the same ACK did.
+         * @param {number | null} [since] the cache clock the ACK unit began at: its
+         *   domain sweeps keep server reads begun after a later commit
          */
-        function cacheScope(store, afterCommit) {
+        function cacheScope(store, afterCommit, since) {
             function requireStore() {
                 if (!store) throw new Error('offline store unavailable');
                 return store;
@@ -4678,10 +4680,11 @@
              * @param {string} [sweep] the domain sweep this deletion belongs to
              * @returns {Promise<boolean>}
              */
-            function invalidateList(listKey, sweep) {
+            /** @param {string} listKey @param {string} [sweep] @param {number | null} [after] as for cacheScope's `since` */
+            function invalidateList(listKey, sweep, after) {
                 if (!store || typeof store.deleteList !== 'function') return Promise.resolve(false);
                 try {
-                    return Promise.resolve(store.deleteList(listKey, sweep)).catch(function () {
+                    return Promise.resolve(store.deleteList(listKey, sweep, after)).catch(function () {
                         return false;
                     });
                 } catch (_e) {
@@ -4797,7 +4800,7 @@
                         return;
                     }
                     jobs.push(
-                        Promise.resolve(store.deleteEntitiesByKind(kind, sweep)).catch(function () {
+                        Promise.resolve(store.deleteEntitiesByKind(kind, sweep, since)).catch(function () {
                             return false;
                         })
                     );
@@ -4807,7 +4810,7 @@
                         jobs.push(Promise.resolve(!store));
                         return;
                     }
-                    jobs.push(invalidateList(listKey, sweep));
+                    jobs.push(invalidateList(listKey, sweep, since));
                 });
                 const cleanup = (jobs.length ? Promise.all(jobs) : Promise.resolve([]))
                     .then(function (results) {
@@ -5117,6 +5120,9 @@
             const swept = () => !Array.from(unswept).some(domain => unsweptDomains.has(domain));
             try {
                 for (let attempt = 0; attempt < ACK_UNIT_ATTEMPTS; attempt += 1) {
+                    /* The ACK arrived before this clock: a read begun after a later commit includes it. */
+                    const since = typeof store.readClock === 'function'
+                        ? await Promise.resolve(store.readClock()).catch(function () { return null; }) : null;
                     const unit = store.unit();
                     const before = new Set(unsweptDomains.keys());
                     /** @type {Array<() => void> | null} */
@@ -5132,7 +5138,7 @@
                         if (!otherwise) return;
                         if (dropped) dropped.push(otherwise);
                         else if (!committed) otherwise();
-                    });
+                    }, since);
                     let committed = false;
                     let outcome = 'failed';
                     try {

@@ -306,6 +306,30 @@ async function aSecondPatchInAUnitKeepsTheReadClock() {
     assert.deepEqual([list.value[0].n, list.readClock], [2, start], 'the list keeps it too');
 }
 
+/* A sweep asked for at clock `since` keeps a server read begun after a later
+ * commit, and deletes older reads and writes that are not reads. */
+async function aSweepKeepsReadsBegunAfterItsClock() {
+    const { a, b } = twoTabs();
+    const read = async (kind, id) => a.putEntity(kind, id, { id }, '', null,
+        { start: null, cacheStart: await a.readClock() });
+    await read('work', 'W-old');
+    await a.putList('folders:index', [{ id: 'old' }], '', null, { start: null, cacheStart: await a.readClock() });
+    const since = await a.readClock();
+    await a.putEntity('work', 'W-written', { id: 'W-written' }, '', null);
+    await read('work', 'W-new');
+    await b.putList('recent:index', [{ id: 'new' }], '', null, { start: null, cacheStart: await a.readClock() });
+    const unit = a.unit();
+    await unit.deleteEntitiesByKind('work', 'sweep:t:1', since);
+    await unit.deleteList('folders:index', 'sweep:t:1', since);
+    await unit.deleteList('recent:index', 'sweep:t:1', since);
+    assert.equal(await unit.commit(), 'committed');
+    assert.equal(await b.getEntity('work', 'W-old'), null, 'a read begun before the clock is swept');
+    assert.equal(await b.getEntity('work', 'W-written'), null, 'so is a write that is not a read');
+    assert.notEqual(await b.getEntity('work', 'W-new'), null, 'a read begun after a later commit stays');
+    assert.equal(await b.getList('folders:index'), null);
+    assert.notEqual(await b.getList('recent:index'), null, 'and so does such a list');
+}
+
 async function main() {
     await commitsAllOrNothing();
     await anotherTabsWriteIsAConflict();
@@ -315,6 +339,7 @@ async function main() {
     await sweepsAndDeletionsInAUnit();
     await updateEntityMergesWhatTheUnitRead();
     await aSecondPatchInAUnitKeepsTheReadClock();
+    await aSweepKeepsReadsBegunAfterItsClock();
     await aNewerEpochRefusesTheUnit();
     await versionsAndFences();
     await aNamedSweepKeepsTheFencesOfTheRowsItDeletes();

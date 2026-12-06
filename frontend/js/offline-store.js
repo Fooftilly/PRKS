@@ -592,8 +592,11 @@
                 async function apply(op, clock) {
                     if (op.type === 'sweep') {
                         const prior = await meta.get(kindFenceKey(op.kind));
-                        const rows = op.sweep ? await scanKind(entities, op.kind) : [];
+                        const scanned = op.sweep || isClock(op.since) ? await scanKind(entities, op.kind) : [];
+                        const kept = scanned.filter(row => readAfter(op.since, row));
+                        const rows = op.sweep ? scanned.filter(row => !kept.includes(row)) : [];
                         await sweepKind(entities, op.kind);
+                        for (const row of kept) await entities.put(row);
                         /* A read that names this sweep still answers to the
                          * fence of each row it deletes, and only for that row. */
                         for (const row of rows) {
@@ -617,6 +620,7 @@
                     const target = op.list ? lists : entities;
                     const row = await target.get(op.key);
                     const held = current(row) ? row : null;
+                    if (op.envelope.tombstone && readAfter(op.since, held)) return false;
                     let envelope = op.envelope;
                     if (op.type === 'merge') {
                         const next = op.merge(live(held) ? held.value : null);
@@ -772,10 +776,25 @@
             return putOp(true, envelope.listKey, envelope, serverRead);
         }
 
-        /* `sweep` names the domain sweep the deletion belongs to. */
-        function listDelete(listKey, sweep) {
+        /* `sweep` names the domain sweep the deletion belongs to; `since` as for sweepOp. */
+        function listDelete(listKey, sweep, since) {
             const envelope = deletionMark(listEnvelope(listKey, null, '', null));
-            return Object.assign(putOp(true, String(listKey), envelope, null), { sweep: sweep || null });
+            return Object.assign(putOp(true, String(listKey), envelope, null),
+                { sweep: sweep || null, since: isClock(since) ? since : null });
+        }
+
+        /* `since`, when given, is the cache clock the sweep was asked for at:
+         * a server read begun after a later commit is newer than the change
+         * the sweep stands for, so it is kept. */
+        function sweepOp(kind, sweep, since) {
+            return { type: 'sweep', kind: String(kind), sweep: sweep ? String(sweep) : null,
+                since: isClock(since) ? since : null };
+        }
+
+        /** @param {unknown} since @param {any} row */
+        function readAfter(since, row) {
+            return isClock(since) && !!row && !row.tombstone && isClock(row.readClock) &&
+                isClock(row.version) && row.readClock > since && row.readClock < row.version;
         }
 
         /* A write on a page older than the cache is refused (false). A
@@ -869,8 +888,8 @@
          * of that kind begun before the sweep is not written after it.
          * Resolves true only when the sweep committed.
          */
-        function deleteEntitiesByKind(kind, sweep) {
-            return commitOne({ type: 'sweep', kind: String(kind), sweep: sweep ? String(sweep) : null }, true);
+        function deleteEntitiesByKind(kind, sweep, since) {
+            return commitOne(sweepOp(kind, sweep, since), true);
         }
 
         /* `readOrder`, `serverRead` and `basis` as for putEntity. */
@@ -886,8 +905,8 @@
             });
         }
 
-        function deleteList(listKey, sweep) {
-            return commitOne(listDelete(listKey, sweep), true);
+        function deleteList(listKey, sweep, since) {
+            return commitOne(listDelete(listKey, sweep, since), true);
         }
 
         /**
@@ -1068,7 +1087,7 @@
                     return buffer(entityName(kind, id), entityDelete(kind, id, sweep), null);
                 },
 
-                deleteEntitiesByKind(kind, sweep) {
+                deleteEntitiesByKind(kind, sweep, since) {
                     open();
                     const wanted = String(kind);
                     swept.add(wanted);
@@ -1077,7 +1096,7 @@
                             written.delete(entry);
                         }
                     });
-                    ops.push({ type: 'sweep', kind: wanted, sweep: sweep ? String(sweep) : null });
+                    ops.push(sweepOp(wanted, sweep, since));
                     return Promise.resolve(true);
                 },
 
@@ -1087,9 +1106,9 @@
                     return buffer(listName(listKey), op, op.envelope);
                 },
 
-                deleteList(listKey, sweep) {
+                deleteList(listKey, sweep, since) {
                     open();
-                    return buffer(listName(listKey), listDelete(listKey, sweep), null);
+                    return buffer(listName(listKey), listDelete(listKey, sweep, since), null);
                 },
 
                 /** Runs `fn` once the unit committed, never otherwise. */
