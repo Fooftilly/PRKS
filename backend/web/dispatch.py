@@ -401,7 +401,10 @@ def _run(request: Request, found: Match) -> Response:
 
 
 def read_request_key(request: Request, pattern: str) -> None:
-    """Read a keyed route's ``PRKS-Request-Key`` into ``request.request_key``; 400 without one UUID."""
+    """Read a keyed route's ``PRKS-Request-Key`` and its recorded outcome into ``request.request_key``.
+
+    400 without one UUID. A closed or reused key is refused here, before the route prepares anything.
+    """
     from backend.domain import request_outcomes
 
     values = request.headers.get_all(REQUEST_KEY_HEADER)
@@ -411,6 +414,7 @@ def read_request_key(request: Request, pattern: str) -> None:
     route = f"{request.method} {pattern}"
     request.request_key = request_outcomes.RequestKey(
         key, route, request_outcomes.request_sha256(route, request.json))
+    request_outcomes.recall(*request.actor, request.request_key)
 
 
 def internal_error(request: Request, exc: Optional[BaseException] = None) -> Response:

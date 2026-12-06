@@ -44,7 +44,7 @@ or `BYPASSRLS` role; startup refuses one.
 ## Mutation outcomes (#822)
 
 - Every mutation route MUST declare `outcome` (`backend/web/routing.py`, `Outcome`). Choose the strongest class that is true. A new route MUST NOT be `unprotected`: `tests/test_web_routing.py` pins that set.
-- A `keyed` route's command MUST run its effect through `request_outcomes.keyed()` in the effect's own transaction. Work done outside that transaction MUST check `RequestKey.replayed`.
+- A `keyed` route's command MUST run its effect through `request_outcomes.keyed()` in the effect's own transaction. A route MUST answer `RequestKey.recorded` before it validates state or writes files. Work done after the transaction MUST check `RequestKey.replayed`.
 - Rules and verification: `docs/mutation-coordinator-stall-design.md`.
 
 ## Logging privacy

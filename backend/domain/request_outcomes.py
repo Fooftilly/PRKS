@@ -11,6 +11,9 @@ back together.
   then answers it.
 - The same key with another user, route or body is refused
   ``REQUEST_KEY_REUSED``.
+- The dispatcher reads the key's outcome (:func:`recall`) before the route
+  runs, so a replay or a refusal does no preparation work (file writes,
+  lookups) and does not depend on state that changed since the commit.
 - A client that lost the answer closes the key (:func:`close`). The first
   writer of the row wins: a close that comes first makes the request refuse
   ``REQUEST_CLOSED`` and commit nothing, and a request that comes first makes
@@ -32,7 +35,7 @@ from psycopg.types.json import Jsonb
 from backend.db.database import Database
 from backend.db.errors import DatabaseError
 from backend.domain.identity.authorization import Capability
-from backend.domain.identity.library_scope import LibraryScope, library_command
+from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
 
 CLOSED_CODE = "REQUEST_CLOSED"
@@ -54,9 +57,9 @@ class RequestKey:
     """A keyed request as the dispatcher read it.
 
     ``request_sha256`` covers the route and the JSON body. ``claimed`` is set
-    by :func:`keyed`; the dispatcher refuses a keyed route that answered
-    success without it. ``replayed`` says the answer is the recorded one, so
-    a route's follow-up outside the transaction must not run again.
+    by :func:`keyed` and :func:`recall`; the dispatcher refuses a keyed
+    route that answered success without it. ``replayed`` says ``recorded``
+    is the answer, so work outside the transaction must not run again.
     """
 
     key: str
@@ -64,6 +67,7 @@ class RequestKey:
     request_sha256: str
     claimed: bool = False
     replayed: bool = False
+    recorded: Optional[dict[str, Any]] = None
 
 
 def parse_key(value: object) -> Optional[str]:
@@ -110,6 +114,27 @@ def _recorded(scope: LibraryScope, key: str) -> dict[str, Any]:
     return dict(row)
 
 
+def _replay(row: dict[str, Any], ctx: RequestContext, key: RequestKey) -> dict[str, Any]:
+    if row["outcome"] == "closed":
+        raise RequestClosed()
+    if (row["user_id"], row["route"], row["request_sha256"]) != (ctx.user_id, key.route, key.request_sha256):
+        raise RequestKeyReused()
+    key.claimed = True
+    key.replayed = True
+    key.recorded = dict(row["response"])
+    return key.recorded
+
+
+def recall(db: Database, ctx: RequestContext, key: RequestKey) -> None:
+    """Load ``key``'s recorded answer into it; refuse a closed or reused key. An unused key changes nothing."""
+    if ctx.user_id is None:
+        raise RequestKeyReused()
+    row = library_query(db, ctx, lambda scope: scope.execute(_RECORDED, {"request_key": key.key}).fetchone(),
+                        capability=Capability.EDIT_LIBRARY)
+    if row is not None:
+        _replay(dict(row), ctx, key)
+
+
 def keyed(scope: LibraryScope, ctx: RequestContext, key: RequestKey,
           run: Callable[[LibraryScope], dict[str, Any]]) -> dict[str, Any]:
     """``run``'s answer, recorded under ``key`` in this transaction; or the recorded answer of the same request."""
@@ -118,13 +143,7 @@ def keyed(scope: LibraryScope, ctx: RequestContext, key: RequestKey,
     params = {"request_key": key.key, "user_id": ctx.user_id, "route": key.route, "request_sha256": key.request_sha256}
     key.claimed = True
     if scope.execute(_CLAIM, params).fetchone() is None:
-        row = _recorded(scope, key.key)
-        if row["outcome"] == "closed":
-            raise RequestClosed()
-        if (row["user_id"], row["route"], row["request_sha256"]) != (ctx.user_id, key.route, key.request_sha256):
-            raise RequestKeyReused()
-        key.replayed = True
-        return dict(row["response"])
+        return _replay(_recorded(scope, key.key), ctx, key)
     answer = run(scope)
     scope.execute(_ANSWER, {"request_key": key.key, "response": Jsonb(answer)})
     return answer

@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import unittest
+from unittest import mock
 from typing import Any
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -256,6 +257,12 @@ if __name__ == "__main__":
 
 class KeyedDispatchTests(unittest.TestCase):
     """The dispatcher reads a keyed route's key and refuses a success that recorded no outcome."""
+
+    def setUp(self) -> None:
+        for patch in (mock.patch("backend.domain.request_outcomes.recall"),
+                      mock.patch.object(Request, "actor", new_callable=mock.PropertyMock, return_value=(None, None))):
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def run_keyed(self, handler: Any, *keys: str) -> tuple[Response, Request]:
         from backend.web.dispatch import _run

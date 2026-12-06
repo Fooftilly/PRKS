@@ -6,6 +6,7 @@ merges run the same ``request_outcomes.keyed`` and have their own cases.
 
 from __future__ import annotations
 
+import os
 import uuid
 from typing import Any
 
@@ -23,6 +24,9 @@ class RequestOutcomeTests(ServerApiTestCase):
 
     def works(self) -> list[str]:
         return [row["title"] for row in self.sql("SELECT title FROM prks.works ORDER BY title")]
+
+    def stored_files(self) -> int:
+        return sum(len(files) for _dir, _dirs, files in os.walk(self.storage.pdfs_dir))
 
     def test_a_lost_answer_is_answered_again_and_creates_once(self) -> None:
         key = str(uuid.uuid4())
@@ -87,3 +91,28 @@ class RequestOutcomeTests(ServerApiTestCase):
         self.ok(self.send("DELETE", f"/api/playlists/{playlist}/items/{work}"))
         self.ok(self.create(key, playlist_id=playlist))
         self.assertEqual(self.sql("SELECT work_id FROM prks.playlist_items WHERE playlist_id = %s", (playlist,)), [])
+
+    def test_a_replayed_upload_stores_no_file(self) -> None:
+        key = str(uuid.uuid4())
+        upload = self.upload_fields("keyed upload", "paper.pdf")
+        first = self.ok(self.create(key, **upload))
+        stored = self.stored_files()
+        self.assertGreater(stored, 0)
+        self.assertEqual(self.ok(self.create(key, **upload)), first)
+        self.assertEqual(self.stored_files(), stored)
+
+    def test_a_closed_upload_stores_no_file(self) -> None:
+        key = str(uuid.uuid4())
+        self.ok(self.close(key))
+        before = self.stored_files()
+        res = self.create(key, **self.upload_fields("closed upload", "paper.pdf"))
+        self.assertEqual(self.refused(res, 409)["code"], "REQUEST_CLOSED")
+        self.assertEqual(self.stored_files(), before)
+
+    def test_a_replay_answers_after_its_folder_is_gone(self) -> None:
+        folder = self.ok(self.send("POST", "/api/folders", {"name": "Inbox"}))["id"]
+        key = str(uuid.uuid4())
+        work = self.ok(self.create(key, folder_id=folder))["id"]
+        self.ok(self.send("DELETE", f"/api/works/{work}"))
+        self.ok(self.send("DELETE", f"/api/folders/{folder}"))
+        self.assertEqual(self.ok(self.create(key, folder_id=folder)), {"id": work})
