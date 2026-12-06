@@ -4781,7 +4781,9 @@
                 const listKeys = union('listKeys');
                 /* A kept read must be newer than every change this sweep stands
                  * for; an obligation without a clock keeps nothing. */
-                const cutoffs = [since, ...owed.slice(0, 2).filter(Boolean).map(entry => entry && entry.since)];
+                /* A recorded obligation replayed by sweepUnswept keeps its own cutoff. */
+                const own = 'since' in given ? given.since : since;
+                const cutoffs = [own, ...owed.slice(0, 2).filter(Boolean).map(entry => entry && entry.since)];
                 const cutoff = cutoffs.every(isSafeInteger) ? Math.max(...cutoffs.map(Number)) : null;
                 /** @type {PrksDomainSpec} */
                 const options3 = { entityKinds: kinds, listKeys, since: cutoff };

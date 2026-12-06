@@ -870,6 +870,44 @@ async function anInheritedSweepKeepsItsOwnCutoff() {
     assert.equal(await world.tab().cache.getEntity('argument', 'A'), null, 'and so is the detail');
 }
 
+/* As above, but the ACK's unit then fails. The cleanup sweep of its debt
+ * keeps the same cutoff, so the fresh index stays. */
+async function aFailedUnitsCleanupKeepsItsCutoff() {
+    readOrder.install();
+    const world = browser();
+    const [a, b] = [world.tab(), world.tab()];
+    await storeRead(a, 'position-state', 'P', root.prksNewPositionState('P'));
+    await storeListRead(a, 'arguments:index', [{ id: 'A', target_name: 'Old' }]);
+    let between = async () => {
+        await b.cache.putEntity('folder', 'X', { id: 'X' }, '', null);
+        await storeListRead(b, 'arguments:index', [{ id: 'A', target_name: 'New' }]);
+    };
+    const unhook = afterCacheCall(a.cache, 'getEntity', async ([kind]) => {
+        const write = between;
+        if (kind !== 'research-graph-core' || !write) return;
+        between = null;
+        await write();
+    });
+    const unit = a.cache.unit;
+    let failed = false;
+    a.cache.unit = function () {
+        const scoped = unit.call(a.cache);
+        if (!failed) {
+            failed = true;
+            scoped.commit = async () => 'failed';
+        }
+        return scoped;
+    };
+    const op = readOrder.operation({ base_revision: 0, payload: { field: 'name', value: 'New' } });
+    assert.equal(await a.offline.reconcilePositionField({ position_id: 'P', field: 'name', server_revision: 1,
+        changed: true }, op), false, 'the failed unit keeps the ACK queued');
+    a.cache.unit = unit;
+    unhook();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    const kept = await world.tab().cache.getList('arguments:index');
+    assert.equal(kept && kept.value[0].target_name, 'New', 'the cleanup sweep keeps the fresh index');
+}
+
 async function main() {
     await aFailedAttemptWritesNothing();
     await anAbortedUnitWritesNothing();
@@ -898,6 +936,7 @@ async function main() {
     await anOlderFailedSweepDoesNotUndoANewerOne();
     await aBufferedSweepKeepsAReadNewerThanItsAck();
     await anInheritedSweepKeepsItsOwnCutoff();
+    await aFailedUnitsCleanupKeepsItsCutoff();
     console.log('All ' + checks + ' ACK unit: ACK ordering checks passed');
 }
 
