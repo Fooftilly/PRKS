@@ -321,7 +321,46 @@ export function createManualScheduler() {
   }
 }
 
-/** Lets real-timer IndexedDB work (fake transactions) settle. */
+// A timer shorter than this would fire within settle()'s 40 timer turns.
+const SHORT_MS = 50
+const realSetTimeout = globalThis.setTimeout
+const realClearTimeout = globalThis.clearTimeout
+const shortTimers = new Set<unknown>()
+
+globalThis.setTimeout = ((handler: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+  const id = realSetTimeout(() => {
+    shortTimers.delete(id)
+    handler(...args)
+  }, ms)
+  if (!((ms ?? 0) >= SHORT_MS)) shortTimers.add(id)
+  return id
+}) as typeof setTimeout
+globalThis.clearTimeout = ((id: Parameters<typeof clearTimeout>[0]) => {
+  shortTimers.delete(id)
+  realClearTimeout(id)
+}) as typeof clearTimeout
+
+function macrotask(): Promise<void> {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel()
+    channel.port1.onmessage = () => {
+      channel.port1.close()
+      resolve()
+    }
+    channel.port2.postMessage(null)
+  })
+}
+
+/**
+ * Lets real-timer IndexedDB work (fake transactions) settle: up to `rounds`
+ * timer turns, ending early once no short timer is pending.
+ */
 export async function settle(rounds = 40): Promise<void> {
-  for (let i = 0; i < rounds; i++) await new Promise((resolve) => setTimeout(resolve, 0))
+  for (let i = 0; i < rounds; i++) {
+    if (shortTimers.size === 0) {
+      await macrotask()
+      if (shortTimers.size === 0) return
+    }
+    await new Promise((resolve) => realSetTimeout(resolve, 0))
+  }
 }
