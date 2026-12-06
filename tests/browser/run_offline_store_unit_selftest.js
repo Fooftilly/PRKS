@@ -187,6 +187,10 @@ async function aNewerEpochRefusesTheUnit() {
     await unit.putEntity('work', 'W-1', { title: 'old Library' }, '', null);
     assert.equal(await unit.commit(), 'newer');
     assert.deepEqual(await valueOf(newer, 'work', 'W-1'), { title: 'new Library' });
+    assert.equal(await older.clearAll(), true, 'a page older than the cache may still clear it');
+    assert.equal(await newer.getEntity('work', 'W-1'), null);
+    await newer.putEntity('work', 'W-2', { title: 'new Library' }, '', null);
+    assert.deepEqual(await valueOf(newer, 'work', 'W-2'), { title: 'new Library' }, 'the cache keeps its epoch');
 }
 
 async function versionsAndFences() {

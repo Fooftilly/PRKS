@@ -561,14 +561,9 @@
          * UNKNOWN_READ when that caller gave none.
          * @param {string} path
          * @param {PrksOfflineReadOptions} [opts]
-         * @param {{ mark: PrksServerRead }} [evidence]
-         * @returns {Promise<unknown>}
-         */
-        /**
-         * @param {string} path
-         * @param {PrksOfflineReadOptions} opts
          * @param {{ mark: PrksServerRead }} [evidence] the caller's read mark; replaced by
          *   the mark of the caller that started the request when the answer is shared
+         * @returns {Promise<unknown>}
          */
         async function fetchJsonStrict(path, opts, evidence) {
             if (!requestImpl) {

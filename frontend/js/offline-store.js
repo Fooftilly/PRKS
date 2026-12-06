@@ -644,7 +644,10 @@
 
                 return Promise.all([meta.get(META_LIBRARY_EPOCH), meta.get(META_CLOCK)]).then(async function (rows) {
                     const seen = rows[0] ? epochOf(rows[0].value) : null;
-                    if (epoch && seen && compareEpochs(seen, epoch) > 0) {
+                    /* Clearing is asked for by the person: it runs from a page
+                     * older than the cache too, and keeps the cache's epoch. */
+                    const clearsOnly = ops.length > 0 && ops.every(function (op) { return op.type === 'clear'; });
+                    if (epoch && seen && compareEpochs(seen, epoch) > 0 && !clearsOnly) {
                         outcome = NEWER;
                         return;
                     }
