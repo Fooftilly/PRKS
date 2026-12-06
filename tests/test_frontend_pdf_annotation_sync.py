@@ -1,5 +1,6 @@
 """Frontend PDF annotation durable family: registration + Node selftests."""
 import pathlib
+import re
 import subprocess
 import unittest
 
@@ -156,6 +157,17 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         for leaked in families + ("annotation_id", "pdf-annotation"):
             self.assertNotIn(leaked, coordinator, leaked)
 
+    def test_only_the_state_module_writes_annotation_revisions(self):
+        owner = ROOT / "frontend" / "js" / "pdf-annotation-state.js"
+        write = re.compile(r"annotationRevisions(?:\.\w+|\[[^\]]+\])?\s*(?:=(?!=)|\+\+|--|[-+*/]=)")
+        writers = [
+            str(path.relative_to(ROOT))
+            for path in (ROOT / "frontend" / "js").rglob("*.js")
+            if path != owner and write.search(path.read_text(encoding="utf-8"))
+        ]
+        self.assertEqual(writers, [])
+        self.assertTrue(write.search(owner.read_text(encoding="utf-8")))
+
     def test_works_pdf_holds_review_invariants(self):
         """Static contracts for local-first PDF annotation review blockers."""
         works_pdf = (FRONTEND / "components" / "works-pdf.js").read_text(encoding="utf-8")
@@ -176,8 +188,8 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertIn("online_awaiting_base", state)
         self.assertIn("online_awaiting_bridge", state)
         self.assertIn("mode: 'preview', durable: false, reason: 'online_awaiting_base'", state)
-        # 5. Materialize only after ACK + clean queue (pendingMaterializationRevision)
-        self.assertIn("pendingMaterializationRevision", works_pdf)
+        # 5. Materialize only after ACK + clean queue (the runtime's export claim)
+        self.assertIn("window.prksClaimPdfAnnotationExport(runtime)", works_pdf)
         self.assertIn("materialized_annotation_set_revision", works_pdf)
         self.assertIn("prksWorkHasUnresolvedPdfAnnotationOps", works_pdf)
         self.assertIn("Do NOT materialize PDF bytes here", works_pdf)
@@ -192,10 +204,10 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertNotIn("/pdf-materialization", catch_up_body)
         self.assertLess(
             catch_up_body.index("/annotations-snapshot"),
-            catch_up_body.index("if (canonical <= materialized)"),
+            catch_up_body.index("if (!window.prksPdfAnnotationBytesBehind(runtime)) return;"),
         )
         # Fresh snapshot must project into live viewer+sidebar before unlock /
-        # materialize decision — even when canonical <= materialized.
+        # materialize decision — even when the PDF is not behind.
         self.assertIn(
             "restoreEffectiveViewerAnnotations({ paintList: true, required: true })",
             catch_up_body,
@@ -204,7 +216,7 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
             catch_up_body.index(
                 "restoreEffectiveViewerAnnotations({ paintList: true, required: true })"
             ),
-            catch_up_body.index("if (canonical <= materialized)"),
+            catch_up_body.index("if (!window.prksPdfAnnotationBytesBehind(runtime)) return;"),
         )
         self.assertIn("prksRefreshPendingPdfAnnotations", catch_up_body)
         # Pending hydrate + viewer projection are fail-closed after snapshot accept
@@ -251,7 +263,7 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
             catch_up_body.index("void requestFlush('materialize')"),
         )
         # ACK-drained path must also use coherent catch-up — never assign
-        # pendingMaterializationRevision from an incremental ACK alone.
+        # an export claim from an incremental ACK alone.
         # The PDF-op predicate lives in pdfAnnotationAckForWork; the sync
         # subscriber that consumes that ACK is what may catch up.
         ack_fn_at = works_pdf.index("function pdfAnnotationAckForWork")
@@ -266,7 +278,7 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         ack_sub = works_pdf[ack_sub_at:ack_sub_end]
         self.assertIn("maybeCatchUpMaterialization", ack_sub)
         self.assertEqual(ack_sub.count("maybeCatchUpMaterialization"), 2)
-        self.assertNotIn("pendingMaterializationRevision = setRev", ack_sub)
+        self.assertNotIn("prksClaimPdfAnnotationExport", ack_sub)
         self.assertNotIn("requestFlush('materialize')", ack_sub)
         # Incremental ACK must not relabel snapshot gen without continuity + changed.
         offline = (ROOT / "frontend" / "js" / "offline-runtime.js").read_text(encoding="utf-8")
@@ -274,7 +286,7 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         rec_body = offline[rec_at:offline.index("\n        }\n", rec_at)]
         self.assertIn("result.changed === true && nextGen === prevGen + 1", rec_body)
         state_js = (ROOT / "frontend" / "js" / "pdf-annotation-state.js").read_text(encoding="utf-8")
-        self.assertIn("data.changed === true && nextGen === prevGen + 1", state_js)
+        self.assertIn("data.changed === true && next === prev + 1", state_js)
         # User sidebar/editor waits out materialization; programmatic = reconcile only.
         self.assertIn("prksWaitOutAnnotationMaterialization", works_pdf)
         self.assertIn("prksBeginAnnotationMaterializationGate", works_pdf)
@@ -326,7 +338,7 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertIn("Annotation save missing generation", mat_pass)
         self.assertIn("canonical_annotation_set_revision", mat_pass[legacy_ann:legacy_claim + 80])
         # Stale full-list guard: send acknowledged tip; refuse ANNOTATION_SET_STALE.
-        self.assertIn("acknowledgedAnnotationSetRevision", mat_pass)
+        self.assertIn("runtime.annotationRevisions.coherent", mat_pass)
         self.assertIn("ANNOTATION_SET_STALE", mat_pass)
         self.assertIn(
             "canonical_annotation_set_revision: baseSetRev",
@@ -367,7 +379,7 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertIn("ANNOTATION_MATERIALIZATION_STALE", works_pdf)
         stale_at = works_pdf.index("msg === 'ANNOTATION_MATERIALIZATION_STALE'")
         stale_handler = works_pdf[stale_at:stale_at + 700]
-        self.assertIn("pendingMaterializationRevision = null", stale_handler)
+        self.assertIn("window.prksDropPdfAnnotationExportClaim(runtime, err.claimed)", stale_handler)
         self.assertIn("maybeCatchUpMaterialization", stale_handler)
         self.assertNotIn("scheduleRetry", stale_handler)
         # Snapshot hydration retries after transient non-OK.
@@ -384,7 +396,7 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         save_tail = works_pdf[save_idx:save_idx + 1600]
         self.assertIn("Do NOT materialize PDF bytes here", save_tail)
         self.assertNotIn("requestFlush('materialize')", save_tail)
-        self.assertNotIn("pendingMaterializationRevision =", save_tail)
+        self.assertNotIn("prksClaimPdfAnnotationExport", save_tail)
         # Materialization flush from catch-up after gate release (plus optional
         # handoff-retry flush if gate acquire fails — same string), and the
         # release of a claim held while an unsaved annotation was on the page
@@ -394,7 +406,7 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertLessEqual(only_flush, 3)
         release = works_pdf[works_pdf.index("function releaseHeldMaterialization()"):]
         release = release[:release.index("\n    }\n")]
-        self.assertIn("Number.isSafeInteger(runtime.pendingMaterializationRevision)", release)
+        self.assertIn("window.prksPdfAnnotationExportClaim(runtime) !== null", release)
         self.assertIn("void requestFlush('materialize');", release)
         self.assertIn("void requestFlush('materialize');", catch_up_body)
         # 6. SENT successor rebased against actual ACK server_revision
@@ -512,8 +524,8 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         The success body always includes file_path. A path that differs from
         this tab retargets; an equal path is the only in-place cache write.
         A missing path must not fall through to runtime.filePath. A failed
-        cache put throws before coherence hooks and before the caller clears
-        pendingMaterializationRevision. A COW remount failure still skips
+        cache put throws before coherence hooks and before the caller settles
+        the export claim. A COW remount failure still skips
         those hooks. Whole-file puts that can race a service-worker GET go
         through prks-pdf-cache-install. The bytes cached are the key's own
         (prksStoredPdfBytes), which linearization may have rewritten.
@@ -559,9 +571,7 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         # Cache failure must escape export so the durable success path never
         # clears the pending revision. Only STALE does that, and it does not retry.
         pass_at = works_pdf.index("await exportAndPersistPdfCopy(claimed)")
-        clear_at = works_pdf.index(
-            "runtime.pendingMaterializationRevision = null", pass_at
-        )
+        clear_at = works_pdf.index("window.prksDropPdfAnnotationExportClaim(runtime", pass_at)
         self.assertLess(pass_at, clear_at)
         install_src = (ROOT / "frontend" / "js" / "pdf-cache-install.js").read_text(
             encoding="utf-8"

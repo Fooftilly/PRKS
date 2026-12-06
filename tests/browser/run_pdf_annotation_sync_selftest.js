@@ -488,7 +488,7 @@ function applyAckUpdatesLiveRuntimeRevision() {
         });
         assert.equal(runtime.annotationCache.items[0].contents, 'new');
         assert.equal(runtime.annotationState.annotations[0].revision, 1);
-        assert.equal(runtime.acknowledgedAnnotationSetRevision, 4);
+        assert.equal(runtime.annotationRevisions.coherent, 4);
         const observed = globalThis.prksAcknowledgedPdfAnnotationBase(
             runtime.annotationCache.items,
             runtime.annotationState,
@@ -514,7 +514,7 @@ function acknowledgedStateOnlyMovesForward() {
             known_absent: {},
         },
     };
-    globalThis.prksNotePdfAnnotationSnapshotRevision(runtime, 5);
+    globalThis.prksNotePdfAnnotationSnapshot(runtime, { canonical_annotation_set_revision: 5 });
     const prev = globalThis.prksForEachLiveTabContext;
     globalThis.prksForEachLiveTabContext = function (fn) {
         fn({ getResource: () => runtime });

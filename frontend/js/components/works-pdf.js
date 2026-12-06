@@ -1928,18 +1928,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             };
         runtime.annotationBaseReady = true;
         runtime._annotationBaseHydrationNeedsRetry = false;
-        if (typeof window.prksNotePdfAnnotationSnapshotRevision === 'function') {
-            window.prksNotePdfAnnotationSnapshotRevision(
-                runtime, snapBody.canonical_annotation_set_revision);
-        }
-        if (Number.isSafeInteger(snapBody.canonical_annotation_set_revision)) {
-            runtime.acknowledgedAnnotationSetRevision =
-                snapBody.canonical_annotation_set_revision;
-        }
-        if (Number.isSafeInteger(snapBody.materialized_pdf_annotation_revision)) {
-            runtime.materializedPdfAnnotationRevision =
-                snapBody.materialized_pdf_annotation_revision;
-        }
+        window.prksNotePdfAnnotationSnapshot(runtime, snapBody);
         // The snapshot lacks this page's pending changes. Painting it alone
         // would show a pending delete's row again, or drop a pending create.
         const effective = typeof window.prksEffectiveWorkAnnotations === 'function'
@@ -2064,12 +2053,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
     // annotation ops exist (pending local intent is not adoption authority).
     if (isOnlineRuntime() && typeof viewer.getAnnotations === 'function') {
         try {
-            let adoptBlocked = false;
-            const canon = runtime.acknowledgedAnnotationSetRevision;
-            const matRev = runtime.materializedPdfAnnotationRevision;
-            if (Number.isSafeInteger(canon) && Number.isSafeInteger(matRev) && canon > matRev) {
-                adoptBlocked = true;
-            }
+            let adoptBlocked = window.prksPdfAnnotationBytesBehind(runtime);
             if (!adoptBlocked &&
                 typeof window.prksWorkHasUnresolvedPdfAnnotationOps === 'function') {
                 try {
@@ -2555,10 +2539,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         return true;
     }
 
-    function materializationClaimSuperseded(claimed) {
-        return [runtime._annotationAckSetRevision, runtime._annotationSnapshotSetRevision].some(
-            function (known) { return Number.isSafeInteger(known) && known > claimed; }
-        );
+    function staleClaim(claimed) {
+        return Object.assign(new Error('ANNOTATION_MATERIALIZATION_STALE'), { claimed: claimed });
     }
 
     async function exportAndPersistPdfCopy(materializeRevision) {
@@ -2574,8 +2556,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         if (Number.isSafeInteger(materializeRevision) && materializeRevision >= 0) {
             // The server takes only the current revision. An ACK or snapshot
             // that arrived during saveCopy can already prove the claim stale.
-            if (materializationClaimSuperseded(materializeRevision)) {
-                throw new Error('ANNOTATION_MATERIALIZATION_STALE');
+            if (window.prksPdfAnnotationClaimSuperseded(runtime, materializeRevision)) {
+                throw staleClaim(materializeRevision);
             }
             body.materialized_annotation_set_revision = materializeRevision;
         }
@@ -2609,7 +2591,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 }
             }
             if (code === 'ANNOTATION_MATERIALIZATION_STALE') {
-                throw new Error('ANNOTATION_MATERIALIZATION_STALE');
+                throw staleClaim(materializeRevision);
             }
             throw new Error(`PDF save failed (${pdfRes.status})`);
         }
@@ -2618,7 +2600,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         // have moved the Work off a shared key). Refresh the scoped PDF cache in
         // place only when it matches — never under a stale runtime.filePath.
         // Range loads do not replace that whole-file entry. A failed cache
-        // write throws before pendingMaterializationRevision is cleared.
+        // write throws before the export claim is settled.
         let cowRemountFailed = null;
         try {
             const okBody = await pdfRes.json();
@@ -2766,7 +2748,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
     function releaseHeldMaterialization() {
         if (!materializationHeldForUnsaved || viewerHoldsUnsavedAnnotation()) return;
         materializationHeldForUnsaved = false;
-        if (Number.isSafeInteger(runtime.pendingMaterializationRevision)) {
+        if (window.prksPdfAnnotationExportClaim(runtime) !== null) {
             void requestFlush('materialize');
         }
     }
@@ -2779,10 +2761,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         // this Work has no unresolved PDF annotation ops (never saveCopy a
         // viewer that still mixes pending local intent into ACK bytes).
         if (runtime.annotationMutationDurable) {
-            const claimed = runtime.pendingMaterializationRevision;
-            if (!Number.isSafeInteger(claimed) || claimed < 0) {
-                return;
-            }
+            const claimed = window.prksPdfAnnotationExportClaim(runtime);
+            if (claimed === null) return;
             // Fail-closed + serialized with annotation mutation: drain in-flight
             // durable writes first, then raise the per-runtime materialization
             // gate, recheck queue, ACK-only reconcile (must succeed), recheck
@@ -2877,10 +2857,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                     }
                     return PDF_PASS_NOT_WRITTEN;
                 }
-                if (runtime.pendingMaterializationRevision === claimed) {
-                    runtime.pendingMaterializationRevision = null;
-                }
-                runtime.materializedPdfAnnotationRevision = claimed;
+                window.prksSettlePdfAnnotationExport(runtime, claimed);
                 // Do not paint ACK-only items into the sidebar here — finally
                 // restores effective ack+pending (and skips identical DOM).
                 return true;
@@ -2950,9 +2927,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         const userItems = sortAnnotationsByPage(itemsFound.filter(prksIsUserMarkupAnnotation));
         const serialized = JSON.stringify(userItems);
         if (!stillLive()) return;
-        const baseSetRev = Number.isSafeInteger(runtime.acknowledgedAnnotationSetRevision)
-            ? runtime.acknowledgedAnnotationSetRevision
-            : 0;
+        const baseSetRev = (runtime.annotationRevisions && runtime.annotationRevisions.coherent) || 0;
         const annRes = await prksRequest(`/api/works/${workId}/annotations`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -2988,7 +2963,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         if (!Number.isSafeInteger(replaceGen) || replaceGen < 0) {
             throw new Error('Annotation save missing generation');
         }
-        runtime.acknowledgedAnnotationSetRevision = replaceGen;
+        window.prksNotePdfAnnotationSetReplaced(runtime, replaceGen);
         if (typeof prksOfflineMarkEntityChanged === 'function') {
             prksOfflineMarkEntityChanged('work', workId, { refill: true });
         }
@@ -3066,11 +3041,10 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 if (stillLive() && !(worker && worker.destroyed)) {
                     const msg = err && err.message ? String(err.message) : 'Save failed';
                     if (msg === 'ANNOTATION_MATERIALIZATION_STALE') {
-                        // Obsolete claim: canonical advanced between prep and PDF
-                        // POST. Do not keep pendingMaterializationRevision or
-                        // schedule an identical-save retry — clear, refresh a
-                        // coherent snapshot, and rerun catch-up.
-                        runtime.pendingMaterializationRevision = null;
+                        // Obsolete claim: the set advanced between prep and the
+                        // PDF POST. Do not retry the same export: drop the claim,
+                        // refresh a coherent snapshot and rerun catch-up.
+                        window.prksDropPdfAnnotationExportClaim(runtime, err.claimed);
                         syncState.pendingChanges = false;
                         setFlushError(msg);
                         renderSyncIndicator();
@@ -3206,15 +3180,12 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             runtime._annotationCatchUpBlocksMutation = false;
             projectionReady = true;
             runtime._annotationCatchUpRetryAttempt = 0;
-            const canonical = snapBody.canonical_annotation_set_revision;
-            const materialized = snapBody.materialized_pdf_annotation_revision;
-            if (!Number.isSafeInteger(canonical) || !Number.isSafeInteger(materialized)) return;
-            if (canonical <= materialized) return;
+            if (!window.prksPdfAnnotationBytesBehind(runtime)) return;
             if (typeof window.prksWorkHasUnresolvedPdfAnnotationOps === 'function') {
                 if (await window.prksWorkHasUnresolvedPdfAnnotationOps(String(workId))) return;
             }
             if (!stillLive()) return;
-            runtime.pendingMaterializationRevision = canonical;
+            if (!window.prksClaimPdfAnnotationExport(runtime)) return;
             shouldMaterialize = true;
             if (worker && worker.paused && typeof worker.resume === 'function') {
                 worker.resume();
@@ -3889,7 +3860,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                                 // Every materialization — including the normal
                                 // ACK-drained path — goes through a fresh coherent
                                 // /annotations-snapshot. Never claim
-                                // pendingMaterializationRevision from an
+                                // an export from an
                                 // incremental ACK alone (cache may only have
                                 // patched one annotation while the set gen jumped).
                                 if (!dirty) {
