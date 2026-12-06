@@ -201,7 +201,7 @@ class FrontendOfflinePdfViewerTests(unittest.TestCase):
         pass_src = src[src.index("async function runWorkAnnotationAndPdfPersistencePass"):src.index("async function drainFlushQueue")]
         durable = pass_src.index("const persisted = await exportAndPersistPdfCopy(claimed);")
         no_bytes = pass_src.index("if (persisted !== true) {", durable)
-        self.assertLess(no_bytes, pass_src.index("runtime.materializedPdfAnnotationRevision = claimed;"))
+        self.assertLess(no_bytes, pass_src.index("window.prksSettlePdfAnnotationExport(runtime, claimed);"))
         # Nothing else is guaranteed to come back for a retained claim.
         no_bytes_branch = pass_src[no_bytes:pass_src.index("return PDF_PASS_NOT_WRITTEN;", no_bytes)]
         self.assertIn("worker.scheduleRetry();", no_bytes_branch)
