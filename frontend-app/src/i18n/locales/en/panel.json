@@ -1,0 +1,33 @@
+{
+  "folderAbove": "Folder details and tags are above.",
+  "useDetails": "Use the Details tab.",
+  "personUnavailable": "Person panel unavailable.",
+  "groupUnavailable": "Group panel unavailable.",
+  "playlist": {
+    "reloadFailed": "PRKS could not load the current version of this playlist. Try again when the server is reachable.",
+    "changedElsewhere": "Changed elsewhere",
+    "notFound": "Playlist not found.",
+    "fallback": "Playlist",
+    "originalUrl": "Original playlist URL",
+    "noOriginalUrl": "No original playlist URL.",
+    "noDescription": "No description.",
+    "done": "Done",
+    "items_one": "{{count}} item",
+    "items_other": "{{count}} items"
+  },
+  "metadata": {
+    "discardTitle": "Discard metadata changes?",
+    "discardWork": "Your unsaved Work metadata changes will be discarded.",
+    "discardEdits": "Your unsaved metadata edits will be discarded."
+  },
+  "roles": {
+    "none": "No persons linked.",
+    "thisFile": "this file",
+    "thisRole": "this role",
+    "unlinkMessage": "Remove the link to {{file}} ({{role}})?",
+    "missing": "Missing link data.",
+    "unlinkTitle": "Remove link?",
+    "removeFailedTitle": "Could not remove",
+    "removeFailed": "Could not remove link."
+  }
+}

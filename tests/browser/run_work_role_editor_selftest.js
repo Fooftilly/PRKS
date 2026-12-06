@@ -59,6 +59,7 @@ global.prksWorkspaceSnapshot = function () {
     return { focusedTabId: focusedId, mainTabId: 'main' };
 };
 
+require(path.join(rootDir, 'frontend/js/i18n.js'));
 global.prksOwnerResource = require(path.join(rootDir, 'frontend/js/owner-resource.js'));
 require(path.join(rootDir, 'frontend/js/tab-context.js'));
 require(path.join(rootDir, 'frontend/js/work-role-state.js'));

@@ -113,7 +113,7 @@ class PlaylistsVueContracts(unittest.TestCase):
         self.assertIn("window.prksOpenNewPlaylistModalFromPlaylistsPage", stub)
         self.assertIn("async function prksReloadPlaylistDetail(", stub)
         self.assertIn("async function deletePlaylistFromDetail(", stub)
-        sidebar = (FRONTEND / "ui.js").read_text()
+        sidebar = with_english((FRONTEND / "ui.js").read_text())
         self.assertIn('id="prks-playlist-edit-btn"', sidebar)
         self.assertIn('id="prks-create-playlist-btn"', sidebar)
         self.assertIn(

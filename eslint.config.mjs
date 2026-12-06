@@ -53,6 +53,7 @@ export default [
       "frontend/vendor/**",
       "frontend/vue/**",
       "frontend/js/i18n.js",
+      "frontend/js/i18n-english.js",
       "tools/**/node_modules/**",
       ".playwright-browsers/**",
     ],

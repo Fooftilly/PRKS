@@ -95,7 +95,21 @@ const USER_OBJECT_KEYS = new Set([
   'actionLabel',
 ])
 const DIALOG_CALL = /^(alert|confirm|prompt|prks\w*(Alert|Confirm|Prompt|Announce)\w*)$/
-const HTML_ATTRIBUTE = /\b(title|aria-label|aria-description|placeholder|alt)\s*=\s*"([^"]*)"/g
+const MARKUP = /<\/?[a-z][a-z0-9-]*[\s>/]/i
+/** Input types whose `value` is the button caption. */
+const INPUT_CAPTION_TYPES = new Set(['submit', 'button', 'reset'])
+/** HTML attributes whose value a person reads or hears. */
+const HTML_USER_ATTRIBUTES = new Set([
+  'alt',
+  'title',
+  'placeholder',
+  'label',
+  'aria-label',
+  'aria-description',
+  'aria-placeholder',
+  'aria-roledescription',
+  'aria-valuetext',
+])
 
 function kebab(name) {
   return name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
@@ -109,11 +123,68 @@ function isUserText(text, { prose }) {
   return true
 }
 
-/** The text a person would see in an HTML string, with `\0` where an expression goes. */
+/**
+ * The text a person would see or hear in an HTML string, with `\0` where an
+ * expression goes: text between tags and user-facing attribute values. Quoted
+ * values may hold `>`; comments are skipped; a tag name may be an expression.
+ */
 function htmlTextPieces(html) {
   const pieces = []
-  for (const m of html.matchAll(HTML_ATTRIBUTE)) pieces.push(m[2])
-  const text = html.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[^>]*>/g, '\0')
+  let text = ''
+  let i = 0
+  const space = (c) => c === ' ' || c === '\n' || c === '\t' || c === '\r' || c === '\f'
+  while (i < html.length) {
+    if (html.startsWith('<!--', i)) {
+      const end = html.indexOf('-->', i + 4)
+      i = end < 0 ? html.length : end + 3
+      text += ' '
+      continue
+    }
+    if (html[i] !== '<' || !/[a-z/\0]/i.test(html[i + 1] ?? '')) {
+      text += html[i++]
+      continue
+    }
+    text += '\0'
+    i += 1
+    const nameStart = i
+    while (i < html.length && !space(html[i]) && html[i] !== '>') i += 1
+    const tag = html.slice(nameStart, i).toLowerCase()
+    const attributes = new Map()
+    while (i < html.length && html[i] !== '>') {
+      if (space(html[i]) || html[i] === '/') {
+        i += 1
+        continue
+      }
+      // An expression that starts an attribute may hold whole attributes; one inside a name makes it unknown.
+      if (html[i] === '\0') {
+        i += 1
+        continue
+      }
+      let name = ''
+      while (i < html.length && !space(html[i]) && !'/>='.includes(html[i])) name += html[i++]
+      const known = name !== '' && !name.includes('\0')
+      while (space(html[i] ?? '')) i += 1
+      if (html[i] !== '=') continue
+      i += 1
+      while (space(html[i] ?? '')) i += 1
+      let value = ''
+      const quote = html[i]
+      if (quote === '"' || quote === "'") {
+        const end = html.indexOf(quote, i + 1)
+        value = html.slice(i + 1, end < 0 ? html.length : end)
+        i = end < 0 ? html.length : end + 1
+      } else {
+        while (i < html.length && !space(html[i]) && html[i] !== '>') value += html[i++]
+      }
+      if (!known) continue
+      attributes.set(name.toLowerCase(), value)
+      if (HTML_USER_ATTRIBUTES.has(name.toLowerCase())) pieces.push(...value.split('\0'))
+    }
+    if (tag === 'input' && INPUT_CAPTION_TYPES.has((attributes.get('type') ?? '').toLowerCase()) && attributes.has('value')) {
+      pieces.push(...attributes.get('value').split('\0'))
+    }
+    i += 1
+  }
   for (const chunk of text.split('\0')) pieces.push(chunk)
   return pieces
 }
@@ -150,12 +221,14 @@ export function scanScript(text, { fileName = 'x.ts', lineOffset = 0, fullText =
   const kind = fileName.endsWith('.js') ? ts.ScriptKind.JS : ts.ScriptKind.TS
   const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, kind)
   const findings = []
+  /** `html`: true for an HTML sink, false for a text sink, null where the output type is unknown. */
   function report(node, pieceText, html) {
     const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + lineOffset
     if (exemptAt(fullText, line)) return
-    const pieces = html ? htmlTextPieces(pieceText) : pieceText.split('\0')
+    const markup = html ?? MARKUP.test(pieceText)
+    const pieces = markup ? htmlTextPieces(pieceText) : pieceText.split('\0')
     for (const piece of pieces) {
-      if (isUserText(piece, { prose: html })) findings.push({ line: line + 1, text: piece.replace(/\s+/g, ' ').trim() })
+      if (isUserText(piece, { prose: markup })) findings.push({ line: line + 1, text: piece.replace(/\s+/g, ' ').trim() })
     }
   }
   function visit(node) {
@@ -172,13 +245,19 @@ export function scanScript(text, { fileName = 'x.ts', lineOffset = 0, fullText =
         for (const piece of literalPieces(second)) report(piece.node, piece.text, false)
       } else if (name === 'insertAdjacentHTML') {
         for (const piece of literalPieces(second)) report(piece.node, piece.text, true)
-      } else if (name === 'createTextNode' || DIALOG_CALL.test(name)) {
+      } else if (name === 'createTextNode') {
+        for (const arg of node.arguments) for (const piece of literalPieces(arg)) report(piece.node, piece.text, false)
+      } else if (DIALOG_CALL.test(name)) {
         for (const arg of node.arguments) for (const piece of literalPieces(arg)) report(piece.node, piece.text, false)
       }
     } else if (ts.isReturnStatement(node) && node.expression) {
-      for (const piece of literalPieces(node.expression)) report(piece.node, piece.text, false)
-    } else if (ts.isPropertyAssignment(node) && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) && USER_OBJECT_KEYS.has(node.name.text)) {
-      for (const piece of literalPieces(node.initializer)) report(piece.node, piece.text, false)
+      for (const piece of literalPieces(node.expression)) report(piece.node, piece.text, null)
+    } else if (ts.isPropertyAssignment(node) && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name))) {
+      // Option fields are text wherever their object is built; `messageHtml` is the one markup field.
+      const key = node.name.text
+      if (key === 'messageHtml' || USER_OBJECT_KEYS.has(key)) {
+        for (const piece of literalPieces(node.initializer)) report(piece.node, piece.text, key === 'messageHtml')
+      }
     }
     ts.forEachChild(node, visit)
   }

@@ -25,5 +25,19 @@
     "merge": "Could not merge tags.",
     "delete": "Could not delete tag.",
     "refresh": "Could not refresh tags."
+  },
+  "vocabulary": {
+    "nameTaken": "A tag with that name already exists.",
+    "deleted": "This tag is being deleted, so it cannot be used.",
+    "merged": "This tag is being merged, so it cannot be used.",
+    "busy": "Finish syncing changes that still use this tag before continuing.",
+    "invalid": "That is not a valid tag.",
+    "createFailed": "Could not create this tag locally. Please retry.",
+    "mergeFailed": "Could not merge these tags locally. Please retry.",
+    "addFailed": "Could not add tag.",
+    "attachFailedTitle": "Could not attach Tag",
+    "attachFailedWork": "Tag \"{{name}}\" was created locally but could not be attached to this Work. Select the existing Tag in the Tag picker to attach it.",
+    "attachFailedFolder": "Tag \"{{name}}\" was created locally but could not be attached to this Folder. Select the existing Tag in the Tag picker to attach it.",
+    "deleteFailed": "Could not delete this tag locally. Please retry."
   }
 }
