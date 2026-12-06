@@ -493,17 +493,28 @@ function createFakeIndexedDBFactory() {
                 const oldVersion = db.version;
                 const needsUpgrade = isNew || version > db.version;
                 if (needsUpgrade) {
-                    db.version = version;
+                    db.version = version === undefined ? 1 : version;
                     req.result = db;
                     // Upgrade transactions are not fully modelled; createObjectStore
                     // runs against the database handle during upgradeneeded.
-                    req.transaction = null;
+                    // An abort undoes the upgrade and fails the open.
+                    let aborted = false;
+                    req.transaction = { abort: function () { aborted = true; } };
                     req._emit('upgradeneeded', {
                         target: req,
                         type: 'upgradeneeded',
                         oldVersion: oldVersion,
                         newVersion: version,
                     });
+                    req.transaction = null;
+                    if (aborted) {
+                        if (isNew) databases.delete(name);
+                        else db.version = oldVersion;
+                        req.result = undefined;
+                        req.error = new Error('AbortError');
+                        req._emit('error', { target: req, type: 'error' });
+                        return;
+                    }
                 }
                 // One handle per open: a handle closed twice releases the
                 // database once.

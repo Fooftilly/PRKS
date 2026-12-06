@@ -5154,8 +5154,8 @@
             reconcileDeletedWork,
             /** @param {PrksMergeRepair} result */
             reconcileMergedWork: result => { announceMerge(result); return reconcileMergedWork(result); },
-            dropAfterRetiredSender: () => (store && typeof store.dropAfterRetiredSender === 'function'
-                ? store.dropAfterRetiredSender() : Promise.resolve()),
+            settleRetiredCaches: () => (store && typeof store.settleRetiredCaches === 'function'
+                ? store.settleRetiredCaches() : Promise.resolve(true)),
             settleMergedWork,
             settleMergedPerson,
             beginMerge,
@@ -5404,7 +5404,7 @@
         prksOfflineReconcileCreatedWork: production.reconcileCreatedWork,
         prksOfflineReconcileDeletedWork: production.reconcileDeletedWork,
         prksOfflineReconcileMergedWork: production.reconcileMergedWork,
-        prksOfflineDropAfterRetiredSender: production.dropAfterRetiredSender,
+        prksOfflineSettleRetiredCaches: production.settleRetiredCaches,
         prksOfflineSettleMergedWork: production.settleMergedWork,
         prksOfflineSettleMergedPerson: production.settleMergedPerson,
         prksOfflineBeginMerge: production.beginMerge,

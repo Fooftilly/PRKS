@@ -33,7 +33,7 @@ function roleAck(op) {
         first_name: 'Jane', last_name: 'Doe' };
 }
 
-function runtimeFor(store, respond, reconciled) {
+function runtimeFor(store, respond, reconciled, more) {
     const handlers = {
         CREATE_PERSON: Object.assign({}, globalThis.prksPersonSyncHandler,
             { reconcile: async () => { reconciled.push('person'); return true; } }),
@@ -43,7 +43,31 @@ function runtimeFor(store, respond, reconciled) {
             { reconcile: async () => { reconciled.push('credit'); return true; } }),
     };
     return globalThis.createPrksSyncRuntime({ store, online: () => true, handlers,
-        request: respond });
+        request: respond, ...more });
+}
+
+/* A page of a retired bundle keeps a cache of its own. An operation retires
+ * only after that cache is settled: it is the only record of the change. */
+async function retiresAfterTheRetiredCacheSettles() {
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
+    await store.createPerson({ first_name: 'Jane', last_name: 'Doe' });
+    const steps = [];
+    let settled = false;
+    let clock = Date.now();
+    const runtime = runtimeFor(store, async (_path, options) =>
+        ({ ok: true, status: 200, json: async () => personAck(JSON.parse(options.body)) }),
+    steps, { settleCache: async () => { steps.push('settle'); return settled; }, now: () => clock });
+    await runtime.wake();
+    await settle();
+    assert.deepEqual(steps, ['person', 'settle'], 'the retired cache settles after the reconcile');
+    const [row] = await store.listOperations();
+    assert.equal(row.status, 'pending', 'an unsettled cache keeps the operation for a retry');
+    settled = true;
+    clock += 120000;
+    await runtime.wake();
+    await settle();
+    runtime.stop();
+    assert.equal((await store.listOperations()).length, 0, 'and it retires once the cache is settled');
 }
 
 /* ---- order: the prerequisite goes first ---- */
@@ -586,6 +610,7 @@ async function settledWaitsForTheQueue() {
 
 async function main() {
     await settledWaitsForTheQueue();
+    await retiresAfterTheRetiredCacheSettles();
     await ordering();
     await retention();
     await failedPrerequisite();

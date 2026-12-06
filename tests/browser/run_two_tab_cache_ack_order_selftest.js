@@ -408,6 +408,35 @@ async function aPreviousBundleAckDropsTheCurrentCache() {
     assert.equal(await reopened.getList(LIST), null, 'nor its Recent row');
 }
 
+/* A page of the previous bundle read a Work after the current page deleted
+ * its old cache. The current page then acknowledges a delete: the previous
+ * page receives the relay and has nothing that reconciles its cache, so the
+ * sender drops that cache before the operation retires. Then the other
+ * direction, after the previous page cached again. */
+async function aCurrentBundleAckDropsThePreviousCache() {
+    readOrder.install();
+    const indexedDB = createFakeIndexedDBFactory();
+    const scope = { dbName: async () => 'prks-offline-v3:test', pageEpoch: () => '1', subscribe: () => () => {} };
+    const noReads = async () => { throw new Error('no reads in this scenario'); };
+    const current = createPrksOfflineStore({ indexedDB, scope });
+    await current.putEntity('work', 'W-1', { id: 'W-1', title: 'Paper' }, '', readOrder.watermark());
+    const previous = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB });
+    await previous.putEntity('work', 'W-1', { id: 'W-1', title: 'Paper' }, '');
+    await previous.putList(LIST, [recentRow('W-1', '2026-01-01 09:00:00.000')], '');
+    const sender = createPrksOfflineRuntime({ store: current, window: null, prksRequest: noReads });
+    assert.equal(await sender.reconcileDeletedWork({ work_id: 'W-1' }), true);
+    assert.equal(await sender.settleRetiredCaches(), true, 'the operation retires');
+    assert.equal(await previous.getEntity('work', 'W-1'), null, 'the previous page does not serve the deleted Work');
+    assert.equal(await previous.getList(LIST), null, 'nor its Recent row');
+
+    await current.putEntity('work', 'W-2', { id: 'W-2', title: 'Book' }, '', readOrder.watermark());
+    await previous.putEntity('work', 'W-2', { id: 'W-2', title: 'Book' }, '');
+    const older = createPrksOfflineRuntime({ store: previous, window: null, prksRequest: noReads });
+    assert.equal(await older.reconcileDeletedWork({ work_id: 'W-2' }), true);
+    assert.equal(await sender.settleRetiredCaches(), true, 'the relay reaches the current page');
+    assert.equal(await current.getEntity('work', 'W-2'), null, 'the current page does not serve the deleted Work');
+}
+
 /* Two panes of one tab ask for Recent at once: the second joins the GET of
  * the first. Both store the answer with the request position of that GET,
  * so an earlier read from another tab, written last, does not replace it. */
@@ -469,6 +498,7 @@ const SCENARIOS = [
     joinedRequest,
     joinedReadKeepsTheRequestStart,
     aPreviousBundleAckDropsTheCurrentCache,
+    aCurrentBundleAckDropsThePreviousCache,
 ];
 
 async function main() {

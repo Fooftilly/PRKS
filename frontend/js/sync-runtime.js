@@ -249,6 +249,10 @@
             if (running) { leaseTimer = setTimeout(leaseDue, 250); return; }
             void wake();
         }
+        /** @returns {Promise<boolean>} */
+        async function cacheSettled() {
+            return deps.settleCache ? !!await deps.settleCache() : true;
+        }
         /* The server's `sync_operations` ledger is the durable idempotency
          * history; the browser keeps no record of completed operations. A
          * failed retirement is harmless residue the next startup clears. */
@@ -503,6 +507,7 @@
                         if (op.claim_owner && !await store.holdsClaim(op)) continue;
                         const reconcile = deps[merged.rule.reconcile];
                         if (reconcile && !await reconcile(merged.ids)) throw new Error('cache_write_failed');
+                        if (!await cacheSettled()) throw new Error('cache_write_failed');
                         const outcome = family.terminal({ code: data.code }, op) || {};
                         await settle(op, outcome.discard ? { discard: data.code }
                             : { conflict: Object.assign({ code: data.code }, merged.ids) });
@@ -521,6 +526,7 @@
                         // that recovered the claim settles it.
                         if (op.claim_owner && !await store.holdsClaim(op)) continue;
                         if (!await family.reconcile(data, op)) throw new Error('cache_write_failed');
+                        if (!await cacheSettled()) throw new Error('cache_write_failed');
                         if (!await store.updateOperationSyncState(op.op_id,
                             { status: 'acknowledged', last_error: null, server_revision: data.server_revision }, op)) continue;
                         // The operation travels with its acknowledgement: a
@@ -654,6 +660,8 @@
         root.prksOfflineRuntimeState, () => { if (runtime) runtime.changed(); });
     runtime = createRuntime({ store, online, session: root.prksBrowserScope,
         relay: createAckRelay(root.prksBrowserScope),
+        settleCache: () => (typeof root.prksOfflineSettleRetiredCaches === 'function'
+            ? root.prksOfflineSettleRetiredCaches() : Promise.resolve(true)),
         request: (...args) => root.prksRequest(...args),
         reconcileWorkMerged: result => typeof root.prksOfflineReconcileMergedWork === 'function'
             ? root.prksOfflineReconcileMergedWork(result) : true,
@@ -738,8 +746,8 @@
     // A relayed ACK can come from a page of an older bundle, which did not
     // reconcile this page's cache.
     runtime.subscribe(event => {
-        if (event && event.relayed && typeof root.prksOfflineDropAfterRetiredSender === 'function') {
-            void root.prksOfflineDropAfterRetiredSender();
+        if (event && event.relayed && typeof root.prksOfflineSettleRetiredCaches === 'function') {
+            void root.prksOfflineSettleRetiredCaches();
         }
     });
     root.addEventListener('focus', () => runtime.changed());

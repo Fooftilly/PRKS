@@ -512,10 +512,10 @@ async function run() {
         await reloaded.putEntity('work', 'W-2', { id: 'W-2' }, '');
         await previous.deleteEntity('work', 'W-2');
         assertEq('an open page keeps its cache until it is told', (await reloaded.getEntity('work', 'W-2')).value, { id: 'W-2' });
-        await reloaded.dropAfterRetiredSender();
+        await reloaded.settleRetiredCaches();
         assertEq('a relayed ACK drops the cache of an open page', await reloaded.getEntity('work', 'W-2'), null);
         await reloaded.putEntity('work', 'W-3', { id: 'W-3' }, '');
-        await reloaded.dropAfterRetiredSender();
+        await reloaded.settleRetiredCaches();
         assertEq('a relayed ACK of a current page drops nothing', (await reloaded.getEntity('work', 'W-3')).value, { id: 'W-3' });
     }
 
@@ -540,6 +540,87 @@ async function run() {
         held.close();
         assertEq('the delete completes at the last close', idb.__databases.has('prks-offline-v2:K'), false);
         assertEq('and the previous page starts an empty cache', await previous.getEntity('work', 'W-1'), null);
+    }
+
+    /* ---- A page bound to an earlier Library epoch leaves the newer cache ---- */
+    {
+        const idb = createFakeIndexedDBFactory();
+        const scopeAt = function (epoch) {
+            return {
+                dbName: function () { return Promise.resolve('prks-offline-v3:K'); },
+                pageEpoch: function () { return epoch; },
+                subscribe: function () { return function () {}; },
+            };
+        };
+        const restored = mod.createPrksOfflineStore({ idb: idbApi, indexedDB: idb, scope: scopeAt('2') });
+        await restored.putEntity('work', 'W-1', { id: 'W-1' }, '');
+        await restored.putList('recent', [{ id: 'W-1' }], '');
+        const previous = mod.createPrksOfflineStore({ idb: idbApi, indexedDB: idb, dbName: 'prks-offline-v2:K' });
+        await previous.putEntity('work', 'W-0', { id: 'W-0' }, '');
+        const older = mod.createPrksOfflineStore({ idb: idbApi, indexedDB: idb, scope: scopeAt('1') });
+        assertEq('the older page reads nothing', await older.getEntity('work', 'W-1'), null);
+        assertEq('its ACK settles without a drop', await older.settleRetiredCaches(), true);
+        assertEq('the restored Work stays cached', (await restored.getEntity('work', 'W-1')).value, { id: 'W-1' });
+        assertEq('and the restored list', (await restored.getList('recent')).value, [{ id: 'W-1' }]);
+        assertEq('the evidence stays for a page of the restored Library', idb.__databases.has('prks-offline-v2:K'), true);
+    }
+
+    /* ---- A drop that fails keeps the cache unavailable until it commits ---- */
+    {
+        const idb = createFakeIndexedDBFactory();
+        const scope = {
+            dbName: function () { return Promise.resolve('prks-offline-v3:K'); },
+            pageEpoch: function () { return '1'; },
+            subscribe: function () { return function () {}; },
+        };
+        const current = mod.createPrksOfflineStore({ idb: idbApi, indexedDB: idb, scope: scope });
+        await current.putEntity('work', 'W-1', { id: 'W-1' }, '');
+        await current.putList('recent', [{ id: 'W-1' }], '');
+        const previous = mod.createPrksOfflineStore({ idb: idbApi, indexedDB: idb, dbName: 'prks-offline-v2:K' });
+        await previous.deleteEntity('work', 'W-1');
+        const entities = idb.__databases.get('prks-offline-v3:K')._stores.get('entities');
+        entities.failCommit = true;
+        const reloaded = mod.createPrksOfflineStore({ idb: idbApi, indexedDB: idb, scope: scope });
+        assertEq('a failed drop serves nothing', await reloaded.getEntity('work', 'W-1'), null);
+        assertEq('the rows are still stored', entities.rows.length > 0, true);
+        assertEq('and the evidence stays', idb.__databases.has('prks-offline-v2:K'), true);
+        entities.failCommit = false;
+        assertEq('the next read drops first', await reloaded.getEntity('work', 'W-1'), null);
+        assertEq('the rows are gone', entities.rows.length, 0);
+        assertEq('nor is the list served', await reloaded.getList('recent'), null);
+        await new Promise(function (r) { setTimeout(r, 5); });
+        assertEq('the evidence is consumed', idb.__databases.has('prks-offline-v2:K'), false);
+
+        await reloaded.putEntity('work', 'W-2', { id: 'W-2' }, '');
+        await previous.deleteEntity('work', 'W-2');
+        entities.failCommit = true;
+        assertEq('a failed drop after an ACK reports it', await reloaded.settleRetiredCaches(), false);
+        assertEq('and serves nothing', await reloaded.getEntity('work', 'W-2'), null);
+        entities.failCommit = false;
+        assertEq('the next read drops first', await reloaded.getEntity('work', 'W-2'), null);
+        assertEq('the rows are gone', entities.rows.length, 0);
+    }
+
+    /* ---- A browser that cannot list databases still finds the previous cache ---- */
+    {
+        const idb = createFakeIndexedDBFactory();
+        idb.databases = undefined;
+        const scope = {
+            dbName: function () { return Promise.resolve('prks-offline-v3:K'); },
+            pageEpoch: function () { return '1'; },
+            subscribe: function () { return function () {}; },
+        };
+        const current = mod.createPrksOfflineStore({ idb: idbApi, indexedDB: idb, scope: scope });
+        await current.putEntity('work', 'W-1', { id: 'W-1' }, '');
+        const untouched = mod.createPrksOfflineStore({ idb: idbApi, indexedDB: idb, scope: scope });
+        assertEq('a reload keeps the cache', (await untouched.getEntity('work', 'W-1')).value, { id: 'W-1' });
+        assertEq('the check creates no previous cache', idb.__databases.has('prks-offline-v2:K'), false);
+        const previous = mod.createPrksOfflineStore({ idb: idbApi, indexedDB: idb, dbName: 'prks-offline-v2:K' });
+        await previous.deleteEntity('work', 'W-1');
+        const reloaded = mod.createPrksOfflineStore({ idb: idbApi, indexedDB: idb, scope: scope });
+        assertEq('the previous cache drops the current one', await reloaded.getEntity('work', 'W-1'), null);
+        await new Promise(function (r) { setTimeout(r, 5); });
+        assertEq('and is consumed', idb.__databases.has('prks-offline-v2:K'), false);
     }
 
     /* ---- Library epoch (#629): a cache of an earlier Library is never read, and is dropped ---- */
