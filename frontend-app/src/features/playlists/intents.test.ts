@@ -376,6 +376,27 @@ describe('Playlist intents', () => {
     expect(choices).toEqual({ status: 'ready', choices: [{ id: 'W2', title: 'Add me' }] })
   })
 
+  it('sorts untitled addable videos by their shown fallback title', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksOfflineRuntimeState = () => 'online'
+    window.prksConsumeApiError = () => null
+    window.prksInferWorkSourceKind = () => 'video'
+    window.fetchWorks = vi.fn(async () => [
+      { id: 'W1', title: '' },
+      { id: 'W2', title: 'Zeno' },
+      { id: 'W3', title: 'Aristotle' },
+    ])
+    const loaded = await browserPlaylistIntents(owner(), 2).loadAddableVideos('PL-1', [])
+    expect(loaded).toEqual({
+      status: 'ready',
+      choices: [
+        { id: 'W3', title: 'Aristotle' },
+        { id: 'W1', title: '' },
+        { id: 'W2', title: 'Zeno' },
+      ],
+    })
+  })
+
   it('treats a failed catalogue as unavailable and an empty one as ready', async () => {
     window.prksTabContextOwnsEntityRoute = () => true
     window.prksOfflineRuntimeState = () => 'offline'

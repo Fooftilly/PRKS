@@ -4,7 +4,7 @@ import type { EditStatus } from '../../components/edit-status'
 import { pinnedEdits, type PinnedBase } from '../../sync/reconcile'
 import { holdPlaylistSave, syncPlaylistEditLeaveGuard, trackPlaylistEditForm } from './leave'
 import type { PlaylistFieldDraft } from './types'
-import { playlistTitleText } from './format'
+import { playlistTitleText, workTitleText } from './format'
 
 /** Owning TabContext fields Playlist intents need. Not a second route model. */
 export interface PlaylistIntentOwner {
@@ -411,7 +411,7 @@ export function browserPlaylistIntents(
           return infer(work) === 'video'
         })
         .map((work) => ({ id: String(work.id), title: String(work.title || '').trim() }))
-        .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
+        .sort((a, b) => workTitleText(a.title).localeCompare(workTitleText(b.title), undefined, { sensitivity: 'base' }))
       return { status: 'ready', choices }
     },
 
