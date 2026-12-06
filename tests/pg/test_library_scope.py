@@ -219,15 +219,15 @@ class WorkerFencingTests(ScopeTestCase):
         job_id, lease_id = self.job(self.lib_a, 1)
         worker = RequestContext.for_job(self.db, job_id, lease_id)
         assert worker is not None
-        self.run_sql("UPDATE prks.jobs SET state = 'cancelled', lease_id = NULL WHERE id = %s", (job_id,))
+        self.run_sql("UPDATE prks.jobs SET state = 'cancelled', lease_id = NULL, locked_by = NULL, locked_until = NULL, finished_at = now() WHERE id = %s", (job_id,))
         self.assertIsNone(RequestContext.for_job(self.db, job_id, lease_id))
         before = self.revisions()
         self.assert_refused(Refusal.NOT_AUTHENTICATED, lambda: library_command(self.db, worker, EDIT, bump("a1")))
-        # A finished job keeps its lease id but no longer acts.
+        # A finished job no longer acts.
         done_id, done_lease = self.job(self.lib_a, 1)
         done = RequestContext.for_job(self.db, done_id, done_lease)
         assert done is not None
-        self.run_sql("UPDATE prks.jobs SET state = 'succeeded' WHERE id = %s", (done_id,))
+        self.run_sql("UPDATE prks.jobs SET state = 'succeeded', lease_id = NULL, locked_by = NULL, locked_until = NULL, finished_at = now() WHERE id = %s", (done_id,))
         self.assert_refused(Refusal.NOT_AUTHENTICATED, lambda: library_command(self.db, done, EDIT, bump("a1")))
         self.assertEqual(self.revisions(), before)
 

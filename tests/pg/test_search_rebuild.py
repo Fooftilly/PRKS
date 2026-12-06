@@ -437,8 +437,8 @@ class FoldingTests(RebuildTestCase):
                          " AND state = 'queued' AND payload ? 'folding' IS FALSE AND id NOT IN"
                          " (SELECT id FROM prks.jobs WHERE kind = %s ORDER BY created_at LIMIT 1)",
                          (rebuild.KIND,))
-                self.sql("UPDATE prks.jobs SET state = 'running', lease_id = gen_random_uuid(),"
-                         " locked_until = now() + interval '1 hour',"
+                self.sql("UPDATE prks.jobs SET state = 'running', attempts = 1, lease_id = gen_random_uuid(),"
+                         " locked_by = 'test', locked_until = now() + interval '1 hour',"
                          " payload = payload || jsonb_build_object('folding', %s::text)"
                          " WHERE kind = %s", (folding, rebuild.KIND))
                 self.assertEqual(self.check(), queued)
@@ -446,8 +446,8 @@ class FoldingTests(RebuildTestCase):
     def test_a_running_rebuild_that_has_not_captured_a_folding_yet_suppresses_it(self) -> None:
         self.set_stored("rules=old;server=1")
         self.enqueue("search", "text")
-        self.sql("UPDATE prks.jobs SET state = 'running', lease_id = gen_random_uuid(),"
-                 " locked_until = now() + interval '1 hour' WHERE kind = %s", (rebuild.KIND,))
+        self.sql("UPDATE prks.jobs SET state = 'running', attempts = 1, lease_id = gen_random_uuid(),"
+                 " locked_by = 'test', locked_until = now() + interval '1 hour' WHERE kind = %s", (rebuild.KIND,))
         self.assertEqual(self.check(), [])
 
     def test_a_resume_under_a_changed_folding_walks_every_scope_again(self) -> None:

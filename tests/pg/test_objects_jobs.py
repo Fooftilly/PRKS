@@ -263,7 +263,7 @@ class FencingTests(ObjectJobsTestCase):
         self.claim(orphan.key, self.actor.library_id)
         self.enqueue(jobs.enqueue_cleanup)
         run = self.claimed(jobs.CLEANUP_KIND)
-        self.sql("UPDATE prks.jobs SET state = 'cancelled', lease_id = NULL WHERE id = %s", (run.job.id,))
+        self.sql("UPDATE prks.jobs SET state = 'cancelled', lease_id = NULL, locked_by = NULL, locked_until = NULL, finished_at = now() WHERE id = %s", (run.job.id,))
         with self.assertRaises(queue.LeaseLost):
             jobs.cleanup_pass(run, self.objects)
         self.assertTrue(self.stored(orphan.key.name))
@@ -534,8 +534,8 @@ class SchedulingTests(ObjectJobsTestCase):
         self.assertEqual(self.enqueue(jobs.schedule), [jobs.CLEANUP_KIND, jobs.SWEEP_KIND])
         run = self.claimed(jobs.CLEANUP_KIND)
         self.assertEqual(self.enqueue(jobs.schedule), [], "running and queued")
-        self.sql("UPDATE prks.jobs SET state = 'failed', lease_id = NULL, finished_at = now() WHERE id = %s",
-                 (run.job.id,))
+        self.sql("UPDATE prks.jobs SET state = 'failed', lease_id = NULL, locked_by = NULL, locked_until = NULL,"
+                 " finished_at = now() WHERE id = %s", (run.job.id,))
         self.assertEqual(self.enqueue(jobs.schedule), [jobs.CLEANUP_KIND], "a failed run is not active")
 
     def test_concurrent_schedulers_enqueue_each_kind_once(self) -> None:

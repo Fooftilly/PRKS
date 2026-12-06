@@ -117,7 +117,13 @@ class CommitTests(RestoreTestCase):
         self.sql("DELETE FROM prks.work_tags")
         queued = self.sql("INSERT INTO prks.jobs (library_id, library_epoch, kind) VALUES (%s, 1, 'test.kind') "
                           "RETURNING id", (self.actor.library_id,))[0]["id"]
+        running = self.sql("INSERT INTO prks.jobs (library_id, library_epoch, kind, state, attempts, lease_id,"
+                           " locked_by, locked_until) VALUES (%s, 1, 'test.kind', 'running', 1,"
+                           " gen_random_uuid(), 'w', now() + interval '1 hour') RETURNING id",
+                           (self.actor.library_id,))[0]["id"]
         result = self.restore(archive)
+        held = self.sql("SELECT state, lease_id, locked_by, locked_until FROM prks.jobs WHERE id = %s", (running,))
+        self.assertEqual(held, [{"state": "cancelled", "lease_id": None, "locked_by": None, "locked_until": None}])
         self.assertEqual(self.work_ids(), [kept_work])
         self.assertEqual(self.sql("SELECT title FROM prks.works WHERE id = %s", (kept_work,))[0]["title"],
                          "Created")
