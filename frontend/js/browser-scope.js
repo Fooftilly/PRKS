@@ -108,10 +108,11 @@
     });
 
     // Through the request coordinator (frontend/AGENTS.md transport boundary),
-    // never deduplicated or cached: each read is a fresh answer.
+    // never deduplicated or cached: each read is a fresh answer. The page keeps
+    // its first answer, so a brief disconnect gets the retries even offline.
     function defaultFetch(url, init) {
         if (typeof root.prksRequest !== 'function') return Promise.reject(new Error('the request coordinator is unavailable'));
-        return root.prksRequest(url, init, { dedupe: false });
+        return root.prksRequest(url, init, { dedupe: false, retryWhileOffline: true });
     }
 
     function defaultIndexedDB() {

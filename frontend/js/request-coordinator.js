@@ -706,7 +706,7 @@
             return !!PRKS_REQUEST_RETRY_STATUSES[status];
         }
 
-        async function performReadNetwork(href, fetchOptions, retryEnabled, controller, reportReachability) {
+        async function performReadNetwork(href, fetchOptions, retryEnabled, controller, reportReachability, retryOffline) {
             const signal = controller.signal;
             let attempt = 0;
             let lastError = null;
@@ -735,7 +735,8 @@
                     if (prksIsAbortError(err) || signal.aborted) throw makeAbortError();
                     lastError = err;
                     // A browser without a network fails a retry too, only later.
-                    if (retryEnabled && isRetryableNetworkError(err) && attempt < PRKS_REQUEST_RETRY_MAX && online()) {
+                    if (retryEnabled && isRetryableNetworkError(err) && attempt < PRKS_REQUEST_RETRY_MAX
+                        && (retryOffline || online())) {
                         counts.retries += 1;
                         attempt += 1;
                         const delay = jitteredDelay(PRKS_REQUEST_RETRY_DELAYS_MS[attempt - 1] || 750, random);
@@ -808,7 +809,8 @@
                     job.fetchOptions,
                     job.retryEnabled,
                     flight.controller,
-                    job.reportReachability
+                    job.reportReachability,
+                    job.retryOffline
                 );
                 // One bounded lifecycle per active *read flight*. A stalled
                 // stalled transports or retry sleeps may ignore AbortSignal, so cancelling
@@ -996,6 +998,7 @@
                     href: href,
                     fetchOptions: opts,
                     retryEnabled: retryEnabled,
+                    retryOffline: pol.retryWhileOffline === true,
                     reportReachability: reportReachability,
                     freshForMs: ttl,
                     cacheKey: cacheKey,
