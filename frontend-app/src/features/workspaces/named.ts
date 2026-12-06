@@ -186,9 +186,9 @@ export function duplicateName(name: string, taken: readonly string[]): string {
 }
 
 /** A record title as stored; a route's built-in title in the active language. */
-function tabLabel(tab: { readonly route: string; readonly title?: string }): string {
+function tabLabel(tab: { readonly route: string; readonly title?: string; readonly titleKind?: 'route' }): string {
   const title = tab.title?.trim() ?? ''
-  const builtIn = title ? defaultRouteLabelKind(tab.route, title) : 'loading'
+  const builtIn = tab.titleKind ?? (title ? defaultRouteLabelKind(tab.route, title) : 'loading')
   if (!builtIn) return title
   const meta = ROUTE_META[parseRoute(tab.route).name]
   return builtIn === 'route' ? meta.title : meta.loadingTitle

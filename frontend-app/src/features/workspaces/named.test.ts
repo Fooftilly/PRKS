@@ -94,6 +94,27 @@ describe('switchToNamedWorkspace', () => {
     }
   })
 
+  it('names a skipped tab stored with its route title in the active language', async () => {
+    const stored = serializePersistedWorkspace({
+      tabs: [
+        { id: 'tab-1', route: '#/folders', title: '' },
+        { id: 'tab-2', route: '#/works/W-1', title: 'Work', titleKind: 'route' },
+        { id: 'tab-3', route: '#/works/W-2', title: 'Work' },
+      ],
+      mainTabId: 'tab-1',
+    })!
+    const read = async () => makeNamedWorkspace('ws-abcd12', 'Thesis', stored, 1)
+    const missingRoutes = async () => ['#/works/W-1', '#/works/W-2']
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      const pseudo = await switchToNamedWorkspace('ws-abcd12', deps({ read, missingRoutes }))
+      expect(pseudo.status === 'switched' && pseudo.skipped[0]?.startsWith('⟦')).toBe(true)
+      expect(pseudo.status === 'switched' && pseudo.skipped[1]).toBe('Work')
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
+  })
+
   it('opens what still exists and reports the tabs it skipped', async () => {
     const d = deps({ missingRoutes: async () => ['#/works/W-1'] })
     expect(await switchToNamedWorkspace('ws-abcd12', d)).toEqual({ status: 'switched', skipped: ['Deleted paper'] })
