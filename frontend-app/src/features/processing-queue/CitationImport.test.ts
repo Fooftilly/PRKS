@@ -151,6 +151,23 @@ describe('CitationImport', () => {
     expect(wrapper.find('[data-citation-import-review]').exists()).toBe(false)
   })
 
+  it('repaints a local file error when the language changes', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => answer(200, PREVIEW)))
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      const wrapper = mount(CitationImport)
+      await choose(wrapper, 'cafe.bib', new Uint8Array([0x40, 0xe9]))
+      expect(wrapper.get('[data-citation-import-error]').text()).toContain('⟦')
+      window.prksI18n!.setPreference('en')
+      await flushPromises()
+      expect(wrapper.get('[data-citation-import-error]').text()).toBe(
+        'cafe.bib is not UTF-8 text. Save it as UTF-8 and choose it again. Nothing was imported.')
+      wrapper.unmount()
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
+  })
+
   it('retries an import PRKS did not confirm with the same key and choice', async () => {
     for (const reply of [() => { throw new TypeError('offline') }, () => answer(502, {}), () => answer(200, { created: 'x' })]) {
       let lost = true

@@ -398,7 +398,7 @@ defineExpose({ openFor, prepare })
               autocomplete="off"
               :disabled="row.style === 'none'"
               :readonly="busy"
-              :title="t('pageLabels.startHint', { max: MAX_FIRST_NUMBER })"
+              :title="t('pageLabels.startHint', { max: String(MAX_FIRST_NUMBER) })"
             >
           </div>
           <PrksButton

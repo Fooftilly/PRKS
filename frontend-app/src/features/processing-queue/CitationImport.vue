@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { t } from '../../i18n'
+import { t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { computed, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
@@ -31,7 +31,8 @@ const picker = ref<HTMLInputElement | null>(null)
 const loaded = ref<Loaded | null>(null)
 const chosen = ref<Set<number>>(new Set())
 const busy = ref<'' | 'reading' | 'importing'>('')
-const error = ref('')
+const error = ref<string | LiveText>('')
+const errorText = computed(() => (typeof error.value === 'function' ? error.value() : error.value))
 const created = ref<{ workId: string; title: string }[]>([])
 /** Entries any import from this review refused as duplicates; they stay unchosen until a file is read again. */
 const conflicts = ref<Map<number, ImportConflict>>(new Map())
@@ -54,7 +55,7 @@ function blocked(entry: ImportEntry): boolean {
   return entry.duplicate != null || entry.duplicate_of_entry != null || conflicts.value.has(entry.number)
 }
 
-function message(caught: unknown, fallback: string): string {
+function message(caught: unknown, fallback: LiveText): string | LiveText {
   return caught instanceof PrksApiError && caught.status > 0 && caught.message ? caught.message : fallback
 }
 
@@ -99,16 +100,16 @@ async function picked(event: Event): Promise<void> {
   try {
     const text = await readUtf8(file)
     if (text === null) {
-      error.value = t('processing.citation.notUtf8', { file: file.name })
+      error.value = () => t('processing.citation.notUtf8', { file: file.name })
       return
     }
     const format = importFormat(file.name)
     const preview = await previewImport(format, text)
     loaded.value = { filename: file.name, format, text, preview }
     chosen.value = new Set(preview.entries.filter((entry) => !blocked(entry)).map((entry) => entry.number))
-    if (!preview.entries.length && !preview.errors.length) error.value = t('processing.citation.noEntries', { file: file.name })
+    if (!preview.entries.length && !preview.errors.length) error.value = () => t('processing.citation.noEntries', { file: file.name })
   } catch (caught) {
-    error.value = message(caught, t('processing.citation.needsConnection'))
+    error.value = message(caught, () => t('processing.citation.needsConnection'))
   } finally {
     busy.value = ''
   }
@@ -140,13 +141,13 @@ async function runImport(): Promise<void> {
     if (refused(caught)) {
       // A refused retry proves the first request failed only when the refusal came after the key lookup.
       if (attempt !== unconfirmed.value || caught.code === 'IMPORT_DUPLICATE') unconfirmed.value = null
-      error.value = caught.message || t('processing.citation.refused')
+      error.value = caught.message || (() => t('processing.citation.refused'))
       if (caught.code === 'IMPORT_DUPLICATE' && Array.isArray(caught.detail)) {
         markConflicts(caught.detail as ImportConflict[])
       }
     } else {
       unconfirmed.value = attempt
-      error.value = t('processing.citation.unconfirmed')
+      error.value = () => t('processing.citation.unconfirmed')
     }
   } finally {
     busy.value = ''
@@ -201,7 +202,7 @@ function byline(entry: ImportEntry): string {
       >
     </div>
     <p class="meta-row">{{ t('processing.citation.help') }}</p>
-    <PrksInlineMessage v-if="error" tone="error" status data-citation-import-error>{{ error }}</PrksInlineMessage>
+    <PrksInlineMessage v-if="errorText" tone="error" status data-citation-import-error>{{ errorText }}</PrksInlineMessage>
     <ul v-if="created.length" class="prks-citation-import__created" data-citation-import-created aria-live="polite">
       <I18nText v-for="work in created" :key="work.workId" tag="li" class="meta-row" keypath="processing.citation.imported">
         <template #work><a :href="`#/works/${encodeURIComponent(work.workId)}`">{{ work.title || t('processing.citation.aWork') }}</a></template>

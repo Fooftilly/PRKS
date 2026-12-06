@@ -148,7 +148,7 @@ function worksFrom(record: Record<string, unknown>): PersonWorkItem[] {
     if (!id) continue
     out.push({
       id,
-      title: text(work.title).trim() || t('common.untitled'),
+      title: text(work.title).trim(),
       roleType: text(work.role_type).trim() || 'Linked',
       orderIndex: text(work.order_index) || '0',
       subtitle: text(work.subtitle || work.credit_name),

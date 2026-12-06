@@ -224,7 +224,7 @@ async function onSave(): Promise<void> {
   const identity = viewIdentity()
   if (!current || !identity) return
   if (!draft.value.title.trim()) {
-    status.value = { kind: 'error', message: t('playlists.detail.titleRequired') }
+    status.value = { kind: 'error', message: () => t('playlists.detail.titleRequired') }
     return
   }
   const draftSnapshot = { ...draft.value }

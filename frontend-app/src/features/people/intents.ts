@@ -1,4 +1,4 @@
-import { t } from '../../i18n'
+import { t, type LiveText } from '../../i18n'
 import type { InjectionKey } from 'vue'
 import type { PersonFieldDraft } from './types'
 
@@ -27,7 +27,7 @@ export interface PeopleIntentOwner {
 
 export interface PersonSaveResult {
   ok: boolean
-  message: string
+  message: string | LiveText
 }
 
 export interface PeopleIntents {
@@ -149,7 +149,7 @@ export function browserPeopleIntents(
 
     async saveProfile(personId, draft, baseline, groupIds, baselineGroupIds, session, generation) {
       const save = window.savePersonProfileDraft
-      if (typeof save !== 'function') return { ok: false, message: t('people.detail.couldNotSave') }
+      if (typeof save !== 'function') return { ok: false, message: () => t('people.detail.couldNotSave') }
       return save(owner, personId, draft, baseline, groupIds, baselineGroupIds, session, generation)
     },
 
