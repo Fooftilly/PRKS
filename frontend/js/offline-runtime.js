@@ -3472,6 +3472,9 @@
                      * it, and one that could not be deleted is served by no read
                      * before the retry. */
                     for (const workId of members || []) {
+                        /* The detail may be older than a move out of this playlist. */
+                        const work = await store.getEntity('work', workId).catch(function () { return null; });
+                        if (work && work.value && (work.value.playlist_id || null) !== id) continue;
                         if (!await dropUnprovenEntity('work', workId)) worksDropped = false;
                     }
                     if (members && members.size) {
