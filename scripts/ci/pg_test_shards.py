@@ -4,13 +4,14 @@
 Shards balance the measured seconds of each module in
 ``pg_module_seconds.json``. A module without a measure counts as the median.
 Refresh the measures from the downloaded logs of all shards of one Test Gate
-run: ``pg_test_shards.py --refresh job1.log job2.log ...``.
+run: ``cat job*.log | pg_test_shards.py --refresh``.
 """
 import argparse
 import datetime
 import json
 import re
 import statistics
+import sys
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parents[2] / "tests" / "pg"
@@ -18,6 +19,7 @@ SECONDS = Path(__file__).with_name("pg_module_seconds.json")
 SHARD = re.compile(r"^([1-9][0-9]*)/([1-9][0-9]*)$")
 LOG_LINE = re.compile(r"^\ufeff?(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{1,6})\d*Z (.*)$")
 CASE = re.compile(r"\((tests\.pg\.[\w.]+)\.\w+\.\w+\) \.\.\. ")
+RAN = re.compile(r"^Ran \d+ tests? in ")
 
 
 def discover_modules(root=TESTS):
@@ -67,13 +69,18 @@ def module_seconds(lines):
     """Seconds per module from timestamped ``unittest -v`` lines.
 
     A case's time runs from the previous case line to its own, so a module
-    also carries its class setup.
+    also carries its class setup. A ``Ran N tests`` line ends one log.
     """
     seconds = {}
     previous = None
     for line in lines:
         stamped = LOG_LINE.match(line)
-        case = CASE.search(stamped[2]) if stamped else None
+        if stamped is None:
+            continue
+        if RAN.match(stamped[2]):
+            previous = None
+            continue
+        case = CASE.search(stamped[2])
         if case is None:
             continue
         at = datetime.datetime.fromisoformat(stamped[1])
@@ -83,11 +90,8 @@ def module_seconds(lines):
     return seconds
 
 
-def refresh(logs, path=SECONDS):
-    seconds = {}
-    for log in logs:
-        with open(log, encoding="utf-8", errors="replace") as lines:
-            seconds.update(module_seconds(lines))
+def refresh(lines, path=SECONDS):
+    seconds = module_seconds(lines)
     if not seconds:
         raise ValueError("No PostgreSQL test cases in the logs")
     rounded = {name: max(round(value, 1), 0.1) for name, value in sorted(seconds.items())}
@@ -98,11 +102,11 @@ def main():
     parser = argparse.ArgumentParser()
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--shard")
-    action.add_argument("--refresh", nargs="+", metavar="LOG")
+    action.add_argument("--refresh", action="store_true", help="read shard logs from stdin")
     args = parser.parse_args()
     if args.refresh:
         try:
-            refresh(args.refresh)
+            refresh(sys.stdin)
         except ValueError as exc:
             parser.error(str(exc))
         return

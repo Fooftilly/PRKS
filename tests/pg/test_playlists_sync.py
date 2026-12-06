@@ -23,7 +23,8 @@ from backend.sync.families import Environment, FamilyHandler
 from backend.sync.handlers import playlist as playlist_handlers
 from backend.sync.handlers import work_lifecycle
 from tests.pg.test_playlists import PlaylistTestCase
-from tests.pg.test_works_sync import RecreatedWorkTests, SyncTestCase, create_payload
+from tests.pg import test_works_sync
+from tests.pg.test_works_sync import SyncTestCase, create_payload
 from tests.narrowing import require
 from backend.domain.organization import playlist_commands
 from backend.domain.works import work_commands
@@ -325,7 +326,8 @@ class CreateWorkFilingTests(PlaylistSyncTestCase):
 
 
 class RecreatedListedWorkTests(PlaylistSyncTestCase):
-    recreate = RecreatedWorkTests.recreate
+    # Importing the class itself would run its tests in this module too.
+    recreate = test_works_sync.RecreatedWorkTests.recreate
 
     def test_a_listed_work_delete_tombstones_its_membership(self) -> None:
         playlist_id, work_id = self.create_playlist("A"), generate("W")

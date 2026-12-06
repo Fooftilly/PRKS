@@ -57,7 +57,8 @@ class PGHelperShardsTests(unittest.TestCase):
         lines = [
             "\ufeff2026-12-06T17:24:44.0000000Z test_x (tests.pg.test_one.OneTests.test_x) ... ok",
             "2026-12-06T17:24:46.5000000Z test_y (tests.pg.test_one.OneTests.test_y) ... ok",
-            "2026-12-06T17:24:47.0000000Z Ran 3 tests",
-            "2026-12-06T17:24:50.0000000Z test_z (tests.pg.sub.test_two.TwoTests.test_z) ... ok",
+            "2026-12-06T17:24:47.0000000Z Ran 2 tests in 3.000s",
+            "2026-12-06T17:24:40.0000000Z test_z (tests.pg.sub.test_two.TwoTests.test_z) ... ok",
+            "2026-12-06T17:24:43.5000000Z test_w (tests.pg.sub.test_two.TwoTests.test_w) ... ok",
         ]
         self.assertEqual(module_seconds(lines), {"tests.pg.test_one": 2.5, "tests.pg.sub.test_two": 3.5})
