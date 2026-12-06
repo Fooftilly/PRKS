@@ -13,6 +13,7 @@ from backend.domain.organization import folder_rules, playlist_rules, tag_rules
 from backend.domain.people import group_rules
 from backend.domain.research import argument_rules, concept_rules, position_rules
 from backend.domain.research import rules as research_rules
+from backend.domain.works import lifecycle_rules, metadata_rules
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -85,6 +86,12 @@ def identity():
         "payload": {"name": "Kept", "aliases": [value]} if field == "alias" else {"name": value, "aliases": []}}
 
 
+WORK_CREATE = {
+    "title": "T", "status": "", "doc_type": "", "abstract": "", "author_text": "", "year": "",
+    "published_date": "", "urldate": "", "private_notes": "", "thumb_url": "", "folder_id": "",
+    "playlist_id": "", "roles": [], "source": {"kind": "video", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
+}
+
 # Each operation, the server validator it reaches, and its text fields.
 OPERATIONS = [
     (create(folder_rules.validate_create, "CREATE_FOLDER", "F",
@@ -117,6 +124,11 @@ OPERATIONS = [
      {"name": 200, "main_text": 100_000}, "chars"),
     (set_field(argument_rules.validate_field, "SET_ARGUMENT_FIELD", "A"),
      {"name": 200, "main_text": 100_000}, "chars"),
+    (create(lambda op: lifecycle_rules.canonical_create_payload(op["payload"]), "CREATE_WORK", "W", WORK_CREATE),
+     {"title": 64 * 1024, "abstract": 1024 * 1024, "author_text": 64 * 1024}, "bytes"),
+    (create(lambda op: lifecycle_rules.canonical_create_payload(op["payload"]), "CREATE_WORK", "W", WORK_CREATE),
+     # Unlimited fields: 0 only selects the whitespace and control-character values.
+     {"year": 50, "published_date": 40, "urldate": 0, "private_notes": 0, "thumb_url": 0}, "chars"),
 ]
 
 
@@ -165,6 +177,9 @@ class FieldLimitsTests(unittest.TestCase):
                          "description": rule(research_rules.POSITION_DESCRIPTION_MAX, "chars", "raw", plain=True)},
             "argument": {"name": rule(research_rules.ARGUMENT_NAME_MAX, "chars", "words", True, True),
                          "main_text": rule(research_rules.ARGUMENT_TEXT_MAX, "chars", "raw", plain=True)},
+            "work": {field: rule(metadata_rules.SYNCED_FIELDS[field],
+                                 "bytes" if field in metadata_rules.BYTE_LIMITED_FIELDS else "chars", "strip")
+                     for field in ("title", "abstract", "author_text", "year", "published_date")},
         })
 
     def test_every_limited_text_field_is_a_server_field(self):

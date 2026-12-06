@@ -972,6 +972,8 @@
     const TEXT_UNSAVABLE = 'This text contains characters that cannot be saved. Remove them.';
     /** @type {(max: number, required?: boolean) => PrksFieldRule} */
     const bytesRule = (max, required) => Object.freeze({ max, unit: 'bytes', read: 'strip', required: !!required, plain: false });
+    /** @type {(max: number) => PrksFieldRule} */
+    const charsRule = max => Object.freeze({ max, unit: 'chars', read: 'strip', required: false, plain: false });
     /** @type {(max: number, read: PrksFieldRule['read']) => PrksFieldRule} */
     const nameRule = (max, read) => Object.freeze({ max, unit: 'chars', read, required: true, plain: true });
     /** @type {(max: number, plain: boolean) => PrksFieldRule} */
@@ -986,6 +988,10 @@
         'concept-field': { description: textRule(100000, false) },
         position: { name: nameRule(240, 'words'), description: textRule(100000, true) },
         argument: { name: nameRule(200, 'words'), main_text: textRule(100000, true) },
+        work: {
+            title: bytesRule(64 * 1024), abstract: bytesRule(1024 * 1024), author_text: bytesRule(64 * 1024),
+            year: charsRule(50), published_date: charsRule(40),
+        },
     });
     /** @type {Readonly<Record<string, string>>} */
     const LIMITED_OPERATIONS = Object.freeze({
@@ -996,6 +1002,7 @@
         CREATE_CONCEPT: 'concept', SET_CONCEPT_IDENTITY: 'concept', SET_CONCEPT_FIELD: 'concept-field',
         CREATE_POSITION: 'position', SET_POSITION_FIELD: 'position',
         CREATE_ARGUMENT: 'argument', SET_ARGUMENT_FIELD: 'argument',
+        CREATE_WORK: 'work',
     });
 
     /**
@@ -1490,6 +1497,10 @@
             !portraitUrlAccepted(payload.image_url)) return PORTRAIT_URL_INVALID;
         if (operation === 'SET_PERSON_METADATA_FIELD' && payload.field === 'image_url' &&
             typeof payload.value === 'string' && !portraitUrlAccepted(payload.value)) return PORTRAIT_URL_INVALID;
+        if (operation === 'CREATE_WORK' &&
+            Object.values(payload).some(value => typeof value === 'string' && value.indexOf('\0') !== -1)) {
+            return TEXT_UNSAVABLE;
+        }
         const family = LIMITED_OPERATIONS[operation];
         const rules = family ? FIELD_LIMITS[family] : undefined;
         if (!rules) return null;
