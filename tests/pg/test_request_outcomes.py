@@ -26,6 +26,7 @@ class RequestOutcomeTests(ServerApiTestCase):
         return [row["title"] for row in self.sql("SELECT title FROM prks.works ORDER BY title")]
 
     def stored_files(self) -> int:
+        assert self.storage is not None
         return sum(len(files) for _dir, _dirs, files in os.walk(self.storage.pdfs_dir))
 
     def test_a_lost_answer_is_answered_again_and_creates_once(self) -> None:
