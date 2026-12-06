@@ -62,3 +62,17 @@ class PGHelperShardsTests(unittest.TestCase):
             "2026-12-06T17:24:43.5000000Z test_w (tests.pg.sub.test_two.TwoTests.test_w) ... ok",
         ]
         self.assertEqual(module_seconds(lines), {"tests.pg.test_one": 2.5, "tests.pg.sub.test_two": 3.5})
+
+    def test_a_docstring_case_is_timed_to_its_result_in_its_own_module(self):
+        lines = [
+            "2026-12-06T17:24:44.0000000Z test_x (tests.pg.test_one.OneTests.test_x) ... ok",
+            "2026-12-06T17:24:44.1000000Z test_d (tests.pg.test_two.TwoTests.test_d)",
+            "2026-12-06T17:24:46.0000000Z A case with a docstring. ... ok",
+            "2026-12-06T17:24:47.0000000Z test_y (tests.pg.test_three.ThreeTests.test_y) ... ok",
+        ]
+        self.assertEqual(module_seconds(lines), {
+            "tests.pg.test_one": 0.0, "tests.pg.test_two": 2.0, "tests.pg.test_three": 1.0})
+
+    def test_a_log_with_one_case_still_names_its_module(self):
+        lines = ["2026-12-06T17:24:44.0000000Z test_x (tests.pg.test_one.OneTests.test_x) ... ok"]
+        self.assertEqual(module_seconds(lines), {"tests.pg.test_one": 0.0})

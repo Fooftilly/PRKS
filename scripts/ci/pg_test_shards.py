@@ -4,7 +4,7 @@
 Shards balance the measured seconds of each module in
 ``pg_module_seconds.json``. A module without a measure counts as the median.
 Refresh the measures from the downloaded logs of all shards of one Test Gate
-run: ``cat job*.log | pg_test_shards.py --refresh``.
+run: ``cat job*.log | python scripts/ci/pg_test_shards.py --refresh``.
 """
 import argparse
 import datetime
@@ -18,7 +18,8 @@ TESTS = Path(__file__).resolve().parents[2] / "tests" / "pg"
 SECONDS = Path(__file__).with_name("pg_module_seconds.json")
 SHARD = re.compile(r"^([1-9][0-9]*)/([1-9][0-9]*)$")
 LOG_LINE = re.compile(r"^\ufeff?(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{1,6})\d*Z (.*)$")
-CASE = re.compile(r"\((tests\.pg\.[\w.]+)\.\w+\.\w+\) \.\.\. ")
+CASE = re.compile(r"^\w+ \((tests\.pg\.[\w.]+)\.\w+\.\w+\)")
+DONE = re.compile(r" \.\.\. \S")
 RAN = re.compile(r"^Ran \d+ tests? in ")
 
 
@@ -68,11 +69,14 @@ def shard_modules(modules, index, total, seconds=None):
 def module_seconds(lines):
     """Seconds per module from timestamped ``unittest -v`` lines.
 
-    A case's time runs from the previous case line to its own, so a module
-    also carries its class setup. A ``Ran N tests`` line ends one log.
+    A case's time runs from the previous case's result to its own, so a
+    module also carries its class setup. A case with a docstring prints its
+    name on one line and its result on the next. A ``Ran N tests`` line ends
+    one log; the first case of a log has no measured time.
     """
     seconds = {}
     previous = None
+    module = None
     for line in lines:
         stamped = LOG_LINE.match(line)
         if stamped is None:
@@ -80,13 +84,15 @@ def module_seconds(lines):
         if RAN.match(stamped[2]):
             previous = None
             continue
-        case = CASE.search(stamped[2])
-        if case is None:
+        case = CASE.match(stamped[2])
+        if case is not None:
+            module = case[1]
+        if module is None or DONE.search(stamped[2]) is None:
             continue
         at = datetime.datetime.fromisoformat(stamped[1])
-        if previous is not None:
-            seconds[case[1]] = seconds.get(case[1], 0.0) + (at - previous).total_seconds()
-        previous = at
+        elapsed = 0.0 if previous is None else (at - previous).total_seconds()
+        seconds[module] = seconds.get(module, 0.0) + elapsed
+        previous, module = at, None
     return seconds
 
 
