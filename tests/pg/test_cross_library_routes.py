@@ -345,8 +345,7 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
         "annotations_json": "[]", "canonical_annotation_set_revision": 1}),
     "POST /api/works/{work_id}/annotations/adopt": Case(path={"work_id": "@paper"},
                                                        body={"viewer_annotations": []}),
-    "POST /api/works/{work_id}/pdf": Case(path={"work_id": "@paper"}, body={
-        "file_b64": base64.b64encode(pdf_bytes("Xlib replacement")).decode()}),
+    "POST /api/works/{work_id}/pdf": Case(path={"work_id": "@paper"}, body=pdf_bytes("Xlib replacement")),
     "GET /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
     "HEAD /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
     "POST /api/citations": Case(body={"work_ids": ["@work"], "format": "csl-json"}, shows="@work.name"),
@@ -497,6 +496,8 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "POST /api/client-errors": {"body.request_id": "the browser's own request id, stored nowhere"},
     "POST /api/request-outcomes/{request_key}/close": {"path.request_key": _REQUEST_KEY},
     "POST /api/works": {"body.provider_id": "the video provider's id of the video"},
+    "POST /api/works/{work_id}/pdf": {"query.materialized_annotation_set_revision": "a revision of the Work's own set",
+                                      "query.keep_page_labels": "a flag"},
 }
 
 

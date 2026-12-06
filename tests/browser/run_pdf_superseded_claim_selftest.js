@@ -55,10 +55,9 @@ function harness(revisions, saveCopy) {
         liveAnnotationViewer: () => ({
             saveCopy: saveCopy || (async () => new Uint8Array([37, 80, 68, 70]).buffer),
         }),
-        arrayBufferToBase64: () => 'JVBERg==',
         managedPdfApiPath: () => '',
         prksRequest: async (url, init) => {
-            requests.push({ url, body: JSON.parse(init.body) });
+            requests.push({ url, init });
             return { ok: false, status: 500, json: async () => ({}) };
         },
     };
@@ -108,8 +107,9 @@ async function aCurrentClaimIsSent() {
     const { ctx, requests } = harness({ ack: 2, snapshot: 1 });
     assert.equal(await rejection(ctx.exportAndPersistPdfCopy(2)), 'PDF save failed (500)');
     assert.equal(requests.length, 1);
-    assert.equal(requests[0].url, '/api/works/W-1/pdf');
-    assert.equal(requests[0].body.materialized_annotation_set_revision, 2);
+    assert.equal(requests[0].url, '/api/works/W-1/pdf?materialized_annotation_set_revision=2');
+    assert.equal(requests[0].init.headers['Content-Type'], 'application/pdf');
+    assert.deepEqual(new Uint8Array(requests[0].init.body), new Uint8Array([37, 80, 68, 70]));
 }
 
 async function theStaleErrorNamesItsClaim() {
