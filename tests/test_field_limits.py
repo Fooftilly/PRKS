@@ -10,7 +10,7 @@ import subprocess
 import unittest
 
 from backend.domain.organization import folder_rules, playlist_rules, tag_rules
-from backend.domain.people import group_rules
+from backend.domain.people import group_rules, role_rules
 from backend.domain.research import argument_rules, concept_rules, position_rules
 from backend.domain.research import rules as research_rules
 from backend.domain.works import lifecycle_rules, metadata_rules
@@ -80,6 +80,12 @@ def set_field(validate, operation, prefix):
         "payload": {"field": field, "value": value}}
 
 
+def credit():
+    return "CREATE_WORK", lambda op: lifecycle_rules.canonical_create_payload(op["payload"]), lambda _field, value: {
+        "operation": "CREATE_WORK", "entity_id": entity("W"), "base_revision": None,
+        "payload": dict(WORK_CREATE, roles=[{"person_id": entity("P"), "role_type": "Author", "credit_name": value}])}
+
+
 def identity():
     return "SET_CONCEPT_IDENTITY", concept_rules.validate_identity, lambda field, value: {
         "operation": "SET_CONCEPT_IDENTITY", "entity_id": entity("C"), "base_revision": 1,
@@ -128,7 +134,10 @@ OPERATIONS = [
      {"title": 64 * 1024, "abstract": 1024 * 1024, "author_text": 64 * 1024}, "bytes"),
     (create(lambda op: lifecycle_rules.canonical_create_payload(op["payload"]), "CREATE_WORK", "W", WORK_CREATE),
      # Unlimited fields: 0 only selects the whitespace and control-character values.
-     {"year": 50, "published_date": 40, "urldate": 0, "private_notes": 0, "thumb_url": 0}, "chars"),
+     {"year": 50, "published_date": 40, "urldate": 0, "private_notes": 0}, "chars"),
+    (create(lambda op: lifecycle_rules.canonical_create_payload(op["payload"]), "CREATE_WORK", "W", WORK_CREATE),
+     {"thumb_url": lifecycle_rules.MAX_THUMB_URL_BYTES}, "bytes"),
+    (credit(), {"credit_name": role_rules.MAX_CREDIT_NAME_BYTES}, "bytes"),
 ]
 
 
@@ -179,7 +188,9 @@ class FieldLimitsTests(unittest.TestCase):
                          "main_text": rule(research_rules.ARGUMENT_TEXT_MAX, "chars", "raw", plain=True)},
             "work": {field: rule(metadata_rules.SYNCED_FIELDS[field],
                                  "bytes" if field in metadata_rules.BYTE_LIMITED_FIELDS else "chars", "strip")
-                     for field in ("title", "abstract", "author_text", "year", "published_date")},
+                     for field in ("title", "abstract", "author_text", "year", "published_date")}
+            | {"thumb_url": rule(lifecycle_rules.MAX_THUMB_URL_BYTES, "bytes", "raw"),
+               "credit_name": rule(role_rules.MAX_CREDIT_NAME_BYTES, "bytes", "raw")},
         })
 
     def test_every_limited_text_field_is_a_server_field(self):

@@ -63,6 +63,9 @@ _STRING_FIELDS = (
 )
 
 
+MAX_THUMB_URL_BYTES = 2048
+
+
 def _string_field(value: object) -> str:
     if value is None:
         return ""
@@ -135,8 +138,7 @@ def canonical_create_payload(payload: object) -> dict[str, Any]:
             "credit_name": credit,
         })
     out["roles"] = normalized_roles
-    # Bound thumb_url like other small strings — no network fetch on create.
-    if len(out["thumb_url"].encode("utf-8")) > 2048:
+    if len(out["thumb_url"].encode("utf-8")) > MAX_THUMB_URL_BYTES:
         raise ValueError("INVALID_ENVELOPE")
     return out
 
