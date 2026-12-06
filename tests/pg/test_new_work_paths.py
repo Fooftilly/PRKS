@@ -54,7 +54,8 @@ class NewWorkPathTests(QueueTestCase, SyncTestCase):
         self.assertEqual(self.stored(self.by_import("   "))["title"], "scan")
 
     def test_a_value_the_metadata_edit_refuses_is_refused_by_every_path(self) -> None:
-        for field, value in (("year", "1" * 51), ("title", "t" * (64 * 1024 + 1)), ("author_text", "a\x00b")):
+        for field, value in (("year", "1" * 51), ("title", "t" * (64 * 1024 + 1)), ("author_text", "a\x00b"),
+                             ("private_notes", "p" * (64 * 1024 + 1))):
             with self.subTest(field=field):
                 before = (self.count("works"), self.names())
                 fields = {"title": "Work", field: value}
@@ -70,3 +71,13 @@ class NewWorkPathTests(QueueTestCase, SyncTestCase):
                     self.edit(item["id"], item["revision"], fields)
                 self.assertEqual(self.count("works"), before[0])
                 self.assertEqual(self.names() - before[1], {str(self.row(item["id"])["object_locator"])})
+
+    def test_a_research_note_the_note_edit_refuses_is_refused(self) -> None:
+        before = self.count("works")
+        for value in ("a\x01b", "a\x00b"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                works_fixtures.add_work(self.db, self.ctx, self.storage, "Work", text_content=value)
+        self.assertEqual(self.count("works"), before)
+        work_id = works_fixtures.add_work(self.db, self.ctx, self.storage, "Work", text_content="  line\n\tnext  ")
+        self.assertEqual(require(work_commands.detail(self.db, self.ctx, work_id))["text_content"],
+                         "  line\n\tnext  ")

@@ -993,7 +993,7 @@
         work: {
             title: bytesRule(64 * 1024), abstract: bytesRule(1024 * 1024), author_text: bytesRule(64 * 1024),
             year: charsRule(50), published_date: charsRule(40), thumb_url: rawBytesRule(2048),
-            credit_name: rawBytesRule(500),
+            credit_name: rawBytesRule(500), private_notes: bytesRule(64 * 1024),
         },
     });
     /** @type {Readonly<Record<string, string>>} */

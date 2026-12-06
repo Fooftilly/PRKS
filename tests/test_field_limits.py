@@ -13,7 +13,7 @@ from backend.domain.organization import folder_rules, playlist_rules, tag_rules
 from backend.domain.people import group_rules, role_rules
 from backend.domain.research import argument_rules, concept_rules, position_rules
 from backend.domain.research import rules as research_rules
-from backend.domain.works import lifecycle_rules, metadata_rules
+from backend.domain.works import lifecycle_rules, metadata_rules, note_rules
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -131,10 +131,11 @@ OPERATIONS = [
     (set_field(argument_rules.validate_field, "SET_ARGUMENT_FIELD", "A"),
      {"name": 200, "main_text": 100_000}, "chars"),
     (create(lambda op: lifecycle_rules.canonical_create_payload(op["payload"]), "CREATE_WORK", "W", WORK_CREATE),
-     {"title": 64 * 1024, "abstract": 1024 * 1024, "author_text": 64 * 1024}, "bytes"),
+     {"title": 64 * 1024, "abstract": 1024 * 1024, "author_text": 64 * 1024,
+      "private_notes": note_rules.MAX_PRIVATE_NOTE_UTF8_BYTES}, "bytes"),
     (create(lambda op: lifecycle_rules.canonical_create_payload(op["payload"]), "CREATE_WORK", "W", WORK_CREATE),
      # Unlimited fields: 0 only selects the whitespace and control-character values.
-     {"year": 50, "published_date": 40, "urldate": 0, "private_notes": 0}, "chars"),
+     {"year": 50, "published_date": 40, "urldate": 0}, "chars"),
     (create(lambda op: lifecycle_rules.canonical_create_payload(op["payload"]), "CREATE_WORK", "W", WORK_CREATE),
      {"thumb_url": lifecycle_rules.MAX_THUMB_URL_BYTES}, "bytes"),
     (credit(), {"credit_name": role_rules.MAX_CREDIT_NAME_BYTES}, "bytes"),
@@ -190,7 +191,8 @@ class FieldLimitsTests(unittest.TestCase):
                                  "bytes" if field in metadata_rules.BYTE_LIMITED_FIELDS else "chars", "strip")
                      for field in ("title", "abstract", "author_text", "year", "published_date")}
             | {"thumb_url": rule(lifecycle_rules.MAX_THUMB_URL_BYTES, "bytes", "raw"),
-               "credit_name": rule(role_rules.MAX_CREDIT_NAME_BYTES, "bytes", "raw")},
+               "credit_name": rule(role_rules.MAX_CREDIT_NAME_BYTES, "bytes", "raw"),
+               "private_notes": rule(note_rules.MAX_PRIVATE_NOTE_UTF8_BYTES, "bytes", "strip")},
         })
 
     def test_every_limited_text_field_is_a_server_field(self):

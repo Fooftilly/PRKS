@@ -46,9 +46,9 @@ _EXISTS: LiteralString = "SELECT 1 FROM prks.works WHERE library_id = %(library_
 
 def new_work(work_id: str, fields: dict[str, Any], identity: dict[str, Any]) -> commands.NewWork:
     """The Work ``CREATE_WORK`` writes, as Work, Manifestation and stream Asset."""
-    from backend.domain.works import new_work as rules
+    from backend.domain.works import new_work as creation
 
-    created = rules.new_work_fields(**{name: fields[name] for name in (
+    created = creation.new_work_fields(**{name: fields[name] for name in (
         "title", "status", "abstract", "author_text", "doc_type", "year", "published_date", "urldate",
         "private_notes")})
     asset = commands.NewAsset(
@@ -56,7 +56,7 @@ def new_work(work_id: str, fields: dict[str, Any], identity: dict[str, Any]) -> 
                                provider_id=identity["provider_id"]),
         thumb_url=(fields["thumb_url"] or "").strip() or None,
     )
-    return rules.record(created, asset=asset, work_id=work_id)
+    return creation.record(created, asset=asset, work_id=work_id)
 
 
 def apply_create(scope: LibraryScope, op: dict[str, Any], received_at: datetime,

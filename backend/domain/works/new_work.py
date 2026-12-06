@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from backend.domain.works import metadata_rules
+from backend.domain.works import metadata_rules, note_rules
 
 #: The fields of a new Work and their defaults.
 NEW_WORK_DEFAULTS: dict[str, Any] = {
@@ -25,6 +25,7 @@ UNTITLED = "Untitled"
 _BIBLIOGRAPHIC = ("year", "published_date", "edition", "publisher", "location", "journal", "volume",
                   "issue", "pages", "isbn", "doi")
 _TEXT = ("title", "abstract", "author_text", *_BIBLIOGRAPHIC)
+_NOTES = {"text_content": note_rules.RESEARCH_OPERATION, "private_notes": note_rules.PRIVATE_OPERATION}
 
 
 def new_work_fields(**fields: Any) -> dict[str, Any]:
@@ -42,6 +43,12 @@ def check(fields: dict[str, Any]) -> None:
     for name, value in fields.items():
         if isinstance(value, str) and "\x00" in value:
             raise ValueError("%s cannot contain NUL" % name)
+        if name in _NOTES:
+            try:
+                note_rules.validate_text(_NOTES[name], _note(name, value))
+            except ValueError:
+                raise ValueError("%s is too long or contains invalid characters" % name) from None
+            continue
         if name not in metadata_rules.SYNCED_FIELDS or name == "doc_type":
             continue
         if not metadata_rules.is_valid_field_value(name, value):
@@ -54,10 +61,16 @@ def _text(value: Any) -> str:
     return str(value or "").strip()
 
 
+def _note(name: str, value: Any) -> str:
+    """The body a new Work stores: a Research Note keeps its whitespace."""
+    return str(value or "") if name == "text_content" else _text(value)
+
+
 def _checked(fields: dict[str, Any], url: Optional[str]) -> tuple[dict[str, str], str]:
     text = {name: _text(fields[name]) for name in _TEXT}
     status = _text(fields["status"]) or "Not Started"
-    check({**text, "status": status, "source_url": _text(url)})
+    check({**text, "status": status, "source_url": _text(url),
+           **{name: fields[name] for name in _NOTES}})
     return text, status
 
 
@@ -94,6 +107,6 @@ def record(fields: dict[str, Any], *, asset: Any = None, url: Optional[str] = No
         citation_url=None if stream else _text(url) or None,
         asset_id=(asset_id or generate("AS")) if asset is not None else None,
         asset=asset,
-        research_note=fields["text_content"] or None,
-        private_note=_text(fields["private_notes"]) or None,
+        research_note=_note("text_content", fields["text_content"]) or None,
+        private_note=_note("private_notes", fields["private_notes"]) or None,
     )
