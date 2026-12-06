@@ -41,7 +41,7 @@ from backend.api_contract.organization import (
 )
 from backend.domain.organization.playlist_rules import PlaylistRuleError
 from backend.web.http import Request, Response, error_response, json_response
-from backend.web.routing import route
+from backend.web.routing import Outcome, route
 
 
 def add_item(req: Request, playlist_id: Optional[str], work_id: Optional[str],
@@ -171,29 +171,29 @@ ROUTES = (
     route("GET", "/api/playlists", catalog, contract=revalidated_read(
         "listPlaylists", "Every Playlist with its item count", _TAG, list[PlaylistCard],
         "Every Playlist, last changed first.")),
-    route("POST", "/api/playlists", create, contract=Operation(
+    route("POST", "/api/playlists", create, outcome=Outcome.UNPROTECTED, contract=Operation(
         "createPlaylist", "Create a Playlist", _TAG, {200: ok(Created, "Created."), 400: _REFUSED_NEW},
         request=body(PlaylistCreateRequest, "Left out: an empty Playlist.", required=False))),
     route("GET", "/api/playlists/{playlist_id}", detail, contract=Operation(
         "getPlaylist", "A Playlist with its Works in order", _TAG,
         {200: ok(PlaylistDetail, "The Playlist."), 404: plain("No Playlist with that id.")})),
-    route("PATCH", "/api/playlists/{playlist_id}", update, contract=Operation(
+    route("PATCH", "/api/playlists/{playlist_id}", update, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "updatePlaylist", "Change a Playlist's fields", _TAG,
         {200: ok(Done, "Updated."), 400: _TOO_LONG, 404: error("No Playlist with that id (a change was sent).")},
         request=body(PlaylistPatch, "Left out: nothing changes.", required=False))),
-    route("DELETE", "/api/playlists/{playlist_id}", delete, contract=Operation(
+    route("DELETE", "/api/playlists/{playlist_id}", delete, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deletePlaylist", "Delete a Playlist and release its Works", _TAG, {200: ok(Done, "Deleted.")})),
     route("GET", "/api/playlists/{playlist_id}/sync-state", sync_state, contract=revalidated_read(
         "getPlaylistSyncState", "A Playlist's field and order revisions", _TAG, PlaylistState,
         "The revisions only.", {404: error("No Playlist with that id.")})),
-    route("POST", "/api/playlists/{playlist_id}/items", post_item, contract=Operation(
+    route("POST", "/api/playlists/{playlist_id}/items", post_item, outcome=Outcome.UNPROTECTED, contract=Operation(
         "addPlaylistItem", "Put a Work in a Playlist, optionally at a position", _TAG,
         {200: ok(Done, "Added."), 400: error("No ``work_id``, or no such Playlist or Work.")},
         request=body(PlaylistItemRequest))),
-    route("DELETE", "/api/playlists/{playlist_id}/items/{work_id}", remove_item, contract=Operation(
+    route("DELETE", "/api/playlists/{playlist_id}/items/{work_id}", remove_item, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "removePlaylistItem", "Take a Work out of a Playlist", _TAG,
         {200: ok(Done, "Removed (or was not in it).")})),
-    route("POST", "/api/playlists/{playlist_id}/reorder", reorder, contract=Operation(
+    route("POST", "/api/playlists/{playlist_id}/reorder", reorder, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "reorderPlaylist", "Rewrite a Playlist's order", _TAG,
         {200: ok(Done, "Reordered."),
          400: error("``work_ids`` is not an array, or no such Playlist.")},

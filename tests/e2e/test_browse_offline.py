@@ -516,7 +516,8 @@ class BrowseOfflineTests(unittest.TestCase):
         page.evaluate(
             """async () => {
                 await prksRequest('/api/works', {
-                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'PRKS-Request-Key': crypto.randomUUID() },
                     body: JSON.stringify({ title: 'Browse Created Work' }),
                 });
                 prksMarkWorksBrowseChanged();

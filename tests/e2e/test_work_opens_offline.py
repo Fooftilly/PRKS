@@ -1,7 +1,6 @@
 """Work open events: durable activity, optimistic Recent, max-register convergence."""
 import os
 import unittest
-import uuid
 from datetime import datetime
 
 from backend.domain.works import open_rules, work_commands
@@ -9,6 +8,7 @@ from tests.e2e import test_offline as o
 from tests.e2e.fixtures import WORK_A_TITLE, WORK_B_TITLE, seed_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from tests.e2e.library_store import library_for
+from tests.request_keys import test_key
 
 
 def load_tests(loader, standard_tests, pattern):
@@ -201,7 +201,8 @@ class OfflineWorkOpenTests(unittest.TestCase):
         store = library_for(server)
         preview = store.run(work_commands.merge_preview, source, target)
         store.run(work_commands.merge_works, source, target, preview['plan_token'],
-                  {name: 'target' for name in preview['choices']}, str(uuid.uuid4()))
+                  {name: 'target' for name in preview['choices']},
+                  test_key('POST /api/works/{work_id}/merge'))
 
         self.reconnect(page, context)
         self.pending(page, 0)
@@ -222,7 +223,8 @@ class OfflineWorkOpenTests(unittest.TestCase):
         store = library_for(server)
         preview = store.run(work_commands.merge_preview, source, target)
         store.run(work_commands.merge_works, source, target, preview['plan_token'],
-                  {name: 'target' for name in preview['choices']}, str(uuid.uuid4()))
+                  {name: 'target' for name in preview['choices']},
+                  test_key('POST /api/works/{work_id}/merge'))
         opened_before = self.server_opened_at(server, target)
 
         self.offline(page, context)

@@ -32,7 +32,7 @@ from backend.runtime.log_safety import client_error_log_fields, format_client_er
 from backend.runtime.performance import reset as reset_performance
 from backend.runtime.performance import snapshot as performance_snapshot
 from backend.web.http import Request, Response, bytes_response, error_response, json_response
-from backend.web.routing import Route, route
+from backend.web.routing import Outcome, Route, route
 
 LOGGER = logging.getLogger("prks.server")
 
@@ -107,7 +107,7 @@ ROUTES: tuple[Route, ...] = (
     route("GET", "/api/diagnostics/performance", performance, contract=Operation(
         "getPerformanceDiagnostics", "Runtime performance diagnostics snapshot", _TAG,
         {200: ok(PerformanceSnapshot, "Aggregate in-process measurements.")})),
-    route("POST", "/api/diagnostics/performance/reset", performance_reset, contract=Operation(
+    route("POST", "/api/diagnostics/performance/reset", performance_reset, outcome=Outcome.NO_EFFECT, contract=Operation(
         "resetPerformanceDiagnostics", "Clear the in-process performance window", _TAG,
         {200: ok(PerformanceDiagnosticsReset, "Measurements were reset."),
          400: error("No body, or a body that is not an empty object.")},
@@ -119,7 +119,7 @@ ROUTES: tuple[Route, ...] = (
                                  "queue's depth and oldest age by job kind and state."),
          404: plain("The server runs without a jobs runtime (test servers only)."),
          503: error("The database cannot be read (unavailable).")})),
-    route("POST", "/api/client-errors", client_error, contract=Operation(
+    route("POST", "/api/client-errors", client_error, outcome=Outcome.NO_EFFECT, contract=Operation(
         "reportClientError", "Log a browser error as metadata only", _TAG,
         {200: ok(ClientErrorLogged, "Logged.")},
         request=body(ClientErrorReport,

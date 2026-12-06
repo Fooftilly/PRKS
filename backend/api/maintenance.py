@@ -48,7 +48,7 @@ from backend.domain.maintenance.upload import RestoreError, backup_max_upload_by
 from backend.runtime.log_safety import safe_error_type, safe_log_id
 from backend.web.hosts import octet_stream_content_type_allowed
 from backend.web.http import Request, Response, Write, json_response
-from backend.web.routing import Body, route
+from backend.web.routing import Body, Outcome, route
 
 LOGGER = logging.getLogger("prks.api.maintenance")
 
@@ -311,7 +311,7 @@ _TAG = "backups"
 _NO_STORE = {"Cache-Control": NO_STORE}
 
 ROUTES = (
-    route("POST", "/api/backups/progress", progress, contract=Operation(
+    route("POST", "/api/backups/progress", progress, outcome=Outcome.UNPROTECTED, contract=Operation(
         "backupProgress", "Make a backup and stream its progress", _TAG,
         {200: ok({"type": "string", "description": "Newline-delimited JSON: each line is one "
                                                    "BackupProgressLine object."},
@@ -319,7 +319,7 @@ ROUTES = (
                  media_type="application/x-ndjson", headers=_NO_STORE, line_schema=BackupProgressLine)},
         request=body({"type": "object"}, "A JSON object, ignored; may be left out.", required=False),
         description="Queues the Library's backup job, or follows the one already queued or running.")),
-    route("POST", "/api/backups/stage", stage, Body.STREAM, contract=Operation(
+    route("POST", "/api/backups/stage", stage, Body.STREAM, outcome=Outcome.UNPROTECTED, contract=Operation(
         "stageBackup", "Upload a backup archive and verify it for a restore", _TAG,
         {200: ok(BackupStaged, "Verified; the token names it to the restore."),
          400: error("A bad Content-Length (invalid_request), or an archive that failed verification "
@@ -329,7 +329,7 @@ ROUTES = (
          415: error("Not sent as application/octet-stream (unsupported_media_type).", BackupRefusal)},
         request=body(BINARY, media_type="application/octet-stream"),
         params=(Param("Content-Length", "header", {"type": "integer", "minimum": 0}, required=True),))),
-    route("POST", "/api/backups/restore", restore, contract=Operation(
+    route("POST", "/api/backups/restore", restore, outcome=Outcome.UNPROTECTED, contract=Operation(
         "restoreBackup", "Restore a staged archive over the Library", _TAG,
         {200: ok(Restored, "Restored.",
                  headers={"PRKS-Library-Epoch": Header("The Library's new epoch.", EPOCH_SCHEMA, required=True)}),

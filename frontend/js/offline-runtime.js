@@ -3835,15 +3835,15 @@
             if (!requestImpl) return false;
             let body = null;
             try {
-                const response = await requestImpl('/api/merge-attempts/' + encodeURIComponent(attempt.attempt_id) +
+                const response = await requestImpl('/api/request-outcomes/' + encodeURIComponent(attempt.attempt_id) +
                     '/close', { method: 'POST' }, { priority: 'background' });
                 body = response && response.ok ? await response.json() : null;
             } catch (_e) {
                 body = null;
             }
-            if (!body || (body.outcome !== 'merged' && body.outcome !== 'closed')) return false;
+            if (!body || (body.outcome !== 'committed' && body.outcome !== 'closed')) return false;
             if (!openAttempts.has(attempt.attempt_id)) return true;
-            if (body.outcome === 'merged') await commitMerge(attempt);
+            if (body.outcome === 'committed') await commitMerge(attempt);
             else await clearMergeAttempt(attempt);
             return !openAttempts.has(attempt.attempt_id);
         }
