@@ -274,11 +274,24 @@ async function fetchPersons(options = {}) {
         return [];
     }
 }
+/* `options.coherenceToken`: cache the answer as a server read of that Work
+ * generation. Its mark is taken before the request, so a write made since
+ * still wins over it. */
 async function fetchWorkDetails(id, options = {}) {
     const errorOwner = prksApiErrorOwner(options);
+    const caches = options.coherenceToken != null && typeof prksOfflineCacheEntityIfCurrent === 'function' &&
+        typeof prksOfflineReadMark === 'function';
     try {
-        const res = await prksRequest('/api/works/' + encodeURIComponent(id), { signal: prksApiSignal(options) });
-        return await prksParseJsonResponse(res, null, 'work-details', errorOwner);
+        let mark = caches ? await prksOfflineReadMark() : null;
+        const init = { signal: prksApiSignal(options) };
+        const path = '/api/works/' + encodeURIComponent(id);
+        const res = await (caches ? prksRequest(path, init, { startEvidence: mark }) : prksRequest(path, init));
+        if (caches && typeof prksResponseIsShared === 'function' && prksResponseIsShared(res)) {
+            mark = typeof prksSharedResponseStart === 'function' ? prksSharedResponseStart(res) : null;
+        }
+        const work = await prksParseJsonResponse(res, null, 'work-details', errorOwner);
+        if (caches && work) void prksOfflineCacheEntityIfCurrent('work', id, work, options.coherenceToken, mark);
+        return work;
     } catch (e) {
         if (prksAbortFallback(e)) return null;
         prksSetApiError('work-details', 'Could not load file details.', '', errorOwner);

@@ -71,6 +71,18 @@ async function anotherTabsWriteIsAConflict() {
         assert.equal(await valueOf(a, 'work', 'W-2'), null, name + ': nothing of the unit is written');
         assert.equal(await a.getList('tags:index'), null, name);
         assert.equal(after, 0, name + ': no follow-up runs');
+
+        /* A unit that decided to write nothing from what it read still conflicts. */
+        const { a: c, b: d } = twoTabs();
+        await c.putEntity('work', 'W-1', { title: 'one' }, '', null);
+        await c.putList('folders:index', [{ id: 'F-1' }], '', null);
+        const idle = c.unit();
+        await read(idle);
+        assert.equal(await write(d), true, name);
+        let idleAfter = 0;
+        idle.afterCommit(() => { idleAfter += 1; });
+        assert.equal(await idle.commit(), 'conflict', name + ', no writes');
+        assert.equal(idleAfter, 0, name + ', no writes: no follow-up runs');
     }
 }
 
@@ -145,7 +157,10 @@ async function sweepsAndDeletionsInAUnit() {
     assert.equal(await drop.commit(), 'committed');
     assert.equal(await b.getEntity('work', 'W-3'), null);
     assert.deepEqual(await b.getEntitiesByKind('work'), [], 'a deletion mark is never served');
-    assert.equal((await b.stats()).entityCount >= 0, true);
+    await a.putList('folders:index', [], '', null);
+    await a.deleteList('folders:index');
+    const counts = await b.stats();
+    assert.deepEqual([counts.entityCount, counts.listCount], [0, 0], 'a deletion mark is not a cached item');
 }
 
 async function updateEntityMergesWhatTheUnitRead() {

@@ -5273,10 +5273,7 @@ async function prksRefreshUiAfterWorkRoleRemoved(workId, ownerCtx, coherenceToke
         String(_cwBefore.id) === wIdStr
     ) {
         if (typeof fetchWorkDetails === 'function') {
-            const _refreshedW = await fetchWorkDetails(wIdStr);
-            if (_refreshedW && typeof prksOfflineCacheEntityIfCurrent === 'function' && coherenceToken != null) {
-                void prksOfflineCacheEntityIfCurrent('work', workId, _refreshedW, coherenceToken);
-            }
+            const _refreshedW = await fetchWorkDetails(wIdStr, { coherenceToken });
             if (typeof prksApplyOwnedWorkEntity !== 'function' || !prksApplyOwnedWorkEntity(ctx, workId, _refreshedW)) {
                 return;
             }
@@ -5789,10 +5786,7 @@ function renderWorkTagsChips(work, options = {}) {
 async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceToken) {
     const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
     if (entityType === 'work') {
-        const fresh = await fetchWorkDetails(entityId);
-        if (fresh && typeof prksOfflineCacheEntityIfCurrent === 'function' && coherenceToken != null) {
-            void prksOfflineCacheEntityIfCurrent('work', entityId, fresh, coherenceToken);
-        }
+        const fresh = await fetchWorkDetails(entityId, { coherenceToken });
         if (typeof prksApplyOwnedWorkEntity !== 'function' || !prksApplyOwnedWorkEntity(ctx, entityId, fresh)) {
             return;
         }

@@ -358,6 +358,33 @@ async function aReadAfterSeveralOfThisTabsSweepsIsCached() {
         'a read sent after two drops of its Work is cached');
 }
 
+/* A Work refresh after a mutation is a server read too. Tab A's refresh
+ * began first and answers revision 1; tab B's later read answers revision
+ * 2. Whichever order they store in, the cache keeps revision 2. */
+async function aWorkRefreshIsAServerRead() {
+    const world = await browser();
+    const path = '/api/works/' + WORK;
+    world.server.routes[path] = workBody('A', 1);
+    const a = world.fastTab();
+    const token = a.offline.markEntityChanged('work', WORK);
+    await settle();
+    const refreshMark = await a.offline.readMark();
+    const refreshed = workBody('A', 1);
+    world.server.routes[path] = workBody('B', 2);
+    const b = world.slowTab();
+    const reading = b.offline.readThroughEntity('work', WORK, path);
+    await settle();
+    assert.equal(await a.offline.cacheServerEntityIfCurrent('work', WORK, refreshed, token, refreshMark), true);
+    await world.release();
+    assert.equal((await reading).value.research_note_revision, 2);
+    await settle();
+    assert.equal((await a.cache.getEntity('work', WORK)).value.research_note_revision, 2,
+        'the later read is stored');
+    const opened = await world.offlineTab().offline.readThroughEntity('work', WORK, path,
+        { preferCacheWhenOffline: true }).catch(() => null);
+    assert.equal(opened && opened.value.research_note_revision, 2, 'a fresh offline tab reads revision 2');
+}
+
 async function main() {
     await entityPatchSurvivesAnOlderRead();
     await refusalDoesNotDependOnReadOrder();
@@ -367,6 +394,7 @@ async function main() {
     await aReadAfterThisTabsSweepIsCached();
     await aReadAfterThisTabsEntityDropIsCached();
     await aReadAfterSeveralOfThisTabsSweepsIsCached();
+    await aWorkRefreshIsAServerRead();
     console.log('All ' + checks + ' cache publication ACK ordering checks passed');
 }
 

@@ -769,13 +769,23 @@
          * @param {unknown} value
          * @param {PrksServerRead | null} [mark]
          */
-        async function cacheServerEntity(kind, id, value, mark) {
+        function cacheServerEntity(kind, id, value, mark) {
             /* An ACK reconciled while the watermark is pending must not be
              * overwritten. */
-            const token = currentEntityGeneration(kind, id);
+            return cacheServerEntityIfCurrent(kind, id, value, currentEntityGeneration(kind, id), mark);
+        }
+
+        /** cacheServerEntity for the Work generation the caller captured before its mutation.
+         * @param {string} kind
+         * @param {string} id
+         * @param {unknown} value
+         * @param {number} coherenceToken
+         * @param {PrksServerRead | null} [mark]
+         */
+        async function cacheServerEntityIfCurrent(kind, id, value, coherenceToken, mark) {
             const order = await readWatermark();
             reconcileCore.observe(value, order);
-            return cacheEntityIfCurrent(kind, id, value, token, order, isReadMark(mark) ? mark : UNKNOWN_READ);
+            return cacheEntityIfCurrent(kind, id, value, coherenceToken, order, isReadMark(mark) ? mark : UNKNOWN_READ);
         }
 
         /** Read a disposable cached entity value with no network. Null if missing.
@@ -5617,6 +5627,7 @@
             readMark: readMark,
             operationOrder: operationOrderOf,
             cacheEntityIfCurrent: cacheEntityIfCurrent,
+            cacheServerEntityIfCurrent: cacheServerEntityIfCurrent,
             mergeEntity: mergeEntity,
             currentEntityGeneration: currentEntityGeneration,
             peekEntity: peekEntity,
@@ -5749,10 +5760,10 @@
      * @param {string} id
      * @param {unknown} value
      * @param {number} coherenceToken
+     * @param {PrksServerRead | null} mark prksOfflineReadMark() taken before the server read
      */
-    function prksOfflineCacheEntityIfCurrent(kind, id, value, coherenceToken) {
-        return production.cacheEntityIfCurrent(kind, id, value, coherenceToken,
-            reconcileCore.observedOrder(value));
+    function prksOfflineCacheEntityIfCurrent(kind, id, value, coherenceToken, mark) {
+        return production.cacheServerEntityIfCurrent(kind, id, value, coherenceToken, mark);
     }
     /**
      * @param {string} kind
