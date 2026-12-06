@@ -24,7 +24,8 @@ from backend.sync.families import Environment, FamilyHandler
 from backend.sync.handlers import folder as folder_handlers
 from backend.sync.handlers import work_lifecycle
 from tests.pg.test_folders import FolderTestCase
-from tests.pg.test_works_sync import RecreatedWorkTests, SyncTestCase, create_payload
+from tests.pg import test_works_sync
+from tests.pg.test_works_sync import SyncTestCase, create_payload
 from tests.narrowing import require
 from backend.domain.organization import folder_commands
 from backend.domain.organization import tag_commands
@@ -393,7 +394,8 @@ class CreateWorkFilingTests(FolderSyncTestCase):
 
 
 class RecreatedFiledWorkTests(FolderSyncTestCase):
-    recreate = RecreatedWorkTests.recreate
+    # Importing the class itself would run its tests in this module too.
+    recreate = test_works_sync.RecreatedWorkTests.recreate
 
     def test_a_filed_work_delete_tombstones_the_scope_with_the_rest(self) -> None:
         folder_id, work_id = self.create_folder("A"), generate("W")

@@ -27,7 +27,8 @@ from backend.sync.families import FamilyHandler
 from backend.sync.handlers import tag as tag_handlers
 from backend.sync.handlers import tag_link
 from tests.pg.test_tags import OrganizationTestCase
-from tests.pg.test_works_sync import RecreatedWorkTests, SyncTestCase
+from tests.pg import test_works_sync
+from tests.pg.test_works_sync import SyncTestCase
 from tests.narrowing import require
 from backend.domain.identity.library_scope import library_query
 from backend.domain.organization import tag_commands
@@ -441,7 +442,8 @@ class IsolationTests(TagSyncTestCase):
 
 
 class RecreatedWorkTagTests(TagSyncTestCase):
-    recreate = RecreatedWorkTests.recreate
+    # Importing the class itself would run its tests in this module too.
+    recreate = test_works_sync.RecreatedWorkTests.recreate
 
     def test_a_link_base_from_before_a_work_delete_never_lands_on_the_recreated_work(self) -> None:
         tag = self.create_tag("Ethics")

@@ -5,15 +5,14 @@ import json
 import unittest
 from pathlib import Path
 
-from openapi_core import OpenAPI
 from openapi_core.testing import MockRequest, MockResponse
 
 from backend.api import deployment as deployment_api
 from backend.api.session import route_capability
-from backend.api_contract.openapi import openapi_document
-from backend.runtime.config_reference import Scope, in_scope
 from backend.domain.identity.authorization import Capability
+from backend.runtime.config_reference import Scope, in_scope
 from backend.runtime.log_safety import safe_route
+from tests.openapi_api import served_openapi
 
 _ROOT = Path(__file__).resolve().parents[1]
 
@@ -31,7 +30,7 @@ SESSION = {"prks_session": "token"}
 
 class DeploymentSettingsTests(unittest.TestCase):
     def test_the_body_validates_against_the_document(self) -> None:
-        api = OpenAPI.from_dict(openapi_document())
+        api = served_openapi()
         request = MockRequest(host_url="http://127.0.0.1", cookies=SESSION, method="get", path="/api/deployment-settings")
         api.validate_request(request)
         data = json.dumps(deployment_api.body(_ENV)).encode()

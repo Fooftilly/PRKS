@@ -8,12 +8,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from openapi_core import OpenAPI
 from openapi_core.testing import MockRequest, MockResponse
 
 from backend.api import storage as storage_api
 from backend.api.session import route_capability
-from backend.api_contract.openapi import openapi_document
 from backend.domain.identity.authorization import Capability
 from backend.runtime.log_safety import safe_route
 from backend.storage import root_binding, status
@@ -30,6 +28,7 @@ from backend.storage.root_marker import MAINTENANCE_DIRNAME
 from backend.web.app import App
 from backend.web.http import Headers, Request, Response
 from backend.web.routing import Match
+from tests.openapi_api import served_openapi
 
 _ROOT = Path(__file__).resolve().parents[1]
 
@@ -69,7 +68,7 @@ class StatusTestCase(unittest.TestCase):
 
 class StorageStatusFactsTests(StatusTestCase):
     def test_the_body_validates_against_the_document(self) -> None:
-        api = OpenAPI.from_dict(openapi_document())
+        api = served_openapi()
         request = MockRequest(host_url="http://127.0.0.1", cookies=SESSION, method="get", path="/api/storage-status")
         api.validate_request(request)
         data = json.dumps(self.body(conninfo="postgresql://prks:hunter2@db:5432/prks")).encode()
