@@ -496,7 +496,16 @@ function createFakeIndexedDBFactory() {
                         newVersion: version,
                     });
                 }
-                req.result = db;
+                // One handle per open: a handle closed twice releases the
+                // database once.
+                const handle = Object.create(db);
+                let closed = false;
+                handle.close = function () {
+                    if (closed) return;
+                    closed = true;
+                    db.close();
+                };
+                req.result = handle;
                 db._openConnections += 1;
                 req._emit('success', { target: req, type: 'success' });
             });
