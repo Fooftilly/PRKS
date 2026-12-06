@@ -18,7 +18,7 @@ from unittest import mock
 
 from backend.domain.maintenance import jobs as backup_jobs
 from backend.domain.maintenance import staged
-from backend.api import processing as processing_api
+from backend.web import upload_body
 from tests.pg.http_fixtures import Response
 from tests.pg.test_http_processing import ProcessingHttpTestCase
 
@@ -40,7 +40,7 @@ class BackupStageHttpTests(ProcessingHttpTestCase):
         return raw, time.monotonic() - started
 
     def test_a_stalled_stage_upload_times_out_and_stages_nothing(self) -> None:
-        with mock.patch.object(processing_api, "UPLOAD_IDLE_SECONDS", 0.5):
+        with mock.patch.object(upload_body, "UPLOAD_IDLE_SECONDS", 0.5):
             raw, elapsed = self._stalled_stage()
 
         status_line, _, rest = raw.partition(b"\r\n")

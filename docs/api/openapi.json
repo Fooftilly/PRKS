@@ -11970,8 +11970,38 @@
         "tags": [
           "annotations"
         ],
+        "description": "The body is the PDF. Any answer sent before the whole body was read carries `Connection: close`.",
         "x-prks-outcome": "unprotected",
         "parameters": [
+          {
+            "name": "materialized_annotation_set_revision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "The set revision the bytes render: they are the viewer's annotated PDF. Left out: the bytes replace the Work's PDF."
+          },
+          {
+            "name": "keep_page_labels",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "description": "On a replacement: keep the user's page-label mapping for the new document, without the ranges it has no page for. Left out or false: the mapping is dropped and the new document shows its own labels."
+          },
+          {
+            "name": "Content-Length",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 5
+            }
+          },
           {
             "name": "PRKS-Library-Epoch",
             "in": "header",
@@ -11987,9 +12017,10 @@
         "requestBody": {
           "required": true,
           "content": {
-            "application/json": {
+            "application/pdf": {
               "schema": {
-                "$ref": "#/components/schemas/PdfWriteRequest"
+                "type": "string",
+                "format": "binary"
               }
             }
           }
@@ -12013,7 +12044,7 @@
             }
           },
           "400": {
-            "description": "No or invalid file_b64, an invalid materialization revision, a keep_page_labels that is not a boolean, or a mapping to keep for a file that cannot be read as a PDF (PAGE_LABELS_UNREADABLE). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "An invalid materialization revision, a keep_page_labels that is not true or false, a bad Content-Length (invalid_request), a body shorter than Content-Length (PDF_UPLOAD_INCOMPLETE), or a mapping to keep for a file that cannot be read as a PDF (PAGE_LABELS_UNREADABLE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -12030,6 +12061,16 @@
           },
           "404": {
             "description": "No such Work, or it has no managed PDF.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "The body stalled for 30 seconds, or did not arrive within 60 seconds plus its length at 256 KiB/s (PDF_UPLOAD_TIMEOUT).",
             "content": {
               "application/json": {
                 "schema": {
@@ -12055,11 +12096,35 @@
               }
             }
           },
+          "411": {
+            "description": "No Content-Length (PDF_LENGTH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
           "413": {
-            "$ref": "#/components/responses/RequestTooLarge"
+            "description": "Larger than the upload limit (PDF_UPLOAD_TOO_LARGE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
           },
           "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
+            "description": "Not sent as application/pdf (unsupported_media_type), or the body does not start with %PDF- (PDF_NOT_A_PDF).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
           },
           "503": {
             "$ref": "#/components/responses/UnavailableOrMaintenance"
@@ -17925,36 +17990,6 @@
           "materialized_pdf_annotation_revision",
           "stale",
           "ingest_sha256"
-        ],
-        "type": "object"
-      },
-      "PdfWriteRequest": {
-        "properties": {
-          "file_b64": {
-            "description": "The PDF, base64 encoded.",
-            "title": "File B64",
-            "type": "string"
-          },
-          "materialized_annotation_set_revision": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The set revision the bytes render: they are the viewer's annotated PDF. Left out or null: the bytes replace the Work's PDF.",
-            "title": "Materialized Annotation Set Revision"
-          },
-          "keep_page_labels": {
-            "description": "On a replacement: keep the user's page-label mapping for the new document, without the ranges it has no page for. Left out or false: the mapping is dropped and the new document shows its own labels.",
-            "title": "Keep Page Labels",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "file_b64"
         ],
         "type": "object"
       },
