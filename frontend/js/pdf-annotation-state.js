@@ -544,7 +544,7 @@
     }
 
     function ackPredatesRuntimeSnapshot(runtime, setRevision) {
-        return isSetRevision(setRevision) && above(revisionsOf(runtime).snapshot, setRevision);
+        return !!runtime && isSetRevision(setRevision) && above(revisionsOf(runtime).snapshot, setRevision);
     }
 
     /**
