@@ -682,7 +682,7 @@
             // Capture reachability at real network start, after optional
             // IndexedDB cache lookup. The earlier connectionToken still
             // guards a stale cached result across offline transitions.
-            const pendingMark = readMarkNow();
+            const pendingMark = readMarkAfterSweep(domain, domainToken);
             const evidence = { mark: pendingMark instanceof Promise ? await pendingMark : pendingMark };
             const networkToken = connectivityGeneration;
             let raw;
@@ -841,6 +841,19 @@
             const start = lastWatermark;
             if (!store || typeof store.readClock !== 'function') return { start, cacheStart: null };
             return readCacheClock(start);
+        }
+
+        /** The mark of a read in `domain`. A sweep this page began there
+         * earlier fences what it deletes, and the read is newer than it, so
+         * the mark waits for that sweep.
+         * @param {string} domain
+         * @param {number} domainToken
+         * @returns {PrksServerRead | Promise<PrksServerRead>}
+         */
+        function readMarkAfterSweep(domain, domainToken) {
+            const pending = domain ? domainInvalidation.get(domain) : null;
+            if (!pending || pending.generation !== domainToken || !pending.promise) return readMarkNow();
+            return pending.promise.then(readMarkNow, readMarkNow);
         }
 
         /** @param {PrksSyncOrder | null} start @returns {Promise<PrksServerRead>} */
@@ -5020,7 +5033,7 @@
             // Capture reachability at real network start, after optional
             // IndexedDB cache lookup. The earlier connectionToken still
             // guards a stale cached result across offline transitions.
-            const pendingMark = readMarkNow();
+            const pendingMark = readMarkAfterSweep(domain, domainToken);
             const evidence = { mark: pendingMark instanceof Promise ? await pendingMark : pendingMark };
             const networkToken = connectivityGeneration;
             let raw;
