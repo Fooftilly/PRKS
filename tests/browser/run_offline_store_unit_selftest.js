@@ -268,6 +268,18 @@ async function aReadThatNamesADropAndASweepIsStored() {
         'a read that names both is newer than both');
 }
 
+async function aNamedSweepFencesEachRowOnlyForItself() {
+    const { a, b } = twoTabs();
+    const mark = { start: null, cacheStart: await a.readClock(), afterSweeps: ['sweep:1'] };
+    assert.equal(await b.putEntity('work', 'W-Q', { title: 'ack' }, '', null), true);
+    assert.equal(await a.deleteEntitiesByKind('work', 'sweep:1'), true);
+    assert.equal(await a.putEntity('work', 'W-P', { title: 'fresh' }, '', null, mark), true,
+        'a write to another row does not refuse the read');
+    assert.equal(await a.putEntity('work', 'W-Q', { title: 'stale' }, '', null, mark), false,
+        'a write to this row does');
+    assert.equal((await b.stats()).entityCount, 1, 'deletion marks are not counted');
+}
+
 async function main() {
     await commitsAllOrNothing();
     await anotherTabsWriteIsAConflict();
@@ -282,6 +294,7 @@ async function main() {
     await aWriteBetweenNamedSweepsStillFences();
     await aSweptDropAnswersOnlyToTheReadsThatNameIt();
     await aReadThatNamesADropAndASweepIsStored();
+    await aNamedSweepFencesEachRowOnlyForItself();
     console.log('All ' + checks + ' offline store unit checks passed');
 }
 

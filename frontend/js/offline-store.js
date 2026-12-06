@@ -471,11 +471,9 @@
         /* Each deletion in a row appends its sweep, its own clock and the
          * fence it replaced. Older links fall off: a read that names one is
          * refused, which is safe. */
-        function chained(chain, sweep, prior, clock, drops) {
+        function chained(chain, sweep, prior, clock) {
             const held = Array.isArray(chain) ? chain : [];
-            const link = { sweep: String(sweep), at: clock, prior: prior };
-            if (drops && drops.length) link.drops = drops;
-            return held.concat([link]).slice(-SWEEP_CHAIN);
+            return held.concat([{ sweep: String(sweep), at: clock, prior: prior }]).slice(-SWEEP_CHAIN);
         }
 
         /* A GET sent after this page began deletions is newer than them: only
@@ -488,9 +486,6 @@
                 const link = held[i];
                 if (sweeps.indexOf(link.sweep) === -1 || link.at !== at) break;
                 at = isClock(link.prior) ? link.prior : 0;
-                (Array.isArray(link.drops) ? link.drops : []).forEach(function (drop) {
-                    at = Math.max(at, peeled(drop.sweeps, isClock(drop.fence) ? drop.fence : 0, sweeps));
-                });
             }
             return at;
         }
@@ -597,29 +592,20 @@
                 async function apply(op, clock) {
                     if (op.type === 'sweep') {
                         const prior = await meta.get(kindFenceKey(op.kind));
-                        /* A read that names this sweep still answers to the
-                         * fences of the rows it deletes. */
-                        let before = clockOf(prior);
-                        let drops = [];
-                        if (op.sweep) {
-                            /* A deleted drop keeps its own chain: a read that
-                             * names it too may still peel it. */
-                            (await scanKind(entities, op.kind)).forEach(function (row) {
-                                if (Array.isArray(row.sweeps) && row.sweeps.length) {
-                                    drops.push({ fence: fenceOf(row), sweeps: row.sweeps });
-                                } else {
-                                    before = Math.max(before, fenceOf(row));
-                                }
-                            });
-                            drops = drops.filter(function (drop) { return drop.fence > before; });
-                            if (drops.length > SWEEP_CHAIN) {
-                                drops.forEach(function (drop) { before = Math.max(before, drop.fence); });
-                                drops = [];
-                            }
-                        }
+                        const rows = op.sweep ? await scanKind(entities, op.kind) : [];
                         await sweepKind(entities, op.kind);
+                        /* A read that names this sweep still answers to the
+                         * fence of each row it deletes, and only for that row. */
+                        for (const row of rows) {
+                            const mark = deletionMark(entityEnvelope(row.kind, row.id, null, '', null));
+                            mark.sweeps = chained(row.sweeps, op.sweep, fenceOf(row), clock);
+                            mark.fence = clock;
+                            mark.version = clock;
+                            mark.libraryEpoch = epoch;
+                            await entities.put(mark);
+                        }
                         await meta.put({ key: kindFenceKey(op.kind), value: clock,
-                            sweeps: op.sweep ? chained(prior && prior.sweeps, op.sweep, before, clock, drops) : [] });
+                            sweeps: op.sweep ? chained(prior && prior.sweeps, op.sweep, clockOf(prior), clock) : [] });
                         return true;
                     }
                     if (op.type === 'clear') {
