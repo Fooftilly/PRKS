@@ -1,6 +1,6 @@
 import { t } from '../../../i18n'
 import type { DurableWorkFields, RoleLink, VideoMeta } from './runtime'
-import { FOLDER_NOT_PICKED } from './folder'
+import { FOLDER_GONE, FOLDER_NOT_PICKED } from './folder'
 import { PrksApiError, serverExplanation } from '../../../api/http'
 import type { PdfUploadKeys } from '../../../api/works-create'
 import type { ProcessingDraftFill } from '../../../api/processing-items'
@@ -353,6 +353,10 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     // pressed again finishes the same Work: a refusal says why, anything
     // else asks for that press.
     deps.setStatus(refused ? deps.failureText(serverExplanation(error) || t('createForms.newFile.createFailed')) : PDF_UNCONFIRMED())
+    if (refused && error instanceof PrksApiError && error.code === 'FOLDER_NOT_FOUND') {
+      deps.setFieldError('folder', FOLDER_GONE())
+      deps.focusField('folder')
+    }
     return
   }
   deps.markCreated({ people: roles.length > 0 })

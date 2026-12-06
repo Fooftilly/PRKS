@@ -32,6 +32,7 @@ ITEM_IMPORTED = "PROCESSING_ITEM_IMPORTED"
 ITEM_DELETED = "PROCESSING_ITEM_DELETED"
 WORK_DELETED = "IMPORTED_WORK_DELETED"
 REVISION_CONFLICT = "REVISION_CONFLICT"
+FOLDER_NOT_FOUND = "FOLDER_NOT_FOUND"
 
 TEXT_FIELDS: tuple[LiteralString, ...] = (
     "title", "published_date", "abstract", "source_url", "author_text", "year", "publisher",

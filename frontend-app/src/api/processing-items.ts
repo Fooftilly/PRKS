@@ -240,8 +240,9 @@ export interface ProcessingItemImported {
 }
 
 /** Import one item into a Work. A retry answers with the same Work. */
-export async function importProcessingItem(id: string): Promise<ProcessingItemImported> {
-  const payload = record(await prksApiRequest(itemPath(id, '/import'), { method: 'POST', body: '{}', readError: readRefusal }))
+export async function importProcessingItem(id: string, targetFolderId?: string): Promise<ProcessingItemImported> {
+  const body = JSON.stringify(targetFolderId === undefined ? {} : { target_folder_id: targetFolderId })
+  const payload = record(await prksApiRequest(itemPath(id, '/import'), { method: 'POST', body, readError: readRefusal }))
   if (!payload || !text(payload.item_id) || !text(payload.work_id) || typeof payload.created !== 'boolean') {
     throw new ProcessingItemsResponseError('import answer')
   }

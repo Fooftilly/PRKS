@@ -3,6 +3,7 @@ import type { FolderRow, NewFileWindow } from './runtime'
 
 /** Same copy for the early (blur) check and the Create check. */
 export const FOLDER_NOT_PICKED = (): string => t('createForms.newFile.folderNotPicked')
+export const FOLDER_GONE = (): string => t('createForms.newFile.folderGone')
 
 /**
  * The real top-level folder titled "Uncategorized", once it exists. The

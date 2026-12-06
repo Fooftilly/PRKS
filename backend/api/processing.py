@@ -79,6 +79,7 @@ _MESSAGES = {
     "PROCESSING_ITEM_DELETED": "The item has been deleted.",
     "IMPORTED_WORK_DELETED": "The item was imported, and its Work has since been deleted.",
     "REVISION_CONFLICT": "The item changed since that revision.",
+    "FOLDER_NOT_FOUND": "The chosen folder no longer exists.",
     "PROCESSING_NOT_A_PDF": "The upload is not a PDF.",
     "PROCESSING_UPLOAD_TOO_LARGE": "The upload is larger than the upload limit.",
     "PROCESSING_UPLOAD_INCOMPLETE": "The upload ended before Content-Length bytes.",
@@ -309,9 +310,13 @@ def import_one(req: Request) -> Response:
     from backend.domain.objects.lifecycle import ObjectMissing
     from backend.domain.processing import commands, items
 
+    folder_id = req.data.get("target_folder_id")
+    if folder_id is not None and not isinstance(folder_id, str):
+        return _invalid(req, "target_folder_id must be a string.")
     library = _library(req)
     try:
-        done = commands.import_one(library.database, req.ctx, _storage(library), _item_id(req))
+        done = commands.import_one(library.database, req.ctx, _storage(library), _item_id(req),
+                                   None if folder_id is None else folder_id.strip())
     except items.Refused as exc:
         return _refused(req, exc)
     except ObjectMissing:
@@ -423,7 +428,11 @@ ROUTES = (
                        "(invalid_request)."),
          404: _NOT_FOUND,
          409: _refusal("A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted "
-                       "(IMPORTED_WORK_DELETED), or missing bytes (PROCESSING_OBJECT_MISSING).")},
-        request=body({"type": "object"}, "A JSON object, ignored; may be left out.", required=False),
+                       "(IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), or "
+                       "missing bytes (PROCESSING_OBJECT_MISSING).")},
+        request=body({"type": "object", "properties": {"target_folder_id": {
+            "type": "string", "description": "File the Work in this Folder (\"\": Uncategorized) instead of "
+            "the draft's target; refused when the Folder is gone."}}},
+            "A JSON object; may be left out.", required=False),
         description="A retry of a finished import answers with the same Work and creates nothing.")),
 )

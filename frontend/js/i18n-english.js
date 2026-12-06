@@ -610,6 +610,7 @@ var prksI18nEnglish = (function() {
 				"folderTitleFirst": "Please enter a folder title first",
 				"newFolder": "Create New Folder",
 				"folderNotPicked": "Choose a folder from the list, create this folder, or select Uncategorized.",
+				"folderGone": "This folder no longer exists. Choose another folder.",
 				"error": {
 					"choosePdf": "Choose a PDF file.",
 					"badPdfRead": "Could not read this PDF. Choose the file again.",

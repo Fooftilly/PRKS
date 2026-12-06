@@ -356,6 +356,26 @@ class ImportAndDeleteTests(ProcessingHttpTestCase):
         self.refused(self.send("DELETE", path), 409, "PROCESSING_ITEM_IMPORTED")
         self.refused(self.get(f"{path}/pdf"), 404, "ENTITY_NOT_FOUND")
 
+    def test_an_import_files_into_the_chosen_folder_or_refuses_when_it_is_gone(self) -> None:
+        folder = self.ok(self.send("POST", "/api/folders", {"title": "Chosen"}))["id"]
+        other = self.ok(self.send("POST", "/api/folders", {"title": "Draft's"}))["id"]
+        item = self.upload()
+        path = f"/api/processing-items/{item['id']}"
+        self.ok(self.send("PATCH", path, {"revision": item["revision"], "target_folder_id": other}))
+        done = self.ok(self.send("POST", f"{path}/import", {"target_folder_id": folder}), 201)
+        self.assertEqual(self.ok(self.get(f"/api/works/{done['work_id']}"))["folder_id"], folder)
+
+        gone = self.upload()
+        gone_path = f"/api/processing-items/{gone['id']}"
+        self.ok(self.send("PATCH", gone_path, {"revision": gone["revision"], "target_folder_id": other}))
+        self.ok(self.send("DELETE", f"/api/folders/{other}"))
+        refused = self.refused(self.send("POST", f"{gone_path}/import", {"target_folder_id": other}), 409,
+                               "FOLDER_NOT_FOUND")
+        self.assertEqual(refused["item"]["status"], "ready")
+        self.assertEqual(self.ok(self.get(gone_path))["status"], "ready")
+        self.assertEqual(self.ok(self.send("POST", f"{gone_path}/import", {"target_folder_id": 7}), 400)["code"],
+                         "VALIDATION_ERROR")
+
     def test_delete_is_idempotent_and_refuses_import(self) -> None:
         item = self.upload()
         path = f"/api/processing-items/{item['id']}"

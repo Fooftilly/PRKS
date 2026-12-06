@@ -71,5 +71,6 @@ export async function createWorkFromPdf(file: File, keys: PdfUploadKeys, draft: 
   if (typeof ready === 'string') return ready
   const done = await fill(ready, draft)
   if (done) return done
-  return (await importProcessingItem(ready.id)).workId
+  // The form's Folder, not the queue's fallback: a Folder deleted meanwhile refuses.
+  return (await importProcessingItem(ready.id, draft.target_folder_id)).workId
 }

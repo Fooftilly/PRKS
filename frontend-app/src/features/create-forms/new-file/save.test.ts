@@ -23,7 +23,7 @@ import {
   type NewFileDraft,
   type NewFileSaveDeps,
 } from './save'
-import { FOLDER_NOT_PICKED } from './folder'
+import { FOLDER_GONE, FOLDER_NOT_PICKED } from './folder'
 
 function draft(overrides: Partial<NewFileDraft> = {}): NewFileDraft {
   return {
@@ -288,6 +288,7 @@ describe('saveNewFile', () => {
     expect(body.doi).toBe(' 10.1/x ')
     expect(body.target_folder_id).toBe('F-1')
     expect(body.author_text).toBe('')
+    expect(r.requests[2].body).toEqual({ target_folder_id: 'F-1' })
     expect(marked).toBe(1)
     expect(r.opened).toEqual(['W-PI-1'])
     expect(r.busy).toEqual([true, false])
@@ -439,6 +440,17 @@ describe('saveNewFile', () => {
     await saveNewFile(unreadable.deps)
     expect(unreadable.status.at(-1)).toBe(PDF_UNCONFIRMED())
     expect(unreadable.opened).toEqual([])
+  })
+
+  it('refuses on the Folder field when the chosen Folder is deleted before the import', async () => {
+    const r = recorder({}, draft({ folderId: 'F-1' }))
+    fakeQueue(r, (_method, url) => (url.endsWith('/import')
+      ? Promise.resolve(json(409, { error: 'FOLDER_NOT_FOUND', code: 'FOLDER_NOT_FOUND', message: 'The chosen folder no longer exists.' }))
+      : null))
+    await saveNewFile(r.deps)
+    expect(r.errors).toEqual([['folder', FOLDER_GONE()]])
+    expect(r.focused).toEqual(['folder'])
+    expect(r.opened).toEqual([])
   })
 
   it('finishes the same Work when Create is pressed again after a lost answer', async () => {

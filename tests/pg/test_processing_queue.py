@@ -592,10 +592,11 @@ class ImportTests(QueueTestCase):
         first, failing, last = self.ready(), self.ready(), self.ready()
         real = imports.import_item
 
-        def flaky(scope: LibraryScope, storage: Any, item_id: str, ids: imports.NewIds) -> imports.Imported:
+        def flaky(scope: LibraryScope, storage: Any, item_id: str, ids: imports.NewIds,
+                  folder_id: Optional[str] = None) -> imports.Imported:
             if item_id == failing["id"]:
                 raise RetryTransactionError(sqlstate="40001")
-            return real(scope, storage, item_id, ids)
+            return real(scope, storage, item_id, ids, folder_id)
 
         with mock.patch.object(imports, "import_item", flaky):
             results = commands.import_many(self.db, self.actor.context, self.objects,

@@ -109,8 +109,13 @@ def _new_work(ids: NewIds, row: dict[str, Any], draft: dict[str, Any]) -> Any:
     )
 
 
-def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids: NewIds) -> Imported:
+def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids: NewIds,
+                folder_id: Optional[str] = None) -> Imported:
     """Import the item, or answer for an import already done (§11.5 steps 1-5).
+
+    ``folder_id`` is a Folder the caller chose (``""``: "Uncategorized"). The
+    Work is filed there, and a chosen Folder that is gone refuses with
+    ``FOLDER_NOT_FOUND``. Without it, the draft's target is used.
 
     Lock order: the item ``FOR UPDATE``, the target Folder ``FOR KEY SHARE``
     (or "Uncategorized"), then the Work create's, the roles', the Tag links'
@@ -135,9 +140,11 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
     draft = scope.execute(_DRAFT_SQL, {"item_id": item_id}).fetchone()
     if row is None or draft is None:  # pragma: no cover - a ready item has both, under the lock
         raise RuntimeError("a ready item has no draft")
-    target = draft["target_folder_id"]
-    # A Folder deleted since the draft named it leaves the Work in "Uncategorized".
-    folder_id = target if target and folders.share(scope, target) else folders.ensure_uncategorized(
+    if folder_id and not folders.share(scope, folder_id):
+        raise items.Refused(items.FOLDER_NOT_FOUND, items.item(scope, item_id))
+    target = draft["target_folder_id"] if folder_id is None else folder_id
+    # Without a chosen Folder, one deleted since the draft named it leaves the Work in "Uncategorized".
+    filed = target if target and (folder_id or folders.share(scope, target)) else folders.ensure_uncategorized(
         scope, ids.folder_id)
     work_id = commands.create_work(scope, _new_work(ids, dict(row), dict(draft)), objects=storage)
     if work_id is None:  # pragma: no cover - only an ``if_absent`` create returns None
@@ -150,7 +157,7 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
     ], skip_invalid=True)
     for tag in scope.execute(_TAGS_SQL, {"item_id": item_id}).fetchall():
         links.edit(scope, links.WORK, work_id, str(tag["tag_id"]), True)
-    folders.file_new_work(scope, work_id, folder_id)
+    folders.file_new_work(scope, work_id, filed)
     scope.execute(items.DROP_DRAFT_SQL, {"item_id": item_id})
     scope.execute(_MARK_IMPORTED_SQL, {"item_id": item_id, "work_id": work_id})
     return Imported(item_id, work_id, True)
