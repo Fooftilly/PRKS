@@ -383,6 +383,38 @@ async function aReadAfterADropAndASweepIsCached() {
     assert.equal(opened && opened.value.text_content, 'B', 'a fresh offline tab reads it');
 }
 
+/* Tab B sweeps the Works and reads Work P while the sweep waits. Before it
+ * commits, tab A writes one Work. A write to another Work Q does not make
+ * B's answer for P older: P is cached. A write to P does: P is refused. */
+async function aSweptWriteFencesOnlyItsOwnWork() {
+    for (const [written, cached] of [['W-Q', true], [WORK, false]]) {
+        const world = await browser();
+        const path = '/api/works/' + WORK;
+        world.server.routes[path] = workBody('A', 1);
+        const a = world.fastTab();
+        const b = world.slowTab();
+        let open = null;
+        const sweep = b.cache.deleteEntitiesByKind;
+        b.cache.deleteEntitiesByKind = (kind, id) => new Promise(resolve => { open = resolve; })
+            .then(() => sweep(kind, id));
+        b.offline.markDomainChanged('works', { entityKinds: ['work'] });
+        const reading = b.offline.readThroughEntity('work', WORK, path, { domain: 'works' });
+        await settle();
+        assert.equal(await a.cache.putEntity('work', written, { id: written, title: 'ack' }, '', null), true);
+        open();
+        await settle();
+        await world.release();
+        await reading;
+        await settle();
+        const held = await a.cache.getEntity('work', WORK);
+        assert.equal(held ? held.value.text_content : null, cached ? 'A' : null,
+            cached ? 'a write to another Work does not refuse the answer' : 'a write to this Work refuses it');
+        const opened = await world.offlineTab().offline.readThroughEntity('work', WORK, path,
+            { preferCacheWhenOffline: true }).catch(() => null);
+        assert.equal(!!opened && opened.source === 'cache', cached, 'a fresh offline tab agrees');
+    }
+}
+
 /* Tab B sweeps the Works twice and reads a Work; both sweeps are still
  * pending when the read begins. Between the two sweeps, tab A writes the
  * Work; the second sweep deletes it. B's answer is older than A's write and
@@ -477,6 +509,7 @@ async function main() {
     await aReadAfterSeveralOfThisTabsSweepsIsCached();
     await aWriteBetweenTwoSweepsStillRefusesAnOlderRead();
     await aReadAfterADropAndASweepIsCached();
+    await aSweptWriteFencesOnlyItsOwnWork();
     await aWorkRefreshIsAServerRead();
     await aRefusedReadKeepsTheDropHidden();
     console.log('All ' + checks + ' cache publication ACK ordering checks passed');
