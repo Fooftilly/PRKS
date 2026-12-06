@@ -240,7 +240,7 @@ def merge_into(req: Request) -> Response:
                                                req.keyed)
     except merge.MergeRefused as refused:
         return _merge_refused(req, refused)
-    return json_response(req, 200, {"status": "merged", **merged})
+    return json_response(req, 200, merged)
 
 
 _TAG = "persons"

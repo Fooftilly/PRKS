@@ -11,11 +11,13 @@ back together.
   then answers it.
 - The same key with another user, route or body is refused
   ``REQUEST_KEY_REUSED``.
-- The dispatcher reads the key's outcome (:func:`recall`) before the route
-  runs, so a replay or a refusal does no preparation work (file writes,
-  lookups) and does not depend on state that changed since the commit.
-- A client that lost the answer closes the key (:func:`close`). The first
-  writer of the row wins: a close that comes first makes the request refuse
+- The dispatcher holds the key (:func:`held`) while the route runs, and
+  reads its outcome (:func:`recall`) inside: a duplicate that overlaps the
+  first request waits for it, then replays. A replay or a refusal does no
+  preparation work (file writes, lookups) and does not depend on state that
+  changed since the commit.
+- A client that lost the answer closes the key (:func:`close`). A close
+  waits for a request that holds the key. The first writer of the row wins: a close that comes first makes the request refuse
   ``REQUEST_CLOSED`` and commit nothing, and a request that comes first makes
   the close answer its outcome. After a close, the outcome is final.
 
@@ -27,6 +29,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any, Callable, LiteralString, Optional
 
@@ -92,6 +95,10 @@ def request_sha256(route: str, params: dict[str, str], body: Any) -> str:
     return digest.hexdigest()
 
 
+_WAIT_FOR_HOLDER: LiteralString = (
+    "SELECT pg_advisory_xact_lock(hashtextextended("
+    "'prks.request_key:' || %(library_id)s::text || ':' || %(request_key)s, 0))"
+)
 _CLAIM: LiteralString = """
 INSERT INTO prks.request_outcomes (library_id, request_key, user_id, outcome, route, request_sha256, response)
 VALUES (%(library_id)s, %(request_key)s, %(user_id)s, 'committed', %(route)s, %(request_sha256)s, '{}'::jsonb)
@@ -122,14 +129,22 @@ def _recorded(scope: LibraryScope, key: str) -> dict[str, Any]:
 
 
 def _replay(row: dict[str, Any], ctx: RequestContext, key: RequestKey) -> dict[str, Any]:
+    # Another user's key is refused before its state is told.
+    if row["user_id"] != ctx.user_id:
+        raise RequestKeyReused()
     if row["outcome"] == "closed":
         raise RequestClosed()
-    if (row["user_id"], row["route"], row["request_sha256"]) != (ctx.user_id, key.route, key.request_sha256):
+    if (row["route"], row["request_sha256"]) != (key.route, key.request_sha256):
         raise RequestKeyReused()
     key.claimed = True
     key.replayed = True
     key.recorded = dict(row["response"])
     return key.recorded
+
+
+def held(db: Database, ctx: RequestContext, key: str) -> AbstractContextManager[None]:
+    """Hold ``key`` across processes while its request runs, files included; the lock :func:`close` waits on."""
+    return db.session_lock(f"prks.request_key:{ctx.library_id}:{key}")
 
 
 def recall(db: Database, ctx: RequestContext, key: RequestKey) -> None:
@@ -160,6 +175,7 @@ def close(scope: LibraryScope, ctx: RequestContext, key: str) -> dict[str, Any]:
     """The final outcome of ``key``: ``closed``, or ``committed`` with the request's answer."""
     if ctx.user_id is None:
         raise RequestKeyReused()
+    scope.execute(_WAIT_FOR_HOLDER, {"request_key": key})
     if scope.execute(_CLOSE, {"request_key": key, "user_id": ctx.user_id}).fetchone() is not None:
         return {"request_key": key, "outcome": "closed"}
     row = _recorded(scope, key)

@@ -729,6 +729,16 @@ class RouteTests(WorkMergeTestCase):
         status, detail = self.route("GET", f"/api/works/{source}")
         self.assertEqual((status, detail["id"], detail["merged_from"]), (200, target, source))
 
+    def test_a_close_answers_the_merge_as_the_route_did(self) -> None:
+        source, target = self.work("Source"), self.work("Target")
+        _status, preview = self.route("POST", f"/api/works/{source}/merge-preview", {"target_work_id": target})
+        key = str(uuid.uuid4())
+        status, merged = call_route(self.library, "POST", f"/api/works/{source}/merge", {
+            "target_work_id": target, "plan_token": preview["plan_token"], "choices": {}}, request_key=key)
+        self.assertEqual(status, 200)
+        status, closed = self.route("POST", f"/api/request-outcomes/{key}/close")
+        self.assertEqual((status, closed["response"]), (200, merged))
+
     def test_refusals_carry_their_code(self) -> None:
         source, target = self.work("Source"), self.work("Target")
         missing = "W-" + uuid.uuid4().hex.upper()

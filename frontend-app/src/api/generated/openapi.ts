@@ -6696,7 +6696,7 @@ export interface components {
             pages?: string;
             /**
              * Playlist Id
-             * @description A Playlist to add the Work to (best effort).
+             * @description A Playlist to add the Work to in the same transaction; a deleted Playlist is skipped.
              */
             playlist_id?: string;
             /** Private Notes */

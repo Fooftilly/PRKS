@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
@@ -260,6 +261,7 @@ class KeyedDispatchTests(unittest.TestCase):
 
     def setUp(self) -> None:
         for patch in (mock.patch("backend.domain.request_outcomes.recall"),
+                      mock.patch("backend.domain.request_outcomes.held", return_value=contextlib.nullcontext()),
                       mock.patch.object(Request, "actor", new_callable=mock.PropertyMock, return_value=(None, None))):
             patch.start()
             self.addCleanup(patch.stop)

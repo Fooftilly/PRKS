@@ -36,14 +36,16 @@ class _Bytes:
         return None
 
 
-def call_route(library: Any, method: str, target: str, body: Any = None) -> tuple[int, Any]:
+def call_route(library: Any, method: str, target: str, body: Any = None,
+               request_key: Optional[str] = None) -> tuple[int, Any]:
     """``(status, JSON body)`` of ``method target`` through the served route table.
 
     The route runs for the bound actor (:func:`tests.acting_context.current_context`)
-    on ``library``; a JSON body is read by the dispatcher's own body rules.
+    on ``library``; a JSON body is read by the dispatcher's own body rules. A
+    keyed route runs as the dispatcher runs it, with ``request_key`` or a fresh key.
     """
     from backend.web.app import App
-    from backend.web.dispatch import BodyRefused, read_json_object, read_request_key
+    from backend.web.dispatch import BodyRefused, read_json_object, run_keyed
     from backend.web.http import Headers, Request
     from backend.web.routing import Body, Match, Outcome
 
@@ -51,7 +53,7 @@ def call_route(library: Any, method: str, target: str, body: Any = None) -> tupl
     app = App(library=library)
     found = app.routes.resolve(method, path)
     assert isinstance(found, Match), (method, target)
-    key = [("PRKS-Request-Key", str(uuid.uuid4()))]
+    key = [("PRKS-Request-Key", request_key or str(uuid.uuid4()))]
     headers: list[tuple[str, str]] = key
     payload = b""
     if body is not None:
@@ -67,6 +69,7 @@ def call_route(library: Any, method: str, target: str, body: Any = None) -> tupl
         except BodyRefused as refused:
             return refused.response.status, json.loads(refused.response.body)
     if found.route.outcome is Outcome.KEYED:
-        read_request_key(request, found.route.pattern)
-    response = found.route.handler(request)
+        response = run_keyed(request, found)
+    else:
+        response = found.route.handler(request)
     return response.status, json.loads(response.body) if response.body else None

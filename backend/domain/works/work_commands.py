@@ -143,7 +143,8 @@ def merge_works(db: Database, ctx: RequestContext, source_id: str, target_id: st
     from backend.domain.works import merge
 
     merged = _command(db, ctx, lambda scope: request_outcomes.keyed(
-        scope, ctx, key, lambda s: merge.merge(s, source_id, target_id, plan_token, choices)), serializable=True)
+        scope, ctx, key, lambda s: {"status": "merged", **merge.merge(s, source_id, target_id, plan_token, choices)}),
+        serializable=True)
     if thumbs_dir and not key.replayed:
         try:
             _drop_thumbnails(source_id, thumbs_dir)
@@ -355,10 +356,23 @@ def _authorize_edit(db: Database, ctx: RequestContext) -> None:
 
 @dataclass(frozen=True)
 class Filing:
-    """Where a new Work goes: its Folder (empty: the root "Uncategorized") and its initial roles."""
+    """Where a new Work goes: its Folder (empty: the root "Uncategorized"), its initial roles and its Playlist."""
 
     folder_id: str = ""
     roles: Any = ()
+    playlist_id: str = ""
+
+
+def _join_playlist(scope: LibraryScope, work_id: str, playlist_id: str) -> None:
+    """Put the new Work in ``playlist_id``; a Playlist that is gone leaves it in none and the create stands."""
+    from backend.domain.organization import playlist_rules, playlists
+
+    playlists.lock_work(scope, work_id)
+    try:
+        playlists.set_work_playlist(scope, work_id, playlist_id)
+    except playlist_rules.PlaylistRuleError:
+        LOGGER.warning("work_playlist_attach_failed playlist_id=%s work_id=%s",
+                       safe_log_id(playlist_id), safe_log_id(work_id))
 
 
 class FolderGone(ValueError):
@@ -388,8 +402,8 @@ def create(db: Database, ctx: RequestContext, objects: StorageBackend,
       Asset, so a Work created with no file and no stream does not keep
       them, and a ``"pdf"`` kind without a file reads back as no source.
 
-    With ``filing``, the same transaction files the Work and inserts its
-    initial roles, so a failure leaves no Work. The Folder is held before
+    With ``filing``, the same transaction files the Work, inserts its
+    initial roles and puts it in its Playlist, so a failure leaves no Work. The Folder is held before
     the Work is created. A Folder deleted since the caller's check raises
     :class:`FolderGone`; a missing Person raises ``MissingPersonError``.
 
@@ -432,6 +446,8 @@ def create(db: Database, ctx: RequestContext, objects: StorageBackend,
             raise RuntimeError("the Work create returned no id")
         if filing is not None:
             _file_new(scope, created, folder_id, filing.roles)
+            if filing.playlist_id:
+                _join_playlist(scope, created, filing.playlist_id)
         return created
 
     if key is None:

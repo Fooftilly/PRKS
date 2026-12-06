@@ -7,8 +7,11 @@ merges run the same ``request_outcomes.keyed`` and have their own cases.
 from __future__ import annotations
 
 import os
+import threading
+import time
 import uuid
-from typing import Any
+from typing import Any, Callable
+from unittest import mock
 
 from tests.pg.server_api_fixtures import ServerApiTestCase
 
@@ -28,6 +31,62 @@ class RequestOutcomeTests(ServerApiTestCase):
     def stored_files(self) -> int:
         assert self.storage is not None
         return sum(len(files) for _dir, _dirs, files in os.walk(self.storage.pdfs_dir))
+
+    def wait_for_key_waiter(self) -> None:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if self.sql("SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"):
+                return
+            time.sleep(0.02)
+        self.fail("nothing waited for the request key")
+
+    def paused_upload(self, key: str, upload: dict[str, Any], second: Callable[[], Any]) -> tuple[Any, Any]:
+        """Run a keyed upload, then ``second`` while the upload holds its stored file; both answers."""
+        from backend.domain.objects import ingest
+
+        entered, release = threading.Event(), threading.Event()
+        store = ingest.store_pdf
+
+        def held(*args: Any, **kwargs: Any) -> Any:
+            stored = store(*args, **kwargs)
+            if not entered.is_set():
+                entered.set()
+                release.wait(30)
+            return stored
+
+        answers: dict[str, Any] = {}
+        with mock.patch.object(ingest, "store_pdf", held):
+            first = threading.Thread(target=lambda: answers.__setitem__("first", self.create(key, **upload)))
+            first.start()
+            self.assertTrue(entered.wait(30))
+            other = threading.Thread(target=lambda: answers.__setitem__("second", second()))
+            other.start()
+            try:
+                self.wait_for_key_waiter()
+            finally:
+                release.set()
+                first.join(60)
+                other.join(60)
+        return answers["first"], answers["second"]
+
+    def test_an_overlapping_duplicate_upload_waits_and_stores_no_file(self) -> None:
+        before = self.stored_files()
+        self.ok(self.create(str(uuid.uuid4()), **self.upload_fields("reference", "paper.pdf")))
+        one_upload = self.stored_files() - before
+        key = str(uuid.uuid4())
+        before = self.stored_files()
+        upload = self.upload_fields("keyed upload", "paper.pdf")
+        first, second = self.paused_upload(key, upload, lambda: self.create(key, **upload))
+        self.assertEqual(self.ok(second), self.ok(first))
+        self.assertEqual(self.stored_files() - before, one_upload)
+        self.assertEqual(self.works(), ["Keyed", "Keyed"])
+
+    def test_a_close_during_an_upload_waits_and_answers_it(self) -> None:
+        key = str(uuid.uuid4())
+        first, closed = self.paused_upload(key, self.upload_fields("keyed upload", "paper.pdf"),
+                                           lambda: self.close(key))
+        self.assertEqual(self.ok(closed), {"request_key": key, "outcome": "committed",
+                                           "route": "POST /api/works", "response": self.ok(first)})
 
     def test_a_lost_answer_is_answered_again_and_creates_once(self) -> None:
         key = str(uuid.uuid4())
@@ -64,6 +123,14 @@ class RequestOutcomeTests(ServerApiTestCase):
                 self.assertEqual(self.refused(res, 409)["code"], "REQUEST_KEY_REUSED")
         self.assertEqual(self.works(), ["Keyed"])
 
+    def test_another_users_closed_key_is_refused_as_reused(self) -> None:
+        key = str(uuid.uuid4())
+        self.ok(self.close(key))
+        self.user("Editor", library=self.lib, role="editor")
+        res = self.call("POST", "/api/works", body={"title": "Keyed"}, cookies=self.session_cookie("Editor"),
+                        epoch=self.library_epoch(), headers=[(_KEY, key)])
+        self.assertEqual(self.refused(res, 409)["code"], "REQUEST_KEY_REUSED")
+
     def test_a_close_answers_the_committed_request(self) -> None:
         key = str(uuid.uuid4())
         created = self.ok(self.create(key))
@@ -93,6 +160,25 @@ class RequestOutcomeTests(ServerApiTestCase):
         self.ok(self.send("DELETE", f"/api/playlists/{playlist}/items/{work}"))
         self.ok(self.create(key, playlist_id=playlist))
         self.assertEqual(self.sql("SELECT work_id FROM prks.playlist_items WHERE playlist_id = %s", (playlist,)), [])
+
+    def test_the_playlist_link_commits_with_the_create(self) -> None:
+        from backend.domain.organization import playlists
+
+        playlist = self.ok(self.send("POST", "/api/playlists", {"name": "Reading"}))["id"]
+        key = str(uuid.uuid4())
+        with mock.patch.object(playlists, "set_work_playlist", side_effect=RuntimeError("link failed")):
+            self.assertEqual(self.create(key, playlist_id=playlist).status, 500)
+        self.assertEqual(self.works(), [])
+        work = self.ok(self.create(key, playlist_id=playlist))["id"]
+        self.assertEqual(self.sql("SELECT work_id FROM prks.playlist_items WHERE playlist_id = %s", (playlist,)),
+                         [{"work_id": work}])
+
+    def test_a_create_into_a_deleted_playlist_files_the_work_in_none(self) -> None:
+        playlist = self.ok(self.send("POST", "/api/playlists", {"name": "Reading"}))["id"]
+        self.ok(self.send("DELETE", f"/api/playlists/{playlist}"))
+        self.ok(self.create(str(uuid.uuid4()), playlist_id=playlist))
+        self.assertEqual(self.works(), ["Keyed"])
+        self.assertEqual(self.sql("SELECT work_id FROM prks.playlist_items"), [])
 
     def test_a_replayed_upload_stores_no_file(self) -> None:
         key = str(uuid.uuid4())

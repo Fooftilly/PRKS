@@ -266,6 +266,28 @@ class Database:
                     continue
                 raise map_database_error(exc, self._registry) from exc
 
+    @contextmanager
+    def session_lock(self, name: str) -> Iterator[None]:
+        """Hold the session advisory lock ``name`` on one pooled connection until the block ends.
+
+        The block runs its own commands on other connections, so it may do
+        work outside a transaction (file writes) while the lock serializes it.
+        A connection whose unlock fails is closed, so the pool never hands
+        out a held lock.
+        """
+        with self._borrow() as conn:
+            try:
+                conn.execute("SELECT pg_advisory_lock(hashtextextended(%s, 0))", (name,))
+            except psycopg.Error as exc:
+                raise map_database_error(exc, self._registry) from exc
+            try:
+                yield
+            finally:
+                try:
+                    conn.execute("SELECT pg_advisory_unlock(hashtextextended(%s, 0))", (name,))
+                except psycopg.Error:
+                    conn.close()
+
     def query(self, fn: Callable[[Transaction], T], *, borrow_timeout: float | None = None) -> T:
         """Run ``fn`` in one REPEATABLE READ READ ONLY snapshot.
 

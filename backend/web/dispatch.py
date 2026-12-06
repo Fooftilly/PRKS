@@ -28,7 +28,7 @@ import json
 import logging
 import math
 import re
-from typing import Any, NoReturn, Optional, Union
+from typing import TYPE_CHECKING, Any, NoReturn, Optional, Union
 from urllib.parse import unquote
 
 from backend.runtime.log_safety import safe_error_type, safe_log_id, safe_log_label, safe_route
@@ -45,6 +45,9 @@ from backend.web.hosts import is_trusted_request_host, json_content_type_allowed
 from backend.web.http import Request, Response, error_response, json_response, reply_response
 from backend.web.routing import REQUEST_KEY_HEADER, Body, Match, Outcome
 from backend.web.static import serve_frontend
+
+if TYPE_CHECKING:
+    from backend.domain.request_outcomes import RequestKey
 
 LOGGER = logging.getLogger("prks.server")
 
@@ -388,8 +391,9 @@ def _run(request: Request, found: Match) -> Response:
         if found.route.body_kind is Body.JSON:
             read_json_object(request)
         if found.route.outcome is Outcome.KEYED:
-            read_request_key(request, found.route.pattern)
-        answer = found.route.handler(request)
+            answer = run_keyed(request, found)
+        else:
+            answer = found.route.handler(request)
     except BodyRefused as exc:
         return exc.response
     except Exception as exc:
@@ -400,11 +404,19 @@ def _run(request: Request, found: Match) -> Response:
     return answer
 
 
-def read_request_key(request: Request, pattern: str) -> None:
-    """Read a keyed route's ``PRKS-Request-Key`` and its recorded outcome into ``request.request_key``.
+def run_keyed(request: Request, found: Match) -> Response:
+    """The keyed route's answer, run while its key is held, so an overlapping duplicate waits and replays."""
+    from backend.domain import request_outcomes
 
-    400 without one UUID. A closed or reused key is refused here, before the route prepares anything.
-    """
+    key = read_request_key(request, found.route.pattern)
+    db, ctx = request.actor
+    with request_outcomes.held(db, ctx, key.key):
+        request_outcomes.recall(db, ctx, key)
+        return found.route.handler(request)
+
+
+def read_request_key(request: Request, pattern: str) -> RequestKey:
+    """Read a keyed route's ``PRKS-Request-Key`` into ``request.request_key``; 400 without one UUID."""
     from backend.domain import request_outcomes
 
     values = request.headers.get_all(REQUEST_KEY_HEADER)
@@ -414,7 +426,7 @@ def read_request_key(request: Request, pattern: str) -> None:
     route = f"{request.method} {pattern}"
     request.request_key = request_outcomes.RequestKey(
         key, route, request_outcomes.request_sha256(route, request.params, request.json))
-    request_outcomes.recall(*request.actor, request.request_key)
+    return request.request_key
 
 
 def internal_error(request: Request, exc: Optional[BaseException] = None) -> Response:

@@ -357,7 +357,7 @@ class WorkCreateRequest(BaseModel):
     thumb_page: Optional[Union[int, str]] = omittable("Not a positive integer: no preferred page.")
     urldate: str = omittable()
     folder_id: Optional[str] = Field(default=None, description="Left out or null: Uncategorized.")
-    playlist_id: str = omittable("A Playlist to add the Work to (best effort).")
+    playlist_id: str = omittable("A Playlist to add the Work to in the same transaction; a deleted Playlist is skipped.")
     roles: list[InitialRole] = omittable()
 
 

@@ -100,7 +100,7 @@ class MergeTests(PersonMergeTestCase):
 
         merged = self.merge(source, target)
 
-        self.assertEqual(merged, {"person_id": source, "target_person_id": target, "credits_moved": 2})
+        self.assertEqual(merged, {"status": "merged", "person_id": source, "target_person_id": target, "credits_moved": 2})
         self.assertEqual(self.sql("SELECT id FROM prks.persons WHERE id = %s", (source,)), [])
         self.assertEqual(self.sql("SELECT target_person_id FROM prks.person_merges WHERE person_id = %s",
                                   (source,)), [{"target_person_id": target}])
@@ -392,6 +392,16 @@ class RouteTests(PersonMergeTestCase):
                                                   "target_person_id": target, "credits_moved": 0}))
         status, detail = self.route("GET", f"/api/persons/{source}")
         self.assertEqual((status, detail["id"], detail["merged_from"]), (200, target, source))
+
+    def test_a_close_answers_the_merge_as_the_route_did(self) -> None:
+        source, target = self.person("Ann", "Lee"), self.person("Ann", "Leigh")
+        _status, preview = self.route("POST", f"/api/persons/{source}/merge-preview", {"target_person_id": target})
+        key = str(uuid.uuid4())
+        status, merged = call_route(self.library, "POST", f"/api/persons/{source}/merge", {
+            "target_person_id": target, "plan_token": preview["plan_token"]}, request_key=key)
+        self.assertEqual(status, 200)
+        status, closed = self.route("POST", f"/api/request-outcomes/{key}/close")
+        self.assertEqual((status, closed["response"]), (200, merged))
 
     def test_refusals_carry_their_code(self) -> None:
         source, target = self.person("Ann", "Lee"), self.person("Ann", "Leigh")

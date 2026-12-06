@@ -148,7 +148,8 @@ def merge_persons(db: Database, ctx: RequestContext, source_id: str, target_id: 
     from backend.domain import request_outcomes
 
     return _command(db, ctx, lambda scope: request_outcomes.keyed(
-        scope, ctx, key, lambda s: merge.apply(s, source_id, target_id, plan_token)), serializable=True)
+        scope, ctx, key, lambda s: {"status": "merged", **merge.apply(s, source_id, target_id, plan_token)}),
+        serializable=True)
 
 
 # -- Portraits -----------------------------------------------------------------

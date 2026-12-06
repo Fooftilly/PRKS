@@ -25268,7 +25268,7 @@
             "title": "Folder Id"
           },
           "playlist_id": {
-            "description": "A Playlist to add the Work to (best effort).",
+            "description": "A Playlist to add the Work to in the same transaction; a deleted Playlist is skipped.",
             "title": "Playlist Id",
             "type": "string"
           },

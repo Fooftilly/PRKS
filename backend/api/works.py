@@ -261,7 +261,6 @@ def _new_work(req: Request, file_path: str, upload: Optional[tuple[str, bytes]],
 def create(req: Request) -> Response:
     """``POST /api/works``: create, file, credit and optionally list a new Work."""
     from backend.api import folders as folders_api
-    from backend.api import playlists as playlists_api
     from backend.api import work_roles as work_roles_api
     from backend.domain.works import work_commands
 
@@ -387,7 +386,8 @@ def create(req: Request) -> Response:
     # the orphan sweep's (§11.2).
     try:
         w_id = _new_work(req, file_path, upload, work_fields,
-                         work_commands.Filing(requested_folder, data.get("roles", [])))
+                         work_commands.Filing(requested_folder, data.get("roles", []),
+                                              text_field(data, "playlist_id")))
     except work_commands.FolderGone as e:
         return json_response(req, 409, {"error": str(e)})
     except MissingPersonError:
@@ -398,20 +398,6 @@ def create(req: Request) -> Response:
     except ValueError as e:
         return json_response(req, 400, {"error": str(e)})
 
-    # Optionally attach to playlist, best effort, after the create committed.
-    playlist_id = text_field(data, "playlist_id")
-    if playlist_id and not req.keyed.replayed:
-        try:
-            playlists_api.add_item(req, playlist_id, w_id)
-        except Exception as exc:
-            # best-effort: do not fail work creation if playlist link fails
-            LOGGER.warning(
-                "work_playlist_attach_failed playlist_id=%s work_id=%s request_id=%s error_type=%s",
-                safe_log_id(playlist_id),
-                safe_log_id(w_id),
-                safe_log_id(req.request_id),
-                safe_error_type(exc),
-            )
     return json_response(req, 200, {"id": w_id})
 
 
@@ -650,7 +636,7 @@ def merge_into(req: Request) -> Response:
                                            thumbs_dir=_thumbs_dir(req))
     except merge.MergeRefused as refused:
         return _merge_refused(req, refused)
-    return json_response(req, 200, {"status": "merged", **merged})
+    return json_response(req, 200, merged)
 
 
 def linearize_existing(req: Request) -> Response:
