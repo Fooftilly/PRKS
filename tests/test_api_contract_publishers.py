@@ -6,7 +6,6 @@ import re
 import unittest
 from pathlib import Path
 
-from openapi_core import OpenAPI
 from pydantic import ValidationError
 
 from backend.api_contract.boundary import dump_response
@@ -19,6 +18,7 @@ from backend.api_contract.publishers import (
     PublisherDeleted,
     PublisherInUse,
 )
+from tests.openapi_api import served_openapi
 
 _ROOT = Path(__file__).resolve().parents[1]
 _CLIENT = _ROOT / "frontend-app" / "src" / "api" / "publishers.ts"
@@ -46,7 +46,7 @@ class PublishersContractTests(unittest.TestCase):
 
     def test_openapi_core_accepts_the_document(self):
         document = openapi_document()
-        OpenAPI.from_dict(document)
+        served_openapi()
         self.assertLessEqual({
                 "/api/publishers",
                 "/api/publishers/{publisher_id}",

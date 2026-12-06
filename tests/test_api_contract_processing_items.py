@@ -5,12 +5,12 @@ import json
 import unittest
 from pathlib import Path
 
-from openapi_core import OpenAPI
 from pydantic import ValidationError
 
 from backend.api_contract.openapi import openapi_document
 from backend.api_contract.processing_items import ProcessingImportRequest, ProcessingItem, ProcessingItemRefusal
 from backend.runtime.log_safety import safe_route
+from tests.openapi_api import served_openapi
 
 _ROOT = Path(__file__).resolve().parents[1]
 _ID = "PI-" + "0" * 32
@@ -29,7 +29,7 @@ def _item(**overrides):
 class ProcessingItemsContractTests(unittest.TestCase):
     def test_openapi_core_accepts_the_document(self):
         document = openapi_document()
-        OpenAPI.from_dict(document)
+        served_openapi()
         self.assertLessEqual({
             "/api/processing-items",
             "/api/processing-items/{item_id}",

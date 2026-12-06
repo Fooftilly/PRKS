@@ -12,7 +12,6 @@ import re
 import unittest
 from pathlib import Path
 
-from openapi_core import OpenAPI
 from pydantic import create_model
 
 from backend.api.session import epoch_fenced, fills_derived_cache
@@ -21,6 +20,7 @@ from backend.api.identity import IDENTITY_ROUTES
 from backend.api_contract.openapi import SchemaConflict, build_document, openapi_document, openapi_path
 from backend.api_contract.operation import Operation, ok
 from backend.web.routing import Body, Outcome, route
+from tests.openapi_api import served_openapi
 
 ROOT = Path(__file__).resolve().parents[1]
 ARTIFACT = ROOT / "docs" / "api" / "openapi.json"
@@ -52,7 +52,7 @@ class OpenApiDocumentTests(unittest.TestCase):
                          "docs/api/openapi.json is stale: run python scripts/write_openapi.py")
 
     def test_openapi_core_accepts_the_document(self) -> None:
-        OpenAPI.from_dict(self.document)
+        served_openapi()
 
     def test_every_route_is_one_operation(self) -> None:
         self.assertEqual(set(_operations(self.document)),

@@ -1,6 +1,6 @@
 /* Shared in-memory fake IndexedDB for Node selftests.
  *
- * Asynchronous (setTimeout-scheduled) rather than synchronous, so behavior is
+ * Asynchronous (setImmediate-scheduled) rather than synchronous, so behavior is
  * exercised through real IndexedDB-shaped request/transaction semantics rather
  * than source-string assertions. Databases persist for the lifetime of one
  * factory instance, so a second open() with a higher version simulates a real
@@ -80,8 +80,9 @@ const FakeIDBKeyRange = {
     },
 };
 
+// Not setTimeout(fn, 0): Node delays that by at least 1 ms per request.
 function fireAsync(fn) {
-    setTimeout(fn, 0);
+    setImmediate(fn);
 }
 
 class FakeEventTarget {
