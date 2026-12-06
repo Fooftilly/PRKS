@@ -438,7 +438,8 @@ async function aSupersededMembershipAckLeavesHeldPairs() {
 }
 
 /* As above, but the sweep the retry runs does not commit. The operation
- * MUST stay queued, and its replay sweeps the domain. */
+ * MUST stay queued, also through a replay whose sweep fails again, and the
+ * replay that sweeps the domain retires it. */
 async function aFailedOutstandingSweepKeepsTheAckQueued() {
     readOrder.install();
     const world = browser();
@@ -462,7 +463,7 @@ async function aFailedOutstandingSweepKeepsTheAckQueued() {
         deletes += 1;
         return deletes === 2 ? false : undefined;
     });
-    const op = readOrder.operation({ base_revision: 0, payload: { field: 'name', value: 'New' } });
+    const op = readOrder.operation({ op_id: 'op-name', base_revision: 0, payload: { field: 'name', value: 'New' } });
     const ack = { position_id: 'P', field: 'name', server_revision: 1, changed: true };
     assert.equal(await a.offline.reconcilePositionField(ack, op), false, 'the operation stays queued');
     unhook();
@@ -470,8 +471,13 @@ async function aFailedOutstandingSweepKeepsTheAckQueued() {
     await settle();
     assert.equal((await a.cache.getList('arguments:index')).value[0].target_name, 'Old', 'the sweep wrote nothing');
     assert.equal(a.offline.isDomainBlocked('arguments'), true, 'the domain stays blocked');
-    assert.equal(await a.offline.reconcilePositionField(ack, op), true, 'the replay retires');
     failSweep();
+    const failAgain = hookCache(a.cache, 'deleteList', ([key]) => (key === 'arguments:index' ? false : undefined));
+    assert.equal(await a.offline.reconcilePositionField(ack, op), false,
+        'a replay whose sweep fails again keeps the operation queued');
+    failAgain();
+    assert.equal((await a.cache.getList('arguments:index')).value[0].target_name, 'Old');
+    assert.equal(await a.offline.reconcilePositionField(ack, op), true, 'the replay retires');
     await settle();
     assert.equal(await a.cache.getList('arguments:index'), null, 'the replay swept the list');
     assert.equal(a.offline.isDomainBlocked('arguments'), false);

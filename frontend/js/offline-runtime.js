@@ -4841,6 +4841,10 @@
         const HELD_RELEASE_OPS = 64;
         /** @type {Map<string, Array<() => void>>} */
         const heldReleases = new Map();
+        /* Domains an ACK swept without a commit, by op_id: its replay retires
+         * only once they are swept. */
+        /** @type {Map<string, Set<string>>} */
+        const heldSweeps = new Map();
 
         /** Runs the cache work of one ACK as one unit: its writes commit
          * together, and only if no entry it read changed meanwhile. False
@@ -4856,15 +4860,25 @@
              * that gives up keeps them for its replay. */
             /** @type {Array<() => void>} */
             const abandoned = (opId && heldReleases.get(opId)) || [];
-            if (opId) heldReleases.delete(opId);
-            const holdForReplay = function () {
-                if (!opId || !abandoned.length) return;
-                heldReleases.set(opId, abandoned);
-                const oldest = heldReleases.keys().next().value;
-                if (heldReleases.size > HELD_RELEASE_OPS && oldest !== undefined) heldReleases.delete(oldest);
+            /** Domains this ACK swept without committing. @type {Set<string>} */
+            const unswept = new Set((opId && heldSweeps.get(opId)) || []);
+            if (opId) {
+                heldReleases.delete(opId);
+                heldSweeps.delete(opId);
+            }
+            /** @param {Map<string, any>} held @param {any} value */
+            const hold = function (held, value) {
+                held.set(opId, value);
+                const oldest = held.keys().next().value;
+                if (held.size > HELD_RELEASE_OPS && oldest !== undefined) held.delete(oldest);
             };
-            /** Domains this ACK's attempts swept without committing. @type {Set<string>} */
-            const unswept = new Set();
+            const holdForReplay = function () {
+                if (!opId) return;
+                if (abandoned.length) hold(heldReleases, abandoned);
+                const outstanding = Array.from(unswept).filter(domain => unsweptDomains.has(domain));
+                if (outstanding.length) hold(heldSweeps, new Set(outstanding));
+            };
+            const swept = () => !Array.from(unswept).some(domain => unsweptDomains.has(domain));
             try {
                 for (let attempt = 0; attempt < ACK_UNIT_ATTEMPTS; attempt += 1) {
                     const unit = store.unit();
@@ -4905,8 +4919,9 @@
                         /* A sweep of its own that does not commit keeps the
                          * operation queued: its replay sweeps again. */
                         await sweepUnswept();
-                        if (!committed) holdForReplay();
-                        return committed && !Array.from(unswept).some(domain => unsweptDomains.has(domain));
+                        const done = committed && swept();
+                        if (!done) holdForReplay();
+                        return done;
                     }
                 }
             } catch (error) {
