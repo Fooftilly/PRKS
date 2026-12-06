@@ -180,7 +180,7 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         # Every handler the runtime exports runs in an ACK unit.
         destructured = src[src.index("const base = cacheScope(store"):src.index("} = base;")]
         self.assertNotRegex(destructured, r"\breconcile\w+,")
-        exported = set(re.findall(r"^        const (reconcile\w+) = inAckUnit\(scope => scope\.\1\);$", src, re.M))
+        exported = set(re.findall(r"^        const (reconcile\w+) = inAckUnit\(scope => scope\.\1(?:, \w+)?\);$", src, re.M))
         self.assertGreaterEqual(len(exported), 45)
         returned = src[src.rindex("        return {"):]
         for name in re.findall(r"^            (reconcile\w+)[,:]", returned, re.M):

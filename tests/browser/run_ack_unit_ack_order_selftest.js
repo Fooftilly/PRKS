@@ -1109,6 +1109,31 @@ async function aSweepStartedDuringAFreshWriteKeepsIt() {
     assert.notEqual(await fresh.getEntity('argument', 'A'), null, 'and the detail');
 }
 
+/* A merge fences its pair before the unit reads its cache clock: no cached
+ * copy of either Work or Person is served meanwhile. */
+async function aMergeFencesBeforeItsUnitStarts() {
+    readOrder.install();
+    const world = browser();
+    const a = world.tab();
+    await storeRead(a, 'work', 'W-S', { id: 'W-S', title: 'Source' });
+    await storeRead(a, 'work', 'W-T', { id: 'W-T', title: 'Target' });
+    await storeRead(a, 'person', 'P-S', { id: 'P-S', name: 'Source' });
+    await storeRead(a, 'work', 'W-C', { id: 'W-C', title: 'Credits P-S' });
+    let open = () => {};
+    const gate = new Promise(resolve => { open = resolve; });
+    const unhook = hookCache(a.cache, 'readClock', async () => { await gate; });
+    const works = a.offline.reconcileMergedWork({ work_id: 'W-S', target_work_id: 'W-T' });
+    const people = a.offline.reconcileMergedPerson({ person_id: 'P-S', target_person_id: 'P-T' });
+    assert.equal(await a.offline.peekEntity('work', 'W-S'), null, 'the merged-away Work is not served');
+    assert.equal(await a.offline.peekEntity('work', 'W-T'), null, 'nor the target');
+    assert.equal(await a.offline.peekEntity('person', 'P-S'), null, 'nor the merged-away Person');
+    assert.equal(await a.offline.peekEntity('work', 'W-C'), null, 'nor a Work that may credit it');
+    open();
+    unhook();
+    await works;
+    await people;
+}
+
 /* A replay keeps its cutoff only when the ACK unit learns its op_id, so
  * every queue handler passes its operation on. */
 async function everyHandlerNamesItsOperation() {
@@ -1167,6 +1192,7 @@ async function main() {
     await aReplayAdmitsReadsBegunAfterTheFirstReconcile();
     await aReplayInTheSameTabAdmitsReadsBegunAfterTheFirstReconcile();
     await aSweepStartedDuringAFreshWriteKeepsIt();
+    await aMergeFencesBeforeItsUnitStarts();
     await everyHandlerNamesItsOperation();
     console.log('All ' + checks + ' ACK unit: ACK ordering checks passed');
 }

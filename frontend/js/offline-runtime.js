@@ -5286,14 +5286,44 @@
             });
         }
 
+        /* A merge's fences go up before its unit awaits the cache clock, so
+         * no copy it drops is served meanwhile. The unit fences and sweeps
+         * the same keys again, and lifts each once it commits. */
+        /** @param {PrksMergeRepair | null | undefined} result */
+        function fenceMergeNow(result) {
+            /** @param {string} kind @param {string} id */
+            const hold = function (kind, id) {
+                const key = entityKey(kind, id);
+                entityCoherence.set(key, currentEntityGeneration(kind, id) + 1);
+                ineligibleEntities.add(key);
+                entityFenceOwners.delete(key);
+            };
+            if (result && result.person_id && result.target_person_id) {
+                WORK_SWEEP.forEach(function (entry) { blockedDomains.add(entry[0]); });
+                [result.person_id, result.target_person_id].forEach(function (id) {
+                    PERSON_MERGE_KINDS.forEach(function (kind) { hold(kind, String(id)); });
+                });
+                PERSON_MERGE_SWEPT_KINDS.forEach(function (kind) {
+                    raiseKindFloor(kind);
+                    ineligibleKinds.add(kind);
+                });
+            } else if (result && result.work_id && result.target_work_id) {
+                [result.work_id, result.target_work_id].forEach(function (id) {
+                    WORK_KINDS.forEach(function (kind) { hold(kind, String(id)); });
+                });
+            }
+        }
+
         /**
          * @template {(...args: any[]) => Promise<boolean>} F
          * @param {(scope: PrksCacheScope) => F} pick
+         * @param {(...args: any[]) => void} [before] runs before the unit starts
          * @returns {F}
          */
-        function inAckUnit(pick) {
+        function inAckUnit(pick, before) {
             return /** @type {F} */ (/** @type {unknown} */ (function () {
                 const args = Array.prototype.slice.call(arguments);
+                if (before) before.apply(null, args);
                 const op = args.find(function (arg) { return arg && typeof arg.op_id === 'string'; });
                 return runAckUnit(function (scope) { return pick(scope).apply(null, args); }, op ? op.op_id : null);
             }));
@@ -5352,9 +5382,9 @@
         const reconcileDeletedWork = inAckUnit(scope => scope.reconcileDeletedWork);
         const reconcileFolderField = inAckUnit(scope => scope.reconcileFolderField);
         const reconcileFolderTag = inAckUnit(scope => scope.reconcileFolderTag);
-        const reconcileMergedPerson = inAckUnit(scope => scope.reconcileMergedPerson);
+        const reconcileMergedPerson = inAckUnit(scope => scope.reconcileMergedPerson, fenceMergeNow);
         const reconcileMergedTag = inAckUnit(scope => scope.reconcileMergedTag);
-        const reconcileMergedWork = inAckUnit(scope => scope.reconcileMergedWork);
+        const reconcileMergedWork = inAckUnit(scope => scope.reconcileMergedWork, fenceMergeNow);
         const reconcilePdfAnnotation = inAckUnit(scope => scope.reconcilePdfAnnotation);
         const reconcilePersonField = inAckUnit(scope => scope.reconcilePersonField);
         const reconcilePersonGroupField = inAckUnit(scope => scope.reconcilePersonGroupField);
