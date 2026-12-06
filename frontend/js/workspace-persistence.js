@@ -41,6 +41,19 @@
 
     const model = loadWorkspaceModel();
 
+    /* A cached workspace-model.js from an older build drops `titleKind`; a resolved built-in title then stays as text. */
+    const modelKeepsTitleKind = (function () {
+        try {
+            const probe = model.serializePersistedWorkspace({
+                tabs: [{ id: 'tab-1', route: '#/folders', title: '', titleKind: 'route' }],
+                mainTabId: 'tab-1',
+            });
+            return !!(probe && probe.tabs[0] && probe.tabs[0].titleKind === 'route');
+        } catch (_e) {
+            return false;
+        }
+    })();
+
     let pendingState = null;
     let debounceTimer = null;
     /* The autosave text this page last wrote or restored. */
@@ -178,7 +191,7 @@
             if (!tab || routeIsKnown(tab.route)) {
                 if (!tab) return tab;
                 routes[tab.id] = tab.route;
-                if (!tab.titleBuiltIn) return tab;
+                if (!tab.titleBuiltIn || (tab.titleBuiltIn === 'route' && !modelKeepsTitleKind)) return tab;
                 // A built-in title is stored as none, so a restore names the tab in the language then active.
                 changed = true;
                 return Object.assign({}, tab, { title: '', titleKind: tab.titleBuiltIn });

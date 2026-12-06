@@ -802,6 +802,65 @@ async function olderRuntime() {
     }
 }
 
+function withoutTitleKind(layout) {
+    return layout && Object.assign({}, layout, {
+        tabs: layout.tabs.map(function (tab) {
+            const copy = Object.assign({}, tab);
+            delete copy.titleKind;
+            return copy;
+        }),
+    });
+}
+
+/* A cached workspace model that drops `titleKind` still stores a resolved built-in title the restore recognizes. */
+async function olderModel() {
+    const older = Object.assign({}, env.MODEL, {
+        serializePersistedWorkspace: (state) => withoutTitleKind(env.MODEL.serializePersistedWorkspace(state)),
+    });
+    const w = profile();
+    const A = env.loadPage({
+        storage: w.storage,
+        db: w.db,
+        bus: w.bus,
+        snapshot: (ctx) => ctx.live,
+        globals: { prksWorkspaceModel: older, addEventListener: function () {} },
+    });
+    await A.prksWorkspacePersistenceReady();
+    A.live = {
+        tabs: [
+            { id: 'tab-1', route: '#/folders', title: 'Folders', titleBuiltIn: 'route' },
+            { id: 'tab-2', route: '#/people/groups', title: 'Groups', titleBuiltIn: 'route' },
+        ],
+        mainTabId: 'tab-1',
+        secondaryTree: null,
+        mode: 'stacked',
+        mainSplitRatio: 0.58,
+    };
+    const saved2 = await A.prksSaveNamedWorkspace('Groups', A.live);
+    const id = saved2.workspace.id;
+    A.prksScheduleWorkspacePersistence(A.live);
+    await A.prksFlushWorkspacePersistence();
+    const autosave = JSON.parse(w.storage.data[AUTOSAVE]);
+    const autosaveTab = (autosave.workspace || autosave).tabs.find((tab) => tab.route === '#/people/groups');
+    assertEq('older model: the autosave keeps the resolved title as text', autosaveTab && autosaveTab.title, 'Groups');
+    const read = await A.prksReadNamedWorkspace(id);
+    const named = read.workspace.tabs.find((tab) => tab.route === '#/people/groups');
+    assertEq('older model: the named workspace keeps the resolved title as text', named.title, 'Groups');
+    const tabs = createPrksWorkspaceTabs({
+        parseRoute: nav.prksParseRoute,
+        routeLoadingTitle: nav.prksRouteLoadingTitle,
+        routeTitle: nav.prksRouteTitle,
+        defaultRouteLabelKind: nav.prksDefaultRouteLabelKind,
+        routeTabIcon: nav.prksRouteTabIcon,
+        historyAdapter: staticHistory('#/folders'),
+        loadSnapshot: () => JSON.parse(JSON.stringify(read.workspace)),
+    });
+    tabs.bootstrap('#/folders');
+    const restored = tabs.snapshot().tabs.find((tab) => tab.route === '#/people/groups');
+    assertEq('older model: a current restore shows the resolved title', restored.title, 'Groups');
+    assertEq('older model: a current restore treats it as built-in', restored.titleBuiltIn, 'route');
+}
+
 /* A damaged record is never written, listed or removed; a change to it waits as its obligation. */
 async function damage() {
     const { w, A, B, id } = await linkedPair();
@@ -1173,6 +1232,7 @@ async function run() {
     await switching();
     await reloads();
     await olderRuntime();
+    await olderModel();
     await damage();
     await migration();
     await carriedRules();
