@@ -706,7 +706,7 @@
             return !!PRKS_REQUEST_RETRY_STATUSES[status];
         }
 
-        async function performReadNetwork(href, fetchOptions, retryEnabled, controller, reportReachability, offlineFallback) {
+        async function performReadNetwork(href, fetchOptions, retryEnabled, controller, reportReachability, flight) {
             const signal = controller.signal;
             let attempt = 0;
             let lastError = null;
@@ -736,7 +736,7 @@
                     lastError = err;
                     // Offline, a caller with its own offline copy gets it now, not after the retries.
                     if (retryEnabled && isRetryableNetworkError(err) && attempt < PRKS_REQUEST_RETRY_MAX
-                        && !(offlineFallback && !online())) {
+                        && !(flight.offlineFallback && !online())) {
                         counts.retries += 1;
                         attempt += 1;
                         const delay = jitteredDelay(PRKS_REQUEST_RETRY_DELAYS_MS[attempt - 1] || 750, random);
@@ -810,7 +810,7 @@
                     job.retryEnabled,
                     flight.controller,
                     job.reportReachability,
-                    job.offlineFallback
+                    flight
                 );
                 // One bounded lifecycle per active *read flight*. A stalled
                 // stalled transports or retry sleeps may ignore AbortSignal, so cancelling
@@ -954,8 +954,7 @@
             // that isolated request, never for ordinary foreground traffic.
             const reportReachability = pol.reportReachability !== false;
             const offlineFallback = pol.offlineFallback === true;
-            // A caller without a fallback never joins a flight that skips its retries.
-            const cacheKey = readDedupeKey(method, parsed, opts) + (offlineFallback ? '\nfallback' : '');
+            const cacheKey = readDedupeKey(method, parsed, opts);
 
             /* A caller that caches the answer needs the start of the request
              * it reads. It never shares one whose starter gave none. */
@@ -980,6 +979,8 @@
 
             if (dedupeEnabled && inFlightReads[cacheKey] && shares(inFlightReads[cacheKey])) {
                 counts.dedupeJoins += 1;
+                // A caller without an offline copy keeps the flight's retries.
+                if (!offlineFallback) inFlightReads[cacheKey].offlineFallback = false;
                 return addReadSubscriber(inFlightReads[cacheKey], callerSignal, true);
             }
 
@@ -992,6 +993,7 @@
                 cancelled: false,
                 dedupeKey: dedupeEnabled ? cacheKey : '',
                 startEvidence: startEvidence,
+                offlineFallback: offlineFallback,
             };
             if (dedupeEnabled) inFlightReads[cacheKey] = flight;
             const consumer = addReadSubscriber(flight, callerSignal);
@@ -1000,7 +1002,6 @@
                     href: href,
                     fetchOptions: opts,
                     retryEnabled: retryEnabled,
-                    offlineFallback: offlineFallback,
                     reportReachability: reportReachability,
                     freshForMs: ttl,
                     cacheKey: cacheKey,

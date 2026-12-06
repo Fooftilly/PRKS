@@ -831,8 +831,9 @@ async function testRetry() {
         const slow = coord.prksRequest('/api/works').then(
             function () { return 'ok'; }, function () { return 'failed'; });
         const outcomes = await Promise.all([fast, slow]);
-        record('a read without an offline fallback never joins a flight that skips its retries',
-            outcomes[0] === 'failed' && outcomes[1] === 'ok' && calls.length === 2, JSON.stringify(outcomes) + ' calls=' + calls.length);
+        record('a read without an offline fallback that joins a fallback flight keeps its retries',
+            outcomes[0] === 'ok' && outcomes[1] === 'ok' && calls.length === 2
+            && coord.snapshot().counts.dedupeJoins === 1, JSON.stringify(outcomes) + ' calls=' + calls.length);
     }
     await noRetry(
         'PATCH does not retry',
