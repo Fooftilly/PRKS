@@ -1,6 +1,6 @@
 import { nextTick } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import routeSource from '../../../frontend/js/route-model.js?raw'
 import navSource from '../../../frontend/js/navigation.js?raw'
 import AppChrome from './AppChrome.vue'
@@ -67,6 +67,18 @@ describe('app chrome presentation', () => {
     wrapper = mount(AppChrome, { attachTo: document.body })
   })
 
+  beforeAll(() => {
+    // jsdom has no IntersectionObserver; Floating UI's autoUpdate needs one.
+    globalThis.IntersectionObserver ??= class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+      takeRecords(): IntersectionObserverEntry[] {
+        return []
+      }
+    } as unknown as typeof IntersectionObserver
+  })
+
   afterEach(() => {
     wrapper?.unmount()
     wrapper = null
@@ -88,13 +100,6 @@ describe('app chrome presentation', () => {
     const el = document.querySelector(selector)
     if (!(el instanceof HTMLElement)) throw new Error('missing ' + selector)
     el.click()
-    await nextTick()
-  }
-
-  async function keydown(selector: string, key: string): Promise<void> {
-    const el = document.querySelector(selector)
-    if (!(el instanceof HTMLElement)) throw new Error('missing ' + selector)
-    el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
     await nextTick()
   }
 
@@ -181,39 +186,116 @@ describe('app chrome presentation', () => {
     expect(progress?.textContent).toContain('Progress')
   })
 
+  async function settle(): Promise<void> {
+    for (let i = 0; i < 2; i += 1) {
+      await nextTick()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+  }
+
+  function createMenu(): HTMLElement | null {
+    return document.getElementById('prks-create-menu')
+  }
+
+  async function pressOn(target: Element | null, key: string): Promise<KeyboardEvent> {
+    if (!(target instanceof HTMLElement)) throw new Error('missing key target')
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+    target.dispatchEvent(event)
+    await settle()
+    return event
+  }
+
+  async function pointerOpen(): Promise<HTMLButtonElement> {
+    const chevron = document.getElementById('prks-ribbon-new-more') as HTMLButtonElement
+    chevron.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 }))
+    chevron.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }))
+    await settle()
+    return chevron
+  }
+
   it('runs create actions from the ribbon and restores focus when the menu closes', async () => {
+    const modals: string[] = []
+    let focusAtOpen: Element | null = null
+    let returnFocus: HTMLElement | null | undefined
+    window.openModal = (id, options) => {
+      modals.push(id)
+      focusAtOpen = document.activeElement
+      returnFocus = options?.returnFocus
+    }
+    await click('#prks-ribbon-new-file')
+    expect(modals).toEqual(['work-modal'])
+    expect(returnFocus).toBe(document.getElementById('prks-ribbon-new-file'))
+
+    const chevron = document.getElementById('prks-ribbon-new-more') as HTMLButtonElement
+    expect(chevron.getAttribute('aria-haspopup')).toBe('menu')
+    chevron.focus()
+    await pressOn(chevron, 'ArrowDown')
+    const menu = createMenu()
+    expect(menu?.getAttribute('role')).toBe('menu')
+    expect(menu?.querySelectorAll('[role="menuitem"]')).toHaveLength(4)
+    expect(chevron.getAttribute('aria-expanded')).toBe('true')
+    expect(chevron.getAttribute('aria-controls')).toBe('prks-create-menu')
+    expect(menu?.getAttribute('aria-labelledby')).toBe('prks-ribbon-new-more')
+    expect(document.getElementById('prks-top-ribbon')?.contains(menu)).toBe(false)
+    expect(document.activeElement?.getAttribute('data-create-id')).toBe('new-file')
+
+    await pressOn(document.activeElement, 'ArrowUp')
+    expect(document.activeElement?.getAttribute('data-create-id')).toBe('new-group')
+    await pressOn(document.activeElement, 'ArrowDown')
+    expect(document.activeElement?.getAttribute('data-create-id')).toBe('new-file')
+    await pressOn(document.activeElement, 'ArrowDown')
+    expect(document.activeElement?.getAttribute('data-create-id')).toBe('new-folder')
+    await pressOn(document.activeElement, 'Enter')
+    expect(modals).toEqual(['work-modal', 'folder-modal'])
+    expect(focusAtOpen).toBe(chevron)
+    expect(createMenu()).toBeNull()
+    expect(chevron.getAttribute('aria-expanded')).toBe('false')
+
+    await pointerOpen()
+    expect(createMenu()).not.toBeNull()
+    expect(document.activeElement?.getAttribute('data-create-id')).toBe('new-file')
+    await pressOn(document.activeElement, 'Escape')
+    expect(createMenu()).toBeNull()
+    expect(document.activeElement).toBe(chevron)
+
+    await pointerOpen()
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+    await settle()
+    expect(createMenu()).toBeNull()
+    expect(modals).toEqual(['work-modal', 'folder-modal'])
+  })
+
+  it('moves Tab on from the chevron and Shift+Tab back to it', async () => {
     const modals: string[] = []
     window.openModal = (id) => {
       modals.push(id)
     }
-    await click('#prks-ribbon-new-file')
-    expect(modals).toEqual(['work-modal'])
+    const chevron = await pointerOpen()
+    const next = document.createElement('button')
+    document.body.appendChild(next)
+    const item = document.activeElement
+    expect(item?.getAttribute('data-create-id')).toBe('new-file')
 
-    const chevron = document.getElementById('prks-ribbon-new-more') as HTMLButtonElement
-    chevron.focus()
-    await keydown('#prks-ribbon-new-more', 'ArrowDown')
-    await nextTick()
-    const menu = document.getElementById('prks-create-menu')
-    expect(menu?.hidden).toBe(false)
-    expect(menu?.getAttribute('role')).toBe('menu')
-    expect(menu?.querySelectorAll('[role="menuitem"]')).toHaveLength(4)
-    expect(chevron.getAttribute('aria-expanded')).toBe('true')
-    expect(document.body.contains(menu)).toBe(true)
-    expect(document.getElementById('prks-top-ribbon')?.contains(menu)).toBe(false)
-
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
-    await nextTick()
-    expect(modals).toEqual(['work-modal', 'folder-modal'])
-    expect(menu?.hidden).toBe(true)
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    item?.dispatchEvent(tab)
+    // The browser's own Tab step starts from the chevron.
+    expect(tab.defaultPrevented).toBe(false)
     expect(document.activeElement).toBe(chevron)
+    next.focus()
+    await settle()
+    expect(createMenu()).toBeNull()
+    expect(document.activeElement).toBe(next)
 
-    await click('#prks-ribbon-new-more')
-    await nextTick()
-    expect(document.getElementById('prks-create-menu')?.hidden).toBe(false)
-    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
-    await nextTick()
-    expect(document.getElementById('prks-create-menu')?.hidden).toBe(true)
+    await pointerOpen()
+    expect(document.activeElement?.getAttribute('data-create-id')).toBe('new-file')
+    const shiftTab = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true })
+    document.activeElement?.dispatchEvent(shiftTab)
+    await settle()
+    expect(shiftTab.defaultPrevented).toBe(true)
+    expect(createMenu()).toBeNull()
+    expect(document.activeElement).toBe(chevron)
+    expect(chevron.getAttribute('aria-expanded')).toBe('false')
+    expect(modals).toEqual([])
   })
 
   it('leaves keys outside the create menu alone and closes when focus leaves it', async () => {
@@ -223,18 +305,14 @@ describe('app chrome presentation', () => {
     }
     const field = document.createElement('input')
     document.body.appendChild(field)
-    await click('#prks-ribbon-new-more')
-    await nextTick()
-    const menu = document.getElementById('prks-create-menu')
-    expect(menu?.hidden).toBe(false)
+    await pointerOpen()
+    expect(createMenu()).not.toBeNull()
 
     field.focus()
-    await nextTick()
-    expect(menu?.hidden).toBe(true)
+    await settle()
+    expect(createMenu()).toBeNull()
     for (const key of ['ArrowDown', 'Enter']) {
-      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
-      field.dispatchEvent(event)
-      expect(event.defaultPrevented).toBe(false)
+      expect((await pressOn(field, key)).defaultPrevented).toBe(false)
     }
     expect(modals).toEqual([])
     expect(document.activeElement).toBe(field)
@@ -247,22 +325,31 @@ describe('app chrome presentation', () => {
       ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect
     group.getBoundingClientRect = () => rect(300, 10, 140, 32)
     chevron.getBoundingClientRect = () => rect(410, 10, 30, 32)
-    await click('#prks-ribbon-new-more')
-    await nextTick()
-    const menu = document.getElementById('prks-create-menu') as HTMLElement
-    expect(menu.style.left).toBe('300px')
-    expect(menu.style.top).toBe('42px')
+    // jsdom lays nothing out, so the viewport Floating UI measures is 0 x 0.
+    const html = document.documentElement
+    Object.defineProperty(html, 'clientWidth', { configurable: true, value: 1024 })
+    Object.defineProperty(html, 'clientHeight', { configurable: true, value: 768 })
+    onTestFinished(() => {
+      delete (html as unknown as Record<string, unknown>).clientWidth
+      delete (html as unknown as Record<string, unknown>).clientHeight
+    })
+    await pointerOpen()
+    await settle()
+    const wrapper = createMenu()?.parentElement as HTMLElement
+    expect(wrapper.style.transform).toBe('translate(300px, 42px)')
   })
 
-  it('drops create-menu key listeners when the shell unmounts', async () => {
+  it('drops the create menu when the shell unmounts', async () => {
     const modals: string[] = []
     window.openModal = (id) => {
       modals.push(id)
     }
-    await click('#prks-ribbon-new-more')
-    await nextTick()
+    await pointerOpen()
+    expect(createMenu()).not.toBeNull()
     wrapper!.unmount()
     wrapper = null
+    await settle()
+    expect(createMenu()).toBeNull()
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
     expect(modals).toEqual([])
     expect(window.prksVueApplyShellChrome).toBeUndefined()
