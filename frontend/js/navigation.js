@@ -457,24 +457,48 @@
         };
     }
 
-    function prksContextualBackHtml(ctx, route) {
-        if (!route || !route.detail) return '';
+    function prksContextualBackParts(ctx, route) {
+        if (!route || !route.detail) return null;
         const dest = prksResolveBackTarget(ctx, route);
-        if (!dest || !dest.hash) return '';
+        if (!dest || !dest.hash) return null;
         const label = String(dest.label || 'Back').replace(/\s+/g, ' ').trim() || 'Back';
-        const href = dest.hash;
-        const aria = 'Back to ' + label;
+        return { href: dest.hash, label: label, aria: 'Back to ' + label };
+    }
+
+    function prksContextualBackHtml(ctx, route) {
+        const parts = prksContextualBackParts(ctx, route);
+        if (!parts) return '';
         return (
             '<a class="prks-nav-back" href="' +
-            prksEscapeNavText(href) +
+            prksEscapeNavText(parts.href) +
             '" aria-label="' +
-            prksEscapeNavText(aria) +
+            prksEscapeNavText(parts.aria) +
             '">' +
             '<span class="prks-nav-back__icon" aria-hidden="true">←</span>' +
             '<span class="prks-nav-back__label">' +
-            prksEscapeNavText(label) +
+            prksEscapeNavText(parts.label) +
             '</span></a>'
         );
+    }
+
+    const prksBackLinkOwners = new WeakMap();
+
+    function prksRefreshContextualBackLabels() {
+        if (typeof document === 'undefined' || !document.querySelectorAll) return;
+        const links = document.querySelectorAll('.prks-nav-back');
+        for (let i = 0; i < links.length; i++) {
+            const owner = prksBackLinkOwners.get(links[i]);
+            if (!owner) continue;
+            const parts = prksContextualBackParts(owner.ctx, owner.route);
+            if (!parts || parts.href !== links[i].getAttribute('href')) continue;
+            links[i].setAttribute('aria-label', parts.aria);
+            const text = links[i].querySelector('.prks-nav-back__label');
+            if (text) text.textContent = parts.label;
+        }
+    }
+
+    if (root.prksI18n && typeof document !== 'undefined') {
+        root.prksI18n.subscribe(prksRefreshContextualBackLabels);
     }
 
     function prksIsPdfWorkWithoutHeader(container) {
@@ -490,19 +514,18 @@
         if (el.querySelector('.prks-nav-back')) return;
         const html = prksContextualBackHtml(ctx, route);
         if (!html) return;
+        const header = el.querySelector('.page-header');
         if (prksIsPdfWorkWithoutHeader(el)) {
             const detail = el.querySelector('.work-detail');
-            if (detail) {
-                detail.insertAdjacentHTML('afterbegin', '<div class="prks-nav-back-row prks-nav-back-row--work">' + html + '</div>');
-            }
-            return;
-        }
-        const header = el.querySelector('.page-header');
-        if (header) {
+            if (!detail) return;
+            detail.insertAdjacentHTML('afterbegin', '<div class="prks-nav-back-row prks-nav-back-row--work">' + html + '</div>');
+        } else if (header) {
             header.insertAdjacentHTML('afterbegin', html);
-            return;
+        } else {
+            el.insertAdjacentHTML('afterbegin', '<div class="prks-nav-back-row">' + html + '</div>');
         }
-        el.insertAdjacentHTML('afterbegin', '<div class="prks-nav-back-row">' + html + '</div>');
+        const link = el.querySelector('.prks-nav-back');
+        if (link) prksBackLinkOwners.set(link, { ctx: ctx, route: route });
     }
 
     function prksResolvedRouteTitle(route, options) {

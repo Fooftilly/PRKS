@@ -17,6 +17,9 @@ _RUNNER = os.path.join(_PROJECT_DIR, "tests", "browser", "run_navigation_selftes
 _MISSING_LEAVE_RUNNER = os.path.join(
     _PROJECT_DIR, "tests", "browser", "run_missing_tab_leave_selftest.js"
 )
+_BACK_LOCALE_RUNNER = os.path.join(
+    _PROJECT_DIR, "tests", "browser", "run_contextual_back_locale_selftest.js"
+)
 _FIXTURE = os.path.join(_PROJECT_DIR, "tests", "browser", "navigation.html")
 _PEOPLE = os.path.join(_FRONTEND, "js", "components", "people.js")
 _FOLDERS = os.path.join(_FRONTEND, "js", "components", "folders.js")
@@ -139,6 +142,21 @@ class FrontendNavigationTests(unittest.TestCase):
         assert node is not None, "node is required for the missing leave-script test"
         proc = subprocess.run(
             [node, _MISSING_LEAVE_RUNNER],
+            cwd=_PROJECT_DIR,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
+        self.assertIn(", 0 failed", proc.stdout)
+        self.assertNotIn("FAIL  ", proc.stdout)
+
+    def test_mounted_back_link_follows_the_language(self):
+        node = shutil.which("node")
+        assert node is not None, "node is required for the Back label test"
+        proc = subprocess.run(
+            [node, _BACK_LOCALE_RUNNER],
             cwd=_PROJECT_DIR,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
