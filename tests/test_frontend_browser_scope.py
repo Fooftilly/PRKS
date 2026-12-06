@@ -108,7 +108,7 @@ class BrowserScopeStructure(unittest.TestCase):
 
     def test_session_reads_go_through_the_request_coordinator(self) -> None:
         code = _code(_read(_JS, "browser-scope.js"))
-        self.assertIn("root.prksRequest(url, init, { dedupe: false, retryWhileOffline: true })", code)
+        self.assertIn("root.prksRequest(url, init, { dedupe: false })", code)
         self.assertNotIn("root.fetch(", code)
         html = _read(_FRONTEND, "index.html")
         self.assertLess(html.find('src="/js/request-coordinator.js"'), html.find('src="/js/browser-scope.js"'))

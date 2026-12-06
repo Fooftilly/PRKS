@@ -740,7 +740,7 @@ async function testRetry() {
     );
     record('exhausted retry still three attempts', max.calls.length === 3, 'calls=' + max.calls.length);
 
-    async function noRetry(name, factory, method, online) {
+    async function noRetry(name, factory, method, online, policy) {
         const calls = [];
         const fetchImpl = function (url, init) {
             calls.push(1);
@@ -755,7 +755,7 @@ async function testRetry() {
         });
         const opts = method ? { method: method, body: '{}' } : {};
         try {
-            await coord.prksRequest('/api/works', opts);
+            await coord.prksRequest('/api/works', opts, policy);
         } catch (_e) {
             /* expected for network */
         }
@@ -779,15 +779,61 @@ async function testRetry() {
         'POST'
     );
     await noRetry(
-        'a network error while the browser is offline does not retry',
+        'a network error while the browser is offline does not retry a read with an offline fallback',
         function () {
             return Promise.reject(new TypeError('network'));
         },
         undefined,
         function () {
             return false;
-        }
+        },
+        { offlineFallback: true }
     );
+    {
+        let failures = 1;
+        const calls = [];
+        const coord = makeCoordinator({
+            fetchImpl: function () {
+                calls.push(1);
+                if (failures > 0) {
+                    failures -= 1;
+                    return Promise.reject(new TypeError('network'));
+                }
+                return Promise.resolve(jsonResponse([{ id: 'w1' }], 200));
+            },
+            online: function () {
+                return false;
+            },
+        });
+        const res = await coord.prksRequest('/api/search?q=a');
+        const rows = await res.json();
+        record('a read without an offline fallback still retries while the browser reports offline',
+            calls.length === 2 && rows.length === 1 && rows[0].id === 'w1', 'calls=' + calls.length);
+    }
+    {
+        let first = true;
+        const calls = [];
+        const coord = makeCoordinator({
+            fetchImpl: function () {
+                calls.push(1);
+                if (first) {
+                    first = false;
+                    return Promise.reject(new TypeError('network'));
+                }
+                return Promise.resolve(jsonResponse({}, 200));
+            },
+            online: function () {
+                return false;
+            },
+        });
+        const fast = coord.prksRequest('/api/works', {}, { offlineFallback: true }).then(
+            function () { return 'ok'; }, function () { return 'failed'; });
+        const slow = coord.prksRequest('/api/works').then(
+            function () { return 'ok'; }, function () { return 'failed'; });
+        const outcomes = await Promise.all([fast, slow]);
+        record('a read without an offline fallback never joins a flight that skips its retries',
+            outcomes[0] === 'failed' && outcomes[1] === 'ok' && calls.length === 2, JSON.stringify(outcomes) + ' calls=' + calls.length);
+    }
     await noRetry(
         'PATCH does not retry',
         function () {

@@ -549,7 +549,27 @@ async function verifyFolderFieldAckDispatch() {
     }
 }
 
+async function verifyReadThroughAsksForFastOfflineFailure() {
+    const policies = [];
+    const runtime = mod.createPrksOfflineRuntime({
+        store: makeFakeStore({ isAvailable: async () => true }),
+        prksRequest: (_url, _init, policy) => {
+            policies.push(policy);
+            return Promise.reject(new TypeError('offline'));
+        },
+        setTimeout: noopSetTimeout, clearTimeout: noopClearTimeout,
+        window: null, caches: null, navigator: null,
+    });
+    await runtime.readThroughEntity('work', '1', '/api/works/1', { requestPolicy: { dedupe: false } });
+    await runtime.readThroughList('folders:index', '/api/folders', { domain: 'folders' });
+    assert('read-through reads ask the coordinator for a fast offline failure',
+        policies.length === 2 && policies.every(policy => policy && policy.offlineFallback === true),
+        JSON.stringify(policies));
+    assert('read-through keeps the caller\'s own request policy', policies[0].dedupe === false);
+}
+
 async function run() {
+    await verifyReadThroughAsksForFastOfflineFailure();
     await verifyCanonicalFolderFieldAcknowledgements();
     await verifyFolderAckCacheFootprint();
     await verifyFolderFieldAckDispatch();

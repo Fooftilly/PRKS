@@ -706,7 +706,7 @@
             return !!PRKS_REQUEST_RETRY_STATUSES[status];
         }
 
-        async function performReadNetwork(href, fetchOptions, retryEnabled, controller, reportReachability, retryOffline) {
+        async function performReadNetwork(href, fetchOptions, retryEnabled, controller, reportReachability, offlineFallback) {
             const signal = controller.signal;
             let attempt = 0;
             let lastError = null;
@@ -734,9 +734,9 @@
                 } catch (err) {
                     if (prksIsAbortError(err) || signal.aborted) throw makeAbortError();
                     lastError = err;
-                    // A browser without a network fails a retry too, only later.
+                    // Offline, a caller with its own offline copy gets it now, not after the retries.
                     if (retryEnabled && isRetryableNetworkError(err) && attempt < PRKS_REQUEST_RETRY_MAX
-                        && (retryOffline || online())) {
+                        && !(offlineFallback && !online())) {
                         counts.retries += 1;
                         attempt += 1;
                         const delay = jitteredDelay(PRKS_REQUEST_RETRY_DELAYS_MS[attempt - 1] || 750, random);
@@ -810,7 +810,7 @@
                     job.retryEnabled,
                     flight.controller,
                     job.reportReachability,
-                    job.retryOffline
+                    job.offlineFallback
                 );
                 // One bounded lifecycle per active *read flight*. A stalled
                 // stalled transports or retry sleeps may ignore AbortSignal, so cancelling
@@ -953,7 +953,9 @@
             // reachability probe. Disable coordinator health callbacks for
             // that isolated request, never for ordinary foreground traffic.
             const reportReachability = pol.reportReachability !== false;
-            const cacheKey = readDedupeKey(method, parsed, opts);
+            const offlineFallback = pol.offlineFallback === true;
+            // A caller without a fallback never joins a flight that skips its retries.
+            const cacheKey = readDedupeKey(method, parsed, opts) + (offlineFallback ? '\nfallback' : '');
 
             /* A caller that caches the answer needs the start of the request
              * it reads. It never shares one whose starter gave none. */
@@ -998,7 +1000,7 @@
                     href: href,
                     fetchOptions: opts,
                     retryEnabled: retryEnabled,
-                    retryOffline: pol.retryWhileOffline === true,
+                    offlineFallback: offlineFallback,
                     reportReachability: reportReachability,
                     freshForMs: ttl,
                     cacheKey: cacheKey,
