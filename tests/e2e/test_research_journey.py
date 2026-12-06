@@ -14,6 +14,7 @@ exactly what the page shows.
 """
 from __future__ import annotations
 
+import re
 import os
 import time
 import unittest
@@ -76,6 +77,8 @@ def seed_journey_library(storage_root: str) -> dict:
 # the annotations and their comments), never by its element: the annotation
 # status is rebuilt on every repaint, and a repaint of the same state is not a
 # new claim, while a label that stays put over changed state is.
+_PDF_WRITE = re.compile(r".*/api/works/[^/]+/pdf(\?.*)?$")
+
 _RECORD_CLAIMS = """
 (() => {
     const log = [];
@@ -576,17 +579,17 @@ class ResearchJourneyFailureTests(_JourneyPage):
         work_id = server.ids["work_a"]
         o._wait_sw_active(page)
         held = []
-        page.route("**/api/works/*/pdf",
+        page.route(_PDF_WRITE,
                    lambda route: held.append(route) if route.request.method == "POST" else route.fallback())
         self.open_work(page, work_id)
-        with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/pdf"), timeout=30000):
+        with page.expect_request(lambda r: r.method == "POST" and _PDF_WRITE.match(r.url), timeout=30000):
             self.highlight(page, work_id)
             o._wait_entity_cached(page, "work", work_id)
         page.evaluate("() => 0")
         require(held, "the PDF save was never held")
         cached_at = o._cached_entity(page, "work", work_id)["cachedAt"]
-        page.unroute("**/api/works/*/pdf")
-        with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/pdf")):
+        page.unroute(_PDF_WRITE)
+        with page.expect_response(lambda r: r.request.method == "POST" and _PDF_WRITE.match(r.url)):
             for route in held:
                 route.fallback()
         wait_for_async(

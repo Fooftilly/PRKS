@@ -14,14 +14,12 @@ These replace the matching ``tests/test_server_api.py`` cases.
 
 from __future__ import annotations
 
-import base64
 import json
 from typing import Any
 from urllib.parse import urlencode
 
 from tests.pg.server_api_fixtures import ServerApiTestCase
 from tests.pg.test_search_text import pdf_bytes
-from backend.api import annotations as annotations_api
 from backend.domain.annotations import annotation_commands
 from tests.acting_context import current_context
 from tests.narrowing import require
@@ -56,9 +54,9 @@ class AnnotationHttpTestCase(ServerApiTestCase):
         self.assertEqual(payload.get("work_id"), work_id)
         return json.loads(payload["annotations_json"])
 
-    def post_pdf(self, work_id: str, text: str, **extra: Any):
-        body = {"file_b64": base64.b64encode(pdf_bytes(text)).decode("ascii"), **extra}
-        return self.send("POST", f"/api/works/{work_id}/pdf", body)
+    def post_pdf(self, work_id: str, text: str, **query: Any):
+        suffix = "?" + urlencode(query) if query else ""
+        return self.send("POST", f"/api/works/{work_id}/pdf{suffix}", pdf_bytes(text))
 
 
 class RoleTests(AnnotationHttpTestCase):
@@ -288,15 +286,15 @@ class MaterializationClaimTests(AnnotationHttpTestCase):
         self.assertEqual((state["materialized_pdf_annotation_revision"], state["canonical_annotation_set_revision"]),
                          (gen_a, gen_b))
 
-    def test_a_whole_number_claim_written_as_a_fraction_materializes(self) -> None:
-        work_id = self.pdf_work("Claim Float")
+    def test_a_claim_that_is_not_a_whole_number_is_refused_before_the_body(self) -> None:
+        work_id = self.pdf_work("Claim Form")
         tip = self.save(work_id, [row("r1", "A")])["canonical_annotation_set_revision"]
-        for claim in (True, float(tip) + 0.5, float(2 ** 60)):
+        for claim in ("true", f"{tip}.0", "-1", "", "x", "9" * 16):
             with self.subTest(claim=claim):
-                self.refused(self.post_pdf(work_id, "bytes", materialized_annotation_set_revision=claim), 409)
-        self.ok(self.post_pdf(work_id, "bytes", materialized_annotation_set_revision=float(tip)))
+                self.refused(self.post_pdf(work_id, "bytes", materialized_annotation_set_revision=claim), 400)
+        self.assertTrue(self.materialization(work_id)["stale"])
+        self.ok(self.post_pdf(work_id, "bytes", materialized_annotation_set_revision=tip))
         self.assertFalse(self.materialization(work_id)["stale"])
-        self.assertEqual([annotations_api._whole(v) for v in (float(2 ** 53), float(2 ** 53 + 2))], [2 ** 53, None])
 
     def test_a_claim_overtaken_by_another_save_is_refused_and_the_current_one_wins(self) -> None:
         work_id = self.pdf_work("Legacy Race Claim")
