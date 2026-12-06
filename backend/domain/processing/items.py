@@ -368,7 +368,7 @@ def _existing(scope: LibraryScope, query: LiteralString, ids: Iterable[str]) -> 
     return {str(row["id"]) for row in scope.execute(query, {"ids": wanted})}
 
 
-def _wanted_roles(scope: LibraryScope, roles: list[Any]) -> list[tuple[str, str, int, str]]:
+def _wanted_roles(scope: LibraryScope, item_id: str, roles: list[Any]) -> list[tuple[str, str, int, str]]:
     """The roles to stage, in payload order: (person, role_type, payload index, credit name)."""
     from backend.domain.people.role_rules import PEOPLE_ROLE_TYPE_SET, validate_credit_name
 
@@ -387,7 +387,7 @@ def _wanted_roles(scope: LibraryScope, roles: list[Any]) -> list[tuple[str, str,
     seen: set[tuple[str, str]] = set()
     for index, person_id, role_type, credit in candidates:
         if person_id not in found:
-            raise ValueError(f"Unknown person id: {person_id}")
+            raise Refused(PERSON_NOT_FOUND, item(scope, item_id))
         if (person_id, role_type) in seen:
             continue
         seen.add((person_id, role_type))
@@ -417,8 +417,9 @@ def update(scope: LibraryScope, item_id: str, revision: int, request: Update) ->
     All or nothing, and the revision advances once. Lock order
     (``__init__``): a target Folder ``FOR KEY SHARE``, the item ``FOR NO KEY
     UPDATE``, then the named Persons and Tags ``FOR KEY SHARE``. Refused with
-    ``NOT_FOUND``, a marker's code whatever the revision, or
-    ``REVISION_CONFLICT`` (with the current item). Adding a tag link writes
+    ``NOT_FOUND``, a marker's code whatever the revision,
+    ``REVISION_CONFLICT``, or ``FOLDER_NOT_FOUND`` / ``PERSON_NOT_FOUND``
+    for a target Folder or Person that does not exist (with the current item). Adding a tag link writes
     a peer table of the Tag merge, so the caller runs the edit SERIALIZABLE
     when ``request.tags`` is given (§7.1).
     """
@@ -434,8 +435,8 @@ def update(scope: LibraryScope, item_id: str, revision: int, request: Update) ->
     if int(row["revision"]) != revision:
         raise Refused(REVISION_CONFLICT, item(scope, item_id))
     if not folder_held:
-        raise ValueError("Unknown folder.")
-    roles = _wanted_roles(scope, request.roles) if request.roles is not None else None
+        raise Refused(FOLDER_NOT_FOUND, item(scope, item_id))
+    roles = _wanted_roles(scope, item_id, request.roles) if request.roles is not None else None
     tags = _wanted_tags(scope, request.tags) if request.tags is not None else None
     for field in sorted(request.fields):
         scope.execute(_FIELD_SQL[field], {"item_id": item_id, "value": request.fields[field]})

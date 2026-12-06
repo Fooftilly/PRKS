@@ -630,10 +630,10 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "PATCH /api/playlists/{playlist_id}": {"path.playlist_id": (404, "Playlist not found.")},
     "PATCH /api/positions/{position_id}": {"path.position_id": (404, "not_found")},
     "PATCH /api/processing-items/{item_id}": {
-        "body.roles[].person_id": (400, "VALIDATION_ERROR"),
+        "body.roles[].person_id": (409, "PERSON_NOT_FOUND"),
         "body.tags[].id": (400, "VALIDATION_ERROR"),
         "body.tags[].tag_id": (400, "VALIDATION_ERROR"),
-        "body.target_folder_id": (400, "VALIDATION_ERROR"),
+        "body.target_folder_id": (409, "FOLDER_NOT_FOUND"),
         "path.item_id": (404, "ENTITY_NOT_FOUND"),
     },
     "PATCH /api/saved-views/{view_id}": {"path.view_id": (404, "Saved View not found.")},

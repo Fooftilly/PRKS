@@ -450,9 +450,9 @@ describe('saveNewFile', () => {
   it('says why a refused step created nothing, and asks for another press when an answer was lost', async () => {
     let marked = 0
     const refused = recorder({ markCreated: () => (marked += 1) })
-    fakeQueue(refused, (method) => (method === 'PATCH' ? Promise.resolve(json(400, { code: 'VALIDATION_ERROR', error: 'Unknown folder.' })) : null))
+    fakeQueue(refused, (method) => (method === 'PATCH' ? Promise.resolve(json(400, { code: 'VALIDATION_ERROR', error: 'Invalid status_draft value.' })) : null))
     await saveNewFile(refused.deps)
-    expect(refused.status.at(-1)).toBe('Unknown folder. Nothing was saved.')
+    expect(refused.status.at(-1)).toBe('Invalid status_draft value. Nothing was saved.')
     expect(refused.opened).toEqual([])
     expect(marked).toBe(0)
 
@@ -475,15 +475,17 @@ describe('saveNewFile', () => {
     expect(unreadable.opened).toEqual([])
   })
 
-  it('refuses on the Folder field when the chosen Folder is deleted before the import', async () => {
-    const r = recorder({}, draft({ folderId: 'F-1' }))
-    fakeQueue(r, (_method, url) => (url.endsWith('/import')
-      ? Promise.resolve(json(409, { error: 'FOLDER_NOT_FOUND', code: 'FOLDER_NOT_FOUND', message: 'The chosen folder no longer exists.' }))
-      : null))
-    await saveNewFile(r.deps)
-    expect(r.errors).toEqual([['folder', FOLDER_GONE()]])
-    expect(r.focused).toEqual(['folder'])
-    expect(r.opened).toEqual([])
+  it('refuses on the Folder field when the chosen Folder is deleted before the draft write or the import', async () => {
+    for (const step of ['PATCH', 'import']) {
+      const r = recorder({}, draft({ folderId: 'F-1' }))
+      fakeQueue(r, (method, url) => ((step === 'PATCH' ? method === 'PATCH' : url.endsWith('/import'))
+        ? Promise.resolve(json(409, { error: 'FOLDER_NOT_FOUND', code: 'FOLDER_NOT_FOUND', message: 'The chosen folder no longer exists.' }))
+        : null))
+      await saveNewFile(r.deps)
+      expect(r.errors).toEqual([['folder', FOLDER_GONE()]])
+      expect(r.focused).toEqual(['folder'])
+      expect(r.opened).toEqual([])
+    }
   })
 
   it('finishes the same Work when Create is pressed again after a lost answer', async () => {
@@ -518,15 +520,17 @@ describe('saveNewFile', () => {
     expect(r.opened).toEqual(['W-PI-1'])
   })
 
-  it('refuses on the People field when a chosen Person is deleted before the import', async () => {
-    const r = recorder({}, draft({ roles: [{ person_id: 'P1', role_type: 'Author', credit_name: '' }] }))
-    fakeQueue(r, (_method, url) => (url.endsWith('/import')
-      ? Promise.resolve(json(409, { error: 'PERSON_NOT_FOUND', code: 'PERSON_NOT_FOUND', message: 'A person on this file no longer exists.' }))
-      : null))
-    await saveNewFile(r.deps)
-    expect(r.peopleErrors).toEqual([PERSON_GONE()])
-    expect(r.focused).toEqual(['people'])
-    expect(r.opened).toEqual([])
+  it('refuses on the People field when a chosen Person is deleted before the draft write or the import', async () => {
+    for (const step of ['PATCH', 'import']) {
+      const r = recorder({}, draft({ roles: [{ person_id: 'P1', role_type: 'Author', credit_name: '' }] }))
+      fakeQueue(r, (method, url) => ((step === 'PATCH' ? method === 'PATCH' : url.endsWith('/import'))
+        ? Promise.resolve(json(409, { error: 'PERSON_NOT_FOUND', code: 'PERSON_NOT_FOUND', message: 'A person on this file no longer exists.' }))
+        : null))
+      await saveNewFile(r.deps)
+      expect(r.peopleErrors).toEqual([PERSON_GONE()])
+      expect(r.focused).toEqual(['people'])
+      expect(r.opened).toEqual([])
+    }
   })
 
   it('never takes a Work the queue imported before this submit wrote its draft as its own', async () => {

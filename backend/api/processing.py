@@ -371,10 +371,10 @@ ROUTES = (
     route("PATCH", COLLECTION + "/{item_id}", edit, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "updateProcessingItem", "Edit a ready item's draft at its revision", _TAG,
         {200: ok(ProcessingItem, "The item, one revision on."),
-         400: _refusal("No or a bad revision, or a refused draft value, folder, person, tag or role type "
-                       "(VALIDATION_ERROR)."),
+         400: _refusal("No or a bad revision, or a refused draft value, tag or role type (VALIDATION_ERROR)."),
          404: _NOT_FOUND,
-         409: _refusal("A stale revision (REVISION_CONFLICT), or a marker (PROCESSING_ITEM_IMPORTED, "
+         409: _refusal("A stale revision (REVISION_CONFLICT), a target Folder or Person that does not exist "
+                       "(FOLDER_NOT_FOUND, PERSON_NOT_FOUND), or a marker (PROCESSING_ITEM_IMPORTED, "
                        "PROCESSING_ITEM_DELETED); `item` is the item as it now is.")},
         request=body(ProcessingItemUpdateRequest))),
     route("DELETE", COLLECTION + "/{item_id}", delete, outcome=Outcome.IDEMPOTENT, contract=Operation(
