@@ -898,14 +898,20 @@ async function aFailedUnitsCleanupKeepsItsCutoff() {
         }
         return scoped;
     };
-    const op = readOrder.operation({ base_revision: 0, payload: { field: 'name', value: 'New' } });
-    assert.equal(await a.offline.reconcilePositionField({ position_id: 'P', field: 'name', server_revision: 1,
-        changed: true }, op), false, 'the failed unit keeps the ACK queued');
+    const op = readOrder.operation({ op_id: 'rename-P', base_revision: 0,
+        payload: { field: 'name', value: 'New' } });
+    const ack = { position_id: 'P', field: 'name', server_revision: 1, changed: true };
+    assert.equal(await a.offline.reconcilePositionField(ack, op), false, 'the failed unit keeps the ACK queued');
     a.cache.unit = unit;
     unhook();
     await new Promise(resolve => setTimeout(resolve, 50));
-    const kept = await world.tab().cache.getList('arguments:index');
+    let kept = await world.tab().cache.getList('arguments:index');
     assert.equal(kept && kept.value[0].target_name, 'New', 'the cleanup sweep keeps the fresh index');
+    await b.cache.putEntity('folder', 'Y', { id: 'Y' }, '', null);
+    assert.equal(await a.offline.reconcilePositionField(ack, op), true, 'the replay retires');
+    await new Promise(resolve => setTimeout(resolve, 50));
+    kept = await world.tab().cache.getList('arguments:index');
+    assert.equal(kept && kept.value[0].target_name, 'New', 'the replay of the same ACK keeps the fresh index');
 }
 
 /* A Position rename ACK conflicts: another tab stored a newer name, swept

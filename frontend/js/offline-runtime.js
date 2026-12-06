@@ -5090,6 +5090,10 @@
          * only once they are swept. */
         /** @type {Map<string, Set<string>>} */
         const heldSweeps = new Map();
+        /* Freshness cutoffs of ACKs not yet retired, by op_id: a replay
+         * reconciles the same server change. */
+        /** @type {Map<string, number | null>} */
+        const heldCutoffs = new Map();
 
         /** Runs the cache work of one ACK as one unit: its writes commit
          * together, and only if no entry it read changed meanwhile. False
@@ -5107,9 +5111,11 @@
             const abandoned = (opId && heldReleases.get(opId)) || [];
             /** Domains this ACK swept without committing. @type {Set<string>} */
             const unswept = new Set((opId && heldSweeps.get(opId)) || []);
+            const heldCutoff = opId ? heldCutoffs.get(opId) : undefined;
             if (opId) {
                 heldReleases.delete(opId);
                 heldSweeps.delete(opId);
+                heldCutoffs.delete(opId);
             }
             /** @param {Map<string, any>} held @param {string} key @param {any} value */
             const hold = function (held, key, value) {
@@ -5122,11 +5128,12 @@
                 if (abandoned.length) hold(heldReleases, opId, abandoned);
                 const outstanding = Array.from(unswept).filter(domain => unsweptDomains.has(domain));
                 if (outstanding.length) hold(heldSweeps, opId, new Set(outstanding));
+                hold(heldCutoffs, opId, since);
             };
             const swept = () => !Array.from(unswept).some(domain => unsweptDomains.has(domain));
             /* The ACK arrived before this clock: a read begun after a later commit
              * includes it. Taken once, since a retry reconciles the same change. */
-            const since = typeof store.readClock === 'function'
+            const since = heldCutoff !== undefined ? heldCutoff : typeof store.readClock === 'function'
                 ? await Promise.resolve(store.readClock()).catch(function () { return null; }) : null;
             try {
                 for (let attempt = 0; attempt < ACK_UNIT_ATTEMPTS; attempt += 1) {
