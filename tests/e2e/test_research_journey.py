@@ -315,9 +315,9 @@ class ResearchJourneyTests(_JourneyPage):
         # Set closes the editor after its Work refresh. The panel still names
         # the Folder once the filing is acknowledged.
         page.wait_for_function("() => !document.getElementById('prks-work-folder-search')")
-        page.wait_for_function(
-            "async () => (await prksSync.store.listOperations())"
-            ".every(op => op.operation !== 'SET_WORK_FOLDER' || op.status === 'acknowledged')")
+        wait_for_async(page, "() => prksSync.store.listOperations()"
+                       ".then(rows => rows.every(op => op.operation !== 'SET_WORK_FOLDER'"
+                       " || op.status === 'acknowledged'))")
         page.wait_for_function(
             "title => document.getElementById('panel-content').innerText.includes(title)", arg=FOLDER_TITLE)
 

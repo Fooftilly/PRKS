@@ -1045,9 +1045,12 @@
         if (!ctx || ctx.destroyed || !ack || !Number.isSafeInteger(ack.server_revision)) return;
         const workId = ack.work_id;
         const columns = { folder_id: ack.folder_id || null, folder_title: ack.folder_title || '' };
+        const repaint = value => {
+            if (typeof root.prksRefreshOwnedWorkFolder === 'function') root.prksRefreshOwnedWorkFolder(ctx, value);
+        };
         const set = value => {
             ctx.setEntity('work', value);
-            if (typeof root.prksRefreshOwnedWorkFolder === 'function') root.prksRefreshOwnedWorkFolder(ctx, value);
+            repaint(value);
         };
         reconcileCore().applyOwnerAck({
             ackRevision: ack.server_revision,
@@ -1068,6 +1071,8 @@
                 { validate: value => !!value && value.id === workId, requestPolicy: { dedupe: false } }),
             merge: (held, fresh) => reconcileCore().carryObservation(fresh, Object.assign({}, held,
                 { folder_id: fresh.folder_id || null, folder_title: fresh.folder_title || '' })),
+            /* Another family's ACK can finish this correction with its own `set`. */
+            adopted: repaint,
             correction: { scope: ctx, entity: workId, family: 'work', part: 'folder' },
         });
     }

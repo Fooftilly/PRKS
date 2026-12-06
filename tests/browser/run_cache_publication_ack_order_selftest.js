@@ -560,6 +560,60 @@ async function aReadDoesNotJoinAnUnmarkedRequest() {
     }
 }
 
+/* A Work refresh that does not cache still names this tab's pending drop of
+ * the Work: a cacheable read that joins its GET takes its mark. */
+async function aReadJoinedToARefreshDuringItsDropIsCached() {
+    const coordinatorApi = require('../../frontend/js/request-coordinator.js');
+    const { loadFrontendFunctions } = require('./lib/top_level_function.js');
+    const path = '/api/works/' + WORK;
+    const held = [];
+    const coordinator = coordinatorApi.createPrksRequestCoordinator({ origin: 'http://127.0.0.1',
+        sleep: async () => {}, random: () => 0.5, setTimeout: () => 0, clearTimeout: () => {},
+        fetchImpl: () => new Promise(resolve => {
+            held.push(() => resolve(new Response(JSON.stringify(workBody('B', 2)),
+                { status: 200, headers: { 'Content-Type': 'application/json' } })));
+        }) });
+    const world = await browser();
+    const indexedDB = createFakeIndexedDBFactory({ ordered: true });
+    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB });
+    const offline = createPrksOfflineRuntime({ store: cache, window: null, syncOrder: world.syncOrder,
+        prksRequest: (url, init, policy) => coordinator.prksRequest(url, init, policy) });
+    const globals = {
+        prksRequest: (url, init, policy) => coordinator.prksRequest(url, init, policy),
+        prksResponseIsShared: coordinatorApi.prksResponseIsShared,
+        prksSharedResponseStart: coordinatorApi.prksSharedResponseStart,
+        prksOfflineReadMark: entity => offline.readMark(entity),
+        prksOfflineEntityGeneration: (kind, id) => offline.currentEntityGeneration(kind, id),
+        prksOfflineCacheEntityIfCurrent: (kind, id, value, token, mark) =>
+            offline.cacheServerEntityIfCurrent(kind, id, value, token, mark),
+        prksApiErrorOwner: () => null, prksApiSignal: () => undefined, prksAbortFallback: () => false,
+        prksSetApiError: () => {}, prksReportApiClientError: () => {},
+        prksParseJsonResponse: async response => response.json(),
+    };
+    Object.assign(globalThis, globals);
+    try {
+        loadFrontendFunctions('js/api.js', ['fetchWorkDetails']);
+        assert.equal(await cache.putEntity('work', WORK, workBody('A', 1), '', null), true);
+        offline.markEntityChanged('work', WORK);
+        const refresh = globalThis.fetchWorkDetails(WORK);
+        await settle();
+        const reading = offline.readThroughEntity('work', WORK, path);
+        await settle();
+        held.splice(0).forEach(answer => answer());
+        assert.equal((await refresh).text_content, 'B');
+        assert.equal((await reading).value.text_content, 'B');
+        await settle();
+        assert.equal(coordinator.snapshot().counts.dedupeJoins, 1, 'the read joins the refresh');
+        assert.equal((await cache.getEntity('work', WORK)).value.text_content, 'B', 'the answer is cached');
+        const reopened = createPrksOfflineRuntime({ store: createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
+            indexedDB }), window: null, prksRequest: async () => { throw new TypeError('Failed to fetch'); } });
+        assert.equal((await reopened.readThroughEntity('work', WORK, path)).source, 'cache',
+            'a fresh offline tab reads the Work');
+    } finally {
+        for (const name of Object.keys(globals).concat('fetchWorkDetails')) delete globalThis[name];
+    }
+}
+
 async function main() {
     await entityPatchSurvivesAnOlderRead();
     await refusalDoesNotDependOnReadOrder();
@@ -576,6 +630,7 @@ async function main() {
     await aRefreshBegunDuringItsDropIsCached();
     await aRefusedReadKeepsTheDropHidden();
     await aReadDoesNotJoinAnUnmarkedRequest();
+    await aReadJoinedToARefreshDuringItsDropIsCached();
     console.log('All ' + checks + ' cache publication ACK ordering checks passed');
 }
 
