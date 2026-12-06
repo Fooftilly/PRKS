@@ -6,7 +6,6 @@ import re
 import unittest
 from pathlib import Path
 
-from openapi_core import OpenAPI
 from openapi_core.testing import MockRequest, MockResponse
 from pydantic import ValidationError
 
@@ -23,6 +22,7 @@ from backend.api_contract.performance import (
     PerformanceSpanStat,
 )
 from backend.runtime.performance import COUNTER_NAMES, reset, snapshot
+from tests.openapi_api import served_openapi
 
 _ROOT = Path(__file__).resolve().parents[1]
 _CLIENT = _ROOT / "frontend-app" / "src" / "api" / "performance-diagnostics.ts"
@@ -109,7 +109,7 @@ class PerformanceDiagnosticsContractTests(unittest.TestCase):
                 response["content"]["application/json"]["schema"],
                 error_ref,
             )
-        api = OpenAPI.from_dict(document)
+        api = served_openapi()
         api.validate_request(
             MockRequest(
                 host_url="http://127.0.0.1", cookies=SESSION,

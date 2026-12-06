@@ -5,19 +5,19 @@ import json
 import unittest
 from pathlib import Path
 
-from openapi_core import OpenAPI
 from pydantic import ValidationError
 
 from backend.api_contract.citations import CitationsBibtex, CitationsCslJson, CitationsRequest
 from backend.api_contract.openapi import openapi_document
 from backend.domain.works.csl_format import format_csl
+from tests.openapi_api import served_openapi
 
 
 
 class CitationsContractTests(unittest.TestCase):
     def test_openapi_core_accepts_the_document(self):
         document = openapi_document()
-        OpenAPI.from_dict(document)
+        served_openapi()
         self.assertLessEqual({"/api/citations"}, set(document["paths"]))
 
     def test_a_full_csl_item_fits_the_response_model(self):
