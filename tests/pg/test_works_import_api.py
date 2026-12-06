@@ -244,6 +244,19 @@ class ImportIsolationTests(WorksFacadeTestCase):
             bib_import.commit(self.db, self.ctx, request, test_key(_IMPORT_ROUTE, key, request))
         self.assertEqual(caught.exception.detail, {"duplicates": [{"number": 1, "work_id": mine}]})
 
+    def test_another_library_cannot_read_or_close_a_key(self) -> None:
+        from backend.domain import request_outcomes
+        from backend.domain.works import bib_import
+
+        request = {"format": "bibtex", "text": _BIB, "entries": [1]}
+        key = str(uuid.uuid4())
+        created = bib_import.commit(self.db, self.ctx, request, test_key(_IMPORT_ROUTE, key, request))
+        with facade_context.acting_as(self.other_actor().context):
+            self.assertEqual(request_outcomes.close_request(self.db, self.ctx, key),
+                             {"request_key": key, "outcome": "closed"})
+        self.assertEqual(request_outcomes.close_request(self.db, self.ctx, key),
+                         {"request_key": key, "outcome": "committed", "route": _IMPORT_ROUTE, "response": created})
+
     def test_a_duplicate_request_waits_for_the_first_and_answers_its_works(self) -> None:
         import threading
         import time

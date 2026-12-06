@@ -413,7 +413,7 @@ def read_request_key(request: Request, pattern: str) -> None:
         _invalid_request(f"{REQUEST_KEY_HEADER} must be one UUID")
     route = f"{request.method} {pattern}"
     request.request_key = request_outcomes.RequestKey(
-        key, route, request_outcomes.request_sha256(route, request.json))
+        key, route, request_outcomes.request_sha256(route, request.params, request.json))
     request_outcomes.recall(*request.actor, request.request_key)
 
 

@@ -144,7 +144,7 @@ def merge_works(db: Database, ctx: RequestContext, source_id: str, target_id: st
 
     merged = _command(db, ctx, lambda scope: request_outcomes.keyed(
         scope, ctx, key, lambda s: merge.merge(s, source_id, target_id, plan_token, choices)), serializable=True)
-    if thumbs_dir:
+    if thumbs_dir and not key.replayed:
         try:
             _drop_thumbnails(source_id, thumbs_dir)
         except Exception as e:  # noqa: BLE001 - derived files; the merge has committed

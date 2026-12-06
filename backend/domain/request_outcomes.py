@@ -80,9 +80,16 @@ def parse_key(value: object) -> Optional[str]:
         return None
 
 
-def request_sha256(route: str, body: Any) -> str:
-    canonical = json.dumps({"route": route, "body": body}, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+def request_sha256(route: str, params: dict[str, str], body: Any) -> str:
+    """SHA-256 of the route, its path parameters and the JSON body, in canonical JSON.
+
+    The JSON is hashed as it is encoded, so a large upload body is not copied whole.
+    """
+    digest = hashlib.sha256()
+    encoder = json.JSONEncoder(sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    for chunk in encoder.iterencode({"route": route, "params": params, "body": body}):
+        digest.update(chunk.encode("utf-8"))
+    return digest.hexdigest()
 
 
 _CLAIM: LiteralString = """

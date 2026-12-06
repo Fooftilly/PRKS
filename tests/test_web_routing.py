@@ -296,6 +296,13 @@ class KeyedDispatchTests(unittest.TestCase):
         _res, again = self.run_keyed(claim, key.key)
         self.assertEqual(again.keyed.request_sha256, key.request_sha256)
 
+    def test_the_key_names_the_path_parameters(self) -> None:
+        from backend.domain.request_outcomes import request_sha256
+
+        one = request_sha256("POST /api/k/{id}", {"id": "1"}, {"a": 1})
+        self.assertNotEqual(one, request_sha256("POST /api/k/{id}", {"id": "2"}, {"a": 1}))
+        self.assertEqual(one, request_sha256("POST /api/k/{id}", {"id": "1"}, {"a": 1}))
+
     def test_a_success_that_recorded_no_outcome_is_an_error(self) -> None:
         with self.assertLogs("prks.server", "ERROR"):
             res, _request = self.run_keyed(_answer, "00000000-0000-4000-8000-000000000001")

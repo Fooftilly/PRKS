@@ -82,7 +82,8 @@ class RequestOutcomeTests(ServerApiTestCase):
         key = str(uuid.uuid4())
         res = self.create(key, roles=[{"person_id": "P-" + "0" * 32, "role_type": "Author"}])
         self.assertEqual(self.refused(res, 409)["code"], "PERSON_NOT_FOUND")
-        self.assertEqual(self.ok(self.create(key)), self.ok(self.create(key)))
+        first = self.ok(self.create(key))
+        self.assertEqual(self.ok(self.create(key)), first)
         self.assertEqual(self.works(), ["Keyed"])
 
     def test_a_replay_does_not_link_the_playlist_again(self) -> None:

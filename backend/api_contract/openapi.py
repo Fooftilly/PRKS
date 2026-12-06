@@ -177,13 +177,13 @@ def _epoch_param(route: Any) -> tuple[Param, ...]:
                               "LIBRARY_EPOCH_CHANGED)."),)
 
 
-def _request_key_param(route: Any) -> tuple[Param, ...]:
+def _request_key_params(route: Any) -> list[Param]:
     if getattr(route, "outcome", None) is not Outcome.KEYED:
-        return ()
-    return (Param(REQUEST_KEY_HEADER, "header", {"type": "string", "format": "uuid"}, required=True, description=(
+        return []
+    return [Param(REQUEST_KEY_HEADER, "header", {"type": "string", "format": "uuid"}, required=True, description=(
         "A UUID the client makes for this request and keeps across retries. The same key and body "
         "answer the recorded outcome and change nothing; another body is refused REQUEST_KEY_REUSED; "
-        "a closed key is refused REQUEST_CLOSED (POST /api/request-outcomes/{request_key}/close).")),)
+        "a closed key is refused REQUEST_CLOSED (POST /api/request-outcomes/{request_key}/close).")),]
 
 
 def _security(route: Any, contract: Operation) -> list[dict[str, list[str]]]:
@@ -201,7 +201,7 @@ def _operation(components: _Components, route: Any, contract: Operation, shared:
         out["description"] = contract.description
     if getattr(route, "outcome", None) is not None:
         out["x-prks-outcome"] = route.outcome.value
-    params = [*contract.params, *(() if admission else (*_epoch_param(route), *_request_key_param(route)))]
+    params = [*contract.params, *(() if admission else (*_epoch_param(route), *_request_key_params(route)))]
     if params:
         out["parameters"] = [
             {"name": p.name, "in": p.where, "required": p.required, "schema": dict(p.schema),
