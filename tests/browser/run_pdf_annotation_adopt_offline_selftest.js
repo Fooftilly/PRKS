@@ -10,6 +10,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const strict = require('node:assert/strict');
+require('../../frontend/js/pdf-annotation-state.js');
 
 const source = fs.readFileSync(
     path.resolve(__dirname, '../../frontend/js/components/works-pdf.js'), 'utf8'
@@ -45,16 +46,17 @@ async function runCase(initialState, stateAfterPending, hasUnresolvedOps = false
             listeners.add(fn);
             return () => { listeners.delete(fn); subscriptionCount += 1; };
         },
+        prksPdfAnnotationBytesBehind: global.prksPdfAnnotationBytesBehind,
         prksWorkHasUnresolvedPdfAnnotationOps: () => {
             pendingReadCount += 1;
             return pendingRead;
         },
     };
     const viewer = { getAnnotations: () => [] };
-    const runtime = {
-        acknowledgedAnnotationSetRevision: 0,
-        materializedPdfAnnotationRevision: 0,
-    };
+    const runtime = {};
+    global.prksNotePdfAnnotationSnapshot(runtime, {
+        canonical_annotation_set_revision: 0, materialized_pdf_annotation_revision: 0,
+    });
     const working = actualAdoptionBranch(
         window, viewer, runtime, 'W-ADOPT',
         () => true, () => strict.fail('unexpected setup abandonment'),
@@ -99,13 +101,14 @@ async function adoptionAbortAfterQueue() {
             listeners.add(listener);
             return () => listeners.delete(listener);
         },
+        prksPdfAnnotationBytesBehind: global.prksPdfAnnotationBytesBehind,
         prksWorkHasUnresolvedPdfAnnotationOps: async () => false,
     };
     const viewer = { getAnnotations: () => [] };
-    const runtime = {
-        acknowledgedAnnotationSetRevision: 0,
-        materializedPdfAnnotationRevision: 0,
-    };
+    const runtime = {};
+    global.prksNotePdfAnnotationSnapshot(runtime, {
+        canonical_annotation_set_revision: 0, materialized_pdf_annotation_revision: 0,
+    });
     const working = actualAdoptionBranch(
         window, viewer, runtime, 'W-ADOPT',
         () => true, () => strict.fail('unexpected abandon'),

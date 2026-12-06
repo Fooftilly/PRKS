@@ -498,23 +498,112 @@
      * overlay no longer holds it, and the projection would take it off the
      * page.
      */
-    function snapshotPredatesRuntime(runtime, setRevision) {
-        if (!runtime || !Number.isSafeInteger(setRevision)) return false;
-        const ack = runtime._annotationAckSetRevision;
-        const snap = runtime._annotationSnapshotSetRevision;
-        return (Number.isSafeInteger(ack) && setRevision < ack) ||
-            (Number.isSafeInteger(snap) && setRevision < snap);
+    /**
+     * @typedef {object} PrksPdfAnnotationRevisions
+     * @property {number|null} snapshot Set revision of the snapshot the runtime holds.
+     * @property {number|null} ack Highest set revision an applied ACK carried.
+     * @property {number|null} coherent Set revision the cached list is known to equal.
+     * @property {number|null} materialized Set revision the managed PDF holds.
+     * @property {number|null} claim Set revision the next PDF export must write.
+     */
+
+    /** @returns {PrksPdfAnnotationRevisions} */
+    function revisionsOf(runtime) {
+        if (!runtime.annotationRevisions) {
+            runtime.annotationRevisions = {
+                snapshot: null, ack: null, coherent: null, materialized: null, claim: null,
+            };
+        }
+        return runtime.annotationRevisions;
     }
 
-    function noteRuntimeSnapshotRevision(runtime, setRevision) {
-        if (!runtime || !Number.isSafeInteger(setRevision)) return;
-        runtime._annotationSnapshotSetRevision = setRevision;
+    function isSetRevision(value) {
+        return Number.isSafeInteger(value) && value >= 0;
+    }
+
+    function above(value, floor) {
+        return isSetRevision(value) && isSetRevision(floor) && value > floor;
+    }
+
+    function snapshotPredatesRuntime(runtime, setRevision) {
+        if (!runtime || !isSetRevision(setRevision)) return false;
+        const held = revisionsOf(runtime);
+        return above(held.ack, setRevision) || above(held.snapshot, setRevision);
+    }
+
+    function noteSnapshot(runtime, snap) {
+        const held = revisionsOf(runtime);
+        const canonical = snap && snap.canonical_annotation_set_revision;
+        const materialized = snap && snap.materialized_pdf_annotation_revision;
+        if (isSetRevision(canonical)) {
+            held.snapshot = canonical;
+            held.coherent = canonical;
+        }
+        // The claim stays: this page's export can be committed on the server
+        // and still owe the local cache and path install.
+        if (isSetRevision(materialized)) held.materialized = materialized;
     }
 
     function ackPredatesRuntimeSnapshot(runtime, setRevision) {
-        const snap = runtime && runtime._annotationSnapshotSetRevision;
-        return Number.isSafeInteger(setRevision) && Number.isSafeInteger(snap) &&
-            setRevision < snap;
+        return !!runtime && isSetRevision(setRevision) && above(revisionsOf(runtime).snapshot, setRevision);
+    }
+
+    /**
+     * An ACK patches one annotation. It advances the coherent set revision
+     * only when it holds the next set change (prev + 1) and changed
+     * something: a gap means another device changed an annotation this list
+     * does not hold yet. A full snapshot closes the gap.
+     */
+    function noteAckSetRevision(runtime, data) {
+        const next = data.canonical_annotation_set_revision;
+        if (!isSetRevision(next)) return;
+        const held = revisionsOf(runtime);
+        if (!above(held.ack, next)) held.ack = next;
+        const prev = held.coherent;
+        if (!isSetRevision(prev) || next === prev || (data.changed === true && next === prev + 1)) {
+            held.coherent = next;
+        }
+    }
+
+    function noteSetReplaced(runtime, setRevision) {
+        if (isSetRevision(setRevision)) revisionsOf(runtime).coherent = setRevision;
+    }
+
+    /** The managed PDF holds an older annotation set than the cached list. */
+    function pdfBytesBehind(runtime) {
+        const held = revisionsOf(runtime);
+        return above(held.coherent, held.materialized);
+    }
+
+    /** Claim an export of the coherent set when the PDF is behind it; whether a claim is held. */
+    function claimExport(runtime) {
+        const held = revisionsOf(runtime);
+        if (pdfBytesBehind(runtime)) held.claim = held.coherent;
+        return isSetRevision(held.claim);
+    }
+
+    function exportClaim(runtime) {
+        const claim = revisionsOf(runtime).claim;
+        return isSetRevision(claim) ? claim : null;
+    }
+
+    /** An ACK or snapshot already holds a set change after ``claimed``: the server would refuse it. */
+    function claimSuperseded(runtime, claimed) {
+        const held = revisionsOf(runtime);
+        return above(held.ack, claimed) || above(held.snapshot, claimed);
+    }
+
+    /** The PDF now holds ``claimed``. A newer claim stays. */
+    function settleExport(runtime, claimed) {
+        const held = revisionsOf(runtime);
+        if (held.claim === claimed) held.claim = null;
+        if (!above(held.materialized, claimed)) held.materialized = claimed;
+    }
+
+    /** Forget ``claimed`` (the server refused it as stale). A newer claim stays. */
+    function dropExportClaim(runtime, claimed) {
+        const held = revisionsOf(runtime);
+        if (held.claim === claimed) held.claim = null;
     }
 
     /**
@@ -660,12 +749,6 @@
         // annotation can arrive after a newer one: it must not put the older
         // body (or presence) back. ACKs for other annotations are independent.
         if (ackPredatesRuntimeAnnotation(runtime, data)) return false;
-        if (Number.isSafeInteger(data.canonical_annotation_set_revision)) {
-            const seen = runtime._annotationAckSetRevision;
-            if (!Number.isSafeInteger(seen) || data.canonical_annotation_set_revision > seen) {
-                runtime._annotationAckSetRevision = data.canonical_annotation_set_revision;
-            }
-        }
         const annotationId = String(data.annotation_id);
         const present = data.present !== false && !!data.annotation;
         const ackList =
@@ -705,24 +788,7 @@
             annotations: annotations,
             known_absent: knownAbsent,
         });
-        // Incremental ACK patches one annotation. Only advance the claimed
-        // coherent set revision when generation continuity proves there were
-        // no unseen intermediate set changes (prev + 1 === ack gen) AND the
-        // ACK actually changed something (changed:false convergent ACK cannot
-        // prove it owns that global generation increment). A gap means another
-        // device may have changed a different annotation — keep the prior set
-        // label until a full /annotations-snapshot lands.
-        if (Number.isSafeInteger(data.canonical_annotation_set_revision)) {
-            const nextGen = data.canonical_annotation_set_revision;
-            const prevGen = Number.isSafeInteger(runtime.acknowledgedAnnotationSetRevision)
-                ? runtime.acknowledgedAnnotationSetRevision
-                : null;
-            if (prevGen === null || nextGen === prevGen) {
-                runtime.acknowledgedAnnotationSetRevision = nextGen;
-            } else if (data.changed === true && nextGen === prevGen + 1) {
-                runtime.acknowledgedAnnotationSetRevision = nextGen;
-            }
-        }
+        noteAckSetRevision(runtime, data);
         noteOwnAckStep(runtime, annotationId, data, op);
         return true;
     }
@@ -875,7 +941,14 @@
         prksLoadAcknowledgedPdfAnnotationSnapshot: loadAcknowledgedAnnotationSnapshot,
         prksApplyPdfAnnotationAckToLiveRuntimes: applyAckToLiveRuntimes,
         prksPdfAnnotationSnapshotPredatesRuntime: snapshotPredatesRuntime,
-        prksNotePdfAnnotationSnapshotRevision: noteRuntimeSnapshotRevision,
+        prksNotePdfAnnotationSnapshot: noteSnapshot,
+        prksNotePdfAnnotationSetReplaced: noteSetReplaced,
+        prksPdfAnnotationBytesBehind: pdfBytesBehind,
+        prksClaimPdfAnnotationExport: claimExport,
+        prksPdfAnnotationExportClaim: exportClaim,
+        prksPdfAnnotationClaimSuperseded: claimSuperseded,
+        prksSettlePdfAnnotationExport: settleExport,
+        prksDropPdfAnnotationExportClaim: dropExportClaim,
         prksIsPdfAnnotationsStateShape: isAnnotationsStateShape,
         prksIsPdfAnnotationsSnapshotShape: isAnnotationsSnapshotShape,
         prksPdfAnnotationSnapshotToState: snapshotToState,

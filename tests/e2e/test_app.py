@@ -4227,7 +4227,7 @@ class PdfAnnotationCommentEditTests(_BrowserE2E):
             page,
             """(workId) => {
                 const pdf = window.prksGetFocusedTabContext().getResource('pdf');
-                if (Number.isSafeInteger(pdf.pendingMaterializationRevision)) return true;
+                if (window.prksPdfAnnotationExportClaim(pdf) !== null) return true;
                 return fetch('/api/works/' + workId + '/pdf-materialization', { cache: 'no-store' })
                     .then(r => r.json()).then(m => !!m && m.stale === false);
             }""",
@@ -4262,7 +4262,7 @@ class PdfAnnotationCommentEditTests(_BrowserE2E):
             """() => {
                 const pdf = window.prksGetFocusedTabContext().getResource('pdf');
                 return Promise.resolve(pdf.flushAnnotations()).then(
-                    () => !Number.isSafeInteger(pdf.pendingMaterializationRevision)
+                    () => window.prksPdfAnnotationExportClaim(pdf) === null
                 );
             }""",
         )
@@ -4340,7 +4340,7 @@ class PdfAnnotationCommentEditTests(_BrowserE2E):
             """() => {
                 const pdf = window.prksGetFocusedTabContext().getResource('pdf');
                 return Promise.resolve(pdf.flushAnnotations()).then(
-                    () => !Number.isSafeInteger(pdf.pendingMaterializationRevision)
+                    () => window.prksPdfAnnotationExportClaim(pdf) === null
                 );
             }""",
         )
@@ -8086,9 +8086,9 @@ class WorkspaceTilingTests(_BrowserE2E):
                     // Durable path only POSTs PDF bytes when a claimed ACK
                     // generation is queued (Slice F). Legacy flush ignores this.
                     if (pdf.annotationMutationDurable) {
-                        const rev = pdf.acknowledgedAnnotationSetRevision;
-                        pdf.pendingMaterializationRevision =
-                            Number.isSafeInteger(rev) && rev >= 0 ? rev : 0;
+                        window.prksNotePdfAnnotationSnapshot(pdf, {});
+                        const held = pdf.annotationRevisions;
+                        held.claim = Number.isSafeInteger(held.coherent) ? held.coherent : 0;
                     }
                     window.__prksSurvivingPdfPromise = pdf.flushAnnotations();
                 }""",
