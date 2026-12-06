@@ -1041,9 +1041,22 @@
 
     /** A Work page's held Work after its filing is acknowledged. The page
      * read it may have sent before the server applied the filing. */
-    function applyWorkFolderEntityAck(ctx, ack, op) {
+    async function applyWorkFolderEntityAck(ctx, ack, op) {
         if (!ctx || ctx.destroyed || !ack || !Number.isSafeInteger(ack.server_revision)) return;
         const workId = ack.work_id;
+        const owned = () => {
+            const work = !ctx.destroyed && ctx.getEntity('work');
+            return work && work.id === workId ? work : null;
+        };
+        if (!owned()) return;
+        /* A replayed ACK can be older than a filing the cache already holds.
+         * That revision only refuses the ACK: it does not prove the held Work current. */
+        let state = null;
+        try {
+            state = typeof root.prksOfflinePeekEntity === 'function'
+                ? await root.prksOfflinePeekEntity('work-folder-state', workId) : null;
+        } catch (_e) { state = null; }
+        if (!owned()) return;
         const columns = { folder_id: ack.folder_id || null, folder_title: ack.folder_title || '' };
         const repaint = value => {
             if (typeof root.prksRefreshOwnedWorkFolder === 'function') root.prksRefreshOwnedWorkFolder(ctx, value);
@@ -1054,13 +1067,10 @@
         };
         reconcileCore().applyOwnerAck({
             ackRevision: ack.server_revision,
-            heldRevision: null,
+            heldRevision: isWorkFolderStateShape(state, workId) ? state.revision : null,
             operationOrder: operationOrder(op),
         }, {
-            get: () => {
-                const work = ctx.getEntity('work');
-                return work && work.id === workId ? work : null;
-            },
+            get: owned,
             set,
             agrees: work => (work.folder_id || null) === columns.folder_id &&
                 (work.folder_title || '') === columns.folder_title,
