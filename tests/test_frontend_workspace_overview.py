@@ -10,6 +10,7 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _OVERVIEW = os.path.join(_ROOT, "frontend", "js", "workspace-overview.js")
 _MODEL = os.path.join(_ROOT, "frontend", "js", "workspace-model.js")
 _TREE = os.path.join(_ROOT, "frontend", "js", "workspace-tree.js")
+_LOCALE_RUNNER = os.path.join(_ROOT, "tests", "browser", "run_workspace_overview_locale_selftest.js")
 
 
 def _read(path: str) -> str:
@@ -105,6 +106,17 @@ class WorkspaceOverviewVisiblePanesTests(unittest.TestCase):
             }
             """
         )
+
+    def test_reopened_overview_follows_the_language(self):
+        proc = subprocess.run(
+            ["node", _LOCALE_RUNNER],
+            cwd=_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
+        self.assertIn(", 0 failed", proc.stdout)
 
 
 if __name__ == "__main__":

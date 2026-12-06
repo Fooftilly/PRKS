@@ -124,6 +124,17 @@ function g() { return '<input type="hidden" value="Hidden token"><input type="bu
     ])
   })
 
+  it('report extracted HTML text once, also across a concatenation', () => {
+    const js = `
+el.innerHTML = '<button aria-label="<Untitled>"></button>';
+el.innerHTML = '<button title="<Draft>" aria-label=' + label + ' alt="Open <list>">' + '<b>Keep</b></button>';
+el.innerHTML = '<i data-' + prefix + 'aria-label="Internal"></i><span title="a < b">x</span>';
+`
+    expect(texts(scanner.scanScript(js, { fileName: 'x.js' }))).toEqual([
+      '<Untitled>', '<Draft>', 'Open <list>', 'Keep', 'a < b', 'x',
+    ])
+  })
+
   it('keep an expression in an attribute name or unquoted value inside that attribute', () => {
     const js = `
 el.innerHTML = \`<i data-\${prefix}aria-label="Internal" \${name}="Dynamic name" title\${suffix}=Inner></i>\`;

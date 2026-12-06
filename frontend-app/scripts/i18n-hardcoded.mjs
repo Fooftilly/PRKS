@@ -229,12 +229,15 @@ export function scanScript(text, { fileName = 'x.ts', lineOffset = 0, fullText =
   const findings = []
   /** `html`: true for an HTML sink, false for a text sink, null where the output type is unknown. */
   function report(node, pieceText, html) {
+    const markup = html ?? MARKUP.test(pieceText)
+    emit(node, markup ? htmlTextPieces(pieceText) : pieceText.split('\0'), markup)
+  }
+  /** Reports text already taken out of its markup. */
+  function emit(node, pieces, prose) {
     const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + lineOffset
     if (exemptAt(fullText, line)) return
-    const markup = html ?? MARKUP.test(pieceText)
-    const pieces = markup ? htmlTextPieces(pieceText) : pieceText.split('\0')
     for (const piece of pieces) {
-      if (isUserText(piece, { prose: markup })) findings.push({ line: line + 1, text: piece.replace(/\s+/g, ' ').trim() })
+      if (isUserText(piece, { prose })) findings.push({ line: line + 1, text: piece.replace(/\s+/g, ' ').trim() })
     }
   }
   /* A concatenation that builds markup is one HTML string: a tag may open in one literal and close in the next. */
@@ -246,7 +249,7 @@ export function scanScript(text, { fileName = 'x.ts', lineOffset = 0, fullText =
     }
     for (const text of htmlTextPieces(pieces.map((piece) => piece.text).join('\0'))) {
       const at = pieces.find((piece) => piece.text.includes(text.split('\0')[0])) ?? pieces[0]
-      report(at.node, text, true)
+      emit(at.node, text.split('\0'), true)
     }
   }
   function visit(node) {

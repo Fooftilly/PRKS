@@ -46,7 +46,20 @@ function makeEl(tag) {
     el._text = '';
     el.parentNode = null;
     el.nodeType = 1;
-    el.id = '';
+    let id = '';
+    Object.defineProperty(el, 'id', {
+        get: function () { return id; },
+        set: function (value) {
+            if (id && byId.get(id) === el) byId.delete(id);
+            id = String(value == null ? '' : value);
+            if (id) {
+                attrs.id = id;
+                byId.set(id, el);
+            } else {
+                delete attrs.id;
+            }
+        },
+    });
     el.value = '';
     el.title = '';
     el.disabled = false;
@@ -59,9 +72,7 @@ function makeEl(tag) {
     el.setAttribute = function (name, value) {
         attrs[name] = String(value);
         if (name === 'id') {
-            if (el.id) byId.delete(el.id);
-            el.id = String(value);
-            byId.set(el.id, el);
+            el.id = value;
         } else if (name === 'class') {
             classes.clear();
             el.classList.add(value);
@@ -76,10 +87,7 @@ function makeEl(tag) {
     };
     el.removeAttribute = function (name) {
         delete attrs[name];
-        if (name === 'id' && el.id) {
-            byId.delete(el.id);
-            el.id = '';
-        }
+        if (name === 'id') el.id = '';
     };
     el.addEventListener = function () {};
     el.removeEventListener = function () {};

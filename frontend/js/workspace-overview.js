@@ -183,11 +183,12 @@
         el.setAttribute('role', 'dialog');
         el.setAttribute('aria-modal', 'true');
         el.setAttribute('aria-label', T('workspaces.overview.title'));
+        el.setAttribute('data-i18n-attr', 'aria-label:workspaces.overview.title');
         el.innerHTML =
             '<div class="prks-workspace-overview__panel" data-prks-overview-panel tabindex="-1">' +
             '<div class="prks-workspace-overview__head">' +
-            '<h2 class="prks-workspace-overview__title-head" id="prks-workspace-overview-title">' + esc(T('workspaces.overview.title')) + '</h2>' +
-            '<button type="button" class="prks-icon-btn prks-icon-btn--ghost" data-prks-overview-close aria-label="' + esc(T('workspaces.overview.close')) + '">' +
+            '<h2 class="prks-workspace-overview__title-head" id="prks-workspace-overview-title" data-i18n="workspaces.overview.title">' + esc(T('workspaces.overview.title')) + '</h2>' +
+            '<button type="button" class="prks-icon-btn prks-icon-btn--ghost" data-prks-overview-close data-i18n-attr="aria-label:workspaces.overview.close" aria-label="' + esc(T('workspaces.overview.close')) + '">' +
             (typeof root.prksIcon === 'function'
                 ? root.prksIcon('x', { size: 'sm' })
                 : '×') +
