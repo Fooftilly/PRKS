@@ -17,6 +17,7 @@
  * pages are serialized by IndexedDB itself. Nothing here deletes by age.
  */
 
+import type { IDBPDatabase, IDBPTransaction, wrap } from 'idb'
 import { sameBody, type Fingerprinter } from './fingerprint'
 import {
   BODIES_STORE,
@@ -64,6 +65,8 @@ export interface RecoveryStoreOptions {
   now?: () => number
   /** Optional precheck before exact body comparison (tests inject colliding ones). */
   fingerprint?: Fingerprinter
+  /** Defaults to the page's `window.idb`. */
+  idb?: IdbApi
 }
 
 export interface CreateLineage {
@@ -194,9 +197,18 @@ function supportsDurabilityHint(): boolean {
   }
 }
 
-function errorFromTransaction(tx: IDBTransaction): RecoveryStoreError {
-  const name = tx.error && tx.error.name
-  if (name === 'QuotaExceededError') return new RecoveryStoreError('quota', 'Recovery storage is full.')
+type Tx<M extends IDBTransactionMode = IDBTransactionMode> = IDBPTransaction<unknown, string[], M>
+type WriteTx = Tx<'readwrite'>
+
+/** The vendored `idb` (`frontend/vendor/idb/idb.min.js`); only `wrap` is used. */
+export interface IdbApi {
+  wrap: typeof wrap
+}
+
+/** A request can fail with the quota error before the transaction records one. */
+function errorFromTransaction(tx: Tx, cause?: unknown): RecoveryStoreError {
+  const names = [tx.error?.name, (cause as { name?: unknown } | null | undefined)?.name]
+  if (names.includes('QuotaExceededError')) return new RecoveryStoreError('quota', 'Recovery storage is full.')
   return new RecoveryStoreError('aborted', 'The recovery write was rolled back.')
 }
 
@@ -245,7 +257,8 @@ export function createRecoveryStore(options: RecoveryStoreOptions): RecoveryStor
   const now = options.now || Date.now
   const durability = options.durability || 'auto'
   const compare = { fingerprint: options.fingerprint }
-  let dbPromise: Promise<IDBDatabase> | null = null
+  const idb = options.idb ?? globalThis.window?.idb ?? null
+  let dbPromise: Promise<IDBPDatabase> | null = null
   let handle: IDBDatabase | null = null
   let lastMode: DurabilityMode | null = null
   let retired = false
@@ -254,11 +267,11 @@ export function createRecoveryStore(options: RecoveryStoreOptions): RecoveryStor
     return new RecoveryStoreError('retired', 'This account is signed out of recovery storage.')
   }
 
-  function openDb(): Promise<IDBDatabase> {
+  function openDb(): Promise<IDBPDatabase> {
     if (retired) return Promise.reject(retiredError())
     if (dbPromise) return dbPromise
-    const opening = new Promise<IDBDatabase>((resolve, reject) => {
-      if (!factory) {
+    const opening = new Promise<IDBPDatabase>((resolve, reject) => {
+      if (!factory || !idb) {
         reject(new RecoveryStoreError('unavailable', 'IndexedDB is not available.'))
         return
       }
@@ -296,7 +309,7 @@ export function createRecoveryStore(options: RecoveryStoreOptions): RecoveryStor
           if (handle === db) handle = null
           dbPromise = null
         }
-        resolve(db)
+        resolve(idb.wrap(db))
       }
       req.onerror = () => reject(new RecoveryStoreError('unavailable', 'Could not open recovery storage.'))
       req.onblocked = () => reject(new RecoveryStoreError('blocked', 'Recovery storage is blocked by another tab.'))
@@ -309,7 +322,7 @@ export function createRecoveryStore(options: RecoveryStoreOptions): RecoveryStor
     return opening
   }
 
-  function begin(db: IDBDatabase, mode: IDBTransactionMode): IDBTransaction {
+  function begin<M extends IDBTransactionMode>(db: IDBPDatabase, mode: M): Tx<M> {
     const stores = [DRAFTS_STORE, BODIES_STORE]
     if (mode === 'readwrite' && (durability === 'relaxed' || (durability === 'auto' && supportsDurabilityHint()))) {
       try {
@@ -326,107 +339,71 @@ export function createRecoveryStore(options: RecoveryStoreOptions): RecoveryStor
   }
 
   /**
-   * Runs `fn` in one transaction over both stores and resolves from
-   * `oncomplete` with the value `fn` reported. Rejects on abort or error.
+   * Runs `fn` in one transaction over both stores and resolves with its value
+   * only after the transaction committed. `fn` awaits only this transaction's
+   * requests, or IndexedDB commits early.
    */
-  function run<T>(mode: IDBTransactionMode, fn: (tx: IDBTransaction, done: (value: T) => void) => void): Promise<T> {
-    return openDb().then(
-      (db) =>
-        new Promise<T>((resolve, reject) => {
-          if (retired) {
-            reject(retiredError())
-            return
-          }
-          let tx: IDBTransaction
-          try {
-            tx = begin(db, mode)
-          } catch {
-            reject(new RecoveryStoreError('unavailable', 'Could not start a recovery transaction.'))
-            return
-          }
-          let value: T | undefined
-          let reported = false
-          let settled = false
-          tx.oncomplete = () => {
-            if (settled) return
-            settled = true
-            if (!reported) reject(new RecoveryStoreError('aborted', 'The recovery transaction ended without a result.'))
-            else resolve(value as T)
-          }
-          tx.onabort = () => {
-            if (settled) return
-            settled = true
-            reject(errorFromTransaction(tx))
-          }
-          try {
-            fn(tx, (v) => {
-              value = v
-              reported = true
-            })
-          } catch {
-            settled = true
-            try {
-              tx.abort()
-            } catch {
-              /* ignore */
-            }
-            reject(new RecoveryStoreError('aborted', 'The recovery transaction failed.'))
-          }
-        }),
-    )
-  }
-
-  /** Reads the metadata and body rows of one draft, then calls `next` inside the same transaction. */
-  function readBoth(
-    tx: IDBTransaction,
-    draftId: string,
-    next: (record: DraftRecord | undefined, body: DraftBodyRow | undefined) => void,
-  ): void {
-    let record: DraftRecord | undefined
-    let body: DraftBodyRow | undefined
-    let pending = 2
-    const step = () => {
-      pending -= 1
-      if (pending === 0) next(record, body)
+  async function run<T, M extends IDBTransactionMode>(mode: M, fn: (tx: Tx<M>) => Promise<T>): Promise<T> {
+    const db = await openDb()
+    if (retired) throw retiredError()
+    let tx: Tx<M>
+    try {
+      tx = begin(db, mode)
+    } catch {
+      throw new RecoveryStoreError('unavailable', 'Could not start a recovery transaction.')
     }
-    const r1 = tx.objectStore(DRAFTS_STORE).get(draftId)
-    r1.onsuccess = () => {
-      record = r1.result as DraftRecord | undefined
-      step()
+    let value: T
+    try {
+      value = await fn(tx)
+    } catch (cause) {
+      try {
+        tx.abort()
+      } catch {
+        /* already finished */
+      }
+      await tx.done.catch(() => {})
+      throw errorFromTransaction(tx, cause)
     }
-    const r2 = tx.objectStore(BODIES_STORE).get(draftId)
-    r2.onsuccess = () => {
-      body = r2.result as DraftBodyRow | undefined
-      step()
+    try {
+      await tx.done
+    } catch (cause) {
+      throw errorFromTransaction(tx, cause)
     }
+    return value
   }
 
-  function readRecord(tx: IDBTransaction, draftId: string, next: (record: DraftRecord | undefined) => void): void {
-    const r = tx.objectStore(DRAFTS_STORE).get(draftId)
-    r.onsuccess = () => next(r.result as DraftRecord | undefined)
+  function readRecord(tx: Tx, draftId: string): Promise<DraftRecord | undefined> {
+    return tx.objectStore(DRAFTS_STORE).get(draftId)
   }
 
-  function putPair(tx: IDBTransaction, record: DraftRecord, body: string): void {
-    tx.objectStore(DRAFTS_STORE).put(record)
-    tx.objectStore(BODIES_STORE).put({ draftId: record.draftId, generation: record.generation, body })
+  function readBoth(tx: Tx, draftId: string): Promise<[DraftRecord | undefined, DraftBodyRow | undefined]> {
+    return Promise.all([readRecord(tx, draftId), tx.objectStore(BODIES_STORE).get(draftId)])
   }
 
-  function deletePair(tx: IDBTransaction, draftId: string): void {
-    tx.objectStore(DRAFTS_STORE).delete(draftId)
-    tx.objectStore(BODIES_STORE).delete(draftId)
+  async function putPair(tx: WriteTx, record: DraftRecord, body: string): Promise<void> {
+    await Promise.all([
+      tx.objectStore(DRAFTS_STORE).put(record),
+      tx.objectStore(BODIES_STORE).put({ draftId: record.draftId, generation: record.generation, body }),
+    ])
+  }
+
+  async function deletePair(tx: WriteTx, draftId: string): Promise<void> {
+    await Promise.all([tx.objectStore(DRAFTS_STORE).delete(draftId), tx.objectStore(BODIES_STORE).delete(draftId)])
   }
 
   /** Deletes a record, or leaves a tombstone for the emergency key that may still list it. */
-  function retire(tx: IDBTransaction, record: DraftRecord): void {
+  async function retire(tx: WriteTx, record: DraftRecord): Promise<void> {
     if (!record.emergencySource) return deletePair(tx, record.draftId)
-    tx.objectStore(BODIES_STORE).delete(record.draftId)
-    tx.objectStore(DRAFTS_STORE).put(
-      tombstoneRecord(
-        record.draftId,
-        { kind: record.kind, entityType: record.entityType, entityId: record.entityId, generation: record.generation, pageInstanceId: record.emergencySource },
-        record.generation,
+    await Promise.all([
+      tx.objectStore(BODIES_STORE).delete(record.draftId),
+      tx.objectStore(DRAFTS_STORE).put(
+        tombstoneRecord(
+          record.draftId,
+          { kind: record.kind, entityType: record.entityType, entityId: record.entityId, generation: record.generation, pageInstanceId: record.emergencySource },
+          record.generation,
+        ),
       ),
-    )
+    ])
   }
 
   function newRecord(draftId: string, lineage: CreateLineage, generation: number, bodyLength: number): DraftRecord {
@@ -450,90 +427,74 @@ export function createRecoveryStore(options: RecoveryStoreOptions): RecoveryStor
   }
 
   function writeGeneration(input: WriteGenerationInput): Promise<WriteOutcome> {
-    return run<WriteOutcome>('readwrite', (tx, done) => {
-      readRecord(tx, input.draftId, (record) => {
-        if (!record) {
-          if (!input.create) {
-            done('missing')
-            return
-          }
-          const created = newRecord(input.draftId, input.create, input.generation, input.body.length)
-          if (input.pipeline !== undefined) created.pipeline = clonePipeline(input.pipeline)
-          putPair(tx, created, input.body)
-          done('ok')
-          return
-        }
-        if (!isSupportedRecord(record)) return done('unsupported')
-        if (record.owner.pageInstanceId !== input.pageInstanceId) return done('not-owner')
-        if (record.generation >= input.generation) return done('stale')
-        const next: DraftRecord = {
-          ...record,
-          v: RECORD_VERSION,
-          owner: { ...record.owner, paneId: input.paneId ?? record.owner.paneId },
-          generation: input.generation,
-          bodyLength: input.body.length,
-          base: input.base ? { ...input.base } : record.base,
-          pipeline: input.pipeline !== undefined ? clonePipeline(input.pipeline) : record.pipeline,
-          status: 'active',
-          updatedAt: now(),
-        }
-        putPair(tx, next, input.body)
-        done('ok')
-      })
+    return run('readwrite', async (tx): Promise<WriteOutcome> => {
+      const record = await readRecord(tx, input.draftId)
+      if (!record) {
+        if (!input.create) return 'missing'
+        const created = newRecord(input.draftId, input.create, input.generation, input.body.length)
+        if (input.pipeline !== undefined) created.pipeline = clonePipeline(input.pipeline)
+        await putPair(tx, created, input.body)
+        return 'ok'
+      }
+      if (!isSupportedRecord(record)) return 'unsupported'
+      if (record.owner.pageInstanceId !== input.pageInstanceId) return 'not-owner'
+      if (record.generation >= input.generation) return 'stale'
+      const next: DraftRecord = {
+        ...record,
+        v: RECORD_VERSION,
+        owner: { ...record.owner, paneId: input.paneId ?? record.owner.paneId },
+        generation: input.generation,
+        bodyLength: input.body.length,
+        base: input.base ? { ...input.base } : record.base,
+        pipeline: input.pipeline !== undefined ? clonePipeline(input.pipeline) : record.pipeline,
+        status: 'active',
+        updatedAt: now(),
+      }
+      await putPair(tx, next, input.body)
+      return 'ok'
     })
   }
 
   function updateLineage(input: UpdateLineageInput): Promise<WriteOutcome> {
-    return run<WriteOutcome>('readwrite', (tx, done) => {
-      readRecord(tx, input.draftId, (record) => {
-        if (!record || record.status === 'discarded') return done('missing')
-        if (!isSupportedRecord(record)) return done('unsupported')
-        if (record.owner.pageInstanceId !== input.pageInstanceId) return done('not-owner')
-        const next: DraftRecord = {
-          ...record,
-          base: input.base ? { ...input.base } : record.base,
-          pipeline: input.pipeline !== undefined ? clonePipeline(input.pipeline) : record.pipeline,
-          updatedAt: now(),
-        }
-        tx.objectStore(DRAFTS_STORE).put(next)
-        done('ok')
+    return run('readwrite', async (tx): Promise<WriteOutcome> => {
+      const record = await readRecord(tx, input.draftId)
+      if (!record || record.status === 'discarded') return 'missing'
+      if (!isSupportedRecord(record)) return 'unsupported'
+      if (record.owner.pageInstanceId !== input.pageInstanceId) return 'not-owner'
+      await tx.objectStore(DRAFTS_STORE).put({
+        ...record,
+        base: input.base ? { ...input.base } : record.base,
+        pipeline: input.pipeline !== undefined ? clonePipeline(input.pipeline) : record.pipeline,
+        updatedAt: now(),
       })
+      return 'ok'
     })
   }
 
   function adopt(draftId: string, expectedPageInstanceId: string, owner: DraftOwner, expectedGeneration?: number): Promise<AdoptOutcome> {
-    return run<AdoptOutcome>('readwrite', (tx, done) => {
-      readRecord(tx, draftId, (record) => {
-        if (!record) return done({ outcome: 'missing' })
-        if (!isSupportedRecord(record)) return done({ outcome: 'unsupported' })
-        if (record.status === 'discarded') return done({ outcome: 'missing' })
-        if (record.owner.pageInstanceId !== expectedPageInstanceId) return done({ outcome: 'conflict' })
-        if (expectedGeneration !== undefined && record.generation !== expectedGeneration) return done({ outcome: 'conflict' })
-        const next: DraftRecord = { ...record, owner: { ...owner }, updatedAt: now() }
-        tx.objectStore(DRAFTS_STORE).put(next)
-        done({ outcome: 'ok', record: next })
-      })
+    return run('readwrite', async (tx): Promise<AdoptOutcome> => {
+      const record = await readRecord(tx, draftId)
+      if (!record) return { outcome: 'missing' }
+      if (!isSupportedRecord(record)) return { outcome: 'unsupported' }
+      if (record.status === 'discarded') return { outcome: 'missing' }
+      if (record.owner.pageInstanceId !== expectedPageInstanceId) return { outcome: 'conflict' }
+      if (expectedGeneration !== undefined && record.generation !== expectedGeneration) return { outcome: 'conflict' }
+      const next: DraftRecord = { ...record, owner: { ...owner }, updatedAt: now() }
+      await tx.objectStore(DRAFTS_STORE).put(next)
+      return { outcome: 'ok', record: next }
     })
   }
 
   function get(draftId: string): Promise<DraftRecord | null> {
-    return run<DraftRecord | null>('readonly', (tx, done) => {
-      readRecord(tx, draftId, (record) => done(record || null))
-    })
+    return run('readonly', async (tx) => (await readRecord(tx, draftId)) || null)
   }
 
   function getBody(draftId: string): Promise<DraftBodyRow | null> {
-    return run<DraftBodyRow | null>('readonly', (tx, done) => {
-      const r = tx.objectStore(BODIES_STORE).get(draftId)
-      r.onsuccess = () => done((r.result as DraftBodyRow | undefined) || null)
-    })
+    return run('readonly', async (tx) => ((await tx.objectStore(BODIES_STORE).get(draftId)) as DraftBodyRow | undefined) || null)
   }
 
   function listAll(): Promise<DraftRecord[]> {
-    return run<DraftRecord[]>('readonly', (tx, done) => {
-      const r = tx.objectStore(DRAFTS_STORE).getAll()
-      r.onsuccess = () => done((r.result as DraftRecord[]) || [])
-    })
+    return run('readonly', async (tx) => ((await tx.objectStore(DRAFTS_STORE).getAll()) as DraftRecord[]) || [])
   }
 
   function listByEntity(kind: DraftKind, entityId: string): Promise<DraftRecord[]> {
@@ -542,28 +503,26 @@ export function createRecoveryStore(options: RecoveryStoreOptions): RecoveryStor
   }
 
   function deleteIfAcknowledged(draftId: string, generation: number, body: string, expectedPageInstanceId?: string): Promise<DeleteOutcome> {
-    return run<DeleteOutcome>('readwrite', (tx, done) => {
-      readBoth(tx, draftId, (record, row) => {
-        if (!record) return done('missing')
-        if (!isSupportedRecord(record)) return done('unsupported')
-        if (expectedPageInstanceId !== undefined && record.owner.pageInstanceId !== expectedPageInstanceId) return done('kept')
-        if (record.generation !== generation || !row || row.generation !== generation) return done('kept')
-        if (!sameBody(row.body, body, compare)) return done('kept')
-        retire(tx, record)
-        done('deleted')
-      })
+    return run('readwrite', async (tx): Promise<DeleteOutcome> => {
+      const [record, row] = await readBoth(tx, draftId)
+      if (!record) return 'missing'
+      if (!isSupportedRecord(record)) return 'unsupported'
+      if (expectedPageInstanceId !== undefined && record.owner.pageInstanceId !== expectedPageInstanceId) return 'kept'
+      if (record.generation !== generation || !row || row.generation !== generation) return 'kept'
+      if (!sameBody(row.body, body, compare)) return 'kept'
+      await retire(tx, record)
+      return 'deleted'
     })
   }
 
   function deleteIfEqual(draftId: string, body: string): Promise<DeleteOutcome> {
-    return run<DeleteOutcome>('readwrite', (tx, done) => {
-      readBoth(tx, draftId, (record, row) => {
-        if (!record) return done('missing')
-        if (!isSupportedRecord(record)) return done('unsupported')
-        if (!row || row.generation !== record.generation || !sameBody(row.body, body, compare)) return done('kept')
-        retire(tx, record)
-        done('deleted')
-      })
+    return run('readwrite', async (tx): Promise<DeleteOutcome> => {
+      const [record, row] = await readBoth(tx, draftId)
+      if (!record) return 'missing'
+      if (!isSupportedRecord(record)) return 'unsupported'
+      if (!row || row.generation !== record.generation || !sameBody(row.body, body, compare)) return 'kept'
+      await retire(tx, record)
+      return 'deleted'
     })
   }
 
@@ -579,150 +538,142 @@ export function createRecoveryStore(options: RecoveryStoreOptions): RecoveryStor
   }
 
   function discard(draftId: string, tombstone?: DiscardTombstone, expected?: DiscardExpectation): Promise<DeleteOutcome> {
-    return run<DeleteOutcome>('readwrite', (tx, done) => {
-      readRecord(tx, draftId, (record) => {
-        if (record && !isSupportedRecord(record)) return done('unsupported')
-        if (expected) {
-          if (!record || record.status === 'discarded') return done('missing')
-          if (
-            record.owner.pageInstanceId !== expected.pageInstanceId ||
-            record.generation !== expected.generation ||
-            record.status !== expected.status
-          ) {
-            return done('kept')
-          }
+    return run('readwrite', async (tx): Promise<DeleteOutcome> => {
+      const record = await readRecord(tx, draftId)
+      if (record && !isSupportedRecord(record)) return 'unsupported'
+      if (expected) {
+        if (!record || record.status === 'discarded') return 'missing'
+        if (
+          record.owner.pageInstanceId !== expected.pageInstanceId ||
+          record.generation !== expected.generation ||
+          record.status !== expected.status
+        ) {
+          return 'kept'
         }
-        if (!tombstone) {
-          if (!record) return done('missing')
-          retire(tx, record)
-          return done('deleted')
-        }
-        tx.objectStore(BODIES_STORE).delete(draftId)
-        const stone = tombstoneRecord(draftId, tombstone, record ? record.generation : 0)
-        // It answers both keys: the discarding page's and the one the merge came
-        // from, whether the record still carries that mark or already became
-        // that key's tombstone (an acknowledgement retires before this runs).
-        const source = record ? (record.emergencySource ?? (record.status === 'discarded' ? record.owner.pageInstanceId : undefined)) : undefined
-        if (source && source !== tombstone.pageInstanceId) stone.emergencySource = source
-        tx.objectStore(DRAFTS_STORE).put(stone)
-        done(record ? 'deleted' : 'missing')
-      })
+      }
+      if (!tombstone) {
+        if (!record) return 'missing'
+        await retire(tx, record)
+        return 'deleted'
+      }
+      const stone = tombstoneRecord(draftId, tombstone, record ? record.generation : 0)
+      // It answers both keys: the discarding page's and the one the merge came
+      // from, whether the record still carries that mark or already became
+      // that key's tombstone (an acknowledgement retires before this runs).
+      const source = record ? (record.emergencySource ?? (record.status === 'discarded' ? record.owner.pageInstanceId : undefined)) : undefined
+      if (source && source !== tombstone.pageInstanceId) stone.emergencySource = source
+      await Promise.all([tx.objectStore(BODIES_STORE).delete(draftId), tx.objectStore(DRAFTS_STORE).put(stone)])
+      return record ? 'deleted' : 'missing'
     })
   }
 
   function clearTombstone(draftId: string, pageInstanceId: string): Promise<DeleteOutcome> {
-    return run<DeleteOutcome>('readwrite', (tx, done) => {
-      readRecord(tx, draftId, (record) => {
-        if (!record) return done('missing')
-        if (!isSupportedRecord(record)) return done('unsupported')
-        const next: DraftRecord = { ...record, owner: { ...record.owner } }
-        if (record.emergencySource === pageInstanceId) {
-          delete next.emergencySource
-        } else if (record.status === 'discarded' && record.owner.pageInstanceId === pageInstanceId) {
-          // A tombstone answering a second key stays for that one.
-          if (!record.emergencySource) {
-            deletePair(tx, draftId)
-            return done('deleted')
-          }
-          next.owner.pageInstanceId = record.emergencySource
-          delete next.emergencySource
-        } else {
-          return done('kept')
+    return run('readwrite', async (tx): Promise<DeleteOutcome> => {
+      const record = await readRecord(tx, draftId)
+      if (!record) return 'missing'
+      if (!isSupportedRecord(record)) return 'unsupported'
+      const next: DraftRecord = { ...record, owner: { ...record.owner } }
+      if (record.emergencySource === pageInstanceId) {
+        delete next.emergencySource
+      } else if (record.status === 'discarded' && record.owner.pageInstanceId === pageInstanceId) {
+        // A tombstone answering a second key stays for that one.
+        if (!record.emergencySource) {
+          await deletePair(tx, draftId)
+          return 'deleted'
         }
-        tx.objectStore(DRAFTS_STORE).put(next)
-        done('kept')
-      })
+        next.owner.pageInstanceId = record.emergencySource
+        delete next.emergencySource
+      } else {
+        return 'kept'
+      }
+      await tx.objectStore(DRAFTS_STORE).put(next)
+      return 'kept'
     })
   }
 
   function tombstoneIfAbsent(draftId: string, tombstone: DiscardTombstone): Promise<'suppressed' | 'kept'> {
-    return run<'suppressed' | 'kept'>('readwrite', (tx, done) => {
-      readRecord(tx, draftId, (record) => {
-        if (record) return done('kept')
-        tx.objectStore(DRAFTS_STORE).put(tombstoneRecord(draftId, tombstone, 0))
-        done('suppressed')
-      })
+    return run('readwrite', async (tx): Promise<'suppressed' | 'kept'> => {
+      if (await readRecord(tx, draftId)) return 'kept'
+      await tx.objectStore(DRAFTS_STORE).put(tombstoneRecord(draftId, tombstone, 0))
+      return 'suppressed'
     })
   }
 
   function applyEmergencyEntry(payload: EmergencyPayload, entry: EmergencyEntry): Promise<EmergencyOutcome> {
-    return run<EmergencyOutcome>('readwrite', (tx, done) => {
-      readRecord(tx, entry.draftId, (record) => {
-        if (record && !isSupportedRecord(record)) return done('deferred')
-        // Explicitly discarded while this entry could not be cleared: never recreated.
-        if (record && record.status === 'discarded') return done('suppressed')
-        if (!record) {
-          if (entry.committedGeneration === 0 && entry.lineage && entry.body !== null) {
-            const lineage: CreateLineage = {
-              kind: entry.kind,
-              entityType: entry.entityType,
-              entityId: entry.entityId,
-              owner: { ...entry.lineage.owner, claimedAt: entry.lineage.createdAt },
-              base: entry.lineage.base,
-            }
-            const created = newRecord(entry.draftId, lineage, entry.generation, entry.body.length)
-            created.createdAt = entry.lineage.createdAt
-            created.pipeline = clonePipeline(entry.lineage.pipeline ?? null)
-            created.emergencySource = payload.pageInstanceId
-            putPair(tx, created, entry.body)
-            return done('created')
-          }
-          // No record and nothing to create it from: either a guard covered
-          // this generation (null body), or the lineage was discarded by the
-          // user after it was committed. An explicit discard wins.
-          return done('dropped')
-        }
-        if (record.owner.pageInstanceId === payload.pageInstanceId) {
-          if (record.generation >= entry.generation) return done('noop')
-          if (entry.body === null) {
-            tx.objectStore(DRAFTS_STORE).put({ ...record, status: 'tail-missing', updatedAt: now() })
-            return done('tail-missing')
-          }
-          // Same as an ordinary write of this generation: the entry's base and
-          // pane are the writer's at the time, newer than the record's.
-          putPair(
-            tx,
-            {
-              ...record,
-              generation: entry.generation,
-              bodyLength: entry.body.length,
-              status: 'active',
-              updatedAt: now(),
-              ...(entry.lineage
-                ? { base: { ...entry.lineage.base }, owner: { ...record.owner, paneId: entry.lineage.owner.paneId } }
-                : {}),
-              ...(entry.lineage && entry.lineage.pipeline !== undefined
-                ? { pipeline: clonePipeline(entry.lineage.pipeline) }
-                : {}),
-            },
-            entry.body,
-          )
-          return done('written')
-        }
-        // Adopted by another page since. Never overwrite the adopter: the tail
-        // becomes its own lineage, with the base the dead editor had.
-        if (entry.body === null) return done('dropped')
-        const forkId = forkedDraftId(entry.draftId, entry.generation)
-        readRecord(tx, forkId, (existing) => {
-          if (existing) return done('noop')
+    return run('readwrite', async (tx): Promise<EmergencyOutcome> => {
+      const record = await readRecord(tx, entry.draftId)
+      if (record && !isSupportedRecord(record)) return 'deferred'
+      // Explicitly discarded while this entry could not be cleared: never recreated.
+      if (record && record.status === 'discarded') return 'suppressed'
+      if (!record) {
+        if (entry.committedGeneration === 0 && entry.lineage && entry.body !== null) {
           const lineage: CreateLineage = {
             kind: entry.kind,
             entityType: entry.entityType,
             entityId: entry.entityId,
-            owner: {
-              runtimeId: payload.runtimeId,
-              pageInstanceId: payload.pageInstanceId,
-              paneId: entry.lineage ? entry.lineage.owner.paneId : record.owner.paneId,
-              claimedAt: payload.at,
-            },
-            base: entry.lineage ? entry.lineage.base : record.base,
+            owner: { ...entry.lineage.owner, claimedAt: entry.lineage.createdAt },
+            base: entry.lineage.base,
           }
-          const forked = newRecord(forkId, lineage, entry.generation, (entry.body as string).length)
-          forked.emergencySource = payload.pageInstanceId
-          putPair(tx, forked, entry.body as string)
-          done('forked')
-        })
-      })
+          const created = newRecord(entry.draftId, lineage, entry.generation, entry.body.length)
+          created.createdAt = entry.lineage.createdAt
+          created.pipeline = clonePipeline(entry.lineage.pipeline ?? null)
+          created.emergencySource = payload.pageInstanceId
+          await putPair(tx, created, entry.body)
+          return 'created'
+        }
+        // No record and nothing to create it from: either a guard covered
+        // this generation (null body), or the lineage was discarded by the
+        // user after it was committed. An explicit discard wins.
+        return 'dropped'
+      }
+      if (record.owner.pageInstanceId === payload.pageInstanceId) {
+        if (record.generation >= entry.generation) return 'noop'
+        if (entry.body === null) {
+          await tx.objectStore(DRAFTS_STORE).put({ ...record, status: 'tail-missing', updatedAt: now() })
+          return 'tail-missing'
+        }
+        // Same as an ordinary write of this generation: the entry's base and
+        // pane are the writer's at the time, newer than the record's.
+        await putPair(
+          tx,
+          {
+            ...record,
+            generation: entry.generation,
+            bodyLength: entry.body.length,
+            status: 'active',
+            updatedAt: now(),
+            ...(entry.lineage
+              ? { base: { ...entry.lineage.base }, owner: { ...record.owner, paneId: entry.lineage.owner.paneId } }
+              : {}),
+            ...(entry.lineage && entry.lineage.pipeline !== undefined
+              ? { pipeline: clonePipeline(entry.lineage.pipeline) }
+              : {}),
+          },
+          entry.body,
+        )
+        return 'written'
+      }
+      // Adopted by another page since. Never overwrite the adopter: the tail
+      // becomes its own lineage, with the base the dead editor had.
+      if (entry.body === null) return 'dropped'
+      const forkId = forkedDraftId(entry.draftId, entry.generation)
+      if (await readRecord(tx, forkId)) return 'noop'
+      const lineage: CreateLineage = {
+        kind: entry.kind,
+        entityType: entry.entityType,
+        entityId: entry.entityId,
+        owner: {
+          runtimeId: payload.runtimeId,
+          pageInstanceId: payload.pageInstanceId,
+          paneId: entry.lineage ? entry.lineage.owner.paneId : record.owner.paneId,
+          claimedAt: payload.at,
+        },
+        base: entry.lineage ? entry.lineage.base : record.base,
+      }
+      const forked = newRecord(forkId, lineage, entry.generation, entry.body.length)
+      forked.emergencySource = payload.pageInstanceId
+      await putPair(tx, forked, entry.body)
+      return 'forked'
     })
   }
 

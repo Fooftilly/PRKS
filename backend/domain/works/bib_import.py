@@ -179,7 +179,7 @@ def commit(db: Database, ctx: RequestContext, data: Any, key: RequestKey) -> dic
     Work of this Library or another chosen entry, refuses the whole import.
     """
     from backend.domain import request_outcomes
-    from backend.domain.works import work_commands
+    from backend.domain.works import new_work, work_commands
 
     fmt, text = _request(data)
     body = cast(dict[str, Any], data)
@@ -191,7 +191,7 @@ def commit(db: Database, ctx: RequestContext, data: Any, key: RequestKey) -> dic
                             "IMPORT_DUPLICATE", 409,
                             {"duplicates": [{"number": n, "entry": e} for n, e in sorted(in_file.items())]})
     works = work_commands.prepare_without_files(
-        [work_commands.new_work_fields(source_kind="pdf", **entry.fields) for entry in chosen])
+        [new_work.new_work_fields(source_kind="pdf", **entry.fields) for entry in chosen])
 
     def run(scope: LibraryScope) -> dict[str, Any]:
         found = _duplicates(chosen, _library_identifiers(scope))

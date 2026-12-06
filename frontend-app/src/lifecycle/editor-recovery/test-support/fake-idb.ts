@@ -5,9 +5,13 @@
  * database in creation order, which is what real IndexedDB guarantees for
  * overlapping readwrite scopes and what compare-and-set depends on. Writes are
  * staged and applied only at commit; `failCommits` aborts with a
- * QuotaExceededError after the requests succeeded. `rejectOptions` makes
+ * QuotaExceededError after the requests succeeded; `failPuts` fails a put
+ * request itself with one and leaves the abort to the caller; `throwOnDelete: n` makes
+ * the nth next `delete()` throw a DataError synchronously. `rejectOptions` makes
  * `transaction()` throw when given an options argument (no durability support).
  */
+
+import type { IdbApi } from '../store'
 
 type Row = Record<string, unknown>
 
@@ -21,8 +25,12 @@ export interface FakeIdbControls {
   /** Every transaction() call: mode and the options argument, if any. */
   log: Array<{ mode: string; options: unknown }>
   failCommits: number
+  failPuts: number
+  throwOnDelete: number
   rejectOptions: boolean
   openFails: boolean
+  /** Opens fire `blocked` and never succeed. */
+  openBlocked: boolean
   rows(dbName: string, store: string): Row[]
 }
 
@@ -34,7 +42,15 @@ function compareKeys(a: string, b: string): number {
   return a < b ? -1 : 1
 }
 
-class FakeRequest {
+/** Dispatches `type` to listeners (how `idb` listens) and to the `on<type>` handler. */
+function fire(target: EventTarget, type: string): void {
+  const event = new Event(type)
+  target.dispatchEvent(event)
+  const handler = (target as unknown as Record<string, unknown>)['on' + type]
+  if (typeof handler === 'function') handler.call(target, event)
+}
+
+class FakeRequest extends EventTarget {
   result: unknown = undefined
   error: unknown = null
   onsuccess: ((e: unknown) => void) | null = null
@@ -43,11 +59,13 @@ class FakeRequest {
   onblocked: ((e: unknown) => void) | null = null
 }
 
-class FakeDb {
+class FakeDb extends EventTarget {
   readonly stores = new Map<string, StoreDef>()
   onversionchange: (() => void) | null = null
   private queue: FakeTx[] = []
-  constructor(readonly controls: FakeIdbControls) {}
+  constructor(readonly controls: FakeIdbControls) {
+    super()
+  }
   get objectStoreNames() {
     return { contains: (name: string) => this.stores.has(name) }
   }
@@ -70,7 +88,20 @@ class FakeDb {
   close() {}
 }
 
-class FakeTx {
+interface StoreOps {
+  get(key: string): FakeRequest
+  getAll(): FakeRequest
+  put(value: Row): FakeRequest
+  delete(key: string): FakeRequest
+}
+
+class FakeStore {
+  constructor(ops: StoreOps) {
+    Object.assign(this, ops)
+  }
+}
+
+class FakeTx extends EventTarget {
   oncomplete: (() => void) | null = null
   onabort: (() => void) | null = null
   onerror: (() => void) | null = null
@@ -84,7 +115,9 @@ class FakeTx {
     private readonly db: FakeDb,
     private readonly names: string[],
     readonly mode: IDBTransactionMode,
-  ) {}
+  ) {
+    super()
+  }
 
   start() {
     this.started = true
@@ -105,12 +138,12 @@ class FakeTx {
       if (this.mode === 'readwrite' && this.db.controls.failCommits > 0) {
         this.db.controls.failCommits -= 1
         this.error = { name: 'QuotaExceededError' }
-        this.onabort?.()
+        fire(this, 'abort')
       } else {
         if (this.mode === 'readwrite') {
           for (const [name, rows] of this.staged) (this.db.stores.get(name) as StoreDef).rows = rows
         }
-        this.oncomplete?.()
+        fire(this, 'complete')
       }
       this.db.finished(this)
     })
@@ -121,7 +154,7 @@ class FakeTx {
     this.done = true
     this.error = this.error || { name: 'AbortError' }
     tick(() => {
-      this.onabort?.()
+      fire(this, 'abort')
       this.db.finished(this)
     })
   }
@@ -129,15 +162,20 @@ class FakeTx {
   objectStore(name: string) {
     const def = this.db.stores.get(name)
     if (!def || !this.names.includes(name)) throw new Error('No such store ' + name)
-    const request = (fn: (rows: Map<string, Row>) => unknown) => {
+    const request = (fn: (rows: Map<string, Row>) => unknown, failure?: { name: string }) => {
       const req = new FakeRequest()
       this.pending += 1
       const run = () =>
         tick(() => {
           if (this.done) return
+          if (failure) {
+            req.error = failure
+            fire(req, 'error')
+            return
+          }
           req.result = fn(this.staged.get(name) as Map<string, Row>)
           this.pending -= 1
-          req.onsuccess?.({ target: req })
+          fire(req, 'success')
           this.maybeFinish()
         })
       if (this.started) run()
@@ -147,27 +185,65 @@ class FakeTx {
     const writable = () => {
       if (this.mode !== 'readwrite') throw new Error('ReadOnlyError')
     }
-    return {
-      get: (key: string) => request((rows) => (rows.has(key) ? structuredClone(rows.get(key)) : undefined)),
+    return new FakeStore({
+      get: (key) => request((rows) => (rows.has(key) ? structuredClone(rows.get(key)) : undefined)),
       getAll: () => request((rows) => [...rows.keys()].sort(compareKeys).map((k) => structuredClone(rows.get(k)))),
-      put: (value: Row) => {
+      put: (value) => {
         writable()
         const copy = structuredClone(value)
+        let failure: { name: string } | undefined
+        if (this.db.controls.failPuts > 0) {
+          this.db.controls.failPuts -= 1
+          failure = { name: 'QuotaExceededError' }
+        }
         return request((rows) => {
           rows.set(String(copy[def.keyPath]), copy)
           return copy[def.keyPath]
-        })
+        }, failure)
       },
-      delete: (key: string) => {
+      delete: (key) => {
         writable()
+        if (this.db.controls.throwOnDelete > 0 && --this.db.controls.throwOnDelete === 0) {
+          throw Object.assign(new Error('DataError'), { name: 'DataError' })
+        }
         return request((rows) => {
           rows.delete(key)
           return undefined
         })
       },
-    }
+    }) as FakeStore & StoreOps
   }
 }
+
+class FakeUnused {}
+
+// `idb` recognizes IndexedDB objects by these globals; jsdom has none.
+Object.assign(globalThis, {
+  IDBRequest: FakeRequest,
+  IDBDatabase: FakeDb,
+  IDBTransaction: FakeTx,
+  IDBObjectStore: FakeStore,
+  IDBIndex: FakeUnused,
+  IDBCursor: FakeUnused,
+})
+/**
+ * A fresh instance of the vendored `idb` the page loads as `window.idb`. Each
+ * instance caches the IDB* globals it sees first, so a test that swaps them
+ * loads its own.
+ */
+export async function loadVendorIdb(): Promise<IdbApi> {
+  // No Node typings in this package, so `node:module` is loaded by name.
+  const nodeModule = 'node:module'
+  const { createRequire } = (await import(/* @vite-ignore */ nodeModule)) as {
+    createRequire: (url: string) => { (id: string): unknown; resolve(id: string): string; cache: Record<string, unknown> }
+  }
+  const require = createRequire(import.meta.url)
+  const path = require.resolve('../../../../../frontend/vendor/idb/idb.min.js')
+  delete require.cache[path]
+  return require(path) as IdbApi
+}
+
+window.idb = await loadVendorIdb()
 
 export function createFakeIdb(): FakeIdbControls {
   const databases = new Map<string, FakeDb>()
@@ -175,8 +251,11 @@ export function createFakeIdb(): FakeIdbControls {
     factory: null as unknown as IDBFactory,
     log: [],
     failCommits: 0,
+    failPuts: 0,
+    throwOnDelete: 0,
     rejectOptions: false,
     openFails: false,
+    openBlocked: false,
     rows(dbName, store) {
       const db = databases.get(dbName)
       const def = db && db.stores.get(store)
@@ -187,9 +266,13 @@ export function createFakeIdb(): FakeIdbControls {
     open(name: string, version: number) {
       const req = new FakeRequest()
       tick(() => {
+        if (controls.openBlocked) {
+          fire(req, 'blocked')
+          return
+        }
         if (controls.openFails) {
           req.error = { name: 'UnknownError' }
-          req.onerror?.({ target: req })
+          fire(req, 'error')
           return
         }
         let db = databases.get(name)
@@ -199,8 +282,8 @@ export function createFakeIdb(): FakeIdbControls {
           databases.set(name, db)
         }
         req.result = db
-        if (fresh && version >= 1) req.onupgradeneeded?.({ target: req })
-        req.onsuccess?.({ target: req })
+        if (fresh && version >= 1) fire(req, 'upgradeneeded')
+        fire(req, 'success')
       })
       return req
     },

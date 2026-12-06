@@ -15,7 +15,7 @@
  *   failDependentsOnConflict  true when any conflict in this family means its
  *                       prerequisites can never succeed (e.g. refused CREATE_FOLDER).
  *
- * deps.reconcileWorkMerged({work_id, target_work_id}) stales the cache for a
+ * deps.reconcileWorkMerged({work_id, target_work_id}, op) stales the cache for a
  * WORK_MERGED refusal, whichever family was refused; false keeps the row.
  * deps.reconcilePersonMerged does the same for PERSON_MERGED.
  */
@@ -502,7 +502,7 @@
                         // either entity is stale before the refusal settles.
                         if (op.claim_owner && !await store.holdsClaim(op)) continue;
                         const reconcile = deps[merged.rule.reconcile];
-                        if (reconcile && !await reconcile(merged.ids)) throw new Error('cache_write_failed');
+                        if (reconcile && !await reconcile(merged.ids, op)) throw new Error('cache_write_failed');
                         const outcome = family.terminal({ code: data.code }, op) || {};
                         await settle(op, outcome.discard ? { discard: data.code }
                             : { conflict: Object.assign({ code: data.code }, merged.ids) });
@@ -655,10 +655,10 @@
     runtime = createRuntime({ store, online, session: root.prksBrowserScope,
         relay: createAckRelay(root.prksBrowserScope),
         request: (...args) => root.prksRequest(...args),
-        reconcileWorkMerged: result => typeof root.prksOfflineReconcileMergedWork === 'function'
-            ? root.prksOfflineReconcileMergedWork(result) : true,
-        reconcilePersonMerged: result => typeof root.prksOfflineReconcileMergedPerson === 'function'
-            ? root.prksOfflineReconcileMergedPerson(result) : true,
+        reconcileWorkMerged: (result, op) => typeof root.prksOfflineReconcileMergedWork === 'function'
+            ? root.prksOfflineReconcileMergedWork(result, op) : true,
+        reconcilePersonMerged: (result, op) => typeof root.prksOfflineReconcileMergedPerson === 'function'
+            ? root.prksOfflineReconcileMergedPerson(result, op) : true,
         // The registry, in one readable place. Families share a handler
         // when they share meaning, not when they share a code path.
         handlers: {

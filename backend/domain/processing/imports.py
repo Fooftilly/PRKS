@@ -49,9 +49,9 @@ SET status = 'imported', imported_at = now(), imported_work_id = %(work_id)s, ob
     revision = revision + 1, updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(item_id)s
 """
-_BIBLIOGRAPHIC: tuple[str, ...] = (
-    "year", "published_date", "edition", "publisher", "location", "journal", "volume", "issue", "pages",
-    "isbn", "doi",
+_DRAFT_TEXT: tuple[str, ...] = (
+    "title", "abstract", "author_text", "private_notes", "year", "published_date", "edition", "publisher",
+    "location", "journal", "volume", "issue", "pages", "isbn", "doi",
 )
 
 
@@ -93,32 +93,20 @@ class Imported:
 
 def _new_work(ids: NewIds, row: dict[str, Any], draft: dict[str, Any]) -> Any:
     """The Work the draft describes, with the item's object as its managed file."""
-    from backend.domain.works import commands
+    from backend.domain.works import commands, new_work
 
     filename = str(row["original_filename"] or "")
-    title = str(draft["title"] or "").strip() or os.path.splitext(filename)[0].strip() or "Untitled"
-    # A PDF's source URL is provenance, kept as given, never a video identity
-    # (``canonical_new_source`` for a "pdf" kind); the edit normalized the doc type.
-    url = str(draft["source_url"] or "").strip()
-    bibliographic: dict[str, Optional[str]] = {name: draft[name] or "" for name in _BIBLIOGRAPHIC}
-    bibliographic["doc_type"] = str(draft["doc_type"])
-    bibliographic["urldate"] = None
+    fields = new_work.new_work_fields(
+        status=draft["status_draft"], doc_type=draft["doc_type"], thumb_page=draft["thumb_page"],
+        **{name: draft[name] for name in _DRAFT_TEXT})
     managed = commands.ManagedFile(
         storage_locator=str(row["object_locator"]), sha256=str(row["sha256"]), byte_size=int(row["byte_size"]),
         origin="processing_import", ingest_sha256=str(row["sha256"]))
-    return commands.NewWork(
-        work_id=ids.work_id,
-        manifestation_id=ids.manifestation_id,
-        title=title,
-        status=draft["status_draft"],
-        abstract=draft["abstract"],
-        author_text=draft["author_text"],
-        bibliographic=bibliographic,
-        citation_url=url or None,
-        asset_id=ids.asset_id,
-        asset=commands.NewAsset(source=managed, thumb_page=draft["thumb_page"]),
-        private_note=(draft["private_notes"] or "").strip() or None,
-    )
+    # A PDF's source URL is provenance, kept as given, never a video identity.
+    return new_work.record(
+        fields, asset=commands.NewAsset(source=managed, thumb_page=draft["thumb_page"]),
+        url=draft["source_url"], work_id=ids.work_id, manifestation_id=ids.manifestation_id,
+        asset_id=ids.asset_id, fallback_title=os.path.splitext(filename)[0])
 
 
 def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids: NewIds,

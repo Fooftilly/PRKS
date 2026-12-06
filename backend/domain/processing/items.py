@@ -20,7 +20,7 @@ from typing import Any, LiteralString, Optional
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import lifecycle
 from backend.domain.organization import folders
-from backend.domain.works import metadata_rules
+from backend.domain.works import metadata_rules, new_work
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey
 
 READY = "ready"
@@ -355,6 +355,7 @@ def parse_update(fields: Any) -> Update:
     for value in updates.values():
         if isinstance(value, str) and "\x00" in value:
             raise ValueError("Processing item fields cannot contain NUL.")
+    new_work.check({key: value for key, value in updates.items() if key in TEXT_FIELDS})
     if roles is not None and not isinstance(roles, list):
         raise ValueError("roles must be an array.")
     if tags is not None and not isinstance(tags, list):

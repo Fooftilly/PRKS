@@ -9,6 +9,7 @@ const assert = new Proxy(function (...args) { checks += 1; return strict(...args
     { get: (_target, key) => (...args) => { checks += 1; return strict[key](...args); } });
 const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
 const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
+const { pushCacheHook, unhookCache } = require('./lib/cache_faults.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
 globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
 require('../../frontend/js/work-source-state.js');
@@ -563,7 +564,7 @@ async function cacheEdges() {
         const op = createdNow();
         await later();
         await cache.putList('works-browse:index', [browseRow('BBB')], '');
-        cache.deleteList = async () => { throw new Error('quota'); };
+        pushCacheHook(cache, 'deleteList', () => { throw new Error('quota'); });
         assert.equal(await offline.reconcileWorkSource(sourceAck(1, 'AAA'), op), false,
             'an unproven list that could not be dropped keeps the operation queued');
     }
@@ -1168,10 +1169,9 @@ async function failedDeletions() {
         const op = createdNow();
         await later();
         await seed(cache);
-        const deleteEntity = cache.deleteEntity;
-        cache.deleteEntity = async () => { throw new Error('quota'); };
+        pushCacheHook(cache, 'deleteEntity', () => { throw new Error('quota'); });
         assert.equal(await run(offline, op), false, label + ': a failed deletion keeps the operation queued');
-        cache.deleteEntity = deleteEntity;
+        unhookCache(cache, 'deleteEntity');
         assert.equal(await run(offline, op), true, label + ': the replay drops it and retires');
         const kind = label === 'source summary' ? 'folder' : 'work';
         assert.equal(await cache.getEntity(kind, kind === 'folder' ? 'F' : 'W'), null, label + ': gone');
@@ -1181,13 +1181,12 @@ async function failedDeletions() {
         const op = createdNow();
         await later();
         await cache.putList('works-browse:index', [browseRow('BBB')], '');
-        const deleteList = cache.deleteList;
-        cache.deleteList = async () => false;
+        pushCacheHook(cache, 'deleteList', () => false);
         assert.equal(await offline.reconcileWorkSource(sourceAck(1, 'AAA'), op), false);
         const read = await offline.readThroughList('works-browse:index', '/api/works?projection=browse',
             { domain: 'works-browse', validate: Array.isArray });
         assert.equal(read.source, 'unavailable', 'a list whose deletion failed is not served as a fallback');
-        cache.deleteList = deleteList;
+        unhookCache(cache, 'deleteList');
         assert.equal(await offline.reconcileWorkSource(sourceAck(1, 'AAA'), op), true, 'the replay drops it');
     }
 }
@@ -1199,8 +1198,7 @@ async function sweepSurvivesReconcile() {
     await cache.putList('recent:index', [{ id: 'OLD' }], '');
     let release;
     const gate = new Promise(resolve => { release = resolve; });
-    const deleteList = cache.deleteList.bind(cache);
-    cache.deleteList = async key => { await gate; return deleteList(key); };
+    pushCacheHook(cache, 'deleteList', async () => { await gate; });
     offline.markDomainChanged('recent', { listKeys: ['recent:index'] });
     assert.equal(offline.isDomainBlocked('recent'), true);
     globalThis.prksIsRecentIndexShape = Array.isArray;

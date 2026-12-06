@@ -16,6 +16,7 @@ const assert = new Proxy(function (...args) { checks += 1; return strict(...args
 const { createFakeIndexedDBFactory } = require("./lib/fake_indexeddb.js");
 const { createPrksLocalStore } = require("../../frontend/js/local-store.js");
 const { createPrksOfflineStore } = require("../../frontend/js/offline-store.js");
+const { hookCache } = require("./lib/cache_faults.js");
 const { createPrksOfflineRuntime } = require("../../frontend/js/offline-runtime.js");
 const readOrder = require("./lib/read_order.js");
 require("../../frontend/js/sync-runtime.js");
@@ -587,14 +588,10 @@ async function aFailedTextWriteDoesNotPublishTheRevision() {
     await cache.putEntity("concept-state", id, state);
     const watermark = (await cache.getEntity("concept", id)).readOrder;
     let failText = true;
-    /* Forwards every argument: the runtime passes the read order of the
-     * value it rewrites as the fifth. */
-    const flaky = Object.assign(Object.create(cache), {
-        putEntity: (kind, ...rest) => (kind === "concept" && failText
-            ? Promise.reject(new Error("quota"))
-            : cache.putEntity(kind, ...rest)),
+    hookCache(cache, "putEntity", ([kind]) => {
+        if (kind === "concept" && failText) throw new Error("quota");
     });
-    const offline = createPrksOfflineRuntime({ store: flaky, window: null, syncOrder: readOrder.syncOrder,
+    const offline = createPrksOfflineRuntime({ store: cache, window: null, syncOrder: readOrder.syncOrder,
         prksRequest: async () => { throw new Error("no reads in this scenario"); } });
     const ack = { code: "ACKNOWLEDGED", concept_id: id, field: "description",
         changed: true, server_revision: 3, value_omitted: true };

@@ -305,7 +305,9 @@ class AnswerTests(BibtexTestCase):
     def test_an_article_takes_its_year_from_the_published_date(self) -> None:
         article = self.work("Article", title="On Numbers", doc_type="article", published_date="2019-03-01",
                                  journal="Annals", volume="12", issue="3", pages="1--20",
-                                 doi="10.1000/xyz", abstract="Line one.\n  Line two.  ")
+                                 doi="10.1000/xyz")
+        # A create strips its text; an edit keeps what the user typed.
+        work_commands.update_metadata(self.db, self.ctx, article, {"abstract": "Line one.\n  Line two.  "})
         self.credit(article, self.person("Noether", first_name="Emmy", last_name="Noether"), "Author")
         self.credit(article, self.person("Hilbert", first_name="David", last_name="Hilbert"), "Author")
         self.assertEqual(self.bibtex(article), (
@@ -378,8 +380,9 @@ class AnswerTests(BibtexTestCase):
 
     def test_escaping_whitespace_and_unicode(self) -> None:
         work = self.work("Escapes", title="100% {sure} — Ünïcödé 日本 \\emph{x}", doc_type="book",
-                              publisher="  Presses {Universitaires}  ", edition="2e édition",
-                              abstract="50% of {all}\ttabs\n\nand  spaces ", year="２０２０")
+                              edition="2e édition", year="２０２０")
+        work_commands.update_metadata(self.db, self.ctx, work, {
+            "publisher": "  Presses {Universitaires}  ", "abstract": "50% of {all}\ttabs\n\nand  spaces "})
         self.credit(work, self.person("Gödel", first_name="Kurt", last_name="Gödel"), "Author")
         self.credit(work, self.person("Braces", first_name="{A}", last_name="B%"), "Editor",
                     credit_name="  The {Editor} 100%  ")

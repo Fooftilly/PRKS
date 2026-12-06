@@ -3,7 +3,8 @@
 Construction is video / YouTube only. PDF binary ingestion stays intentionally
 online-only until a durable Blob design exists. Creation shares
 `canonical_new_source` / `canonical_source` with ordinary `POST /api/works` and
-`SET_WORK_SOURCE`, so identity cannot diverge across paths.
+`SET_WORK_SOURCE`, so identity cannot diverge across paths, and its fields
+with `new_work`, so no create path stores a value another refuses.
 
 Deletion is a null-base destruction operation: cascade like the ordinary
 DELETE, absence is convergence, filesystem and derived-index cleanup stay
@@ -20,7 +21,7 @@ from typing import Any
 
 from backend.domain.works.rules import normalize_doc_type
 from backend.domain.entity_ids import is_distributed
-from backend.domain.works import metadata_rules
+from backend.domain.works import metadata_rules, new_work
 from backend.domain.people import role_rules
 from backend.domain.works import source_rules
 
@@ -62,6 +63,9 @@ _STRING_FIELDS = (
 )
 
 
+MAX_THUMB_URL_BYTES = 2048
+
+
 def _string_field(value: object) -> str:
     if value is None:
         return ""
@@ -77,6 +81,10 @@ def canonical_create_payload(payload: object) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for name in _STRING_FIELDS:
         out[name] = _string_field(payload[name])
+    try:
+        new_work.check({name: out[name].strip() for name in _STRING_FIELDS if name != "status"})
+    except ValueError:
+        raise ValueError("INVALID_ENVELOPE") from None
     source = source_rules.canonical_source(payload["source"])
     if source is None:
         raise ValueError("INVALID_ENVELOPE")
@@ -130,8 +138,7 @@ def canonical_create_payload(payload: object) -> dict[str, Any]:
             "credit_name": credit,
         })
     out["roles"] = normalized_roles
-    # Bound thumb_url like other small strings — no network fetch on create.
-    if len(out["thumb_url"].encode("utf-8")) > 2048:
+    if len(out["thumb_url"].encode("utf-8")) > MAX_THUMB_URL_BYTES:
         raise ValueError("INVALID_ENVELOPE")
     return out
 

@@ -1322,6 +1322,21 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   replaces the patch, whatever its read order (#1675). A GET without a known
   clock is written only where nothing fenced the key. A read begun after the
   fence is written as usual.
+- An ACK reconciles every cache entry it touches as one unit (#1681). Its
+  reads record what they saw; its writes commit in one transaction, and only
+  if no entry it read changed meanwhile. When another tab wrote one, the
+  handler runs again from fresh reads, so its patch lands on the newer read
+  instead of replacing it. A failed attempt writes none of its patches, and
+  the operation stays queued. The domain sweeps the attempt started still
+  run, in their own unit: a sweep only deletes, so a retry, a reload or
+  another tab reads less from the cache, never a value the ACK did not
+  prove. A domain sweep of an ACK unit keeps a server read that began after
+  a commit later than the first reconcile of that ACK in the page, and its
+  fence does not refuse such a read still in flight: that read already
+  includes the ACK. The page's domain generation gate admits it on the same
+  evidence, after the sweep commits. A retry or a replay of the same operation keeps
+  that cutoff, also after its unit committed, since the server returns the
+  same ACK.
 - A cached Work holds each note body with the revision it was read with
   (`research_note_revision`, `private_note_revision`; `GET /api/works/:id`
   reads both in the snapshot of the bodies). An edit MUST take its base body
@@ -1343,7 +1358,9 @@ which classic code reaches as `prksSyncReconcile` (#1425):
 - Anything else is **unproven**: the disposable cache drops the value so the
   next read refetches it, and a live owner applies the ACK (the user's own
   change must not vanish) and re-reads, adopting the server's answer only if
-  nothing else replaced the value meanwhile.
+  nothing else replaced the value meanwhile. The deletion fences the key in
+  the shared cache, so a value another tab caches from a later read is
+  served again, also offline (#1676).
 
 A sibling projection's revision can prove an ACK superseded for a detail, but
 never proves the detail current: the detail may have been read later. The
@@ -2179,6 +2196,11 @@ initial `roles[]`. Provider columns are derived inside the mutation boundary via
 the same `canonical_new_source` / `canonical_source` path as ordinary
 `POST /api/works` and `SET_WORK_SOURCE`. PDF / binary construction is refused —
 that stays intentionally online-only until durable Blob storage exists.
+
+The scalars follow the one new-Work rule (`backend/domain/works/new_work.py`)
+that `POST /api/works`, BibTeX/RIS import and the Processing import also use:
+text is stored stripped, a blank title is "Untitled", and a value the metadata
+or note edit refuses (size, status, NUL) is `INVALID_ENVELOPE`.
 
 Filing into Uncategorized (when `folder_id` is blank) and attaching playlist /
 roles are construction, not mutation: no folder/playlist/role revisions advance.

@@ -23,10 +23,10 @@ _NEW_FILE_SAVE = os.path.join(_CREATE_FORMS, "new-file", "save.ts")
 def _work_gone_sweep(runtime: str) -> str:
     """The domains a deleted or merged-away Work sweeps (``WORK_SWEEP``), from reconcileDeletedWork."""
     body = runtime[runtime.index("async function reconcileDeletedWork("):]
-    body = body[: body.index("\n        }\n")]
+    body = body[: body.index("\n            }\n")]
     assert "sweepWorkDomains()" in body
     sweep = runtime[runtime.index("function sweepWorkDomains("):]
-    assert "WORK_SWEEP.map(" in sweep[: sweep.index("\n        }\n")]
+    assert "WORK_SWEEP.map(" in sweep[: sweep.index("\n            }\n")]
     domains = runtime[runtime.index("const WORK_SWEEP = ["):]
     return domains[: domains.index("\n        ];\n")]
 
@@ -34,13 +34,27 @@ def _work_gone_sweep(runtime: str) -> str:
 def _role_rule(runtime: str) -> str:
     """What a Work-role change stales, from the offline runtime's one helper."""
     body = runtime[runtime.index("function markWorkRoleDependenciesChanged("):]
-    return body[: body.index("\n        }\n")]
+    return body[: body.index("\n            }\n")]
 
 
 def _read(path: str) -> str:
     with open(path, encoding="utf-8") as fh:
         text = fh.read()
     return with_english(text) if "frontend-app" in str(path) else text
+
+
+def _braced(src, start):
+    """The `{...}` block that starts at the first brace from `start`."""
+    open_at = src.index("{", start)
+    depth = 0
+    for index in range(open_at, len(src)):
+        if src[index] == "{":
+            depth += 1
+        elif src[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return src[open_at:index + 1]
+    raise AssertionError("unbalanced braces")
 
 
 class FrontendOfflineRuntimeTests(unittest.TestCase):
@@ -126,16 +140,51 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
 
     def test_domain_invalidation_blocks_before_the_physical_sweep(self):
         src = _read(_RUNTIME)
-        start = src.index("function markDomainChanged(")
-        body = src[start : start + 2200]
+        body = _braced(src, src.index("function markDomainChanged("))
         block_at = body.index("blockedDomains.add(key)")
         # The generation bump and the fallback block must both be synchronous,
         # and must come before any IndexedDB work is scheduled: a stale domain
         # is ineligible the instant a canonical mutation is acknowledged.
-        self.assertLess(body.index("domainGeneration.set(key, next)"), block_at)
         self.assertLess(block_at, body.index("deleteEntitiesByKind"))
-        # Only the current generation may settle the domain.
-        self.assertIn("if (currentDomainGeneration(key) !== next) return ok;", body)
+        self.assertLess(body.index("setDomainGeneration(key, cutoff)"), body.index("deleteEntitiesByKind"))
+        # Only the current generation may settle the domain, once the sweep committed.
+        settle = "if (currentDomainGeneration(key) !== next) return;"
+        self.assertIn(settle, body)
+        self.assertLess(body.index("afterCommit(function () {"), body.index(settle))
+
+    def test_ack_handlers_reach_the_cache_only_through_their_unit(self):
+        src = _read(_RUNTIME)
+        head = "function cacheScope(store, afterCommit, since)"
+        scope_at = src.index(head)
+        scope = _braced(src, scope_at)
+        outer = src[:scope_at] + src[scope_at + len(head) + len(scope):]
+        declared = set(re.findall(r"\bfunction (\w+)\(", scope))
+        bodies = {}
+        for match in re.finditer(r"\n        (?:async )?function (\w+)\(", outer):
+            bodies[match.group(1)] = _braced(outer, match.end())
+        # Outer functions that reach the page's store, directly or through another.
+        reach = {name for name, body in bodies.items() if re.search(r"\b(store|requireStore)\b", body)}
+        grown = True
+        while grown:
+            grown = False
+            for name, body in bodies.items():
+                if name not in reach and any(re.search(r"\b" + other + r"\(", body) for other in reach):
+                    reach.add(name)
+                    grown = True
+        for name in sorted(reach - declared):
+            calls = re.findall(r".*\b" + name + r"\(.*", scope)
+            for line in calls:
+                # A refill reads the server after the ACK committed, never inside its unit.
+                self.assertIn("afterCommit(function () { " + name + "(", line, name)
+        self.assertIn("refillDroppedWork", reach)
+        # Every handler the runtime exports runs in an ACK unit.
+        destructured = src[src.index("const base = cacheScope(store"):src.index("} = base;")]
+        self.assertNotRegex(destructured, r"\breconcile\w+,")
+        exported = set(re.findall(r"^        const (reconcile\w+) = inAckUnit\(scope => scope\.\1(?:, \w+)?\);$", src, re.M))
+        self.assertGreaterEqual(len(exported), 45)
+        returned = src[src.rindex("        return {"):]
+        for name in re.findall(r"^            (reconcile\w+)[,:]", returned, re.M):
+            self.assertIn(name, exported, name)
 
     def test_concepts_domain_shape_is_defined_once(self):
         src = _read(_RUNTIME)
@@ -204,7 +253,7 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         reconcile_del = _work_gone_sweep(runtime)
         self.assertIn("[DOMAIN_CONCEPTS, ['concept'], [CONCEPTS_LIST_KEY]]", reconcile_del)
         reconcile = runtime[runtime.index("async function reconcileWorkNoteBody("):]
-        reconcile = reconcile[: reconcile.index("\n        async function reconcileWorkNote(")]
+        reconcile = reconcile[: reconcile.index("\n            async function reconcileWorkNote(")]
         self.assertIn("DOMAIN_CONCEPTS", reconcile)
 
     def test_concept_mutations_route_through_durable_boundaries(self):
@@ -371,7 +420,7 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
                          "profile fields must not also go out as a direct PATCH")
         runtime = _read(os.path.join(_FRONTEND, "js", "offline-runtime.js"))
         reconcile_at = runtime.index("async function reconcilePersonField(")
-        reconcile = runtime[reconcile_at : runtime.index("\n        }\n", reconcile_at)]
+        reconcile = runtime[reconcile_at : runtime.index("\n            }\n", reconcile_at)]
         # Every profile field is in the People read model, so the People
         # snapshots are PATCHED -- precisely, because the new value is known.
         for patched in ("'person'", "field_revisions", "PEOPLE_LIST_KEY"):
@@ -387,7 +436,7 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         self.assertIn("prksUniquePersonWorks(p).length", delete_body,
                       "the local half of the canonical protection stays")
         deleted_at = runtime.index("async function reconcileDeletedPerson(")
-        deleted = runtime[deleted_at : runtime.index("\n        }\n", deleted_at)]
+        deleted = runtime[deleted_at : runtime.index("\n            }\n", deleted_at)]
         # The index this device holds is patched; the Person's own snapshot has
         # nothing left to show and is dropped.
         self.assertIn("PEOPLE_LIST_KEY", deleted)
@@ -512,7 +561,7 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         runtime = _read(os.path.join(_FRONTEND, "js", "offline-runtime.js"))
         at = runtime.index("async function reconcileDeletedPerson(")
         self.assertIn("markPersonGroupsChanged()",
-                      runtime[at : runtime.index("\n        }\n", at)])
+                      runtime[at : runtime.index("\n            }\n", at)])
         at = people.index("async function prksSavePersonGroupIds(")
         membership = people[at : people.index("\n}", at)]
         self.assertIn("prksSetPersonGroupMembership(", membership)
@@ -713,12 +762,12 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         # A rename reaches the group chips embedded in every People row; a
         # description or a reparent appears in none of them.
         at = runtime.index("async function reconcilePersonGroupField(")
-        body = runtime[at: runtime.index("\n        /**", at + 10)]
+        body = runtime[at: runtime.index("\n            /**", at + 10)]
         self.assertIn("if (field === 'name') {", body)
         self.assertLess(body.index("if (field === 'name') {"), body.index("DOMAIN_PEOPLE"))
         # A creation cannot appear in any Person's read model: nobody is in it.
         at = runtime.index("async function reconcileCreatedPersonGroup(")
-        create = runtime[at: runtime.index("\n        /**", at + 10)]
+        create = runtime[at: runtime.index("\n            /**", at + 10)]
         self.assertNotIn("DOMAIN_PEOPLE", create)
 
     def test_people_are_not_invalidated_by_unrelated_read_models(self):
@@ -882,13 +931,15 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         """
         runtime = _read(_RUNTIME)
         start = runtime.index("async function reconcilePositionField(")
-        body = runtime[start : runtime.index("\n        /**", start)]
+        body = runtime[start : runtime.index("\n            /**", start)]
         self.assertIn("if (field !== 'name' || !result.changed) return true;", body)
         self.assertLess(body.index("if (field !== 'name'"),
-                        body.index("markArgumentsChanged();"),
+                        body.rindex("markArgumentsChanged();"),
                         "a description edit must return before the Arguments fence")
+        self.assertIn("if (renamed) markArgumentsChanged();", body,
+                      "a superseded rename still fences the Arguments")
         start = runtime.index("async function reconcileCreatedPosition(")
-        create_body = runtime[start : runtime.index("\n        /**", start)]
+        create_body = runtime[start : runtime.index("\n            /**", start)]
         self.assertNotIn("markArgumentsChanged", create_body)
 
     def test_work_title_helper_owns_both_dependent_domains(self):
@@ -932,7 +983,7 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         # be the variant that does NOT evict the Work the pass just patched.
         runtime = _read(os.path.join(_FRONTEND, "js", "offline-runtime.js"))
         reconcile = runtime[runtime.index("async function reconcileWorkRole(") :]
-        reconcile = reconcile[: reconcile.index("\n        async function ")]
+        reconcile = reconcile[: reconcile.index("\n            async function ")]
         self.assertIn("markWorkRoleDependenciesChanged(result.role_type)", reconcile)
         self.assertNotIn("prksMarkWorkRoleChanged(", reconcile)
         self.assertIn("markEntityChanged('person', result.person_id)", reconcile,
@@ -959,7 +1010,7 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         reconcile_del = _work_gone_sweep(runtime)
         self.assertIn("[DOMAIN_ARGUMENTS, ['argument'], [ARGUMENTS_LIST_KEY]]", reconcile_del)
         reconcile = runtime[runtime.index("async function reconcileWorkNoteBody("):]
-        reconcile = reconcile[: reconcile.index("\n        async function reconcileWorkNote(")]
+        reconcile = reconcile[: reconcile.index("\n            async function reconcileWorkNote(")]
         self.assertIn("DOMAIN_ARGUMENTS", reconcile)
 
     def test_person_rename_invalidates_arguments_only_on_a_real_name_change(self):
@@ -981,7 +1032,7 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
 
         runtime = _read(os.path.join(_FRONTEND, "js", "offline-runtime.js"))
         start = runtime.index("async function reconcilePersonField(")
-        body = runtime[start : runtime.index("\n        }\n", start)]
+        body = runtime[start : runtime.index("\n            }\n", start)]
         self.assertIn("PRKS_PERSON_DISPLAY_FIELDS", body)
         gate = body.index("PRKS_PERSON_DISPLAY_FIELDS")
         for hook in ("markArgumentsChanged", "markResearchGraphPeopleChanged",
@@ -1191,7 +1242,7 @@ class FrontendFoldersOfflineTests(unittest.TestCase):
         independent of which page is focused."""
         runtime = _read(os.path.join(_FRONTEND, "js", "offline-runtime.js"))
         at = runtime.index("async function reconcileFolderField(")
-        body = runtime[at : runtime.index("\n        /**", at)]
+        body = runtime[at : runtime.index("\n            /**", at)]
         self.assertIn("result.member_work_ids", body)
         self.assertIn("dropStaleEntities(members.map(workId => ['work', workId]))", body)
         backend = _read(os.path.join(_PROJECT_DIR, "backend", "domain", "organization", "folders.py"))
@@ -1221,7 +1272,7 @@ class FrontendFoldersOfflineTests(unittest.TestCase):
         self.assertNotIn("prksPublishTagCoherence(data)", body)
         runtime = _read(os.path.join(_FRONTEND, "js", "offline-runtime.js"))
         at = runtime.index("async function reconcileDeletedTag(")
-        deleted = runtime[at : runtime.index("\n        /**", at)]
+        deleted = runtime[at : runtime.index("\n            /**", at)]
         # The catalogue is PATCHED; only the Works/Folders the answer NAMES are staled.
         self.assertIn("TAGS_LIST_KEY", deleted)
         self.assertIn("result.affected_work_ids", deleted)
@@ -1229,7 +1280,7 @@ class FrontendFoldersOfflineTests(unittest.TestCase):
         self.assertIn("entityPairs('work-tag-options', optionWorks)", deleted)
         self.assertIn("entityPairs('folder-tag-options', optionFolders)", deleted)
         merge_at = runtime.index("async function reconcileMergedTag(")
-        merged = runtime[merge_at : runtime.index("\n        /* ---- Person Groups", merge_at)]
+        merged = runtime[merge_at : runtime.index("\n            /* ---- Person Groups", merge_at)]
         self.assertIn("result.canonical_tag_id", merged)
         self.assertIn("result.affected_folder_ids", merged)
         publish = _fn_body(api, "function prksPublishTagCoherence(")
@@ -1536,7 +1587,7 @@ class FrontendBrowseProjectionTests(unittest.TestCase):
         self.assertIn("prksCreateWorkDurably", form)
         runtime = _read(os.path.join(_FRONTEND, "js", "offline-runtime.js"))
         at = runtime.index("async function reconcileCreatedWork(")
-        end = runtime.index("\n        /**", at)
+        end = runtime.index("\n            /**", at)
         reconcile = runtime[at:end]
         self.assertIn("markWorksBrowseChanged()", reconcile)
         self.assertIn("markRecentlyAddedChanged()", reconcile)
@@ -1553,7 +1604,7 @@ class FrontendBrowseProjectionTests(unittest.TestCase):
                 self.assertIn("prksFileWorkInFolder(", body)
         runtime = _read(os.path.join(_FRONTEND, "js", "offline-runtime.js"))
         at = runtime.index("async function reconcileWorkFolder(")
-        body = runtime[at : runtime.index("\n        /**", at)]
+        body = runtime[at : runtime.index("\n            /**", at)]
         self.assertIn("markRecentlyAddedChanged();", body)
         # The Work's own snapshot carries `folder_title`, and the answer states
         # it exactly -- so it is PATCHED rather than dropped.

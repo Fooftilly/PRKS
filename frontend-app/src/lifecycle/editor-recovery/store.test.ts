@@ -1,7 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
 import { BODIES_STORE, DRAFTS_STORE, UNKNOWN_BASE, recoveryNames, type DraftOwner, type DraftPipeline, type DraftRecord } from './schema'
 import { createRecoveryStore, forkedDraftId, recoveryDatabaseExists, type CreateLineage, type RecoveryStore } from './store'
-import { createFakeIdb, type FakeIdbControls } from './test-support/fake-idb'
+import { createFakeIdb, loadVendorIdb, type FakeIdbControls } from './test-support/fake-idb'
+import vendorIdbVersion from '../../../../frontend/vendor/idb/VERSION?raw'
+import packageJson from '../../../package.json'
 import { TEST_NAMES } from './test-support/fake-env'
 
 const owner = (pageInstanceId: string, runtimeId = 'r-1'): DraftOwner => ({ runtimeId, pageInstanceId, paneId: 'tab-1', claimedAt: 1 })
@@ -23,9 +25,10 @@ async function seed(store: RecoveryStore, draftId = 'd-a', page = 'p-a', generat
 }
 
 describe('recovery store', () => {
-  const originalTx = (globalThis as { IDBTransaction?: unknown }).IDBTransaction
+  const idbGlobals = ['IDBRequest', 'IDBTransaction', 'IDBObjectStore', 'IDBIndex', 'IDBCursor', 'IDBDatabase'] as const
+  const originals = Object.fromEntries(idbGlobals.map((key) => [key, (globalThis as Record<string, unknown>)[key]]))
   afterEach(() => {
-    ;(globalThis as { IDBTransaction?: unknown }).IDBTransaction = originalTx
+    Object.assign(globalThis, originals)
   })
 
   it("uses its scope's own database, never the queue's", async () => {
@@ -72,6 +75,38 @@ describe('recovery store', () => {
     })
     expect((await store.get('d-a'))?.generation).toBe(1)
     expect(await store.getBody('d-a')).toMatchObject({ generation: 1, body: 'body one' })
+  })
+
+  it('reports quota when a put request itself fails, keeps the old rows and commits the next attempt', async () => {
+    const { idb, store } = setup()
+    await seed(store)
+    idb.failPuts = 1
+    await expect(store.writeGeneration({ draftId: 'd-a', pageInstanceId: 'p-a', generation: 2, body: 'lost' })).rejects.toMatchObject({
+      code: 'quota',
+    })
+    expect((await store.get('d-a'))?.generation).toBe(1)
+    expect(await store.getBody('d-a')).toMatchObject({ generation: 1, body: 'body one' })
+    expect(await store.writeGeneration({ draftId: 'd-a', pageInstanceId: 'p-a', generation: 2, body: 'kept' })).toBe('ok')
+    expect(await store.getBody('d-a')).toMatchObject({ generation: 2, body: 'kept' })
+  })
+
+  it('rolls back a staged delete and reports aborted when a later request throws', async () => {
+    const { idb, store } = setup()
+    await seed(store, 'd-a', 'p-a', 1, 'body one')
+    idb.throwOnDelete = 2
+    await expect(store.deleteIfEqual('d-a', 'body one')).rejects.toMatchObject({ code: 'aborted' })
+    expect(idb.rows(TEST_NAMES.dbName, DRAFTS_STORE)).toHaveLength(1)
+    expect(await store.getBody('d-a')).toMatchObject({ generation: 1, body: 'body one' })
+    expect(await store.deleteIfEqual('d-a', 'body one')).toBe('deleted')
+  })
+
+  it('reports a blocked open and opens again on the next call', async () => {
+    const { idb, store } = setup()
+    idb.openBlocked = true
+    await expect(store.get('d-a')).rejects.toMatchObject({ code: 'blocked' })
+    idb.openBlocked = false
+    await seed(store)
+    expect(await store.getBody('d-a')).toMatchObject({ body: 'body one' })
   })
 
   it('keeps generations monotonic and lets only the owner page write', async () => {
@@ -227,11 +262,11 @@ describe('recovery store', () => {
 
   describe('durability', () => {
     it('requests relaxed durability when the prototype exposes it', async () => {
-      ;(globalThis as { IDBTransaction?: unknown }).IDBTransaction = class {
-        get durability() {
-          return 'default'
-        }
-      }
+      const proto = (globalThis as unknown as { IDBTransaction: { prototype: object } }).IDBTransaction.prototype
+      Object.defineProperty(proto, 'durability', { configurable: true, get: () => 'default' })
+      onTestFinished(() => {
+        delete (proto as { durability?: unknown }).durability
+      })
       const { idb, store } = setup()
       await seed(store)
       const writes = idb.log.filter((e) => e.mode === 'readwrite')
@@ -241,7 +276,6 @@ describe('recovery store', () => {
     })
 
     it('falls back to a plain transaction when the prototype has no durability', async () => {
-      ;(globalThis as { IDBTransaction?: unknown }).IDBTransaction = class {}
       const { idb, store } = setup()
       await seed(store)
       expect(idb.log.filter((e) => e.mode === 'readwrite').every((e) => e.options === undefined)).toBe(true)
@@ -265,6 +299,10 @@ describe('recovery store', () => {
     expect(await store.listAll()).toEqual([])
   })
 
+  it('types the store against the idb version the page loads', () => {
+    expect(vendorIdbVersion.split('\n')[0]).toBe(packageJson.devDependencies.idb)
+  })
+
   it('works against the repository fake IndexedDB used by the classic selftests', async () => {
     // CommonJS selftest helper; loaded through Node's require (no Node typings in this package).
     const nodeModule = 'node:module'
@@ -275,7 +313,9 @@ describe('recovery store', () => {
     const { createFakeIndexedDBFactory } = require('../../../../tests/browser/lib/fake_indexeddb.js') as {
       createFakeIndexedDBFactory: () => IDBFactory
     }
-    const store = createRecoveryStore({ name: TEST_NAMES.dbName, indexedDB: createFakeIndexedDBFactory() })
+    const indexedDB = createFakeIndexedDBFactory()
+    const idb = await loadVendorIdb()
+    const store = createRecoveryStore({ name: TEST_NAMES.dbName, indexedDB, idb })
     expect(await store.writeGeneration({ draftId: 'd-r', pageInstanceId: 'p-a', generation: 1, body: 'repo fake', create: lineage('p-a') })).toBe(
       'ok',
     )

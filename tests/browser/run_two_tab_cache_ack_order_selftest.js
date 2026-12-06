@@ -6,6 +6,7 @@ let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },
     { get: (_target, key) => (...args) => { checks += 1; return strict[key](...args); } });
 const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
+const { afterCacheCall } = require('./lib/cache_faults.js');
 globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
 const { createPrksOfflineStore, PRKS_OFFLINE_DB_VERSION } = require('../../frontend/js/offline-store.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
@@ -156,8 +157,10 @@ async function ackWritesAreNotFiltered() {
         assert.equal((await b.getEntity('work-source-state', 'W')).value.revision, 3);
     }
     /* The runtime: tab one reads the People list for an ACK. Before its patch
-     * is written, tab two stores a later server read. The patch is written
-     * and the operation retires with its value in the cache. */
+     * is written, tab two stores a later server read. The ACK unit conflicts
+     * and runs again on that read. The read began after the operation and
+     * does not show the change, so the ACK cannot vouch for it and drops it.
+     * The operation retires; no tab serves the old row. */
     readOrder.install();
     const indexedDB = createFakeIndexedDBFactory();
     const store = () => createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB });
@@ -169,20 +172,17 @@ async function ackWritesAreNotFiltered() {
     /* The cache clock is taken when tab two's request starts, after the seed fenced the list. */
     let between = async () => two.putList(people, [{ id: 'P', about: 'before' }], '', later,
         { start: later, cacheStart: await two.readClock() });
-    const getList = one.getList.bind(one);
-    one.getList = async key => {
-        const held = await getList(key);
+    afterCacheCall(one, 'getList', async ([key]) => {
         const write = between;
         between = null;
         if (key === people && write) assert.equal(await write(), true, 'the later read is stored');
-        return held;
-    };
+    });
     const offline = createPrksOfflineRuntime({ store: one, window: null,
         prksRequest: async () => { throw new Error('no reads in this scenario'); } });
     const ack = { code: 'ACKNOWLEDGED', person_id: 'P', field: 'about', server_revision: 1 };
     assert.equal(await offline.reconcilePersonField(ack, op), true, 'the operation retires');
-    assert.deepEqual((await two.getList(people)).value, [{ id: 'P', about: 'mine' }],
-        'the cache shows the acknowledged value');
+    assert.equal(between, null, 'the later read was stored during the ACK');
+    assert.equal(await two.getList(people), null, 'the list the ACK cannot vouch for is gone');
 }
 
 /* A value with a server revision is ordered by it. The read order is taken

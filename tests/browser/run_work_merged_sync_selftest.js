@@ -120,8 +120,9 @@ async function refusalReconcilesTheCache() {
     const op = await store.enqueueOperation(tagOp(SOURCE, 'T-1'));
     const seen = [];
     let writes = false;
-    const reconcileWorkMerged = async (result) => {
+    const reconcileWorkMerged = async (result, sentOp) => {
         const row = await store.getOperation(op.op_id);
+        assert.equal(sentOp && sentOp.op_id, op.op_id, 'the cache learns which operation it reconciles');
         seen.push([result, row.status]);
         return writes;
     };
