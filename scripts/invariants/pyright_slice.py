@@ -267,46 +267,6 @@ def _is_allowed_cache_exclude(entry: object) -> bool:
     return _normalize_pyright_path(normalized) in allowed
 
 
-def _is_allowed_typed_slice_exclude(entry: object) -> bool:
-    return _is_allowed_cache_exclude(entry)
-
-
-def _pyright_glob_match(path: str, pattern: str) -> bool:
-    """Match ``path`` against a Pyright/gitignore-style glob.
-
-    ``**`` matches zero or more directories (unlike stdlib ``fnmatch``, where
-    mid-path ``**`` does not consume an empty directory span).
-    ``*`` and ``?`` match within a single path segment.
-    """
-    path = path.replace("\\", "/").strip("/")
-    pattern = pattern.replace("\\", "/").strip("/")
-    if pattern in {"", "**"}:
-        return True
-    path_parts = path.split("/") if path else []
-    pat_parts = pattern.split("/") if pattern else []
-
-    def match_from(pi: int, pti: int) -> bool:
-        while pti < len(pat_parts):
-            token = pat_parts[pti]
-            if token == "**":
-                # Zero-or-more directories: try consuming nothing, then 1..N parts.
-                if pti == len(pat_parts) - 1:
-                    return True
-                for skip in range(pi, len(path_parts) + 1):
-                    if match_from(skip, pti + 1):
-                        return True
-                return False
-            if pi >= len(path_parts):
-                return False
-            if not fnmatch.fnmatchcase(path_parts[pi], token):
-                return False
-            pi += 1
-            pti += 1
-        return pi == len(path_parts)
-
-    return match_from(0, 0)
-
-
 def _literal_prefix_before_glob(pattern: str) -> str:
     """Path segments before the first glob token (``*``, ``?``, ``**``, ``[…]``)."""
     parts: list[str] = []

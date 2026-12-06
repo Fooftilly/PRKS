@@ -276,17 +276,6 @@ def _lstat(path: str) -> Optional[os.stat_result]:
         return None
 
 
-def _relative_components(path: str, root: str) -> Optional[str]:
-    """``path`` relative to ``root`` when it lies strictly beneath it, else None."""
-    if not _is_within(os.path.abspath(path), os.path.abspath(root)):
-        return None
-    rel = os.path.relpath(os.path.abspath(path), os.path.abspath(root))
-    return None if rel in (os.curdir, "") else rel
-
-
-# --- V2, V11, V12: path-level checks (no writes) ----------------------------------
-
-
 def _check_testing_boundary(root: str, root_real: str, *, testing: bool) -> None:
     """V12: testing never touches /data or <repo>/data; production never binds the testing tree."""
     if testing:

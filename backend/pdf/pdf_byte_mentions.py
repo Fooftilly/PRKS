@@ -107,16 +107,8 @@ def normalize_pdf_mentioned_label(raw: bytes) -> str:
     return "".join(c for c in text if c.isalnum() or c.isspace() or c in "-_")
 
 
-def iter_pdf_mentioned_labels(data: bytes) -> Iterator[str]:
-    """Yield non-empty normalized person labels from PDF byte markup."""
-    for inner in iter_double_bracket_inners(data):
-        label = normalize_pdf_mentioned_label(inner)
-        if label:
-            yield label
-
-
 def iter_pdf_mentioned_labels_chunked(chunks: Iterable[bytes]) -> Iterator[str]:
-    """:func:`iter_pdf_mentioned_labels` over a stream read in chunks."""
+    """Non-empty normalized Person labels of the `[[...]]` markers in PDF bytes read in chunks."""
     for inner in iter_double_bracket_inners_chunked(chunks):
         label = normalize_pdf_mentioned_label(inner)
         if label:

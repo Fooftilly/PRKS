@@ -9,7 +9,6 @@ from backend.pdf.pdf_byte_mentions import (
     iter_double_bracket_inners,
     iter_double_bracket_inners_chunked,
     iter_pdf_mentioned_labels_chunked,
-    iter_pdf_mentioned_labels,
     normalize_pdf_mentioned_label,
 )
 
@@ -18,13 +17,13 @@ class PdfByteMentionsTests(unittest.TestCase):
     def test_extracts_simple_labels(self) -> None:
         data = b"hello [[Ada Lovelace]] and [[Curie]] end"
         self.assertEqual(
-            list(iter_pdf_mentioned_labels(data)),
+            list(iter_pdf_mentioned_labels_chunked([data])),
             ["Ada Lovelace", "Curie"],
         )
 
     def test_skips_nested_or_broken_brackets(self) -> None:
         data = b"[[a[[b]] [[ok]] [[x]y]]"
-        self.assertEqual(list(iter_pdf_mentioned_labels(data)), ["ok"])
+        self.assertEqual(list(iter_pdf_mentioned_labels_chunked([data])), ["ok"])
 
     def test_unclosed_open_is_ignored(self) -> None:
         data = b"[[" + (b"[[a" * 5000)
@@ -32,7 +31,7 @@ class PdfByteMentionsTests(unittest.TestCase):
 
     def test_oversized_inner_skipped(self) -> None:
         data = b"[[" + (b"a" * 500) + b"]] [[Bob]]"
-        self.assertEqual(list(iter_pdf_mentioned_labels(data)), ["Bob"])
+        self.assertEqual(list(iter_pdf_mentioned_labels_chunked([data])), ["Bob"])
 
     def test_normalize_strips_and_filters(self) -> None:
         self.assertEqual(normalize_pdf_mentioned_label(b"  Ann-Marie  "), "Ann-Marie")
@@ -44,7 +43,7 @@ class PdfByteMentionsTests(unittest.TestCase):
         payload = "é".encode("utf-8") * 100  # exactly 200 bytes
         data = b"[[" + payload + b"]] [[After]]"
         self.assertEqual(list(iter_double_bracket_inners(data)), [payload, b"After"])
-        self.assertEqual(list(iter_pdf_mentioned_labels(data)), ["é" * 100, "After"])
+        self.assertEqual(list(iter_pdf_mentioned_labels_chunked([data])), ["é" * 100, "After"])
 
         too_large = b"[[" + payload + b"x]] [[Next]]"
         self.assertEqual(list(iter_double_bracket_inners(too_large)), [b"Next"])
@@ -63,7 +62,7 @@ class PdfByteMentionsTests(unittest.TestCase):
     def test_invalid_utf8_and_empty_filtered_labels_do_not_hide_later_mentions(self) -> None:
         data = b"[[\xff\xfe]] [[!@#$]] [[A@B]] [[Ren\xc3\xa9]] [[After]]"
         self.assertEqual(
-            list(iter_pdf_mentioned_labels(data)), ["AB", "René", "After"]
+            list(iter_pdf_mentioned_labels_chunked([data])), ["AB", "René", "After"]
         )
         self.assertEqual(normalize_pdf_mentioned_label(b"\xff\xfe"), "")
         self.assertEqual(normalize_pdf_mentioned_label(b"!@#$"), "")

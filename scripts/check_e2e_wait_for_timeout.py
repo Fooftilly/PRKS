@@ -254,10 +254,6 @@ def line_is_exempt(lines: list[str], lineno_1based: int) -> bool:
     return False
 
 
-def path_is_allowlisted(relpath: str, allowlist: frozenset[str] | None = None) -> bool:
-    return relpath in (PATH_ALLOWLIST if allowlist is None else allowlist)
-
-
 def _is_e2e_python(path: str | None) -> bool:
     return bool(
         path
