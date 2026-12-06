@@ -2645,54 +2645,6 @@
       },
       "row_security": true
     },
-    "prks.merge_attempts": {
-      "columns": [
-        {
-          "name": "library_id",
-          "not_null": true,
-          "type": "text"
-        },
-        {
-          "name": "attempt_id",
-          "not_null": true,
-          "type": "uuid"
-        },
-        {
-          "name": "outcome",
-          "not_null": true,
-          "type": "text"
-        },
-        {
-          "default": "now()",
-          "name": "decided_at",
-          "not_null": true,
-          "type": "timestamp with time zone"
-        }
-      ],
-      "constraints": {
-        "merge_attempts_attempt_id_not_null": "NOT NULL attempt_id",
-        "merge_attempts_decided_at_not_null": "NOT NULL decided_at",
-        "merge_attempts_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id) ON DELETE CASCADE",
-        "merge_attempts_library_id_not_null": "NOT NULL library_id",
-        "merge_attempts_outcome_check": "CHECK (outcome = ANY (ARRAY['merged'::text, 'closed'::text]))",
-        "merge_attempts_outcome_not_null": "NOT NULL outcome",
-        "merge_attempts_pkey": "PRIMARY KEY (library_id, attempt_id)"
-      },
-      "force_row_security": true,
-      "indexes": {
-        "merge_attempts_pkey": "CREATE UNIQUE INDEX merge_attempts_pkey ON prks.merge_attempts USING btree (library_id, attempt_id)"
-      },
-      "policies": {
-        "library_isolation": [
-          "*",
-          true,
-          [],
-          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
-          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
-        ]
-      },
-      "row_security": true
-    },
     "prks.object_cleanup_claims": {
       "columns": [
         {
@@ -4017,6 +3969,79 @@
       },
       "row_security": true
     },
+    "prks.request_outcomes": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "request_key",
+          "not_null": true,
+          "type": "uuid"
+        },
+        {
+          "name": "user_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "outcome",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "route",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "request_sha256",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "response",
+          "not_null": false,
+          "type": "jsonb"
+        },
+        {
+          "default": "now()",
+          "name": "decided_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "request_outcomes_check": "CHECK ((outcome = 'committed'::text) = (route IS NOT NULL AND request_sha256 IS NOT NULL AND response IS NOT NULL))",
+        "request_outcomes_decided_at_not_null": "NOT NULL decided_at",
+        "request_outcomes_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id) ON DELETE CASCADE",
+        "request_outcomes_library_id_not_null": "NOT NULL library_id",
+        "request_outcomes_outcome_check": "CHECK (outcome = ANY (ARRAY['committed'::text, 'closed'::text]))",
+        "request_outcomes_outcome_not_null": "NOT NULL outcome",
+        "request_outcomes_pkey": "PRIMARY KEY (library_id, request_key)",
+        "request_outcomes_request_key_not_null": "NOT NULL request_key",
+        "request_outcomes_request_sha256_check": "CHECK (request_sha256 ~ '^[0-9a-f]{64}$'::text)",
+        "request_outcomes_response_check": "CHECK (jsonb_typeof(response) = 'object'::text)",
+        "request_outcomes_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES prks.users(id)",
+        "request_outcomes_user_id_not_null": "NOT NULL user_id"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "request_outcomes_pkey": "CREATE UNIQUE INDEX request_outcomes_pkey ON prks.request_outcomes USING btree (library_id, request_key)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
     "prks.restore_run_objects": {
       "columns": [
         {
@@ -4934,68 +4959,6 @@
         "users_login_key_key": "CREATE UNIQUE INDEX users_login_key_key ON prks.users USING btree (login_key)",
         "users_pkey": "CREATE UNIQUE INDEX users_pkey ON prks.users USING btree (id)"
       }
-    },
-    "prks.work_imports": {
-      "columns": [
-        {
-          "name": "library_id",
-          "not_null": true,
-          "type": "text"
-        },
-        {
-          "name": "user_id",
-          "not_null": true,
-          "type": "text"
-        },
-        {
-          "name": "import_key",
-          "not_null": true,
-          "type": "uuid"
-        },
-        {
-          "name": "request_sha256",
-          "not_null": true,
-          "type": "text"
-        },
-        {
-          "name": "created",
-          "not_null": true,
-          "type": "jsonb"
-        },
-        {
-          "default": "now()",
-          "name": "imported_at",
-          "not_null": true,
-          "type": "timestamp with time zone"
-        }
-      ],
-      "constraints": {
-        "work_imports_created_check": "CHECK (jsonb_typeof(created) = 'array'::text)",
-        "work_imports_created_not_null": "NOT NULL created",
-        "work_imports_import_key_not_null": "NOT NULL import_key",
-        "work_imports_imported_at_not_null": "NOT NULL imported_at",
-        "work_imports_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id)",
-        "work_imports_library_id_not_null": "NOT NULL library_id",
-        "work_imports_pkey": "PRIMARY KEY (library_id, import_key)",
-        "work_imports_request_sha256_check": "CHECK (request_sha256 ~ '^[0-9a-f]{64}$'::text)",
-        "work_imports_request_sha256_not_null": "NOT NULL request_sha256",
-        "work_imports_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES prks.users(id)",
-        "work_imports_user_id_not_null": "NOT NULL user_id"
-      },
-      "force_row_security": true,
-      "indexes": {
-        "work_imports_pkey": "CREATE UNIQUE INDEX work_imports_pkey ON prks.work_imports USING btree (library_id, import_key)"
-      },
-      "policies": {
-        "library_isolation": [
-          "*",
-          true,
-          [],
-          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
-          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
-        ]
-      },
-      "row_security": true
     },
     "prks.work_notes": {
       "columns": [

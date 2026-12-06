@@ -1,3 +1,6 @@
+/** The header a keyed route reads its request key from. */
+export const PRKS_REQUEST_KEY_HEADER = 'PRKS-Request-Key'
+
 /**
  * A new version 4 UUID for a request that must not run twice. ``randomUUID``
  * needs a secure context, so a plain-HTTP LAN origin builds one from

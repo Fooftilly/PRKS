@@ -34,7 +34,6 @@ import shutil
 import stat
 import tempfile
 import unittest
-import uuid
 
 import psycopg
 
@@ -96,7 +95,9 @@ def _start(test, seed_fn, service_workers="block", extra_env=None):
 _API = """
     async ({ method, path, body }) => {
         const headers = { 'Content-Type': 'application/json' };
-        if (method !== 'GET') Object.assign(headers, await prksLibraryEpochHeaders());
+        if (method !== 'GET') {
+            Object.assign(headers, await prksLibraryEpochHeaders(), { 'PRKS-Request-Key': crypto.randomUUID() });
+        }
         const res = await fetch(path, { method, headers, body: body == null ? undefined : JSON.stringify(body) });
         let data = null;
         try { data = await res.json(); } catch (_) {}
@@ -402,7 +403,6 @@ class WorkMergeRedirectTests(unittest.TestCase):
         self.assertEqual(preview["status"], 200, preview)
         merged = _api(page, "POST", "/api/works/%s/merge" % source, {
             "target_work_id": target, "plan_token": preview["body"]["plan_token"],
-            "attempt_id": str(uuid.uuid4()),
             "choices": {name: "target" for name in preview["body"]["choices"]}})
         self.assertEqual(merged["status"], 200, merged)
 
@@ -525,7 +525,6 @@ class WorkMergeRedirectTests(unittest.TestCase):
         preview = _api(page, "POST", "/api/works/%s/merge-preview" % source, {"target_work_id": target})
         merged = _api(page, "POST", "/api/works/%s/merge" % source, {
             "target_work_id": target, "plan_token": preview["body"]["plan_token"],
-            "attempt_id": str(uuid.uuid4()),
             "choices": {name: "target" for name in preview["body"]["choices"]}})
         self.assertEqual(merged["status"], 200, merged)
 

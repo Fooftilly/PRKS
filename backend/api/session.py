@@ -179,6 +179,9 @@ class HttpRequest:
     # The route fences the epoch itself, after a ledger lookup (the PostgreSQL
     # sync protocol, §7.3): admission authorizes it but leaves the fence there.
     route_fences_epoch: bool = False
+    # The resolved route answers a recorded request outcome before it fences
+    # the epoch (``Route.recalls_outcome``).
+    recalls_outcome: bool = False
 
     def all(self, name: str) -> list[str]:
         return self.headers.get_all(name)
@@ -484,10 +487,11 @@ def _admit(auth: WebAuth, request: HttpRequest) -> Union[Reply, Admitted]:
             if fills_derived_cache(method, path):
                 ctx = RequestContext.for_session(session, epoch=current)
             return Admitted(current, ctx)
-        if request.route_fences_epoch and path in _LEDGERED_MUTATIONS:
-            # A replay of a ledgered operation answers whatever the epoch is
-            # now; anything else meets the route's own epoch fence, so the
-            # claim (None when missing) travels with the context.
+        if request.route_fences_epoch and (path in _LEDGERED_MUTATIONS or request.recalls_outcome):
+            # A replay of a ledgered operation or a recorded request outcome
+            # answers whatever the epoch is now; anything else meets the
+            # route's own epoch fence, so the claim (None when missing)
+            # travels with the context.
             ctx = RequestContext.for_session(session, epoch=epoch)
             return Admitted(library_query(auth.db, ctx, _current_epoch, capability=capability), ctx)
         # A missing or malformed claim is None, which library_command refuses

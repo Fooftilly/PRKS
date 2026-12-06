@@ -27,6 +27,7 @@ from backend.runtime.performance import clock_ns, record_span
 if TYPE_CHECKING:
     from backend.db.database import Database
     from backend.domain.identity.request_context import RequestContext
+    from backend.domain.request_outcomes import RequestKey
     from backend.library import PostgresLibrary
     from backend.web.app import App
 
@@ -141,6 +142,8 @@ class Request:
     #: The Library epoch the response names (``X-PRKS-Library-Epoch``);
     #: admission sets it, and a restore or a refusal changes it.
     library_epoch: Optional[int] = None
+    #: The ``PRKS-Request-Key`` of a keyed route; the dispatcher sets it.
+    request_key: "Optional[RequestKey]" = None
     _query: Optional[dict[str, list[str]]] = None
 
     @property
@@ -175,6 +178,13 @@ class Request:
     def actor(self) -> "tuple[Database, RequestContext]":
         """The served Library's database and the admitted request's context."""
         return self.library.database, self.ctx
+
+    @property
+    def keyed(self) -> "RequestKey":
+        """The request key of a keyed route."""
+        if self.request_key is None:
+            raise RuntimeError("keyed route reached without a request key")
+        return self.request_key
 
     @property
     def data(self) -> dict[str, Any]:

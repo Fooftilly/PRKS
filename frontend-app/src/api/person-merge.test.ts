@@ -48,8 +48,9 @@ describe('Person merge client', () => {
     })
     expect(sent.map(([url]) => url)).toEqual([`/api/persons/${SOURCE}/merge-preview`, `/api/persons/${SOURCE}/merge`])
     expect(JSON.parse(String(sent[1]![1].body))).toEqual({
-      target_person_id: TARGET, plan_token: 'a'.repeat(64), attempt_id: ATTEMPT,
+      target_person_id: TARGET, plan_token: 'a'.repeat(64),
     })
+    expect((sent[1]![1].headers as Record<string, string>)['PRKS-Request-Key']).toBe(ATTEMPT)
   })
 
   it('refuses an answer in an unexpected shape', async () => {

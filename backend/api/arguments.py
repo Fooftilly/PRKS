@@ -39,7 +39,7 @@ from backend.api_contract.research import (
 from backend.domain.research.rules import ResearchError
 from backend.web.etags import etag_for_representation
 from backend.web.http import Request, Response, json_response
-from backend.web.routing import route
+from backend.web.routing import Outcome, route
 
 
 def _id(req: Request) -> str:
@@ -182,16 +182,16 @@ ROUTES = (
         params=(Param("kind", schema={"type": "string"},
                       description="After trimming, argument or stance: only that kind; blank or left out: "
                                   "every Argument."),))),
-    route("POST", "/api/arguments", create, contract=Operation(
+    route("POST", "/api/arguments", create, outcome=Outcome.UNPROTECTED, contract=Operation(
         "createArgument", "Create an Argument or Stance", _TAG,
         {201: ok(ArgumentDetail, "The new Argument."), 400: _INVALID, 404: _MISSING, 409: _CONFLICT},
         request=body(ArgumentCreateRequest))),
     route("GET", _ID, detail, contract=Operation(
         "getArgument", "An Argument with its lists, responses, mentions and the verdicts", _TAG,
         {200: ok(ArgumentRead, "The Argument."), 404: error("No Argument with that id.")})),
-    route("PATCH", _ID, update, contract=_write("updateArgument", "Change an Argument's name, kind or text",
+    route("PATCH", _ID, update, outcome=Outcome.IDEMPOTENT, contract=_write("updateArgument", "Change an Argument's name, kind or text",
                                                 ArgumentPatch)),
-    route("DELETE", _ID, delete, contract=Operation(
+    route("DELETE", _ID, delete, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deleteArgument", "Delete an Argument", _TAG,
         {200: ok(Done, "Deleted."), 404: error("No Argument with that id (not_found)."),
          409: error("A Research Note references it (argument_in_use), or another Argument responds to it "
@@ -199,8 +199,8 @@ ROUTES = (
     route("GET", _ID + "/sync-state", sync_state, contract=revalidated(
         "getArgumentState", "An Argument's field and list revisions", _TAG, ArgumentState,
         "Revisions only.", {404: error("No Argument with that id.")})),
-    route("PUT", _ID + "/sources", replace_sources, contract=_write(
+    route("PUT", _ID + "/sources", replace_sources, outcome=Outcome.IDEMPOTENT, contract=_write(
         "setArgumentSources", "Replace an Argument's citations", ArgumentSourcesRequest)),
-    route("PUT", _ID + "/targets", replace_targets, contract=_write(
+    route("PUT", _ID + "/targets", replace_targets, outcome=Outcome.IDEMPOTENT, contract=_write(
         "setArgumentTargets", "Replace what an Argument responds to", ArgumentTargetsRequest)),
 )
