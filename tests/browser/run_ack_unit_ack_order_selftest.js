@@ -18,6 +18,7 @@ const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.
 require('../../frontend/js/folder-state.js');
 require('../../frontend/js/playlist-state.js');
 require('../../frontend/js/position-state.js');
+require('../../frontend/js/person-group-state.js');
 const readOrder = require('./lib/read_order.js');
 
 const FOLDER = 'F-1';
@@ -252,6 +253,71 @@ async function aSupersededRetryStillSweeps() {
     assert.equal(a.offline.isDomainBlocked('arguments'), false, 'and the domain is unblocked');
 }
 
+/* A Folder move drops the detail, whose `parent` the ACK does not state.
+ * Before that unit commits, another tab stores a newer state and the detail
+ * read with it, so the unit conflicts. The retry finds the ACK superseded
+ * and keeps that detail. This tab MUST serve it offline, as a fresh tab does:
+ * the drop the first attempt began never happened. */
+async function aRetryLiftsTheFenceOfAnAttemptThatDidNotCommit() {
+    readOrder.install();
+    const world = browser();
+    const [a, b] = [world.tab(), world.tab()];
+    const moved = revision => {
+        const state = root.prksNewFolderState(FOLDER);
+        state.fields.parent_id = { revision };
+        return state;
+    };
+    await storeRead(a, 'folder-state', FOLDER, moved(0));
+    await storeRead(a, 'folder', FOLDER, { id: FOLDER, title: 'Folder', parent_id: 'F-A' });
+    let between = async () => {
+        await storeRead(b, 'folder-state', FOLDER, moved(2));
+        await storeRead(b, 'folder', FOLDER, { id: FOLDER, title: 'Folder', parent_id: 'F-B' });
+    };
+    const unhook = afterCacheCall(a.cache, 'deleteEntity', async ([kind]) => {
+        const write = between;
+        if (kind !== 'folder' || !write) return;
+        between = null;
+        await write();
+    });
+    const op = readOrder.operation({ payload: { field: 'parent_id', value: 'F-C' } });
+    assert.equal(await a.offline.reconcileFolderField({ code: 'ACKNOWLEDGED', folder_id: FOLDER,
+        field: 'parent_id', server_revision: 1, changed: true }, op), true, 'the superseded ACK retires');
+    unhook();
+    assert.equal(between, null, 'the first attempt conflicted with the newer state');
+    assert.equal((await a.cache.getEntity('folder', FOLDER)).value.parent_id, 'F-B', 'the newer detail is kept');
+    assert.equal((await offlineValue(world, 'folder', FOLDER)).parent_id, 'F-B', 'a fresh tab serves it offline');
+    a.offline.noteRequestFailure();
+    const read = await a.offline.readThroughEntity('folder', FOLDER, '/api/folders/' + FOLDER,
+        { preferCacheWhenOffline: true }).catch(() => null);
+    assert.equal(read && read.source, 'cache', 'this tab serves it offline too');
+}
+
+/* Both membership projections already hold the newer pair when a delayed
+ * ACK arrives. The ACK rewrites neither: a Group state read that began
+ * before it, with a newer name revision, is still stored. */
+async function aSupersededMembershipAckLeavesHeldPairs() {
+    readOrder.install();
+    const world = browser();
+    const [a, b] = [world.tab(), world.tab()];
+    const groupState = nameRevision => Object.assign(root.prksNewPersonGroupState('G'), {
+        members: [{ person_id: 'P-1', revision: 2, present: false }],
+    }, { fields: Object.assign(root.prksNewPersonGroupState('G').fields, { name: { revision: nameRevision } }) });
+    await storeRead(a, 'person-group-state', 'G', groupState(1));
+    await storeRead(a, 'person-group-memberships', 'P-1',
+        { person_id: 'P-1', groups: [{ group_id: 'G', revision: 2, present: false }] });
+    const before = await a.cache.getEntity('person-group-state', 'G');
+    const mark = await b.offline.readMark();
+    const order = readOrder.watermark();
+    const op = readOrder.operation({ payload: { group_id: 'G', person_id: 'P-1', present: true } });
+    assert.equal(await a.offline.reconcilePersonGroupMember({ group_id: 'G', person_id: 'P-1', present: true,
+        server_revision: 1, changed: true }, op), true, 'the superseded ACK retires');
+    assert.equal((await a.cache.getEntity('person-group-state', 'G')).version, before.version,
+        'the Group state is not rewritten');
+    assert.equal(await b.cache.putEntity('person-group-state', 'G', groupState(2), '', order, mark), true);
+    assert.equal((await a.cache.getEntity('person-group-state', 'G')).value.fields.name.revision, 2,
+        'the read begun before the ACK is stored');
+}
+
 async function main() {
     await aFailedAttemptWritesNothing();
     await aReadStoredMeanwhileIsKept();
@@ -259,6 +325,8 @@ async function main() {
     await anUncommittedSweepKeepsTheDomainBlocked();
     await aDroppedDetailComesBackFromALaterRead();
     await aSupersededRetryStillSweeps();
+    await aRetryLiftsTheFenceOfAnAttemptThatDidNotCommit();
+    await aSupersededMembershipAckLeavesHeldPairs();
     console.log('All ' + checks + ' ACK unit: ACK ordering checks passed');
 }
 

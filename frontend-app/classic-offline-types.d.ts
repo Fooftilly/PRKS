@@ -423,6 +423,11 @@ interface PrksConceptState extends PrksFieldRevisions {
 interface PrksPlaylistState extends PrksFieldRevisions {
   order_revision?: number
 }
+/** One Person Group membership, as either membership projection records it. */
+interface PrksMembershipPair {
+  revision: number
+  present?: boolean
+}
 interface PrksPersonGroupState extends PrksFieldRevisions {
   members?: { person_id: string; revision: number; present: boolean }[]
 }

@@ -289,6 +289,9 @@
         // a newer snapshot replaces them. Offline fallback never serves them.
         /** @type {Set<string>} */
         const ineligibleLists = new Set();
+        /** Counts dropUnprovenList fences per list, so a release lifts only its own.
+         * @type {Map<string, number>} */
+        const listFences = new Map();
         // Domain-level coherence. Some cached read models span many canonical
         // records (a Concept rename changes that Concept's detail, the Concept
         // index, and every cached relative that displays its name), so
@@ -1041,8 +1044,10 @@
          * page's store, or the unit of one ACK (runAckUnit). `afterCommit` runs
          * what a write allows in memory once that write is in the cache.
          * @param {PrksOfflineStore | PrksCacheUnit | null | undefined} store
-         * @param {(fn: () => void, otherwise?: () => void) => void} afterCommit
+         * @param {(fn: () => void, otherwise?: (() => void) | null, release?: () => void) => void} afterCommit
          *   Runs `fn` once the writes so far committed, else `otherwise`.
+         *   `release` lifts an in-memory fence when this attempt did not
+         *   commit and a later attempt of the same ACK did.
          */
         function cacheScope(store, afterCommit) {
             function requireStore() {
@@ -2280,10 +2285,7 @@
                     PERSON_MERGE_KINDS.forEach(function (kind) { fenceEntity(kind, id); });
                 });
                 const kinds = PERSON_MERGE_SWEPT_KINDS;
-                kinds.forEach(function (kind) {
-                    raiseKindFloor(kind);
-                    ineligibleKinds.add(kind);
-                });
+                kinds.forEach(fenceKind);
                 if (!store || !await store.isAvailable()) return false;
                 const gone = await reconcileDeletedPerson({ person_id: source });
                 const kept = await dropStaleEntities([['person', target],
@@ -4022,21 +4024,27 @@
 
             /** Writes one membership pair into both membership projections. A
              * projection that holds a later pair keeps it, and `onNewer` is called.
+             * `held` are the pairs the caller read in this scope: a projection that
+             * already holds this pair is not rewritten, so its fence stays and a
+             * read of its other entries can still publish.
              * @param {string} groupId
              * @param {string} personId
              * @param {number} revision
              * @param {boolean} present
-             * @param {() => void} [onNewer]
+             * @param {(() => void) | null} onNewer
+             * @param {[PrksMembershipPair | null | undefined, PrksMembershipPair | null | undefined]} held
              * @returns {Promise<boolean[]>}
              */
-            function writeMembershipPair(groupId, personId, revision, present, onNewer) {
+            function writeMembershipPair(groupId, personId, revision, present, onNewer, held) {
+                /** @param {PrksMembershipPair | null | undefined} pair */
+                const holds = pair => !!pair && pair.revision === revision && (pair.present === true) === present;
                 /** @param {{ revision: number } | null | undefined} pair */
                 const kept = pair => {
                     if (!pair || !superseded(revision, pair.revision)) return false;
                     if (onNewer) onNewer();
                     return true;
                 };
-                return Promise.all([patchEntity('person-group-state', groupId, function (state) {
+                return Promise.all([holds(held[0]) ? true : patchEntity('person-group-state', groupId, function (state) {
                     if (typeof root.prksIsPersonGroupStateShape === 'function' &&
                         !root.prksIsPersonGroupStateShape(state, groupId)) return null;
                     if (kept((state.members || []).find(m => m && m.person_id === personId))) return null;
@@ -4045,7 +4053,7 @@
                         .concat([{ person_id: personId, revision: revision, present: present }]);
                     members.sort((a, b) => a.person_id.localeCompare(b.person_id));
                     return Object.assign({}, state, { members: members });
-                }), patchEntity('person-group-memberships', personId, function (state) {
+                }), holds(held[1]) ? true : patchEntity('person-group-memberships', personId, function (state) {
                     if (typeof root.prksIsPersonGroupMembershipStateShape === 'function' &&
                         !root.prksIsPersonGroupMembershipStateShape(state, personId)) return null;
                     if (kept((state.groups || []).find(g => g && g.group_id === groupId))) return null;
@@ -4087,7 +4095,7 @@
                 }
                 if (newest) {
                     return (await writeMembershipPair(groupId, personId, newest.revision,
-                        newest.present === true)).every(Boolean);
+                        newest.present === true, null, [groupPair, personPair])).every(Boolean);
                 }
                 /* A pair already at this revision and presence was reconciled
                  * before (a ledger replay) or read after the change: either way a
@@ -4104,7 +4112,7 @@
                  * then nothing further moves: that read already counts it. */
                 let overtaken = false;
                 const recorded = await writeMembershipPair(groupId, personId, ackRevision, present,
-                    function () { overtaken = true; });
+                    function () { overtaken = true; }, [groupPair, personPair]);
                 /* The count is patched only once a projection records the ACK. */
                 if (recorded.includes(false)) return false;
                 if (overtaken || !result.changed) return true;
@@ -4274,8 +4282,22 @@
              */
             function fenceEntity(kind, id) {
                 const key = entityKey(kind, id);
-                entityCoherence.set(key, currentEntityGeneration(kind, id) + 1);
+                const next = currentEntityGeneration(kind, id) + 1;
+                entityCoherence.set(key, next);
                 ineligibleEntities.add(key);
+                afterCommit(function () {}, null, function () {
+                    if (currentEntityGeneration(kind, id) === next) ineligibleEntities.delete(key);
+                });
+            }
+
+            /** @param {string} kind */
+            function fenceKind(kind) {
+                raiseKindFloor(kind);
+                ineligibleKinds.add(kind);
+                const floor = kindFloor.get(kind);
+                afterCommit(function () {}, null, function () {
+                    if (kindFloor.get(kind) === floor) ineligibleKinds.delete(kind);
+                });
             }
 
             /**
@@ -4323,8 +4345,7 @@
                 let dropped = true;
                 for (let i = 0; i < kinds.length; i += 1) {
                     const kind = String(kinds[i]);
-                    raiseKindFloor(kind);
-                    ineligibleKinds.add(kind);
+                    fenceKind(kind);
                     if (await Promise.resolve(requireStore().deleteEntitiesByKind(kind))
                         .catch(function () { return false; })) {
                         afterCommit(function () { ineligibleKinds.delete(kind); });
@@ -4402,7 +4423,12 @@
              * @returns {Promise<boolean>}
              */
             function dropUnprovenList(listKey) {
+                const next = (listFences.get(listKey) || 0) + 1;
+                listFences.set(listKey, next);
                 ineligibleLists.add(listKey);
+                afterCommit(function () {}, null, function () {
+                    if (listFences.get(listKey) === next) ineligibleLists.delete(listKey);
+                });
                 return invalidateList(listKey).then(function (ok) {
                     if (ok !== true) return false;
                     afterCommit(function () { ineligibleLists.delete(listKey); });
@@ -4803,12 +4829,23 @@
          */
         async function runAckUnit(reconcile) {
             if (!store || typeof store.unit !== 'function') return reconcile(base);
+            /* Fences set by attempts that did not commit. A committed retry
+             * decided on what the cache holds now, so it lifts them; an ACK
+             * that gives up keeps them. */
+            /** @type {Array<() => void>} */
+            const abandoned = [];
             for (let attempt = 0; attempt < ACK_UNIT_ATTEMPTS; attempt += 1) {
                 const unit = store.unit();
                 /** @type {Array<() => void> | null} */
                 let dropped = [];
-                const scope = cacheScope(unit, function (fn, otherwise) {
+                /** @type {Array<() => void>} */
+                const releases = [];
+                const scope = cacheScope(unit, function (fn, otherwise, release) {
                     unit.afterCommit(fn);
+                    if (release) {
+                        if (dropped) releases.push(release);
+                        else if (!committed) abandoned.push(release);
+                    }
                     if (!otherwise) return;
                     if (dropped) dropped.push(otherwise);
                     else if (!committed) otherwise();
@@ -4821,8 +4858,12 @@
                     committed = outcome === 'committed';
                     const queued = dropped || [];
                     dropped = null;
-                    if (!committed) queued.forEach(function (fn) { fn(); });
+                    if (!committed) {
+                        queued.forEach(function (fn) { fn(); });
+                        abandoned.push(...releases);
+                    }
                 }
+                if (committed) abandoned.forEach(function (release) { release(); });
                 /* A committed retry may no longer sweep what a conflicted attempt did. */
                 if (outcome !== 'conflict') {
                     await sweepUnswept();
