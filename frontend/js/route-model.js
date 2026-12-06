@@ -516,16 +516,19 @@ var prksRouteModel = (function(exports) {
 	function isRecognizedRoute(route) {
 		return !!(route && route.name && route.name !== "unknown");
 	}
+	/** Detail routes whose tab title is always the route's own title, never a Library record's name. */
+	var ROUTE_TITLED_DETAIL = /* @__PURE__ */ new Set(["type-detail"]);
 	/**
 	* Which built-in tab title of `hash` the stored `label` is, in English or the
 	* active language; null for a record title or another label. A layout saved
 	* before tab titles followed the language holds these labels as plain text.
-	* Detail routes answer null: their label may be a record named like the route.
+	* Detail routes that show a record's name answer null: a record may be named like the route.
 	*/
 	function defaultRouteLabelKind(hash, label) {
-		const meta = ROUTE_META[parseRoute(hash).name];
+		const name = parseRoute(hash).name;
+		const meta = ROUTE_META[name];
 		const keys = TAB_TITLE_KEYS.get(meta);
-		if (!keys || meta.detail || !label) return null;
+		if (!keys || meta.detail && !ROUTE_TITLED_DETAIL.has(name) || !label) return null;
 		const runtime = i18nRuntime();
 		if (typeof runtime.english !== "function") return null;
 		const matches = (key) => label === runtime.t(key) || label === runtime.english(key);

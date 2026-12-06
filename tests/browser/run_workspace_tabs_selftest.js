@@ -3025,6 +3025,8 @@ async function run() {
         await old.navigate('#/people/groups', { target: 'new-tab', activate: false });
         await old.navigate('#/concepts', { target: 'new-tab', activate: false });
         await old.navigate('#/works/WA', { target: 'new-tab', activate: false });
+        await old.navigate('#/types/article', { target: 'new-tab', activate: false });
+        await old.navigate('#/people/P1', { target: 'new-tab', activate: false });
         const stored = persist.prksSerializeWorkspaceSnapshot(old.snapshot());
         const englishTitles = {
             '#/folders': 'Folders',
@@ -3032,6 +3034,8 @@ async function run() {
             '#/people/groups': 'People Groups',
             '#/concepts': 'Not found',
             '#/works/WA': 'Tags',
+            '#/types/article': 'File Type',
+            '#/people/P1': 'File Type',
         };
         stored.tabs.forEach(function (tab) { tab.title = englishTitles[tab.route]; });
         const byRoute = function (snap, route) {
@@ -3055,9 +3059,13 @@ async function run() {
             assertEq('older layout: loading label follows the language', byRoute(snap, '#/people/groups').title, nav.prksRouteLoadingTitle('#/people/groups'));
             assertEq('older layout: an error label stays', byRoute(snap, '#/concepts').title, 'Not found');
             assertEq('older layout: a Work named like a route keeps its title', byRoute(snap, '#/works/WA').title, 'Tags');
+            assert('older layout: the File Type label follows the language', byRoute(snap, '#/types/article').title.indexOf('\u27e6') === 0);
+            assertEq('older layout: a Person named "File Type" keeps its title', byRoute(snap, '#/people/P1').title, 'File Type');
             const saved = persist.prksSerializeWorkspaceSnapshot(snap);
             assertEq('older layout: a recognized label is stored as none', byRoute(saved, '#/tags').title, undefined);
             assertEq('older layout: the Work title is stored', byRoute(saved, '#/works/WA').title, 'Tags');
+            assertEq('older layout: the File Type label is stored as none', byRoute(saved, '#/types/article').title, undefined);
+            assertEq('older layout: the Person title is stored', byRoute(saved, '#/people/P1').title, 'File Type');
             i18n.setPreference('en');
             restored.retitleBuiltIn();
             assertEq('older layout: recognized label repaints in English', byRoute(restored.snapshot(), '#/tags').title, 'Tags');

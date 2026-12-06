@@ -571,16 +571,20 @@ export function isRecognizedRoute(route: { readonly name?: unknown } | null | un
   return !!(route && route.name && route.name !== 'unknown')
 }
 
+/** Detail routes whose tab title is always the route's own title, never a Library record's name. */
+const ROUTE_TITLED_DETAIL: ReadonlySet<PrksRouteName> = new Set<PrksRouteName>(['type-detail'])
+
 /**
  * Which built-in tab title of `hash` the stored `label` is, in English or the
  * active language; null for a record title or another label. A layout saved
  * before tab titles followed the language holds these labels as plain text.
- * Detail routes answer null: their label may be a record named like the route.
+ * Detail routes that show a record's name answer null: a record may be named like the route.
  */
 export function defaultRouteLabelKind(hash: unknown, label: string): 'route' | 'loading' | null {
-  const meta: RouteMeta = ROUTE_META[parseRoute(hash).name]
+  const name = parseRoute(hash).name
+  const meta: RouteMeta = ROUTE_META[name]
   const keys = TAB_TITLE_KEYS.get(meta)
-  if (!keys || meta.detail || !label) return null
+  if (!keys || (meta.detail && !ROUTE_TITLED_DETAIL.has(name)) || !label) return null
   const runtime = i18nRuntime()
   // A cached i18n.js from an older build may lack `english`; the stored title then stays as it is.
   if (typeof runtime.english !== 'function') return null

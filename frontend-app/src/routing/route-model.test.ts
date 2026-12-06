@@ -106,8 +106,13 @@ describe('defaultRouteLabelKind', () => {
     }
   })
 
+  it('recognizes the File Type detail title, which never shows a record name', () => {
+    expect(defaultRouteLabelKind('#/types/article', 'File Type')).toBe('route')
+  })
+
   it('keeps record titles and other labels', () => {
     expect(defaultRouteLabelKind('#/works/W-1', 'Work')).toBeNull()
+    expect(defaultRouteLabelKind('#/people/P-1', 'File Type')).toBeNull()
     expect(defaultRouteLabelKind('#/tags', 'Not found')).toBeNull()
     expect(defaultRouteLabelKind('#/tags', '')).toBeNull()
   })
