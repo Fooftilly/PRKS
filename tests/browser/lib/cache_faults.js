@@ -7,65 +7,67 @@
  * unit's commit answers 'failed' and writes nothing, as when IndexedDB aborts
  * the transaction. A hook that throws fails the call the same way. Returns a function that removes the hook. */
 function hookCache(cache, method, hook) {
-    const direct = cache[method];
-    const unit = cache.unit;
-    cache[method] = async function (...args) {
-        if (await hook(args) === false) return false;
+    let active = true;
+    const fails = async args => {
+        if (!active) return false;
+        try {
+            return await hook(args) === false;
+        } catch (_e) {
+            return true;
+        }
+    };
+    return intercept(cache, method, () => { active = false; }, direct => async function (...args) {
+        if (active && await hook(args) === false) return false;
         return direct.apply(cache, args);
-    };
-    if (typeof unit === 'function') {
-        cache.unit = function () {
-            const scoped = unit.call(cache);
-            const own = scoped[method];
-            const commit = scoped.commit;
-            let doomed = false;
-            scoped[method] = async function (...args) {
-                let outcome;
-                try {
-                    outcome = await hook(args);
-                } catch (_e) {
-                    outcome = false;
-                }
-                if (outcome === false) {
-                    doomed = true;
-                    return true;
-                }
-                return own.apply(scoped, args);
-            };
-            scoped.commit = function () {
-                return doomed ? Promise.resolve('failed') : commit.call(scoped);
-            };
-            return scoped;
+    }, scoped => {
+        const own = scoped[method];
+        const commit = scoped.commit;
+        let doomed = false;
+        scoped[method] = async function (...args) {
+            if (!await fails(args)) return own.apply(scoped, args);
+            doomed = true;
+            return true;
         };
-    }
-    return function restore() {
-        cache[method] = direct;
-        if (typeof unit === 'function') cache.unit = unit;
-    };
+        scoped.commit = function () {
+            return doomed ? Promise.resolve('failed') : commit.call(scoped);
+        };
+    });
 }
 
 /* Runs `after(args, result)` once every `method` call on `cache` resolved,
  * also inside its units, before the caller sees the result. Returns a
  * function that removes it. */
 function afterCacheCall(cache, method, after) {
-    const direct = cache[method];
-    const unit = cache.unit;
+    let active = true;
     const wrap = (target, call) => async function (...args) {
         const result = await call.apply(target, args);
-        await after(args, result);
+        if (active) await after(args, result);
         return result;
     };
-    cache[method] = wrap(cache, direct);
-    if (typeof unit === 'function') {
-        cache.unit = function () {
-            const scoped = unit.call(cache);
-            scoped[method] = wrap(scoped, scoped[method]);
-            return scoped;
-        };
-    }
+    return intercept(cache, method, () => { active = false; }, direct => wrap(cache, direct),
+        scoped => { scoped[method] = wrap(scoped, scoped[method]); });
+}
+
+/* Installs `wrapDirect(cache[method])` and `wrapUnit` on every unit. The
+ * returned remover stops this hook only, in any removal order: a later hook
+ * that wraps this one keeps working and passes through it. */
+function intercept(cache, method, stop, wrapDirect, wrapUnit) {
+    const direct = cache[method];
+    const unit = cache.unit;
+    const hooked = wrapDirect(direct);
+    cache[method] = hooked;
+    let live = true;
+    const hookedUnit = function () {
+        const scoped = unit.call(cache);
+        if (live) wrapUnit(scoped);
+        return scoped;
+    };
+    if (typeof unit === 'function') cache.unit = hookedUnit;
     return function restore() {
-        cache[method] = direct;
-        if (typeof unit === 'function') cache.unit = unit;
+        live = false;
+        stop();
+        if (cache[method] === hooked) cache[method] = direct;
+        if (cache.unit === hookedUnit) cache.unit = unit;
     };
 }
 

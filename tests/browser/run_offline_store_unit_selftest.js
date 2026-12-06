@@ -284,6 +284,28 @@ async function aNamedSweepFencesEachRowOnlyForItself() {
     assert.equal((await b.stats()).entityCount, 1, 'deletion marks are not counted');
 }
 
+/* Two patches in one unit keep the clock of the read the first one built on. */
+async function aSecondPatchInAUnitKeepsTheReadClock() {
+    const { a } = twoTabs();
+    await a.putEntity('work', 'W-0', { n: 0 }, '', null);
+    const start = await a.readClock();
+    await a.putEntity('work', 'W-1', { n: 0 }, '', null, { start: null, cacheStart: start });
+    await a.putList('folders:index', [{ n: 0 }], '', null, { start: null, cacheStart: start });
+    assert.equal((await a.getEntity('work', 'W-1')).readClock, start);
+    const unit = a.unit();
+    for (let n = 1; n <= 2; n += 1) {
+        const held = await unit.getEntity('work', 'W-1');
+        await unit.putEntity('work', 'W-1', { n }, '', null, null, held);
+        const list = await unit.getList('folders:index');
+        await unit.putList('folders:index', [{ n }], '', null, null, list);
+    }
+    assert.equal(await unit.commit(), 'committed');
+    const work = await a.getEntity('work', 'W-1');
+    assert.deepEqual([work.value.n, work.readClock], [2, start], 'the entity keeps the first read clock');
+    const list = await a.getList('folders:index');
+    assert.deepEqual([list.value[0].n, list.readClock], [2, start], 'the list keeps it too');
+}
+
 async function main() {
     await commitsAllOrNothing();
     await anotherTabsWriteIsAConflict();
@@ -292,6 +314,7 @@ async function main() {
     await anAbortedCommitWritesNothing();
     await sweepsAndDeletionsInAUnit();
     await updateEntityMergesWhatTheUnitRead();
+    await aSecondPatchInAUnitKeepsTheReadClock();
     await aNewerEpochRefusesTheUnit();
     await versionsAndFences();
     await aNamedSweepKeepsTheFencesOfTheRowsItDeletes();

@@ -1326,9 +1326,11 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   reads record what they saw; its writes commit in one transaction, and only
   if no entry it read changed meanwhile. When another tab wrote one, the
   handler runs again from fresh reads, so its patch lands on the newer read
-  instead of replacing it. A failed attempt writes nothing, and the operation
-  stays queued: a retry, a reload or another tab starts from the cache as it
-  was.
+  instead of replacing it. A failed attempt writes none of its patches, and
+  the operation stays queued. The domain sweeps the attempt started still
+  run, in their own unit: a sweep only deletes, so a retry, a reload or
+  another tab reads less from the cache, never a value the ACK did not
+  prove.
 - A cached Work holds each note body with the revision it was read with
   (`research_note_revision`, `private_note_revision`; `GET /api/works/:id`
   reads both in the snapshot of the bodies). An edit MUST take its base body

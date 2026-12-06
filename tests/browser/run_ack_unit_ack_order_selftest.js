@@ -35,7 +35,7 @@ function browser() {
             prksRequest: async () => { throw new TypeError('Failed to fetch'); } });
         return { cache, offline };
     };
-    return { tab };
+    return { tab, indexedDB };
 }
 
 /* A server answer as readThroughEntity stores it: its mark is taken before the request. */
@@ -95,6 +95,29 @@ async function aFailedAttemptWritesNothing() {
     assert.equal((await a.cache.getEntity('folder-state', FOLDER)).value.fields.private_notes.revision, 1);
     assert.equal((await offlineValue(world, 'folder', FOLDER)).private_notes, 'mine',
         'a fresh tab offline reads the acknowledged text');
+}
+
+/* As above, but IndexedDB aborts the unit's transaction after its requests
+ * succeeded. */
+async function anAbortedUnitWritesNothing() {
+    readOrder.install();
+    const world = browser();
+    const a = world.tab();
+    await storeRead(a, 'folder-state', FOLDER, folderState(0));
+    await storeRead(a, 'folder', FOLDER, folderBody('old'));
+    await storeListRead(a, FOLDERS, [folderBody('old')]);
+    const lists = world.indexedDB.__databases.get('prks-offline-v2:test')._stores.get('lists');
+    const op = readOrder.operation({ payload: { field: 'private_notes', value: 'mine' } });
+    lists.failCommit = true;
+    assert.equal(await a.offline.reconcileFolderField(remindersAck(1), op), false, 'the operation stays queued');
+    lists.failCommit = false;
+    assert.equal((await a.cache.getEntity('folder-state', FOLDER)).value.fields.private_notes.revision, 0);
+    assert.equal((await a.cache.getList(FOLDERS)).value[0].private_notes, 'old');
+    assert.equal((await a.cache.getEntity('folder', FOLDER)).value.private_notes, 'old');
+    assert.equal(await a.offline.reconcileFolderField(remindersAck(1), op), true, 'the retry retires');
+    assert.equal((await a.cache.getEntity('folder', FOLDER)).value.private_notes, 'mine');
+    assert.equal((await a.cache.getList(FOLDERS)).value[0].private_notes, 'mine');
+    assert.equal((await a.cache.getEntity('folder-state', FOLDER)).value.fields.private_notes.revision, 1);
 }
 
 /* Another tab stores a read of the detail while the ACK handler runs. The
@@ -726,8 +749,31 @@ async function aSupersededMembershipRetryDropsDisagreeingCopies() {
     assert.equal(await c.cache.getEntity('person', 'P'), null, 'the Person with the chip is dropped');
 }
 
+/* A full People sweep fails on the index. A later sweep of Person details
+ * only, begun while the first is in flight or after it failed, MUST still
+ * delete the index before the domain unblocks. */
+async function aNarrowerSweepKeepsWhatAFailedSweepOwes() {
+    for (const ticks of [0, 500]) {
+        readOrder.install();
+        const world = browser();
+        const a = world.tab();
+        const settle = async n => { for (let i = 0; i < n; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+        await storeListRead(a, 'people:index', [{ id: 'P', name: 'Old' }]);
+        const failIndex = hookCache(a.cache, 'deleteList', ([key]) => (key === 'people:index' ? false : undefined));
+        a.offline.markDomainChanged('people', { entityKinds: ['person'], listKeys: ['people:index'] });
+        await settle(ticks);
+        failIndex();
+        assert.equal(a.offline.isDomainBlocked('people'), true, 'the first sweep keeps the domain blocked');
+        a.offline.markDomainChanged('people', { entityKinds: ['person'], listKeys: [] });
+        await settle(500);
+        assert.equal(await world.tab().cache.getList('people:index'), null, 'the narrower sweep deleted the index');
+        assert.equal(a.offline.isDomainBlocked('people'), false, 'and only then unblocks the domain');
+    }
+}
+
 async function main() {
     await aFailedAttemptWritesNothing();
+    await anAbortedUnitWritesNothing();
     await aReadStoredMeanwhileIsKept();
     await aSupersededRetryDropsAnUnpairedBody();
     await anUncommittedSweepKeepsTheDomainBlocked();
@@ -749,6 +795,7 @@ async function main() {
     await aPatchKeepsTheBodysReadClock();
     await aTagPatchKeepsTheBodysReadClock();
     await aSupersededMembershipAckLeavesHeldPairs();
+    await aNarrowerSweepKeepsWhatAFailedSweepOwes();
     console.log('All ' + checks + ' ACK unit: ACK ordering checks passed');
 }
 

@@ -804,7 +804,11 @@
          * operation retire with the cache unchanged. */
         /* `basis`, when given, is the cached envelope `value` was patched from. */
         function patchedFrom(op, basis) {
-            if (basis) op.readClock = isClock(basis.readClock) ? basis.readClock : null;
+            if (basis) {
+                op.readClock = isClock(basis.readClock) ? basis.readClock : null;
+                /* A unit hands the buffered envelope to its next patch. */
+                op.envelope.readClock = op.readClock;
+            }
             return op;
         }
 

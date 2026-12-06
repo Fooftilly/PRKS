@@ -140,8 +140,7 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
 
     def test_domain_invalidation_blocks_before_the_physical_sweep(self):
         src = _read(_RUNTIME)
-        start = src.index("function markDomainChanged(")
-        body = src[start : start + 3200]
+        body = _braced(src, src.index("function markDomainChanged("))
         block_at = body.index("blockedDomains.add(key)")
         # The generation bump and the fallback block must both be synchronous,
         # and must come before any IndexedDB work is scheduled: a stale domain

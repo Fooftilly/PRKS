@@ -307,7 +307,7 @@
         const blockedDomains = new Set();
         /* `promise` is the sweep as its own unit sees it; `committed` settles
          * once the sweep is durable, so only it may unblock the domain. */
-        /** @type {Map<string, {generation: number, promise: Promise<boolean>, committed: Promise<boolean>, sweeps: string[]}>} */
+        /** @type {Map<string, {generation: number, promise: Promise<boolean>, committed: Promise<boolean>, sweeps: string[], spec?: PrksDomainSpec}>} */
         const domainInvalidation = new Map();
         /** Domains an ACK unit swept that did not commit.
          * @type {Map<string, PrksDomainSpec>} */
@@ -389,7 +389,7 @@
                     return ok;
                 });
                 domainInvalidation.set(key, { generation: next, promise: pending.promise, committed: committed,
-                    sweeps: pending.sweeps });
+                    sweeps: pending.sweeps, spec: pending.spec });
             }
             return next;
         }
@@ -4760,14 +4760,22 @@
              */
             function markDomainChanged(domain, spec) {
                 const key = String(domain);
-                const options3 = spec && typeof spec === 'object' ? spec : {};
+                const given = spec && typeof spec === 'object' ? spec : {};
                 const next = currentDomainGeneration(key) + 1;
                 domainGeneration.set(key, next);
                 blockedDomains.add(key);
-                const kinds = Array.isArray(options3.entityKinds) ? options3.entityKinds : [];
-                const listKeys = Array.isArray(options3.listKeys) ? options3.listKeys : [];
-                const sweep = SWEEP_PREFIX + (sweepCount += 1);
                 const before = domainInvalidation.get(key);
+                /* This sweep settles the domain, so it also owes what an earlier
+                 * sweep failed to delete or may still fail to. */
+                const owed = [unsweptDomains.get(key), before && before.spec, given];
+                /** @param {'entityKinds' | 'listKeys'} field @returns {string[]} */
+                const union = field => Array.from(new Set(owed.flatMap(entry =>
+                    (entry && Array.isArray(entry[field]) ? entry[field] : []))));
+                const kinds = union('entityKinds');
+                const listKeys = union('listKeys');
+                /** @type {PrksDomainSpec} */
+                const options3 = { entityKinds: kinds, listKeys };
+                const sweep = SWEEP_PREFIX + (sweepCount += 1);
                 unsweptDomains.delete(key);
                 /** @type {(ok: boolean) => void} */
                 let settleCommitted = function () {};
@@ -4822,7 +4830,7 @@
                     unsweptDomains.set(key, options3);
                 });
                 domainInvalidation.set(key, { generation: next, promise: cleanup, committed: committed,
-                    sweeps: (before ? before.sweeps : []).concat(sweep) });
+                    sweeps: (before ? before.sweeps : []).concat(sweep), spec: options3 });
                 return next;
             }
 
