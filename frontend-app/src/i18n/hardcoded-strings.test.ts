@@ -84,9 +84,13 @@ document.createTextNode('<No title>');
 function empty() { return '<p class="x">Nothing yet</p>'; }
 prksAlertMessage('<Unnamed>');
 prksConfirmDialog({ title: '<Draft>', message: '<No title>', messageHtml: '<strong>Keep</strong> it' });
+const stored = { title: '<Stored>', message: '<Stored message>' };
+prksConfirmDialog(stored);
+prksConfirmDialog(wide ? { message: '<Wide>' } : { message: '<Narrow>' });
 `
     expect(texts(scanner.scanScript(js, { fileName: 'x.js' }))).toEqual([
       '<Untitled>', '<No title>', 'Nothing yet', '<Unnamed>', '<Draft>', '<No title>', 'Keep', 'it',
+      '<Stored>', '<Stored message>', '<Wide>', '<Narrow>',
     ])
   })
 
