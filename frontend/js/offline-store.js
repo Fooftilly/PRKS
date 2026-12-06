@@ -558,7 +558,7 @@
                             finish(db);
                             return;
                         }
-                        settleRetired(db, dbName).then(function (settled) {
+                        return settleRetired(db, dbName).then(function (settled) {
                             if (!settled) forget(raw);
                             finish(settled ? db : null);
                         });
@@ -613,7 +613,7 @@
                     } catch (_e) {
                         /* ignore */
                     }
-                    if (created) remove(name);
+                    if (created) void remove(name);
                     resolve(!created);
                 };
                 req.onerror = function (event) {
