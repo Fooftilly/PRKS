@@ -290,6 +290,21 @@ class RunAllTests(unittest.TestCase):
         self.assertIn("e2e-gate.yml: could not start: HTTP 500", messages)
         self.assertTrue(any(m.startswith("test-gate.yml: success") for m in messages), messages)
 
+    def test_a_run_that_cannot_be_read_fails_the_night_but_the_others_are_still_awaited(self):
+        class Unreadable(Several):
+            def request(self, method, path, body=None):
+                run = super().request(method, path, body)
+                if path.startswith("actions/runs/") and run["id"] == 1:
+                    raise RuntimeError("HTTP 502")
+                return run
+
+        gh = Unreadable({"e2e-gate.yml": [_run(1, HEAD, status="in_progress", conclusion=None)],
+                         "test-gate.yml": [_run(2, OLD)]})
+        passed, messages = master_ci.run_all(gh, ("e2e-gate.yml", "test-gate.yml"), sleep=_no_sleep)
+        self.assertFalse(passed)
+        self.assertIn("e2e-gate.yml: unknown (HTTP 502) at aaaaaaaa https://example.test/runs/1", messages)
+        self.assertTrue(any(m.startswith("test-gate.yml: success") for m in messages), messages)
+
     def test_failing_runs_names_each_workflow_whose_last_run_did_not_pass(self):
         seed = {name: [_run(i, HEAD)] for i, name in enumerate(master_ci.WORKFLOWS)}
         seed["e2e-gate.yml"] = [_run(50, HEAD, conclusion="failure"), _run(49, OLD)]

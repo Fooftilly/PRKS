@@ -240,7 +240,10 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
         sleep(POLL_SECONDS)
         for workflow, run in pending.items():
             if run.get("status") != "completed":
-                pending[workflow] = client.request("GET", f"actions/runs/{run['id']}")
+                try:
+                    pending[workflow] = client.request("GET", f"actions/runs/{run['id']}")
+                except Exception as error:  # noqa: BLE001 - one workflow's failure must not stop the others
+                    pending[workflow] = dict(run, status="completed", conclusion=f"unknown ({error})")
     for workflow, run in pending.items():
         conclusion = run.get("conclusion")
         passed = passed and conclusion == "success"
