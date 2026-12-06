@@ -186,7 +186,7 @@ describe('Processing queue', () => {
     await expect(queue.save('a', { title: 'U' })).resolves.toBe(false)
     expect(update.mock.calls[1]).toEqual(['a', 2, { title: 'U' }])
     expect(queue.state.items[0].revision).toBe(5)
-    expect(queue.state.errors.a).toBe('The item changed since that revision.')
+    expect(queue.state.errors.a?.()).toBe('The item changed since that revision.')
   })
 
   it('drops an item a refusal says was imported elsewhere', async () => {
@@ -228,7 +228,8 @@ describe('Processing queue', () => {
     await queue.importSelected()
     expect(importMany).toHaveBeenCalledWith(['a', 'c'])
     expect(queue.state.items.map((one) => one.id)).toEqual(['b', 'c'])
-    expect(queue.state.errors).toEqual({ c: 'The item\'s stored file is missing.' })
+    expect(Object.keys(queue.state.errors)).toEqual(['c'])
+    expect(queue.state.errors.c?.()).toBe('The item\'s stored file is missing.')
     expect(queue.state.imported.map((one) => one.workId)).toEqual(['W-1'])
     expect([...queue.state.selected]).toEqual(['c'])
     expect(queue.state.busy.size).toBe(0)
@@ -254,7 +255,13 @@ describe('Processing queue', () => {
     await queue.load()
     await queue.load()
     expect(queue.state.items.map((one) => one.id)).toEqual(['a'])
-    expect(queue.state.loadError).toBe('Could not load the Processing queue.')
+    expect(queue.state.loadError()).toBe('Could not load the Processing queue.')
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      expect(queue.state.loadError()).toContain('⟦')
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
   })
 
   describe('review regressions', () => {

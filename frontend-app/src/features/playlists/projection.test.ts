@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { playlistItemCountLabel, playlistWorkSubtitle } from './format'
+import { playlistItemCountLabel, playlistTitleText, playlistWorkSubtitle, workTitleText } from './format'
 import { buildPlaylistDetailProjection, buildPlaylistIndexProjection } from './projection'
 
 describe('Playlist projections', () => {
@@ -77,5 +77,23 @@ describe('Playlist projections', () => {
     expect(local.availability).toBe('ready')
     expect(local.playlist?.id).toBe('local-9')
     expect(local.playlist?.items).toEqual([])
+  })
+
+  it('keeps an empty stored title empty and shows the fallback only as display text', () => {
+    const projection = buildPlaylistDetailProjection({
+      availability: 'ready',
+      playlist: { id: 'PL-1', title: '', items: [{ id: 'W1', title: '' }] },
+      generation: 1,
+    })
+    expect(projection.playlist?.title).toBe('')
+    expect(projection.playlist?.items[0]?.title).toBe('')
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      expect(workTitleText('')).toContain('⟦')
+      expect(playlistTitleText('')).toContain('⟦')
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
+    expect(workTitleText('Kept')).toBe('Kept')
   })
 })

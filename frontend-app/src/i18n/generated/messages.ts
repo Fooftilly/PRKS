@@ -73,6 +73,7 @@ export interface MessageParams {
   'arguments.kind.argument': never
   'arguments.kind.position': never
   'arguments.kind.stance': never
+  'arguments.kind.work': never
   'citations.copy': never
   'citations.failed': never
   'citations.formatting': never
@@ -996,6 +997,7 @@ export interface MessageParams {
   'playlists.error.remove': never
   'playlists.error.rename': never
   'playlists.error.renameUnavailable': never
+  'playlists.error.renameUnavailableTitle': never
   'playlists.error.reorder': never
   'playlists.error.save': never
   'playlists.error.titleTooLong': never

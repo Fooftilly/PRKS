@@ -334,6 +334,21 @@ describe('Playlist intents', () => {
     expect(window.renderPlaylistDetail).not.toHaveBeenCalled()
   })
 
+  it('names an unavailable rename by its reason, not its message text', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksSaveWorkFieldDurably = vi.fn(async () => ({ code: 'unavailable' }))
+    const result = await browserPlaylistIntents(owner(), 2).saveWorkTitle('PL-1', 'W1', 'Renamed')
+    expect(result).toMatchObject({ ok: false, reason: 'unavailable' })
+  })
+
+  it('writes nothing for an untouched empty title', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksSaveWorkFieldDurably = vi.fn(async () => ({ code: '' }))
+    const result = await browserPlaylistIntents(owner(), 2).saveWorkTitle('PL-1', 'W1', '')
+    expect(result.ok).toBe(false)
+    expect(window.prksSaveWorkFieldDurably).not.toHaveBeenCalled()
+  })
+
   it('lists addable videos only while this detail still owns the route', async () => {
     let live = true
     window.prksTabContextOwnsEntityRoute = () => live

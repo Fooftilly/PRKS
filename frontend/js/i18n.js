@@ -40,7 +40,8 @@ var prksI18nRuntime = (function() {
 			kind: {
 				"argument": "Argument",
 				"stance": "Stance",
-				"position": "Position"
+				"position": "Position",
+				"work": "Work"
 			},
 			index: {
 				"title": "Arguments & Stances",
@@ -1268,7 +1269,8 @@ var prksI18nRuntime = (function() {
 				"add": "Could not add.",
 				"rename": "Could not rename video.",
 				"renameUnavailable": "This video’s title cannot be renamed right now. Open it once while connected to PRKS so its details are prepared.",
-				"titleTooLong": "Title too long"
+				"titleTooLong": "Title too long",
+				"renameUnavailableTitle": "Rename unavailable"
 			},
 			leave: {
 				"title": "Discard playlist changes?",

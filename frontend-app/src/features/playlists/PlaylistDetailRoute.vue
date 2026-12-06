@@ -7,6 +7,7 @@ import type { EditStatus } from '../../components/edit-status'
 import PrksField from '../../components/PrksField.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import { playlistTitleText, workTitleText } from './format'
 import { playlistIntentsKey, type PlaylistSaveResult, type PlaylistVideoChoice } from './intents'
 import { usePlaylistPendingAction } from './pending-action'
 import type { PlaylistDetailProjection } from './projection'
@@ -330,7 +331,7 @@ async function onSaveRename(workId: string): Promise<void> {
     const result = await intents?.saveWorkTitle(current.id, workId, title)
     if (!viewStill(identity) || !result) return
     if (!result.ok) {
-      alertMessage(result.message, result.message.includes('cannot be renamed') ? 'Rename unavailable' : 'Error')
+      alertMessage(result.message, result.reason === 'unavailable' ? t('playlists.error.renameUnavailableTitle') : t('common.dialogTitle.error'))
       return
     }
     const next = { ...renaming.value }
@@ -406,7 +407,7 @@ function onAddBlur(): void {
     >
       <div class="prks-page-header page-header page-header--split prks-playlist-detail__header">
         <div class="page-header__title-row">
-          <h2 class="prks-page-title">{{ playlist.title }}</h2>
+          <h2 class="prks-page-title">{{ playlistTitleText(playlist.title) }}</h2>
           <a class="route-sidebar__link" href="#/playlists">{{ t('playlists.detail.all') }}</a>
         </div>
         <div class="page-header__actions">
@@ -507,7 +508,7 @@ function onAddBlur(): void {
               :key="choice.id"
               class="result-item prks-playlist-add-result"
             >
-              <div class="prks-playlist-add-result__label">{{ choice.title }}</div>
+              <div class="prks-playlist-add-result__label">{{ workTitleText(choice.title) }}</div>
               <PrksButton
                 size="sm"
                 :busy="actionBusy(`add:${choice.id}`)"
@@ -548,7 +549,7 @@ function onAddBlur(): void {
                 <div class="meta-row">{{ item.subtitle }}</div>
               </div>
               <div v-else-if="editing" class="prks-playlist-item__body">
-                <div class="card-title prks-playlist-item__title">{{ item.title }}</div>
+                <div class="card-title prks-playlist-item__title">{{ workTitleText(item.title) }}</div>
                 <div class="meta-row">{{ item.subtitle }}</div>
               </div>
               <div
@@ -560,7 +561,7 @@ function onAddBlur(): void {
                 :data-prks-route="`#/works/${encodeURIComponent(item.id)}`"
                 @keydown.enter.prevent="activateRouteLink"
               >
-                <div class="card-title prks-playlist-item__title">{{ item.title }}</div>
+                <div class="card-title prks-playlist-item__title">{{ workTitleText(item.title) }}</div>
                 <div class="meta-row">{{ item.subtitle }}</div>
               </div>
               <div v-if="editing" class="prks-playlist-item__actions">

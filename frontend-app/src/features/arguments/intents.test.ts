@@ -231,6 +231,14 @@ describe('Argument intents', () => {
       'A1',
     )
     expect(items.map((item) => item.id)).toEqual(['P1', 'A2'])
+    expect(items.map((item) => [item.kind, item.argumentKind])).toEqual([['Position', undefined], ['Stance', 'stance']])
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      const shown = [...argumentTargetPickerItems([{ id: 'A2', name: 'Other', kind: 'stance' }], [{ id: 'P1' }], ''), ...argumentSourcePickerItems([{ id: 'W1' }])]
+      expect(shown.every((item) => item.kind.includes('⟦'))).toBe(true)
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
     expect(argumentSourcePickerItems([{ id: 'W1', title: 'Work' }])[0]?.pickType).toBe('work')
 
     window.fetchArguments = vi.fn(async () => [{ id: 'A2', name: 'Other', kind: 'argument' }])
