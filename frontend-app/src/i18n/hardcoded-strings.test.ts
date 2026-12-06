@@ -98,8 +98,13 @@ function c() { return '<img alt=Cover>'; }
 function d() { return '<div role=slider aria-valuetext=Muted></div>'; }
 function e() { return '<button ARIA-LABEL="Close file"></button>'; }
 el.innerHTML = "<span data-title='internal-id' data-alt=x></span>";
+el.innerHTML = '<button aria-label="Rating > 4"></button>';
+el.innerHTML = \`<\${tag} class="x" aria-label="Close panel"></\${tag}>\`;
+el.innerHTML = "<!-- <b title='Old label'>Old text</b> --><i></i>";
 `
-    expect(texts(scanner.scanScript(js, { fileName: 'x.js' }))).toEqual(['Delete file', 'Rename file', 'Cover', 'Muted', 'Close file'])
+    expect(texts(scanner.scanScript(js, { fileName: 'x.js' }))).toEqual([
+      'Delete file', 'Rename file', 'Cover', 'Muted', 'Close file', 'Rating > 4', 'Close panel',
+    ])
   })
 
   it('find untranslated page text and honour data-i18n hosts', () => {

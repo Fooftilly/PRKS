@@ -96,8 +96,6 @@ const USER_OBJECT_KEYS = new Set([
 ])
 const DIALOG_CALL = /^(alert|confirm|prompt|prks\w*(Alert|Confirm|Prompt|Announce)\w*)$/
 const MARKUP = /<\/?[a-z][a-z0-9-]*[\s>/]/i
-const HTML_TAG = /<[a-z][^>]*>/gi
-const HTML_ATTRIBUTE = /([^\s"'<>/=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g
 /** HTML attributes whose value a person reads or hears. */
 const HTML_USER_ATTRIBUTES = new Set([
   'alt',
@@ -123,15 +121,54 @@ function isUserText(text, { prose }) {
   return true
 }
 
-/** The text a person would see in an HTML string, with `\0` where an expression goes. */
+/**
+ * The text a person would see or hear in an HTML string, with `\0` where an
+ * expression goes: text between tags and user-facing attribute values. Quoted
+ * values may hold `>`; comments are skipped; a tag name may be an expression.
+ */
 function htmlTextPieces(html) {
   const pieces = []
-  for (const [tag] of html.matchAll(HTML_TAG)) {
-    for (const m of tag.matchAll(HTML_ATTRIBUTE)) {
-      if (HTML_USER_ATTRIBUTES.has(m[1].toLowerCase())) pieces.push(m[2] ?? m[3] ?? m[4])
+  let text = ''
+  let i = 0
+  const space = (c) => c === ' ' || c === '\n' || c === '\t' || c === '\r' || c === '\f'
+  while (i < html.length) {
+    if (html.startsWith('<!--', i)) {
+      const end = html.indexOf('-->', i + 4)
+      i = end < 0 ? html.length : end + 3
+      text += ' '
+      continue
     }
+    if (html[i] !== '<' || !/[a-z/\0]/i.test(html[i + 1] ?? '')) {
+      text += html[i++]
+      continue
+    }
+    text += '\0'
+    i += 1
+    while (i < html.length && !space(html[i]) && html[i] !== '>') i += 1
+    while (i < html.length && html[i] !== '>') {
+      if (space(html[i]) || html[i] === '/') {
+        i += 1
+        continue
+      }
+      let name = ''
+      while (i < html.length && !space(html[i]) && !'/>='.includes(html[i])) name += html[i++]
+      while (space(html[i] ?? '')) i += 1
+      if (html[i] !== '=') continue
+      i += 1
+      while (space(html[i] ?? '')) i += 1
+      let value = ''
+      const quote = html[i]
+      if (quote === '"' || quote === "'") {
+        const end = html.indexOf(quote, i + 1)
+        value = html.slice(i + 1, end < 0 ? html.length : end)
+        i = end < 0 ? html.length : end + 1
+      } else {
+        while (i < html.length && !space(html[i]) && html[i] !== '>') value += html[i++]
+      }
+      if (HTML_USER_ATTRIBUTES.has(name.toLowerCase())) pieces.push(value)
+    }
+    i += 1
   }
-  const text = html.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[^>]*>/g, '\0')
   for (const chunk of text.split('\0')) pieces.push(chunk)
   return pieces
 }
