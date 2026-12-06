@@ -10,11 +10,14 @@
  * elsewhere, or a replaced PDF, is read again instead of overwritten.
  * PRKS writes every saved mapping into the stored PDF.
  */
+import { t } from '../../i18n'
+import I18nText from '../../i18n/I18nText'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
-import { PrksApiError, PRKS_API_FALLBACK_ERROR } from '../../api/http'
+import { PrksApiError } from '../../api/http'
+import { requestFailureText } from '../../api/failure-text'
 import { readPageLabels, savePageLabels, type PageLabelsState } from '../../api/page-labels'
 import {
   MAX_FIRST_NUMBER,
@@ -37,7 +40,8 @@ import {
 import { beginPageLabelsRead, publishPageLabels, setPageLabelsOpener, type PageLabelsOpening } from './session'
 
 const MODAL_ID = 'page-labels-modal'
-const STALE_NOTICE = 'The page numbering changed in another window. This is the current numbering. Make your change again.'
+const STALE_NOTICE = (): string => t('pageLabels.stale')
+const REQUEST_FAILED = (): string => t('common.requestFailed')
 const STYLE_ORDER: PageLabelStyle[] = ['decimal', 'roman_lower', 'roman_upper', 'alpha_lower', 'alpha_upper', 'none']
 
 interface EditorWindow {
@@ -108,19 +112,21 @@ function setRanges(next: PageLabelRange[]): void {
 }
 
 function span(from: number, to: number): string {
-  return from === to ? `PDF page ${from}` : `PDF pages ${from} to ${to}`
+  return from === to ? t('pageLabels.page', { from: String(from) }) : t('pageLabels.pages', { from: String(from), to: String(to) })
 }
 
 function summaryText(summary: { from: number, to: number, first: string, last: string }): string {
   const where = span(summary.from, summary.to)
-  if (!summary.first.trim() && !summary.last.trim()) return `${where}: no label`
-  if (summary.from === summary.to || summary.first === summary.last) return `${where}: ${summary.first}`
-  return `${where}: ${summary.first} to ${summary.last}`
+  if (!summary.first.trim() && !summary.last.trim()) return t('pageLabels.noLabel', { where })
+  if (summary.from === summary.to || summary.first === summary.last) return t('pageLabels.oneLabel', { where, label: summary.first })
+  return t('pageLabels.labelRange', { where, first: summary.first, last: summary.last })
 }
 
 function duplicateText(entry: { label: string, pages: number[] }): string {
   const shown = entry.pages.slice(0, 6).join(', ')
-  return `${entry.label}: PDF pages ${shown}${entry.pages.length > 6 ? ', …' : ''}`
+  return entry.pages.length > 6
+    ? t('pageLabels.duplicateMore', { label: entry.label, pages: shown })
+    : t('pageLabels.duplicate', { label: entry.label, pages: shown })
 }
 
 async function focusRow(key: number, field: 'page' | 'prefix'): Promise<void> {
@@ -192,13 +198,11 @@ async function load(): Promise<void> {
     publishPageLabels(next, read)
     if (mine !== opening) return
     show(next)
-    if (next.page_count == null) loadError.value = 'PRKS cannot read this file as a PDF.'
+    if (next.page_count == null) loadError.value = t('pageLabels.notPdf')
   } catch (failure) {
     if (mine !== opening) return
     state.value = null
-    loadError.value = failure instanceof PrksApiError
-      ? failure.message
-      : 'Page numbering needs a connection to PRKS.'
+    loadError.value = requestFailureText(failure, () => t('pageLabels.needsConnection'))()
   } finally {
     if (mine === opening) loading.value = false
   }
@@ -230,15 +234,15 @@ async function onSave(): Promise<void> {
     const refusal = failure instanceof PrksApiError ? failure : null
     if (!refusal || refusal.code === 'invalid_response' || refusal.status >= 500) {
       // The save may be stored: the readers and the cached Work need it after this dialog closed too.
-      await afterUnansweredSave(target.id, held, sent, mine, refusal?.message ?? PRKS_API_FALLBACK_ERROR)
+      await afterUnansweredSave(target.id, held, sent, mine, requestFailureText(failure, REQUEST_FAILED)())
     } else if (mine !== opening) {
       return
     } else if (refusal.code === 'PAGE_LABELS_STALE') {
       await load()
       if (mine !== opening) return
-      notice.value = STALE_NOTICE
+      notice.value = STALE_NOTICE()
     } else {
-      error.value = refusal.message
+      error.value = requestFailureText(refusal, REQUEST_FAILED)()
     }
   } finally {
     if (mine === opening) busy.value = false
@@ -258,7 +262,7 @@ async function afterUnansweredSave(
   try {
     now = await readPageLabels(workId)
   } catch {
-    if (mine === opening) error.value = 'PRKS did not answer. Open the page numbering again to see what is saved.'
+    if (mine === opening) error.value = t('pageLabels.noAnswer')
     return
   }
   const stored = now.document_version === held.document_version
@@ -270,10 +274,10 @@ async function afterUnansweredSave(
     busy.value = false
     runtime().closeModals?.()
   } else if (now.revision === held.revision && now.document_version === held.document_version) {
-    error.value = `${failure} Nothing was saved.`
+    error.value = t('pageLabels.notSaved', { message: failure })
   } else {
     show(now)
-    notice.value = STALE_NOTICE
+    notice.value = STALE_NOTICE()
   }
 }
 
@@ -318,42 +322,43 @@ defineExpose({ openFor, prepare })
 
 <template>
   <div class="form-pane prks-page-labels">
-    <p class="modal-helper">
-      Give the pages of <strong>{{ work?.title || 'this PDF' }}</strong> the numbers printed on them. A range
-      starts on a PDF page and numbers every page up to the next range. Page order does not change.
-    </p>
+    <I18nText tag="p" class="modal-helper" keypath="pageLabels.intro">
+      <template #work><strong>{{ work?.title || t('pageLabels.thisPdf') }}</strong></template>
+    </I18nText>
 
-    <PrksInlineMessage v-if="loading" status>Reading the page numbering…</PrksInlineMessage>
+    <PrksInlineMessage v-if="loading" status>{{ t('pageLabels.reading') }}</PrksInlineMessage>
     <PrksInlineMessage v-if="loadError" tone="error" data-prks-role="page-labels-load-error">
       {{ loadError }}
-      <PrksButton v-if="!state" variant="secondary" size="sm" @click="load">Try again</PrksButton>
+      <PrksButton v-if="!state" variant="secondary" size="sm" @click="load">{{ t('pageLabels.tryAgain') }}</PrksButton>
     </PrksInlineMessage>
     <PrksInlineMessage v-if="notice" tone="warning" status>{{ notice }}</PrksInlineMessage>
 
     <template v-if="state && pageCount > 0">
       <p class="prks-page-labels__here" data-prks-role="page-labels-here">
-        You are on PDF page {{ here }} of {{ pageCount }}.
-        <template v-if="labels">Its label: <strong>{{ hereLabel || 'none' }}</strong>.</template>
+        {{ t('pageLabels.here', { page: String(here), count: pageCount }) }}
+        <I18nText v-if="labels" keypath="pageLabels.hereLabel">
+          <template #label><strong>{{ hereLabel || t('pageLabels.none') }}</strong></template>
+        </I18nText>
       </p>
       <div class="prks-page-labels__actions">
         <PrksButton id="page-labels-number-here-btn" variant="secondary" size="sm" :disabled="busy" @click="numberFromHere">
-          Number from this page
+          {{ t('pageLabels.numberFromHere') }}
         </PrksButton>
         <PrksButton id="page-labels-label-here-btn" variant="secondary" size="sm" :disabled="busy" @click="labelThisPage">
-          Label only this page
+          {{ t('pageLabels.labelThisPage') }}
         </PrksButton>
         <PrksButton id="page-labels-add-btn" variant="secondary" size="sm" :disabled="busy || full" @click="addRange">
-          Add range
+          {{ t('pageLabels.addRange') }}
         </PrksButton>
       </div>
 
       <p v-if="rows.length === 0" class="prks-page-labels__empty" data-prks-role="page-labels-empty">
-        No ranges. The reader shows PDF page numbers.
+        {{ t('pageLabels.noRanges') }}
       </p>
       <ol v-else class="prks-page-labels__ranges" data-prks-role="page-labels-ranges">
         <li v-for="row in rows" :key="row.key" class="prks-page-labels__range" :data-range-page="row.page">
           <div class="prks-page-labels__field">
-            <label :for="`page-labels-page-${row.key}`">From PDF page</label>
+            <label :for="`page-labels-page-${row.key}`">{{ t('pageLabels.fromPage') }}</label>
             <input
               :id="`page-labels-page-${row.key}`"
               v-model="row.page"
@@ -366,13 +371,13 @@ defineExpose({ openFor, prepare })
             >
           </div>
           <div class="prks-page-labels__field">
-            <label :for="`page-labels-style-${row.key}`">Numbers</label>
+            <label :for="`page-labels-style-${row.key}`">{{ t('pageLabels.numbers') }}</label>
             <select :id="`page-labels-style-${row.key}`" v-model="row.style" :disabled="busy">
               <option v-for="style in STYLE_ORDER" :key="style" :value="style">{{ STYLE_NAMES[style] }}</option>
             </select>
           </div>
           <div class="prks-page-labels__field">
-            <label :for="`page-labels-prefix-${row.key}`">{{ row.style === 'none' ? 'Text' : 'Prefix' }}</label>
+            <label :for="`page-labels-prefix-${row.key}`">{{ row.style === 'none' ? t('pageLabels.text') : t('pageLabels.prefix') }}</label>
             <input
               :id="`page-labels-prefix-${row.key}`"
               v-model="row.prefix"
@@ -384,7 +389,7 @@ defineExpose({ openFor, prepare })
             >
           </div>
           <div class="prks-page-labels__field">
-            <label :for="`page-labels-first-${row.key}`">Start at</label>
+            <label :for="`page-labels-first-${row.key}`">{{ t('pageLabels.startAt') }}</label>
             <input
               :id="`page-labels-first-${row.key}`"
               v-model="row.first"
@@ -393,7 +398,7 @@ defineExpose({ openFor, prepare })
               autocomplete="off"
               :disabled="row.style === 'none'"
               :readonly="busy"
-              :title="`A number from 1 to ${MAX_FIRST_NUMBER}`"
+              :title="t('pageLabels.startHint', { max: String(MAX_FIRST_NUMBER) })"
             >
           </div>
           <PrksButton
@@ -401,9 +406,9 @@ defineExpose({ openFor, prepare })
             variant="secondary"
             size="sm"
             :disabled="busy"
-            :aria-label="`Remove the range from PDF page ${row.page}`"
+            :aria-label="t('pageLabels.removeRange', { page: String(row.page) })"
             @click="removeRow(row.key)"
-          >Remove</PrksButton>
+          >{{ t('common.action.remove') }}</PrksButton>
           <p
             v-if="errors.has(row.key)"
             :id="`page-labels-error-${row.key}`"
@@ -414,13 +419,13 @@ defineExpose({ openFor, prepare })
       </ol>
 
       <section class="prks-page-labels__preview" aria-labelledby="page-labels-preview-title">
-        <h4 id="page-labels-preview-title">Preview</h4>
-        <p v-if="!ranges" class="prks-page-labels__empty">Correct the ranges to see the labels.</p>
+        <h4 id="page-labels-preview-title">{{ t('pageLabels.preview') }}</h4>
+        <p v-if="!ranges" class="prks-page-labels__empty">{{ t('pageLabels.fixRanges') }}</p>
         <ul v-else data-prks-role="page-labels-preview">
           <li v-for="summary in summaries" :key="summary.from">{{ summaryText(summary) }}</li>
         </ul>
         <PrksInlineMessage v-if="duplicates.length" tone="warning" data-prks-role="page-labels-duplicates">
-          Some labels are on more than one page. The reader asks which page you mean.
+          {{ t('pageLabels.duplicates') }}
           <span v-for="entry in duplicates.slice(0, 5)" :key="entry.label" class="prks-page-labels__duplicate">
             {{ duplicateText(entry) }}
           </span>
@@ -435,36 +440,35 @@ defineExpose({ openFor, prepare })
           size="sm"
           :disabled="busy || usesPdf"
           @click="resetToPdf"
-        >Use the labels of the uploaded PDF</PrksButton>
+        >{{ t('pageLabels.usePdf') }}</PrksButton>
         <PrksButton
           id="page-labels-clear-btn"
           variant="secondary"
           size="sm"
           :disabled="busy || (rows.length === 0 && !fromPdf)"
           @click="removeAll"
-        >Remove all ranges</PrksButton>
+        >{{ t('pageLabels.removeAll') }}</PrksButton>
       </div>
 
       <p class="prks-page-labels__detail" data-prks-role="page-labels-write">
-        PRKS writes the saved labels into the PDF file, so other PDF readers show the same page numbers.
-        The uploaded file stays unchanged.
+        {{ t('pageLabels.writeNote') }}
       </p>
       <PrksInlineMessage v-if="!state.pdf_current" data-prks-role="page-labels-pending">
-        PRKS is still updating the page labels in the PDF file.
+        {{ t('pageLabels.pending') }}
       </PrksInlineMessage>
 
       <p v-if="tooMany" class="folder-field-error" role="alert" data-prks-role="page-labels-too-many">
-        A PDF has at most {{ MAX_RANGES }} ranges. Remove a range.
+        {{ t('pageLabels.tooMany', { max: MAX_RANGES }) }}
       </p>
       <p id="page-labels-error" class="folder-field-error" :class="{ hidden: !error }" role="alert">{{ error }}</p>
       <PrksButton
         id="page-labels-save-btn"
         variant="primary"
         :busy="busy"
-        busy-label="Saving…"
+        :busy-label="t('common.status.saving')"
         :disabled="!ranges"
         @click="onSave"
-      >Save page numbering</PrksButton>
+      >{{ t('pageLabels.save') }}</PrksButton>
     </template>
   </div>
 </template>

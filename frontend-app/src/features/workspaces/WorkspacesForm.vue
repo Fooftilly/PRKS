@@ -7,6 +7,7 @@
  * The tab-strip Workspaces button and the command palette open it. It also
  * owns the global next/previous workspace shortcut.
  */
+import { t } from '../../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -57,14 +58,14 @@ function labelOpenButton(): void {
   const button = document.getElementById(OPEN_BUTTON_ID)
   if (!button) return
   const active = items.value.find((item) => item.active)
-  const label = active ? `Saved workspaces (open: ${active.name})` : 'Saved workspaces'
+  const label = active ? t('workspaces.savedOpen', { name: active.name }) : t('workspaces.saved')
   button.setAttribute('aria-label', label)
   button.setAttribute('title', label)
 }
 
 function savedLabel(item: NamedWorkspaceSummary): string {
-  const tabs = item.tabCount === 1 ? '1 tab' : `${item.tabCount} tabs`
-  return `${tabs} · saved ${formatters().dateTime(item.savedAt)}`
+  const tabs = t('workspaces.tabs', { count: item.tabCount })
+  return t('workspaces.savedAt', { tabs, date: formatters().dateTime(item.savedAt) })
 }
 
 function open(): void {
@@ -113,9 +114,9 @@ async function openItem(item: NamedWorkspaceSummary): Promise<void> {
 
 async function updateItem(item: NamedWorkspaceSummary): Promise<void> {
   const confirmed = await window.prksConfirmDialog?.({
-    title: 'Update workspace?',
-    message: `Replace the layout saved as “${item.name}” with the tabs and panes open now?`,
-    confirmLabel: 'Update workspace',
+    title: t('workspaces.updateConfirmTitle'),
+    message: t('workspaces.updateConfirm', { name: item.name }),
+    confirmLabel: t('workspaces.updateConfirmLabel'),
     danger: false,
   })
   if (!confirmed) return
@@ -123,7 +124,7 @@ async function updateItem(item: NamedWorkspaceSummary): Promise<void> {
 }
 
 async function renameItem(item: NamedWorkspaceSummary): Promise<void> {
-  const next = await window.prksPromptTextDialog?.({ title: 'Rename workspace', defaultValue: item.name, okLabel: 'Rename' })
+  const next = await window.prksPromptTextDialog?.({ title: t('workspaces.renameTitle'), defaultValue: item.name, okLabel: t('common.action.rename') })
   if (next == null || next === item.name) return
   listError.value = failed(await store.rename(item.id, next), next)
 }
@@ -133,7 +134,7 @@ async function duplicateItem(item: NamedWorkspaceSummary): Promise<void> {
     item.name,
     items.value.map((other) => other.name),
   )
-  const next = await window.prksPromptTextDialog?.({ title: 'Duplicate workspace', defaultValue: suggested, okLabel: 'Duplicate' })
+  const next = await window.prksPromptTextDialog?.({ title: t('workspaces.duplicateTitle'), defaultValue: suggested, okLabel: t('common.action.duplicate') })
   if (next == null) return
   listError.value = failed(await store.duplicate(item.id, next), next)
 }
@@ -147,9 +148,9 @@ async function setArchived(item: NamedWorkspaceSummary, archived: boolean): Prom
 
 async function deleteItem(item: NamedWorkspaceSummary): Promise<void> {
   const confirmed = await window.prksConfirmDestructive?.({
-    title: 'Delete workspace?',
-    message: `Delete the saved workspace “${item.name}”? The tabs open now stay open.`,
-    confirmLabel: 'Delete workspace',
+    title: t('workspaces.deleteTitle'),
+    message: t('workspaces.deleteConfirm', { name: item.name }),
+    confirmLabel: t('workspaces.deleteConfirmLabel'),
   })
   if (!confirmed) return
   listError.value = failed(await store.remove(item.id))
@@ -228,7 +229,7 @@ useDialogLifecycle({
     <div class="prks-workspaces__save">
       <PrksField
         v-slot="{ labelledBy, describedBy }"
-        label="Save the open tabs and panes as"
+        :label="t('workspaces.saveAs')"
         :for-id="NAME_ID"
         :error="nameError || null"
       >
@@ -238,24 +239,24 @@ useDialogLifecycle({
           type="text"
           maxlength="80"
           autocomplete="off"
-          placeholder="e.g. Thesis, Chapter 3"
+          :placeholder="t('workspaces.namePlaceholder')"
           :aria-labelledby="labelledBy"
           :aria-describedby="describedBy"
           @keydown="onNameKeydown"
         />
       </PrksField>
-      <PrksButton id="prks-workspace-save" variant="primary" :busy="saving" busy-label="Saving…" @click="saveNew">Save workspace</PrksButton>
+      <PrksButton id="prks-workspace-save" variant="primary" :busy="saving" :busy-label="t('common.status.saving')" @click="saveNew">{{ t('workspaces.save') }}</PrksButton>
     </div>
 
-    <h4 id="prks-workspaces-list-heading" class="prks-workspaces__heading">Saved workspaces</h4>
+    <h4 id="prks-workspaces-list-heading" class="prks-workspaces__heading">{{ t('workspaces.saved') }}</h4>
     <PrksInlineMessage v-if="listError" tone="error" status>{{ listError }}</PrksInlineMessage>
     <PrksState
       v-if="!activeItems.length"
       kind="empty"
       :message="
         archivedItems.length
-          ? 'Every saved workspace is archived. Restore one below, or name the layout you have open.'
-          : 'No saved workspaces yet. Name the layout you have open to come back to it later.'
+          ? t('workspaces.allArchived')
+          : t('workspaces.none')
       "
     />
     <ul v-else class="prks-workspaces__list" aria-labelledby="prks-workspaces-list-heading">
@@ -263,52 +264,52 @@ useDialogLifecycle({
         <button
           type="button"
           class="prks-list-row prks-workspaces__open"
-          :aria-label="`Open workspace ${item.name}`"
+          :aria-label="t('workspaces.open', { name: item.name })"
           :aria-current="item.active ? 'true' : undefined"
           @click="openItem(item)"
         >
           <span class="prks-workspaces__name">{{ item.name }}</span>
           <span class="prks-workspaces__meta">
-            <span v-if="item.active" class="prks-workspaces__current">Open now · </span>{{ savedLabel(item) }}
+            <span v-if="item.active" class="prks-workspaces__current">{{ t('workspaces.openNow') }}</span>{{ savedLabel(item) }}
           </span>
         </button>
         <div class="prks-workspaces__actions">
           <PrksButton
             variant="ghost"
             size="sm"
-            :aria-label="`Update ${item.name} with the open layout`"
-            title="Replace with the tabs and panes open now"
+            :aria-label="t('workspaces.updateLabel', { name: item.name })"
+            :title="t('workspaces.updateTitle')"
             @click="updateItem(item)"
-          >Update</PrksButton>
-          <PrksButton variant="ghost" size="sm" :aria-label="`Rename ${item.name}`" @click="renameItem(item)">Rename</PrksButton>
-          <PrksButton variant="ghost" size="sm" :aria-label="`Duplicate ${item.name}`" @click="duplicateItem(item)">
-            Duplicate
+          >{{ t('common.action.update') }}</PrksButton>
+          <PrksButton variant="ghost" size="sm" :aria-label="t('workspaces.renameLabel', { name: item.name })" @click="renameItem(item)">{{ t('common.action.rename') }}</PrksButton>
+          <PrksButton variant="ghost" size="sm" :aria-label="t('workspaces.duplicateLabel', { name: item.name })" @click="duplicateItem(item)">
+            {{ t('common.action.duplicate') }}
           </PrksButton>
-          <PrksButton variant="ghost" size="sm" :aria-label="`Archive ${item.name}`" @click="setArchived(item, true)">
-            Archive
+          <PrksButton variant="ghost" size="sm" :aria-label="t('workspaces.archiveLabel', { name: item.name })" @click="setArchived(item, true)">
+            {{ t('common.action.archive') }}
           </PrksButton>
-          <PrksButton variant="quiet-danger" size="sm" :aria-label="`Delete ${item.name}`" @click="deleteItem(item)">
-            Delete
+          <PrksButton variant="quiet-danger" size="sm" :aria-label="t('workspaces.deleteLabel', { name: item.name })" @click="deleteItem(item)">
+            {{ t('common.action.delete') }}
           </PrksButton>
         </div>
       </li>
     </ul>
-    <p v-if="activeItems.length > 1" class="prks-workspaces__hint">{{ cycleKeys }} switch between saved workspaces.</p>
+    <p v-if="activeItems.length > 1" class="prks-workspaces__hint">{{ t('workspaces.cycleHint', { keys: cycleKeys }) }}</p>
 
     <details v-if="archivedItems.length" class="prks-workspaces__archived">
-      <summary>Archived ({{ archivedItems.length }})</summary>
-      <ul class="prks-workspaces__list" aria-label="Archived workspaces">
+      <summary>{{ t('workspaces.archived', { count: archivedItems.length }) }}</summary>
+      <ul class="prks-workspaces__list" :aria-label="t('workspaces.archivedList')">
         <li v-for="item in archivedItems" :key="item.id" class="prks-workspaces__row" :data-workspace-id="item.id">
           <div class="prks-workspaces__open prks-workspaces__open--static">
             <span class="prks-workspaces__archived-name">{{ item.name }}</span>
             <span class="prks-workspaces__meta">{{ savedLabel(item) }}</span>
           </div>
           <div class="prks-workspaces__actions">
-            <PrksButton variant="ghost" size="sm" :aria-label="`Restore ${item.name}`" @click="setArchived(item, false)">
-              Restore
+            <PrksButton variant="ghost" size="sm" :aria-label="t('workspaces.restoreLabel', { name: item.name })" @click="setArchived(item, false)">
+              {{ t('common.action.restore') }}
             </PrksButton>
-            <PrksButton variant="quiet-danger" size="sm" :aria-label="`Delete ${item.name}`" @click="deleteItem(item)">
-              Delete
+            <PrksButton variant="quiet-danger" size="sm" :aria-label="t('workspaces.deleteLabel', { name: item.name })" @click="deleteItem(item)">
+              {{ t('common.action.delete') }}
             </PrksButton>
           </div>
         </li>

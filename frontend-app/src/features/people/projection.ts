@@ -1,3 +1,4 @@
+import { t, type LiveText, type PlainMessageKey } from '../../i18n'
 import type {
   PeopleIndexAvailability,
   PersonDetail,
@@ -12,7 +13,6 @@ export interface PeopleIndexProjection {
   readonly availability: PeopleIndexAvailability
   readonly people: readonly PersonIndexItem[]
   readonly roleFilter: string
-  readonly roleLabel: string
   readonly generation: number
 }
 
@@ -28,14 +28,14 @@ export interface PersonDetailProjection {
   readonly generation: number
 }
 
-const ROLE_LABELS: Record<string, string> = {
-  Author: 'Authors',
-  Editor: 'Editors',
-  Reviewer: 'Reviewers',
-  Translator: 'Translators',
-  Introduction: 'Introduction writers',
-  Foreword: 'Foreword writers',
-  Afterword: 'Afterword writers',
+const ROLE_LABELS: Record<string, PlainMessageKey> = {
+  Author: 'people.index.rolePlural.author',
+  Editor: 'people.index.rolePlural.editor',
+  Reviewer: 'people.index.rolePlural.reviewer',
+  Translator: 'people.index.rolePlural.translator',
+  Introduction: 'people.index.rolePlural.introduction',
+  Foreword: 'people.index.rolePlural.foreword',
+  Afterword: 'people.index.rolePlural.afterword',
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -64,8 +64,8 @@ function lifespanOf(record: Record<string, unknown>): string {
   const birth = text(record.birth_date).trim()
   const death = text(record.death_date).trim()
   if (birth && death) return `${birth} – ${death}`
-  if (birth) return `Born ${birth}`
-  if (death) return `Died ${death}`
+  if (birth) return t('people.detail.born', { date: birth })
+  if (death) return t('people.detail.died', { date: death })
   return ''
 }
 
@@ -92,7 +92,8 @@ function httpUrl(value: string): string {
 
 export function roleLabel(role: string): string {
   if (!role) return ''
-  return ROLE_LABELS[role] || role
+  const key = Object.hasOwn(ROLE_LABELS, role) ? ROLE_LABELS[role] : undefined
+  return key ? t(key) : role
 }
 
 export function personIndexItemFromRow(row: unknown): PersonIndexItem | null {
@@ -147,7 +148,7 @@ function worksFrom(record: Record<string, unknown>): PersonWorkItem[] {
     if (!id) continue
     out.push({
       id,
-      title: text(work.title).trim() || 'Untitled',
+      title: text(work.title).trim(),
       roleType: text(work.role_type).trim() || 'Linked',
       orderIndex: text(work.order_index) || '0',
       subtitle: text(work.subtitle || work.credit_name),
@@ -192,18 +193,19 @@ function otherLinkRows(value: string): { label: string; href: string }[] {
   return out
 }
 
-function linksFrom(fields: PersonFieldDraft): { label: string; href: string }[] {
-  const pairs: { label: string; value: string }[] = [
-    { label: 'Wikipedia', value: fields.link_wikipedia },
-    { label: 'Stanford Encyclopedia of Philosophy', value: fields.link_stanford_encyclopedia },
-    { label: 'Internet Encyclopedia of Philosophy', value: fields.link_iep },
+/** Standard reference labels resolve when the link renders; a label the user wrote stays as written. */
+function linksFrom(fields: PersonFieldDraft): { label: LiveText; href: string }[] {
+  const pairs: { label: LiveText; value: string }[] = [
+    { label: () => t('people.detail.wikipedia'), value: fields.link_wikipedia },
+    { label: () => t('people.detail.sep'), value: fields.link_stanford_encyclopedia },
+    { label: () => t('people.detail.iep'), value: fields.link_iep },
   ]
   return pairs
     .flatMap((pair) => {
       const href = httpUrl(pair.value)
       return href ? [{ label: pair.label, href }] : []
     })
-    .concat(otherLinkRows(fields.links_other))
+    .concat(otherLinkRows(fields.links_other).map((row) => ({ label: () => row.label, href: row.href })))
 }
 
 function referenceCountOf(fields: PersonFieldDraft): number {
@@ -263,7 +265,6 @@ export function buildPeopleIndexProjection(input: {
     availability,
     people,
     roleFilter,
-    roleLabel: roleLabel(roleFilter),
     generation: typeof input.generation === 'number' ? input.generation : 0,
   }
 }

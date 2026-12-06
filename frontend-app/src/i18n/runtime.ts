@@ -38,6 +38,8 @@ export interface PrksI18nRuntime {
   readonly locales: readonly LocaleInfo[]
   readonly format: Formatters
   t(key: string, params?: MessageParamsInput): string
+  /** The English source message for `key`, whatever the active locale. */
+  english(key: string, params?: MessageParamsInput): string
   /** True when the English source catalog has the key. */
   has(key: string): boolean
   setPreference(preference: LocalePreference): void
@@ -148,6 +150,12 @@ export function createI18nRuntime(options: RuntimeOptions): PrksI18nRuntime {
       interpolation: { escapeValue: false, alwaysFormat: true },
     })
 
+  function lookup(key: string, lng: string, params: MessageParamsInput | undefined): string {
+    // Parameters stay in `replace`: spread into the options, a name like `lng` or `ns` would steer i18next.
+    const count = params?.count
+    return engine.t(key, { lng, replace: params ?? {}, ...(typeof count === 'number' ? { count } : {}) }) as string
+  }
+
   function applyDocument(): void {
     if (!doc?.documentElement) return
     doc.documentElement.lang = resolved.messages
@@ -182,9 +190,14 @@ export function createI18nRuntime(options: RuntimeOptions): PrksI18nRuntime {
         onMissingKey(key)
         return key
       }
-      // Parameters stay in `replace`: spread into the options, a name like `lng` or `ns` would steer i18next.
-      const count = params?.count
-      return engine.t(key, { lng: resolved.messages, replace: params ?? {}, ...(typeof count === 'number' ? { count } : {}) }) as string
+      return lookup(key, resolved.messages, params)
+    },
+    english(key, params) {
+      if (!runtime.has(key)) {
+        onMissingKey(key)
+        return key
+      }
+      return lookup(key, SOURCE_LOCALE, params)
     },
     setPreference(next) {
       const normalized = normalizePreference(next || SYSTEM_PREFERENCE, locales)

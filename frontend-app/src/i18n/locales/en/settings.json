@@ -187,7 +187,9 @@
     "free": "{{free}} free",
     "freeOfTotal": "{{free}} free of {{total}}",
     "database": "PostgreSQL",
-    "databaseAt": "PostgreSQL · {{where}}"
+    "databaseAt": "PostgreSQL · {{where}}",
+    "ownerOnly": "Only the Library owner can see where the Library is stored.",
+    "loadFailed": "Could not load the storage status."
   },
   "reading": {
     "title": "Reading & layout",
@@ -293,6 +295,9 @@
     "tryAgain": "Try again",
     "apiHeading": "API reference",
     "apiHint": "Every PRKS HTTP route, with its parameters, request bodies and replies. Only the Library owner can open it.",
-    "apiLink": "Open the API reference"
-  }
+    "apiLink": "Open the API reference",
+    "ownerOnly": "Only the Library owner can see how this PRKS is deployed.",
+    "loadFailed": "Could not load deployment settings."
+  },
+  "categories": "Settings categories"
 }

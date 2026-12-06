@@ -1,7 +1,7 @@
 import { t } from '../../../i18n'
 import type { DurableWorkFields, RoleLink, VideoMeta } from './runtime'
 import { FOLDER_GONE, FOLDER_NOT_PICKED } from './folder'
-import { PRKS_API_FALLBACK_ERROR, PrksApiError } from '../../../api/http'
+import { PrksApiError, serverExplanation } from '../../../api/http'
 import { isInvalidCreateAnswer, type PdfWorkCreateRequest, type WorkCreated } from '../../../api/works-create'
 
 export type SourceKind = 'pdf' | 'video'
@@ -371,7 +371,7 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     // Only a refusal (4xx) proves nothing was created; a server error may
     // come after the row was committed.
     // A refusal without a PRKS error envelope keeps the form's own wording.
-    const refusal = error.message === PRKS_API_FALLBACK_ERROR ? t('createForms.newFile.createFailed') : error.message
+    const refusal = serverExplanation(error) || t('createForms.newFile.createFailed')
     deps.setStatus(error.status >= 500 ? SERVER_FAILED() : deps.failureText(refusal))
     if (error.code === 'PERSON_NOT_FOUND') {
       deps.setPeopleError(PERSON_NOT_ON_SERVER())

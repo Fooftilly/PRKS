@@ -176,8 +176,15 @@
         let changed = false;
         const tabs = state.tabs.map(function (tab) {
             if (!tab || routeIsKnown(tab.route)) {
-                if (tab) routes[tab.id] = tab.route;
-                return tab;
+                if (!tab) return tab;
+                routes[tab.id] = tab.route;
+                if (!tab.titleBuiltIn) return tab;
+                changed = true;
+                if (tab.titleBuiltIn !== 'route') return Object.assign({}, tab, { title: '' });
+                // A resolved built-in title is stored in English with its kind: a reader from an older build shows
+                // the text, a current one names the tab in the language then active.
+                const english = typeof root.prksEnglishRouteTitle === 'function' ? root.prksEnglishRouteTitle(tab.route) : '';
+                return Object.assign({}, tab, { title: english || tab.title, titleKind: 'route' });
             }
             changed = true;
             const route = lastKnownRoute(tab);

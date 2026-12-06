@@ -23,7 +23,8 @@ export interface SearchResultRow {
 
 export interface SearchResultsProjection {
   readonly rows: readonly SearchResultRow[]
-  readonly emptyMessage: string
+  /** Resolved at render time, so a shown message follows a language change. */
+  readonly emptyMessage: () => string
   readonly generation: number
 }
 

@@ -68,7 +68,7 @@ export function reasonText(c: Pick<RecoveryCandidateView, 'reason' | 'typedOnRev
       return t('editorRecovery.reason.multipleDrafts')
     case 'base-advanced':
       return c.typedOnRevision !== null
-        ? t('editorRecovery.reason.baseAdvancedAt', { revision: c.typedOnRevision })
+        ? t('editorRecovery.reason.baseAdvancedAt', { revision: String(c.typedOnRevision) })
         : t('editorRecovery.reason.baseAdvanced')
     case 'foreign-queue':
       return t('editorRecovery.reason.foreignQueue')
@@ -123,7 +123,7 @@ export function currentNoteText(current: RecoveryCurrentNote): string {
   if (current.revision === null) {
     return server ? t('editorRecovery.current.serverNotLoaded') : t('editorRecovery.current.cachedNotLoaded')
   }
-  const revision = current.revision
+  const revision = String(current.revision)
   return server ? t('editorRecovery.current.serverRevision', { revision }) : t('editorRecovery.current.cachedRevision', { revision })
 }
 

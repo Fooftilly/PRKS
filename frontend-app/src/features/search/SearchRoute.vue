@@ -2,9 +2,10 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
+import { t } from '../../i18n'
 import SearchResultsCollection from './SearchResultsCollection.vue'
 import type { SearchIntents } from './intents'
-import type { SearchRouteProjection } from './projection'
+import { searchTitle, type SearchRouteProjection } from './projection'
 
 const props = defineProps<{
   projection: SearchRouteProjection
@@ -15,10 +16,11 @@ const rootEl = ref<HTMLElement | null>(null)
 const modeHost = ref<HTMLElement | null>(null)
 
 const request = computed(() => props.projection.request)
+const title = computed(() => searchTitle(request.value))
 const showForm = computed(() => !request.value.tag)
 const searchIcon = computed(() => window.prksTagSearchIconHtml?.() ?? '')
 const scopeTotal = computed(() => props.projection.results.rows.length)
-const scopeLabel = computed(() => (scopeTotal.value === 1 ? 'result' : 'results'))
+const scopeLabel = computed(() => t('search.result', { count: scopeTotal.value }))
 
 const q = ref('')
 const author = ref('')
@@ -58,7 +60,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
   <div ref="rootEl" data-prks-search-view>
     <div class="prks-page-header page-header page-header--search">
       <div class="page-header__title-row">
-        <h2 class="prks-page-title">{{ projection.title }}</h2>
+        <h2 class="prks-page-title">{{ title }}</h2>
         <div class="page-header__actions">
           <div ref="modeHost" class="work-html-slot" data-prks-search-mode-host></div>
           <PrksButton
@@ -66,14 +68,14 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
             id="prks-save-view-btn"
             @click="intents.saveView()"
           >
-            Save View
+            {{ t('search.saveView') }}
           </PrksButton>
         </div>
       </div>
       <PrksScopeLine :total="scopeTotal" :label="scopeLabel" />
       <div v-if="showForm" class="search-advanced" role="search">
         <div v-if="request.any" class="search-advanced__row">
-          <label class="search-advanced__label" for="search-any-input">All</label>
+          <label class="search-advanced__label" for="search-any-input">{{ t('search.all') }}</label>
           <div class="tag-add-shell">
             <div class="tag-add-shell__field">
               <span class="work-html-slot" v-html="searchIcon"></span>
@@ -82,10 +84,10 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
                 v-model="q"
                 type="search"
                 class="tag-add-shell__input"
-                placeholder="Title, notes, people, publisher…"
+                :placeholder="t('search.allPlaceholder')"
                 maxlength="500"
                 autocomplete="off"
-                aria-label="Search all fields"
+                :aria-label="t('search.allLabel')"
                 @keydown.enter="run"
               />
             </div>
@@ -93,7 +95,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
         </div>
         <template v-else>
           <div class="search-advanced__row">
-            <label class="search-advanced__label" for="search-q-input">Keywords</label>
+            <label class="search-advanced__label" for="search-q-input">{{ t('search.keywords') }}</label>
             <div class="tag-add-shell">
               <div class="tag-add-shell__field">
                 <span class="work-html-slot" v-html="searchIcon"></span>
@@ -102,17 +104,17 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
                   v-model="q"
                   type="search"
                   class="tag-add-shell__input"
-                  placeholder="Title, notes, abstract, numbers…"
+                  :placeholder="t('search.keywordsPlaceholder')"
                   maxlength="500"
                   autocomplete="off"
-                  aria-label="Search keywords"
+                  :aria-label="t('search.keywordsLabel')"
                   @keydown.enter="run"
                 />
               </div>
             </div>
           </div>
           <div class="search-advanced__row">
-            <label class="search-advanced__label" for="search-author-input">Author</label>
+            <label class="search-advanced__label" for="search-author-input">{{ t('search.author') }}</label>
             <div class="tag-add-shell">
               <div class="tag-add-shell__field">
                 <span class="work-html-slot" v-html="searchIcon"></span>
@@ -121,17 +123,17 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
                   v-model="author"
                   type="search"
                   class="tag-add-shell__input"
-                  placeholder="Name in metadata or linked person…"
+                  :placeholder="t('search.authorPlaceholder')"
                   maxlength="200"
                   autocomplete="off"
-                  aria-label="Search by author"
+                  :aria-label="t('search.authorLabel')"
                   @keydown.enter="run"
                 />
               </div>
             </div>
           </div>
           <div class="search-advanced__row">
-            <label class="search-advanced__label" for="search-publisher-input">Publisher</label>
+            <label class="search-advanced__label" for="search-publisher-input">{{ t('search.publisher') }}</label>
             <div class="tag-add-shell">
               <div class="tag-add-shell__field">
                 <span class="work-html-slot" v-html="searchIcon"></span>
@@ -140,10 +142,10 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
                   v-model="publisher"
                   type="search"
                   class="tag-add-shell__input"
-                  placeholder="Publisher field; alternate names from Publishers page…"
+                  :placeholder="t('search.publisherPlaceholder')"
                   maxlength="200"
                   autocomplete="off"
-                  aria-label="Search by publisher"
+                  :aria-label="t('search.publisherLabel')"
                   @keydown.enter="run"
                 />
               </div>
@@ -151,7 +153,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
           </div>
         </template>
         <PrksButton id="search-run-btn" class="search-advanced__submit" @click="run">
-          Search
+          {{ t('search.search') }}
         </PrksButton>
       </div>
     </div>

@@ -93,6 +93,17 @@ describe('ImportedCitationStyles', () => {
     expect(calls.filter((call) => call.method === 'POST')).toEqual([])
   })
 
+  it('does not call a refusal without a PRKS explanation a lost connection', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (_path: string, init?: RequestInit) =>
+      (init?.method ?? 'GET') === 'POST'
+        ? new Response('<html>Too large</html>', { status: 413 })
+        : new Response(JSON.stringify({ styles }))))
+    const wrapper = mount(ImportedCitationStyles)
+    await flushPromises()
+    await pick(wrapper, new File(['<style/>'], 'house.csl'))
+    expect(wrapper.get('[role="alert"]').text()).toBe('PRKS could not complete the request.')
+  })
+
   it('refuses a file that is not UTF-8 before sending it, and sends UTF-8 text as it is', async () => {
     const wrapper = mount(ImportedCitationStyles)
     await flushPromises()

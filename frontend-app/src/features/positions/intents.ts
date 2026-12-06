@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import type { InjectionKey } from 'vue'
 import type { PositionDetail } from './types'
 
@@ -36,8 +37,8 @@ export function browserPositionIntents(
       const prompt = window.prksPromptTextDialog
       if (typeof prompt !== 'function') return
       const name = await prompt({
-        title: 'New Position',
-        okLabel: 'Create',
+        title: t('positions.index.new'),
+        okLabel: t('arguments.dialog.create'),
       })
       if (!name || !String(name).trim()) return
       if (!ownsIndex(owner, generation)) return
@@ -45,7 +46,7 @@ export function browserPositionIntents(
       try {
         const create = window.createPosition
         if (typeof create !== 'function') {
-          throw new Error('Could not create Position.')
+          throw new Error(t('positions.dialog.couldNotCreateFallback'))
         }
         created = await create({ name: String(name).trim() })
       } catch (err) {
@@ -53,11 +54,11 @@ export function browserPositionIntents(
         const alertFn = window.prksAlertDialog
         if (typeof alertFn === 'function') {
           await alertFn({
-            title: 'Could not create Position',
+            title: t('positions.dialog.couldNotCreate'),
             message:
               (err && typeof err === 'object' && 'message' in err
                 ? String((err as { message?: unknown }).message || '')
-                : '') || 'Could not create Position.',
+                : '') || t('positions.dialog.couldNotCreateFallback'),
           })
         }
         return

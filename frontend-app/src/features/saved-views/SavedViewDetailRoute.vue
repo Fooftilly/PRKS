@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksLinkButton from '../../components/PrksLinkButton.vue'
+import { NO_TEXT, t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
 import SearchResultsCollection from '../search/SearchResultsCollection.vue'
 import type { SavedViewIntents } from './intents'
@@ -16,7 +17,7 @@ const props = defineProps<{
 const { actionBusy, withBusy } = usePendingAction()
 const rootEl = ref<HTMLElement | null>(null)
 const modeHost = ref<HTMLElement | null>(null)
-const deleteError = ref('')
+const deleteError = shallowRef<LiveText>(NO_TEXT)
 const view = computed(() => props.projection.view)
 
 function edit(): void {
@@ -29,7 +30,7 @@ function remove(): void {
   void withBusy('delete', async () => {
     const outcome = await props.intents.remove(current.id)
     if (outcome.status === 'error') deleteError.value = outcome.message
-    else if (outcome.status === 'success') deleteError.value = ''
+    else if (outcome.status === 'success') deleteError.value = NO_TEXT
   })
 }
 
@@ -50,41 +51,41 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
     <div class="prks-page-header page-header">
       <div class="page-header__title-row">
         <div>
-          <p class="saved-view-detail__kicker">Saved View</p>
+          <p class="saved-view-detail__kicker">{{ t('savedViews.one') }}</p>
           <h2 class="prks-page-title">{{ view.name }}</h2>
         </div>
         <div class="page-header__actions">
           <div ref="modeHost" class="work-html-slot" data-prks-saved-view-mode-host></div>
-          <PrksLinkButton :href="projection.searchHash">Open as Search</PrksLinkButton>
-          <PrksButton id="prks-saved-view-edit" @click="edit">Edit</PrksButton>
+          <PrksLinkButton :href="projection.searchHash">{{ t('savedViews.openAsSearch') }}</PrksLinkButton>
+          <PrksButton id="prks-saved-view-edit" @click="edit">{{ t('common.action.edit') }}</PrksButton>
           <PrksButton
             id="prks-saved-view-delete"
             variant="danger"
             :data-sv-delete="view.id"
             :busy="actionBusy('delete')"
-            busy-label="Deleting…"
+            :busy-label="t('common.status.deleting')"
             @click="remove"
           >
-            Delete Saved View
+            {{ t('savedViews.deleteView') }}
           </PrksButton>
         </div>
       </div>
     </div>
-    <PrksInlineMessage v-if="deleteError" tone="error" status data-sv-delete-error>
-      {{ deleteError }}
+    <PrksInlineMessage v-if="deleteError()" tone="error" status data-sv-delete-error>
+      {{ deleteError() }}
     </PrksInlineMessage>
     <SearchResultsCollection :projection="projection.results" />
   </div>
   <div v-else-if="projection.availability === 'error'" data-prks-saved-view-load-error>
     <div class="prks-page-header page-header">
-      <h2 class="prks-page-title">Could not load Saved View.</h2>
+      <h2 class="prks-page-title">{{ t('savedViews.loadFailed') }}</h2>
     </div>
-    <p class="meta-row"><PrksLinkButton href="#/views">Back to Saved Views</PrksLinkButton></p>
+    <p class="meta-row"><PrksLinkButton href="#/views">{{ t('savedViews.back') }}</PrksLinkButton></p>
   </div>
   <div v-else data-prks-saved-view-not-found>
     <div class="prks-page-header page-header">
-      <h2 class="prks-page-title">Saved View not found.</h2>
+      <h2 class="prks-page-title">{{ t('savedViews.notFound') }}</h2>
     </div>
-    <p class="meta-row"><PrksLinkButton href="#/views">Back to Saved Views</PrksLinkButton></p>
+    <p class="meta-row"><PrksLinkButton href="#/views">{{ t('savedViews.back') }}</PrksLinkButton></p>
   </div>
 </template>

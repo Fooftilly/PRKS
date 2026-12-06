@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { computed, inject, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -42,10 +43,10 @@ const { actionBusy, actionBlocked, withBusy } = useArgumentPendingAction()
 const availability = computed(() => props.projection.availability)
 const argument = computed(() => props.projection.argument)
 const ready = computed(() => availability.value === 'ready' && !!argument.value)
-const kindLabel = computed(() => (argument.value?.kind === 'stance' ? 'Stance' : 'Argument'))
+const kindLabel = computed(() => (argument.value?.kind === 'stance' ? t('arguments.kind.stance') : t('arguments.kind.argument')))
 const mainTextHtml = computed(() => {
   const text = String(argument.value?.main_text || '')
-  return text.trim() ? researchMarkdownHtml(text) : '<p class="meta-row">No main text yet.</p>'
+  return text.trim() ? researchMarkdownHtml(text) : ''
 })
 
 function sourceAuthorsLabel(source: ArgumentSourceRef): string {
@@ -62,8 +63,8 @@ function targetHref(row: { type: string; id: string }): string {
 }
 
 function targetKind(row: { type: string; kind?: string }): string {
-  if (row.type === 'position') return 'Position'
-  return row.kind === 'stance' ? 'Stance' : 'Argument'
+  if (row.type === 'position') return t('arguments.kind.position')
+  return row.kind === 'stance' ? t('arguments.kind.stance') : t('arguments.kind.argument')
 }
 
 function leaveEdit(): void {
@@ -83,9 +84,9 @@ function verdictChoices(selected: string): { id: string; label: string }[] {
 }
 
 function targetKindLabel(row: ArgumentEditorTargetRow): string {
-  if (row.type === 'position') return 'Position'
-  if (row.kind === 'stance') return 'Stance'
-  return 'Argument'
+  if (row.type === 'position') return t('arguments.kind.position')
+  if (row.kind === 'stance') return t('arguments.kind.stance')
+  return t('arguments.kind.argument')
 }
 
 async function onEdit(): Promise<void> {
@@ -218,18 +219,18 @@ watch(
   <div data-prks-argument-detail-view>
     <template v-if="availability === 'unavailable'">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">Argument or Stance not available offline</h2>
+        <h2 class="prks-page-title">{{ t('arguments.detail.unavailable') }}</h2>
       </div>
       <PrksInlineMessage data-prks-role="offline-unavailable">
-        This item is not available offline.
+        {{ t('common.offline.itemUnavailable') }}
       </PrksInlineMessage>
     </template>
     <template v-else-if="availability === 'not-found' || !argument">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">Argument not found.</h2>
+        <h2 class="prks-page-title">{{ t('arguments.detail.notFound') }}</h2>
       </div>
       <p class="meta-row">
-        <PrksLinkButton href="#/arguments">Back to Arguments &amp; Stances</PrksLinkButton>
+        <PrksLinkButton href="#/arguments">{{ t('arguments.detail.back') }}</PrksLinkButton>
       </p>
     </template>
     <template v-else-if="ready && argument">
@@ -242,32 +243,32 @@ watch(
           <div class="page-header__actions">
             <template v-if="editing">
               <PrksButton id="prks-arg-cancel" @click="onCancel">
-                Cancel
+                {{ t('common.action.cancel') }}
               </PrksButton>
             </template>
             <template v-else>
               <PrksButton id="prks-arg-view-graph" @click="onViewGraph">
-                View in graph
+                {{ t('common.action.viewGraph') }}
               </PrksButton>
               <PrksButton
                 id="prks-arg-edit"
                 :data-prks-role="MUTATION_ROLE"
                 :busy="actionBusy('edit')"
                 :disabled="actionBlocked('edit')"
-                busy-label="Editing…"
+                :busy-label="t('common.status.editing')"
                 @click="onEdit"
               >
-                Edit
+                {{ t('common.action.edit') }}
               </PrksButton>
               <PrksButton
                 id="prks-arg-response"
                 :data-prks-role="MUTATION_ROLE"
                 :busy="actionBusy('response')"
                 :disabled="actionBlocked('response')"
-                busy-label="Creating…"
+                :busy-label="t('common.status.creating')"
                 @click="onResponse"
               >
-                New response
+                {{ t('arguments.detail.newResponse') }}
               </PrksButton>
               <PrksButton
                 id="prks-arg-delete"
@@ -276,10 +277,10 @@ watch(
                 :data-prks-role="MUTATION_ROLE"
                 :busy="actionBusy('delete')"
                 :disabled="actionBlocked('delete')"
-                busy-label="Deleting…"
+                :busy-label="t('common.status.deleting')"
                 @click="onDelete"
               >
-                Delete
+                {{ t('common.action.delete') }}
               </PrksButton>
             </template>
           </div>
@@ -287,12 +288,13 @@ watch(
       </div>
       <div v-if="!editing" class="research-entity">
         <section class="research-entity__section" aria-labelledby="prks-arg-text-h">
-          <PrksResearchSectionHead title="Main text" heading-id="prks-arg-text-h" />
-          <div class="research-md" v-html="mainTextHtml"></div>
+          <PrksResearchSectionHead :title="t('arguments.detail.mainText')" heading-id="prks-arg-text-h" />
+          <div v-if="mainTextHtml" class="research-md" v-html="mainTextHtml"></div>
+          <div v-else class="research-md"><p class="meta-row">{{ t('arguments.detail.noMainText') }}</p></div>
         </section>
         <section class="research-entity__section" aria-labelledby="prks-arg-targets-h">
           <PrksResearchSectionHead
-            title="Responds to"
+            :title="t('arguments.detail.respondsTo')"
             heading-id="prks-arg-targets-h"
             :count="argument.targets.length"
           />
@@ -306,14 +308,14 @@ watch(
               :meta="[row.verdict_label || row.verdict_id || ''].filter(Boolean)"
             />
           </div>
-          <p v-else class="meta-row">No targets.</p>
+          <p v-else class="meta-row">{{ t('arguments.detail.noTargets') }}</p>
         </section>
         <section class="research-entity__section" aria-labelledby="prks-arg-sources-h">
           <PrksResearchSectionHead
-            title="Sources"
+            :title="t('arguments.detail.sources')"
             heading-id="prks-arg-sources-h"
             :count="argument.sources.length"
-            sub="Works where this was made or taken."
+            :sub="t('arguments.detail.sourcesHelp')"
           />
           <div v-if="argument.sources.length" class="list-view prks-research-index">
             <PrksResearchRow
@@ -321,14 +323,14 @@ watch(
               :key="row.work_id"
               :href="`#/works/${encodeURIComponent(row.work_id)}`"
               :title="row.work_title || row.work_id"
-              :meta="[sourceAuthorsLabel(row), row.pages ? `pp. ${row.pages}` : ''].filter(Boolean)"
+              :meta="[sourceAuthorsLabel(row), row.pages ? t('arguments.detail.pagesShort', { pages: row.pages }) : ''].filter(Boolean)"
             />
           </div>
-          <p v-else class="meta-row">No sources.</p>
+          <p v-else class="meta-row">{{ t('arguments.detail.noSources') }}</p>
         </section>
         <section class="research-entity__section" aria-labelledby="prks-arg-resp-h">
           <PrksResearchSectionHead
-            title="Responses"
+            :title="t('arguments.detail.responses')"
             heading-id="prks-arg-resp-h"
             :count="argument.responses.length"
           />
@@ -338,15 +340,15 @@ watch(
               :key="row.id"
               :href="`#/arguments/${encodeURIComponent(row.id)}`"
               :title="row.name || row.id"
-              :kind="row.kind === 'stance' ? 'Stance' : 'Argument'"
+              :kind="row.kind === 'stance' ? t('arguments.kind.stance') : t('arguments.kind.argument')"
               :meta="[row.verdict_label || row.verdict_id || ''].filter(Boolean)"
             />
           </div>
-          <p v-else class="meta-row">No responses.</p>
+          <p v-else class="meta-row">{{ t('arguments.detail.noResponses') }}</p>
         </section>
         <section class="research-entity__section" aria-labelledby="prks-arg-mentions-h">
           <PrksResearchSectionHead
-            title="Mentioned in notes"
+            :title="t('arguments.detail.mentions')"
             heading-id="prks-arg-mentions-h"
             :count="argument.mentions.length"
           />
@@ -358,25 +360,25 @@ watch(
               :title="row.title || row.work_id"
             />
           </div>
-          <p v-else class="meta-row">Not mentioned in research notes.</p>
+          <p v-else class="meta-row">{{ t('arguments.detail.noMentions') }}</p>
         </section>
       </div>
       <form v-else-if="draft" id="prks-arg-form" class="prks-arg-form form-pane" @submit.prevent="onSave">
-        <PrksField v-slot="{ labelledBy, describedBy }" label="Name" for-id="prks-arg-name">
+        <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.name')" for-id="prks-arg-name">
           <input id="prks-arg-name" v-model="draft.name" type="text" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
         </PrksField>
-        <PrksField v-slot="{ labelledBy, describedBy }" label="Kind" for-id="prks-arg-kind">
+        <PrksField v-slot="{ labelledBy, describedBy }" :label="t('arguments.form.kind')" for-id="prks-arg-kind">
           <select id="prks-arg-kind" v-model="draft.kind" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
-            <option value="argument">Argument</option>
-            <option value="stance">Stance</option>
+            <option value="argument">{{ t('arguments.kind.argument') }}</option>
+            <option value="stance">{{ t('arguments.kind.stance') }}</option>
           </select>
         </PrksField>
-        <PrksField v-slot="{ labelledBy, describedBy }" label="Main text" for-id="prks-arg-text">
+        <PrksField v-slot="{ labelledBy, describedBy }" :label="t('arguments.detail.mainText')" for-id="prks-arg-text">
           <textarea id="prks-arg-text" v-model="draft.main_text" class="textarea-md" rows="8" :aria-labelledby="labelledBy" :aria-describedby="describedBy"></textarea>
         </PrksField>
-        <h3>Responds to</h3>
+        <h3>{{ t('arguments.detail.respondsTo') }}</h3>
         <div id="prks-arg-targets">
-          <p v-if="!draft.targets.length" class="meta-row">None yet.</p>
+          <p v-if="!draft.targets.length" class="meta-row">{{ t('common.noneYet') }}</p>
           <div v-for="row in draft.targets" :key="row.rowKey" class="prks-arg-row">
             <span class="prks-research-row__kicker">{{ targetKindLabel(row) }}</span>
             <PrksButton
@@ -384,17 +386,17 @@ watch(
               data-pick="target"
               :busy="actionBusy(`target:${row.rowKey}`)"
               :disabled="actionBlocked(`target:${row.rowKey}`)"
-              busy-label="Choosing…"
+              :busy-label="t('common.status.choosing')"
               @click="repaintTarget(row)"
             >
-              {{ row.name || row.id || 'Choose…' }}
+              {{ row.name || row.id || t('arguments.form.choose') }}
             </PrksButton>
-            <label class="form-field-label" :for="`prks-arg-verdict-${row.rowKey}`">Verdict</label>
+            <label class="form-field-label" :for="`prks-arg-verdict-${row.rowKey}`">{{ t('arguments.form.verdict') }}</label>
             <select
               :id="`prks-arg-verdict-${row.rowKey}`"
               v-model="row.verdict_id"
               data-field="verdict"
-              aria-label="Verdict"
+              :aria-label="t('arguments.form.verdict')"
             >
               <option v-for="choice in verdictChoices(row.verdict_id)" :key="choice.id" :value="choice.id">
                 {{ choice.label }}
@@ -405,7 +407,7 @@ watch(
               data-remove="target"
               @click="removeTarget(row.rowKey)"
             >
-              Remove
+              {{ t('common.action.remove') }}
             </PrksButton>
           </div>
         </div>
@@ -414,40 +416,40 @@ watch(
           size="sm"
           :busy="actionBusy('add-target')"
           :disabled="actionBlocked('add-target')"
-          busy-label="Adding…"
+          :busy-label="t('common.status.adding')"
           @click="addTarget"
         >
-          Add target
+          {{ t('arguments.form.addTarget') }}
         </PrksButton>
-        <h3>Sources</h3>
-        <p class="meta-row">Works where this was made or taken.</p>
+        <h3>{{ t('arguments.detail.sources') }}</h3>
+        <p class="meta-row">{{ t('arguments.detail.sourcesHelp') }}</p>
         <div id="prks-arg-sources">
-          <p v-if="!draft.sources.length" class="meta-row">None yet.</p>
+          <p v-if="!draft.sources.length" class="meta-row">{{ t('common.noneYet') }}</p>
           <div v-for="row in draft.sources" :key="row.rowKey" class="prks-arg-row">
             <PrksButton
               class="prks-arg-rel__pick"
               data-pick="source"
               :busy="actionBusy(`source:${row.rowKey}`)"
               :disabled="actionBlocked(`source:${row.rowKey}`)"
-              busy-label="Choosing…"
+              :busy-label="t('common.status.choosing')"
               @click="repaintSource(row)"
             >
-              {{ row.work_title || row.work_id || 'Choose a work…' }}
+              {{ row.work_title || row.work_id || t('arguments.form.chooseWork') }}
             </PrksButton>
             <input
               v-model="row.pages"
               type="text"
               data-field="pages"
-              placeholder="pages"
+              :placeholder="t('arguments.form.pagesPlaceholder')"
               maxlength="100"
-              aria-label="Pages"
+              :aria-label="t('arguments.form.pages')"
             >
             <PrksButton
               variant="ghost"
               data-remove="source"
               @click="removeSource(row.rowKey)"
             >
-              Remove
+              {{ t('common.action.remove') }}
             </PrksButton>
           </div>
         </div>
@@ -456,14 +458,14 @@ watch(
           size="sm"
           :busy="actionBusy('add-source')"
           :disabled="actionBlocked('add-source')"
-          busy-label="Adding…"
+          :busy-label="t('common.status.adding')"
           @click="addSource"
         >
-          Add source
+          {{ t('arguments.form.addSource') }}
         </PrksButton>
         <p class="prks-arg-form__actions">
-          <PrksButton type="submit" variant="primary" :busy="actionBusy('save')" busy-label="Saving…">
-            Save
+          <PrksButton type="submit" variant="primary" :busy="actionBusy('save')" :busy-label="t('common.status.saving')">
+            {{ t('common.action.save') }}
           </PrksButton>
         </p>
       </form>

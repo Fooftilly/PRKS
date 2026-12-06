@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { computed, inject, onMounted, onUpdated, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
@@ -38,12 +39,12 @@ watch([() => group.value?.id || '', editing], () => {
 })
 const parentHint = computed(() =>
   typeof window.prksHintBtnHtml === 'function'
-    ? window.prksHintBtnHtml('group-edit-parent', 'About parent group', 'group-sidebar__hint-btn')
+    ? window.prksHintBtnHtml('group-edit-parent', t('personGroups.detail.parentHint'), 'group-sidebar__hint-btn')
     : '',
 )
 
 function memberName(member: PersonGroupMemberItem): string {
-  return `${member.firstName} ${member.lastName}`.trim() || 'Person'
+  return `${member.firstName} ${member.lastName}`.trim() || t('people.index.person')
 }
 
 function personHref(id: string): string {
@@ -77,7 +78,7 @@ function viewStill(groupId: string, session: number): boolean {
 
 function report(result: PersonGroupSaveResult | undefined, groupId: string, session: number): void {
   if (!result || result.ok || result.quiet || !viewStill(groupId, session)) return
-  status.value = { kind: result.kind ?? 'error', message: result.message || 'Could not save this group.' }
+  status.value = { kind: result.kind ?? 'error', message: result.message || (() => t('personGroups.detail.couldNotSave')) }
 }
 
 async function onSave(): Promise<void> {
@@ -90,7 +91,7 @@ async function onSave(): Promise<void> {
   const draft = readDraft(root)
   const busy = window.prksSetButtonBusy
   status.value = null
-  if (typeof busy === 'function') busy(btn, true, { busyLabel: 'Saving…' })
+  if (typeof busy === 'function') busy(btn, true, { busyLabel: t('common.status.saving') })
   try {
     const result = await intents.save(current.id, draft, baseline, session)
     report(result, current.id, session)
@@ -164,15 +165,15 @@ onUpdated(stampEditor)
   <div ref="rootEl" data-prks-person-group-detail-view>
     <template v-if="unavailable">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">Group not available offline</h2>
+        <h2 class="prks-page-title">{{ t('personGroups.detail.unavailable') }}</h2>
       </div>
-      <PrksInlineMessage data-prks-role="offline-unavailable">This item is not available offline.</PrksInlineMessage>
+      <PrksInlineMessage data-prks-role="offline-unavailable">{{ t('common.offline.itemUnavailable') }}</PrksInlineMessage>
     </template>
     <template v-else-if="notFound">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">Group not found</h2>
+        <h2 class="prks-page-title">{{ t('personGroups.detail.notFound') }}</h2>
       </div>
-      <p class="meta-row"><a href="#/people/groups" class="route-sidebar__link">Back to groups</a></p>
+      <p class="meta-row"><a href="#/people/groups" class="route-sidebar__link">{{ t('personGroups.detail.back') }}</a></p>
     </template>
     <template v-else-if="group">
       <div class="prks-page-header page-header page-header--split">
@@ -182,7 +183,7 @@ onUpdated(stampEditor)
         </h2>
       </div>
       <p class="meta-row meta-row--lede">
-        <a href="#/people/groups" class="route-sidebar__link">All groups</a>
+        <a href="#/people/groups" class="route-sidebar__link">{{ t('personGroups.detail.all') }}</a>
         <template v-if="group.parent">
           <span aria-hidden="true"> › </span>
           <a :href="groupHref(group.parent.id)" class="route-sidebar__link">{{ group.parent.name }}</a>
@@ -194,22 +195,22 @@ onUpdated(stampEditor)
       >
         <div class="doc-content">
           <div v-if="editing" class="group-sidebar-pane group-sidebar-pane--edit">
-            <h3 class="group-sidebar__title">Edit group</h3>
+            <h3 class="group-sidebar__title">{{ t('personGroups.detail.edit') }}</h3>
             <div class="form-pane group-sidebar-form">
               <section class="group-sidebar-form__section">
-                <h4>Identity</h4>
-                <PrksField v-slot="{ labelledBy, describedBy }" label="Name" for-id="gd-name">
+                <h4>{{ t('personGroups.detail.identity') }}</h4>
+                <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.name')" for-id="gd-name">
                   <input id="gd-name" type="text"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
                 </PrksField>
               </section>
               <section class="group-sidebar-form__section">
-                <h4>Hierarchy</h4>
+                <h4>{{ t('personGroups.detail.hierarchy') }}</h4>
                 <div class="group-sidebar__label-with-hint">
-                  <label for="gd-parent-search" class="group-sidebar__label-text">Parent group</label>
+                  <label for="gd-parent-search" class="group-sidebar__label-text">{{ t('personGroups.detail.parentGroup') }}</label>
                   <span v-if="parentHint" v-html="parentHint"></span>
                 </div>
                 <p class="meta-row">
-                  Choose an existing Group, leave blank for top-level, or type a new name to create a parent when saving.
+                  {{ t('personGroups.detail.parentHelp') }}
                 </p>
                 <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
                   <div class="tag-add-shell__field">
@@ -217,9 +218,9 @@ onUpdated(stampEditor)
                       id="gd-parent-search"
                       type="text"
                       class="tag-add-shell__input"
-                      placeholder="Search or type a new parent name…"
+                      :placeholder="t('personGroups.detail.parentSearch')"
                       autocomplete="off"
-                      aria-label="Search parent group"
+                      :aria-label="t('personGroups.detail.parentSearchLabel')"
                     />
                   </div>
                   <input id="gd-parent-id" type="hidden" value="" />
@@ -227,55 +228,55 @@ onUpdated(stampEditor)
                 </div>
               </section>
               <section class="group-sidebar-form__section">
-                <h4>Description</h4>
-                <label for="gd-description" class="sr-only">Description</label>
+                <h4>{{ t('personGroups.detail.description') }}</h4>
+                <label for="gd-description" class="sr-only">{{ t('personGroups.detail.description') }}</label>
                 <textarea id="gd-description" class="prks-textarea prks-textarea--short"></textarea>
               </section>
             </div>
             <div class="form-actions prks-form-actions--split group-sidebar__sticky-actions">
-              <PrksButton data-prks-group-edit-cancel @click="onCancel">Cancel</PrksButton>
-              <PrksButton id="gd-save-btn" variant="primary">Save changes</PrksButton>
+              <PrksButton data-prks-group-edit-cancel @click="onCancel">{{ t('common.action.cancel') }}</PrksButton>
+              <PrksButton id="gd-save-btn" variant="primary">{{ t('personGroups.detail.saveChanges') }}</PrksButton>
             </div>
             <PrksEditStatus id="gd-edit-status" data-prks-role="group-edit-status" :status="status" />
             <details class="group-sidebar__advanced">
-              <summary>Advanced</summary>
+              <summary>{{ t('personGroups.detail.advanced') }}</summary>
               <PrksButton
                 id="gd-delete-btn"
                 variant="danger"
                 class="group-sidebar__delete"
                 :busy="actionBusy('delete')"
-                busy-label="Deleting…"
+                :busy-label="t('common.status.deleting')"
               >
-                Delete group
+                {{ t('personGroups.detail.delete') }}
               </PrksButton>
             </details>
           </div>
           <section v-else class="group-detail__section" aria-labelledby="group-description-heading">
-            <h3 id="group-description-heading">Description</h3>
-            <p class="group-detail__description">{{ description || 'No description yet.' }}</p>
+            <h3 id="group-description-heading">{{ t('personGroups.detail.description') }}</h3>
+            <p class="group-detail__description">{{ description || t('personGroups.detail.noDescription') }}</p>
           </section>
           <section class="group-detail__section" aria-labelledby="group-hierarchy-heading">
-            <h3 id="group-hierarchy-heading">Hierarchy</h3>
+            <h3 id="group-hierarchy-heading">{{ t('personGroups.detail.hierarchy') }}</h3>
             <div class="group-detail__relationship">
-              <span>Parent</span>
+              <span>{{ t('personGroups.detail.parent') }}</span>
               <span>
                 <a v-if="group.parent" :href="groupHref(group.parent.id)" class="route-sidebar__link">{{ group.parent.name }}</a>
-                <template v-else>Top-level group</template>
+                <template v-else>{{ t('personGroups.detail.topLevel') }}</template>
               </span>
             </div>
             <div class="group-detail__relationship">
-              <span>Subgroups · {{ group.children.length }}</span>
+              <span>{{ t('personGroups.detail.subgroups', { count: group.children.length }) }}</span>
               <ul v-if="group.children.length" class="person-link-list group-detail__relationship-list">
                 <li v-for="child in group.children" :key="child.id">
                   <a :href="groupHref(child.id)" class="route-sidebar__link">{{ child.name }}</a>
                 </li>
               </ul>
-              <span v-else class="meta-row">No subgroups.</span>
+              <span v-else class="meta-row">{{ t('personGroups.detail.noSubgroups') }}</span>
             </div>
           </section>
           <section class="group-detail__section group-detail__members" aria-labelledby="group-members-heading">
             <div class="group-detail__section-head">
-              <h3 id="group-members-heading">Members</h3>
+              <h3 id="group-members-heading">{{ t('personGroups.detail.members') }}</h3>
               <span class="group-detail__count">{{ group.members.length }}</span>
               <PrksButton
                 size="sm"
@@ -283,11 +284,11 @@ onUpdated(stampEditor)
                 :data-prks-role="membersEditing ? undefined : 'group-mutation-control'"
                 @click="onToggleMembers"
               >
-                {{ membersEditing ? 'Done' : 'Manage members' }}
+                {{ membersEditing ? t('common.action.done') : t('personGroups.detail.manageMembers') }}
               </PrksButton>
             </div>
             <div v-if="membersEditing" class="group-detail__member-add">
-              <p class="tag-add-field__caption">Add a person</p>
+              <p class="tag-add-field__caption">{{ t('personGroups.detail.addPerson') }}</p>
               <div class="tag-add-shell combobox-container">
                 <input id="group-add-member-id" type="hidden" value="" />
                 <div class="tag-add-shell__field">
@@ -295,15 +296,15 @@ onUpdated(stampEditor)
                     id="group-add-member-search"
                     type="text"
                     class="tag-add-shell__input"
-                    placeholder="Search by name, alias, group, or role…"
+                    :placeholder="t('personGroups.detail.memberSearch')"
                     maxlength="200"
                     autocomplete="off"
-                    aria-label="Search person to add to group"
+                    :aria-label="t('personGroups.detail.memberSearchLabel')"
                   />
                 </div>
                 <div id="group-add-member-results" class="combobox-results combobox-results--tag-panel hidden"></div>
               </div>
-              <PrksButton id="group-add-member-btn" variant="primary">Add to group</PrksButton>
+              <PrksButton id="group-add-member-btn" variant="primary">{{ t('personGroups.detail.addToGroup') }}</PrksButton>
             </div>
             <div
               v-if="group.members.length"
@@ -324,8 +325,8 @@ onUpdated(stampEditor)
                     type="button"
                     class="prks-people-list__remove"
                     :data-remove-member="member.id"
-                    aria-label="Remove from group"
-                    title="Remove from group"
+                    :aria-label="t('personGroups.detail.removeFromGroup')"
+                    :title="t('personGroups.detail.removeFromGroup')"
                   >
                     &times;
                   </button>
@@ -341,7 +342,7 @@ onUpdated(stampEditor)
                 </div>
               </div>
             </div>
-            <p v-else class="meta-row">No members in this group yet.</p>
+            <p v-else class="meta-row">{{ t('personGroups.detail.noMembers') }}</p>
           </section>
         </div>
       </div>

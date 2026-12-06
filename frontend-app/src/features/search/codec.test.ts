@@ -29,7 +29,7 @@ describe('search query codec', () => {
         expect(parsed.message).toBe(MESSAGE)
       }
     }
-    expect(SEARCH_UNSAVABLE_MESSAGE).toBe(MESSAGE)
+    expect(SEARCH_UNSAVABLE_MESSAGE()).toBe(MESSAGE)
   })
 
   it('accepts a trimmed all-fields search', () => {

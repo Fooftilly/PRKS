@@ -1,3 +1,5 @@
+import { setSourceMessages } from './index'
+import { englishMessages } from './english'
 import { installLocaleReactivity } from './vue'
 import { bundledCatalogs } from './catalog'
 import { createI18nRuntime } from './runtime'
@@ -11,4 +13,5 @@ window.prksI18n = createI18nRuntime({
   },
 })
 
+setSourceMessages(englishMessages())
 installLocaleReactivity()

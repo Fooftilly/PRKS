@@ -1,3 +1,4 @@
+import { t, type LiveText } from '../../i18n'
 import {
   savedViewActionMessage as actionMessage,
   savedViewRecords,
@@ -19,7 +20,7 @@ export interface SavedViewIntentOwner {
 export type SavedViewActionOutcome =
   | { status: 'success' }
   | { status: 'quiet' }
-  | { status: 'error'; message: string }
+  | { status: 'error'; message: LiveText }
 
 export interface SavedViewIntents {
   /** Detail. Opens the shared modal with this owner's record. */
@@ -34,8 +35,8 @@ export interface SavedViewIntents {
   openSearch(): void
 }
 
-const EDIT_FAILURE = 'Could not open Saved View.'
-const DELETE_FAILURE = 'Could not delete Saved View.'
+const EDIT_FAILURE: LiveText = () => t('savedViews.error.edit')
+const DELETE_FAILURE: LiveText = () => t('savedViews.error.delete')
 
 function quiet(): SavedViewActionOutcome {
   return { status: 'quiet' }
@@ -45,8 +46,14 @@ function success(): SavedViewActionOutcome {
   return { status: 'success' }
 }
 
-function failure(message: string): SavedViewActionOutcome {
+function failure(message: LiveText): SavedViewActionOutcome {
   return { status: 'error', message }
+}
+
+/** The server's explanation as sent; otherwise `fallback`, resolved at render. */
+function refusal(err: unknown, fallback: LiveText): LiveText {
+  const explained = actionMessage(err, '')
+  return explained ? () => explained : fallback
 }
 
 export const SAVED_VIEW_ENTITY = 'savedView'
@@ -72,9 +79,9 @@ function confirmDelete(): Promise<boolean> {
   const confirm = window.prksConfirmDestructive
   if (typeof confirm !== 'function') return Promise.resolve(false)
   return confirm({
-    title: 'Delete Saved View?',
-    message: 'Deleting this Saved View will not delete any files.',
-    confirmLabel: 'Delete Saved View',
+    title: t('savedViews.deleteConfirm.title'),
+    message: t('savedViews.deleteConfirm.message'),
+    confirmLabel: t('savedViews.deleteView'),
   })
 }
 
@@ -96,7 +103,7 @@ export function browserSavedViewIntents(
       await records.remove(viewId)
     } catch (err) {
       if (err instanceof SavedViewOfflineRefusal || !still()) return quiet()
-      return failure(actionMessage(err, DELETE_FAILURE))
+      return failure(refusal(err, DELETE_FAILURE))
     }
     return still() ? success() : quiet()
   }
@@ -127,7 +134,7 @@ export function browserSavedViewIntents(
       try {
         view = await records.get(viewId)
       } catch (err) {
-        return still() ? failure(actionMessage(err, EDIT_FAILURE)) : quiet()
+        return still() ? failure(refusal(err, EDIT_FAILURE)) : quiet()
       }
       if (!still()) return quiet()
       if (!view) return failure(EDIT_FAILURE)

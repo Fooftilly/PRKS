@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { useDebounceFn } from '@vueuse/core'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -83,7 +84,7 @@ const hasCollapsible = computed(() => treeView.value.hasCollapsible)
 
 const expandAllCollapsed = computed(() => treeView.value.allCollapsed)
 
-const expandToggleLabel = computed(() => (expandAllCollapsed.value ? 'Expand all' : 'Collapse all'))
+const expandToggleLabel = computed(() => (expandAllCollapsed.value ? t('common.expandAll') : t('common.collapseAll')))
 
 const foldersActive = computed(() => activeTab.value !== 'recently-added')
 
@@ -411,17 +412,17 @@ onBeforeUnmount(() => {
   <div ref="rootEl" class="prks-folder-library" data-prks-folder-library-view>
     <template v-if="unavailable">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">Folders not available offline</h2>
+        <h2 class="prks-page-title">{{ t('folders.library.unavailable') }}</h2>
       </div>
       <PrksInlineMessage data-prks-role="offline-unavailable">
-        This list has not been cached on this device.
+        {{ t('common.offline.listNotCached') }}
       </PrksInlineMessage>
     </template>
     <template v-else>
       <div class="prks-page-header page-header prks-folder-library__header">
-        <h2 class="prks-page-title">Folder Library</h2>
+        <h2 class="prks-page-title">{{ t('folders.library.title') }}</h2>
         <div data-prks-role="folder-library-glance-host">
-          <p v-if="glanceParts.length" class="prks-page-summary" aria-label="Library at a glance">
+          <p v-if="glanceParts.length" class="prks-page-summary" :aria-label="t('folders.library.glance')">
             <template v-for="(part, index) in glanceParts" :key="`${part.text}:${index}`">
               <span v-if="index > 0" class="prks-summary-sep" aria-hidden="true"> · </span>
               <a v-if="part.href" class="prks-summary-link" :href="part.href">{{ part.text }}</a>
@@ -430,7 +431,7 @@ onBeforeUnmount(() => {
           </p>
         </div>
       </div>
-      <div class="tabs prks-folder-library__tabs" role="tablist" aria-label="Folder library views">
+      <div class="tabs prks-folder-library__tabs" role="tablist" :aria-label="t('folders.library.views')">
         <button
           type="button"
           class="tab-btn prks-tab prks-folder-library__tab-btn"
@@ -440,7 +441,7 @@ onBeforeUnmount(() => {
           :aria-selected="foldersActive ? 'true' : 'false'"
           @click="setActiveTab('folders')"
         >
-          Folders
+          {{ t('folders.library.tabFolders') }}
         </button>
         <button
           type="button"
@@ -451,7 +452,7 @@ onBeforeUnmount(() => {
           :aria-selected="!foldersActive ? 'true' : 'false'"
           @click="setActiveTab('recently-added')"
         >
-          Recently added
+          {{ t('folders.library.tabRecent') }}
         </button>
       </div>
       <div class="prks-folder-library__folders-toolbar" :class="{ 'is-hidden': !foldersActive }">
@@ -463,18 +464,18 @@ onBeforeUnmount(() => {
               v-model="folderFilter"
               type="text"
               class="tag-add-shell__input"
-              placeholder="Search folders…"
+              :placeholder="t('folders.library.searchFolders')"
               maxlength="300"
               autocomplete="off"
-              aria-label="Filter folders"
+              :aria-label="t('folders.library.filterFolders')"
             >
             <button
               v-show="folderFilter.trim()"
               type="button"
               class="tag-add-shell__clear"
               id="prks-folder-library-search-clear"
-              aria-label="Clear search"
-              title="Clear search"
+              :aria-label="t('common.clearSearch')"
+              :title="t('common.clearSearch')"
               @click="onFolderSearchClear"
             >
               &times;
@@ -505,18 +506,18 @@ onBeforeUnmount(() => {
               v-model="filesFilter"
               type="text"
               class="tag-add-shell__input"
-              placeholder="Search files…"
+              :placeholder="t('folders.library.searchFiles')"
               maxlength="300"
               autocomplete="off"
-              aria-label="Filter recently added files"
+              :aria-label="t('folders.library.filterFiles')"
             >
             <button
               v-show="filesFilter.trim()"
               type="button"
               class="tag-add-shell__clear"
               id="prks-folder-library-files-search-clear"
-              aria-label="Clear search"
-              title="Clear search"
+              :aria-label="t('common.clearSearch')"
+              :title="t('common.clearSearch')"
               @click="onFilesSearchClear"
             >
               &times;

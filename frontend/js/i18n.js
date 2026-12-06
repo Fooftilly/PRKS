@@ -22,6 +22,124 @@ SOFTWARE. */
 var prksI18nRuntime = (function() {
 	// src/i18n/catalog.ts
 	var files = /* #__PURE__ */ Object.assign({
+		"./locales/en/aliases.json": {
+			aliases: "Aliases",
+			editFor: "Edit aliases for {{name}}",
+			canonical: "Canonical name: {{name}}",
+			none: "No aliases yet.",
+			remove: "Remove alias",
+			"new": "New alias",
+			newPlaceholder: "New alias…",
+			add: "Add alias",
+			error: {
+				"add": "Could not add alias.",
+				"remove": "Could not remove alias."
+			}
+		},
+		"./locales/en/arguments.json": {
+			kind: {
+				"argument": "Argument",
+				"stance": "Stance",
+				"position": "Position",
+				"work": "Work"
+			},
+			index: {
+				"title": "Arguments & Stances",
+				"unavailable": "Arguments & Stances not available offline",
+				"newArgument": "New Argument",
+				"newStance": "New Stance",
+				"kindTabs": "Argument kind",
+				"tabArguments": "Arguments",
+				"tabStances": "Stances",
+				"search": "Search arguments and stances…",
+				"scope": {
+					"all": "Arguments or Stances",
+					"argument": "Arguments",
+					"stance": "Stances"
+				},
+				"empty": {
+					"all": "No Arguments or Stances yet.",
+					"argument": "No Arguments yet.",
+					"stance": "No Stances yet."
+				},
+				"noMatch": {
+					"all": "No Arguments or Stances match “{{query}}”.",
+					"argument": "No Arguments match “{{query}}”.",
+					"stance": "No Stances match “{{query}}”."
+				}
+			},
+			detail: {
+				"unavailable": "Argument or Stance not available offline",
+				"notFound": "Argument not found.",
+				"back": "Back to Arguments & Stances",
+				"newResponse": "New response",
+				"mainText": "Main text",
+				"noMainText": "No main text yet.",
+				"respondsTo": "Responds to",
+				"noTargets": "No targets.",
+				"sources": "Sources",
+				"sourcesHelp": "Works where this was made or taken.",
+				"noSources": "No sources.",
+				"responses": "Responses",
+				"noResponses": "No responses.",
+				"mentions": "Mentioned in notes",
+				"noMentions": "Not mentioned in research notes.",
+				"pagesShort": "pp. {{pages}}"
+			},
+			form: {
+				"kind": "Kind",
+				"choose": "Choose…",
+				"verdict": "Verdict",
+				"addTarget": "Add target",
+				"chooseWork": "Choose a work…",
+				"pagesPlaceholder": "pages",
+				"pages": "Pages",
+				"addSource": "Add source"
+			},
+			dialog: {
+				"create": "Create",
+				"newResponse": "New response argument",
+				"deleteTitle": {
+					"argument": "Delete Argument?",
+					"stance": "Delete Stance?"
+				},
+				"deleteConfirm": {
+					"argument": "Delete Argument",
+					"stance": "Delete Stance"
+				},
+				"deleteMessage": "Remove note references and incoming responses first if deletion is blocked.",
+				"couldNotCreate": {
+					"argument": "Could not create Argument",
+					"stance": "Could not create Stance"
+				},
+				"couldNotCreateFallback": {
+					"argument": "Could not create this Argument.",
+					"stance": "Could not create this Stance."
+				},
+				"couldNotCreateResponse": "Could not create response",
+				"couldNotCreateResponseFallback": "Could not create this response.",
+				"cannotDelete": "Cannot delete",
+				"couldNotDelete": "Could not delete Argument.",
+				"pickTarget": "Responds to",
+				"pickSource": "Source work"
+			}
+		},
+		"./locales/en/citations.json": {
+			heading: "Citation",
+			copy: "Copy citation",
+			failed: "The citation could not be shown. It needs a connection to PRKS.",
+			formatting: "Formatting…",
+			importedStyle: "Imported style",
+			style: {
+				"apa": "APA (7th edition)",
+				"chicagoAuthorDate": "Chicago author-date (18th edition)",
+				"chicagoNotes": "Chicago notes and bibliography (18th edition)",
+				"mla": "MLA (9th edition)",
+				"harvard": "Harvard (Cite Them Right, 12th edition)",
+				"ieee": "IEEE",
+				"vancouver": "Vancouver (NLM)"
+			}
+		},
 		"./locales/en/common.json": {
 			workStatus: {
 				"notStarted": "Not Started",
@@ -43,12 +161,33 @@ var prksI18nRuntime = (function() {
 				"back": "Back",
 				"cancel": "Cancel",
 				"remove": "Remove",
-				"done": "Done"
+				"done": "Done",
+				"edit": "Edit",
+				"delete": "Delete",
+				"save": "Save",
+				"import": "Import",
+				"refresh": "Refresh",
+				"loadMore": "Load more",
+				"rename": "Rename",
+				"viewGraph": "View in graph",
+				"archive": "Archive",
+				"restore": "Restore",
+				"duplicate": "Duplicate",
+				"update": "Update"
 			},
 			status: {
 				"loading": "Loading…",
 				"copied": "Copied",
-				"copyFailed": "Copy failed"
+				"copyFailed": "Copy failed",
+				"saving": "Saving…",
+				"editing": "Editing…",
+				"creating": "Creating…",
+				"deleting": "Deleting…",
+				"adding": "Adding…",
+				"choosing": "Choosing…",
+				"working": "Working…",
+				"uploading": "Uploading…",
+				"removing": "Removing…"
 			},
 			dialogTitle: {
 				"error": "Error",
@@ -78,7 +217,23 @@ var prksI18nRuntime = (function() {
 			noResults: "No results found",
 			countSet: "{{count}} set",
 			required: "Required",
-			unnamedPerson: "Unnamed person"
+			unnamedPerson: "Unnamed person",
+			offline: {
+				"itemUnavailable": "This item is not available offline.",
+				"listNotCached": "This list has not been cached on this device."
+			},
+			clearSearch: "Clear search",
+			noneYet: "None yet.",
+			filterAll: "All",
+			untitled: "Untitled",
+			kind: {
+				"concept": "Concept",
+				"position": "Position"
+			},
+			expandAll: "Expand all",
+			collapseAll: "Collapse all",
+			requestFailed: "PRKS could not complete the request.",
+			unreadableAnswer: "PRKS answered in a form this page cannot read."
 		},
 		"./locales/en/components.json": {
 			editStatus: {
@@ -125,6 +280,79 @@ var prksI18nRuntime = (function() {
 				"saveError": "Save error",
 				"saving": "Saving",
 				"drafting": "Drafting"
+			},
+			refusedChanges: {
+				"notSaved": "Not saved",
+				"more_one": "{{count}} more change was not saved.",
+				"more_other": "{{count}} more changes were not saved.",
+				"review": "Review in Diagnostics"
+			}
+		},
+		"./locales/en/concepts.json": {
+			index: {
+				"unavailable": "Concepts not available offline",
+				"title": "Concepts",
+				"new": "New Concept",
+				"search": "Search concepts…",
+				"empty": "No Concepts yet.",
+				"autoHint": "Concepts are also created automatically when you type {{syntax}} in research notes.",
+				"noMatch": "No Concepts match “{{query}}”."
+			},
+			row: {
+				"parent": "Parent: {{names}}",
+				"topLevel": "Top-level concept",
+				"subconcepts_one": "{{count}} subconcept",
+				"subconcepts_other": "{{count}} subconcepts",
+				"mentions_one": "{{count}} note mention",
+				"mentions_other": "{{count}} note mentions"
+			},
+			detail: {
+				"unavailable": "Concept not available offline",
+				"notFound": "Concept not found.",
+				"back": "Back to Concepts",
+				"definition": "Definition",
+				"noDefinition": "No definition yet.",
+				"aliases": "Search keys / aliases",
+				"aliasCount_one": "{{count}} alias",
+				"aliasCount_other": "{{count}} aliases",
+				"noAliases": "No aliases.",
+				"parents": "Parent concepts",
+				"parentCount_one": "{{count}} parent",
+				"parentCount_other": "{{count}} parents",
+				"topLevel": "Top-level concept.",
+				"subconcepts": "Subconcepts",
+				"noSubconcepts": "No subconcepts.",
+				"mentions": "Mentioned in research notes",
+				"noMentions": "No research-note references."
+			},
+			notice: {
+				"definition": "Not saved: this definition changed in another tab or on another device after you started editing. It now reads: {{current}}. Your text is below. Save replaces the current definition with it; Cancel keeps the current definition.",
+				"quoted": "“{{text}}”",
+				"empty": "(empty)",
+				"none": "(none)",
+				"aliases": "Not saved: this concept name or its aliases changed in another tab or on another device after you started editing. The current name is “{{name}}”; current aliases: {{aliases}}. Your aliases are below. Save again deliberately replaces the current alias list; Cancel keeps the latest aliases, including any old-name alias added by Rename.",
+				"nameAndAliases": "Not saved: this concept name and its aliases changed in another tab or on another device after you started editing. The current name is “{{name}}”; current aliases: {{aliases}}. Your name is below. Save renames the concept to it deliberately and keeps the current aliases; Cancel keeps the current name.",
+				"aliasesOnly": "Not saved: this concept’s aliases changed in another tab or on another device after you started editing. The current name is “{{name}}”; current aliases: {{aliases}}. Your name is below. Save renames the concept to it deliberately and keeps the current aliases; Cancel keeps the current name.",
+				"name": "Not saved: this concept name changed in another tab or on another device after you started editing. The current name is “{{name}}”. Your name is below. Save renames the concept to it deliberately; Cancel keeps the current name.",
+				"other": "Not saved: this concept changed in another tab or on another device after you started editing. The current name is “{{name}}”. Your name is below. Save renames the concept to it deliberately; Cancel keeps the current name."
+			},
+			dialog: {
+				"couldNotRename": "Could not rename",
+				"renameTitle": "Rename Concept",
+				"deleteTitle": "Delete Concept?",
+				"deleteMessage": "Delete this Concept? Notes that still mention it will recreate a similarly named Concept on save.",
+				"stillReferenced": "This Concept is still referenced in research notes. Remove or replace those references before deleting it.",
+				"couldNotDelete": "Could not delete Concept.",
+				"cannotDelete": "Cannot delete Concept",
+				"couldNotEditDefinition": "Could not edit the definition",
+				"markdown": "Markdown",
+				"couldNotSaveDefinition": "Could not save the definition",
+				"couldNotEditAliases": "Could not edit these aliases",
+				"aliasHint": "One alias per line",
+				"couldNotSaveAliases": "Could not save these aliases",
+				"parentHint": "Parent Concept IDs, comma-separated",
+				"couldNotSaveParents": "Could not save these parents",
+				"offline": "This concept cannot be edited offline yet. Open it once while connected to PRKS so its synchronization state is prepared."
 			}
 		},
 		"./locales/en/createForms.json": {
@@ -213,9 +441,9 @@ var prksI18nRuntime = (function() {
 				"rule": {
 					"names": "`first_name`, `last_name`, `aliases`: plain text strings. Middle names should be placed in `first_name` field.",
 					"about": "`about`: MUST review and update when filling this template; DO NOT leave unchanged or empty if you are enriching other fields and reliable sources exist. Short encyclopedic biography for person cards and search (About / expertise). Include who they are, time period, field/domain, 2–4 main ideas/works/contributions, and why they are notable. DO NOT put birth year, death year, or lifespan dates in `about`; use `birth_date` and `death_date` only. Neutral third-person prose, complete sentences, plain text only (JSON string; optional blank line between paragraphs as `\\n\\n`). No Markdown, bullet lists, or URLs (use `link_*` and `links_other`). Target ~80–500 words (~400–2500 characters); avoid one-liners and essay-length dumps. Synthesize from Wikipedia, SEP, IEP, or provided links; do not invent facts. If existing text is present, improve or expand it rather than skipping this field.",
-					"dates": "`birth_date`, `death_date`: plain date strings only — never prose, never `BC`, `BCE`, or `AD` suffixes. Allowed: (1) AD year-only positive `yyyy`, e.g. `1903`. (2) BC year-only: leading minus + BC year digits, e.g. source says 428 BC → `-428` (same for 384 BC → `-384`). (3) Full date `dd/mm/yyyy`; BC uses negative year in last segment, e.g. 15 March 384 BC → `15/03/-384`; AD e.g. `20/02/2001`. Wrong: `384 BC`, `428 BCE`, `-384 BC`, `born 428 BC`. Use day and month only if source states them; else year-only. Unknown date → `\"\"`.",
+					"dates": "`birth_date`, `death_date`: plain date strings only — never prose, never `\"BC\"`, `\"BCE\"`, or `\"AD\"` suffixes. Allowed: (1) AD year-only positive `yyyy`, e.g. `\"1903\"`. (2) BC year-only: leading minus + BC year digits, e.g. source says 428 BC → `\"-428\"` (same for 384 BC → `\"-384\"`). (3) Full date `dd/mm/yyyy`; BC uses negative year in last segment, e.g. 15 March 384 BC → `\"15/03/-384\"`; AD e.g. `\"20/02/2001\"`. Wrong: `\"384 BC\"`, `\"428 BCE\"`, `\"-384 BC\"`, `\"born 428 BC\"`. Use day and month only if source states them; else year-only. Unknown date → `\"\"`.",
 					"image": "`image_url`: direct public HTTP/HTTPS portrait URL only (`https://` preferred). Static JPEG/PNG/WebP/GIF raster only. The URL itself must return HTTP 200 with the image; PRKS does not follow redirects. Private/local network URLs are not accepted. MUST verify the link works before filling (use GET or HEAD, or open in browser). If 404, 403, login wall, HTML error page, redirect, or broken hotlink, set `image_url` to `\"\"`. Prefer current stable `upload.wikimedia.org` (or equivalent direct file) URLs from the person’s verified Wikimedia/Wikipedia file page — not guessed filenames, not old revision URLs, not search-result or temporary CDN/signed links. Do not invent URLs from memory. If no working portrait URL is confirmed, leave empty.",
-					"links": "`link_wikipedia`, `link_stanford_encyclopedia`, `link_iep`: bare URL string only (starts with `https://`). Wrong: `[Title](https://...)`, Markdown, or labels — `[Title](url)` format is ONLY for `links_other`. One direct entry URL per field; prefer `https://`; not homepage/search URL. Do not repeat in `links_other`. Example `link_wikipedia`: `https://en.wikipedia.org/wiki/Example_Name`.",
+					"links": "`link_wikipedia`, `link_stanford_encyclopedia`, `link_iep`: bare URL string only (starts with `https://`). Wrong: `[Title](https://...)`, Markdown, or labels — `[Title](url)` format is ONLY for `links_other`. One direct entry URL per field; prefer `https://`; not homepage/search URL. Do not repeat in `links_other`. Example `link_wikipedia`: `\"https://en.wikipedia.org/wiki/Example_Name\"`.",
 					"linksOther": "`links_other`: one entry per line inside single JSON string. MUST USE `[Title](https://...)` Markdown link format per line (this is the only field that uses brackets). Only additional references not already in `link_wikipedia`, `link_stanford_encyclopedia`, or `link_iep`. DO NOT duplicate Wikipedia, Stanford Encyclopedia of Philosophy, or IEP links here. DO NOT add free-text notes, DOI links, paper links, or links by this person unless biographical.",
 					"empty": "empty fields should stay empty strings; do not fill placeholders such as N/A, unknown, none, -, or TBD.",
 					"aliases": "`aliases`: free text; comma-separated aliases recommended. Include Serbian Latin (not Cyrillic) variation if it exists. Include common spelling/transliteration variants and first+last version when middle name exists. Do not include titles/honorifics (Dr., Prof., Sir) as aliases.",
@@ -619,9 +847,732 @@ var prksI18nRuntime = (function() {
 				"discardKnown": "This permanently removes the recovery copy ({{length}}) of {{item}} from this browser. It does not change anything on the server. Copy or download the text first if you may need it."
 			}
 		},
+		"./locales/en/folders.json": {
+			library: {
+				"unavailable": "Folders not available offline",
+				"title": "Folder Library",
+				"glance": "Library at a glance",
+				"views": "Folder library views",
+				"tabFolders": "Folders",
+				"tabRecent": "Recently added",
+				"searchFolders": "Search folders…",
+				"filterFolders": "Filter folders",
+				"searchFiles": "Search files…",
+				"filterFiles": "Filter recently added files"
+			},
+			tree: {
+				"empty": "No folders yet.",
+				"new": "New folder",
+				"noMatch": "No folders match your search.",
+				"create": "Create folder \"{{name}}\"",
+				"hierarchy": "Folder hierarchy",
+				"expand": "Expand subfolders",
+				"collapse": "Collapse subfolders",
+				"fallbackTitle": "Folder",
+				"files_one": "{{count}} file",
+				"files_other": "{{count}} files",
+				"subfolders_one": "{{count}} subfolder",
+				"subfolders_other": "{{count}} subfolders"
+			},
+			recent: {
+				"unavailable": "Recently added is not available offline.",
+				"noMatch": "No files match your search.",
+				"empty": "No files in the library yet.",
+				"hint": "Add a PDF or a reference with New File. PDFs to sort later can wait in Processing.",
+				"newFile": "New File",
+				"added": "Added {{date}}"
+			},
+			detail: {
+				"unavailable": "Folder not available offline",
+				"notFound": "Folder not found.",
+				"allFolders": "All Folders",
+				"loading": "Loading folders…",
+				"loadFailed": "Could not load folders.",
+				"delete": "Delete Folder",
+				"files": "Files",
+				"subfolders": "Subfolders",
+				"navigation": "Folder navigation",
+				"noDescription": "No description provided.",
+				"deleteBlocked": {
+					"both": "To delete this folder, first move or delete its {{subfolders}} and {{files}}.",
+					"subfolders": "To delete this folder, first move or delete its {{subfolders}}.",
+					"files": "To delete this folder, first move or delete its {{files}}."
+				}
+			}
+		},
+		"./locales/en/graph.json": {
+			title: "Research Graph",
+			find: "Find node",
+			findPlaceholder: "Find node…",
+			fit: "Fit",
+			reset: "Reset layout",
+			filters: "Filters",
+			legend: "Legend",
+			nodes: "Nodes",
+			relations: "Relations",
+			filter: {
+				"concepts": "Concepts",
+				"positions": "Positions",
+				"arguments": "Arguments",
+				"works": "Works",
+				"people": "People",
+				"hierarchy": "Hierarchy",
+				"responses": "Responses",
+				"sources": "Sources",
+				"mentions": "Note mentions"
+			},
+			kind: {
+				"concept": "Concept",
+				"position": "Position",
+				"argument": "Argument",
+				"stance": "Stance",
+				"work": "Work",
+				"person": "Person"
+			},
+			relation: {
+				"hierarchy": "Hierarchy",
+				"response": "Response",
+				"source": "Source",
+				"mention": "Note mention",
+				"author": "Author"
+			},
+			legendLabel: "Graph legend",
+			unavailable: "Graph UI unavailable.",
+			canvas: "Research relationship graph",
+			derivedOff: "Note-mention edges unavailable. Canonical relationships still shown."
+		},
+		"./locales/en/pageLabels.json": {
+			title: "Page numbering",
+			intro: "Give the pages of {{work}} the numbers printed on them. A range starts on a PDF page and numbers every page up to the next range. Page order does not change.",
+			thisPdf: "this PDF",
+			reading: "Reading the page numbering…",
+			tryAgain: "Try again",
+			here: "You are on PDF page {{page}} of {{count}}.",
+			hereLabel: "Its label: {{label}}.",
+			none: "none",
+			numberFromHere: "Number from this page",
+			labelThisPage: "Label only this page",
+			addRange: "Add range",
+			noRanges: "No ranges. The reader shows PDF page numbers.",
+			fromPage: "From PDF page",
+			numbers: "Numbers",
+			text: "Text",
+			prefix: "Prefix",
+			startAt: "Start at",
+			startHint: "A number from 1 to {{max}}",
+			removeRange: "Remove the range from PDF page {{page}}",
+			preview: "Preview",
+			fixRanges: "Correct the ranges to see the labels.",
+			duplicates: "Some labels are on more than one page. The reader asks which page you mean.",
+			usePdf: "Use the labels of the uploaded PDF",
+			removeAll: "Remove all ranges",
+			writeNote: "PRKS writes the saved labels into the PDF file, so other PDF readers show the same page numbers. The uploaded file stays unchanged.",
+			pending: "PRKS is still updating the page labels in the PDF file.",
+			tooMany: "A PDF has at most {{max}} ranges. Remove a range.",
+			save: "Save page numbering",
+			page: "PDF page {{from}}",
+			pages: "PDF pages {{from}} to {{to}}",
+			noLabel: "{{where}}: no label",
+			oneLabel: "{{where}}: {{label}}",
+			labelRange: "{{where}}: {{first}} to {{last}}",
+			duplicate: "{{label}}: PDF pages {{pages}}",
+			duplicateMore: "{{label}}: PDF pages {{pages}}, …",
+			stale: "The page numbering changed in another window. This is the current numbering. Make your change again.",
+			notPdf: "PRKS cannot read this file as a PDF.",
+			needsConnection: "Page numbering needs a connection to PRKS.",
+			noAnswer: "PRKS did not answer. Open the page numbering again to see what is saved.",
+			notSaved: "{{message}} Nothing was saved.",
+			textOnly: "Text only",
+			refPage: "Page {{page}}",
+			refLabel: "Page {{label}} (PDF {{page}})",
+			refPdf: "PDF page {{page}}",
+			error: {
+				"page": "Enter a PDF page from 1 to {{max}}.",
+				"taken": "Another range starts on PDF page {{page}}.",
+				"first": "Enter a start number from 1 to {{max}}.",
+				"prefixLong": "A prefix has at most {{max}} characters.",
+				"prefixChars": "A prefix cannot hold line breaks or control characters."
+			}
+		},
+		"./locales/en/people.json": {
+			index: {
+				"unavailable": "People not available offline",
+				"title": "People",
+				"titleRole": "People — {{role}}",
+				"unknownRole": "Unknown role filter.",
+				"newPerson": "New Person",
+				"search": "Search people…",
+				"filter": "Filter people",
+				"person": "Person",
+				"empty": "No people yet.",
+				"roleEmpty": "No people with the {{role}} role yet. Use {{action}} in the ribbon to assign roles.",
+				"linkAction": "Link Person to Work",
+				"noMatch": "No people match your search.",
+				"rolePlural": {
+					"author": "Authors",
+					"editor": "Editors",
+					"reviewer": "Reviewers",
+					"translator": "Translators",
+					"introduction": "Introduction writers",
+					"foreword": "Foreword writers",
+					"afterword": "Afterword writers"
+				}
+			},
+			detail: {
+				"unavailable": "Person not available offline",
+				"notFound": "Person not found",
+				"editProfile": "Edit profile",
+				"identity": "Identity",
+				"firstName": "First name",
+				"lastName": "Last name",
+				"aliases": "Aliases",
+				"biography": "Biography",
+				"about": "About / expertise",
+				"dates": "Dates",
+				"birthDate": "Birth date",
+				"deathDate": "Date of death",
+				"datePlaceholder": "dd/mm/yyyy or yyyy",
+				"portrait": "Portrait",
+				"portraitUrl": "Portrait image URL",
+				"references": "References",
+				"wikipedia": "Wikipedia",
+				"sep": "Stanford Encyclopedia of Philosophy",
+				"iep": "Internet Encyclopedia of Philosophy",
+				"otherLinks": "Other links",
+				"otherLinksPlaceholder": "One URL per line, or [Title](https://...)",
+				"groups": "Groups",
+				"groupsHelp": "Search for a group, pick from the list, or type a new name and {{add}} to create a top-level group. Names are unique. {{browse}}.",
+				"groupsAdd": "Add",
+				"browseGroups": "Browse groups",
+				"addGroup": "Add group",
+				"groupSearch": "Search or type new group name…",
+				"groupSearchLabel": "Search group to add",
+				"saveProfile": "Save profile",
+				"alsoKnownAs": "Also known as",
+				"aboutHeading": "About",
+				"linkedFiles": "Linked files",
+				"editRelationships": "Edit relationships",
+				"noWorks": "This person is not linked to any files.",
+				"unlink": "Remove link to {{title}} ({{role}})",
+				"lastNameRequired": "Last name is required.",
+				"couldNotSave": "Could not save this profile.",
+				"born": "Born {{date}}",
+				"died": "Died {{date}}"
+			}
+		},
+		"./locales/en/performance.json": {
+			span: {
+				"processingScan": "Processing scan",
+				"pdfTextSearch": "PDF text search",
+				"thumbnailRender": "Thumbnail render",
+				"jsonEncode": "JSON encode",
+				"gzip": "Gzip",
+				"portraitFetch": "Portrait fetch",
+				"textIndexReconcile": "Text index reconcile",
+				"textIndexLoadState": "Text index load state",
+				"textIndexSourceScan": "Text index source scan",
+				"textIndexExtract": "Text index extract",
+				"textIndexWrite": "Text index write",
+				"textIndexFtsVerify": "Text index FTS verify",
+				"backupCreate": "Backup create",
+				"restoreCommit": "Restore commit",
+				"pdfLinearize": "PDF linearize"
+			},
+			seconds: "{{n}}s",
+			minutes: "{{n}} min",
+			hours: "{{h}}h",
+			hoursMinutes: "{{h}}h {{m}}m",
+			summary: "Measured for: {{window}}. API requests: {{total}}. Slow requests (>{{threshold}} ms): {{slow}}.",
+			spanAvg: "{{label}} avg {{ms}} ms",
+			subsystems: "Subsystems: {{parts}}.",
+			thumbsNone: "Thumbnail cache: no thumbnail requests yet.",
+			thumbs: "Thumbnail cache: {{hits}} hits / {{misses}} misses — {{rate}}% hit rate.",
+			clientNone: "Client request coordinator: no measurements yet.",
+			client: "Client requests: {{started}}. Network requests avoided: {{deduped}} in-flight deduplicated, {{cached}} burst-cache hits. Retries: {{retries}}. Aborted obsolete reads: {{aborted}}. Now: Reads {{reads}}/{{maxReads}}, Mutations {{mutations}}/1, Queued reads {{queuedReads}}, Queued mutations {{queuedMutations}}. Peak mutation queue: {{peak}}. Average read queue wait: {{wait}} ms.",
+			loading: "Loading measurements…",
+			copied: "Report copied.",
+			copyFailed: "Could not copy report.",
+			routes: "Slowest API routes",
+			col: {
+				"route": "Route",
+				"calls": "Calls",
+				"avg": "Avg",
+				"p95": "P95",
+				"max": "Max",
+				"db": "DB",
+				"dbPerCall": "DB/call"
+			},
+			noRequests: "No API requests measured yet.",
+			clientTitle: "Client request coordinator",
+			refreshing: "Refreshing…",
+			resetting: "Resetting…",
+			reset: "Reset",
+			copy: "Copy report",
+			loadError: "Could not load performance diagnostics.",
+			resetError: "Could not reset measurements.",
+			wasReset: "Measurements reset."
+		},
+		"./locales/en/personGroups.json": {
+			index: {
+				"unavailable": "Person Groups not available offline",
+				"title": "People groups",
+				"new": "New group",
+				"newEmpty": "New Group",
+				"intro": "Organize people into hierarchical groups. A person can belong to multiple groups.",
+				"search": "Search groups…",
+				"filter": "Filter groups",
+				"expandAll": "Expand all",
+				"collapseAll": "Collapse all",
+				"empty": "No Person Groups yet.",
+				"noMatch": "No groups match your search.",
+				"expand": "Expand subgroups",
+				"collapse": "Collapse subgroups",
+				"fallbackName": "Group",
+				"members_one": "{{count}} member",
+				"members_other": "{{count}} members",
+				"subgroups_one": "{{count}} subgroup",
+				"subgroups_other": "{{count}} subgroups"
+			},
+			detail: {
+				"unavailable": "Group not available offline",
+				"notFound": "Group not found",
+				"back": "Back to groups",
+				"all": "All groups",
+				"edit": "Edit group",
+				"identity": "Identity",
+				"hierarchy": "Hierarchy",
+				"parentGroup": "Parent group",
+				"parentHint": "About parent group",
+				"parentHelp": "Choose an existing Group, leave blank for top-level, or type a new name to create a parent when saving.",
+				"parentSearch": "Search or type a new parent name…",
+				"parentSearchLabel": "Search parent group",
+				"description": "Description",
+				"saveChanges": "Save changes",
+				"advanced": "Advanced",
+				"delete": "Delete group",
+				"noDescription": "No description yet.",
+				"parent": "Parent",
+				"topLevel": "Top-level group",
+				"subgroups": "Subgroups · {{count}}",
+				"noSubgroups": "No subgroups.",
+				"members": "Members",
+				"manageMembers": "Manage members",
+				"addPerson": "Add a person",
+				"memberSearch": "Search by name, alias, group, or role…",
+				"memberSearchLabel": "Search person to add to group",
+				"addToGroup": "Add to group",
+				"removeFromGroup": "Remove from group",
+				"noMembers": "No members in this group yet.",
+				"couldNotSave": "Could not save this group.",
+				"couldNotDelete": "Could not delete this group."
+			}
+		},
+		"./locales/en/personMerge.json": {
+			title: "Merge into another person",
+			intro: "Merge {{person}} into another person. Their credits, groups and names move there, and this person goes away. Links to them open the person you keep.",
+			thisPerson: "this person",
+			keep: "Person to keep",
+			search: "Search people…",
+			listFailed: "The list of people could not be loaded.",
+			loadFailed: "Could not load the list of people.",
+			tryAgain: "Try again",
+			reading: "Reading what the merge would change…",
+			goesAway: "Goes away",
+			kept: "Kept",
+			aliases: "Aliases: {{aliases}}",
+			roles: "Roles: {{roles}}",
+			merging: "Merging…",
+			merge: "Merge",
+			noName: "(no name)",
+			quoted: "“{{value}}”",
+			offlineCopy: "This browser could not prepare its offline copy for the merge. Nothing was merged. Try again.",
+			field: {
+				"firstName": "first name",
+				"lastName": "last name",
+				"about": "biography",
+				"imageUrl": "image",
+				"birthDate": "birth date",
+				"deathDate": "death date",
+				"linkWikipedia": "Wikipedia link",
+				"linkStanford": "Stanford Encyclopedia link",
+				"linkIep": "IEP link",
+				"linksOther": "other links"
+			},
+			summary: {
+				"credits_one": "Credits on {{count}} file change.",
+				"credits_other": "Credits on {{count}} files change.",
+				"moved_one": "{{count}} credit moves to {{target}}.",
+				"moved_other": "{{count}} credits move to {{target}}.",
+				"shared_one": "{{count}} credit is already held by {{target}}, so the duplicate is removed.",
+				"shared_other": "{{count}} credits are already held by {{target}}, so the duplicates are removed.",
+				"groups": "Groups added: {{groups}}.",
+				"aliases": "Aliases added: {{aliases}}.",
+				"filled": "{{target}} has no {{field}}, so it takes {{value}}.",
+				"dropped": "{{target}} keeps its {{field}} {{kept}}; {{value}} is dropped.",
+				"drafts_one": "{{count}} Processing draft credits {{target}} instead.",
+				"drafts_other": "{{count}} Processing drafts credit {{target}} instead.",
+				"links": "Links to {{source}} will open {{target}}."
+			},
+			refusal: {
+				"samePerson": "A person cannot be merged into themselves.",
+				"notFound": "That person no longer exists.",
+				"merged": "That person was already merged into another one.",
+				"planChanged": "These people changed since this preview. Review the new preview, then merge again.",
+				"closed": "This merge was stopped before it ran. Nothing was merged. Try again.",
+				"failed": "PRKS could not complete the merge. Check your connection and try again."
+			}
+		},
+		"./locales/en/playlists.json": {
+			index: {
+				"unavailable": "Playlists not available offline",
+				"title": "Playlists",
+				"new": "New playlist",
+				"sub": "Open playlist row to view or edit ordered items.",
+				"empty": "No playlists yet.",
+				"itemCount_one": "{{count}} item",
+				"itemCount_other": "{{count}} items",
+				"fallbackTitle": "Playlist"
+			},
+			detail: {
+				"unavailable": "Playlist not available offline",
+				"notFound": "Playlist not found",
+				"all": "All playlists",
+				"delete": "Delete playlist",
+				"editHint": "Reorder, rename, or remove items. Open Details → Done when finished.",
+				"edit": "Edit playlist",
+				"description": "Description",
+				"originalUrl": "Original playlist URL",
+				"urlPlaceholder": "https://...",
+				"addVideo": "Add video",
+				"addHint": "Search for a video and click Add.",
+				"search": "Search videos…",
+				"searchLabel": "Search videos to add",
+				"videosUnavailable": "Videos are not available right now.",
+				"noVideos": "No videos found",
+				"add": "Add",
+				"added": "Added.",
+				"videoTitle": "Video title",
+				"reordering": "Reordering…",
+				"moveUp": "Move up",
+				"moveDown": "Move down",
+				"renaming": "Renaming…",
+				"saveTitle": "Save title",
+				"cancelRename": "Cancel rename",
+				"renameTitle": "Rename title",
+				"removeItem": "Remove from playlist",
+				"empty": "No items yet. Use Details → Edit to add videos.",
+				"titleRequired": "Title is required."
+			},
+			error: {
+				"save": "Could not save this playlist.",
+				"notSaved": "Playlist changes not saved",
+				"reorder": "Could not reorder playlist.",
+				"remove": "Could not remove item.",
+				"add": "Could not add.",
+				"rename": "Could not rename video.",
+				"renameUnavailable": "This video’s title cannot be renamed right now. Open it once while connected to PRKS so its details are prepared.",
+				"titleTooLong": "Title too long",
+				"renameUnavailableTitle": "Rename unavailable"
+			},
+			leave: {
+				"title": "Discard playlist changes?",
+				"message": "Your unsaved Playlist changes will be discarded."
+			}
+		},
+		"./locales/en/positions.json": {
+			index: {
+				"unavailable": "Positions not available offline",
+				"title": "Positions",
+				"new": "New Position",
+				"search": "Search positions…",
+				"empty": "No Positions yet.",
+				"noMatch": "No Positions match “{{query}}”."
+			},
+			detail: {
+				"unavailable": "Position not available offline",
+				"notFound": "Position not found.",
+				"back": "Back to Positions",
+				"description": "Description",
+				"noDescription": "No description yet.",
+				"arguments": "Arguments & Stances",
+				"targeting_one": "{{count}} targeting Argument/Stance",
+				"targeting_other": "{{count}} targeting Arguments/Stances",
+				"noArguments": "No Arguments or Stances target this Position yet."
+			},
+			dialog: {
+				"couldNotCreate": "Could not create Position",
+				"couldNotCreateFallback": "Could not create Position."
+			}
+		},
+		"./locales/en/processing.json": {
+			citation: {
+				"title": "Citation files",
+				"reading": "Reading…",
+				"choose": "Import {{bib}} or {{ris}}",
+				"pickerLabel": "Choose a BibTeX or RIS file to import",
+				"help": "Each entry becomes a Work with no PDF, in Uncategorized. You see every entry first and choose which to import.",
+				"imported": "Imported {{work}}.",
+				"aWork": "a Work",
+				"entriesIn": "Entries in {{file}}",
+				"failureEntry": "Entry {{number}}, line {{line}}: {{message}}",
+				"failureEntryKey": "Entry {{number}} ({{key}}), line {{line}}: {{message}}",
+				"failureLine": "Line {{line}}: {{message}}",
+				"chooseAll": "Choose all that can be imported",
+				"duplicate": "Already in this Library (same {{identifier}}): {{work}}",
+				"sameAsEntry": "Same DOI or ISBN as entry {{number}}.",
+				"nowInLibrary": "Now in this Library: {{work}}",
+				"sameIdentifierWork": "a Work with the same DOI or ISBN",
+				"notImported": "Not imported: {{fields}}",
+				"importing": "Importing…",
+				"retry": "Try the import again",
+				"import_one": "Import {{count}} entry",
+				"import_other": "Import {{count}} entries",
+				"discard": "Discard",
+				"summary_one": "{{file}}: {{count}} entry.",
+				"summary_other": "{{file}}: {{count}} entries.",
+				"summaryFailed_one": "{{file}}: {{count}} entry, {{failed}} not readable.",
+				"summaryFailed_other": "{{file}}: {{count}} entries, {{failed}} not readable.",
+				"notUtf8": "{{file}} is not UTF-8 text. Save it as UTF-8 and choose it again. Nothing was imported.",
+				"noEntries": "{{file}} holds no entries.",
+				"needsConnection": "Reading the file needs a connection to PRKS. Nothing was imported.",
+				"refused": "PRKS refused the import. Nothing was imported.",
+				"unconfirmed": "PRKS did not confirm the import. Try again: PRKS imports these entries only once."
+			},
+			card: {
+				"select": "Select {{file}} for import",
+				"meta": "{{size}} · uploaded {{date}}",
+				"titlePlaceholder": "Library title",
+				"author": "Author",
+				"type": "Type",
+				"notSet": "Not set",
+				"folder": "Folder",
+				"noFolder": "No folder",
+				"unknownFolder": "(Unknown folder)",
+				"saveDraft": "Save draft",
+				"preview": "Preview",
+				"hidePreview": "Hide preview",
+				"saving": "Saving…",
+				"unsaved": "Unsaved changes. Save the draft before importing.",
+				"saved": "Draft saved.",
+				"previewOf": "Preview of {{file}}",
+				"viewerMissing": "The PDF viewer is not available.",
+				"previewFailed": "The preview could not be opened."
+			},
+			queue: {
+				"title": "Files for Processing",
+				"upload": "Upload PDFs",
+				"pickerLabel": "Choose PDFs to upload",
+				"drop": "Drop PDFs here, or use Upload PDFs. Items wait here, outside search and the graph, until you import them.",
+				"uploadingFile": "Uploading {{file}}",
+				"sameFileAs": "Same file as",
+				"aWork": "a Work",
+				"mergeInto": "Merge the imported file into {{work}}",
+				"thisWork": "this Work",
+				"mergeIntoButton": "Merge into…",
+				"andMore": "and more",
+				"imported": "Imported {{work}}.",
+				"theWork": "the Work",
+				"selectAll": "Select all shown",
+				"importSelected": "Import selected ({{count}})",
+				"unsavedSelected": "Save the selected drafts before importing them.",
+				"empty": "No PDF files waiting for processing.",
+				"onlyPdf": "Only PDF files can be uploaded.",
+				"added": "Added to the queue.",
+				"alreadyQueued": "Already in the queue.",
+				"loadFailed": "Could not load the Processing queue.",
+				"uploadFailed": "Upload failed.",
+				"saveFailed": "Save failed.",
+				"importFailed": "Import failed.",
+				"removeFailed": "Could not remove the item.",
+				"leaveTitle": "Discard draft changes?",
+				"leaveMessage": "Your unsaved Processing draft changes will be discarded.",
+				"untitledFolder": "(Untitled folder)"
+			}
+		},
+		"./locales/en/progress.json": {
+			files_one: "{{count}} file",
+			files_other: "{{count}} files",
+			pageTitle: "Files · {{status}}",
+			empty: "No files with this progress status yet."
+		},
+		"./locales/en/publishers.json": {
+			title: "Publishers",
+			intro: "Canonical names and alternate spellings for search. Files still store whatever publisher string each book has; search matches a substring on that field, or treats exact matches as the same publisher when you define aliases (e.g. “OUP” and “Oxford University Press”). Click row to view files; use {{aliases}} to edit variants.",
+			newLabel: "New canonical publisher",
+			newPlaceholder: "e.g. Oxford University Press",
+			newName: "New canonical publisher name",
+			add: "Add",
+			loading: "Loading publishers…",
+			tryAgain: "Try again",
+			empty: "No publisher groups yet. Add a canonical name below, then add alternate spellings that appear on your files (⋯).",
+			viewFiles: "View files for publisher {{name}}",
+			aliasTitle: "Publisher aliases",
+			aliasHelp: "Alternate spellings that appear on some books. Search for any of these (or the canonical name) includes files whose publisher field exactly matches any label in this group (case-insensitive), or contains your search as a substring.",
+			deletePublisher: "Delete publisher",
+			files_one: "{{count}} file",
+			files_other: "{{count}} files",
+			aliasCount_one: "{{count}} alias",
+			aliasCount_other: "{{count}} aliases",
+			stats: "{{files}} · {{aliases}}",
+			deleteConfirm: {
+				"title": "Delete publisher “{{name}}”?",
+				"message": "Works are not changed. Alternate spellings (aliases) for this publisher group will be removed."
+			},
+			error: {
+				"create": "Could not add publisher.",
+				"delete": "Could not delete publisher.",
+				"offline": "Publishers require a connection to PRKS.",
+				"load": "Could not load publishers.",
+				"refresh": "Could not refresh publishers."
+			}
+		},
 		"./locales/en/recent.json": {
 			lastOpened: "Last opened: {{when}}",
-			lastOpenedUnknown: "Last opened: Unknown"
+			lastOpenedUnknown: "Last opened: Unknown",
+			title: "Recently Opened",
+			empty: "No recently opened documents found."
+		},
+		"./locales/en/routes.json": {
+			folders: { "title": "Folders" },
+			folderDetail: { "title": "Folder" },
+			recent: {
+				"title": "Recent",
+				"back": "Recently opened"
+			},
+			savedViews: { "title": "Saved Views" },
+			savedViewDetail: { "title": "Saved View" },
+			types: {
+				"title": "File Types",
+				"back": "File types"
+			},
+			typeDetail: {
+				"title": "File Type",
+				"back": "File type"
+			},
+			playlists: { "title": "Playlists" },
+			playlistDetail: { "title": "Playlist" },
+			tags: { "title": "Tags" },
+			publishers: { "title": "Publishers" },
+			people: { "title": "People" },
+			person: { "title": "Person" },
+			peopleRole: { "title": "People" },
+			peopleGroups: {
+				"title": "Groups",
+				"loading": "People Groups"
+			},
+			personGroupDetail: { "title": "Group" },
+			concepts: { "title": "Concepts" },
+			conceptDetail: { "title": "Concept" },
+			positions: { "title": "Positions" },
+			positionDetail: { "title": "Position" },
+			"arguments": { "title": "Arguments & Stances" },
+			argumentDetail: { "title": "Argument" },
+			researchGraph: { "title": "Research Graph" },
+			progress: { "title": "Progress" },
+			processingFiles: { "title": "Files for Processing" },
+			search: {
+				"title": "Search",
+				"back": "Search results"
+			},
+			work: {
+				"title": "File",
+				"loading": "Work"
+			},
+			unknown: {
+				"title": "Page not found",
+				"loading": "Loading",
+				"back": "Folders"
+			}
+		},
+		"./locales/en/savedViews.json": {
+			title: "Saved Views",
+			one: "Saved View",
+			openAsSearch: "Open as Search",
+			deleteView: "Delete Saved View",
+			loadFailed: "Could not load Saved View.",
+			back: "Back to Saved Views",
+			notFound: "Saved View not found.",
+			loading: "Loading Saved Views…",
+			tryAgain: "Try again",
+			open: "Open",
+			opening: "Opening…",
+			searchOrJump: "Search or jump",
+			empty: "No Saved Views yet.",
+			emptyHint: "Run a search and choose “Save View” to keep it here.",
+			deleteConfirm: {
+				"title": "Delete Saved View?",
+				"message": "Deleting this Saved View will not delete any files."
+			},
+			form: {
+				"name": "Name",
+				"namePlaceholder": "e.g. Adorno — culture industry",
+				"mode": "Search mode",
+				"modeAll": "All",
+				"modeAdvanced": "Advanced",
+				"modeTag": "Tag",
+				"tag": "Tag",
+				"author": "Author",
+				"publisher": "Publisher",
+				"allFields": "All fields",
+				"keywords": "Keywords",
+				"editTitle": "Edit Saved View",
+				"createTitle": "Save View",
+				"editHelper": "Rename this view or change the saved search.",
+				"createHelper": "Name this search to open it later from Saved Views.",
+				"saveChanges": "Save changes",
+				"save": "Save View",
+				"cannotSave": "Cannot save view"
+			},
+			error: {
+				"offline": "Saved Views require a connection to PRKS.",
+				"create": "Could not save view.",
+				"update": "Could not update Saved View.",
+				"changedElsewhere": "This Saved View changed in another tab or on another device after you started editing. Save again to replace it with your version, or Cancel to keep the other one.",
+				"edit": "Could not open Saved View.",
+				"delete": "Could not delete Saved View.",
+				"load": "Could not load Saved Views.",
+				"refresh": "Could not refresh Saved Views.",
+				"nameRequired": "Name is required."
+			}
+		},
+		"./locales/en/search.json": {
+			saveView: "Save View",
+			all: "All",
+			allPlaceholder: "Title, notes, people, publisher…",
+			allLabel: "Search all fields",
+			keywords: "Keywords",
+			keywordsPlaceholder: "Title, notes, abstract, numbers…",
+			keywordsLabel: "Search keywords",
+			author: "Author",
+			authorPlaceholder: "Name in metadata or linked person…",
+			authorLabel: "Search by author",
+			publisher: "Publisher",
+			publisherPlaceholder: "Publisher field; alternate names from Publishers page…",
+			publisherLabel: "Search by publisher",
+			search: "Search",
+			result_one: "result",
+			result_other: "results",
+			noResults: "No results found matching your query.",
+			noTaggedFiles: "No files have this tag yet.",
+			title: {
+				"tag": "Files tagged “{{tag}}”",
+				"queryAuthorPublisher": "Search: “{{q}}” · author “{{author}}” · publisher “{{publisher}}”",
+				"authorPublisher": "Author “{{author}}” · publisher “{{publisher}}”",
+				"queryPublisher": "Search: “{{q}}” · publisher “{{publisher}}”",
+				"publisher": "Files with publisher matching “{{publisher}}”",
+				"queryAuthor": "Search: “{{q}}” · author “{{author}}”",
+				"author": "Files with author matching “{{author}}”",
+				"query": "Search results for “{{q}}”"
+			},
+			summary: {
+				"all": "All: {{q}}",
+				"tag": "Tag: {{tag}}",
+				"author": "Author: {{author}}",
+				"publisher": "Publisher: {{publisher}}",
+				"keywords": "Keywords: {{q}}",
+				"separator": " · "
+			},
+			unsavable: "This search combination cannot be saved as a view."
 		},
 		"./locales/en/settings.json": {
 			language: {
@@ -812,7 +1763,9 @@ var prksI18nRuntime = (function() {
 				"free": "{{free}} free",
 				"freeOfTotal": "{{free}} free of {{total}}",
 				"database": "PostgreSQL",
-				"databaseAt": "PostgreSQL · {{where}}"
+				"databaseAt": "PostgreSQL · {{where}}",
+				"ownerOnly": "Only the Library owner can see where the Library is stored.",
+				"loadFailed": "Could not load the storage status."
 			},
 			reading: {
 				"title": "Reading & layout",
@@ -918,7 +1871,83 @@ var prksI18nRuntime = (function() {
 				"tryAgain": "Try again",
 				"apiHeading": "API reference",
 				"apiHint": "Every PRKS HTTP route, with its parameters, request bodies and replies. Only the Library owner can open it.",
-				"apiLink": "Open the API reference"
+				"apiLink": "Open the API reference",
+				"ownerOnly": "Only the Library owner can see how this PRKS is deployed.",
+				"loadFailed": "Could not load deployment settings."
+			},
+			categories: "Settings categories"
+		},
+		"./locales/en/setup.json": {
+			checking: "Checking this PRKS…",
+			unreachableTitle: "PRKS did not answer",
+			unreachableBody: "Check that PRKS is running and that its database is reachable, then try again.",
+			tryAgain: "Try again",
+			restartTitle: "Restart PRKS",
+			restartFolder: "PRKS will keep the Library's files in {{folder}} from its next start.",
+			restartChosen: "A new folder for the Library's files was chosen.",
+			restartNote: "Restart PRKS on the computer that runs it, then reload this page and finish setup. The same setup token still works.",
+			reload: "Reload",
+			openedTitle: "PRKS is set up",
+			stuckTitle: "PRKS is set up, but has not opened yet",
+			opening: "Opening your Library…",
+			stuckBody: "PRKS did not start serving the Library. Check the server’s log, then open PRKS again.",
+			open: "Open PRKS",
+			step: "Step {{step}} of {{total}}",
+			title: "Set up PRKS",
+			lead: "This PRKS has no owner yet. Whoever runs it gives you a one-time setup token, so nobody else can claim it.",
+			resumed: "An earlier setup did not finish. Enter a setup token to finish it; nothing is created twice.",
+			token: "Setup token",
+			tokenHelp: "On the computer that runs PRKS, run the command below and copy the token it prints. {{dataRoot}} is PRKS's data folder; PRKS prints the exact command while it waits for setup. A token works once and expires after 24 hours.",
+			"continue": "Continue",
+			folderSummary: "Use a different folder for the Library's files",
+			optional: "Optional",
+			folderNote: "PRKS keeps the Library's files in its default data folder unless you choose another one now. Use an empty or new folder on the computer that runs PRKS. After you choose, restart PRKS, then finish setup. Once setup is done, the folder can no longer be changed here.",
+			folder: "Folder",
+			checkingFolder: "Checking the folder…",
+			useFolder: "Use this folder",
+			accountTitle: "Owner and Library",
+			accountLead: "You will own this PRKS and its first Library. You sign in with this login and password.",
+			login: "Login",
+			displayName: "Display name",
+			displayNameHelp: "Optional. Defaults to the login.",
+			password: "Password",
+			passwordAgain: "Password again",
+			libraryName: "Library name",
+			libraryNameHelp: "Optional. Defaults to Library.",
+			reviewTitle: "Review",
+			library: "Library",
+			reviewNote: "The database, where files are stored and the network address are set by whoever runs PRKS. They are not changed here.",
+			backupNote: "Back up your Library once it has something in it: Settings → Backup → Download backup saves a backup file. PRKS does not make backups on its own.",
+			settingUp: "Setting up…",
+			finish: "Finish setup",
+			error: {
+				"enterToken": "Enter the setup token.",
+				"notToken": "This is not a setup token. Copy the whole token the command printed.",
+				"enterLogin": "Enter a login.",
+				"enterPassword": "Enter a password.",
+				"passwordsDiffer": "The two passwords differ.",
+				"tokenInvalid": "This setup token is not valid. Use the latest token issued for this PRKS.",
+				"tokenExpired": "This setup token has expired. Issue a new one and enter it here.",
+				"retryIn_one": "Too many attempts. Try again in {{count}} second.",
+				"retryIn_other": "Too many attempts. Try again in {{count}} seconds.",
+				"retryLater": "Too many attempts. Try again later.",
+				"busy": "Setup is already running from another tab or browser. Wait a moment, then try again.",
+				"alreadyReady": "PRKS is already set up.",
+				"origin": "PRKS refused this page’s address. Open PRKS at the address it was set up to serve.",
+				"refused": "PRKS refused to set up with this data location. Check the server’s log.",
+				"unreachable": "PRKS did not answer. Check that it is running and that its database is reachable, then try again.",
+				"failed": "PRKS could not finish setup. Try again.",
+				"folderRefused": "PRKS cannot use that folder.",
+				"folderChosen": "A folder was already chosen. Restart PRKS, then reload this page.",
+				"folderPath": "Enter the full path of a folder on the computer that runs PRKS.",
+				"loginTooLong": "This login is too long.",
+				"loginRefused": "This login cannot be used.",
+				"displayNameTooLong": "This display name is too long.",
+				"displayNameRefused": "This display name cannot be used.",
+				"passwordTooLong": "This password is too long.",
+				"passwordRefused": "This password cannot be used.",
+				"libraryTooLong": "This Library name is too long.",
+				"libraryRefused": "This Library name cannot be used."
 			}
 		},
 		"./locales/en/shell.json": {
@@ -1017,7 +2046,50 @@ var prksI18nRuntime = (function() {
 				"details": "Details"
 			},
 			settingsTitle: "Settings",
-			close: "Close"
+			close: "Close",
+			split: {
+				"cannotSplit": "Cannot split",
+				"paneLimit": "Pane limit",
+				"openInSplit": "Open in split view"
+			}
+		},
+		"./locales/en/tags.json": {
+			title: "All tags",
+			intro: "Tags currently used on at least one file or folder. Click a name to list matching files. Use the alias control for alternate names (e.g. other languages). Use the merge control to merge this tag into another; the merged name becomes an alias and no longer appears as its own tag.",
+			empty: "No tags in use yet. Add tags to files or folders from the details panel.",
+			mergeNamed: "Merge {{name}} into another tag",
+			mergeInto: "Merge into another tag",
+			aliasTitle: "Tag aliases",
+			aliasHelp: "Alternate names for this tag (same file set). Not shown as separate tags in the list.",
+			deleteTag: "Delete tag",
+			mergeTitle: "Merge tag",
+			mergeHelp: "Pick the tag that should stay. The tag you started from will be removed from the list; its name will resolve to the same files as the target.",
+			merging: "Merging: {{name}}",
+			mergeTarget: "Merge into",
+			searchTags: "Search tags…",
+			filterTargets: "Filter tags to merge into",
+			noMatch: "No other tags match. Try another search.",
+			mergeConfirm: "{{source}} will become an alias of {{target}}. It will no longer appear as a separate tag; searches and links using that name will use the same files as the target tag.",
+			mergingBusy: "Merging…",
+			merge: "Merge",
+			deleteConfirm: {
+				"title": "Delete tag “{{name}}”?",
+				"message": "Files and folders will no longer have this tag. Alternate names (aliases) for this tag will be removed."
+			},
+			error: {
+				"merge": "Could not merge tags.",
+				"delete": "Could not delete tag.",
+				"refresh": "Could not refresh tags."
+			}
+		},
+		"./locales/en/types.json": {
+			title: "File types",
+			intro: "Browse files by BibTeX document type. Click row to open matching files.",
+			empty: "No files in library yet. Add file to start grouping by BibTeX type.",
+			files: "Files",
+			emptyType: "No files in this type yet.",
+			fileCount_one: "{{count}} file",
+			fileCount_other: "{{count}} files"
 		},
 		"./locales/en/work.json": {
 			meta: {
@@ -1160,6 +2232,123 @@ var prksI18nRuntime = (function() {
 				"saveComment": "Save comment",
 				"discardTitle": "Discard comment?",
 				"discardBody": "Your unsaved annotation comment will be discarded."
+			}
+		},
+		"./locales/en/workMerge.json": {
+			title: "Merge into another file",
+			intro: "Merge {{file}} into another file. Its Versions, PDFs, annotations, tags, people and citations move there, and this file goes away. Links to it open the file you keep.",
+			thisFile: "this file",
+			theTarget: "the target",
+			keep: "File to keep",
+			search: "Search file…",
+			noResults: "No results found",
+			reading: "Reading what the merge would change…",
+			goesAway: "Goes away",
+			kept: "Kept",
+			blocked: "These files cannot be merged yet: a person is credited differently on each.",
+			compare: "Compare the whole notes",
+			notesOf: "{{title}}’s",
+			targetNotes: "The target’s",
+			sourceNotes: "This file’s",
+			merging: "Merging…",
+			merge: "Merge",
+			offlineCopy: "This browser could not prepare its offline copy for the merge. Nothing was merged. Try again.",
+			keepSide: "Keep {{title}}’s",
+			keepBoth: "Keep both",
+			keepBothDetail: "The target’s text, then this file’s, with a rule between them.",
+			excerpt: "{{start}}… (the first {{shown}} of {{count}} characters)",
+			version: "Version {{id}}",
+			versionCount_one: "{{count}} Version",
+			versionCount_other: "{{count}} Versions",
+			inherit: "Show the target’s {{field}} {{value}}",
+			keepOwn: "Unchecked, this Version keeps {{value}} as its own {{field}}.",
+			none: "(none)",
+			quoted: "“{{value}}”",
+			label: {
+				"folder": "Folder",
+				"playlist": "Playlist",
+				"status": "Progress",
+				"authorText": "Author text",
+				"researchNotes": "Research Notes",
+				"reminders": "Reminders"
+			},
+			field: {
+				"title": "title",
+				"abstract": "abstract"
+			},
+			summary: {
+				"moved_one": "{{versions}} with {{count}} file move to {{target}}.",
+				"moved_other": "{{versions}} with {{count}} files move to {{target}}.",
+				"tags": "Tags added: {{tags}}.",
+				"people": "People added: {{people}}.",
+				"person": "{{name}} ({{role}})",
+				"arguments_one": "{{count}} Argument will cite the target.",
+				"arguments_other": "{{count}} Arguments will cite the target.",
+				"argument": "{{name}} ({{id}})",
+				"collapsedPages": "{{argument}} cites both files with pages {{pages}}: one citation is dropped and the earlier one stays.",
+				"collapsedNoPages": "{{argument}} cites both files with no pages: one citation is dropped and the earlier one stays.",
+				"showsTarget": "A moved Version has no {{field}} of its own, so it will show the target’s {{value}}.",
+				"imported_one": "{{count}} imported upload will point at the target.",
+				"imported_other": "{{count}} imported uploads will point at the target.",
+				"links": "Links to {{source}} will open the target."
+			},
+			refusal: {
+				"same": "A file cannot be merged into itself.",
+				"notFound": "That file no longer exists.",
+				"merged": "That file was already merged into another one.",
+				"blocked": "These files cannot be merged yet: a person is credited differently on each.",
+				"planChanged": "The files changed since this preview. Review the new preview, then merge again.",
+				"choiceRequired": "Choose what to keep for every difference.",
+				"noteTooLong": "The joined notes would be too long. Keep one of them.",
+				"closed": "This merge was stopped before it ran. Nothing was merged. Try again.",
+				"failed": "PRKS could not complete the merge. Check your connection and try again."
+			}
+		},
+		"./locales/en/workspaces.json": {
+			title: "Workspaces",
+			saveAs: "Save the open tabs and panes as",
+			namePlaceholder: "e.g. Thesis, Chapter 3",
+			save: "Save workspace",
+			saved: "Saved workspaces",
+			savedOpen: "Saved workspaces (open: {{name}})",
+			allArchived: "Every saved workspace is archived. Restore one below, or name the layout you have open.",
+			none: "No saved workspaces yet. Name the layout you have open to come back to it later.",
+			open: "Open workspace {{name}}",
+			openNow: "Open now · ",
+			tabs_one: "{{count}} tab",
+			tabs_other: "{{count}} tabs",
+			savedAt: "{{tabs}} · saved {{date}}",
+			updateLabel: "Update {{name}} with the open layout",
+			updateTitle: "Replace with the tabs and panes open now",
+			renameLabel: "Rename {{name}}",
+			duplicateLabel: "Duplicate {{name}}",
+			archiveLabel: "Archive {{name}}",
+			deleteLabel: "Delete {{name}}",
+			restoreLabel: "Restore {{name}}",
+			cycleHint: "{{keys}} switch between saved workspaces.",
+			archived: "Archived ({{count}})",
+			archivedList: "Archived workspaces",
+			updateConfirmTitle: "Update workspace?",
+			updateConfirm: "Replace the layout saved as “{{name}}” with the tabs and panes open now?",
+			updateConfirmLabel: "Update workspace",
+			renameTitle: "Rename workspace",
+			duplicateTitle: "Duplicate workspace",
+			deleteTitle: "Delete workspace?",
+			deleteConfirm: "Delete the saved workspace “{{name}}”? The tabs open now stay open.",
+			deleteConfirmLabel: "Delete workspace",
+			copySuffix: " copy",
+			copySuffixN: " copy {{n}}",
+			opened: "Opened workspace “{{name}}”.",
+			skipped_one: "{{opened}} Skipped {{count}} tab whose item was deleted: {{tabs}}.",
+			skipped_other: "{{opened}} Skipped {{count}} tabs whose items were deleted: {{tabs}}.",
+			error: {
+				"nameRequired": "Enter a name for the workspace.",
+				"nameTaken": "A workspace named “{{name}}” already exists. Choose another name.",
+				"notFound": "That workspace no longer exists.",
+				"notPersistable": "This layout can’t be saved: a tab is on a page PRKS does not know.",
+				"unavailable": "Workspaces can’t be saved because this browser blocks local storage.",
+				"writeFailed": "The workspace was not saved. The browser’s local storage may be full.",
+				"archived": "That workspace is archived. Restore it first."
 			}
 		}
 	});
@@ -3707,6 +4896,14 @@ var prksI18nRuntime = (function() {
 				alwaysFormat: true
 			}
 		});
+		function lookup(key, lng, params) {
+			const count = params?.count;
+			return engine.t(key, {
+				lng,
+				replace: params ?? {},
+				...typeof count === "number" ? { count } : {}
+			});
+		}
 		function applyDocument() {
 			if (!doc?.documentElement) return;
 			doc.documentElement.lang = resolved.messages;
@@ -3740,12 +4937,14 @@ var prksI18nRuntime = (function() {
 					onMissingKey(key);
 					return key;
 				}
-				const count = params?.count;
-				return engine.t(key, {
-					lng: resolved.messages,
-					replace: params ?? {},
-					...typeof count === "number" ? { count } : {}
-				});
+				return lookup(key, resolved.messages, params);
+			},
+			english(key, params) {
+				if (!runtime.has(key)) {
+					onMissingKey(key);
+					return key;
+				}
+				return lookup(key, "en", params);
 			},
 			setPreference(next) {
 				const normalized = normalizePreference(next || "system", locales);

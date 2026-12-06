@@ -22,5 +22,6 @@ export function normalizeProgressStatusParam(raw: string | null | undefined): Pr
 
 /** Route paint status. Missing and invalid values use the navigation default. */
 export function canonicalProgressStatus(raw: string | null | undefined): ProgressStatus {
+  // i18n-exempt: stored status value
   return normalizeProgressStatusParam(raw) ?? 'Not Started'
 }

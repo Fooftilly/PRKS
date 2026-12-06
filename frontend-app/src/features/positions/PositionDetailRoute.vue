@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { computed, inject, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -8,6 +9,7 @@ import PrksResearchRow from '../../components/PrksResearchRow.vue'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
 import { positionIntentsKey } from './intents'
 import { researchMarkdownHtml } from './markdown'
+import { emptyParagraphHtml } from '../../research-index/markdown'
 import type { PositionDetailProjection } from './projection'
 
 const props = defineProps<{
@@ -23,13 +25,13 @@ const ready = computed(() => availability.value === 'ready' && !!position.value)
 const argumentList = computed(() => position.value?.arguments ?? [])
 const descriptionHtml = computed(() => {
   const text = String(position.value?.description || '')
-  if (!text.trim()) return '<p class="meta-row">No description yet.</p>'
+  if (!text.trim()) return emptyParagraphHtml(t('positions.detail.noDescription'))
   return researchMarkdownHtml(text)
 })
 const summaryParts = computed(() => {
   const n = argumentList.value.length
   return [
-    n ? `${n} ${n === 1 ? 'targeting Argument/Stance' : 'targeting Arguments/Stances'}` : null,
+    n ? t('positions.detail.targeting', { count: n }) : null,
   ]
 })
 
@@ -62,43 +64,43 @@ watch(
   <div ref="rootEl" data-prks-position-detail-view>
     <template v-if="availability === 'unavailable'">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">Position not available offline</h2>
+        <h2 class="prks-page-title">{{ t('positions.detail.unavailable') }}</h2>
       </div>
       <PrksInlineMessage data-prks-role="offline-unavailable">
-        This item is not available offline.
+        {{ t('common.offline.itemUnavailable') }}
       </PrksInlineMessage>
     </template>
     <template v-else-if="availability === 'not-found' || !position">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">Position not found.</h2>
+        <h2 class="prks-page-title">{{ t('positions.detail.notFound') }}</h2>
       </div>
       <p class="meta-row">
-        <PrksLinkButton href="#/positions">Back to Positions</PrksLinkButton>
+        <PrksLinkButton href="#/positions">{{ t('positions.detail.back') }}</PrksLinkButton>
       </p>
     </template>
     <template v-else-if="ready && position">
       <div class="prks-page-header page-header">
         <div class="page-header__title-row">
           <div>
-            <p class="saved-view-detail__kicker">Position</p>
-            <h2 class="prks-page-title">{{ position.name || 'Position' }}</h2>
+            <p class="saved-view-detail__kicker">{{ t('common.kind.position') }}</p>
+            <h2 class="prks-page-title">{{ position.name || t('common.kind.position') }}</h2>
             <PrksRelSummary :parts="summaryParts" />
           </div>
           <div class="page-header__actions">
             <PrksButton id="prks-position-view-graph" @click="onViewGraph">
-              View in graph
+              {{ t('common.action.viewGraph') }}
             </PrksButton>
           </div>
         </div>
       </div>
       <div class="research-entity">
         <section class="research-entity__section" aria-labelledby="prks-position-desc-h">
-          <PrksResearchSectionHead title="Description" heading-id="prks-position-desc-h" />
+          <PrksResearchSectionHead :title="t('positions.detail.description')" heading-id="prks-position-desc-h" />
           <div class="research-md" v-html="descriptionHtml"></div>
         </section>
         <section class="research-entity__section" aria-labelledby="prks-position-args-h">
           <PrksResearchSectionHead
-            title="Arguments &amp; Stances"
+            :title="t('positions.detail.arguments')"
             heading-id="prks-position-args-h"
             :count="argumentList.length"
           />
@@ -108,12 +110,12 @@ watch(
               :key="row.id"
               :href="`#/arguments/${encodeURIComponent(row.id)}`"
               :title="row.name || row.id"
-              :kind="row.kind === 'stance' ? 'Stance' : 'Argument'"
+              :kind="row.kind === 'stance' ? t('arguments.kind.stance') : t('arguments.kind.argument')"
               :meta="[row.verdict_label || row.verdict_id || ''].filter(Boolean)"
               data-prks-role="position-argument-link"
             />
           </div>
-          <p v-else class="meta-row">No Arguments or Stances target this Position yet.</p>
+          <p v-else class="meta-row">{{ t('positions.detail.noArguments') }}</p>
         </section>
       </div>
     </template>

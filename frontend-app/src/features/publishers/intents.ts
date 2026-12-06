@@ -1,5 +1,6 @@
+import { t, type LiveText } from '../../i18n'
 import { MutationObserver, type QueryClient } from '@tanstack/vue-query'
-import { PRKS_API_FALLBACK_ERROR, PrksApiError } from '../../api/http'
+import { serverExplanation } from '../../api/http'
 import {
   addPublisherAlias,
   createPublisher,
@@ -20,7 +21,7 @@ export interface PublishersIntentOwner {
 export type PublishersActionOutcome =
   | { status: 'success' }
   | { status: 'quiet' }
-  | { status: 'error'; message: string }
+  | { status: 'error'; message: LiveText }
 
 export interface PublishersIntents {
   openPublisher(name: string): void
@@ -30,11 +31,11 @@ export interface PublishersIntents {
   remove(publisherId: string, name: string): Promise<PublishersActionOutcome>
 }
 
-const CREATE_FAILURE = 'Could not add publisher.'
-const ADD_FAILURE = 'Could not add alias.'
-const REMOVE_ALIAS_FAILURE = 'Could not remove alias.'
-const DELETE_FAILURE = 'Could not delete publisher.'
-const OFFLINE_MESSAGE = 'Publishers require a connection to PRKS.'
+const CREATE_FAILURE: LiveText = () => t('publishers.error.create')
+const ADD_FAILURE: LiveText = () => t('aliases.error.add')
+const REMOVE_ALIAS_FAILURE: LiveText = () => t('aliases.error.remove')
+const DELETE_FAILURE: LiveText = () => t('publishers.error.delete')
+const OFFLINE_MESSAGE = (): string => t('publishers.error.offline')
 
 function quiet(): PublishersActionOutcome {
   return { status: 'quiet' }
@@ -44,21 +45,19 @@ function success(): PublishersActionOutcome {
   return { status: 'success' }
 }
 
-function failure(message: string): PublishersActionOutcome {
+function failure(message: LiveText): PublishersActionOutcome {
   return { status: 'error', message }
 }
 
-/** The server's refusal text when it sent one; otherwise the action's own failure. */
-function actionMessage(err: unknown, fallback: string): string {
-  if (err instanceof PrksApiError && err.message.trim() && err.message !== PRKS_API_FALLBACK_ERROR) {
-    return err.message.trim()
-  }
-  return fallback
+/** The server's refusal text as sent; otherwise the action's own failure, resolved at render. */
+function actionMessage(err: unknown, fallback: LiveText): LiveText {
+  const explained = serverExplanation(err)
+  return explained ? () => explained : fallback
 }
 
 /** True when the offline runtime refused the write and already told the user. */
 function offlineBlocked(): boolean {
-  return window.prksOfflineGuardMutation?.(OFFLINE_MESSAGE) === true
+  return window.prksOfflineGuardMutation?.(OFFLINE_MESSAGE()) === true
 }
 
 export function ownsPublishers(
@@ -83,7 +82,7 @@ export function browserPublishersIntents(
   generation: number,
   queryClient: QueryClient = prksQueryClient(),
 ): PublishersIntents {
-  async function write(run: () => Promise<unknown>, fallback: string): Promise<PublishersActionOutcome> {
+  async function write(run: () => Promise<unknown>, fallback: LiveText): Promise<PublishersActionOutcome> {
     if (offlineBlocked()) return quiet()
     // A mutation, not a bare call, so the client's mutation defaults (no
     // retry) and its transport-failure reporting apply.
@@ -137,9 +136,9 @@ export function browserPublishersIntents(
       if (typeof confirm !== 'function') return quiet()
       const label = name || publisherId
       const confirmed = await confirm({
-        title: `Delete publisher “${label}”?`,
-        message: 'Works are not changed. Alternate spellings (aliases) for this publisher group will be removed.',
-        confirmLabel: 'Delete publisher',
+        title: t('publishers.deleteConfirm.title', { name: label }),
+        message: t('publishers.deleteConfirm.message'),
+        confirmLabel: t('publishers.deletePublisher'),
       })
       if (!confirmed || !ownsPublishers(owner, generation)) return quiet()
       return write(() => deletePublisher(publisherId), DELETE_FAILURE)

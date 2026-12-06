@@ -18,8 +18,8 @@ ORACLE = ROOT / "tests" / "browser" / "fixtures" / "route-parser-legacy-oracle.j
 
 def _route_names() -> list[str]:
     src = MODEL.read_text(encoding="utf-8")
-    body = src[src.index("export const ROUTE_META = {") : src.index("} as const satisfies Record<string, RouteMeta>")]
-    return re.findall(r"^  '?([a-z][a-z-]*)'?: \{$", body, flags=re.M)
+    body = src[src.index("export const ROUTE_META = {") : src.index("} satisfies Record<string, RouteMeta>")]
+    return re.findall(r"^  '?([a-z][a-z-]*)'?: route\(", body, flags=re.M)
 
 
 def _dispatch_cases() -> list[str]:

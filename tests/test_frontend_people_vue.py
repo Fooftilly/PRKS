@@ -5,6 +5,7 @@ import json
 import subprocess
 import unittest
 from pathlib import Path
+from tests.english_messages import with_english
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / "frontend" / "js"
@@ -60,7 +61,7 @@ class PeopleVueContracts(unittest.TestCase):
         self.assertIn("ctx.ui.personDetailEditing", refresh)
 
     def test_vue_calls_public_wrappers_and_not_the_durable_store(self):
-        combined = "\n".join(path.read_text() for path in FEATURE.rglob("*") if path.suffix != ".md")
+        combined = "\n".join(with_english(path.read_text()) for path in FEATURE.rglob("*") if path.suffix != ".md")
         for banned in (
             "listOperations",
             "prksDurable",
@@ -73,7 +74,7 @@ class PeopleVueContracts(unittest.TestCase):
             "crypto.randomUUID",
         ):
             self.assertNotIn(banned, combined, banned)
-        intents = (FEATURE / "intents.ts").read_text()
+        intents = with_english((FEATURE / "intents.ts").read_text())
         for wrapper in (
             "savePersonProfileDraft",
             "deletePerson",
@@ -85,14 +86,14 @@ class PeopleVueContracts(unittest.TestCase):
             self.assertIn(wrapper, intents, wrapper)
         self.assertNotIn("prksSavePersonFieldsDurably", intents)
         self.assertNotIn("prksDeletePersonDurably", intents)
-        index = (FEATURE / "PeopleIndexRoute.vue").read_text()
+        index = with_english((FEATURE / "PeopleIndexRoute.vue").read_text())
         self.assertIn('id="prks-people-header-new"', index)
         self.assertIn('id="prks-people-empty-new"', index)
         self.assertIn("No people yet.", index)
         self.assertIn('data-prks-role="offline-unavailable"', index)
         self.assertIn('role="link"', index)
         self.assertIn("@keydown.enter.prevent", index)
-        detail = (FEATURE / "PersonDetailRoute.vue").read_text()
+        detail = with_english((FEATURE / "PersonDetailRoute.vue").read_text())
         self.assertIn('id="pd-first-name"', detail)
         self.assertIn('id="pd-save-btn"', detail)
         self.assertIn('busy-label="Saving…"', detail)
@@ -100,7 +101,7 @@ class PeopleVueContracts(unittest.TestCase):
         self.assertNotIn('busy-label="Deleting…"', detail)
         self.assertNotIn('v-else class="document-view document-view--person"', detail)
         self.assertLess(detail.index('v-if="showForm"'), detail.index("person-profile__works"))
-        self.assertIn("Remove link to ${work.title} (${work.roleType})", detail)
+        self.assertIn("t('Remove link to {{title}} ({{role}})', { title: workCardTitle(work), role: roleLabel(work.roleType) })", detail)
         people = (FRONTEND / "components" / "people.js").read_text()
         people_delete = people[people.index("async function deletePerson(") : people.index("function prksTogglePersonWorksEdit(")]
         self.assertIn("busyLabel: 'Deleting…'", people_delete)

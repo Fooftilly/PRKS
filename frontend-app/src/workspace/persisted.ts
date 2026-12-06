@@ -39,6 +39,8 @@ export interface PersistedTab {
   readonly id: string
   readonly route: string
   readonly title?: string
+  /** `route`: the tab showed its route's own title; `title` then holds it in English for older readers, and a restore names the tab in the active language. */
+  readonly titleKind?: 'route'
   readonly icon?: string
 }
 
@@ -93,7 +95,13 @@ export type ParseResult<T> = { readonly ok: true; readonly value: T } | { readon
 
 /** Live state as `workspace-tabs.js` snapshots it; only the stored fields are read. */
 export interface WorkspaceLayoutSource {
-  readonly tabs?: readonly { readonly id?: unknown; readonly route?: unknown; readonly title?: unknown; readonly icon?: unknown }[]
+  readonly tabs?: readonly {
+    readonly id?: unknown
+    readonly route?: unknown
+    readonly title?: unknown
+    readonly titleKind?: unknown
+    readonly icon?: unknown
+  }[]
   readonly mainTabId?: unknown
   readonly focusedTabId?: unknown
   readonly secondaryTree?: unknown
@@ -158,10 +166,10 @@ function unstorableShape(value: unknown): boolean {
   return false
 }
 
-function tabOut(id: string, route: string, title: unknown, icon: unknown): PersistedTab {
+function tabOut(id: string, route: string, title: unknown, titleKind: unknown, icon: unknown): PersistedTab {
   const t = cleanTitle(title)
   const i = cleanIcon(icon)
-  return { id, route, ...(t ? { title: t } : {}), ...(i ? { icon: i } : {}) }
+  return { id, route, ...(t ? { title: t } : {}), ...(titleKind === 'route' ? { titleKind } : {}), ...(i ? { icon: i } : {}) }
 }
 
 function treeOut(node: unknown): PersistedPaneNode | null {
@@ -207,7 +215,7 @@ export function serializePersistedWorkspace(state: WorkspaceLayoutSource | null 
   const tabs: PersistedTab[] = []
   for (const tab of state.tabs) {
     if (!tab || !isPersistedTabId(tab.id) || !isPersistedRoute(tab.route)) return null
-    tabs.push(tabOut(tab.id, tab.route, tab.title, tab.icon))
+    tabs.push(tabOut(tab.id, tab.route, tab.title, tab.titleKind, tab.icon))
   }
   const mainTabId = String(state.mainTabId)
   const secondaryTree = treeOut(state.secondaryTree)
@@ -258,7 +266,8 @@ export function parsePersistedWorkspace(raw: unknown, checks: PersistedRouteChec
     if (!isPlain(tab) || !isPersistedTabId(tab.id) || byId.has(tab.id)) return MALFORMED
     if (!isPersistedRoute(tab.route)) return MALFORMED
     if (checks.routeKnown && !checks.routeKnown(tab.route)) return MALFORMED
-    byId.set(tab.id, tabOut(tab.id, tab.route, tab.title, tab.icon))
+    if (tab.titleKind !== undefined && tab.titleKind !== 'route') return MALFORMED
+    byId.set(tab.id, tabOut(tab.id, tab.route, tab.title, tab.titleKind, tab.icon))
   }
   const mainTabId = raw.mainTabId
   if (!byId.has(mainTabId)) return MALFORMED

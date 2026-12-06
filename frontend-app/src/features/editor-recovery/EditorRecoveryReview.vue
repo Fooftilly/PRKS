@@ -16,7 +16,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
-import { t } from '../../i18n'
+import { t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import {
   completenessText,
@@ -70,7 +70,7 @@ const composedFrom = ref<string | null>(null)
 /** Edited text whose comparison a refresh ended; kept so it can still be copied. */
 const leftover = ref<string | null>(null)
 let closing = false
-const copyLabel = ref<Record<string, string>>({})
+const copyLabel = ref<Record<string, LiveText>>({})
 let copyTimers: Array<ReturnType<typeof setTimeout>> = []
 let disposed = false
 
@@ -189,7 +189,7 @@ async function replace(): Promise<void> {
   const revision = d.current.revision
   const ok = await props.actions.confirm({
     title: props.subject === 'reminders' ? t('editorRecovery.review.replaceTitleReminders') : t('editorRecovery.review.replaceTitleResearchNotes'),
-    message: revision === null ? t('editorRecovery.review.replaceBody') : t('editorRecovery.review.replaceBodyAt', { revision }),
+    message: revision === null ? t('editorRecovery.review.replaceBody') : t('editorRecovery.review.replaceBodyAt', { revision: String(revision) }),
     confirmLabel: t('editorRecovery.review.replaceConfirm'),
     danger: true,
   })
@@ -227,11 +227,11 @@ async function discard(): Promise<void> {
 
 async function copy(key: string, text: string | null): Promise<void> {
   if (text === null) return
-  let label = t('common.status.copied')
+  let label: LiveText = () => t('common.status.copied')
   try {
     await props.actions.copy(text)
   } catch {
-    label = t('common.status.copyFailed')
+    label = () => t('common.status.copyFailed')
   }
   if (disposed) return
   copyLabel.value = { ...copyLabel.value, [key]: label }
@@ -311,7 +311,7 @@ onBeforeUnmount(() => {
         <PrksInlineMessage v-if="message" tone="error" status data-prks-role="editor-recovery-message">{{ message }}</PrksInlineMessage>
         <div v-if="leftover !== null" class="editor-recovery-review__leftover" data-prks-role="editor-recovery-leftover">
           <PrksInlineMessage tone="warning">{{ t('editorRecovery.review.leftover') }}</PrksInlineMessage>
-          <PrksButton size="sm" data-prks-role="editor-recovery-copy-leftover" @click="copy('leftover', leftover)">{{ copyLabel.leftover || t('editorRecovery.review.copyEdited') }}</PrksButton>
+          <PrksButton size="sm" data-prks-role="editor-recovery-copy-leftover" @click="copy('leftover', leftover)">{{ copyLabel.leftover?.() || t('editorRecovery.review.copyEdited') }}</PrksButton>
         </div>
         <PrksInlineMessage v-if="loading && !details">{{ t('common.status.loading') }}</PrksInlineMessage>
         <PrksInlineMessage v-else-if="unavailable" tone="error" status>
@@ -349,7 +349,7 @@ onBeforeUnmount(() => {
               <dt>{{ t('editorRecovery.review.length') }}</dt>
               <dd>{{ lengthText(selected.length) }}</dd>
               <dt>{{ t('editorRecovery.review.whenLeft') }}</dt>
-              <dd>{{ selected.typedOnRevision === null ? pipelineText(selected.pipelineState) : t('editorRecovery.review.whenLeftAt', { state: pipelineText(selected.pipelineState), revision: selected.typedOnRevision }) }}</dd>
+              <dd>{{ selected.typedOnRevision === null ? pipelineText(selected.pipelineState) : t('editorRecovery.review.whenLeftAt', { state: pipelineText(selected.pipelineState), revision: String(selected.typedOnRevision) }) }}</dd>
               <dt>{{ t('editorRecovery.review.why') }}</dt>
               <dd data-prks-role="editor-recovery-reason">{{ reasonText(selected, entity) }}</dd>
             </dl>
@@ -373,14 +373,14 @@ onBeforeUnmount(() => {
       <div class="modal-footer editor-recovery-review__actions">
         <template v-if="selected && comparing">
           <PrksButton variant="danger" :busy="busy === 'replace'" :busy-label="t('editorRecovery.review.replacing')" :disabled="!!busy" data-prks-role="editor-recovery-replace" @click="replace">{{ t('editorRecovery.review.replace') }}</PrksButton>
-          <PrksButton :disabled="!!busy" data-prks-role="editor-recovery-copy-current" @click="copy('current', details ? details.current.text : null)">{{ copyLabel.current || t('editorRecovery.review.copyCurrent') }}</PrksButton>
+          <PrksButton :disabled="!!busy" data-prks-role="editor-recovery-copy-current" @click="copy('current', details ? details.current.text : null)">{{ copyLabel.current?.() || t('editorRecovery.review.copyCurrent') }}</PrksButton>
           <PrksButton variant="quiet-danger" :disabled="!!busy" data-prks-role="editor-recovery-discard" @click="discard">{{ t('editorRecovery.review.keepCurrent') }}</PrksButton>
           <PrksButton variant="ghost" :disabled="!!busy" data-prks-role="editor-recovery-back" @click="back">{{ t('common.action.back') }}</PrksButton>
         </template>
         <template v-else-if="selected">
           <PrksButton v-if="selected.action === 'restore'" variant="primary" :busy="busy === 'restore'" :busy-label="t('editorRecovery.review.restoring')" :disabled="!!busy" data-prks-role="editor-recovery-restore" @click="restore">{{ t('editorRecovery.review.restore') }}</PrksButton>
           <PrksButton v-if="selected.action === 'reconcile'" variant="primary" :disabled="!!busy" data-prks-role="editor-recovery-compare-btn" @click="startCompare">{{ t('editorRecovery.review.compare') }}</PrksButton>
-          <PrksButton :disabled="!!busy || selected.body === null" data-prks-role="editor-recovery-copy" @click="copy('draft', selected.body)">{{ copyLabel.draft || t('editorRecovery.review.copyText') }}</PrksButton>
+          <PrksButton :disabled="!!busy || selected.body === null" data-prks-role="editor-recovery-copy" @click="copy('draft', selected.body)">{{ copyLabel.draft?.() || t('editorRecovery.review.copyText') }}</PrksButton>
           <PrksButton
             v-if="selected.lineage !== 'self-live' && selected.lineage !== 'other-live'"
             variant="quiet-danger"

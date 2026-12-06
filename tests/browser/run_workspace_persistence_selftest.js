@@ -42,6 +42,7 @@ global.localStorage = store;
 /* One page: an open channel would keep Node running. */
 global.BroadcastChannel = undefined;
 
+require(path.join(rootDir, 'frontend/js/i18n.js'));
 const nav = require(path.join(rootDir, 'frontend/js/navigation.js'));
 const tree = require(path.join(rootDir, 'frontend/js/workspace-tree.js'));
 const persist = require(path.join(rootDir, 'frontend/js/workspace-persistence.js'));

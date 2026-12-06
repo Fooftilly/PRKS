@@ -1,8 +1,10 @@
+import { t } from '../../i18n'
 import type { InjectionKey } from 'vue'
 import type { EditStatus } from '../../components/edit-status'
 import { pinnedEdits, type PinnedBase } from '../../sync/reconcile'
 import { holdPlaylistSave, syncPlaylistEditLeaveGuard, trackPlaylistEditForm } from './leave'
 import type { PlaylistFieldDraft } from './types'
+import { playlistTitleText, workTitleText } from './format'
 
 /** Owning TabContext fields Playlist intents need. Not a second route model. */
 export interface PlaylistIntentOwner {
@@ -43,6 +45,8 @@ export interface PlaylistSaveResult {
   /** Set on a refusal the form shows: `conflict` when another edit got there first. */
   kind?: EditStatus['kind']
   message: string
+  /** `unavailable`: this Work's title cannot be renamed from here yet. */
+  reason?: 'unavailable'
 }
 
 export interface PlaylistVideoChoice {
@@ -250,7 +254,7 @@ export function browserPlaylistIntents(
       }
       const update = window.updatePlaylist
       if (typeof update !== 'function') {
-        return { ok: false, message: 'Could not save this playlist.' }
+        return { ok: false, message: t('playlists.error.save') }
       }
       /* A pressed Save outlives its route and its form: in-app leave does not
        * ask about it, so only the form's own Cancel abandons it. The browser
@@ -263,7 +267,7 @@ export function browserPlaylistIntents(
         if (sessionCurrent()) return { ok: false, kind, message }
         // The form that would show the refusal is gone: say so, never drop the draft silently.
         const alert = window.prksAlertMessage
-        if (typeof alert === 'function') void alert(message, 'Playlist changes not saved')
+        if (typeof alert === 'function') void alert(message, t('playlists.error.notSaved'))
         return { ok: false, message: '' }
       }
       const release = holdPlaylistSave(accepted)
@@ -305,7 +309,7 @@ export function browserPlaylistIntents(
             owner.ui.playlistStale = playlistId
           }
           const conflict = code === 'pending_elsewhere' || code === 'entity_deleted'
-          return refused(messageOf(err, 'Could not save this playlist.'), conflict ? 'conflict' : 'error')
+          return refused(messageOf(err, t('playlists.error.save')), conflict ? 'conflict' : 'error')
         }
       } finally {
         release()
@@ -336,11 +340,11 @@ export function browserPlaylistIntents(
     async reorder(playlistId, workIds) {
       if (!ownsDetail(owner, generation, playlistId)) return { ok: false, message: '' }
       const reorder = window.reorderPlaylist
-      if (typeof reorder !== 'function') return { ok: false, message: 'Could not reorder playlist.' }
+      if (typeof reorder !== 'function') return { ok: false, message: t('playlists.error.reorder') }
       try {
         await reorder(playlistId, workIds.slice())
       } catch (err) {
-        return { ok: false, message: messageOf(err, 'Could not reorder playlist.') }
+        return { ok: false, message: messageOf(err, t('playlists.error.reorder')) }
       }
       if (!owner) return { ok: true, message: '' }
       await reloadIfOwned(owner, generation, playlistId)
@@ -350,11 +354,11 @@ export function browserPlaylistIntents(
     async removeWork(playlistId, workId) {
       if (!ownsDetail(owner, generation, playlistId)) return { ok: false, message: '' }
       const remove = window.removeWorkFromPlaylist
-      if (typeof remove !== 'function') return { ok: false, message: 'Could not remove item.' }
+      if (typeof remove !== 'function') return { ok: false, message: t('playlists.error.remove') }
       try {
         await remove(playlistId, workId)
       } catch (err) {
-        return { ok: false, message: messageOf(err, 'Could not remove item.') }
+        return { ok: false, message: messageOf(err, t('playlists.error.remove')) }
       }
       if (!owner) return { ok: true, message: '' }
       await reloadIfOwned(owner, generation, playlistId)
@@ -364,11 +368,11 @@ export function browserPlaylistIntents(
     async addWork(playlistId, workId) {
       if (!ownsDetail(owner, generation, playlistId)) return { ok: false, message: '' }
       const add = window.addWorkToPlaylist
-      if (typeof add !== 'function') return { ok: false, message: 'Could not add.' }
+      if (typeof add !== 'function') return { ok: false, message: t('playlists.error.add') }
       try {
         await add(playlistId, workId)
       } catch (err) {
-        return { ok: false, message: messageOf(err, 'Could not add.') }
+        return { ok: false, message: messageOf(err, t('playlists.error.add')) }
       }
       if (!owner) return { ok: true, message: '' }
       await reloadIfOwned(owner, generation, playlistId)
@@ -406,8 +410,8 @@ export function browserPlaylistIntents(
           if (typeof infer !== 'function') return true
           return infer(work) === 'video'
         })
-        .map((work) => ({ id: String(work.id), title: String(work.title || 'Untitled') }))
-        .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
+        .map((work) => ({ id: String(work.id), title: String(work.title || '').trim() }))
+        .sort((a, b) => workTitleText(a.title).localeCompare(workTitleText(b.title), undefined, { sensitivity: 'base' }))
       return { status: 'ready', choices }
     },
 
@@ -426,27 +430,23 @@ export function browserPlaylistIntents(
         return { ok: false, message: '' }
       }
       const next = String(title || '').trim()
-      if (!workId || !next) return { ok: false, message: 'Title is required.' }
+      if (!workId || !next) return { ok: false, message: t('playlists.detail.titleRequired') }
       const save = window.prksSaveWorkFieldDurably
-      if (typeof save !== 'function') return { ok: false, message: 'Could not rename video.' }
+      if (typeof save !== 'function') return { ok: false, message: t('playlists.error.rename') }
       try {
-        const result = await save(workId, 'title', next, { label: 'Title' })
+        const result = await save(workId, 'title', next, { label: t('common.field.title') })
         const code = result && typeof result === 'object' && 'code' in result ? String(result.code || '') : ''
         if (code === 'unavailable') {
-          return {
-            ok: false,
-            message:
-              'This video’s title cannot be renamed right now. Open it once while connected to PRKS so its details are prepared.',
-          }
+          return { ok: false, reason: 'unavailable', message: t('playlists.error.renameUnavailable') }
         }
         if (code === 'too-long') {
           const error =
             result && typeof result === 'object' && 'error' in result ? String(result.error || '') : ''
-          return { ok: false, message: error || 'Title too long' }
+          return { ok: false, message: error || t('playlists.error.titleTooLong') }
         }
-        if (code === 'failed') return { ok: false, message: 'Could not rename video.' }
+        if (code === 'failed') return { ok: false, message: t('playlists.error.rename') }
       } catch {
-        return { ok: false, message: 'Could not rename video.' }
+        return { ok: false, message: t('playlists.error.rename') }
       }
       if (!ownsDetail(owner, generation, playlistId)) return { ok: true, message: '' }
       delete renameMap(owner)[workId]
@@ -466,7 +466,7 @@ export function browserPlaylistIntents(
         owner,
         {
           id: playlist.id,
-          title: playlist.title,
+          title: playlistTitleText(playlist.title),
           items: playlist.items.map((item) => ({ id: item.id })),
         },
         generation,

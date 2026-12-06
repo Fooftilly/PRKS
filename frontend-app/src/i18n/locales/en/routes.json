@@ -1,0 +1,94 @@
+{
+  "folders": {
+    "title": "Folders"
+  },
+  "folderDetail": {
+    "title": "Folder"
+  },
+  "recent": {
+    "title": "Recent",
+    "back": "Recently opened"
+  },
+  "savedViews": {
+    "title": "Saved Views"
+  },
+  "savedViewDetail": {
+    "title": "Saved View"
+  },
+  "types": {
+    "title": "File Types",
+    "back": "File types"
+  },
+  "typeDetail": {
+    "title": "File Type",
+    "back": "File type"
+  },
+  "playlists": {
+    "title": "Playlists"
+  },
+  "playlistDetail": {
+    "title": "Playlist"
+  },
+  "tags": {
+    "title": "Tags"
+  },
+  "publishers": {
+    "title": "Publishers"
+  },
+  "people": {
+    "title": "People"
+  },
+  "person": {
+    "title": "Person"
+  },
+  "peopleRole": {
+    "title": "People"
+  },
+  "peopleGroups": {
+    "title": "Groups",
+    "loading": "People Groups"
+  },
+  "personGroupDetail": {
+    "title": "Group"
+  },
+  "concepts": {
+    "title": "Concepts"
+  },
+  "conceptDetail": {
+    "title": "Concept"
+  },
+  "positions": {
+    "title": "Positions"
+  },
+  "positionDetail": {
+    "title": "Position"
+  },
+  "arguments": {
+    "title": "Arguments & Stances"
+  },
+  "argumentDetail": {
+    "title": "Argument"
+  },
+  "researchGraph": {
+    "title": "Research Graph"
+  },
+  "progress": {
+    "title": "Progress"
+  },
+  "processingFiles": {
+    "title": "Files for Processing"
+  },
+  "search": {
+    "title": "Search",
+    "back": "Search results"
+  },
+  "work": {
+    "title": "File",
+    "loading": "Work"
+  },
+  "unknown": {
+    "title": "Page not found",
+    "loading": "Loading",
+    "back": "Folders"
+  }
+}

@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksState from '../../components/PrksState.vue'
+import I18nText from '../../i18n/I18nText'
+import { NO_TEXT, t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
 import { registerPublishersAliasCloser } from './closers'
 import type { PublishersIntents } from './intents'
@@ -22,10 +24,10 @@ const draftName = ref('')
 const aliasPublisherId = ref<string | null>(null)
 const aliasDraft = ref('')
 const aliasTrigger = ref<HTMLElement | null>(null)
-const createError = ref('')
-const aliasAddError = ref('')
-const aliasRemoveError = ref('')
-const aliasDeleteError = ref('')
+const createError = shallowRef<LiveText>(NO_TEXT)
+const aliasAddError = shallowRef<LiveText>(NO_TEXT)
+const aliasRemoveError = shallowRef<LiveText>(NO_TEXT)
+const aliasDeleteError = shallowRef<LiveText>(NO_TEXT)
 // Open and close each start a new alias editing session. A late write applies
 // only to the session that submitted it.
 let aliasSession = 0
@@ -90,9 +92,9 @@ function focusAliasInput(): void {
 }
 
 function clearAliasActionErrors(): void {
-  aliasAddError.value = ''
-  aliasRemoveError.value = ''
-  aliasDeleteError.value = ''
+  aliasAddError.value = NO_TEXT
+  aliasRemoveError.value = NO_TEXT
+  aliasDeleteError.value = NO_TEXT
 }
 
 /** Enter is equivalent to the field's Add button, except during IME composition. */
@@ -108,7 +110,7 @@ function createPublisher(): void {
     const outcome = await props.intents.create(name)
     if (outcome.status === 'error') createError.value = outcome.message
     else if (outcome.status === 'success') {
-      createError.value = ''
+      createError.value = NO_TEXT
       if (draftName.value === name) draftName.value = ''
     }
   })
@@ -125,7 +127,7 @@ function addAlias(): void {
     if (!aliasOutcomeCurrent(publisherId, session)) return
     if (outcome.status === 'error') aliasAddError.value = outcome.message
     else if (outcome.status === 'success') {
-      aliasAddError.value = ''
+      aliasAddError.value = NO_TEXT
       if (aliasDraft.value === draft) aliasDraft.value = ''
     }
   })
@@ -140,7 +142,7 @@ function removeAlias(alias: string): void {
     const outcome = await props.intents.removeAlias(publisherId, alias)
     if (!aliasOutcomeCurrent(publisherId, session)) return
     if (outcome.status === 'error') aliasRemoveError.value = outcome.message
-    else if (outcome.status === 'success') aliasRemoveError.value = ''
+    else if (outcome.status === 'success') aliasRemoveError.value = NO_TEXT
   })
 }
 
@@ -153,7 +155,7 @@ function removePublisher(): void {
     const outcome = await props.intents.remove(publisherId, publisher.name)
     if (!aliasOutcomeCurrent(publisherId, session)) return
     if (outcome.status === 'error') aliasDeleteError.value = outcome.message
-    else if (outcome.status === 'success') aliasDeleteError.value = ''
+    else if (outcome.status === 'success') aliasDeleteError.value = NO_TEXT
   })
 }
 
@@ -187,16 +189,13 @@ onUnmounted(() => {
   <div ref="rootEl" class="tags-page publishers-page" data-prks-publishers-page>
     <div class="prks-page-header page-header tags-page__header publishers-page__header">
       <div class="publishers-page__header-lede">
-        <h2 class="prks-page-title">Publishers</h2>
-        <p class="tags-page__sub publishers-page__sub">
-          Canonical names and alternate spellings for search. Files still store whatever publisher string each book
-          has; search matches a substring on that field, or treats exact matches as the same publisher when you define
-          aliases (e.g. “OUP” and “Oxford University Press”). Click row to view files; use <strong>Aliases</strong> to
-          edit variants.
-        </p>
+        <h2 class="prks-page-title">{{ t('publishers.title') }}</h2>
+        <I18nText tag="p" class="tags-page__sub publishers-page__sub" keypath="publishers.intro">
+          <template #aliases><strong>{{ t('aliases.aliases') }}</strong></template>
+        </I18nText>
       </div>
       <div class="publishers-page__add">
-        <label class="search-advanced__label" for="publishers-page-new-name">New canonical publisher</label>
+        <label class="search-advanced__label" for="publishers-page-new-name">{{ t('publishers.newLabel') }}</label>
         <div class="publishers-page__add-row">
           <div class="tag-add-shell combobox-container publishers-page__add-shell">
             <div class="tag-add-shell__field">
@@ -207,11 +206,11 @@ onUnmounted(() => {
                 type="text"
                 class="tag-add-shell__input"
                 maxlength="200"
-                placeholder="e.g. Oxford University Press"
+                :placeholder="t('publishers.newPlaceholder')"
                 autocomplete="off"
-                aria-label="New canonical publisher name"
-                :aria-invalid="createError ? 'true' : undefined"
-                :aria-describedby="createError ? 'publishers-page-create-error' : undefined"
+                :aria-label="t('publishers.newName')"
+                :aria-invalid="createError() ? 'true' : undefined"
+                :aria-describedby="createError() ? 'publishers-page-create-error' : undefined"
                 @keydown.enter="onAddEnter($event, 'create', createPublisher)"
               >
             </div>
@@ -223,33 +222,33 @@ onUnmounted(() => {
             size="sm"
             :busy="actionBusy('create')"
             :disabled="actionBlocked('create')"
-            busy-label="Adding…"
+            :busy-label="t('common.status.adding')"
             @click="createPublisher"
           >
-            Add
+            {{ t('publishers.add') }}
           </PrksButton>
         </div>
         <PrksInlineMessage
-          v-if="createError"
+          v-if="createError()"
           id="publishers-page-create-error"
           tone="error"
           status
           data-publishers-create-error
         >
-          {{ createError }}
+          {{ createError() }}
         </PrksInlineMessage>
       </div>
     </div>
     <PrksInlineMessage v-if="refreshError" tone="error" status data-publishers-refresh-error>
       {{ refreshError }}
     </PrksInlineMessage>
-    <PrksState v-if="loading" kind="loading" message="Loading publishers…" data-publishers-loading />
+    <PrksState v-if="loading" kind="loading" :message="t('publishers.loading')" data-publishers-loading />
     <PrksState v-else-if="loadError" kind="error" :message="loadError" data-publishers-load-error>
-      <PrksButton variant="secondary" size="sm" @click="retry">Try again</PrksButton>
+      <PrksButton variant="secondary" size="sm" @click="retry">{{ t('publishers.tryAgain') }}</PrksButton>
     </PrksState>
     <div v-if="loaded" id="publishers-page-cloud" class="list-view publishers-page__list">
       <p v-if="!rows.length" class="tags-page__empty publishers-page__empty">
-        No publisher groups yet. Add a canonical name below, then add alternate spellings that appear on your files (⋯).
+        {{ t('publishers.empty') }}
       </p>
       <div
         v-for="row in rows"
@@ -263,7 +262,7 @@ onUnmounted(() => {
           :data-prks-route="row.searchHash"
           data-prks-middleclick-nav="1"
           :data-publisher-nav="row.encodedName"
-          :aria-label="`View files for publisher ${row.name}`"
+          :aria-label="t('publishers.viewFiles', { name: row.name })"
           @keydown="onRowKeydown(row, $event)"
         >
           <span class="publishers-page__badge">
@@ -277,11 +276,11 @@ onUnmounted(() => {
             size="sm"
             class="publishers-page__alias-btn"
             :data-publisher-alias-edit="row.id"
-            title="Aliases"
-            :aria-label="`Edit aliases for ${row.name}`"
+            :title="t('aliases.aliases')"
+            :aria-label="t('aliases.editFor', { name: row.name })"
             @click.stop="openAlias(row, $event)"
           >
-            ⋯<span>Aliases</span>
+            ⋯<span>{{ t('aliases.aliases') }}</span>
           </PrksButton>
         </div>
       </div>
@@ -303,27 +302,23 @@ onUnmounted(() => {
         tabindex="-1"
       >
         <div class="modal-header">
-          <h3 id="publishers-page-alias-heading">Publisher aliases</h3>
+          <h3 id="publishers-page-alias-heading">{{ t('publishers.aliasTitle') }}</h3>
           <PrksIconButton
             id="publishers-page-alias-modal-close"
             class="close-btn"
-            label="Close"
+            :label="t('common.action.close')"
             @click="closeAlias"
           >
             ×
           </PrksIconButton>
         </div>
         <div class="modal-body tags-page-alias-modal__body">
-          <p class="modal-helper">
-            Alternate spellings that appear on some books. Search for any of these (or the canonical name) includes
-            files whose publisher field exactly matches any label in this group (case-insensitive), or contains your
-            search as a substring.
-          </p>
-          <p class="tags-page-alias-panel__for">
-            Canonical name: <strong id="publishers-page-alias-canonical">{{ aliasPublisher.name }}</strong>
-          </p>
+          <p class="modal-helper">{{ t('publishers.aliasHelp') }}</p>
+          <I18nText tag="p" class="tags-page-alias-panel__for" keypath="aliases.canonical">
+            <template #name><strong id="publishers-page-alias-canonical">{{ aliasPublisher.name }}</strong></template>
+          </I18nText>
           <ul id="publishers-page-alias-list" class="tags-page-alias-list">
-            <li v-if="!aliasPublisher.aliases.length" class="tags-page-alias-list__none">No aliases yet.</li>
+            <li v-if="!aliasPublisher.aliases.length" class="tags-page-alias-list__none">{{ t('aliases.none') }}</li>
             <li v-for="alias in aliasPublisher.aliases" :key="alias" class="tags-page-alias-list__item">
               <span class="tags-page-alias-list__text">{{ alias }}</span>
               <button
@@ -331,24 +326,24 @@ onUnmounted(() => {
                 class="tags-page-alias-remove"
                 :class="{ 'tags-page-alias-remove--busy': actionBusy(`alias-remove:${alias}`) }"
                 :data-publisher-alias-remove="alias"
-                :aria-label="actionBusy(`alias-remove:${alias}`) ? 'Removing…' : 'Remove alias'"
+                :aria-label="actionBusy(`alias-remove:${alias}`) ? t('common.status.removing') : t('aliases.remove')"
                 :aria-busy="actionBusy(`alias-remove:${alias}`) ? 'true' : undefined"
                 :disabled="actionBlocked(`alias-remove:${alias}`) || actionBusy(`alias-remove:${alias}`)"
                 @click="removeAlias(alias)"
               >
-                <template v-if="actionBusy(`alias-remove:${alias}`)">Removing…</template>
+                <template v-if="actionBusy(`alias-remove:${alias}`)">{{ t('common.status.removing') }}</template>
                 <template v-else>×</template>
               </button>
             </li>
           </ul>
           <PrksInlineMessage
-            v-if="aliasRemoveError"
+            v-if="aliasRemoveError()"
             id="publishers-page-alias-remove-error"
             tone="error"
             status
             data-publishers-alias-remove-error
           >
-            {{ aliasRemoveError }}
+            {{ aliasRemoveError() }}
           </PrksInlineMessage>
           <div class="tags-page-alias-add">
             <input
@@ -357,11 +352,11 @@ onUnmounted(() => {
               type="text"
               class="tags-page-alias-input"
               maxlength="200"
-              placeholder="New alias…"
+              :placeholder="t('aliases.newPlaceholder')"
               autocomplete="off"
-              aria-label="New alias"
-              :aria-invalid="aliasAddError ? 'true' : undefined"
-              :aria-describedby="aliasAddError ? 'publishers-page-alias-add-error' : undefined"
+              :aria-label="t('aliases.new')"
+              :aria-invalid="aliasAddError() ? 'true' : undefined"
+              :aria-describedby="aliasAddError() ? 'publishers-page-alias-add-error' : undefined"
               @keydown.enter="onAddEnter($event, 'alias-add', addAlias)"
             >
             <PrksButton
@@ -371,20 +366,20 @@ onUnmounted(() => {
               size="sm"
               :busy="actionBusy('alias-add')"
               :disabled="actionBlocked('alias-add')"
-              busy-label="Adding…"
+              :busy-label="t('common.status.adding')"
               @click="addAlias"
             >
-              Add alias
+              {{ t('aliases.add') }}
             </PrksButton>
           </div>
           <PrksInlineMessage
-            v-if="aliasAddError"
+            v-if="aliasAddError()"
             id="publishers-page-alias-add-error"
             tone="error"
             status
             data-publishers-alias-add-error
           >
-            {{ aliasAddError }}
+            {{ aliasAddError() }}
           </PrksInlineMessage>
           <div class="tags-page-alias-delete">
             <PrksButton
@@ -392,19 +387,19 @@ onUnmounted(() => {
               variant="danger"
               :busy="actionBusy('delete')"
               :disabled="actionBlocked('delete')"
-              busy-label="Deleting…"
+              :busy-label="t('common.status.deleting')"
               @click="removePublisher"
             >
-              Delete publisher
+              {{ t('publishers.deletePublisher') }}
             </PrksButton>
             <PrksInlineMessage
-              v-if="aliasDeleteError"
+              v-if="aliasDeleteError()"
               id="publishers-page-delete-error"
               tone="error"
               status
               data-publishers-delete-error
             >
-              {{ aliasDeleteError }}
+              {{ aliasDeleteError() }}
             </PrksInlineMessage>
           </div>
         </div>

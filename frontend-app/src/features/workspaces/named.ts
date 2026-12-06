@@ -4,6 +4,7 @@
  * classic; this module decides what a switch opens and what it reports.
  * Every storage call is asynchronous; only the list is the page's cached copy.
  */
+import { t } from '../../i18n'
 import {
   MAX_WORKSPACE_NAME_LENGTH,
   normalizeWorkspaceName,
@@ -11,7 +12,7 @@ import {
   type NamedWorkspace,
   type PersistedWorkspace,
 } from '../../workspace/persisted'
-import { parseRoute } from '../../routing/route-model'
+import { ROUTE_META, defaultRouteLabelKind, parseRoute } from '../../routing/route-model'
 import { savedViewRecords } from '../saved-views/records'
 
 export interface NamedWorkspaceSummary {
@@ -154,19 +155,19 @@ export function browserSwitchDeps(getSavedView: SavedViewGet = (viewId) => saved
 export function namedWorkspaceErrorMessage(error: NamedWorkspaceError, name = ''): string {
   switch (error) {
     case 'name_required':
-      return 'Enter a name for the workspace.'
+      return t('workspaces.error.nameRequired')
     case 'name_taken':
-      return `A workspace named “${normalizeWorkspaceName(name)}” already exists. Choose another name.`
+      return t('workspaces.error.nameTaken', { name: normalizeWorkspaceName(name) })
     case 'not_found':
-      return 'That workspace no longer exists.'
+      return t('workspaces.error.notFound')
     case 'not_persistable':
-      return 'This layout can’t be saved: a tab is on a page PRKS does not know.'
+      return t('workspaces.error.notPersistable')
     case 'unavailable':
-      return 'Workspaces can’t be saved because this browser blocks local storage.'
+      return t('workspaces.error.unavailable')
     case 'write_failed':
-      return 'The workspace was not saved. The browser’s local storage may be full.'
+      return t('workspaces.error.writeFailed')
     case 'archived':
-      return 'That workspace is archived. Restore it first.'
+      return t('workspaces.error.archived')
   }
 }
 
@@ -176,23 +177,27 @@ export function duplicateName(name: string, taken: readonly string[]): string {
   const stem = Array.from(normalizeWorkspaceName(name))
   const withSuffix = (suffix: string): string =>
     normalizeWorkspaceName(stem.slice(0, MAX_WORKSPACE_NAME_LENGTH - suffix.length).join('').trimEnd() + suffix)
-  const base = withSuffix(' copy')
+  const base = withSuffix(t('workspaces.copySuffix'))
   if (!folded.has(base.toLocaleLowerCase())) return base
   for (let n = 2; ; n += 1) {
-    const candidate = withSuffix(` copy ${n}`)
+    const candidate = withSuffix(t('workspaces.copySuffixN', { n }))
     if (!folded.has(candidate.toLocaleLowerCase())) return candidate
   }
 }
 
-function tabLabel(title: string | undefined): string {
-  return title && title.trim() ? title.trim() : 'Untitled tab'
+/** A record title as stored; a route's built-in title in the active language. */
+function tabLabel(tab: { readonly route: string; readonly title?: string; readonly titleKind?: 'route' }): string {
+  const title = tab.title?.trim() ?? ''
+  const builtIn = tab.titleKind ?? (title ? defaultRouteLabelKind(tab.route, title) : 'loading')
+  if (!builtIn) return title
+  const meta = ROUTE_META[parseRoute(tab.route).name]
+  return builtIn === 'route' ? meta.title : meta.loadingTitle
 }
 
 export function switchedMessage(name: string, skipped: readonly string[]): string {
-  const opened = `Opened workspace “${name}”.`
+  const opened = t('workspaces.opened', { name })
   if (!skipped.length) return opened
-  const what = skipped.length === 1 ? '1 tab whose item was deleted' : `${skipped.length} tabs whose items were deleted`
-  return `${opened} Skipped ${what}: ${skipped.join(', ')}.`
+  return t('workspaces.skipped', { opened, count: skipped.length, tabs: skipped.join(', ') })
 }
 
 let latestSwitch = 0
@@ -352,7 +357,7 @@ async function runSwitch(id: string, run: number, deps: SwitchDeps): Promise<Swi
     deps.notice(`Workspace “${record.name}” changed in another tab while it was opening. Open it again.`)
   }
   if (!applied) return { status: 'cancelled' }
-  const skipped = dropped.map((tab) => tabLabel(tab.title))
+  const skipped = dropped.map(tabLabel)
   deps.notice(
     linked
       ? switchedMessage(record.name, skipped)
