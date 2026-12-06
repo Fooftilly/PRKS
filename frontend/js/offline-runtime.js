@@ -2398,7 +2398,7 @@
                     return dropped;
                 };
                 if (held && superseded(ackRevision, held.revision)) {
-                    return await dropBodyOlderThanState('folder-state', 'folder', id) &&
+                    return await dropBodyOlderThanState('folder-state', 'folder', id, [], [FOLDERS_LIST_KEY]) &&
                         (field !== 'title' || dropTitleCopies());
                 }
                 if (!await patchEntity('folder-state', id, function (state) {
@@ -2635,7 +2635,7 @@
                     const renamed = field === 'name' && result.changed;
                     if (renamed) markArgumentsChanged();
                     return await moveEditBase() && dropBodyOlderThanState('position-state', 'position', id,
-                        renamed ? GRAPH_SNAPSHOTS : []);
+                        renamed ? GRAPH_SNAPSHOTS : [], [POSITIONS_LIST_KEY]);
                 }
                 if (!await patchEntity('position-state', id, function (state) {
                     if (typeof root.prksIsPositionStateShape === 'function' &&
@@ -2963,7 +2963,7 @@
                 const heldEntry = held && held.value && held.value.fields &&
                     held.value.fields[field];
                 if (heldEntry && superseded(result.server_revision, heldEntry.revision)) {
-                    return dropBodyOlderThanState('concept-state', 'concept', id);
+                    return dropBodyOlderThanState('concept-state', 'concept', id, [], [CONCEPTS_LIST_KEY]);
                 }
                 /* A catalogue or detail read after this operation may hold newer
                  * text (#1425), so each is patched only where the ACK proves it
@@ -3014,8 +3014,11 @@
                  * embeds the name is swept all the same. */
                 if (superseded(ackRevision, await heldRevision('concept-state', id,
                     state => state.identity_revision))) {
-                    if (!result.changed) return dropBodyOlderThanState('concept-state', 'concept', id);
-                    return await dropBodyOlderThanState('concept-state', 'concept', id, GRAPH_SNAPSHOTS) &&
+                    if (!result.changed) {
+                        return dropBodyOlderThanState('concept-state', 'concept', id, [], [CONCEPTS_LIST_KEY]);
+                    }
+                    return await dropBodyOlderThanState('concept-state', 'concept', id, GRAPH_SNAPSHOTS,
+                        [CONCEPTS_LIST_KEY]) &&
                         invalidateConceptNeighbours(id);
                 }
                 if (!await patchEntity('concept-state', id, function (state) {
@@ -3899,26 +3902,32 @@
             /** A superseded ACK leaves the newer state held. A body cached from a
              * read that began before that state was cached may be older than it,
              * and an editor would pair the two, so it is dropped (#1681). `copies`
-             * are other entries that embed the value, judged the same way.
+             * are other entries and `lists` the lists that carry the value,
+             * judged the same way.
              * @param {string} stateKind
              * @param {string} bodyKind
              * @param {string} id
              * @param {Array<[string, string]>} [copies]
+             * @param {string[]} [lists]
              * @returns {Promise<boolean>}
              */
-            async function dropBodyOlderThanState(stateKind, bodyKind, id, copies) {
+            async function dropBodyOlderThanState(stateKind, bodyKind, id, copies, lists) {
                 /** @type {Array<[string, string]>} */
                 const keys = [[bodyKind, id]];
                 keys.push(...(copies || []));
+                const listKeys = lists || [];
+                const db = requireStore();
+                const missing = function () { return null; };
                 const [state, ...held] = await Promise.all([[stateKind, id], ...keys].map(([kind, key]) =>
-                    requireStore().getEntity(kind, key).catch(function () { return null; })));
-                const results = await Promise.all(keys.map(function ([kind, key], i) {
-                    const copy = held[i];
-                    if (!copy) return true;
-                    if (state && isSafeInteger(copy.readClock) && isSafeInteger(state.version) &&
-                        copy.readClock >= state.version) return true;
-                    return dropUnprovenEntity(kind, key);
-                }));
+                    db.getEntity(kind, key).catch(missing)));
+                const heldLists = await Promise.all(listKeys.map(key => db.getList(key).catch(missing)));
+                /** @param {{ readClock?: unknown } | null} copy */
+                const older = copy => !!copy && !(state && isSafeInteger(copy.readClock) &&
+                    isSafeInteger(state.version) && copy.readClock >= state.version);
+                const results = await Promise.all([
+                    ...keys.map(([kind, key], i) => (older(held[i]) ? dropUnprovenEntity(kind, key) : true)),
+                    ...listKeys.map((key, i) => (older(heldLists[i]) ? dropUnprovenList(key) : true)),
+                ]);
                 return results.every(Boolean);
             }
 
@@ -4003,7 +4012,8 @@
                     stateEnvelope.value.fields[field];
                 if (held && superseded(ackRevision, held.revision)) {
                     if (!await moveEditBase() ||
-                        !await dropBodyOlderThanState('person-group-state', 'person-group', id)) return false;
+                        !await dropBodyOlderThanState('person-group-state', 'person-group', id, [],
+                            [PERSON_GROUPS_LIST_KEY])) return false;
                     /* Chips that embed the name are swept, not patched. */
                     if (field === 'name' && result.changed) markPeopleChanged();
                     return true;

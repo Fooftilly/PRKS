@@ -235,6 +235,7 @@ async function aSupersededRetryStillSweeps() {
     await storeRead(a, 'position-state', 'P', root.prksNewPositionState('P'));
     await storeRead(a, 'position', 'P', { id: 'P', name: 'Old' });
     await storeListRead(a, 'arguments:index', [{ id: 'A', target_name: 'Old' }]);
+    await storeListRead(a, 'positions:index', [{ id: 'P', name: 'Old' }]);
     const newer = root.prksNewPositionState('P');
     newer.fields.name.revision = 2;
     let between = () => storeRead(b, 'position-state', 'P', newer);
@@ -252,6 +253,8 @@ async function aSupersededRetryStillSweeps() {
     await settle();
     assert.equal(await a.cache.getList('arguments:index'), null, 'the Arguments that show the old name are gone');
     assert.equal(a.offline.isDomainBlocked('arguments'), false, 'and the domain is unblocked');
+    assert.equal(await world.tab().cache.getList('positions:index'), null,
+        'the Position index read before the newer state is gone');
 }
 
 /* A Folder move drops the detail, whose `parent` the ACK does not state.
