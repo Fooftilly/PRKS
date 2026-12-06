@@ -580,10 +580,7 @@ async function promotionDropsTheCachedPerson() {
         work_id: 'W-1', person_id: JANE, role_type: 'Author', present: true,
         credit_name: 'Mark Twain', server_revision: 1, first_name: 'Jane', last_name: 'Doe',
     }, opNow()), true);
-    /* The drop is not awaited by the handler. */
-    for (let i = 0; i < 50 && await cache.getEntity('person', JANE); i += 1) {
-        await new Promise(resolve => setTimeout(resolve, 0));
-    }
+    await new Promise(resolve => setTimeout(resolve, 1));
     assert.equal(await cache.getEntity('person', JANE), null,
         'a promotion may change the aliases, so the Person is dropped for a reread');
 }
@@ -659,9 +656,7 @@ async function delayedAcknowledgement() {
         const op = opNow();
         assert.equal(await offline.reconcileWorkRole(ack, op), true);
         assert.equal((await cache.getEntity('work', 'W-1')).value.roles[0].person_id, ED, 'a proven ACK applies');
-        /* An Editor ACK also sweeps the browse list (markWorkRoleDependenciesChanged), without awaiting it. */
-        const browse = await cache.getList('works-browse:index');
-        assert(browse === null || browse.value[0].linked_people[0].person_id === ED, 'the old credit is not kept');
+        assert.equal((await cache.getList('works-browse:index')).value[0].linked_people[0].person_id, ED);
         assert.equal((await cache.getEntity('work-people-state', 'W-1')).value.scopes[0].revision, 2);
     }
     /* A parked owner follows the same rule. */

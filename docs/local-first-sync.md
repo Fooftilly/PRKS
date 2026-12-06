@@ -1293,76 +1293,28 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   the last queued sequence stands in. Coalescing keeps a row and its
   sequence, or replaces it with a later one; retries keep it. A reset creates a new device id and a restore moves
   the epoch, so sequences from before either are never compared. No clock is
-  compared. Cache envelopes record the watermark as `readOrder`; a value
-  cached without one proves nothing. An ACK patch keeps the `readOrder` of
-  the value it patches. The exception is a Recent open that upserts its row:
-  the row is as new as the ACK, so the list takes the watermark of that
-  moment (`reconcileRecentOpen`). Live
+  compared. Cache envelopes record the watermark as `readOrder` (kept when an
+  ACK patches the value); a value cached without one proves nothing. Live
   owners' values carry it in memory through patches.
-- Tabs of one browser share the cache. A cache write (`putList`, `putEntity`)
-  of a server read compares itself with the held value inside the write
-  transaction. The `readOrder` is taken when the answer arrives, so it does
-  not prove which answer the server made later: two requests can overlap.
-  - A value with a server `revision` (`work-source-state`,
-    `work-folder-state`, `work-playlist-state`, `playlist-order-base`) is
-    ordered by that revision first: the lower revision is not written.
-  - Otherwise an envelope also holds `readStart`, a queue position that the
-    page had read before it sent the request. A read is not written only
-    when its `readOrder` is provably before the `readStart` of the held
-    value: it was answered before the held read was requested. An answer
-    that the request coordinator shares from a request another caller
-    started (a joined GET) has no `readStart`.
-  - Reads that overlap, and orders that do not compare, prove nothing, and
-    the write goes through.
-- A value derived from a cached envelope (an ACK patch) MUST name that
-  envelope as the `basis` of its write. Each stored envelope has a `writeId`.
-  The write is made only while the held envelope is still the `basis`.
-  Otherwise nothing is written and the write reports failure: the ACK is not
-  reconciled, the operation stays queued, and the next attempt reads the
-  envelope that is held. The derived value keeps the `readStart` of its
-  basis. When neither the held envelope nor the basis has a
-  `writeId` (both from an older page), the two cannot be told apart, and the
-  held envelope is deleted. A held envelope without a `writeId` and a basis
-  with one differ: the held one stays.
-- A cache read that fails is not an absent row. An ACK attempt that met a
-  failed read (`readFailures`) does not retire: the operation stays queued
-  and retries.
-- An ACK attempt that cannot prove a cached entity hides it in its tab (a
-  fence). The entity stays hidden in that tab until a server read caches it
-  again: a later ACK, a retry, or another tab's ACK never makes it visible.
-  A write derived from a cached value (with a `basis`) never makes a hidden
-  entity visible.
-- A playlist detail that a field ACK cannot prove is marked unproven in the
-  shared cache (`markUnproven`). No tab serves it from the cache, also after
-  a reload. Only a server read whose request started after the mark
-  replaces it; any other read is not written. Tab clocks cannot order a
-  request against another tab's mark, so the cache keeps a mark sequence
-  (`{ series, sequence }`). A page stamps a server read with the newest mark
-  it has seen committed (`requestMark`): from its own mark, a marked row,
-  a skipped write, or the cache metadata in any transaction. A read stamped
-  at or past the mark replaces it. A page that had not seen the mark skips
-  its first later read and replaces it with the next. Clearing the cache
-  keeps the sequence. A delete, a kind sweep and a derived write keep
-  the mark. The marked envelope holds `value: null`; its member list stays
-  in `unprovenValue` for a later rename. A tab that marked it serves another
-  tab's later server read. Recovery without a server read is #1676.
-- The cache database has a version (`DB_VERSION` in offline-store.js). A
-  page of an older bundle cannot open a newer version: when a current page
-  opens the cache, the older page closes it and has no cache until it
-  reloads. Raise the version when older code would misread or overwrite a
-  row, as it would an unproven mark.
-- A failed read counts for every ACK attempt that runs while it happens: an
-  attempt that may have read nothing stays queued. A replay is idempotent.
+- A value that already shows the ACK needs no proof.
+- Tabs of one browser share the cache. The answer of a server GET is not
+  written over a later read (`putList`, `putEntity` with `serverRead`). The
+  store decides inside the write transaction. An answer with a lower server
+  `revision` than the held value is older. Without revisions, an answer is
+  older only when it arrived before the request of the held read was sent
+  (`readOrder` of the answer before `readStart` of the held envelope). Two
+  reads that overlap, and orders that do not compare, prove nothing: the
+  write goes through. An answer that a caller got from a request another
+  caller started (a joined GET, the burst cache) has no `readStart`.
+- This rule applies only to server GET answers. An ACK write is never
+  filtered: a skipped write would let its operation retire with the cache
+  unchanged. It keeps the `readStart` of the envelope it replaces.
 - A cached Work holds each note body with the revision it was read with
   (`research_note_revision`, `private_note_revision`; `GET /api/works/:id`
   reads both in the snapshot of the bodies). An edit MUST take its base body
   and base revision from the same Work read. A note ACK replaces the cached
   body and its revision together, and only when it is newer than the cached
   pair. A cached Work without the revision is dropped.
-- A source ACK superseded by a held revision patches the cached copies with
-  the held revision's source, not the ACK's. It retires only while that
-  revision is still held.
-- A value that already shows the ACK needs no proof.
 - An ACK with no revision that places a row (a create, a Recent open) writes
   it only into a list read before the operation. A list that already holds
   the row keeps it as read; its read was later. A later list that lacks the

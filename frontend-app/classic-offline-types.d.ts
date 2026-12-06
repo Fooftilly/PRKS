@@ -8,11 +8,10 @@
  * unknown until the code checks it, unless a named shape below states it. */
 type PrksRecord = { [key: string]: unknown }
 
-/** One unproven mark: a sequence of the shared cache. A series starts when
- * the cache has none; marks of two series are not compared. */
-interface PrksUnprovenMark {
-  readonly series: string
-  readonly sequence: number
+/** Marks a cache write as the answer of a server GET. `start` is the
+ * queue watermark taken before the request; null when it is unknown. */
+interface PrksServerRead {
+  readonly start: PrksSyncOrder | null
 }
 
 /** An entity snapshot as offline-store.js keeps it. */
@@ -22,11 +21,7 @@ interface PrksEntityEnvelope<T = PrksRecord> {
   value: T
   readonly cachedAt: number
   readonly readOrder?: PrksSyncOrder | null
-  readonly writeId?: string
-  /** Served by no reader until a server read whose request started after this mark replaces it. */
-  readonly unproven?: PrksUnprovenMark | null
-  /** The value a marked envelope held; its `value` is null. */
-  readonly unprovenValue?: unknown
+  readonly readStart?: PrksSyncOrder | null
 }
 
 /** The cached shape of each entity kind the runtime patches, as an
@@ -63,12 +58,7 @@ interface PrksListEnvelope<T = unknown> {
   value: T
   readonly cachedAt: number
   readonly readOrder?: PrksSyncOrder | null
-  readonly writeId?: string
-}
-
-/** The cached envelope a written value was derived from. */
-interface PrksCacheBasis {
-  readonly writeId?: string
+  readonly readStart?: PrksSyncOrder | null
 }
 
 /** The offline-store.js methods the runtime calls. Every write resolves
@@ -76,14 +66,7 @@ interface PrksCacheBasis {
 interface PrksOfflineStore {
   isAvailable(): Promise<boolean>
   getEntity<K extends string>(kind: K, id: string): Promise<PrksEntityEnvelope<PrksCachedEntity<K>> | null>
-  /** Rejects when the read fails; null is only an absent row. */
-  readEntity?<K extends string>(kind: K, id: string, options?: { unproven?: boolean }): Promise<PrksEntityEnvelope<PrksCachedEntity<K>> | null>
-  /** No tab serves the entity until a server read requested after `since` replaces it. */
-  markUnproven?(kind: string, id: string): Promise<boolean>
-  requestMark?(): PrksUnprovenMark | null
-  /** How many reads have failed since the store was made. */
-  readFailures?(): number
-  putEntity(kind: string, id: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, basis?: PrksCacheBasis | null, readStart?: PrksSyncOrder | null, requestMark?: PrksUnprovenMark | null): Promise<boolean>
+  putEntity(kind: string, id: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, serverRead?: PrksServerRead): Promise<boolean>
   /** Writes `merge(held)` in the transaction that read `held`; null writes nothing. */
   updateEntity?<K extends string>(
     kind: K,
@@ -92,13 +75,11 @@ interface PrksOfflineStore {
     readOrder: PrksSyncOrder | null | undefined,
   ): Promise<unknown>
   deleteEntity?(kind: string, id: string): Promise<boolean>
-  /** Deletes only while `basis` is the held write, in one transaction. */
-  deleteEntityIfHeld?(kind: string, id: string, basis: PrksCacheBasis): Promise<'deleted' | 'kept' | false>
   /** Null when the read failed. */
   getEntitiesByKind?<K extends string>(kind: K): Promise<PrksEntityEnvelope<PrksCachedEntity<K>>[] | null>
   deleteEntitiesByKind(kind: string): Promise<boolean>
   getList<T = unknown>(listKey: string): Promise<PrksListEnvelope<T> | null>
-  putList?(listKey: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, basis?: PrksCacheBasis | null, readStart?: PrksSyncOrder | null): Promise<boolean>
+  putList?(listKey: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, serverRead?: PrksServerRead): Promise<boolean>
   deleteList?(listKey: string): Promise<boolean>
   clearAll(): Promise<boolean>
   stats(): Promise<{ available: boolean; entityCount: number; listCount: number; approxBytes: number }>

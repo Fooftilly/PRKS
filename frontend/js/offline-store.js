@@ -37,9 +37,7 @@
 (function (root) {
     'use strict';
 
-    /* A page of an older bundle cannot open a newer version: raise it when
-     * older code would misread or overwrite rows (unproven marks). */
-    const DB_VERSION = 2;
+    const DB_VERSION = 1;
     const STORE_ENTITIES = 'entities';
     const STORE_LISTS = 'lists';
     const STORE_METADATA = 'metadata';
@@ -91,8 +89,6 @@
     }
 
     const META_LIBRARY_EPOCH = 'library_epoch';
-    /* The last unproven mark: `{ series, sequence }` (markUnproven). */
-    const META_UNPROVEN = 'unproven_sequence';
     const EPOCH_PATTERN = /^[1-9][0-9]*$/;
 
     function epochOf(value) {
@@ -238,29 +234,6 @@
             });
     }
 
-    /* A mark unproven (markUnproven) is replaced only by a later server
-     * read: a delete or a sweep keeps it, so an older read cannot fill the
-     * emptied key. */
-    function isMarked(row) {
-        return !!row && row.unproven != null;
-    }
-
-    function markOf(value) {
-        if (!value || typeof value !== 'object') return null;
-        const series = value.series;
-        const sequence = value.sequence;
-        if (typeof series !== 'string' || series === '' || !Number.isSafeInteger(sequence)) return null;
-        return { series: series, sequence: sequence };
-    }
-
-    /* A mark series starts when the cache has none: a read is compared only
-     * with marks of its own series. */
-    function startedAfter(requestMark, unproven) {
-        const seen = markOf(requestMark);
-        const mark = markOf(unproven);
-        return !!seen && !!mark && seen.series === mark.series && seen.sequence >= mark.sequence;
-    }
-
     function sweepKindViaCursor(store, range, finish, markSwept) {
         let cursorReq;
         try {
@@ -275,10 +248,6 @@
             const cursor = cursorReq.result;
             if (!cursor) {
                 markSwept();
-                return;
-            }
-            if (isMarked(cursor.value)) {
-                cursor.continue();
                 return;
             }
             let del;
@@ -320,7 +289,7 @@
             const rows = Array.isArray(allReq.result) ? allReq.result : [];
             const keys = rows
                 .filter(function (row) {
-                    return row && String(row.kind) === wanted && !isMarked(row);
+                    return row && String(row.kind) === wanted;
                 })
                 .map(function (row) {
                     return [String(row.kind), String(row.id)];
@@ -442,14 +411,6 @@
         raw.onversionchange = onVersionChange;
     }
 
-    /** Unique per store instance. `crypto.randomUUID` needs a secure context
-     * (PRKS also runs on LAN/HTTP), `getRandomValues` does not. */
-    function writerId() {
-        const bytes = new Uint8Array(12);
-        crypto.getRandomValues(bytes);
-        return Array.from(bytes, function (byte) { return (byte + 0x100).toString(16).slice(1); }).join('');
-    }
-
     function createPrksOfflineStore(deps) {
         const options = deps && typeof deps === 'object' ? deps : {};
         const idbFactory = Object.prototype.hasOwnProperty.call(options, 'indexedDB')
@@ -479,11 +440,6 @@
         /** Cached under this page's epoch: anything else is not this Library. */
         function current(envelope) {
             return !!envelope && (envelope.libraryEpoch == null ? null : envelope.libraryEpoch) === pageEpoch();
-        }
-
-        /* A value marked unproven is served by no reader (markUnproven). */
-        function servable(envelope) {
-            return current(envelope) && envelope.unproven == null;
         }
         let fenced = null;
         const dbVersion = options.dbVersion || DB_VERSION;
@@ -599,37 +555,10 @@
             return dbPromise;
         }
 
-        /* A read that failed looks like an absent row to most callers. */
-        let readFailures = 0;
-
-        /* The newest unproven mark this page has seen committed. A request
-         * that starts now starts after that mark, in every tab: tab clocks
-         * cannot order requests against another tab's mark. */
-        /** @type {{ series: string, sequence: number } | null} */
-        let seenMark = null;
-        function learnMark(value) {
-            const mark = markOf(value);
-            if (!mark) return;
-            if (!seenMark || seenMark.series !== mark.series || seenMark.sequence < mark.sequence) seenMark = mark;
-        }
-        function learn(row) {
-            if (current(row)) learnMark(row.unproven);
-        }
-        /* Every transaction over the metadata reads the last mark too. */
-        function learnFrom(meta) {
-            return meta.get(META_UNPROVEN).then(function (row) { if (row) learnMark(row.value); });
-        }
-
         function runRequest(storeName, mode, fn) {
             return fence().then(function () {
                 return runIdbStoreRequest(openDb, storeName, mode, fn);
             });
-        }
-
-        /** @param {{ ok: boolean }} r */
-        function counted(r) {
-            if (!r.ok) readFailures += 1;
-            return r.ok;
         }
 
         /**
@@ -659,9 +588,7 @@
                     return;
                 }
                 const done = tx.done.then(function () { return true; }, function () { return false; });
-                return learnFrom(tx.objectStore(STORE_METADATA)).then(function () {
-                    return tx.objectStore(STORE_METADATA).get(META_LIBRARY_EPOCH);
-                }).then(function (row) {
+                return tx.objectStore(STORE_METADATA).get(META_LIBRARY_EPOCH).then(function (row) {
                     const seen = row ? epochOf(row.value) : null;
                     if (seen && compareEpochs(seen, epoch) >= 0) return undefined;
                     return Promise.all([
@@ -709,15 +636,13 @@
                 }
                 const done = tx.done.then(function () { return true; }, function () { return false; });
                 let newer = false;
-                return learnFrom(tx.objectStore(STORE_METADATA)).then(function () {
-                    return tx.objectStore(STORE_METADATA).get(META_LIBRARY_EPOCH);
-                }).then(function (row) {
+                return tx.objectStore(STORE_METADATA).get(META_LIBRARY_EPOCH).then(function (row) {
                     const seen = row ? epochOf(row.value) : null;
                     if (epoch && seen && compareEpochs(seen, epoch) > 0) {
                         newer = true;
                         return undefined;
                     }
-                    return op(tx.objectStore(storeName), epoch, tx.objectStore(STORE_METADATA));
+                    return op(tx.objectStore(storeName), epoch);
                 }).then(function () {
                     return done.then(function (ok) { return ok && (newer ? whenNewer : true); });
                 }, function () {
@@ -733,17 +658,8 @@
             });
         }
 
-        /* Names one committed write of one key, so a tab can tell the
-         * envelope it read from any write that replaced it. */
-        const writer = writerId();
-        let writes = 0;
-        function nextWriteId() {
-            writes += 1;
-            return writer + ':' + writes;
-        }
-
         function revisionOf(value) {
-            return value !== null && typeof value === 'object' && !Array.isArray(value) &&
+            return value && typeof value === 'object' && !Array.isArray(value) &&
                 reconcileCore.isRevision(value.revision) ? value.revision : null;
         }
 
@@ -758,64 +674,32 @@
         }
 
         /**
-         * Whether `held` is still the write `basis` was read from: true, false,
-         * or null when neither has a `writeId` (both from an older page), so
-         * the two cannot be told apart.
-         */
-        function heldAsBasis(held, basis) {
-            if (!current(held)) return false;
-            if (!held.writeId && !basis.writeId) return null;
-            return held.writeId === basis.writeId;
-        }
-
-        /**
          * Writes one envelope stamped with this page's epoch; refused (false)
          * on a page older than the cache.
          *
-         * Without `basis` the envelope holds a server read. Another tab may
-         * have stored `key` from a later read: an envelope with a lower
-         * server `revision` than the held one, or else one whose read was
-         * provably answered before the held read was requested, is not
-         * written, and the call still resolves true.
+         * With `serverRead` the envelope holds the answer of a server GET.
+         * Another tab may have stored `key` from a later read: an answer
+         * that is older than the held envelope (olderRead) is not written,
+         * and the call still resolves true.
          *
-         * A held envelope marked unproven is replaced only by a server read
-         * whose `requestMark` (requestMark) is at or past the mark; any other
-         * read is not written, and the call resolves true. A derived write
-         * over it is refused.
-         *
-         * With `basis` the envelope is derived from that cached envelope. It
-         * keeps the `readStart` of `basis`, and it
-         * is written only while `basis` is still the held write; otherwise
-         * nothing is written and the call resolves false. When neither has
-         * a `writeId` (both stored by an older page), the two cannot be told
-         * apart: the held envelope is deleted, and the call resolves false.
+         * Every other write is unconditional. A value an acknowledgement
+         * produced MUST reach the cache: a skipped write would let its
+         * operation retire with the cache unchanged.
          */
-        function putCurrent(storeName, key, envelope, basis) {
-            let refused = false;
+        function putCurrent(storeName, key, envelope, serverRead) {
             return inCurrentEpoch(storeName, function (store, epoch) {
-                return store.get(key).then(function (held) {
-                    if (basis) {
-                        const same = heldAsBasis(held, basis);
-                        if (same !== true || isMarked(held)) {
-                            refused = true;
-                            return same === null ? store.delete(key) : undefined;
-                        }
-                    } else if (current(held) && held.unproven != null) {
-                        if (!startedAfter(envelope.requestMark, held.unproven)) {
-                            learn(held);
-                            return undefined;
-                        }
-                    } else if (current(held) && olderRead(envelope, held)) {
-                        return undefined;
+                return store.get(key).then(function (row) {
+                    const held = current(row) ? row : null;
+                    if (serverRead) {
+                        if (held && olderRead(envelope, held)) return undefined;
+                        envelope.readStart = orderRecord(serverRead.start);
+                    } else {
+                        envelope.readStart = held ? held.readStart || null : null;
                     }
-                    if (basis) envelope.readStart = held.readStart || null;
                     envelope.libraryEpoch = epoch;
-                    envelope.writeId = nextWriteId();
                     return store.put(envelope);
                 });
-            }, false).then(function (ok) {
-                return ok && !refused;
-            });
+            }, false);
         }
 
         /**
@@ -835,12 +719,11 @@
         }
 
         /* `readOrder` is the durable-queue watermark taken after the server
-         * read behind `value` (offline-runtime), and `readStart` the one
-         * taken before its request. There is no default: a value
+         * read behind `value` (offline-runtime). There is no default: a value
          * stored without one proves nothing to the sync reconcile core.
-         * `basis` is the cached envelope `value` was derived from, when it
-         * was not read from the server (putCurrent). */
-        function putEntity(kind, id, value, sourceRevision, readOrder, basis, readStart, requestMark) {
+         * `serverRead` is `{ start }` only when `value` is the answer of a
+         * server GET: `start` is the watermark taken before its request. */
+        function putEntity(kind, id, value, sourceRevision, readOrder, serverRead) {
             const cachedAt = now();
             const envelope = {
                 kind: String(kind),
@@ -848,12 +731,10 @@
                 value: value,
                 cachedAt: cachedAt,
                 readOrder: orderRecord(readOrder),
-                readStart: orderRecord(readStart),
-                requestMark: markOf(requestMark),
                 sourceRevision: sourceRevision != null ? String(sourceRevision) : '',
                 libraryEpoch: null,
             };
-            return putCurrent(STORE_ENTITIES, [envelope.kind, envelope.id], envelope, basis);
+            return putCurrent(STORE_ENTITIES, [envelope.kind, envelope.id], envelope, serverRead);
         }
 
         /**
@@ -865,7 +746,6 @@
         function updateEntity(kind, id, merge, readOrder) {
             return inCurrentEpoch(STORE_ENTITIES, function (store, epoch) {
                 return store.get([String(kind), String(id)]).then(function (row) {
-                    if (current(row) && row.unproven != null) return undefined;
                     const next = merge(current(row) ? row.value : null);
                     if (next == null) return undefined;
                     const cachedAt = now();
@@ -878,7 +758,6 @@
                         readStart: current(row) ? row.readStart || null : null,
                         sourceRevision: '',
                         libraryEpoch: epoch,
-                        writeId: nextWriteId(),
                     });
                 });
             }, false);
@@ -888,102 +767,12 @@
             return runRequest(STORE_ENTITIES, 'readonly', function (store) {
                 return store.get([String(kind), String(id)]);
             }).then(function (r) {
-                if (!counted(r)) return null;
-                learn(r.value);
-                return servable(r.value) ? r.value : null;
-            });
-        }
-
-        /**
-         * Like getEntity, but rejects when the read fails: null is only an
-         * absent row. With `{ unproven: true }` an envelope marked unproven
-         * is returned too, with the value it held and its mark in `unproven`.
-         */
-        function readEntity(kind, id, options) {
-            const marked = !!(options && options.unproven);
-            return runRequest(STORE_ENTITIES, 'readonly', function (store) {
-                return store.get([String(kind), String(id)]);
-            }).then(function (r) {
-                if (!counted(r)) throw new Error('offline cache read failed');
-                learn(r.value);
-                if (servable(r.value)) return r.value;
-                return marked && current(r.value)
-                    ? Object.assign({}, r.value, { value: r.value.unprovenValue }) : null;
-            });
-        }
-
-        /**
-         * Marks one entity unproven, in every tab: no reader serves it until
-         * a server read whose request started after the mark replaces it. A
-         * delete or a sweep keeps the mark. The held value stays in
-         * `unprovenValue` for a caller that asks for it (readEntity).
-         * Resolves true when the mark committed.
-         */
-        function markUnproven(kind, id) {
-            const key = [String(kind), String(id)];
-            /** @type {{ series: string, sequence: number } | null} */
-            let mark = null;
-            return inCurrentEpoch(STORE_ENTITIES, function (store, epoch, meta) {
-                return meta.get(META_UNPROVEN).then(function (last) {
-                    const held = last ? markOf(last.value) : null;
-                    mark = held ? { series: held.series, sequence: held.sequence + 1 }
-                        : { series: writerId(), sequence: 1 };
-                    return Promise.all([store.get(key), meta.put({ key: META_UNPROVEN, value: mark })]);
-                }).then(function (results) {
-                    const held = results[0];
-                    const kept = current(held) ? held : null;
-                    return store.put({
-                        kind: key[0],
-                        id: key[1],
-                        /* A reader that skips the mark check finds no value. */
-                        value: null,
-                        unprovenValue: !kept ? null : isMarked(kept) ? kept.unprovenValue : kept.value,
-                        cachedAt: now(),
-                        readOrder: kept ? kept.readOrder || null : null,
-                        readStart: kept ? kept.readStart || null : null,
-                        requestMark: null,
-                        sourceRevision: '',
-                        libraryEpoch: epoch,
-                        writeId: nextWriteId(),
-                        unproven: mark,
-                    });
-                });
-            }, true).then(function (ok) {
-                if (ok) learnMark(mark);
-                return ok;
+                return r.ok && current(r.value) ? r.value : null;
             });
         }
 
         function deleteEntity(kind, id) {
-            const key = [String(kind), String(id)];
-            return inCurrentEpoch(STORE_ENTITIES, function (store) {
-                return store.get(key).then(function (held) {
-                    return isMarked(held) ? undefined : store.delete(key);
-                });
-            }, true);
-        }
-
-        /**
-         * Deletes one entity only while `basis` is still the held write, in
-         * one transaction. Resolves 'deleted', 'kept' when another write
-         * replaced or removed `basis`, or false when the delete failed. When
-         * neither has a `writeId`, the held envelope is deleted.
-         */
-        function deleteEntityIfHeld(kind, id, basis) {
-            const key = [String(kind), String(id)];
-            let kept = false;
-            return inCurrentEpoch(STORE_ENTITIES, function (store) {
-                return store.get(key).then(function (held) {
-                    if (heldAsBasis(held, basis) === false || isMarked(held)) {
-                        kept = true;
-                        return undefined;
-                    }
-                    return store.delete(key);
-                });
-            }, true).then(function (ok) {
-                if (!ok) return false;
-                return kept ? 'kept' : 'deleted';
-            });
+            return deleteCurrent(STORE_ENTITIES, [String(kind), String(id)]);
         }
 
         function kindKeyRange(kind) {
@@ -999,10 +788,9 @@
             return runRequest(STORE_ENTITIES, 'readonly', function (store) {
                 return range ? store.getAll(range) : store.getAll();
             }).then(function (r) {
-                if (!counted(r) || !Array.isArray(r.value)) return null;
+                if (!r.ok || !Array.isArray(r.value)) return null;
                 return r.value.filter(function (row) {
-                    learn(row);
-                    return servable(row) && (range || String(row.kind) === String(kind));
+                    return current(row) && (range || String(row.kind) === String(kind));
                 });
             }).catch(function () {
                 return null;
@@ -1027,26 +815,26 @@
                 });
         }
 
-        /* `readOrder`, `basis` and `readStart` as for putEntity. */
-        function putList(listKey, value, sourceRevision, readOrder, basis, readStart) {
+        /* `readOrder` as for putEntity. */
+        /* `readOrder` and `serverRead` as for putEntity. */
+        function putList(listKey, value, sourceRevision, readOrder, serverRead) {
             const cachedAt = now();
             const envelope = {
                 listKey: String(listKey),
                 value: value,
                 cachedAt: cachedAt,
                 readOrder: orderRecord(readOrder),
-                readStart: orderRecord(readStart),
                 sourceRevision: sourceRevision != null ? String(sourceRevision) : '',
                 libraryEpoch: null,
             };
-            return putCurrent(STORE_LISTS, envelope.listKey, envelope, basis);
+            return putCurrent(STORE_LISTS, envelope.listKey, envelope, serverRead);
         }
 
         function getList(listKey) {
             return runRequest(STORE_LISTS, 'readonly', function (store) {
                 return store.get(String(listKey));
             }).then(function (r) {
-                return counted(r) && current(r.value) ? r.value : null;
+                return r.ok && current(r.value) ? r.value : null;
             });
         }
 
@@ -1071,14 +859,13 @@
                 }
                 const done = tx.done.then(function () { return true; }, function () { return false; });
                 const meta = tx.objectStore(STORE_METADATA);
-                /* The mark sequence stays: every later mark must be past what tabs have seen. */
-                return Promise.all([meta.get(META_LIBRARY_EPOCH), meta.get(META_UNPROVEN)]).then(function (kept) {
+                return meta.get(META_LIBRARY_EPOCH).then(function (row) {
                     return Promise.all([
                         tx.objectStore(STORE_ENTITIES).clear(),
                         tx.objectStore(STORE_LISTS).clear(),
                         meta.clear(),
                     ]).then(function () {
-                        return Promise.all(kept.filter(Boolean).map(function (row) { return meta.put(row); }));
+                        return row ? meta.put(row) : undefined;
                     });
                 }).then(function () {
                     return done;
@@ -1179,15 +966,9 @@
             isAvailable: isAvailable,
             putEntity: putEntity,
             getEntity: getEntity,
-            readEntity: readEntity,
-            markUnproven: markUnproven,
-            /** Stamp a server read with this when its request starts (putEntity). */
-            requestMark: function () { return seenMark; },
-            readFailures: function () { return readFailures; },
             updateEntity: updateEntity,
             getEntitiesByKind: getEntitiesByKind,
             deleteEntity: deleteEntity,
-            deleteEntityIfHeld: deleteEntityIfHeld,
             deleteEntitiesByKind: deleteEntitiesByKind,
             putList: putList,
             getList: getList,

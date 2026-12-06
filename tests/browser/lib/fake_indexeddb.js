@@ -482,21 +482,8 @@ function createFakeIndexedDBFactory() {
                     databases.set(name, db);
                 }
                 const oldVersion = db.version;
-                if (version < db.version) {
-                    const error = new Error('The requested version is less than the existing version');
-                    error.name = 'VersionError';
-                    req.error = error;
-                    req._emit('error', { target: req, type: 'error' });
-                    return;
-                }
                 const needsUpgrade = isNew || version > db.version;
                 if (needsUpgrade) {
-                    // Real IndexedDB asks every open connection to close
-                    // first. The fake does not model the wait (blocked).
-                    if (db._openConnections > 0) {
-                        db._emit('versionchange', { target: db, type: 'versionchange',
-                            oldVersion: oldVersion, newVersion: version });
-                    }
                     db.version = version;
                     req.result = db;
                     // Upgrade transactions are not fully modelled; createObjectStore
