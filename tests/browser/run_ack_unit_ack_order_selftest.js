@@ -552,6 +552,62 @@ async function aSupersededTagRetryDropsADisagreeingDetail() {
     assert.notEqual(await c.cache.getEntity('folder', FOLDER), null, 'an agreeing detail is kept');
 }
 
+/* Tab A reconciles filing the Work in F1 (revision 1) over a detail read
+ * in F0. Meanwhile tab B stores the filing in F2 (revision 2). The retry
+ * MUST NOT keep the detail in F0. */
+async function aSupersededFilingRetryDropsADisagreeingWork() {
+    readOrder.install();
+    const world = browser();
+    const [a, b] = [world.tab(), world.tab()];
+    await storeRead(a, 'work-folder-state', 'W', { work_id: 'W', folder_id: 'F0', revision: 0 });
+    await storeRead(a, 'work', 'W', { id: 'W', title: 'Paper', folder_id: 'F0', folder_title: 'Zero' });
+    const op = readOrder.operation({ operation: 'SET_WORK_FOLDER', entity_id: 'W' });
+    let between = () => storeRead(b, 'work-folder-state', 'W', { work_id: 'W', folder_id: 'F2', revision: 2 });
+    const unhook = afterCacheCall(a.cache, 'getEntity', async ([kind]) => {
+        const write = between;
+        if (kind !== 'work' || !write) return;
+        between = null;
+        await write();
+    });
+    const ack = { code: 'ACKNOWLEDGED', work_id: 'W', changed: true, server_revision: 1,
+        folder_id: 'F1', folder_title: 'One' };
+    assert.equal(await a.offline.reconcileWorkFolder(ack, op), true, 'the operation retires');
+    unhook();
+    assert.equal(between, null, 'the first attempt conflicted with the newer filing');
+    const c = world.tab();
+    assert.equal((await c.cache.getEntity('work-folder-state', 'W')).value.folder_id, 'F2');
+    assert.equal(await c.cache.getEntity('work', 'W'), null, 'the Work in F0 is dropped');
+
+    await storeRead(a, 'work', 'W', { id: 'W', title: 'Paper', folder_id: 'F2', folder_title: 'Two' });
+    assert.equal(await a.offline.reconcileWorkFolder(ack, op), true);
+    assert.notEqual(await c.cache.getEntity('work', 'W'), null, 'a Work in the newer Folder is kept');
+}
+
+/* The same for a Playlist membership: the retry keeps B's newer membership
+ * and MUST NOT keep a Work detail that names the older Playlist. */
+async function aSupersededPlaylistRetryDropsADisagreeingWork() {
+    readOrder.install();
+    const world = browser();
+    const [a, b] = [world.tab(), world.tab()];
+    await storeRead(a, 'work-playlist-state', 'W', { work_id: 'W', playlist_id: 'P0', revision: 0 });
+    await storeRead(a, 'work', 'W', { id: 'W', title: 'Clip', playlist_id: 'P0', playlist_title: 'Zero' });
+    const op = readOrder.operation({ operation: 'SET_WORK_PLAYLIST', entity_id: 'W', base_revision: 0 });
+    let between = () => storeRead(b, 'work-playlist-state', 'W', { work_id: 'W', playlist_id: 'P2', revision: 2 });
+    const unhook = afterCacheCall(a.cache, 'getEntity', async ([kind]) => {
+        const write = between;
+        if (kind !== 'work' || !write) return;
+        between = null;
+        await write();
+    });
+    assert.equal(await a.offline.reconcileWorkPlaylist({ code: 'ACKNOWLEDGED', work_id: 'W', changed: true,
+        server_revision: 1, playlist_id: 'P1', playlist_title: 'One' }, op), true, 'the operation retires');
+    unhook();
+    assert.equal(between, null, 'the first attempt conflicted with the newer membership');
+    const c = world.tab();
+    assert.equal((await c.cache.getEntity('work-playlist-state', 'W')).value.playlist_id, 'P2');
+    assert.equal(await c.cache.getEntity('work', 'W'), null, 'the Work in P0 is dropped');
+}
+
 async function main() {
     await aFailedAttemptWritesNothing();
     await aReadStoredMeanwhileIsKept();
@@ -562,6 +618,8 @@ async function main() {
     await aFailedOutstandingSweepKeepsTheAckQueued();
     await aReplayInAFreshTabStillSweeps();
     await aSupersededTagRetryDropsADisagreeingDetail();
+    await aSupersededFilingRetryDropsADisagreeingWork();
+    await aSupersededPlaylistRetryDropsADisagreeingWork();
     await aRetryLiftsTheFenceOfAnAttemptThatDidNotCommit();
     await aReplayLiftsTheFencesOfAnAckThatGaveUp();
     await aSupersededRetryLiftsTheDropFence();

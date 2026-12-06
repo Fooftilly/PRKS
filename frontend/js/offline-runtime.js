@@ -1273,7 +1273,15 @@
                     if (!onDetail) {
                         const entry = state.fields[result.field];
                         if (!entry) return false;
-                        if (superseded(result.server_revision, entry.revision)) return true;
+                        if (superseded(result.server_revision, entry.revision)) {
+                            /* Copies the ACK would patch take the newer pair the state holds. */
+                            const newer = Object.assign({}, result,
+                                { value: entry.value, server_revision: entry.revision });
+                            if (!await dropDisagreeingWork(id,
+                                held => held[result.field] === root.prksWorkFieldToEntity(result.field, entry.value))) return false;
+                            return await reconcileFieldProjections(newer, op) &&
+                                await reconcileEmbeddedSummaries(newer, op) && reconcileWorkReferences(newer, op);
+                        }
                         state.fields[result.field] = root.prksMetadataStateAckPatch(
                             result.field, result.server_revision, result.value);
                     }
@@ -2454,11 +2462,15 @@
                 const workId = result.work_id;
                 if (!reconcileCore.isRevision(result.server_revision)) return false;
                 /* Shared ordering rule (#1425, #1081): the filing revision decides
-                 * first; an older ACK neither patches the Work nor stales the
-                 * Folder projections. */
+                 * first, and an older ACK patches nothing. A list read before the
+                 * newer filing was stored may predate this one too. */
                 const stateEnvelope = await store.getEntity('work-folder-state', workId).catch(function () { return null; });
-                if (stateEnvelope && stateEnvelope.value &&
-                    superseded(result.server_revision, stateEnvelope.value.revision)) return true;
+                const newer = stateEnvelope && stateEnvelope.value;
+                if (newer && superseded(result.server_revision, newer.revision)) {
+                    return await dropDisagreeingWork(workId, work => (work.folder_id || null) === (newer.folder_id || null)) &&
+                        (!result.changed || dropOlderThanState('work-folder-state', workId, [],
+                            [FOLDERS_LIST_KEY, RECENTLY_ADDED_LIST_KEY]));
+                }
                 if (!await patchEntity('work-folder-state', workId, function (state) {
                     if (typeof root.prksIsWorkFolderStateShape === 'function' &&
                         !root.prksIsWorkFolderStateShape(state, workId)) return null;
@@ -3355,8 +3367,12 @@
                  * all the same: a newer membership read says nothing of the order
                  * pairs, and a replay after a failed sweep must finish it before
                  * the row retires. */
-                if (superseded(ackRevision, await heldRevision('work-playlist-state', workId,
-                    state => state.revision))) return !moved || await dropMovedPlaylists();
+                const heldState = await store.getEntity('work-playlist-state', workId).catch(function () { return null; });
+                const newer = heldState && heldState.value;
+                if (newer && superseded(ackRevision, newer.revision)) {
+                    return (!moved || await dropMovedPlaylists()) && dropDisagreeingWork(workId,
+                        work => (work.playlist_id || null) === (newer.playlist_id || null));
+                }
                 if (!await patchEntity('work-playlist-state', workId, function (state) {
                     if (typeof root.prksIsWorkPlaylistStateShape === 'function' &&
                         !root.prksIsWorkPlaylistStateShape(state, workId)) return null;
@@ -3911,11 +3927,21 @@
              * @param {string[]} [lists]
              * @returns {Promise<boolean>}
              */
-            async function dropBodyOlderThanState(stateKind, bodyKind, id, copies, lists) {
+            function dropBodyOlderThanState(stateKind, bodyKind, id, copies, lists) {
                 /** @type {Array<[string, string]>} */
                 const keys = [[bodyKind, id]];
                 keys.push(...(copies || []));
-                const listKeys = lists || [];
+                return dropOlderThanState(stateKind, id, keys, lists || []);
+            }
+
+            /** The entries and lists read before the newer state of `id` was stored.
+             * @param {string} stateKind
+             * @param {string} id
+             * @param {Array<[string, string]>} keys
+             * @param {string[]} listKeys
+             * @returns {Promise<boolean>}
+             */
+            async function dropOlderThanState(stateKind, id, keys, listKeys) {
                 const db = requireStore();
                 const missing = function () { return null; };
                 const [state, ...held] = await Promise.all([[stateKind, id], ...keys].map(([kind, key]) =>
@@ -3929,6 +3955,18 @@
                     ...listKeys.map((key, i) => (older(heldLists[i]) ? dropUnprovenList(key) : true)),
                 ]);
                 return results.every(Boolean);
+            }
+
+            /** Drops the cached Work when it disagrees with a newer state: it
+             * cannot be proven newer than that state.
+             * @param {string} workId
+             * @param {(work: PrksRecord) => boolean} agrees
+             * @returns {Promise<boolean>}
+             */
+            async function dropDisagreeingWork(workId, agrees) {
+                const held = await requireStore().getEntity('work', workId).catch(function () { return null; });
+                if (!held || !held.value || agrees(held.value)) return true;
+                return dropUnprovenEntity('work', workId);
             }
 
             /** True when a revision projection proves the ACK older than it holds.
