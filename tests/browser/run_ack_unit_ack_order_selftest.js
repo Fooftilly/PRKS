@@ -292,6 +292,42 @@ async function aRetryLiftsTheFenceOfAnAttemptThatDidNotCommit() {
     assert.equal(read && read.source, 'cache', 'this tab serves it offline too');
 }
 
+/* Another tab rewrites the Folder before every attempt commits, so the ACK
+ * gives up and stays queued; each attempt fenced the detail. That tab then
+ * stores revision 2 and its detail. The replay of the same operation
+ * commits, so this tab MUST serve the detail offline again. */
+async function aReplayLiftsTheFencesOfAnAckThatGaveUp() {
+    readOrder.install();
+    const world = browser();
+    const [a, b] = [world.tab(), world.tab()];
+    const moved = revision => {
+        const state = root.prksNewFolderState(FOLDER);
+        state.fields.parent_id = { revision };
+        return state;
+    };
+    await storeRead(a, 'folder-state', FOLDER, moved(0));
+    await storeRead(a, 'folder', FOLDER, { id: FOLDER, title: 'Folder', parent_id: 'F-A' });
+    let interleaved = 0;
+    const unhook = afterCacheCall(a.cache, 'deleteEntity', async ([kind]) => {
+        if (kind !== 'folder') return;
+        interleaved += 1;
+        await storeRead(b, 'folder-state', FOLDER, moved(0));
+    });
+    const op = readOrder.operation({ op_id: 'op-replayed', payload: { field: 'parent_id', value: 'F-C' } });
+    const ack = { code: 'ACKNOWLEDGED', folder_id: FOLDER, field: 'parent_id', server_revision: 1, changed: true };
+    assert.equal(await a.offline.reconcileFolderField(ack, op), false, 'the ACK gives up and stays queued');
+    unhook();
+    assert.ok(interleaved >= 2, 'every attempt conflicted');
+    await storeRead(b, 'folder-state', FOLDER, moved(2));
+    await storeRead(b, 'folder', FOLDER, { id: FOLDER, title: 'Folder', parent_id: 'F-B' });
+    assert.equal(await a.offline.reconcileFolderField(ack, op), true, 'the replay retires');
+    assert.equal((await offlineValue(world, 'folder', FOLDER)).parent_id, 'F-B', 'a fresh tab serves it offline');
+    a.offline.noteRequestFailure();
+    const read = await a.offline.readThroughEntity('folder', FOLDER, '/api/folders/' + FOLDER,
+        { preferCacheWhenOffline: true }).catch(() => null);
+    assert.equal(read && read.source, 'cache', 'this tab serves it offline too');
+}
+
 /* Both membership projections already hold the newer pair when a delayed
  * ACK arrives. The ACK rewrites neither: a Group state read that began
  * before it, with a newer name revision, is still stored. */
@@ -367,6 +403,7 @@ async function main() {
     await aSupersededRetryStillSweeps();
     await aFailedOutstandingSweepKeepsTheAckQueued();
     await aRetryLiftsTheFenceOfAnAttemptThatDidNotCommit();
+    await aReplayLiftsTheFencesOfAnAckThatGaveUp();
     await aSupersededMembershipAckLeavesHeldPairs();
     console.log('All ' + checks + ' ACK unit: ACK ordering checks passed');
 }

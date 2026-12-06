@@ -4820,20 +4820,33 @@
         /* A conflict means another tab wrote an entry this ACK read: the next
          * attempt reads it again. Each attempt is short, so a few suffice. */
         const ACK_UNIT_ATTEMPTS = 4;
+        /* Fences of ACKs that gave up, by op_id, until a replay commits. A
+         * dropped entry only keeps its fences, which is safe. */
+        const HELD_RELEASE_OPS = 64;
+        /** @type {Map<string, Array<() => void>>} */
+        const heldReleases = new Map();
 
         /** Runs the cache work of one ACK as one unit: its writes commit
          * together, and only if no entry it read changed meanwhile. False
          * writes nothing and keeps the operation queued.
          * @param {(scope: PrksCacheScope) => Promise<boolean>} reconcile
+         * @param {string | null} opId
          * @returns {Promise<boolean>}
          */
-        async function runAckUnit(reconcile) {
+        async function runAckUnit(reconcile, opId) {
             if (!store || typeof store.unit !== 'function') return reconcile(base);
             /* Fences set by attempts that did not commit. A committed retry
              * decided on what the cache holds now, so it lifts them; an ACK
-             * that gives up keeps them. */
+             * that gives up keeps them for its replay. */
             /** @type {Array<() => void>} */
-            const abandoned = [];
+            const abandoned = (opId && heldReleases.get(opId)) || [];
+            if (opId) heldReleases.delete(opId);
+            const holdForReplay = function () {
+                if (!opId || !abandoned.length) return;
+                heldReleases.set(opId, abandoned);
+                const oldest = heldReleases.keys().next().value;
+                if (heldReleases.size > HELD_RELEASE_OPS && oldest !== undefined) heldReleases.delete(oldest);
+            };
             /** Domains this ACK's attempts swept without committing. @type {Set<string>} */
             const unswept = new Set();
             for (let attempt = 0; attempt < ACK_UNIT_ATTEMPTS; attempt += 1) {
@@ -4869,16 +4882,18 @@
                         });
                     }
                 }
-                if (committed) abandoned.forEach(function (release) { release(); });
+                if (committed) abandoned.splice(0).forEach(function (release) { release(); });
                 /* A committed retry may no longer sweep what a conflicted attempt did. */
                 if (outcome !== 'conflict') {
                     /* A sweep of its own that does not commit keeps the
                      * operation queued: its replay sweeps again. */
                     await sweepUnswept();
+                    if (!committed) holdForReplay();
                     return committed && !Array.from(unswept).some(domain => unsweptDomains.has(domain));
                 }
             }
             await sweepUnswept();
+            holdForReplay();
             return false;
         }
 
@@ -4919,7 +4934,8 @@
         function inAckUnit(pick) {
             return /** @type {F} */ (/** @type {unknown} */ (function () {
                 const args = Array.prototype.slice.call(arguments);
-                return runAckUnit(function (scope) { return pick(scope).apply(null, args); });
+                const op = args.find(function (arg) { return arg && typeof arg.op_id === 'string'; });
+                return runAckUnit(function (scope) { return pick(scope).apply(null, args); }, op ? op.op_id : null);
             }));
         }
 

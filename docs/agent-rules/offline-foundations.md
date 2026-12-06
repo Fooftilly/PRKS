@@ -138,6 +138,9 @@ a check with a write.
   failure. A domain unblocks only once its sweep committed. When the unit
   does not commit, the server change still stands, so the sweep runs again
   on its own (`afterCommit(fn, otherwise)`).
+- An in-memory fence that an attempt set stays until an attempt of the same
+  ACK commits (`afterCommit(fn, otherwise, release)`). An ACK that gives up
+  keeps its fences by `op_id`, and its replay lifts them when it commits.
 - A superseded ACK keeps the newer state. A body cached from a read that
   began before that state was stored is dropped (`readClock` <
   state `version`, `dropBodyOlderThanState`).
