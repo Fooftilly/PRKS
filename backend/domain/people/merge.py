@@ -91,8 +91,9 @@ class PersonMergePlan:
     dropped: tuple[tuple[str, str, str], ...]     # (field, the source's value, the target's)
     aliases: str                                  # the target's aliases after the merge
     aliases_added: tuple[str, ...]
-    # (item, role type, whether the target holds that role there already)
-    drafts: tuple[tuple[str, str, bool], ...]
+    # (item, role type, whether the target holds that role there already,
+    # the source's printed name that fills the target's empty one)
+    drafts: tuple[tuple[str, str, bool, Optional[str]], ...]
 
     @property
     def credit_fills(self) -> tuple[tuple[Credit, str], ...]:
@@ -123,7 +124,9 @@ WHERE library_id = %(library_id)s AND person_id = ANY(ARRAY[%(source)s, %(target
 ORDER BY work_id COLLATE "C", role_type COLLATE "C", manifestation_id COLLATE "C" NULLS FIRST
 """
 _DRAFT_ROLES: LiteralString = """
-SELECT item_id, role_type, bool_or(person_id = %(target)s) AS on_target
+SELECT item_id, role_type, bool_or(person_id = %(target)s) AS on_target,
+       max(credit_name) FILTER (WHERE person_id = %(source)s) AS source_credit,
+       max(credit_name) FILTER (WHERE person_id = %(target)s) AS target_credit
 FROM prks.processing_item_roles
 WHERE library_id = %(library_id)s AND person_id = ANY(ARRAY[%(source)s, %(target)s])
 GROUP BY item_id, role_type
@@ -225,7 +228,9 @@ def plan(scope: LibraryScope, source_id: str, target_id: str) -> PersonMergePlan
     target_name = display_name({**target, **dict(filled)})
     aliases, added = _merged_aliases(scope, target_name, str(target["aliases"]),
                                      display_name(source), str(source["aliases"]))
-    drafts = tuple((str(row["item_id"]), str(row["role_type"]), bool(row["on_target"]))
+    drafts = tuple((str(row["item_id"]), str(row["role_type"]), bool(row["on_target"]),
+                    str(row["source_credit"]) if row["on_target"] and row["source_credit"]
+                    and not row["target_credit"] else None)
                    for row in scope.execute(_DRAFT_ROLES, pair))
     return PersonMergePlan(
         source_id=source_id, target_id=target_id, source=source, target=target,
@@ -288,7 +293,7 @@ def describe(scope: LibraryScope, plan: PersonMergePlan) -> dict[str, Any]:
         "fields": {"filled": [{"field": name, "value": value[:_EXCERPT_CHARS]} for name, value in plan.filled],
                    "dropped": [{"field": name, "value": value[:_EXCERPT_CHARS], "kept": kept[:_EXCERPT_CHARS]}
                                for name, value, kept in plan.dropped]},
-        "drafts": len({item for item, _, _ in plan.drafts}),
+        "drafts": len({draft[0] for draft in plan.drafts}),
     }
 
 
@@ -312,6 +317,13 @@ WHERE r.library_id = %(library_id)s AND r.person_id = %(source)s AND r.work_id =
 _MOVE_CREDITS: LiteralString = """
 UPDATE prks.roles SET person_id = %(target)s
 WHERE library_id = %(library_id)s AND person_id = %(source)s
+"""
+_FILL_DRAFT_CREDITS: LiteralString = """
+UPDATE prks.processing_item_roles AS r SET credit_name = k.credit_name
+FROM unnest(%(item_ids)s::text[], %(role_types)s::text[], %(credit_names)s::text[])
+     AS k(item_id, role_type, credit_name)
+WHERE r.library_id = %(library_id)s AND r.person_id = %(target)s AND r.item_id = k.item_id
+  AND r.role_type = k.role_type
 """
 _DROP_SHARED_DRAFT_ROLES: LiteralString = """
 DELETE FROM prks.processing_item_roles AS r
@@ -374,12 +386,17 @@ def _write(scope: LibraryScope, plan: PersonMergePlan) -> None:
     for group_id in plan.groups_added:
         groups.set_member(scope, group_id, target, True)
     if plan.drafts:
-        shared = [(item_id, role_type) for item_id, role_type, on_target in plan.drafts if on_target]
+        fills = [(item_id, role_type, name) for item_id, role_type, _, name in plan.drafts if name is not None]
+        if fills:
+            scope.execute(_FILL_DRAFT_CREDITS, {**pair, "item_ids": [item for item, _, _ in fills],
+                                                "role_types": [role for _, role, _ in fills],
+                                                "credit_names": [name for _, _, name in fills]})
+        shared = [(item_id, role_type) for item_id, role_type, on_target, _ in plan.drafts if on_target]
         if shared:
             scope.execute(_DROP_SHARED_DRAFT_ROLES, {**pair, "item_ids": [item for item, _ in shared],
                                                      "role_types": [role for _, role in shared]})
         scope.execute(_MOVE_DRAFT_ROLES, pair)
-        scope.execute(_BUMP_ITEMS, {"ids": sorted({item for item, _, _ in plan.drafts})})
+        scope.execute(_BUMP_ITEMS, {"ids": sorted({draft[0] for draft in plan.drafts})})
     for name, value in plan.filled:
         persons.set_field(scope, target, name, value)
     persons.set_field(scope, target, "aliases", plan.aliases)
