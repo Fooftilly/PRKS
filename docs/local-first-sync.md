@@ -1305,10 +1305,20 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   (`readOrder` of the answer before `readStart` of the held envelope). Two
   reads that overlap, and orders that do not compare, prove nothing: the
   write goes through. An answer that a caller got from a request another
-  caller started (a joined GET, the burst cache) has no `readStart`.
+  caller started (a joined GET, the burst cache) takes the read mark of the
+  caller that started it (`prksResponseReadMark`); without one it has no
+  `readStart`.
 - This rule applies only to server GET answers. An ACK write is never
   filtered: a skipped write would let its operation retire with the cache
   unchanged. It keeps the `readStart` of the envelope it replaces.
+- A write that is not a server GET answer (an ACK patch, a drop, a kind
+  sweep, `clearAll`) fences what it writes with the shared cache clock. A GET
+  takes the clock before its request (`readMark`). The store refuses the
+  answer when a fence on its key, its kind or the whole cache is later than
+  that clock. So a read that another tab began before an ACK patch never
+  replaces the patch, whatever its read order (#1675). A GET without a known
+  clock is written only where nothing fenced the key. A read begun after the
+  fence is written as usual.
 - A cached Work holds each note body with the revision it was read with
   (`research_note_revision`, `private_note_revision`; `GET /api/works/:id`
   reads both in the snapshot of the bodies). An edit MUST take its base body

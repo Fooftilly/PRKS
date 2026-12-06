@@ -1,0 +1,274 @@
+'use strict';
+/* #1675: tabs share one cache. A server read that one tab began before
+ * another tab's ACK patched the cache never replaces that patch, for an
+ * entity and for a list, whatever its read order. The operation retires,
+ * and a fresh tab opened offline reads the acknowledged value. A read begun
+ * after the patch still replaces it. */
+const strict = require('assert/strict');
+let checks = 0;
+const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },
+    { get: (_target, key) => (...args) => { checks += 1; return strict[key](...args); } });
+const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
+globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
+const { createPrksLocalStore } = require('../../frontend/js/local-store.js');
+const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
+const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
+require('../../frontend/js/sync-runtime.js');
+require('../../frontend/js/work-notes-state.js');
+require('../../frontend/js/work-open-state.js');
+const readOrder = require('./lib/read_order.js');
+
+const WORK = 'W-1';
+const RECENT = 'recent:index';
+let uuidSequence = 0;
+const uuid = () => '00000000-0000-4000-8000-' + (++uuidSequence).toString(16).padStart(12, '0');
+const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+const settle = async () => { for (let i = 0; i < 40; i += 1) await tick(); };
+
+function okResponse(body) {
+    return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(body)) };
+}
+
+/** One browser: a shared cache and a shared durable queue, and the server. */
+async function browser() {
+    const cacheDb = createFakeIndexedDBFactory({ ordered: true });
+    const local = createPrksLocalStore({ dbName: 'prks-local-v2:test',
+        indexedDB: createFakeIndexedDBFactory({ ordered: true }), uuid });
+    readOrder.useQueue(local);
+    await local.getOrCreateDeviceId();
+    const server = { routes: {}, held: [] };
+    /* A held answer is what the server returned when it was asked; the
+     * test releases it later, as a slow network would. */
+    server.hold = path => new Promise(release => {
+        server.held.push({ path, body: JSON.parse(JSON.stringify(server.routes[path])), release });
+    });
+    const syncOrder = { readWatermark: local.readWatermark, operationOrder: local.operationOrder };
+    const tab = (request) => {
+        const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: cacheDb });
+        const offline = createPrksOfflineRuntime({ store: cache, window: null, syncOrder, prksRequest: request });
+        return { cache, offline };
+    };
+    /* A tab whose reads wait until the test releases them. */
+    const slowTab = () => tab(async path => {
+        const answer = await new Promise(resolve => {
+            server.held.push({ path, body: JSON.parse(JSON.stringify(server.routes[path])), release: resolve });
+        });
+        return okResponse(answer);
+    });
+    const fastTab = () => tab(async path => okResponse(server.routes[path]));
+    const offlineTab = () => tab(async () => { throw new TypeError('Failed to fetch'); });
+    const release = async () => {
+        server.held.splice(0).forEach(entry => entry.release(entry.body));
+        await settle();
+    };
+    return { local, server, slowTab, fastTab, offlineTab, release, syncOrder };
+}
+
+/** Sends every queued operation; `answer(op)` is the server's ACK. */
+async function drain(world, handlers, answer, reconcile) {
+    const runtime = globalThis.createPrksSyncRuntime({
+        store: world.local, online: () => true,
+        handlers: Object.fromEntries(Object.entries(handlers).map(([name, handler]) =>
+            [name, Object.assign({}, handler, { reconcile })])),
+        request: async (_url, request) => okResponse(answer(JSON.parse(request.body))),
+    });
+    await runtime.wake();
+    runtime.stop();
+    return world.local.listOperations();
+}
+
+const workBody = (text, revision) => ({ id: WORK, title: 'Paper', text_content: text,
+    research_note_revision: revision, private_notes: null, private_note_revision: 0 });
+
+/* The #1675 reproduction: tab B holds an old Work answer; tab A saves the
+ * note, reconciles the ACK and retires the operation; then B's answer
+ * arrives. */
+async function entityPatchSurvivesAnOlderRead() {
+    const world = await browser();
+    const path = '/api/works/' + WORK;
+    world.server.routes[path] = workBody('A', 1);
+    const a = world.fastTab();
+    assert.equal((await a.offline.readThroughEntity('work', WORK, path)).value.text_content, 'A');
+    await settle();
+    assert.equal((await a.cache.getEntity('work', WORK)).value.text_content, 'A', 'the Work is cached');
+
+    const b = world.slowTab();
+    const reading = b.offline.readThroughEntity('work', WORK, path);
+    await settle();
+    assert.equal(world.server.held.length, 1, 'tab B has asked the server, and the answer is on its way');
+
+    await world.local.saveWorkNote(WORK, 'SET_WORK_RESEARCH_NOTE', 'B', { value: 'A', revision: 1 });
+    world.server.routes[path] = workBody('B', 2);
+    const left = await drain(world, { SET_WORK_RESEARCH_NOTE: globalThis.prksNoteSyncHandler },
+        op => ({ code: 'ACKNOWLEDGED', work_id: WORK, note_kind: 'work-research-note', changed: true,
+            server_revision: 2, value_omitted: true, research_refs: {} }),
+        (data, op) => a.offline.reconcileWorkNote(data, op));
+    assert.deepEqual(left, [], 'the operation retires');
+    assert.equal((await a.cache.getEntity('work', WORK)).value.text_content, 'B', 'the ACK patched the Work');
+
+    await world.release();
+    assert.equal((await reading).value.text_content, 'A', 'tab B still renders the answer it got');
+    const held = await b.cache.getEntity('work', WORK);
+    assert.equal(held.value.text_content, 'B', 'the older answer does not replace the patch');
+    assert.equal(held.value.research_note_revision, 2, 'and the revision stays with its body');
+
+    const fresh = world.offlineTab();
+    const opened = await fresh.offline.readThroughEntity('work', WORK, path);
+    assert.equal(opened.source, 'cache', 'a fresh tab opens the Work offline from the cache');
+    assert.equal(opened.value.text_content, 'B', 'with the acknowledged body');
+
+    /* A read begun after the patch is newer, and replaces it. */
+    world.server.routes[path] = workBody('C', 3);
+    await world.fastTab().offline.readThroughEntity('work', WORK, path);
+    await settle();
+    assert.equal((await a.cache.getEntity('work', WORK)).value.text_content, 'C', 'a newer read is accepted');
+    assert.equal((await world.offlineTab().offline.readThroughEntity('work', WORK, path)).value.text_content, 'C');
+}
+
+/* The older read can hold any queue watermark: it may begin after the
+ * operation was claimed and still be answered before the server committed
+ * it. The cache refuses it in both cases. */
+async function refusalDoesNotDependOnReadOrder() {
+    for (const claimedFirst of [false, true]) {
+        const world = await browser();
+        const path = '/api/works/' + WORK;
+        world.server.routes[path] = workBody('A', 1);
+        const a = world.fastTab();
+        await a.offline.readThroughEntity('work', WORK, path);
+        await settle();
+        const opId = (await world.local.saveWorkNote(WORK, 'SET_WORK_RESEARCH_NOTE', 'B',
+            { value: 'A', revision: 1 })).op_id;
+        if (claimedFirst) {
+            await world.local.claimOperation(opId);
+            await a.offline.readThroughEntity('work', WORK, path);
+            await settle();
+        }
+        const b = world.slowTab();
+        const reading = b.offline.readThroughEntity('work', WORK, path);
+        await settle();
+        const op = (await world.local.listOperations()).find(row => row.op_id === opId);
+        assert.equal(await a.offline.reconcileWorkNote({ code: 'ACKNOWLEDGED', work_id: WORK,
+            note_kind: 'work-research-note', changed: true, server_revision: 2, value_omitted: true,
+            research_refs: {} }, op), true);
+        await world.release();
+        await reading;
+        assert.equal((await b.cache.getEntity('work', WORK)).value.text_content, 'B',
+            claimedFirst ? 'a read begun after the claim' : 'a read begun before the claim');
+    }
+}
+
+const recentRow = (id, at) => ({ id, title: id, status: 'Not Started', doc_type: 'pdf', last_opened_at: at });
+
+/* The same for a list: an open's ACK patches Recent, then an older Recent
+ * answer from another tab arrives. */
+async function listPatchSurvivesAnOlderRead() {
+    const world = await browser();
+    const path = '/api/works/recent';
+    world.server.routes[path] = [recentRow('W-OLD', '2026-01-01 09:00:00.000')];
+    const a = world.fastTab();
+    const validate = rows => Array.isArray(rows);
+    await a.offline.readThroughList(RECENT, path, { domain: 'recent', validate });
+    await settle();
+    assert.equal((await a.cache.getList(RECENT)).value.length, 1, 'Recent is cached');
+
+    const b = world.slowTab();
+    const reading = b.offline.readThroughList(RECENT, path, { domain: 'recent', validate });
+    await settle();
+    assert.equal(world.server.held.length, 1);
+
+    const at = '2026-01-01 10:00:00.000';
+    await world.local.recordWorkOpened(WORK, new Date().toISOString(), {});
+    world.server.routes[path] = [recentRow(WORK, at), recentRow('W-OLD', '2026-01-01 09:00:00.000')];
+    const left = await drain(world, { MARK_WORK_OPENED: globalThis.prksWorkOpenSyncHandler },
+        op => ({ code: 'ACKNOWLEDGED', work_id: op.entity_id, changed: true,
+            effective_opened_at: at, recent_item: recentRow(WORK, at) }),
+        (data, op) => a.offline.reconcileRecentOpen(data, op));
+    assert.deepEqual(left, [], 'the operation retires');
+    assert.deepEqual((await a.cache.getList(RECENT)).value.map(row => row.id), [WORK, 'W-OLD']);
+
+    await world.release();
+    await reading;
+    assert.deepEqual((await b.cache.getList(RECENT)).value.map(row => row.id), [WORK, 'W-OLD'],
+        'the older answer does not replace the patched list');
+    const opened = await world.offlineTab().offline.readThroughList(RECENT, path, { domain: 'recent', validate });
+    assert.equal(opened.source, 'cache');
+    assert.deepEqual(opened.value.map(row => row.id), [WORK, 'W-OLD'], 'a fresh offline tab reads the open');
+
+    world.server.routes[path] = [recentRow('W-NEW', '2026-01-01 11:00:00.000')];
+    await world.fastTab().offline.readThroughList(RECENT, path, { domain: 'recent', validate });
+    await settle();
+    assert.deepEqual((await a.cache.getList(RECENT)).value.map(row => row.id), ['W-NEW'], 'a newer read is accepted');
+}
+
+/* A deletion and a kind sweep fence a key as a patch does, and so does
+ * clearing the cache. */
+async function deletionsFenceOlderReads() {
+    const world = await browser();
+    const path = '/api/works/' + WORK;
+    world.server.routes[path] = workBody('A', 1);
+    for (const drop of [
+        cache => cache.deleteEntity('work', WORK),
+        cache => cache.deleteEntitiesByKind('work'),
+        cache => cache.clearAll(),
+    ]) {
+        const a = world.fastTab();
+        await a.offline.readThroughEntity('work', WORK, path);
+        await settle();
+        const b = world.slowTab();
+        const reading = b.offline.readThroughEntity('work', WORK, path);
+        await settle();
+        assert.equal(await drop(a.cache), true);
+        await world.release();
+        await reading;
+        assert.equal(await b.cache.getEntity('work', WORK), null, String(drop));
+        assert.equal((await world.offlineTab().offline.readThroughEntity('work', WORK, path)).source,
+            'unavailable', 'a fresh offline tab finds nothing stale');
+        await world.fastTab().offline.readThroughEntity('work', WORK, path);
+        await settle();
+        assert.ok(await b.cache.getEntity('work', WORK), 'a read begun after the deletion fills the key again');
+    }
+}
+
+/* A caller that joins a request another caller started takes that caller's
+ * mark: its own would be later than the request. */
+async function joinedReadTakesTheStartersMark() {
+    const world = await browser();
+    const path = '/api/works/' + WORK;
+    world.server.routes[path] = workBody('A', 1);
+    const a = world.fastTab();
+    await a.offline.readThroughEntity('work', WORK, path);
+    await settle();
+    const started = await a.offline.readMark();
+    await a.cache.putEntity('work', WORK, workBody('B', 2), '', null);
+    const joined = await a.offline.readMark();
+    assert.ok(joined.cacheStart > started.cacheStart, 'the patch moved the cache clock');
+    const shared = new WeakMap();
+    globalThis.prksResponseIsShared = response => shared.has(response);
+    globalThis.prksResponseReadMark = response => shared.get(response);
+    try {
+        const joiner = createPrksOfflineRuntime({ store: a.cache, window: null, syncOrder: world.syncOrder,
+            prksRequest: async () => {
+                const response = okResponse(workBody('A', 1));
+                shared.set(response, started);
+                return response;
+            } });
+        await joiner.readThroughEntity('work', WORK, path);
+        await settle();
+        assert.equal((await a.cache.getEntity('work', WORK)).value.text_content, 'B',
+            'the answer of a request begun before the patch is refused');
+    } finally {
+        delete globalThis.prksResponseIsShared;
+        delete globalThis.prksResponseReadMark;
+    }
+}
+
+async function main() {
+    await entityPatchSurvivesAnOlderRead();
+    await refusalDoesNotDependOnReadOrder();
+    await listPatchSurvivesAnOlderRead();
+    await deletionsFenceOlderReads();
+    await joinedReadTakesTheStartersMark();
+    console.log('All ' + checks + ' cache publication ACK ordering checks passed');
+}
+
+main().then(() => process.exit(0), error => { console.error(error); process.exit(1); });

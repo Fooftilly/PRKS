@@ -8,10 +8,12 @@
  * unknown until the code checks it, unless a named shape below states it. */
 type PrksRecord = { [key: string]: unknown }
 
-/** Marks a cache write as the answer of a server GET. `start` is the
- * queue watermark taken before the request; null when it is unknown. */
+/** Marks a cache write as the answer of a server GET, taken before its
+ * request: `start` is the durable queue watermark, `cacheStart` the shared
+ * cache clock. Null when unknown. */
 interface PrksServerRead {
   readonly start: PrksSyncOrder | null
+  readonly cacheStart: number | null
 }
 
 /** An entity snapshot as offline-store.js keeps it. */
@@ -22,6 +24,8 @@ interface PrksEntityEnvelope<T = PrksRecord> {
   readonly cachedAt: number
   readonly readOrder?: PrksSyncOrder | null
   readonly readStart?: PrksSyncOrder | null
+  readonly version?: number
+  readonly fence?: number
 }
 
 /** The cached shape of each entity kind the runtime patches, as an
@@ -59,6 +63,8 @@ interface PrksListEnvelope<T = unknown> {
   readonly cachedAt: number
   readonly readOrder?: PrksSyncOrder | null
   readonly readStart?: PrksSyncOrder | null
+  readonly version?: number
+  readonly fence?: number
 }
 
 /** The offline-store.js methods the runtime calls. Every write resolves
@@ -83,6 +89,40 @@ interface PrksOfflineStore {
   deleteList?(listKey: string): Promise<boolean>
   clearAll(): Promise<boolean>
   stats(): Promise<{ available: boolean; entityCount: number; listCount: number; approxBytes: number }>
+  /** The shared cache clock; null when the cache cannot be read. */
+  readClock?(): Promise<number | null>
+  /** A reconciliation unit: see PrksCacheUnit. */
+  unit?(): PrksCacheUnit
+}
+
+/** How a unit's commit ended. `conflict`: an entry the unit read changed,
+ * nothing was written. `newer`: the cache belongs to a newer Library epoch. */
+type PrksCacheUnitOutcome = 'committed' | 'conflict' | 'newer' | 'failed'
+
+/** One atomic reconciliation over the shared cache (offline-store.js
+ * `unit`). Reads record what they saw and see the unit's own writes; writes
+ * are buffered and resolve true at once. `commit` writes them all in one
+ * transaction, only if nothing the unit read changed meanwhile. A failed
+ * read makes the unit fail. */
+interface PrksCacheUnit {
+  isAvailable(): Promise<boolean>
+  getEntity<K extends string>(kind: K, id: string): Promise<PrksEntityEnvelope<PrksCachedEntity<K>> | null>
+  getEntitiesByKind<K extends string>(kind: K): Promise<PrksEntityEnvelope<PrksCachedEntity<K>>[] | null>
+  getList<T = unknown>(listKey: string): Promise<PrksListEnvelope<T> | null>
+  putEntity(kind: string, id: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null): Promise<boolean>
+  updateEntity<K extends string>(
+    kind: K,
+    id: string,
+    merge: (held: PrksCachedEntity<K> | null) => unknown,
+    readOrder: PrksSyncOrder | null | undefined,
+  ): Promise<unknown>
+  deleteEntity(kind: string, id: string): Promise<boolean>
+  deleteEntitiesByKind(kind: string): Promise<boolean>
+  putList(listKey: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null): Promise<boolean>
+  deleteList(listKey: string): Promise<boolean>
+  /** Runs `fn` after the commit, never when it does not commit. */
+  afterCommit(fn: () => void): void
+  commit(): Promise<PrksCacheUnitOutcome>
 }
 
 /** `prksSyncReconcile`: the built src/sync/reconcile-entry.ts. The entry is
@@ -111,6 +151,8 @@ interface PrksRequestPolicy {
   dedupe?: boolean
   retry?: boolean
   reportReachability?: boolean
+  /** Handed to a caller that joins this request (prksResponseReadMark). */
+  readMark?: PrksServerRead
 }
 
 /** A domain sweep: the entity kinds and list keys it drops together. */

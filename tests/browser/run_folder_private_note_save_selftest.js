@@ -375,7 +375,7 @@ async function aVerifierReadOlderThanAFolderSweepIsNotCached() {
             { source: "server", value: "Call", revision: 4 });
         await folderInFlight;
         assert.equal(typeof releaseFolder, "function", "the verifier's Folder GET is in flight");
-        assert.deepEqual(folderPolicies, [{ dedupe: false }], "and it is its own request");
+        assert.deepEqual(folderPolicies.map(policy => policy.dedupe), [false], "and it is its own request");
         runtime.markDomainChanged("folders", { entityKinds: ["folder"], listKeys: ["folders:index"] });
         releaseFolder();
         assert.equal(await verified, true, "the server answer still verifies the base");

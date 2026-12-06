@@ -13,6 +13,21 @@ function prksManagedPdfApiPath(filePath) {
     return PRKS_MANAGED_PDF_URL.test(raw) ? raw : '';
 }
 
+/** Fetches the one coherent annotation snapshot. `mark` is taken before the
+ * request and goes to prksPublishAcknowledgedPdfAnnotations with the answer:
+ * the cache never takes a snapshot read before an ACK patched it. */
+async function prksRequestAnnotationSnapshot(workId) {
+    const mark = typeof window.prksOfflineReadMark === 'function'
+        ? await window.prksOfflineReadMark().catch(function () { return null; })
+        : null;
+    const response = await prksRequest(
+        `/api/works/${workId}/annotations-snapshot`,
+        { cache: 'no-store' },
+        { dedupe: false, retry: false, freshForMs: 0 }
+    );
+    return { response, mark };
+}
+
 /**
  * True when the mounted viewer is bound to the given managed PDF path.
  * Distinct from "a viewer exists" — after a failed COW remount the old
@@ -1846,11 +1861,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
     try {
         // One coherent snapshot from one server transaction — never pair a
         // separate /annotations list with a later /annotations-state revision.
-        const snapRes = await prksRequest(
-            `/api/works/${workId}/annotations-snapshot`,
-            { cache: 'no-store' },
-            { dedupe: false, retry: false, freshForMs: 0 }
-        );
+        const { response: snapRes, mark: snapMark } = await prksRequestAnnotationSnapshot(workId);
         if (!setupEligible()) {
             abandonSetup();
             return;
@@ -1868,7 +1879,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             // page's base nor a base to publish for a later reopen: retry.
             if (applyAnnotationSnapshotToRuntime(snapBody, 'DB')) {
                 if (typeof window.prksPublishAcknowledgedPdfAnnotations === 'function') {
-                    await window.prksPublishAcknowledgedPdfAnnotations(String(workId), snapBody);
+                    await window.prksPublishAcknowledgedPdfAnnotations(String(workId), snapBody, null, snapMark);
                 }
             } else if (!runtime.annotationBaseReady) {
                 runtime._annotationBaseHydrationNeedsRetry = true;
@@ -1953,18 +1964,14 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         if (!stillLive() || !isOnlineRuntime()) return false;
         if (runtime.annotationBaseReady) return true;
         try {
-            const snapRes = await prksRequest(
-                `/api/works/${workId}/annotations-snapshot`,
-                { cache: 'no-store' },
-                { dedupe: false, retry: false, freshForMs: 0 }
-            );
+            const { response: snapRes, mark: snapMark } = await prksRequestAnnotationSnapshot(workId);
             if (!stillLive()) return false;
             if (!snapRes || !snapRes.ok) return false;
             const snapBody = await snapRes.json();
             if (!stillLive()) return false;
             if (!applyAnnotationSnapshotToRuntime(snapBody, 'DB')) return false;
             if (typeof window.prksPublishAcknowledgedPdfAnnotations === 'function') {
-                await window.prksPublishAcknowledgedPdfAnnotations(String(workId), snapBody);
+                await window.prksPublishAcknowledgedPdfAnnotations(String(workId), snapBody, null, snapMark);
             }
             return true;
         } catch (_eHydrate) {
@@ -2120,17 +2127,14 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                         Number(adoptBody.adopted_count) > 0 &&
                         setupEligible()
                     ) {
-                        const refreshed = await prksRequest(
-                            `/api/works/${workId}/annotations-snapshot`,
-                            { cache: 'no-store' },
-                            { dedupe: false, retry: false, freshForMs: 0 }
-                        );
+                        const { response: refreshed, mark: snapMark } =
+                            await prksRequestAnnotationSnapshot(workId);
                         if (setupEligible() && refreshed && refreshed.ok) {
                             const snapBody = await refreshed.json();
                             if (applyAnnotationSnapshotToRuntime(snapBody, 'DB')) {
                                 if (typeof window.prksPublishAcknowledgedPdfAnnotations === 'function') {
                                     await window.prksPublishAcknowledgedPdfAnnotations(
-                                        String(workId), snapBody
+                                        String(workId), snapBody, null, snapMark
                                     );
                                 }
                             }
@@ -3161,12 +3165,11 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 userInputLocked = true;
             }
             let snapBody = null;
+            let snapMark = null;
             try {
-                const snapRes = await prksRequest(
-                    `/api/works/${workId}/annotations-snapshot`,
-                    { cache: 'no-store' },
-                    { dedupe: false, retry: false, freshForMs: 0 }
-                );
+                const snapshot = await prksRequestAnnotationSnapshot(workId);
+                const snapRes = snapshot.response;
+                snapMark = snapshot.mark;
                 if (!stillLive()) return;
                 if (!snapRes || !snapRes.ok) return;
                 snapBody = await snapRes.json();
@@ -3190,7 +3193,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             runtime._annotationCatchUpBlocksMutation = true;
             if (typeof window.prksPublishAcknowledgedPdfAnnotations === 'function') {
                 try {
-                    await window.prksPublishAcknowledgedPdfAnnotations(String(workId), snapBody);
+                    await window.prksPublishAcknowledgedPdfAnnotations(String(workId), snapBody, null, snapMark);
                 } catch (_ePub) { /* best-effort cache publish */ }
             }
             if (!stillLive()) return;

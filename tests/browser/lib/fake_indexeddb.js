@@ -184,9 +184,10 @@ class FakeObjectStore {
 }
 
 class FakeIDBDatabase extends FakeEventTarget {
-    constructor(name) {
+    constructor(name, ordered) {
         super();
         this.name = name;
+        this._ordered = !!ordered;
         this.version = 0;
         this._stores = new Map();
         this.onversionchange = null;
@@ -195,6 +196,7 @@ class FakeIDBDatabase extends FakeEventTarget {
         // including the deleting page's own. Modelling that is what makes a
         // "close your handle before deleting" regression meaningful.
         this._openConnections = 0;
+        this._live = [];
         this.objectStoreNames = {
             contains: (n) => this._stores.has(n),
         };
@@ -210,6 +212,9 @@ class FakeIDBDatabase extends FakeEventTarget {
      * succeeded" apart from "the transaction committed". A store's
      * `failCommit` flag lets a transaction abort AFTER its requests succeeded,
      * which is exactly the case domain-cleanup coherence must survive. */
+    /* Real IndexedDB runs transactions of one database in creation order
+     * when their scopes overlap and either writes, across connections too:
+     * a readwrite transaction never interleaves with another one. */
     transaction(storeNames, mode) {
         const db = this;
         const names = Array.isArray(storeNames) ? storeNames : [storeNames];
@@ -219,6 +224,14 @@ class FakeIDBDatabase extends FakeEventTarget {
         tx._settled = false;
         tx._pending = 0;
         tx._started = false;
+        tx._names = names;
+        tx._waiting = [];
+        tx._runnable = false;
+        tx._whenRunnable = function (fn) {
+            if (tx._runnable) fn();
+            else tx._waiting.push(fn);
+        };
+        db._live.push(tx);
         // Writes are staged the way a real transaction stages them: an
         // abort rolls the object store back, so a caller that trusted a
         // request-level success would be reasoning about rows that still
@@ -250,11 +263,13 @@ class FakeIDBDatabase extends FakeEventTarget {
             if (shouldFailCommit) {
                 tx._aborted = true;
                 tx._rollback();
+                db._finish(tx);
                 tx.error = new Error('Simulated transaction abort');
                 tx._emit('abort', { target: tx, type: 'abort' });
                 return;
             }
             tx._snapshots.clear();
+            db._finish(tx);
             tx._emit('complete', { target: tx, type: 'complete' });
         };
         tx.abort = function () {
@@ -262,17 +277,48 @@ class FakeIDBDatabase extends FakeEventTarget {
             tx._aborted = true;
             tx._settled = true;
             tx._rollback();
+            db._finish(tx);
             tx.error = tx.error || new Error('Aborted');
             fireAsync(function () {
                 tx._emit('abort', { target: tx, type: 'abort' });
             });
         };
         // A transaction with no requests at all still completes on its own.
-        fireAsync(function () {
-            tx._started = true;
-            tx._maybeSettle();
+        tx._whenRunnable(function () {
+            fireAsync(function () {
+                tx._started = true;
+                tx._maybeSettle();
+            });
         });
+        db._schedule();
         return tx;
+    }
+    _schedule() {
+        const live = this._live;
+        if (!this._ordered) {
+            live.forEach(function (tx) {
+                if (tx._runnable) return;
+                tx._runnable = true;
+                tx._waiting.splice(0).forEach(function (fn) { fn(); });
+            });
+            return;
+        }
+        live.forEach(function (tx, index) {
+            if (tx._runnable) return;
+            const blocked = live.slice(0, index).some(function (earlier) {
+                return (earlier.mode === 'readwrite' || tx.mode === 'readwrite') &&
+                    earlier._names.some(function (n) { return tx._names.indexOf(n) >= 0; });
+            });
+            if (blocked) return;
+            tx._runnable = true;
+            const waiting = tx._waiting.splice(0);
+            waiting.forEach(function (fn) { fn(); });
+        });
+    }
+    _finish(tx) {
+        const i = this._live.indexOf(tx);
+        if (i >= 0) this._live.splice(i, 1);
+        this._schedule();
     }
     close() {
         if (this._openConnections > 0) this._openConnections -= 1;
@@ -290,7 +336,7 @@ function makeStoreHandle(store, tx) {
     function op(fn) {
         const req = makeRequest();
         tx._pending += 1;
-        fireAsync(function () {
+        tx._whenRunnable(function () { fireAsync(function () {
             if (tx._aborted) {
                 tx._pending -= 1;
                 return;
@@ -321,7 +367,7 @@ function makeStoreHandle(store, tx) {
             fireAsync(function () {
                 if (tx._started) tx._maybeSettle();
             });
-        });
+        }); });
         return req;
     }
     const handle = Object.create(FakeIDBObjectStore.prototype);
@@ -344,6 +390,10 @@ function makeStoreHandle(store, tx) {
     };
     handle.delete = function (key) {
         return op(function () {
+            if (key && typeof key === 'object' && !Array.isArray(key) && typeof key.includes === 'function') {
+                store.rows = store.rows.filter((r) => !key.includes(keyOf(store.keyPath, r)));
+                return undefined;
+            }
             const idx = store.rows.findIndex((r) => keyEquals(keyOf(store.keyPath, r), key));
             if (idx >= 0) store.rows.splice(idx, 1);
             return undefined;
@@ -400,7 +450,7 @@ function makeStoreHandle(store, tx) {
             // pending request does, so the fake must not let the
             // transaction commit between two cursor steps.
             tx._pending += 1;
-            fireAsync(function () {
+            tx._whenRunnable(function () { fireAsync(function () {
                 if (tx._aborted) {
                     tx._pending -= 1;
                     return;
@@ -439,7 +489,7 @@ function makeStoreHandle(store, tx) {
                 fireAsync(function () {
                     if (tx._started) tx._maybeSettle();
                 });
-            });
+            }); });
         }
         advance();
         return req;
@@ -465,7 +515,11 @@ function installFakeIdbGlobals(globalObj) {
     return g;
 }
 
-function createFakeIndexedDBFactory() {
+/* `{ ordered: true }` runs overlapping transactions in creation order, as a
+ * browser does. Without it requests of two readwrite transactions
+ * interleave; several older selftests depend on that timing. */
+function createFakeIndexedDBFactory(options) {
+    const ordered = !!(options && options.ordered);
     // Thin Promise wrappers (idb) need IDB* constructors + addEventListener.
     // Install once per process so every selftest that builds a fake factory
     // can createPrksOfflineStore without repeating the polyfill.
@@ -478,7 +532,7 @@ function createFakeIndexedDBFactory() {
                 let db = databases.get(name);
                 const isNew = !db;
                 if (!db) {
-                    db = new FakeIDBDatabase(name);
+                    db = new FakeIDBDatabase(name, ordered);
                     databases.set(name, db);
                 }
                 const oldVersion = db.version;

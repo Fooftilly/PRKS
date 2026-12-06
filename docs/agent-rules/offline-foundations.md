@@ -86,6 +86,30 @@ hand-write another revision comparison in a family. Ported so far: Tag links
 Person Group fields and memberships, PDF annotations. See *ACK ordering: one shared core* in
 `docs/local-first-sync.md`.
 
+**One cache writer.** Every write to the disposable cache commits through
+one IndexedDB transaction in `offline-store.js` (`commit`). The checks and
+the writes of one call run in that transaction, so two tabs never interleave
+a check with a write.
+
+- Each commit takes the next value of the shared cache clock
+  (`cache_clock`). An envelope records the commit that wrote it (`version`).
+- A write that is not a server GET answer also fences its key (`fence`). A
+  deletion leaves a mark (`tombstone`) that holds the fence and is never
+  served. A kind sweep and `clearAll` record their fence in the metadata
+  store (`kind_fence:<kind>`, `cleared_fence`).
+- A server GET takes `readMark()` before its request: the durable queue
+  watermark and the cache clock. The store refuses the answer when a later
+  fence covers its key (#1675) or the held read is provably later (#1658).
+  Callers that cache a server answer outside `readThroughEntity` /
+  `readThroughList` pass the mark they took before the request
+  (`prksOfflineCacheServerEntity(kind, id, value, prksOfflineReadMark())`).
+- `store.unit()` is the reconciliation unit. Its reads record the envelope
+  they saw and see the unit's own writes; its writes are buffered.
+  `commit()` writes them all in one transaction, and only if nothing the
+  unit read changed meanwhile. Otherwise it answers `conflict` and writes
+  nothing. A read that failed makes the unit fail. Never add a second write
+  path to the cache.
+
 A family becomes durable only by being *implemented* as one — a semantic
 operation with validation, a revision or an explicit "no base revision" rule,
 reconciliation and named refusals. See *Adding a family: the four shapes and
