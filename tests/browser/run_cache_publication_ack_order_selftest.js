@@ -358,6 +358,31 @@ async function aReadAfterSeveralOfThisTabsSweepsIsCached() {
         'a read sent after two drops of its Work is cached');
 }
 
+/* A drop of one Work and a sweep of all Works both precede a read. The
+ * read is newer than both, so its answer is cached. */
+async function aReadAfterADropAndASweepIsCached() {
+    const world = await browser();
+    const path = '/api/works/' + WORK;
+    world.server.routes[path] = workBody('A', 1);
+    const a = world.fastTab();
+    await a.offline.readThroughEntity('work', WORK, path);
+    await settle();
+    world.server.routes[path] = workBody('B', 2);
+    const b = world.slowTab();
+    b.offline.markEntityChanged('work', WORK);
+    b.offline.markDomainChanged('works', { entityKinds: ['work'] });
+    const reading = b.offline.readThroughEntity('work', WORK, path, { domain: 'works' });
+    await settle();
+    await world.release();
+    await reading;
+    await settle();
+    assert.equal(((await a.cache.getEntity('work', WORK)) || { value: {} }).value.text_content, 'B',
+        'the answer is cached');
+    const opened = await world.offlineTab().offline.readThroughEntity('work', WORK, path,
+        { preferCacheWhenOffline: true }).catch(() => null);
+    assert.equal(opened && opened.value.text_content, 'B', 'a fresh offline tab reads it');
+}
+
 /* Tab B sweeps the Works twice and reads a Work; both sweeps are still
  * pending when the read begins. Between the two sweeps, tab A writes the
  * Work; the second sweep deletes it. B's answer is older than A's write and
@@ -451,6 +476,7 @@ async function main() {
     await aReadAfterThisTabsEntityDropIsCached();
     await aReadAfterSeveralOfThisTabsSweepsIsCached();
     await aWriteBetweenTwoSweepsStillRefusesAnOlderRead();
+    await aReadAfterADropAndASweepIsCached();
     await aWorkRefreshIsAServerRead();
     await aRefusedReadKeepsTheDropHidden();
     console.log('All ' + checks + ' cache publication ACK ordering checks passed');

@@ -117,6 +117,8 @@ a check with a write.
   replaced. The named sweeps at the newest end of the chain then do not
   refuse the answer; the fence before them, and any later one, still does.
   A fence that another write set between two named sweeps also still does.
+  A kind sweep keeps the chain of each named drop it deletes, so a read
+  that names the drop and the sweep is newer than both.
 - `store.unit()` is the reconciliation unit. Its reads record the envelope
   they saw and see the unit's own writes; its writes are buffered.
   `commit()` writes them all in one transaction, and only if nothing the
