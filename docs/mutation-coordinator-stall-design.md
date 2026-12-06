@@ -38,7 +38,7 @@ Every mutation route (POST, PUT, PATCH, DELETE) declares `outcome` in its route 
 - The same key with the same user, route and body answers the recorded outcome and changes nothing. This holds after a server restart: the row is in PostgreSQL.
 - The same key with another user, route or body is refused `409 REQUEST_KEY_REUSED`.
 - A refused or failed request rolls back its row. The key stays unused.
-- `POST /api/request-outcomes/{request_key}/close` decides the outcome. It waits for a request that holds the key. The first writer of the row wins. A close that comes first makes a later request refuse `409 REQUEST_CLOSED` and commit nothing. A request that comes first makes the close answer `committed` with the route and the recorded answer. After a close, the outcome is final.
+- `POST /api/request-outcomes/{request_key}/close` decides the outcome. It waits for a request that holds the key, before it borrows a pooled connection. The first writer of the row wins. A close that comes first makes a later request refuse `409 REQUEST_CLOSED` and commit nothing. A request that comes first makes the close answer `committed` with the route and the recorded answer. After a close, the outcome is final.
 - The dispatcher refuses (500, logged by type and route) a keyed route that answers 2xx without recording its outcome.
 - The recorded answer is the route's whole 2xx body. A close returns it as the original request did.
 - Every user-visible effect of a keyed route commits in the keyed transaction. Example: `POST /api/works` puts the Work in its Playlist there. Work outside the transaction is limited to derived files (thumbnails), and it does not run on a replay (`RequestKey.replayed`).

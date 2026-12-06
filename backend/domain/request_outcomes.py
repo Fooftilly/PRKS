@@ -16,8 +16,8 @@ back together.
   first request waits for it, then replays. A replay or a refusal does no
   preparation work (file writes, lookups) and does not depend on state that
   changed since the commit.
-- A client that lost the answer closes the key (:func:`close`). A close
-  waits for a request that holds the key. The first writer of the row wins: a close that comes first makes the request refuse
+- A client that lost the answer closes the key (:func:`close_request`). A
+  close waits for a request that holds the key. The first writer of the row wins: a close that comes first makes the request refuse
   ``REQUEST_CLOSED`` and commit nothing, and a request that comes first makes
   the close answer its outcome. After a close, the outcome is final.
 
@@ -95,10 +95,6 @@ def request_sha256(route: str, params: dict[str, str], body: Any) -> str:
     return digest.hexdigest()
 
 
-_WAIT_FOR_HOLDER: LiteralString = (
-    "SELECT pg_advisory_xact_lock(hashtextextended("
-    "'prks.request_key:' || %(library_id)s::text || ':' || %(request_key)s, 0))"
-)
 _CLAIM: LiteralString = """
 INSERT INTO prks.request_outcomes (library_id, request_key, user_id, outcome, route, request_sha256, response)
 VALUES (%(library_id)s, %(request_key)s, %(user_id)s, 'committed', %(route)s, %(request_sha256)s, '{}'::jsonb)
@@ -175,7 +171,6 @@ def close(scope: LibraryScope, ctx: RequestContext, key: str) -> dict[str, Any]:
     """The final outcome of ``key``: ``closed``, or ``committed`` with the request's answer."""
     if ctx.user_id is None:
         raise RequestKeyReused()
-    scope.execute(_WAIT_FOR_HOLDER, {"request_key": key})
     if scope.execute(_CLOSE, {"request_key": key, "user_id": ctx.user_id}).fetchone() is not None:
         return {"request_key": key, "outcome": "closed"}
     row = _recorded(scope, key)
@@ -187,5 +182,11 @@ def close(scope: LibraryScope, ctx: RequestContext, key: str) -> dict[str, Any]:
 
 
 def close_request(db: Database, ctx: RequestContext, key: str) -> dict[str, Any]:
-    """:func:`close` in its own transaction."""
-    return library_command(db, ctx, Capability.EDIT_LIBRARY, lambda scope: close(scope, ctx, key))
+    """:func:`close` in its own transaction, once no request holds ``key``.
+
+    The key is held before a pooled connection is borrowed, as a keyed route
+    holds it, so a close never waits for the key while it holds the
+    connection the request needs to commit.
+    """
+    with held(db, ctx, key):
+        return library_command(db, ctx, Capability.EDIT_LIBRARY, lambda scope: close(scope, ctx, key))

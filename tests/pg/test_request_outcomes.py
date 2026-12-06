@@ -80,6 +80,40 @@ class RequestOutcomeTests(ServerApiTestCase):
             time.sleep(0.02)
         self.assertEqual(self.sql("SELECT 1 FROM pg_locks WHERE locktype = 'advisory'"), [])
 
+    def test_a_close_waits_for_the_key_before_it_takes_a_pool_of_one(self) -> None:
+        from backend.domain import request_outcomes
+        from backend.domain.identity.authorization import Capability
+        from backend.domain.identity.library_scope import library_command
+
+        db = self.open_db(pool_max=1)
+        key = str(uuid.uuid4())
+        request = request_outcomes.RequestKey(key, "POST /api/works", "0" * 64)
+        holding, release = threading.Event(), threading.Event()
+        answers: dict[str, Any] = {}
+        with self.acting() as ctx:
+            def run_request() -> None:
+                with request_outcomes.held(db, ctx, key):
+                    holding.set()
+                    release.wait(30)
+                    answers["request"] = library_command(db, ctx, Capability.EDIT_LIBRARY, lambda scope: (
+                        request_outcomes.keyed(scope, ctx, request, lambda _s: {"id": "W-1"})))
+
+            first = threading.Thread(target=run_request)
+            first.start()
+            self.assertTrue(holding.wait(30))
+            closing = threading.Thread(target=lambda: answers.__setitem__(
+                "close", request_outcomes.close_request(db, ctx, key)))
+            closing.start()
+            try:
+                self.wait_for_key_waiter()
+            finally:
+                release.set()
+                first.join(60)
+                closing.join(60)
+        self.assertEqual(answers["request"], {"id": "W-1"})
+        self.assertEqual(answers["close"], {"request_key": key, "outcome": "committed", "route": "POST /api/works",
+                                            "response": {"id": "W-1"}})
+
     def test_an_overlapping_duplicate_upload_waits_and_stores_no_file(self) -> None:
         before = self.stored_files()
         self.ok(self.create(str(uuid.uuid4()), **self.upload_fields("reference", "paper.pdf")))
