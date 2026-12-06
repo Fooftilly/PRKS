@@ -3645,8 +3645,10 @@
              * those its cached detail lists, and every cached record of `kinds`
              * that names the Playlist itself. The detail may be gone, or older
              * than a video's move into it. Null when a cache read failed. With
-             * `skipMoved`, a listed video whose cached record of `kinds` names
-             * another playlist, or none, is left out: the detail predates its move.
+             * `skipMoved`, a listed video is left out when its cached record of
+             * `kinds` names another playlist, or none, and was read after the
+             * detail was stored: the detail predates its move out. A record read
+             * earlier may predate a move in.
              * @param {string} id
              * @param {PrksEntityEnvelope | null | undefined} held
              * @param {readonly string[]} kinds
@@ -3665,7 +3667,8 @@
                     rows.forEach(function (row) {
                         if (!row || !row.value) return;
                         if (row.value.playlist_id === id) members.add(row.id);
-                        else if (skipMoved) members.delete(row.id);
+                        else if (skipMoved && held && isSafeInteger(row.readClock) &&
+                            isSafeInteger(held.version) && row.readClock >= held.version) members.delete(row.id);
                     });
                 }
                 return members;

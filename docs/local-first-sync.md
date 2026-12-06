@@ -2438,8 +2438,9 @@ A Playlist rename stales the cached Work of each member. Its acknowledgement
 does not name them: the client drops the Works the cached detail lists and
 every cached Work whose `playlist_id` is that playlist, since the detail may
 be gone or older than a video's move into it (#1465). A cached Work that
-names another playlist, or none, stays: the detail is older than its move out,
-and it does not show this title. Each other Work is fenced
+names another playlist, or none, and was read after the detail was stored
+stays: the detail is older than its move out, and the Work does not show this
+title. A Work read before the detail may predate a move in, so it is dropped. Each other Work is fenced
 before it is dropped: a Work read that started before the acknowledgement
 cannot cache the old title after it, and a Work that could not be dropped is
 served by no read before the retry.

@@ -94,8 +94,9 @@ async function aSupersededReorderDropsAnOlderDetail() {
 }
 
 /* 4816143513: the cached detail still lists a Work that has since moved to
- * another playlist. A rename MUST NOT evict that Work: it does not show this
- * playlist's title. A Work that does show it is dropped. */
+ * another playlist. A rename MUST NOT evict that Work: it was read after the
+ * detail and does not show this playlist's title. A Work that does show it is
+ * dropped. */
 async function aRenameKeepsAWorkThatMovedAway() {
     readOrder.install();
     const world = browser();
@@ -109,6 +110,25 @@ async function aRenameKeepsAWorkThatMovedAway() {
     assert.equal((await a.cache.getEntity('work', 'MOVED')).value.playlist_id, 'L2', 'the moved Work stays');
     assert.equal(await a.cache.getEntity('work', 'STAYED'), null, 'a Work with the old title goes');
     assert.equal((await a.cache.getEntity('playlist', 'L')).value.title, 'New');
+}
+
+/* A Work read before the detail may have moved into this playlist since. The
+ * rename MUST drop and fence it, so a Work GET begun before the rename cannot
+ * cache the old title. */
+async function aRenameDropsAWorkReadBeforeTheDetail() {
+    readOrder.install();
+    const world = browser();
+    const [a, b] = [world.tab(), world.tab()];
+    await storeRead(b, 'work', 'W', work('W', 'L2'));
+    await storeRead(a, 'playlist-state', 'L', playlistState(0, 0));
+    await storeRead(a, 'playlist', 'L', playlist('Old', ['W']));
+    const inFlight = await b.offline.readMark();
+    const op = readOrder.operation({ payload: { field: 'title', value: 'New' } });
+    assert.equal(await a.offline.reconcilePlaylistField(renameAck, op), true);
+    assert.equal(await a.cache.getEntity('work', 'W'), null, 'the Work read before the detail goes');
+    assert.equal(await b.cache.putEntity('work', 'W', work('W', 'L'), '', readOrder.watermark(), inFlight), false,
+        'a Work GET begun before the rename is refused');
+    assert.equal(await a.cache.getEntity('work', 'W'), null);
 }
 
 /* 4816070885, 4816073252: a Playlist is deleted after its detail was
@@ -218,6 +238,7 @@ async function main() {
     await aSupersededRenameDropsAnOlderCatalogue();
     await aSupersededReorderDropsAnOlderDetail();
     await aRenameKeepsAWorkThatMovedAway();
+    await aRenameDropsAWorkReadBeforeTheDetail();
     await aDeletionWithoutADetailClearsEveryMember();
     await aSupersededMetadataAckGivesRecentTheNewerValue();
     await aDelayedAckKeepsALaterWorkRead();
