@@ -358,6 +358,42 @@ async function aSweepAdmitsReadsBegunAfterItsClock() {
         'a later deletion still fences the read');
 }
 
+/* A read names a sweep still pending in its tab; an older ACK's replay then
+ * sweeps again with a cutoff before the read. The read still peels both. */
+async function aReadPassesAnOlderCutoffSweep() {
+    const { a, b } = twoTabs();
+    const since = await a.readClock();
+    await a.putEntity('folder', 'X', { id: 'X' }, '', null);
+    await a.putEntity('folder', 'Y', { id: 'Y' }, '', null);
+    const mark = { start: null, cacheStart: await b.readClock(), afterSweeps: ['sweep:b'] };
+    assert.equal(await b.deleteEntitiesByKind('argument', 'sweep:b'), true);
+    assert.equal(await b.deleteList('arguments:index', 'sweep:b'), true);
+    const replay = a.unit();
+    await replay.deleteEntitiesByKind('argument', 'sweep:a', since);
+    await replay.deleteList('arguments:index', 'sweep:a', since);
+    assert.equal(await replay.commit(), 'committed');
+    assert.equal(await b.putEntity('argument', 'A', { id: 'A' }, '', null, mark), true,
+        'the detail read passes the older sweep and peels its own');
+    assert.equal(await b.putList('arguments:index', [{ id: 'A' }], '', null, mark), true, 'and so does the list read');
+}
+
+/* The same, but the unnamed sweep's cutoff is not before the read. */
+async function aReadAnswersToANewerCutoffSweep() {
+    const { a, b } = twoTabs();
+    await a.putEntity('folder', 'X', { id: 'X' }, '', null);
+    const mark = { start: null, cacheStart: await b.readClock(), afterSweeps: ['sweep:b'] };
+    assert.equal(await b.deleteEntitiesByKind('argument', 'sweep:b'), true);
+    assert.equal(await b.deleteList('arguments:index', 'sweep:b'), true);
+    const since = await a.readClock();
+    const later = a.unit();
+    await later.deleteEntitiesByKind('argument', 'sweep:a', since);
+    await later.deleteList('arguments:index', 'sweep:a', since);
+    assert.equal(await later.commit(), 'committed');
+    assert.equal(await b.putEntity('argument', 'A', { id: 'A' }, '', null, mark), false,
+        'a sweep whose cutoff is not before the read refuses it');
+    assert.equal(await b.putList('arguments:index', [{ id: 'A' }], '', null, mark), false, 'for a list too');
+}
+
 async function main() {
     await commitsAllOrNothing();
     await anotherTabsWriteIsAConflict();
@@ -369,6 +405,8 @@ async function main() {
     await aSecondPatchInAUnitKeepsTheReadClock();
     await aSweepKeepsReadsBegunAfterItsClock();
     await aSweepAdmitsReadsBegunAfterItsClock();
+    await aReadPassesAnOlderCutoffSweep();
+    await aReadAnswersToANewerCutoffSweep();
     await aNewerEpochRefusesTheUnit();
     await versionsAndFences();
     await aNamedSweepKeepsTheFencesOfTheRowsItDeletes();

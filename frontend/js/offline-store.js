@@ -471,31 +471,34 @@
         /* Each deletion in a row appends its sweep, its own clock and the
          * fence it replaced. Older links fall off: a read that names one is
          * refused, which is safe. */
-        function chained(chain, sweep, prior, clock) {
+        function chained(chain, sweep, prior, clock, since) {
             const held = Array.isArray(chain) ? chain : [];
-            return held.concat([{ sweep: String(sweep), at: clock, prior: prior }]).slice(-SWEEP_CHAIN);
+            const link = { sweep: String(sweep), at: clock, prior: prior, since: isClock(since) ? since : null };
+            return held.concat([link]).slice(-SWEEP_CHAIN);
         }
 
         /* A GET sent after this page began deletions is newer than them: only
          * the fence before the first of them counts for it. Peeling stops at
          * a fence that another write set between two of those deletions. */
-        function peeled(chain, fence, sweeps) {
+        function peeled(chain, fence, sweeps, start) {
             const held = Array.isArray(chain) ? chain : [];
             let at = fence;
             for (let i = held.length - 1; i >= 0; i -= 1) {
                 const link = held[i];
-                if (sweeps.indexOf(link.sweep) === -1 || link.at !== at) break;
+                /* A read begun after a sweep's cutoff already holds its change. */
+                const newer = isClock(link.since) && isClock(start) && start > link.since;
+                if ((sweeps.indexOf(link.sweep) === -1 && !newer) || link.at !== at) break;
                 at = isClock(link.prior) ? link.prior : 0;
             }
             return at;
         }
 
-        function fenceBefore(row, sweeps) {
-            return row ? peeled(row.sweeps, fenceOf(row), sweeps) : 0;
+        function fenceBefore(row, sweeps, start) {
+            return row ? peeled(row.sweeps, fenceOf(row), sweeps, start) : 0;
         }
 
-        function kindFenceBefore(row, sweeps) {
-            return peeled(row && row.sweeps, clockOf(row), sweeps);
+        function kindFenceBefore(row, sweeps, start) {
+            return peeled(row && row.sweeps, clockOf(row), sweeps, start);
         }
 
         /** A value this page may read: its own epoch, and not a deletion mark. */
@@ -580,11 +583,12 @@
                  * read is provably later (#1658). */
                 async function refuses(op, held) {
                     const sweeps = Array.isArray(op.serverRead.afterSweeps) ? op.serverRead.afterSweeps : [];
-                    let fenced = Math.max(fenceBefore(held, sweeps), clockOf(await meta.get(META_CLEARED)));
-                    if (!op.list) {
-                        fenced = Math.max(fenced, kindFenceBefore(await meta.get(kindFenceKey(op.envelope.kind)), sweeps));
-                    }
                     const start = op.serverRead.cacheStart;
+                    let fenced = Math.max(fenceBefore(held, sweeps, start), clockOf(await meta.get(META_CLEARED)));
+                    if (!op.list) {
+                        fenced = Math.max(fenced,
+                            kindFenceBefore(await meta.get(kindFenceKey(op.envelope.kind)), sweeps, start));
+                    }
                     if (fenced > 0 && !(isClock(start) && start >= fenced)) return true;
                     return !!held && !held.tombstone && olderRead(op.envelope, held);
                 }
@@ -608,14 +612,14 @@
                         for (const row of rows) {
                             const mark = deletionMark(entityEnvelope(row.kind, row.id, null, '', null));
                             mark.fence = sweepFence(op, fenceOf(row), clock);
-                            mark.sweeps = chained(row.sweeps, op.sweep, fenceOf(row), mark.fence);
+                            mark.sweeps = chained(row.sweeps, op.sweep, fenceOf(row), mark.fence, op.since);
                             mark.version = clock;
                             mark.libraryEpoch = epoch;
                             await entities.put(mark);
                         }
                         const fenced = sweepFence(op, clockOf(prior), clock);
                         await meta.put({ key: kindFenceKey(op.kind), value: fenced,
-                            sweeps: op.sweep ? chained(prior && prior.sweeps, op.sweep, clockOf(prior), fenced) : [] });
+                            sweeps: op.sweep ? chained(prior && prior.sweeps, op.sweep, clockOf(prior), fenced, op.since) : [] });
                         return true;
                     }
                     if (op.type === 'clear') {
@@ -653,7 +657,10 @@
                         envelope.readClock = base ? (isClock(base.readClock) ? base.readClock : null)
                             : op.readClock !== undefined ? op.readClock : clock;
                         envelope.fence = envelope.tombstone ? sweepFence(op, fenceOf(held), clock) : clock;
-                        if (op.sweep) envelope.sweeps = chained(held && held.sweeps, op.sweep, fenceOf(held), envelope.fence);
+                        if (op.sweep) {
+                            envelope.sweeps = chained(held && held.sweeps, op.sweep, fenceOf(held), envelope.fence,
+                                envelope.tombstone ? op.since : null);
+                        }
                     }
                     envelope.version = clock;
                     envelope.libraryEpoch = epoch;
