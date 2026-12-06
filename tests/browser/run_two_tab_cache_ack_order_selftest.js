@@ -7,7 +7,7 @@ const assert = new Proxy(function (...args) { checks += 1; return strict(...args
     { get: (_target, key) => (...args) => { checks += 1; return strict[key](...args); } });
 const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
 globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
-const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
+const { createPrksOfflineStore, PRKS_OFFLINE_DB_VERSION } = require('../../frontend/js/offline-store.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
 require('../../frontend/js/work-open-state.js');
 require('../../frontend/js/person-metadata-state.js');
@@ -951,6 +951,25 @@ async function anOlderPageFindsNoValue() {
     assert.equal(stored.value, null);
 }
 
+/* A page of the previous bundle opened the cache at the previous version.
+ * Once a current page opens it, the older page can neither read nor write
+ * it, so a GET it started before the mark cannot replace the mark. */
+async function anOlderBundleLosesTheCache() {
+    const indexedDB = createFakeIndexedDBFactory();
+    const older = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB,
+        dbVersion: PRKS_OFFLINE_DB_VERSION - 1 });
+    assert.equal(await older.putEntity('playlist', 'PL', playlistDetail('Old'), '', order(1)), true);
+    assert.equal(await older.putEntity('work', 'W1', { id: 'W1' }, '', order(1)), true);
+    const current = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB });
+    assert.equal(await current.markUnproven('playlist', 'PL', 100), true);
+    assert.equal(await older.putEntity('playlist', 'PL', playlistDetail('Old'), '', order(2), null, null, 1e15),
+        false, 'the older page cannot write');
+    assert.equal(await older.getEntity('work', 'W1'), null, 'the older page cannot read');
+    const held = await current.readEntity('playlist', 'PL', { unproven: true });
+    assert.equal(held.unproven, 100, 'the mark holds');
+    assert.equal(await current.getEntity('playlist', 'PL'), null);
+}
+
 /* Tab one marks the detail. Tab two caches a fresh server read. Tab one
  * then serves that read offline: no local fence outlives the mark. */
 async function anotherTabsServerReadShowsIt() {
@@ -994,6 +1013,7 @@ const SCENARIOS = [
     noteSupersededAfterAPartialPatch,
     theMarkHolds,
     anOlderPageFindsNoValue,
+    anOlderBundleLosesTheCache,
     anotherTabsServerReadShowsIt,
 ];
 

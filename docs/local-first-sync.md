@@ -1336,9 +1336,14 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   shared cache (`markUnproven`). No tab serves it from the cache, also after
   a reload. Only a server read requested after the mark replaces it; an
   older read is not written. A delete, a kind sweep and a derived write keep
-  the mark. The marked envelope holds `value: null`, so a page of an older
-  bundle finds no value; its member list stays in `unprovenValue` for a
-  later rename. A tab that marked it serves another tab's later server read.
+  the mark. The marked envelope holds `value: null`; its member list stays
+  in `unprovenValue` for a later rename. A tab that marked it serves another
+  tab's later server read.
+- The cache database has a version (`DB_VERSION` in offline-store.js). A
+  page of an older bundle cannot open a newer version: when a current page
+  opens the cache, the older page closes it and has no cache until it
+  reloads. Raise the version when older code would misread or overwrite a
+  row, as it would an unproven mark.
   Recovery without a server read is #1676.
 - A failed read counts for every ACK attempt that runs while it happens: an
   attempt that may have read nothing stays queued. A replay is idempotent.

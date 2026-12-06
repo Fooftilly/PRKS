@@ -67,10 +67,10 @@ class FrontendOfflineStoreTests(unittest.TestCase):
     def test_kind_sweep_reuses_the_existing_compound_key_without_a_schema_bump(self):
         src = _read(_STORE)
         # Domain-level coherence sweeps a whole entity kind; the existing
-        # ["kind", "id"] compound key is enough for a bounded range, so the
-        # IndexedDB schema/version must not have been changed for it.
+        # ["kind", "id"] compound key is enough for a bounded range, so no
+        # index is added for it.
         self.assertIn("function deleteEntitiesByKind(", src)
-        self.assertIn("const DB_VERSION = 1;", src)
+        self.assertNotIn("createIndex(", src)
         self.assertIn("keyPath: ['kind', 'id']", src)
         self.assertIn("openCursor", src)
 

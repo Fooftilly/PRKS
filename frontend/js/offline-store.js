@@ -37,7 +37,9 @@
 (function (root) {
     'use strict';
 
-    const DB_VERSION = 1;
+    /* A page of an older bundle cannot open a newer version: raise it when
+     * older code would misread or overwrite rows (unproven marks). */
+    const DB_VERSION = 2;
     const STORE_ENTITIES = 'entities';
     const STORE_LISTS = 'lists';
     const STORE_METADATA = 'metadata';
@@ -880,7 +882,7 @@
                     return store.put({
                         kind: key[0],
                         id: key[1],
-                        /* A page of an older bundle does not know the mark: it finds no value. */
+                        /* A reader that skips the mark check finds no value. */
                         value: null,
                         unprovenValue: !kept ? null : isMarked(kept) ? kept.unprovenValue : kept.value,
                         cachedAt: now(),
