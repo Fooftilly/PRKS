@@ -4866,17 +4866,17 @@
                 heldReleases.delete(opId);
                 heldSweeps.delete(opId);
             }
-            /** @param {Map<string, any>} held @param {any} value */
-            const hold = function (held, value) {
-                held.set(opId, value);
+            /** @param {Map<string, any>} held @param {string} key @param {any} value */
+            const hold = function (held, key, value) {
+                held.set(key, value);
                 const oldest = held.keys().next().value;
                 if (held.size > HELD_RELEASE_OPS && oldest !== undefined) held.delete(oldest);
             };
             const holdForReplay = function () {
                 if (!opId) return;
-                if (abandoned.length) hold(heldReleases, abandoned);
+                if (abandoned.length) hold(heldReleases, opId, abandoned);
                 const outstanding = Array.from(unswept).filter(domain => unsweptDomains.has(domain));
-                if (outstanding.length) hold(heldSweeps, new Set(outstanding));
+                if (outstanding.length) hold(heldSweeps, opId, new Set(outstanding));
             };
             const swept = () => !Array.from(unswept).some(domain => unsweptDomains.has(domain));
             try {
