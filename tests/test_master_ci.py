@@ -219,12 +219,14 @@ class Several(FakeActions):
         self.by_workflow = {name: [dict(run) for run in runs] for name, runs in seed.items()}
         self.conclusions = conclusions or {}
         self.next_id = 1000
+        self.events: list[str] = []
 
     def request(self, method, path, body=None):
         if path == "branches/master":
             return {"commit": {"sha": self.head}}
         if path.startswith("actions/runs/"):
             self.polls += 1
+            self.events.append("poll")
             run_id = int(path.rsplit("/", 1)[1])
             for name, runs in self.by_workflow.items():
                 for run in runs:
@@ -237,6 +239,7 @@ class Several(FakeActions):
         self.runs = self.by_workflow.setdefault(name, [])
         if method == "POST":
             self.dispatched.append((path, body))
+            self.events.append("dispatch")
             self.next_id += 1
             self.runs.insert(0, _run(self.next_id, self.ran_on, status="queued", conclusion=None))
             return None
@@ -252,6 +255,8 @@ class RunAllTests(unittest.TestCase):
                          [f"actions/workflows/{name}/dispatches" for name in master_ci.WORKFLOWS])
         self.assertEqual(len(messages), len(master_ci.WORKFLOWS))
         self.assertTrue(all(": success at aaaaaaaa" in message for message in messages), messages)
+        first_poll = gh.events.index("poll")
+        self.assertEqual(gh.events[:first_poll], ["dispatch"] * len(master_ci.WORKFLOWS))
 
     def test_one_failure_fails_the_night_and_names_its_workflow(self):
         gh = Several({name: [_run(i, OLD)] for i, name in enumerate(master_ci.WORKFLOWS)},
