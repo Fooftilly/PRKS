@@ -48,7 +48,8 @@ class WorkPdfBoundaryTests(unittest.TestCase):
         self.assertIn("suspendable: true", setup)
         self.assertNotIn("ctx.setResource('pdf'", setup)
         self.assertIn("runtime.destroy();", setup)
-        self.assertIn("prksRequest(String(work.file_path)", setup)
+        # The viewer reads the whole file through the service worker, which caches it.
+        self.assertNotIn("prksRequest(String(work.file_path)", setup)
         self.assertNotIn("savePdfAnnotation", _SURFACE + _VIEW)
         self.assertNotIn("works-pdf.js", _SURFACE + _VIEW)
 

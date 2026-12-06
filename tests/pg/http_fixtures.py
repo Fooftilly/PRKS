@@ -199,7 +199,10 @@ class HttpAuthTestCase(IdentityTestCase):
             for name, value in self._request_headers(method, cookies, headers, origin, epoch):
                 conn.putheader(name, value)
             payload = b""
-            if body is not None:
+            if isinstance(body, bytes):
+                payload = body
+                conn.putheader("Content-Type", "application/pdf")
+            elif body is not None:
                 payload = json.dumps(body).encode("utf-8")
                 conn.putheader("Content-Type", "application/json")
             if body is not None or method in ("POST", "PUT", "PATCH"):

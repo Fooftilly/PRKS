@@ -25,6 +25,7 @@ import os
 import shutil
 import tempfile
 from dataclasses import dataclass
+from typing import Protocol
 
 from backend.domain.objects.lifecycle import StoredObject
 from backend.runtime.log_safety import safe_error_type, safe_log_label
@@ -65,6 +66,66 @@ class IngestedPdf:
             storage_locator=self.working.key.name, sha256=self.working.sha256,
             byte_size=self.working.size, origin=origin, version=self.working.version,
             source=self.source if kept else None, ingest_sha256=self.source.sha256)
+
+
+PDF_MAGIC = b"%PDF-"
+
+
+class PdfBody(Protocol):
+    """A PDF arriving as a stream: the HTTP routes pass a timed wrapper around the socket."""
+
+    def read(self, size: int, /) -> bytes: ...
+
+
+class PdfBodyRefused(Exception):
+    """A streamed PDF refused before anything was published: ``reason`` is ``not_a_pdf``, ``too_large`` or ``incomplete``."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def check_pdf_length(content_length: int, max_bytes: int) -> None:
+    """Refuse a declared size before any byte is read."""
+    if content_length < len(PDF_MAGIC):
+        raise PdfBodyRefused("not_a_pdf" if content_length >= 0 else "incomplete")
+    if content_length > max_bytes:
+        raise PdfBodyRefused("too_large")
+
+
+def pdf_body_writer(body: PdfBody, content_length: int, max_bytes: int) -> Writer:
+    """A :data:`Writer` of exactly ``content_length`` bytes of ``body``.
+
+    Reads no byte past ``content_length``. Refuses a declared size over
+    ``max_bytes`` at once, and while writing a body that does not start with
+    ``%PDF-`` or ends early.
+    """
+    check_pdf_length(content_length, max_bytes)
+
+    def write(sink: WriteSink) -> None:
+        head = _read_exactly(body, len(PDF_MAGIC))
+        if head != PDF_MAGIC:
+            raise PdfBodyRefused("not_a_pdf" if len(head) == len(PDF_MAGIC) else "incomplete")
+        sink.write(head)
+        remaining = content_length - len(head)
+        while remaining:
+            chunk = body.read(min(IO_CHUNK_SIZE, remaining))
+            if not chunk:
+                raise PdfBodyRefused("incomplete")
+            sink.write(chunk)
+            remaining -= len(chunk)
+
+    return write
+
+
+def _read_exactly(body: PdfBody, size: int) -> bytes:
+    data = b""
+    while len(data) < size:
+        chunk = body.read(size - len(data))
+        if not chunk:
+            break
+        data += chunk
+    return data
 
 
 def store_pdf(storage: StorageBackend, file_name: str, write: Writer, *,

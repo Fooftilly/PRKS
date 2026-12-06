@@ -236,9 +236,8 @@ async function scenarioCurrentMount() {
     assertEq('current host is cleared for the viewer', current.node.innerHTML, '');
     assertEq('current viewer count', viewers.length, 1);
     assert('current viewer is mounted in this pane', viewers[0] && viewers[0].target === current.node);
-    assertEq('current file prime', requests.length, 1);
-    assertEq('current file prime url', requests[0] && requests[0].url, '/api/assets/AS-current/content');
-    assertEq('current file prime priority', requests[0] && requests[0].priority, 'background');
+    assertEq('current mount sends no separate file request', requests.length, 0);
+    assert('current viewer loads the file', String(viewers[0] && viewers[0].src).indexOf('/api/assets/AS-current/content') === 0);
     assertEq('current mount does not post annotations', annotationPosts().length, 0);
     const currentViewer = currentRuntime && currentRuntime.viewer;
     assert('current viewer is the created viewer', currentViewer === viewers[0]);
@@ -485,7 +484,8 @@ async function scenarioOfflineReopen() {
     initPdfViewerForWork(first.ctx, { id: 'work-offline', file_path: '/api/assets/AS-offline/content' });
     flushLiveTimers();
     await settle();
-    assertEq('first open primes the file', requests[0] && requests[0].url, '/api/assets/AS-offline/content');
+    assertEq('first open sends no separate file request', requests.length, 0);
+    assert('first open viewer loads the file', String(viewers[viewers.length - 1].src).indexOf('/api/assets/AS-offline/content') === 0);
     prksDestroyTabContext('offline');
     requests.length = 0;
     const viewerCount = viewers.length;
@@ -495,9 +495,7 @@ async function scenarioOfflineReopen() {
     flushLiveTimers();
     await settle();
     delete global.prksOfflineRuntimeState;
-    assertEq('offline reopen primes the same file', requests.length, 1);
-    assertEq('offline reopen url', requests[0] && requests[0].url, '/api/assets/AS-offline/content');
-    assertEq('offline reopen method', requests[0] && requests[0].method, 'GET');
+    assertEq('offline reopen sends no separate file request', requests.length, 0);
     assertEq('offline reopen is not an annotation post', annotationPosts().length, 0);
     assert('offline reopen creates a viewer', viewers.length === viewerCount + 1);
     assert('offline reopen viewer loads that file', String(viewers[viewers.length - 1].src).indexOf('/api/assets/AS-offline/content') === 0);

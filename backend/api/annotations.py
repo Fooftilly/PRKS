@@ -4,9 +4,9 @@
 ETags), ``GET /api/works/:id/pdf-materialization``, ``GET
 /api/works/:id/annotations`` (the list as a JSON string), ``POST
 /api/works/:id/annotations/adopt``
-(byte-only user markup), ``POST /api/works/:id/pdf`` (replace the PDF, or with
-``materialized_annotation_set_revision`` store the viewer's rendered
-annotations) and ``POST /api/works/:id/annotations`` (the legacy full-list
+(byte-only user markup), ``POST /api/works/:id/pdf`` (the PDF as the body: replace the PDF, or with
+``materialized_annotation_set_revision`` in the query store the viewer's
+rendered annotations) and ``POST /api/works/:id/annotations`` (the legacy full-list
 replace at ``canonical_annotation_set_revision``). Paths, codes and bodies are
 those the HTTP adapter answered before PG-C3.
 
@@ -22,11 +22,9 @@ PostgreSQL module at import time (``tests/test_e2e_policy.py``).
 
 from __future__ import annotations
 
-import base64
-import binascii
 from typing import Any, Optional
+from urllib.parse import parse_qs
 
-from backend.storage.objects import WriteSink
 from backend.api.common import objects, revalidated
 from backend.api_contract.annotations import (
     Adopted,
@@ -38,15 +36,15 @@ from backend.api_contract.annotations import (
     AnnotationsState,
     Materialization,
     MaterializationStale,
-    PdfWriteRequest,
     PdfWritten,
 )
-from backend.api_contract.operation import Operation, body, error, ok
+from backend.api_contract.operation import BINARY, PDF, Operation, Param, body, error, ok
 from backend.api_contract.operation import revalidated as revalidated_read
 from backend.pdf.pdf_annotations import WorkAnnotationError
 from backend.pdf.work_pdf_replace import stale_materialization_body
 from backend.web.http import Request, Response, json_response
-from backend.web.routing import Outcome, route
+from backend.web.routing import Body, Outcome, route
+from backend.web.upload_body import MAX_PDF_BYTES, PdfHeadRefused, TimedBody, UploadTimedOut, pdf_content_length
 
 
 
@@ -108,48 +106,70 @@ def adopt(req: Request) -> Response:
     return json_response(req, 200, result)
 
 
+_PDF_BODY_REFUSALS = {
+    "not_a_pdf": (415, "PDF_NOT_A_PDF", "The body does not start with %PDF-."),
+    "too_large": (413, "PDF_UPLOAD_TOO_LARGE", "The PDF is larger than the upload limit."),
+    "incomplete": (400, "PDF_UPLOAD_INCOMPLETE", "The PDF ended before Content-Length bytes."),
+}
+_PDF_HEAD_REFUSALS = {
+    "length_required": (411, "PDF_LENGTH_REQUIRED", "Send the PDF with Content-Length."),
+    "invalid_length": (400, "invalid_request", "Invalid Content-Length."),
+    "not_pdf_media": (415, "unsupported_media_type", "Send the PDF as application/pdf."),
+}
+
+
+def _claimed_revision(query: dict[str, list[str]]) -> tuple[Optional[int], bool]:
+    """The ``materialized_annotation_set_revision`` query value, and whether it is well formed."""
+    raw = query.get("materialized_annotation_set_revision")
+    if raw is None:
+        return None, True
+    if len(raw) != 1 or not raw[0].isascii() or not raw[0].isdigit() or len(raw[0]) > 15:
+        return None, False
+    return int(raw[0]), True
+
+
 def post_pdf(req: Request) -> Response:
     """``POST /api/works/{id}/pdf``: replace the PDF, or store the viewer's rendered annotations.
 
-    With ``materialized_annotation_set_revision`` the bytes are the viewer's
-    rendered annotations and mark the Work materialized; without it they
-    replace the Work's PDF.
+    The body is the PDF, streamed to storage. With the
+    ``materialized_annotation_set_revision`` query parameter the bytes are
+    the viewer's rendered annotations and mark the Work materialized;
+    without it they replace the Work's PDF.
     """
     from backend.domain.annotations import annotation_commands
+    from backend.domain.objects.ingest import PdfBodyRefused, pdf_body_writer
     from backend.domain.page_labels.rules import PageLabelsRefused
     from backend.pdf.pdf_materialization import STALE_CODE
 
-    data = req.data
-    file_b64 = data.get("file_b64", "")
-    claimed_set_rev = data.get("materialized_annotation_set_revision", None)
-    if claimed_set_rev is not None:
-        # Not a whole number: kept as sent, so the claim check refuses it as stale.
-        whole = _whole(claimed_set_rev)
-        claimed_set_rev = claimed_set_rev if whole is None else whole
-    keep_page_labels = data.get("keep_page_labels", False)
-    if type(keep_page_labels) is not bool:
+    query = parse_qs(req.query_string, keep_blank_values=True)
+    claimed_set_rev, well_formed = _claimed_revision(query)
+    if not well_formed:
+        return json_response(req, 400, {"error": "Invalid materialization revision"})
+    keep = query.get("keep_page_labels", ["false"])
+    if keep not in (["true"], ["false"]):
         return json_response(req, 400, {"error": "keep_page_labels is true or false"})
-    if not file_b64:
-        return json_response(req, 400, {"error": "No file_b64 provided"})
-    if not isinstance(file_b64, str):
-        return json_response(req, 400, {"error": "Invalid file_b64 payload"})
     try:
-        pdf_bytes = base64.b64decode(file_b64, validate=True)
-    except (binascii.Error, ValueError):
-        return json_response(req, 400, {"error": "Invalid file_b64 payload"})
-
-    def write(out: WriteSink) -> None:
-        out.write(pdf_bytes)
-
+        content_length = pdf_content_length(req)
+    except PdfHeadRefused as refused:
+        status, code, message = _PDF_HEAD_REFUSALS[refused.reason]
+        return json_response(req, status, {"error": message, "code": code})
     database, ctx = req.actor
     work_id = req.params["work_id"]
+    previous_timeout = req.body.gettimeout()
     try:
+        write = pdf_body_writer(TimedBody(req.body, content_length), content_length, MAX_PDF_BYTES)
         if claimed_set_rev is None:
             result = annotation_commands.replace_pdf(database, ctx, objects(req), work_id, write,
-                                                     keep_page_labels=keep_page_labels)
+                                                     keep_page_labels=keep == ["true"])
         else:
             result = annotation_commands.materialize_pdf(database, ctx, objects(req), work_id, write,
                                                          claimed_set_rev)
+    except UploadTimedOut:
+        return json_response(req, 408, {"error": "The PDF upload stalled or was too slow; send it again.",
+                                        "code": "PDF_UPLOAD_TIMEOUT"})
+    except PdfBodyRefused as refused:
+        status, code, message = _PDF_BODY_REFUSALS[refused.reason]
+        return json_response(req, status, {"error": message, "code": code})
     except LookupError:
         # The commands refuse a missing Work and a Work without managed PDF
         # bytes alike; answer each with its own 404.
@@ -163,6 +183,8 @@ def post_pdf(req: Request) -> Response:
             return json_response(req, 409, stale_materialization_body(
                 annotation_commands.materialization(database, ctx, work_id)))
         return json_response(req, 400, {"error": "Invalid materialization revision"})
+    finally:
+        req.body.settimeout(previous_timeout)
     return json_response(req, 200, {**result, "status": "success"})
 
 
@@ -234,13 +256,30 @@ ROUTES = (
          404: error("No such Work, or it has no managed PDF."),
          409: error("The bytes are known stale (ANNOTATION_MATERIALIZATION_STALE).")},
         request=body(AdoptRequest))),
-    route("POST", _WORK + "/pdf", post_pdf, outcome=Outcome.UNPROTECTED, contract=Operation(
+    route("POST", _WORK + "/pdf", post_pdf, Body.STREAM, outcome=Outcome.UNPROTECTED, contract=Operation(
         "writeWorkPdf", "Replace a Work's PDF, or store its annotated rendering", _TAG,
         {200: ok(PdfWritten, "Stored; what the Asset now holds."),
-         400: error("No or invalid file_b64, an invalid materialization revision, a keep_page_labels that is not "
-                    "a boolean, or a mapping to keep for a file that cannot be read as a PDF "
+         400: error("An invalid materialization revision, a keep_page_labels that is not true or false, a bad "
+                    "Content-Length (invalid_request), a body shorter than Content-Length "
+                    "(PDF_UPLOAD_INCOMPLETE), or a mapping to keep for a file that cannot be read as a PDF "
                     "(PAGE_LABELS_UNREADABLE)."),
          404: error("No such Work, or it has no managed PDF."),
-         409: ok(MaterializationStale, "The claimed set revision is not the current one.")},
-        request=body(PdfWriteRequest))),
+         408: error("The body stalled for 30 seconds, or did not arrive within 60 seconds plus its length at "
+                    "256 KiB/s (PDF_UPLOAD_TIMEOUT)."),
+         409: ok(MaterializationStale, "The claimed set revision is not the current one."),
+         411: error("No Content-Length (PDF_LENGTH_REQUIRED)."),
+         413: error("Larger than the upload limit (PDF_UPLOAD_TOO_LARGE)."),
+         415: error("Not sent as application/pdf (unsupported_media_type), or the body does not start with "
+                    "%PDF- (PDF_NOT_A_PDF).")},
+        request=body(BINARY, media_type=PDF),
+        params=(Param("materialized_annotation_set_revision", schema={"type": "integer", "minimum": 0},
+                      description="The set revision the bytes render: they are the viewer's annotated PDF. "
+                                  "Left out: the bytes replace the Work's PDF."),
+                Param("keep_page_labels", schema={"type": "boolean", "default": False},
+                      description="On a replacement: keep the user's page-label mapping for the new document, "
+                                  "without the ranges it has no page for. Left out or false: the mapping is "
+                                  "dropped and the new document shows its own labels."),
+                Param("Content-Length", "header", {"type": "integer", "minimum": 5}, required=True)),
+        description="The body is the PDF. Any answer sent before the whole body was read carries "
+                    "`Connection: close`.")),
 )
