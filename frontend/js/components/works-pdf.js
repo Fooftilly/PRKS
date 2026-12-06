@@ -486,17 +486,6 @@ function sortAnnotationsByPage(items) {
     });
 }
 
-function arrayBufferToBase64(buffer) {
-    const bytes = new Uint8Array(buffer);
-    let binary = '';
-    const chunk = 0x8000;
-    for (let i = 0; i < bytes.length; i += chunk) {
-        const sub = bytes.subarray(i, i + chunk);
-        binary += String.fromCharCode.apply(null, sub);
-    }
-    return btoa(binary);
-}
-
 function annotationToText(item) {
     if (!item || typeof item !== 'object') return '';
     // Prefer PRKS comment as the human label (matches EmbedPDF behavior of renaming when commented).
@@ -2554,21 +2543,19 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         const buffer = await activeViewer.saveCopy();
         if (!stillLive()) return;
         if (!buffer || !buffer.byteLength) return;
-        const b64 = arrayBufferToBase64(buffer);
-        if (!stillLive()) return;
-        const body = { file_b64: b64 };
+        let url = `/api/works/${workId}/pdf`;
         if (Number.isSafeInteger(materializeRevision) && materializeRevision >= 0) {
             // The server takes only the current revision. An ACK or snapshot
             // that arrived during saveCopy can already prove the claim stale.
             if (window.prksPdfAnnotationClaimSuperseded(runtime, materializeRevision)) {
                 throw staleClaim(materializeRevision);
             }
-            body.materialized_annotation_set_revision = materializeRevision;
+            url += `?materialized_annotation_set_revision=${materializeRevision}`;
         }
-        const pdfRes = await prksRequest(`/api/works/${workId}/pdf`, {
+        const pdfRes = await prksRequest(url, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
+            headers: { 'Content-Type': 'application/pdf' },
+            body: buffer,
         }, {
             dedupe: false,
             retry: false,

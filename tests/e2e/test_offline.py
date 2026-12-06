@@ -7,6 +7,7 @@ opened with service_workers="allow".
 """
 from __future__ import annotations
 
+import re
 import json
 import os
 import time
@@ -6892,7 +6893,7 @@ class OfflinePeopleCoherenceTests(unittest.TestCase):
             else:
                 route.fallback()
 
-        pattern = "**/api/works/%s/pdf" % work_a
+        pattern = re.compile(r".*/api/works/%s/pdf(\?.*)?$" % re.escape(work_a))
         page.route(pattern, fail_pdf_save)
         try:
             _commit_pdf_highlight(page)

@@ -18,22 +18,14 @@ from __future__ import annotations
 import posixpath
 import re
 from dataclasses import dataclass
-from typing import Any, LiteralString, Protocol
+from typing import Any, LiteralString
 
 from backend.domain.identity.library_scope import LibraryScope
-from backend.domain.objects import lifecycle
+from backend.domain.objects import ingest, lifecycle
 from backend.domain.objects.lifecycle import StoredObject
 from backend.domain.processing import items
-from backend.storage.objects import (
-    IO_CHUNK_SIZE,
-    NAMESPACE_ASSET_OBJECTS,
-    StorageBackend,
-    StorageKey,
-    mint_name,
-    WriteSink,
-)
+from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageBackend, StorageKey, mint_name
 
-PDF_MAGIC = b"%PDF-"
 MAX_FILENAME_BYTES = 1024
 UPLOAD_KEY_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 FALLBACK_FILENAME = "upload.pdf"
@@ -67,16 +59,6 @@ WHERE a.library_id = %(library_id)s AND (a.content_sha256 = %(sha256)s OR a.inge
 ORDER BY w.id
 LIMIT %(limit)s
 """
-
-
-class RequestBody(Protocol):
-    """What :func:`store` reads an upload from: a stream with ``read(size)``.
-
-    The HTTP route passes a timed wrapper around the socket, not a file, so
-    nothing beyond ``read`` is assumed.
-    """
-
-    def read(self, size: int, /) -> bytes: ...
 
 
 class UploadRefused(Exception):
@@ -118,53 +100,33 @@ def display_filename(raw: Any) -> str:
     return name or FALLBACK_FILENAME
 
 
+_REFUSALS = {"not_a_pdf": NOT_A_PDF, "too_large": TOO_LARGE, "incomplete": INCOMPLETE}
+
+
 def check_length(content_length: int, max_bytes: int) -> None:
     """Refuse a declared size before any byte is read."""
-    if content_length < len(PDF_MAGIC):
-        raise UploadRefused(NOT_A_PDF if content_length >= 0 else INCOMPLETE)
-    if content_length > max_bytes:
-        raise UploadRefused(TOO_LARGE)
+    try:
+        ingest.check_pdf_length(content_length, max_bytes)
+    except ingest.PdfBodyRefused as refused:
+        raise UploadRefused(_REFUSALS[refused.reason]) from None
 
 
-def store(storage: StorageBackend, filename: str, body: RequestBody, content_length: int,
+def store(storage: StorageBackend, filename: str, body: ingest.PdfBody, content_length: int,
           max_bytes: int) -> StoredObject:
     """Stream exactly ``content_length`` bytes of ``body`` into a fresh key; what was written.
 
-    Reads no byte past ``content_length``. Refuses (:class:`UploadRefused`,
-    nothing published) a body that does not start with ``%PDF-``, a
-    declared size over ``max_bytes``, or a body that ends early.
+    Refuses (:class:`UploadRefused`, nothing published) what
+    :func:`~backend.domain.objects.ingest.pdf_body_writer` refuses.
     """
     check_length(content_length, max_bytes)
-
-    def write(sink: WriteSink) -> None:
-        remaining = content_length
-        head = _read_exactly(body, len(PDF_MAGIC))
-        if head != PDF_MAGIC:
-            raise UploadRefused(NOT_A_PDF if len(head) == len(PDF_MAGIC) else INCOMPLETE)
-        sink.write(head)
-        remaining -= len(head)
-        while remaining:
-            chunk = body.read(min(IO_CHUNK_SIZE, remaining))
-            if not chunk:
-                raise UploadRefused(INCOMPLETE)
-            sink.write(chunk)
-            remaining -= len(chunk)
-
     key = StorageKey(NAMESPACE_ASSET_OBJECTS, mint_name(NAMESPACE_ASSET_OBJECTS, filename))
-    info = storage.put_new(key, write)
+    try:
+        info = storage.put_new(key, ingest.pdf_body_writer(body, content_length, max_bytes))
+    except ingest.PdfBodyRefused as refused:
+        raise UploadRefused(_REFUSALS[refused.reason]) from None
     if info.sha256 is None:  # pragma: no cover - put_new hashes by default
         raise RuntimeError("the stored upload has no hash")
     return StoredObject(info.key, info.size, info.sha256, info.version)
-
-
-def _read_exactly(body: RequestBody, size: int) -> bytes:
-    data = b""
-    while len(data) < size:
-        chunk = body.read(size - len(data))
-        if not chunk:
-            break
-        data += chunk
-    return data
 
 
 def existing(scope: LibraryScope, upload_key: str) -> Registered | None:
