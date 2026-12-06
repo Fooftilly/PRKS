@@ -4453,14 +4453,6 @@ export function initPdfViewerForWork(ctx, work) {
         }
         prksWatchAnnotationDrawerPane(ctx, runtime, _pdfGen);
         prksLayoutAnnotationDrawer(ctx);
-        // Prime the service worker's whole-file PDF cache in the background (AGENTS.md
-        // "PDF offline support"). The viewer itself loads progressively via Range
-        // requests, which never populate that cache -- this plain GET is what lets a
-        // previously opened PDF reopen offline. Best-effort only; never blocks or
-        // affects the live viewer either way.
-        if (typeof prksRequest === 'function' && work.file_path) {
-            void prksRequest(String(work.file_path), {}, { priority: 'background' }).catch(function () {});
-        }
         void prksMountPdfViewer(ctx, work, runtime, targetNode, lastPage.initialPage, 'preview').catch((err) => {
             console.error('Failed to load PDF viewer', err);
         });

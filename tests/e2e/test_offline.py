@@ -1368,7 +1368,7 @@ class OfflineFoundationTests(unittest.TestCase):
     def test_inplace_pdf_materialization_refreshes_whole_file_cache(self):
         """Annotation materialization puts the accepted bytes in the scoped PDF cache.
 
-        Opening a PDF primes the whole-file cache. A later exclusive POST /pdf
+        The viewer reads the whole PDF, which fills the whole-file cache. A later exclusive POST /pdf
         stores the bytes under a fresh immutable key for the same document,
         so the Asset content URL names a new content version. Either
         way the open viewer stays mounted, and the cache entry for the
