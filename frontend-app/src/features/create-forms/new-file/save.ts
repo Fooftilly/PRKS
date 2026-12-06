@@ -345,12 +345,13 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
   try {
     workId = await deps.createPdfWork(pdf, deps.uploadKeys(pdf), fill)
   } catch (error) {
-    // A refusal for a form that is gone has no one to tell.
+    const refused = error instanceof PrksApiError && !error.local && error.status >= 400 && error.status < 500
+    // An unconfirmed import may have committed the Work.
+    if (!refused) deps.markCreated({ people: roles.length > 0 })
     if (!stillOpening()) return
     // Each step repeats safely under this opening's upload key, so Create
     // pressed again finishes the same Work: a refusal says why, anything
     // else asks for that press.
-    const refused = error instanceof PrksApiError && !error.local && error.status >= 400 && error.status < 500
     deps.setStatus(refused ? deps.failureText(serverExplanation(error) || t('createForms.newFile.createFailed')) : PDF_UNCONFIRMED())
     return
   }

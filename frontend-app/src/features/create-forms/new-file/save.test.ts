@@ -414,16 +414,20 @@ describe('saveNewFile', () => {
   })
 
   it('says why a refused step created nothing, and asks for another press when an answer was lost', async () => {
-    const refused = recorder()
+    let marked = 0
+    const refused = recorder({ markCreated: () => (marked += 1) })
     fakeQueue(refused, (method) => (method === 'PATCH' ? Promise.resolve(json(400, { code: 'VALIDATION_ERROR', error: 'Unknown folder.' })) : null))
     await saveNewFile(refused.deps)
     expect(refused.status.at(-1)).toBe('Unknown folder. Nothing was saved.')
     expect(refused.opened).toEqual([])
+    expect(marked).toBe(0)
 
-    const dropped = recorder()
+    // The import may have committed: cached Work lists must read again.
+    const dropped = recorder({ markCreated: () => (marked += 1) })
     fakeQueue(dropped, (_method, url) => (url.endsWith('/import') ? Promise.reject(new Error('offline')) : null))
     await saveNewFile(dropped.deps)
     expect(dropped.status.at(-1)).toBe(PDF_UNCONFIRMED())
+    expect(marked).toBe(1)
 
     const crashed = recorder()
     fakeQueue(crashed, (method) => (method === 'POST' ? Promise.resolve(json(500, { error: 'boom' })) : null))
