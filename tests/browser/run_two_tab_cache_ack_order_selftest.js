@@ -157,8 +157,10 @@ async function ackWritesAreNotFiltered() {
         assert.equal((await b.getEntity('work-source-state', 'W')).value.revision, 3);
     }
     /* The runtime: tab one reads the People list for an ACK. Before its patch
-     * is written, tab two stores a later server read. The patch is written
-     * and the operation retires with its value in the cache. */
+     * is written, tab two stores a later server read. The ACK unit conflicts
+     * and runs again on that read. The read began after the operation and
+     * does not show the change, so the ACK cannot vouch for it and drops it.
+     * The operation retires; no tab serves the old row. */
     readOrder.install();
     const indexedDB = createFakeIndexedDBFactory();
     const store = () => createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB });
@@ -179,8 +181,8 @@ async function ackWritesAreNotFiltered() {
         prksRequest: async () => { throw new Error('no reads in this scenario'); } });
     const ack = { code: 'ACKNOWLEDGED', person_id: 'P', field: 'about', server_revision: 1 };
     assert.equal(await offline.reconcilePersonField(ack, op), true, 'the operation retires');
-    assert.deepEqual((await two.getList(people)).value, [{ id: 'P', about: 'mine' }],
-        'the cache shows the acknowledged value');
+    assert.equal(between, null, 'the later read was stored during the ACK');
+    assert.equal(await two.getList(people), null, 'the list the ACK cannot vouch for is gone');
 }
 
 /* A value with a server revision is ordered by it. The read order is taken

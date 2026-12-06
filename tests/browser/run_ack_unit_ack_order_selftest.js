@@ -212,7 +212,7 @@ async function aDroppedDetailComesBackFromALaterRead() {
     assert.equal(await a.offline.reconcilePlaylistField({ playlist_id: 'L', field: 'title', server_revision: 1,
         changed: false }, op), true, 'the superseded ACK retires');
     assert.equal(await a.cache.getEntity('playlist', 'L'), null, 'the detail it cannot vouch for is gone');
-    assert.equal(await a.cache.putEntity('playlist', 'L', playlist('Old'), '', readOrder.watermark(), before), true);
+    assert.equal(await a.cache.putEntity('playlist', 'L', playlist('Old'), '', readOrder.watermark(), before), false);
     assert.equal(await a.cache.getEntity('playlist', 'L'), null, 'a read begun before the drop is refused');
     await storeRead(b, 'playlist', 'L', playlist('Newer'));
     a.offline.noteRequestFailure();
