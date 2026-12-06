@@ -392,6 +392,25 @@ async function aPatchKeepsTheBodysReadClock() {
     assert.equal(await a.cache.getEntity('folder', FOLDER), null, 'the old notes are dropped');
 }
 
+/* As above, for a Folder tag ACK: the tag patch keeps the detail's read
+ * clock too. */
+async function aTagPatchKeepsTheBodysReadClock() {
+    readOrder.install();
+    const world = browser();
+    const a = world.tab();
+    await storeRead(a, 'folder', FOLDER, Object.assign(folderBody('old notes'), { tags: [] }));
+    await storeRead(a, 'folder-tag-options', FOLDER, { folder_id: FOLDER, assigned: [], known_absent: {} });
+    await storeRead(a, 'folder-state', FOLDER, folderState(2));
+    const tagged = readOrder.operation({ payload: { tag_id: 'T-1', present: true } });
+    assert.equal(await a.offline.reconcileFolderTag({ code: 'ACKNOWLEDGED', folder_id: FOLDER, tag_id: 'T-1',
+        present: true, tag: { id: 'T-1', name: 'A' }, server_revision: 1 }, tagged), true);
+    const patched = await a.cache.getEntity('folder', FOLDER);
+    assert.equal(patched && patched.value.tags.length, 1, 'the tag is patched');
+    const notes = readOrder.operation({ payload: { value: 'new notes' } });
+    assert.equal(await a.offline.reconcileFolderField(remindersAck(1), notes), true);
+    assert.equal(await a.cache.getEntity('folder', FOLDER), null, 'the old notes are dropped');
+}
+
 /* Both membership projections already hold the newer pair when a delayed
  * ACK arrives. The ACK rewrites neither: a Group state read that began
  * before it, with a newer name revision, is still stored. */
@@ -470,6 +489,7 @@ async function main() {
     await aReplayLiftsTheFencesOfAnAckThatGaveUp();
     await aSupersededRetryLiftsTheDropFence();
     await aPatchKeepsTheBodysReadClock();
+    await aTagPatchKeepsTheBodysReadClock();
     await aSupersededMembershipAckLeavesHeldPairs();
     console.log('All ' + checks + ' ACK unit: ACK ordering checks passed');
 }

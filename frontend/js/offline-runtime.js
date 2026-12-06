@@ -1086,6 +1086,19 @@
                 }
             }
 
+            /** cacheEntityIfCurrent for a value patched from the cached `envelope`:
+             * the write keeps the read order and the read clock of that envelope.
+             * @param {string} kind
+             * @param {string} id
+             * @param {unknown} value
+             * @param {number} coherenceToken
+             * @param {{ readonly readOrder?: PrksSyncOrder | null, readonly readClock?: number | null } | null | undefined} envelope
+             * @returns {Promise<boolean>}
+             */
+            function cachePatchedEntity(kind, id, value, coherenceToken, envelope) {
+                return cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrderOf(envelope), undefined, envelope || null);
+            }
+
             /** Merge into a cached entity in one store transaction (`store.updateEntity`).
              * @template {string} K
              * @param {K} kind
@@ -1180,7 +1193,7 @@
                     } else if (result.server_revision) {
                         options.known_absent[result.tag_id] = result.server_revision;
                     }
-                    if (!await cacheEntityIfCurrent(optionsKind, id, options, tokens[1], readOrderOf(snapshots[1]))) return false;
+                    if (!await cachePatchedEntity(optionsKind, id, options, tokens[1], snapshots[1])) return false;
                 }
                 if (!detail) return true;
                 const tags = detail.tags;
@@ -1196,7 +1209,7 @@
                 const next = tags.filter(t => t.id !== result.tag_id);
                 if (result.present) next.push(result.tag);
                 detail.tags = next;
-                return cacheEntityIfCurrent(ownerKind, id, detail, tokens[0], readOrderOf(snapshots[0]));
+                return cachePatchedEntity(ownerKind, id, detail, tokens[0], snapshots[0]);
             }
 
             /**
@@ -1301,8 +1314,7 @@
                  * field does not make the rest of the record fresh, and a later
                  * ACK (a Tag link, a note) proves its order from that read. */
                 for (let i = 0; i < kinds.length; i++) {
-                    if (values[i] && !await cacheEntityIfCurrent(kinds[i], id, values[i], tokens[i],
-                        readOrderOf(snapshots[i]))) return false;
+                    if (values[i] && !await cachePatchedEntity(kinds[i], id, values[i], tokens[i], snapshots[i])) return false;
                 }
                 if (!await reconcileFieldProjections(result, op)) return false;
                 if (!await reconcileEmbeddedSummaries(result, op)) return false;
@@ -1332,7 +1344,7 @@
                 patch(envelope.value);
                 const entityToken = currentEntityGeneration(kind, envelope.id) + 1;
                 entityCoherence.set(entityKey(kind, envelope.id), entityToken);
-                return cacheEntityIfCurrent(kind, envelope.id, envelope.value, entityToken, readOrderOf(envelope));
+                return cachePatchedEntity(kind, envelope.id, envelope.value, entityToken, envelope);
             }
 
             /* Work values held by REFERENCE inside other entity families -- today
@@ -1491,7 +1503,7 @@
                     meta: Object.assign({}, snapshot.meta, { edge_count: edges.length }) });
                 const entityToken = currentEntityGeneration(kind, 'snapshot') + 1;
                 entityCoherence.set(entityKey(kind, 'snapshot'), entityToken);
-                return cacheEntityIfCurrent(kind, 'snapshot', next, entityToken, readOrderOf(cached));
+                return cachePatchedEntity(kind, 'snapshot', next, entityToken, cached);
             }
 
             /**
@@ -1538,7 +1550,7 @@
                     if (plan === 'unproven') {
                         if (!await dropUnprovenEntity('work', id)) return false;
                     } else if (plan === 'apply' &&
-                        !await cacheEntityIfCurrent('work', id, withRole(work), tokens[0], readOrderOf(snapshots[0]))) {
+                        !await cachePatchedEntity('work', id, withRole(work), tokens[0], snapshots[0])) {
                         return false;
                     }
                 }
@@ -1549,7 +1561,7 @@
                     scopes.sort((a, b) => (a.person_id + a.role_type)
                         .localeCompare(b.person_id + b.role_type));
                     const next = Object.assign({}, state, { scopes });
-                    if (!await cacheEntityIfCurrent('work-people-state', id, next, tokens[1], readOrderOf(snapshots[1]))) {
+                    if (!await cachePatchedEntity('work-people-state', id, next, tokens[1], snapshots[1])) {
                         return false;
                     }
                 }
@@ -1709,7 +1721,7 @@
                     }
                     // else: keep snap.canonical_annotation_set_revision unchanged
                 }
-                if (!await cacheEntityIfCurrent(kind, id, nextSnap, token, readOrderOf(envelope))) {
+                if (!await cachePatchedEntity(kind, id, nextSnap, token, envelope)) {
                     return false;
                 }
                 return true;
@@ -1769,8 +1781,7 @@
                         if (!await dropUnprovenEntity('work', id)) return false;
                     } else if (plan === 'apply') {
                         const patched = patchedWithSource(work, source);
-                        if (patched && !await cacheEntityIfCurrent('work', id, patched, tokens[0],
-                            readOrderOf(snapshots[0]))) {
+                        if (patched && !await cachePatchedEntity('work', id, patched, tokens[0], snapshots[0])) {
                             return false;
                         }
                     }
@@ -1824,8 +1835,7 @@
                         });
                         const entityToken = currentEntityGeneration(spec.kind, envelope.id) + 1;
                         entityCoherence.set(entityKey(spec.kind, envelope.id), entityToken);
-                        if (!await cacheEntityIfCurrent(spec.kind, envelope.id, envelope.value, entityToken,
-                            readOrderOf(envelope))) {
+                        if (!await cachePatchedEntity(spec.kind, envelope.id, envelope.value, entityToken, envelope)) {
                             return false;
                         }
                     }
@@ -1885,8 +1895,7 @@
                         !Array.isArray(result.research_refs)) {
                         nextWork.research_refs = result.research_refs;
                     }
-                    if (!await cacheEntityIfCurrent('work', id, nextWork, token,
-                        readOrderOf(snapshot))) return false;
+                    if (!await cachePatchedEntity('work', id, nextWork, token, snapshot)) return false;
                 }
                 const canonicalAdvanced =
                     isSafeInteger(op.base_revision) &&
@@ -2206,7 +2215,7 @@
                         [field]: value,
                         field_revisions: Object.assign({}, revisions, { [field]: ackRevision }),
                     });
-                    if (!await cacheEntityIfCurrent('person', id, next, token, readOrderOf(snapshot))) return false;
+                    if (!await cachePatchedEntity('person', id, next, token, snapshot)) return false;
                 }
                 if (!await patchProvenList(PEOPLE_LIST_KEY, DOMAIN_PEOPLE, ackRevision, op,
                     rows => rows.every(row => !row || row.id !== id || row[field] === value),
@@ -3264,8 +3273,8 @@
                 const stale = stateNewer || bodyPlan === 'unproven';
                 if (stale) fenceEntity('playlist', id);
                 const bodyWritten = !stale && (bodyPlan !== 'apply' || !held || held.value.id !== id || (
-                    await cacheEntityIfCurrent('playlist', id, Object.assign({}, held.value, { [field]: value }),
-                        bodyToken, readOrderOf(held))));
+                    await cachePatchedEntity('playlist', id, Object.assign({}, held.value, { [field]: value }),
+                        bodyToken, held)));
                 if (field === 'title' && result.changed) {
                     /* `get_work()` embeds `playlist_title`, so renaming a playlist
                      * stales the cached Work of every video in it. Unlike the
@@ -3773,7 +3782,7 @@
                 if (!value) return true;
                 const next = mutate(value);
                 if (next === null) return true;
-                return cacheEntityIfCurrent(kind, id, next, token, readOrderOf(snapshot), undefined, snapshot);
+                return cachePatchedEntity(kind, id, next, token, snapshot);
             }
 
             /** Patch a cached record that carries no revision for the acknowledged
@@ -3809,7 +3818,7 @@
                 const next = mutate(value);
                 if (next === null) return true;
                 if (next === UNSTATED_PATCH) return dropUnprovenEntity(kind, id);
-                return cacheEntityIfCurrent(kind, id, next, token, readOrderOf(snapshot), undefined, snapshot);
+                return cachePatchedEntity(kind, id, next, token, snapshot);
             }
 
             /** The list form of patchProvenEntity: one cached list snapshot whose
