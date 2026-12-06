@@ -185,6 +185,17 @@
         return Array.isArray(value);
     }
 
+    /** @type {PrksServerRead} */
+    const UNKNOWN_READ = Object.freeze({ start: null, cacheStart: null });
+
+    /**
+     * @param {unknown} value
+     * @returns {value is PrksServerRead}
+     */
+    function isReadMark(value) {
+        return value !== null && typeof value === 'object' && 'start' in value && 'cacheStart' in value;
+    }
+
     /**
      * @param {unknown} value
      * @returns {value is number}
@@ -287,8 +298,14 @@
         const domainGeneration = new Map();
         /** @type {Set<string>} */
         const blockedDomains = new Set();
-        /** @type {Map<string, {generation: number, promise: Promise<boolean>}>} */
+        /** @type {Map<string, {generation: number, promise: Promise<boolean>, sweeps: string[]}>} */
         const domainInvalidation = new Map();
+        /** The drop markEntityChanged began, until it settles.
+         * @type {Map<string, {generation: number, sweeps: string[]}>} */
+        const entityInvalidation = new Map();
+        /* Names this page's drops and domain sweeps in the shared cache; tabs share it. */
+        const SWEEP_PREFIX = 'sweep:' + Math.random().toString(36).slice(2) + ':';
+        let sweepCount = 0;
 
         /**
          * @param {string} kind
@@ -359,7 +376,7 @@
                     }
                     return ok;
                 });
-                domainInvalidation.set(key, { generation: next, promise: promise });
+                domainInvalidation.set(key, { generation: next, promise: promise, sweeps: pending.sweeps });
             }
             return next;
         }
@@ -538,13 +555,14 @@
             win.addEventListener('offline', runProbe);
         }
 
-        /** `evidence.start` is the queue position before this request. When
+        /** `evidence.mark` is the read mark taken before this request. When
          * the answer is shared with a request that another caller started
-         * (request-coordinator.js), it becomes that caller's position, or
-         * null when that caller gave none.
+         * (request-coordinator.js), it becomes that caller's mark, or
+         * UNKNOWN_READ when that caller gave none.
          * @param {string} path
          * @param {PrksOfflineReadOptions} [opts]
-         * @param {{ start: PrksSyncOrder | null }} [evidence]
+         * @param {{ mark: PrksServerRead }} [evidence] the caller's read mark; replaced by
+         *   the mark of the caller that started the request when the answer is shared
          * @returns {Promise<unknown>}
          */
         async function fetchJsonStrict(path, opts, evidence) {
@@ -557,12 +575,12 @@
              * `{ dedupe: false }` so it never joins a flight already started. */
             const init = { signal: opts && opts.signal };
             const policy = evidence
-                ? Object.assign({}, opts && opts.requestPolicy, { startEvidence: evidence.start })
+                ? Object.assign({}, opts && opts.requestPolicy, { startEvidence: evidence.mark })
                 : opts && opts.requestPolicy;
             const res = await (policy ? requestImpl(path, init, policy) : requestImpl(path, init));
             if (evidence && typeof root.prksResponseIsShared === 'function' && root.prksResponseIsShared(res)) {
-                evidence.start = typeof root.prksSharedResponseStart === 'function'
-                    ? root.prksSharedResponseStart(res) || null : null;
+                const started = typeof root.prksSharedResponseStart === 'function' ? root.prksSharedResponseStart(res) : null;
+                evidence.mark = isReadMark(started) ? started : UNKNOWN_READ;
             }
             if (!res || !res.ok) {
                 /** @type {PrksDomainError} */
@@ -665,7 +683,8 @@
             // Capture reachability at real network start, after optional
             // IndexedDB cache lookup. The earlier connectionToken still
             // guards a stale cached result across offline transitions.
-            const evidence = { start: lastWatermark };
+            const pendingMark = readMarkFor(domain, domainToken, { kind, id, token: coherenceToken });
+            const evidence = { mark: pendingMark instanceof Promise ? await pendingMark : pendingMark };
             const networkToken = connectivityGeneration;
             let raw;
             try {
@@ -716,8 +735,7 @@
             assertAcceptableShape(options2.validate, raw);
             const readAt = now();
             const order = await readWatermark();
-            void cacheEntityForDomain(kind, id, raw, coherenceToken, domain, domainToken, order,
-                { start: evidence.start });
+            void cacheEntityForDomain(kind, id, raw, coherenceToken, domain, domainToken, order, evidence.mark);
             reconcileCore.observe(raw, order);
             return { value: raw, source: 'server', cachedAt: readAt };
         }
@@ -733,17 +751,30 @@
         }
 
         /** Caches `value`, just read from the server and validated, with the order of that read.
+         * `mark` is the readMark() the caller took before its request; without
+         * it the answer cannot be ordered against a write made meanwhile.
          * @param {string} kind
          * @param {string} id
          * @param {unknown} value
+         * @param {PrksServerRead | null} [mark]
          */
-        async function cacheServerEntity(kind, id, value) {
+        function cacheServerEntity(kind, id, value, mark) {
             /* An ACK reconciled while the watermark is pending must not be
              * overwritten. */
-            const token = currentEntityGeneration(kind, id);
+            return cacheServerEntityIfCurrent(kind, id, value, currentEntityGeneration(kind, id), mark);
+        }
+
+        /** cacheServerEntity for the Work generation the caller captured before its mutation.
+         * @param {string} kind
+         * @param {string} id
+         * @param {unknown} value
+         * @param {number} coherenceToken
+         * @param {PrksServerRead | null} [mark]
+         */
+        async function cacheServerEntityIfCurrent(kind, id, value, coherenceToken, mark) {
             const order = await readWatermark();
             reconcileCore.observe(value, order);
-            return cacheEntityIfCurrent(kind, id, value, token, order, { start: null });
+            return cacheEntityIfCurrent(kind, id, value, coherenceToken, order, isReadMark(mark) ? mark : UNKNOWN_READ);
         }
 
         /** Read a disposable cached entity value with no network. Null if missing.
@@ -802,6 +833,69 @@
                 return mark;
             } catch (_e) { return null; }
             finally { if (timer !== null && clearTimer) clearTimer(timer); }
+        }
+
+        /** Where the durable queue and the shared cache stood before a server
+         * GET. The cache refuses the answer when another write fenced its key
+         * after this mark (offline-store.js `commit`). `entity`: the read's
+         * entity and its coherence token, so the mark names this page's
+         * pending drop of it.
+         * @param {{ kind: string, id: string, token: number }} [entity]
+         * @returns {Promise<PrksServerRead>}
+         */
+        function readMark(entity) {
+            const mark = entity ? readMarkFor('', 0, entity) : readMarkNow();
+            return mark instanceof Promise ? mark : Promise.resolve(mark);
+        }
+
+        /** readMark, without a turn of the event loop when no cache clock is read.
+         * @returns {PrksServerRead | Promise<PrksServerRead>}
+         */
+        function readMarkNow() {
+            const start = lastWatermark;
+            if (!store || typeof store.readClock !== 'function') return { start, cacheStart: null };
+            return readCacheClock(start);
+        }
+
+        /** The mark of a read. A read sent after this page began dropping
+         * its entity or sweeping its domain is newer than that deletion, so the
+         * mark names it.
+         * @param {string} domain
+         * @param {number} domainToken
+         * @param {{ kind: string, id: string, token: number }} [entity]
+         * @returns {PrksServerRead | Promise<PrksServerRead>}
+         */
+        function readMarkFor(domain, domainToken, entity) {
+            /** @type {string[]} */
+            const sweeps = [];
+            const pending = domain ? domainInvalidation.get(domain) : null;
+            if (pending && pending.generation === domainToken) sweeps.push(...pending.sweeps);
+            const dropped = entity ? entityInvalidation.get(entityKey(entity.kind, entity.id)) : null;
+            if (dropped && entity && dropped.generation === entity.token) sweeps.push(...dropped.sweeps);
+            const mark = readMarkNow();
+            if (!sweeps.length) return mark;
+            /** @param {PrksServerRead} read */
+            const after = read => Object.assign({}, read, { afterSweeps: sweeps });
+            return mark instanceof Promise ? mark.then(after) : after(mark);
+        }
+
+        /** @param {PrksSyncOrder | null} start @returns {Promise<PrksServerRead>} */
+        async function readCacheClock(start) {
+            if (!store || typeof store.readClock !== 'function') return { start, cacheStart: null };
+            let timer = null;
+            /* A blocked cache must not stall the read; without a clock the
+             * answer is written only where no write fenced the key. */
+            const late = new Promise(resolve => {
+                timer = setTimer ? setTimer(() => resolve(null), WATERMARK_TIMEOUT_MS) : null;
+            });
+            try {
+                const cacheStart = await Promise.race([Promise.resolve(store.readClock()), late]);
+                return { start, cacheStart: typeof cacheStart === 'number' ? cacheStart : null };
+            } catch (_e) {
+                return { start, cacheStart: null };
+            } finally {
+                if (timer !== null && clearTimer) clearTimer(timer);
+            }
         }
 
         /** @param {PrksSyncOperation | null | undefined} op */
@@ -4564,12 +4658,13 @@
         /** Remove a disposable entity snapshot. Never changes connectivity or server state.
          * @param {string} kind
          * @param {string} id
+         * @param {string} [sweep] names the deletion for reads sent after it
          * @returns {Promise<boolean>}
          */
-        function invalidateEntity(kind, id) {
+        function invalidateEntity(kind, id, sweep) {
             if (!store || typeof store.deleteEntity !== 'function') return Promise.resolve(false);
             try {
-                return Promise.resolve(store.deleteEntity(kind, id)).catch(function () {
+                return Promise.resolve(store.deleteEntity(kind, id, sweep)).catch(function () {
                     return false;
                 });
             } catch (_e) {
@@ -4592,7 +4687,14 @@
             const next = currentEntityGeneration(kind, id) + 1;
             entityCoherence.set(key, next);
             ineligibleEntities.add(key);
-            const dropped = invalidateEntity(kind, id);
+            const sweep = SWEEP_PREFIX + (sweepCount += 1);
+            const before = entityInvalidation.get(key);
+            entityInvalidation.set(key, { generation: next, sweeps: (before ? before.sweeps : []).concat(sweep) });
+            const dropped = invalidateEntity(kind, id, sweep);
+            void dropped.then(function () {
+                const held = entityInvalidation.get(key);
+                if (held && held.generation === next) entityInvalidation.delete(key);
+            });
             if (options && options.refill) {
                 void dropped.then(function (ok) { if (ok === true) refillDroppedWork(kind, id); });
             }
@@ -4616,12 +4718,13 @@
 
         /** Remove a disposable list snapshot. Never changes connectivity or server state.
          * @param {string} listKey
+         * @param {string} [sweep] the domain sweep this deletion belongs to
          * @returns {Promise<boolean>}
          */
-        function invalidateList(listKey) {
+        function invalidateList(listKey, sweep) {
             if (!store || typeof store.deleteList !== 'function') return Promise.resolve(false);
             try {
-                return Promise.resolve(store.deleteList(listKey)).catch(function () {
+                return Promise.resolve(store.deleteList(listKey, sweep)).catch(function () {
                     return false;
                 });
             } catch (_e) {
@@ -4707,6 +4810,8 @@
             blockedDomains.add(key);
             const kinds = Array.isArray(options3.entityKinds) ? options3.entityKinds : [];
             const listKeys = Array.isArray(options3.listKeys) ? options3.listKeys : [];
+            const sweep = SWEEP_PREFIX + (sweepCount += 1);
+            const before = domainInvalidation.get(key);
             /** @type {Array<Promise<boolean>>} */
             const jobs = [];
             kinds.forEach(function (kind) {
@@ -4715,7 +4820,7 @@
                     return;
                 }
                 jobs.push(
-                    Promise.resolve(store.deleteEntitiesByKind(kind)).catch(function () {
+                    Promise.resolve(store.deleteEntitiesByKind(kind, sweep)).catch(function () {
                         return false;
                     })
                 );
@@ -4725,7 +4830,7 @@
                     jobs.push(Promise.resolve(!store));
                     return;
                 }
-                jobs.push(invalidateList(listKey));
+                jobs.push(invalidateList(listKey, sweep));
             });
             const cleanup = (jobs.length ? Promise.all(jobs) : Promise.resolve([]))
                 .then(function (results) {
@@ -4747,7 +4852,8 @@
                     }
                     return ok;
                 });
-            domainInvalidation.set(key, { generation: next, promise: cleanup });
+            domainInvalidation.set(key, { generation: next, promise: cleanup,
+                sweeps: (before ? before.sweeps : []).concat(sweep) });
             return next;
         }
 
@@ -4962,7 +5068,8 @@
             // Capture reachability at real network start, after optional
             // IndexedDB cache lookup. The earlier connectionToken still
             // guards a stale cached result across offline transitions.
-            const evidence = { start: lastWatermark };
+            const pendingMark = readMarkFor(domain, domainToken);
+            const evidence = { mark: pendingMark instanceof Promise ? await pendingMark : pendingMark };
             const networkToken = connectivityGeneration;
             let raw;
             try {
@@ -5011,8 +5118,7 @@
             // delete, then stores the list. A skipped write stays skipped.
             const readAt = now();
             const order = await readWatermark();
-            void publishListAfterSameGenerationSweep(listKey, raw, domain, domainToken, order,
-                { start: evidence.start });
+            void publishListAfterSameGenerationSweep(listKey, raw, domain, domainToken, order, evidence.mark);
             reconcileCore.observe(raw, order);
             return { value: raw, source: 'server', cachedAt: readAt };
         }
@@ -5172,8 +5278,10 @@
             reconcileDeletedPersonGroup,
             cacheEntity: cacheEntity,
             cacheServerEntity: cacheServerEntity,
+            readMark: readMark,
             operationOrder: operationOrderOf,
             cacheEntityIfCurrent: cacheEntityIfCurrent,
+            cacheServerEntityIfCurrent: cacheServerEntityIfCurrent,
             mergeEntity: mergeEntity,
             currentEntityGeneration: currentEntityGeneration,
             peekEntity: peekEntity,
@@ -5269,9 +5377,16 @@
      * @param {string} kind
      * @param {string} id
      * @param {unknown} value
+     * @param {PrksServerRead | null} [mark] prksOfflineReadMark() taken before the request
      */
-    function prksOfflineCacheServerEntity(kind, id, value) {
-        return production.cacheServerEntity(kind, id, value);
+    function prksOfflineCacheServerEntity(kind, id, value, mark) {
+        return production.cacheServerEntity(kind, id, value, mark);
+    }
+    /** Take before a server GET whose answer goes to prksOfflineCacheServerEntity.
+     * @param {{ kind: string, id: string, token: number }} [entity]
+     */
+    function prksOfflineReadMark(entity) {
+        return production.readMark(entity);
     }
     /**
      * @param {string} kind
@@ -5301,10 +5416,10 @@
      * @param {string} id
      * @param {unknown} value
      * @param {number} coherenceToken
+     * @param {PrksServerRead | null} mark prksOfflineReadMark() taken before the server read
      */
-    function prksOfflineCacheEntityIfCurrent(kind, id, value, coherenceToken) {
-        return production.cacheEntityIfCurrent(kind, id, value, coherenceToken,
-            reconcileCore.observedOrder(value));
+    function prksOfflineCacheEntityIfCurrent(kind, id, value, coherenceToken, mark) {
+        return production.cacheServerEntityIfCurrent(kind, id, value, coherenceToken, mark);
     }
     /**
      * @param {string} kind
@@ -5361,6 +5476,7 @@
         prksOfflineReadList: prksOfflineReadList,
         prksOfflineCacheEntity: prksOfflineCacheEntity,
         prksOfflineCacheServerEntity: prksOfflineCacheServerEntity,
+        prksOfflineReadMark: prksOfflineReadMark,
         prksOfflineOperationOrder: production.operationOrder,
         prksOfflineMergeEntity: prksOfflineMergeEntity,
         prksOfflineEntityGeneration: prksOfflineEntityGeneration,

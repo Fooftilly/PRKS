@@ -580,7 +580,9 @@ async function promotionDropsTheCachedPerson() {
         work_id: 'W-1', person_id: JANE, role_type: 'Author', present: true,
         credit_name: 'Mark Twain', server_revision: 1, first_name: 'Jane', last_name: 'Doe',
     }, opNow()), true);
-    await new Promise(resolve => setTimeout(resolve, 1));
+    for (let i = 0; i < 20 && await cache.getEntity('person', JANE); i += 1) {
+        await new Promise(resolve => setTimeout(resolve, 1));
+    }
     assert.equal(await cache.getEntity('person', JANE), null,
         'a promotion may change the aliases, so the Person is dropped for a reread');
 }

@@ -263,8 +263,7 @@ class BrowserScopeTests(unittest.TestCase):
 
         # And the reader's row is still waiting in the reader's own database.
         self.sign_in(READER)
-        page = self.open_page()
-        self.hold_sync(page)
+        page = self.open_page(before_load=self.hold_sync)
         self.assertEqual([r["op_id"] for r in page.evaluate(_OPS)], [reader_op])
 
     def test_expired_session_mid_queue_holds_then_delivers(self):
@@ -323,8 +322,9 @@ class BrowserScopeTests(unittest.TestCase):
 
         # Nothing was deleted: the same account signing in again delivers it.
         self.sign_in(OWNER_LOGIN)
-        page = self.open_page()
+        page = self.open_page(before_load=self.hold_sync)
         self.assertEqual([r["op_id"] for r in page.evaluate(_OPS)], [op_id])
+        self.release_sync(page)
         self.wait_delivered(page)
 
     def test_a_session_answer_older_than_a_sign_out_never_restores_the_account(self):
@@ -561,8 +561,9 @@ class BrowserScopeTests(unittest.TestCase):
         self.assertIn(owner_db, page.evaluate(_DATABASES))
         page.close()
         self.sign_in(OWNER_LOGIN)
-        page = self.open_page()
+        page = self.open_page(before_load=self.hold_sync)
         self.assertEqual([r["op_id"] for r in page.evaluate(_OPS)], [op_id])
+        self.release_sync(page)
         self.wait_delivered(page)
 
     def test_two_accounts_in_one_browser_never_see_each_others_recovery_drafts(self):

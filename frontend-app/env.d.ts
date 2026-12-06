@@ -639,12 +639,6 @@ interface PrksClassicGlobals {
   prksMarkWorksBrowseChanged?: () => void
   prksMountPdfPreview?: unknown
   prksNoteLibraryEpoch?: (response: Response) => void
-  prksOfflineCacheEntityIfCurrent?: (
-    kind: string,
-    id: string,
-    entity: unknown,
-    token: unknown,
-  ) => void
   prksOfflineNoteRequestFailure?: unknown
   prksOfflineNoteRequestSuccess?: unknown
   prksOfflinePeopleFetch?: unknown
