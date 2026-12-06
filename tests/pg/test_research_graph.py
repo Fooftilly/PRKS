@@ -17,7 +17,6 @@ from typing import Any
 from unittest import mock
 
 from backend.domain.research import research_graph
-from backend.domain.identity.library_scope import LibraryScope
 from tests.research_index_adapter import PostgresResearchIndex
 from tests import acting_context as facade_context
 from backend.domain.research.research_graph import graph_node_id
@@ -31,6 +30,7 @@ from backend.domain.research import concept_commands
 from backend.domain.research import position_commands
 from backend.domain.works import work_commands
 from tests import works_fixtures
+from tests.pg.statements import scoped_statements
 
 
 class GraphReadTestCase(ResearchIndexTestCase):
@@ -302,15 +302,7 @@ class ProjectionTests(GraphReadTestCase):
             self.run_jobs()
 
         def statements() -> int:
-            real, seen = LibraryScope.execute, []
-
-            def record(scope: LibraryScope, query: Any, params: Any = None) -> Any:
-                seen.append(query)
-                return real(scope, query, params)
-
-            with mock.patch.object(LibraryScope, "execute", autospec=True, side_effect=record):
-                self.graph()
-            return len(seen)
+            return len(scoped_statements(self.graph)[1])
 
         fill("small", 8)
         small = statements()

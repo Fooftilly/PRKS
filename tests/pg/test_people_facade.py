@@ -37,6 +37,7 @@ from backend.domain.people import publisher_commands
 from backend.domain.people import role_commands
 from tests import people_fixtures
 from tests import works_fixtures
+from tests.pg.statements import scoped_statements
 
 _MISSING_GROUP = "PG-" + "0" * 32
 
@@ -602,16 +603,7 @@ class ConcurrencyTests(PeopleFacadeTestCase):
 
 class CatalogTestCase(PeopleFacadeTestCase):
     def statements(self, call: Callable[[], Any]) -> tuple[Any, list[str]]:
-        """Run ``call``; returns its result and the scoped statements it issued."""
-        seen: list[str] = []
-        real = LibraryScope.execute
-
-        def record(scope: LibraryScope, query: Any, params: Any = None) -> Any:
-            seen.append(str(query))
-            return real(scope, query, params)
-
-        with mock.patch.object(LibraryScope, "execute", autospec=True, side_effect=record):
-            return call(), seen
+        return scoped_statements(call)
 
     def plan(self, sql: LiteralString) -> str:
         rows = self.db.command(lambda tx: tx.execute("EXPLAIN " + sql, {"library_id": self.actor.library_id})

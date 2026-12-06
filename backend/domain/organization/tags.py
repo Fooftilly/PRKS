@@ -17,7 +17,7 @@ frees in the same transaction.
 
 Tag identity is persistent (``tag_rules``): only :func:`delete_tag` and
 :func:`merge` destroy or transform a Tag, and both keep its lifecycle row,
-move or remove its links through :func:`links.set_state` (so every link's
+move or remove its links through :func:`links.set_many` (so every link's
 scope advances) and report the Works and Folders whose rendered tags change.
 """
 
@@ -370,8 +370,7 @@ def delete_tag(scope: LibraryScope, tag_id: str) -> tuple[bool, dict[str, list[s
     revisions.lock_many(scope, [(link.scope_type, link.scope_id(owner, tag_id))
                                 for link, owners in linked.items() for owner in owners])
     for link, owners in linked.items():
-        for owner in owners:
-            links.set_state(scope, link, owner, tag_id, False)
+        links.set_many(scope, link, [(owner, tag_id) for owner in owners], False)
     scope.execute(_DELETE_PROCESSING_TAGS_SQL, {"tag_id": tag_id})
     lifecycle.mark_deleted(scope, tag_id)
     scope.execute(_DELETE_TAG_ROW_SQL, {"tag_id": tag_id})
@@ -402,17 +401,16 @@ def merge(scope: LibraryScope, source: str, target: str, new_alias_id: str) -> d
         raise ValueError("tag not found")
     linked = _hold_linked(scope, source)
     affected = _affected(scope, source, linked)
-    moves: dict[links.Link, list[str]] = {
-        link: [owner for owner in owners if not links.is_linked(scope, link, owner, target)]
-        for link, owners in linked.items()
-    }
+    moves: dict[links.Link, list[str]] = {}
+    for link, owners in linked.items():
+        held = links.linked_pairs(scope, link, [(owner, target) for owner in owners])
+        moves[link] = [owner for owner in owners if (owner, target) not in held]
     revisions.lock_many(scope, [(link.scope_type, link.scope_id(owner, tag))
                                 for link, owners in linked.items() for owner in owners
                                 for tag in ((source, target) if owner in moves[link] else (source,))])
     for link, owners in linked.items():
-        for owner in owners:
-            links.set_state(scope, link, owner, target, True)
-            links.set_state(scope, link, owner, source, False)
+        links.set_many(scope, link, [(owner, target) for owner in moves[link]], True)
+        links.set_many(scope, link, [(owner, source) for owner in owners], False)
     scope.execute(_MOVE_PROCESSING_TAGS_SQL, {"source": source, "target": target})
     scope.execute(_DELETE_PROCESSING_TAGS_SQL, {"tag_id": source})
     lifecycle.mark_merged(scope, source, target)
