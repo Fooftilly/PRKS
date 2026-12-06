@@ -582,6 +582,8 @@ export function defaultRouteLabelKind(hash: unknown, label: string): 'route' | '
   const keys = TAB_TITLE_KEYS.get(meta)
   if (!keys || meta.detail || !label) return null
   const runtime = i18nRuntime()
+  // A cached i18n.js from an older build may lack `english`; the stored title then stays as it is.
+  if (typeof runtime.english !== 'function') return null
   const matches = (key: PlainMessageKey) => label === runtime.t(key) || label === runtime.english(key)
   if (matches(keys.route)) return 'route'
   return matches(keys.loading) ? 'loading' : null

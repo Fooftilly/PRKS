@@ -527,6 +527,7 @@ var prksRouteModel = (function(exports) {
 		const keys = TAB_TITLE_KEYS.get(meta);
 		if (!keys || meta.detail || !label) return null;
 		const runtime = i18nRuntime();
+		if (typeof runtime.english !== "function") return null;
 		const matches = (key) => label === runtime.t(key) || label === runtime.english(key);
 		if (matches(keys.route)) return "route";
 		return matches(keys.loading) ? "loading" : null;

@@ -6,7 +6,8 @@ const path = require('path');
 
 const rootDir = path.resolve(__dirname, '../..');
 require(path.join(rootDir, 'frontend/js/i18n.js'));
-require(path.join(rootDir, 'frontend/js/navigation.js'));
+const nav = require(path.join(rootDir, 'frontend/js/navigation.js'));
+const { createPrksWorkspaceTabs } = require(path.join(rootDir, 'frontend/js/workspace-tabs.js'));
 const env = require('./lib/workspace_persistence_env.js');
 
 const AUTOSAVE = 'prks.workspace.v1';
@@ -742,6 +743,65 @@ async function reloads() {
     }
 }
 
+function staticHistory(hash) {
+    let href = 'http://127.0.0.1/' + hash;
+    return {
+        getHash: () => new URL(href).hash,
+        getHref: () => href,
+        getState: () => null,
+        pushState: (_s, url) => { href = url; },
+        replaceState: (_s, url) => { href = url; },
+    };
+}
+
+/* A page that loads a cached i18n.js from an older build keeps every tab of the linked workspace. */
+async function olderRuntime() {
+    const routes = ['#/folders', '#/tags', '#/people', '#/concepts', '#/works/W1', '#/works/W2', '#/people/P1', '#/playlists'];
+    const eight = {
+        tabs: routes.map((route, i) => ({ id: 'tab-' + (i + 1), route: route, title: ['Folders', 'Tags', 'People', 'Not found', 'Paper', 'Book', 'Adorno', 'Playlists'][i] })),
+        mainTabId: 'tab-1',
+        secondaryTree: null,
+        mode: 'stacked',
+        mainSplitRatio: 0.58,
+    };
+    const w = profile();
+    const A = await w.open('a0');
+    A.live = eight;
+    const saved8 = await A.prksSaveNamedWorkspace('Eight', A.live);
+    const id = saved8.workspace.id;
+    A.prksScheduleWorkspacePersistence(A.live);
+    await A.prksFlushWorkspacePersistence();
+    A.closePage();
+    const R = await w.open();
+    assertEq('fixture: the reload links the eight-tab workspace', R.prksActiveNamedWorkspaceId(), id);
+    const i18n = globalThis.prksI18n;
+    const english = i18n.english;
+    delete i18n.english;
+    try {
+        const tabs = createPrksWorkspaceTabs({
+            parseRoute: nav.prksParseRoute,
+            routeLoadingTitle: nav.prksRouteLoadingTitle,
+            routeTitle: nav.prksRouteTitle,
+            defaultRouteLabelKind: nav.prksDefaultRouteLabelKind,
+            routeTabIcon: nav.prksRouteTabIcon,
+            historyAdapter: staticHistory('#/folders'),
+            loadSnapshot: () => JSON.parse(JSON.stringify(R.restored)),
+        });
+        tabs.bootstrap('#/folders');
+        R.live = tabs.snapshot();
+        assertEq('an older runtime restores every tab', R.live.tabs.length, 8);
+        assertEq('an older runtime keeps a recognized label', R.live.tabs[1].title, 'Tags');
+        assertEq('an older runtime keeps another label', R.live.tabs[3].title, 'Not found');
+        R.prksScheduleWorkspacePersistence(R.live);
+        await R.prksFlushWorkspacePersistence();
+        const read = await R.prksReadNamedWorkspace(id);
+        assertEq('the named workspace keeps every tab after the flush', read && read.workspace.tabs.length, 8);
+        assertEq('the named workspace keeps the record titles', read && read.workspace.tabs[4].title, 'Paper');
+    } finally {
+        i18n.english = english;
+    }
+}
+
 /* A damaged record is never written, listed or removed; a change to it waits as its obligation. */
 async function damage() {
     const { w, A, B, id } = await linkedPair();
@@ -1112,6 +1172,7 @@ async function run() {
     await leavingWhileOwing();
     await switching();
     await reloads();
+    await olderRuntime();
     await damage();
     await migration();
     await carriedRules();
