@@ -73,6 +73,8 @@ export interface MessageParams {
   'arguments.kind.argument': never
   'arguments.kind.position': never
   'arguments.kind.stance': never
+  'arguments.kind.work': never
+  'citations.copy': never
   'citations.failed': never
   'citations.formatting': never
   'citations.heading': never
@@ -129,6 +131,7 @@ export interface MessageParams {
   'common.noneYet': never
   'common.offline.itemUnavailable': never
   'common.offline.listNotCached': never
+  'common.requestFailed': never
   'common.required': never
   'common.role.afterword': never
   'common.role.author': never
@@ -153,6 +156,7 @@ export interface MessageParams {
   'common.status.working': never
   'common.unnamed': never
   'common.unnamedPerson': never
+  'common.unreadableAnswer': never
   'common.untitled': never
   'common.workStatus.completed': never
   'common.workStatus.inProgress': never
@@ -1093,6 +1097,7 @@ export interface MessageParams {
   'playlists.error.remove': never
   'playlists.error.rename': never
   'playlists.error.renameUnavailable': never
+  'playlists.error.renameUnavailableTitle': never
   'playlists.error.reorder': never
   'playlists.error.save': never
   'playlists.error.titleTooLong': never
@@ -1140,7 +1145,7 @@ export interface MessageParams {
   'processing.card.unsaved': never
   'processing.card.viewerMissing': never
   'processing.citation.aWork': never
-  'processing.citation.choose': never
+  'processing.citation.choose': { bib: string | number; ris: string | number }
   'processing.citation.chooseAll': never
   'processing.citation.discard': never
   'processing.citation.duplicate': { identifier: string | number; work: string | number }
@@ -1631,7 +1636,7 @@ export interface MessageParams {
   'setup.stuckTitle': never
   'setup.title': never
   'setup.token': never
-  'setup.tokenHelp': never
+  'setup.tokenHelp': { dataRoot: string | number }
   'setup.tryAgain': never
   'setup.unreachableBody': never
   'setup.unreachableTitle': never
@@ -2077,7 +2082,6 @@ export interface MessageParams {
   'workspaces.skipped': { count: number; opened: string | number; tabs: string | number }
   'workspaces.tabs': { count: number }
   'workspaces.title': never
-  'workspaces.untitledTab': never
   'workspaces.updateConfirm': { name: string | number }
   'workspaces.updateConfirmLabel': never
   'workspaces.updateConfirmTitle': never

@@ -21,7 +21,8 @@ const fileLabel = ref<string | null>(null)
 const restoreBusy = computed(() => restoreSession.busy)
 const restoreStatus = shallowRef<LiveText>(NO_TEXT)
 const verified = ref(false)
-const summaryRows = ref<Array<{ label: string; value: string }>>([])
+const verifiedSummary = shallowRef<Record<string, unknown> | null>(null)
+const summaryRows = computed(() => (verifiedSummary.value ? backupSummaryRows(verifiedSummary.value) : []))
 
 let stagedToken = ''
 let backupAbort: AbortController | null = null
@@ -43,7 +44,7 @@ function hideBackupProgress(): void {
 function hideVerified(): void {
   stagedToken = ''
   verified.value = false
-  summaryRows.value = []
+  verifiedSummary.value = null
 }
 
 function setRestoreBusy(busy: boolean): void {
@@ -99,15 +100,16 @@ async function readBackupProgress(reader: ReadableStreamDefaultReader<Uint8Array
 
 async function downloadBackup(): Promise<void> {
   if (backupAbort) return
+  if (typeof window.prksStartBackupProgress !== 'function') {
+    downloadStatus.value = () => t('settings.backup.unavailable')
+    return
+  }
   downloadBusy.value = true
   hideBackupProgress()
   setBackupProgress({ phase: 'snapshot', percent: 1 })
   downloadStatus.value = NO_TEXT
   backupAbort = new AbortController()
   try {
-    if (typeof window.prksStartBackupProgress !== 'function') {
-      throw new Error(t('settings.backup.unavailable'))
-    }
     const reader = await window.prksStartBackupProgress(backupAbort.signal)
     const last = await readBackupProgress(reader)
     if (!last || last.phase === 'cancelled') {
@@ -164,15 +166,18 @@ async function verifyBackup(): Promise<void> {
     restoreStatus.value = () => t('settings.backup.chooseFirst')
     return
   }
+  if (typeof window.prksStageBackup !== 'function') {
+    restoreStatus.value = () => t('settings.backup.unavailable')
+    return
+  }
   setRestoreBusy(true)
   hideVerified()
   restoreStatus.value = () => t('settings.backup.verifying')
   try {
-    if (typeof window.prksStageBackup !== 'function') throw new Error(t('settings.backup.unavailable'))
     const out = await window.prksStageBackup(file)
     stagedToken = String(out.token || '')
     const summary = out.summary && typeof out.summary === 'object' ? out.summary : {}
-    summaryRows.value = backupSummaryRows(summary)
+    verifiedSummary.value = summary
     verified.value = true
     const warnings = Array.isArray(out.warnings) ? out.warnings : []
     restoreStatus.value = () => warnings.length
@@ -194,16 +199,19 @@ function openRestoreConfirm(): void {
 }
 
 function reportRestore(message: LiveText): void {
-  restoreSession.confirmStatus = message()
+  restoreSession.confirmStatus = message
   restoreStatus.value = message
 }
 
 async function submitRestore(): Promise<void> {
   if (restoreSession.confirmText.trim() !== RESTORE_CONFIRM_WORD || !stagedToken || restoreBusy.value) return
+  if (typeof window.prksRestoreBackup !== 'function') {
+    reportRestore(() => t('settings.backup.unavailable'))
+    return
+  }
   setRestoreBusy(true)
   reportRestore(() => t('settings.backup.restoring'))
   try {
-    if (typeof window.prksRestoreBackup !== 'function') throw new Error(t('settings.backup.unavailable'))
     const out = await window.prksRestoreBackup(stagedToken)
     stagedToken = ''
     const extra = Array.isArray(out.warnings) && out.warnings.length ? ` ${out.warnings.join(' ')}` : ''

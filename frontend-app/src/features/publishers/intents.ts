@@ -1,6 +1,6 @@
-import { t } from '../../i18n'
+import { t, type LiveText } from '../../i18n'
 import { MutationObserver, type QueryClient } from '@tanstack/vue-query'
-import { PRKS_API_FALLBACK_ERROR, PrksApiError } from '../../api/http'
+import { serverExplanation } from '../../api/http'
 import {
   addPublisherAlias,
   createPublisher,
@@ -21,7 +21,7 @@ export interface PublishersIntentOwner {
 export type PublishersActionOutcome =
   | { status: 'success' }
   | { status: 'quiet' }
-  | { status: 'error'; message: string }
+  | { status: 'error'; message: LiveText }
 
 export interface PublishersIntents {
   openPublisher(name: string): void
@@ -31,10 +31,10 @@ export interface PublishersIntents {
   remove(publisherId: string, name: string): Promise<PublishersActionOutcome>
 }
 
-const CREATE_FAILURE = (): string => t('publishers.error.create')
-const ADD_FAILURE = (): string => t('aliases.error.add')
-const REMOVE_ALIAS_FAILURE = (): string => t('aliases.error.remove')
-const DELETE_FAILURE = (): string => t('publishers.error.delete')
+const CREATE_FAILURE: LiveText = () => t('publishers.error.create')
+const ADD_FAILURE: LiveText = () => t('aliases.error.add')
+const REMOVE_ALIAS_FAILURE: LiveText = () => t('aliases.error.remove')
+const DELETE_FAILURE: LiveText = () => t('publishers.error.delete')
 const OFFLINE_MESSAGE = (): string => t('publishers.error.offline')
 
 function quiet(): PublishersActionOutcome {
@@ -45,16 +45,14 @@ function success(): PublishersActionOutcome {
   return { status: 'success' }
 }
 
-function failure(message: string): PublishersActionOutcome {
+function failure(message: LiveText): PublishersActionOutcome {
   return { status: 'error', message }
 }
 
-/** The server's refusal text when it sent one; otherwise the action's own failure. */
-function actionMessage(err: unknown, fallback: string): string {
-  if (err instanceof PrksApiError && err.message.trim() && err.message !== PRKS_API_FALLBACK_ERROR) {
-    return err.message.trim()
-  }
-  return fallback
+/** The server's refusal text as sent; otherwise the action's own failure, resolved at render. */
+function actionMessage(err: unknown, fallback: LiveText): LiveText {
+  const explained = serverExplanation(err)
+  return explained ? () => explained : fallback
 }
 
 /** True when the offline runtime refused the write and already told the user. */
@@ -84,7 +82,7 @@ export function browserPublishersIntents(
   generation: number,
   queryClient: QueryClient = prksQueryClient(),
 ): PublishersIntents {
-  async function write(run: () => Promise<unknown>, fallback: string): Promise<PublishersActionOutcome> {
+  async function write(run: () => Promise<unknown>, fallback: LiveText): Promise<PublishersActionOutcome> {
     if (offlineBlocked()) return quiet()
     // A mutation, not a bare call, so the client's mutation defaults (no
     // retry) and its transport-failure reporting apply.
@@ -118,18 +116,18 @@ export function browserPublishersIntents(
     async create(name) {
       const next = String(name || '').trim()
       if (!ownsPublishers(owner, generation) || !next) return quiet()
-      return write(() => createPublisher(next), CREATE_FAILURE())
+      return write(() => createPublisher(next), CREATE_FAILURE)
     },
 
     async addAlias(publisherId, alias) {
       const next = String(alias || '').trim()
       if (!ownsPublishers(owner, generation) || !publisherId || !next) return quiet()
-      return write(() => addPublisherAlias(publisherId, next), ADD_FAILURE())
+      return write(() => addPublisherAlias(publisherId, next), ADD_FAILURE)
     },
 
     async removeAlias(publisherId, alias) {
       if (!ownsPublishers(owner, generation) || !publisherId || !alias) return quiet()
-      return write(() => removePublisherAlias(publisherId, alias), REMOVE_ALIAS_FAILURE())
+      return write(() => removePublisherAlias(publisherId, alias), REMOVE_ALIAS_FAILURE)
     },
 
     async remove(publisherId, name) {
@@ -143,7 +141,7 @@ export function browserPublishersIntents(
         confirmLabel: t('publishers.deletePublisher'),
       })
       if (!confirmed || !ownsPublishers(owner, generation)) return quiet()
-      return write(() => deletePublisher(publisherId), DELETE_FAILURE())
+      return write(() => deletePublisher(publisherId), DELETE_FAILURE)
     },
   }
 }

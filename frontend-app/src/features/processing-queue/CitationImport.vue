@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { t } from '../../i18n'
+import { t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { computed, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
-import { PrksApiError } from '../../api/http'
+import { PrksApiError, serverExplanation } from '../../api/http'
+import { requestFailureText } from '../../api/failure-text'
 import { newRequestId } from '../../api/request-id'
 import {
   importFormat,
@@ -31,7 +32,8 @@ const picker = ref<HTMLInputElement | null>(null)
 const loaded = ref<Loaded | null>(null)
 const chosen = ref<Set<number>>(new Set())
 const busy = ref<'' | 'reading' | 'importing'>('')
-const error = ref('')
+const error = ref<string | LiveText>('')
+const errorText = computed(() => (typeof error.value === 'function' ? error.value() : error.value))
 const created = ref<{ workId: string; title: string }[]>([])
 /** Entries any import from this review refused as duplicates; they stay unchosen until a file is read again. */
 const conflicts = ref<Map<number, ImportConflict>>(new Map())
@@ -52,10 +54,6 @@ const importable = computed(() => loaded.value?.preview.entries.filter((entry) =
 
 function blocked(entry: ImportEntry): boolean {
   return entry.duplicate != null || entry.duplicate_of_entry != null || conflicts.value.has(entry.number)
-}
-
-function message(caught: unknown, fallback: string): string {
-  return caught instanceof PrksApiError && caught.status > 0 && caught.message ? caught.message : fallback
 }
 
 /**
@@ -99,16 +97,16 @@ async function picked(event: Event): Promise<void> {
   try {
     const text = await readUtf8(file)
     if (text === null) {
-      error.value = t('processing.citation.notUtf8', { file: file.name })
+      error.value = () => t('processing.citation.notUtf8', { file: file.name })
       return
     }
     const format = importFormat(file.name)
     const preview = await previewImport(format, text)
     loaded.value = { filename: file.name, format, text, preview }
     chosen.value = new Set(preview.entries.filter((entry) => !blocked(entry)).map((entry) => entry.number))
-    if (!preview.entries.length && !preview.errors.length) error.value = t('processing.citation.noEntries', { file: file.name })
+    if (!preview.entries.length && !preview.errors.length) error.value = () => t('processing.citation.noEntries', { file: file.name })
   } catch (caught) {
-    error.value = message(caught, t('processing.citation.needsConnection'))
+    error.value = requestFailureText(caught, () => t('processing.citation.needsConnection'))
   } finally {
     busy.value = ''
   }
@@ -137,16 +135,18 @@ async function runImport(): Promise<void> {
     created.value = result.created.map((one) => ({ workId: one.work_id, title: titles.get(one.number) ?? '' }))
     close()
   } catch (caught) {
-    if (refused(caught)) {
+    const explained = serverExplanation(caught)
+    // A retry refused without a PRKS explanation may have been stopped before PRKS looked up its key.
+    if (refused(caught) && (explained || attempt !== unconfirmed.value)) {
       // A refused retry proves the first request failed only when the refusal came after the key lookup.
       if (attempt !== unconfirmed.value || caught.code === 'IMPORT_DUPLICATE') unconfirmed.value = null
-      error.value = caught.message || t('processing.citation.refused')
+      error.value = explained || (() => t('processing.citation.refused'))
       if (caught.code === 'IMPORT_DUPLICATE' && Array.isArray(caught.detail)) {
         markConflicts(caught.detail as ImportConflict[])
       }
     } else {
       unconfirmed.value = attempt
-      error.value = t('processing.citation.unconfirmed')
+      error.value = () => t('processing.citation.unconfirmed')
     }
   } finally {
     busy.value = ''
@@ -189,7 +189,7 @@ function byline(entry: ImportEntry): string {
         :disabled="busy === 'importing' || unconfirmed !== null"
         data-citation-import-choose
         @click="pick"
-      >{{ t('processing.citation.choose') }}</PrksButton>
+      >{{ t('processing.citation.choose', { bib: '.bib', ris: '.ris' }) }}</PrksButton>
       <input
         ref="picker"
         class="hidden"
@@ -201,7 +201,7 @@ function byline(entry: ImportEntry): string {
       >
     </div>
     <p class="meta-row">{{ t('processing.citation.help') }}</p>
-    <PrksInlineMessage v-if="error" tone="error" status data-citation-import-error>{{ error }}</PrksInlineMessage>
+    <PrksInlineMessage v-if="errorText" tone="error" status data-citation-import-error>{{ errorText }}</PrksInlineMessage>
     <ul v-if="created.length" class="prks-citation-import__created" data-citation-import-created aria-live="polite">
       <I18nText v-for="work in created" :key="work.workId" tag="li" class="meta-row" keypath="processing.citation.imported">
         <template #work><a :href="`#/works/${encodeURIComponent(work.workId)}`">{{ work.title || t('processing.citation.aWork') }}</a></template>
@@ -252,13 +252,13 @@ function byline(entry: ImportEntry): string {
             <template #work><a :href="`#/works/${encodeURIComponent(entry.duplicate.work_id)}`">{{ entry.duplicate.title || t('processing.citation.aWork') }}</a></template>
           </I18nText>
           <span v-else-if="entry.duplicate_of_entry != null" class="meta-row" data-citation-import-duplicate>
-            {{ t('processing.citation.sameAsEntry', { number: entry.duplicate_of_entry }) }}
+            {{ t('processing.citation.sameAsEntry', { number: String(entry.duplicate_of_entry) }) }}
           </span>
           <I18nText v-else-if="conflicts.get(entry.number)?.workId" class="meta-row" data-citation-import-duplicate keypath="processing.citation.nowInLibrary">
             <template #work><a :href="`#/works/${encodeURIComponent(conflicts.get(entry.number)?.workId ?? '')}`">{{ t('processing.citation.sameIdentifierWork') }}</a></template>
           </I18nText>
           <span v-else-if="conflicts.get(entry.number)?.entry != null" class="meta-row" data-citation-import-duplicate>
-            {{ t('processing.citation.sameAsEntry', { number: conflicts.get(entry.number)?.entry ?? '' }) }}
+            {{ t('processing.citation.sameAsEntry', { number: String(conflicts.get(entry.number)?.entry ?? '') }) }}
           </span>
           <span v-if="entry.skipped.length" class="meta-row prks-citation-import__skipped">
             {{ t('processing.citation.notImported', { fields: entry.skipped.join(', ') }) }}

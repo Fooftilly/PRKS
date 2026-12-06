@@ -1,4 +1,4 @@
-import { t } from '../../i18n'
+import { t, type LiveText } from '../../i18n'
 import type { SearchRequest, SearchResultRow, SearchResultsProjection } from './types'
 
 export const SEARCH_NO_RESULTS = (): string => t('search.noResults')
@@ -37,8 +37,8 @@ export function searchTitle(request: SearchRequest): string {
   return t('search.title.query', { q })
 }
 
-export function searchEmptyMessage(request: SearchRequest): string {
-  return request.tag ? SEARCH_NO_TAGGED_FILES() : SEARCH_NO_RESULTS()
+export function searchEmptyMessage(request: SearchRequest): LiveText {
+  return request.tag ? SEARCH_NO_TAGGED_FILES : SEARCH_NO_RESULTS
 }
 
 /** Save View is offered for any non-empty request. The modal reports unsavable mixes. */
@@ -58,12 +58,12 @@ export function acceptSearchRows(value: unknown): SearchResultRow[] {
 
 export function buildSearchResultsProjection(input: {
   rows?: unknown
-  emptyMessage?: string
+  emptyMessage?: LiveText
   generation: number
 }): SearchResultsProjection {
   return {
     rows: acceptSearchRows(input.rows),
-    emptyMessage: input.emptyMessage || SEARCH_NO_RESULTS(),
+    emptyMessage: input.emptyMessage ?? SEARCH_NO_RESULTS,
     generation: input.generation,
   }
 }
@@ -71,7 +71,6 @@ export function buildSearchResultsProjection(input: {
 export interface SearchRouteProjection {
   readonly request: SearchRequest
   readonly canonicalHash: string
-  readonly title: string
   readonly canOfferSave: boolean
   readonly results: SearchResultsProjection
   readonly generation: number
@@ -87,7 +86,6 @@ export function buildSearchRouteProjection(input: {
   return {
     request,
     canonicalHash: input.canonicalHash,
-    title: searchTitle(request),
     canOfferSave: searchCanOfferSave(request),
     results: buildSearchResultsProjection({
       rows: input.rows,

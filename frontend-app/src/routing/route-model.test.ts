@@ -1,8 +1,9 @@
-import { describe, expect, expectTypeOf, it } from 'vitest'
+import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 import {
   HOME_HASH,
   ROUTE_META,
   ROUTE_NAMES,
+  defaultRouteLabelKind,
   graphFocusHash,
   isRecognizedRoute,
   parseGraphFocus,
@@ -89,5 +90,48 @@ describe('route model', () => {
     expectTypeOf<PrksRouteInstance['name']>().toExtend<PrksRouteName>()
     const route = parseRoute('#/concepts/c1')
     if (route.name === 'concept-detail') expectTypeOf(route.params).toEqualTypeOf<{ readonly conceptId: string }>()
+  })
+})
+
+describe('defaultRouteLabelKind', () => {
+  it('recognizes the built-in titles of a static route in English and the active language', () => {
+    expect(defaultRouteLabelKind('#/tags', 'Tags')).toBe('route')
+    expect(defaultRouteLabelKind('#/people/groups', 'People Groups')).toBe('loading')
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      expect(defaultRouteLabelKind('#/tags', 'Tags')).toBe('route')
+      expect(defaultRouteLabelKind('#/tags', ROUTE_META.tags.title)).toBe('route')
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
+  })
+
+  it('recognizes the File Type detail title, which never shows a record name', () => {
+    expect(defaultRouteLabelKind('#/types/article', 'File Type')).toBe('route')
+  })
+
+  it('recognizes a message key that a cached runtime stored as the title', () => {
+    expect(defaultRouteLabelKind('#/positions', 'routes.positions.title')).toBe('route')
+    expect(defaultRouteLabelKind('#/people/groups', 'routes.peopleGroups.loading')).toBe('loading')
+    expect(defaultRouteLabelKind('#/works/W-1', 'routes.work.loading')).toBeNull()
+  })
+
+  it('labels a route in English when a cached runtime lacks its message', () => {
+    const runtime = window.prksI18n!
+    const real = runtime.t.bind(runtime)
+    const spy = vi.spyOn(runtime, 't').mockImplementation((key, params) => (key.startsWith('routes.') ? key : real(key, params)))
+    try {
+      expect(ROUTE_META.work.loadingTitle).toBe('Work')
+      expect(ROUTE_META.positions.title).toBe('Positions')
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('keeps record titles and other labels', () => {
+    expect(defaultRouteLabelKind('#/works/W-1', 'Work')).toBeNull()
+    expect(defaultRouteLabelKind('#/people/P-1', 'File Type')).toBeNull()
+    expect(defaultRouteLabelKind('#/tags', 'Not found')).toBeNull()
+    expect(defaultRouteLabelKind('#/tags', '')).toBeNull()
   })
 })

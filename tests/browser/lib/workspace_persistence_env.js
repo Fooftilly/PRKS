@@ -251,6 +251,7 @@ function loadPage(env) {
         crypto: globalThis.crypto,
         structuredClone: structuredClone,
         prksParseRoute: globalThis.prksParseRoute,
+        prksEnglishRouteTitle: globalThis.prksEnglishRouteTitle,
         prksRouteSupportsTile: globalThis.prksRouteSupportsTile,
     };
     if (env.bus) {

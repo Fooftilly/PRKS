@@ -1,5 +1,5 @@
 import type { PerformanceSnapshot, PerformanceSpanStat } from '../../api/performance-diagnostics'
-import { t, type PlainMessageKey } from '../../i18n'
+import { formatters, t, type PlainMessageKey } from '../../i18n'
 import { clientRequestMaxReads, type ClientRequestSnapshot } from './client-snapshot'
 
 const SPAN_LABELS: ReadonlyArray<readonly [string, PlainMessageKey]> = [
@@ -39,11 +39,19 @@ export function formatPerfSeconds(value: number | null | undefined): string {
   return m ? t('performance.hoursMinutes', { h, m }) : t('performance.hours', { h })
 }
 
-export function formatPerfMs(value: number | null | undefined): string {
+/** A timing in the copied report: English, plain digits. */
+function reportMs(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(Number(value))) return '—'
   const n = Number(value)
   if (n >= 10) return String(Math.round(n))
   return n.toFixed(1)
+}
+
+export function formatPerfMs(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(Number(value))) return '—'
+  const n = Number(value)
+  const digits = n >= 10 ? 0 : 1
+  return formatters().number(n, { minimumFractionDigits: digits, maximumFractionDigits: digits })
 }
 
 export function routeLabel(row: { method: string; route: string }): string {
@@ -147,7 +155,7 @@ export function formatClientRequestReport(
       ', queued mutations ' +
       String(current.queuedMutations),
     'Peak mutation queue: ' + String(client.peaks.queuedMutations),
-    'Average read queue wait: ' + formatPerfMs(client.waits.readAverageMs) + ' ms',
+    'Average read queue wait: ' + reportMs(client.waits.readAverageMs) + ' ms',
   ].join('\n')
 }
 
@@ -160,7 +168,7 @@ export function formatPerformanceReport(
   const lines = [
     'PRKS performance report',
     'Measurement window: ' + reportSeconds(snap.measured_for_seconds),
-    'Slow threshold: ' + formatPerfMs(snap.slow_threshold_ms) + 'ms',
+    'Slow threshold: ' + reportMs(snap.slow_threshold_ms) + 'ms',
     'Requests: ' + String(snap.requests?.total || 0),
     'Slow: ' + String(snap.requests?.slow || 0),
     '',
@@ -171,21 +179,21 @@ export function formatPerformanceReport(
         ' calls=' +
         String(row.count || 0) +
         ' avg=' +
-        formatPerfMs(row.avg_ms) +
+        reportMs(row.avg_ms) +
         'ms' +
         ' p95=' +
-        formatPerfMs(row.p95_ms) +
+        reportMs(row.p95_ms) +
         'ms' +
         ' max=' +
-        formatPerfMs(row.max_ms) +
+        reportMs(row.max_ms) +
         'ms' +
         ' db_avg=' +
-        formatPerfMs(row.avg_db_ms) +
+        reportMs(row.avg_db_ms) +
         'ms' +
         ' db_share=' +
         (row.measured_db_share_percent == null ? '—' : String(row.measured_db_share_percent) + '%') +
         ' db_calls=' +
-        formatPerfMs(dbCallsPerRequest(row)) +
+        reportMs(dbCallsPerRequest(row)) +
         '/call',
     )
   }
@@ -200,10 +208,10 @@ export function formatPerformanceReport(
           ' count=' +
           String(span.count || 0) +
           ' avg=' +
-          formatPerfMs(span.avg_ms) +
+          reportMs(span.avg_ms) +
           'ms' +
           ' p95=' +
-          formatPerfMs(span.p95_ms) +
+          reportMs(span.p95_ms) +
           'ms',
       )
     }

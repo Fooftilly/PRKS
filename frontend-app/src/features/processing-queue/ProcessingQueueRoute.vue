@@ -130,7 +130,7 @@ onMounted(() => {
           >{{ note.percent }}%</progress>
           {{ note.percent }}%
         </template>
-        <template v-else>{{ note.message }}</template>
+        <template v-else>{{ note.message() }}</template>
         <template v-if="note.duplicates">
           {{ t('processing.queue.sameFileAs') }}
           <template v-for="work in note.duplicates.works" :key="`w-${work.id}`">
@@ -153,7 +153,7 @@ onMounted(() => {
         <template #work><a :href="`#/works/${encodeURIComponent(done.workId)}`">{{ done.filename || t('processing.queue.theWork') }}</a></template>
       </I18nText>
     </ul>
-    <PrksInlineMessage v-if="state.loadError" tone="error" status data-processing-load-error>{{ state.loadError }}</PrksInlineMessage>
+    <PrksInlineMessage v-if="state.loadError()" tone="error" status data-processing-load-error>{{ state.loadError() }}</PrksInlineMessage>
     <div v-if="state.items.length" class="prks-processing-batch">
       <label class="meta-row">
         <input type="checkbox" :checked="allSelected" data-processing-select-all @change="selectAll(($event.target as HTMLInputElement).checked)">
@@ -175,7 +175,7 @@ onMounted(() => {
         :selected="state.selected.has(item.id)"
         :busy="state.busy.has(item.id)"
         :importing="state.importing.has(item.id)"
-        :error="state.errors[item.id] || ''"
+        :error="state.errors[item.id]?.() ?? ''"
         @save="(edit) => queue.save(item.id, edit)"
         @import="queue.importOne(item.id)"
         @remove="queue.remove(item.id)"

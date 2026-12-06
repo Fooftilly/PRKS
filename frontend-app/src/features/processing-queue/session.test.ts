@@ -101,6 +101,13 @@ describe('Processing queue page', () => {
     el.querySelector<HTMLButtonElement>('[data-processing-preview]')!.click()
     await flush()
     expect(el.querySelector('[data-processing-preview-error]')?.textContent).toContain('not available')
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      await flush()
+      expect(el.querySelector('[data-processing-preview-error]')?.textContent).toContain('⟦')
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
   })
 
   it('uploads dropped files', async () => {

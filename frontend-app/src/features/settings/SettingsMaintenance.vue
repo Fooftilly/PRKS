@@ -12,10 +12,13 @@ const linearizeStatus = shallowRef<LiveText>(NO_TEXT)
 
 async function rebuildIndex(): Promise<void> {
   if (reindexBusy.value) return
+  if (typeof window.prksReindexPdfText !== 'function') {
+    reindexStatus.value = () => t('settings.maintenance.textIndex.unavailable')
+    return
+  }
   reindexBusy.value = true
   reindexStatus.value = NO_TEXT
   try {
-    if (typeof window.prksReindexPdfText !== 'function') throw new Error(t('settings.maintenance.textIndex.unavailable'))
     const out = await window.prksReindexPdfText()
     reindexStatus.value = () => textIndexSummary(out)
   } catch (error) {
@@ -28,12 +31,13 @@ async function rebuildIndex(): Promise<void> {
 
 async function linearize(): Promise<void> {
   if (linearizeBusy.value) return
+  if (typeof window.prksLinearizeExistingPdfs !== 'function') {
+    linearizeStatus.value = () => t('settings.maintenance.linearize.unavailable')
+    return
+  }
   linearizeBusy.value = true
   linearizeStatus.value = NO_TEXT
   try {
-    if (typeof window.prksLinearizeExistingPdfs !== 'function') {
-      throw new Error(t('settings.maintenance.linearize.unavailable'))
-    }
     const out = await window.prksLinearizeExistingPdfs(true)
     const processed = Number(out.processed || 0)
     const changed = Number(out.changed || 0)

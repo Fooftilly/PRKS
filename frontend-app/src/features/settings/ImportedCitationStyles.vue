@@ -14,6 +14,7 @@ import { ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { MAX_CSL_BYTES, deleteImportedStyle, importStyle } from '../../api/citation-styles'
 import { PrksApiError } from '../../api/http'
+import { requestFailureText } from '../../api/failure-text'
 import { importedStyles, loadImportedStyles } from '../citations/styles'
 import { settingsActiveCategory } from './navigation'
 import { NO_TEXT, t, type LiveText } from '../../i18n'
@@ -31,9 +32,8 @@ const status = shallowRef<LiveText>(NO_TEXT)
 const error = shallowRef<LiveText>(NO_TEXT)
 const listError = shallowRef<LiveText>(NO_TEXT)
 
-function messageOf(caught: unknown): string {
-  if (caught instanceof PrksApiError && caught.status >= 400 && caught.status < 500) return caught.message
-  return t('settings.export.imported.unreachable')
+function messageOf(caught: unknown): LiveText {
+  return requestFailureText(caught, () => t('settings.export.imported.unreachable'))
 }
 
 async function refresh(): Promise<void> {
@@ -81,7 +81,7 @@ async function onFile(event: Event): Promise<void> {
     await refresh()
     emit('changed', null)
   } catch (caught) {
-    error.value = () => messageOf(caught)
+    error.value = messageOf(caught)
   } finally {
     busy.value = false
   }
@@ -107,7 +107,7 @@ async function remove(id: string, title: string): Promise<void> {
   } catch (caught) {
     // Already gone is what the delete wanted.
     if (!(caught instanceof PrksApiError && caught.status === 404)) {
-      error.value = () => messageOf(caught)
+      error.value = messageOf(caught)
       deleting.value = ''
       return
     }

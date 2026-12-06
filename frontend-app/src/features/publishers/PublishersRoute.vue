@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksState from '../../components/PrksState.vue'
 import I18nText from '../../i18n/I18nText'
-import { t } from '../../i18n'
+import { NO_TEXT, t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
 import { registerPublishersAliasCloser } from './closers'
 import type { PublishersIntents } from './intents'
@@ -24,10 +24,10 @@ const draftName = ref('')
 const aliasPublisherId = ref<string | null>(null)
 const aliasDraft = ref('')
 const aliasTrigger = ref<HTMLElement | null>(null)
-const createError = ref('')
-const aliasAddError = ref('')
-const aliasRemoveError = ref('')
-const aliasDeleteError = ref('')
+const createError = shallowRef<LiveText>(NO_TEXT)
+const aliasAddError = shallowRef<LiveText>(NO_TEXT)
+const aliasRemoveError = shallowRef<LiveText>(NO_TEXT)
+const aliasDeleteError = shallowRef<LiveText>(NO_TEXT)
 // Open and close each start a new alias editing session. A late write applies
 // only to the session that submitted it.
 let aliasSession = 0
@@ -92,9 +92,9 @@ function focusAliasInput(): void {
 }
 
 function clearAliasActionErrors(): void {
-  aliasAddError.value = ''
-  aliasRemoveError.value = ''
-  aliasDeleteError.value = ''
+  aliasAddError.value = NO_TEXT
+  aliasRemoveError.value = NO_TEXT
+  aliasDeleteError.value = NO_TEXT
 }
 
 /** Enter is equivalent to the field's Add button, except during IME composition. */
@@ -110,7 +110,7 @@ function createPublisher(): void {
     const outcome = await props.intents.create(name)
     if (outcome.status === 'error') createError.value = outcome.message
     else if (outcome.status === 'success') {
-      createError.value = ''
+      createError.value = NO_TEXT
       if (draftName.value === name) draftName.value = ''
     }
   })
@@ -127,7 +127,7 @@ function addAlias(): void {
     if (!aliasOutcomeCurrent(publisherId, session)) return
     if (outcome.status === 'error') aliasAddError.value = outcome.message
     else if (outcome.status === 'success') {
-      aliasAddError.value = ''
+      aliasAddError.value = NO_TEXT
       if (aliasDraft.value === draft) aliasDraft.value = ''
     }
   })
@@ -142,7 +142,7 @@ function removeAlias(alias: string): void {
     const outcome = await props.intents.removeAlias(publisherId, alias)
     if (!aliasOutcomeCurrent(publisherId, session)) return
     if (outcome.status === 'error') aliasRemoveError.value = outcome.message
-    else if (outcome.status === 'success') aliasRemoveError.value = ''
+    else if (outcome.status === 'success') aliasRemoveError.value = NO_TEXT
   })
 }
 
@@ -155,7 +155,7 @@ function removePublisher(): void {
     const outcome = await props.intents.remove(publisherId, publisher.name)
     if (!aliasOutcomeCurrent(publisherId, session)) return
     if (outcome.status === 'error') aliasDeleteError.value = outcome.message
-    else if (outcome.status === 'success') aliasDeleteError.value = ''
+    else if (outcome.status === 'success') aliasDeleteError.value = NO_TEXT
   })
 }
 
@@ -209,8 +209,8 @@ onUnmounted(() => {
                 :placeholder="t('publishers.newPlaceholder')"
                 autocomplete="off"
                 :aria-label="t('publishers.newName')"
-                :aria-invalid="createError ? 'true' : undefined"
-                :aria-describedby="createError ? 'publishers-page-create-error' : undefined"
+                :aria-invalid="createError() ? 'true' : undefined"
+                :aria-describedby="createError() ? 'publishers-page-create-error' : undefined"
                 @keydown.enter="onAddEnter($event, 'create', createPublisher)"
               >
             </div>
@@ -229,13 +229,13 @@ onUnmounted(() => {
           </PrksButton>
         </div>
         <PrksInlineMessage
-          v-if="createError"
+          v-if="createError()"
           id="publishers-page-create-error"
           tone="error"
           status
           data-publishers-create-error
         >
-          {{ createError }}
+          {{ createError() }}
         </PrksInlineMessage>
       </div>
     </div>
@@ -337,13 +337,13 @@ onUnmounted(() => {
             </li>
           </ul>
           <PrksInlineMessage
-            v-if="aliasRemoveError"
+            v-if="aliasRemoveError()"
             id="publishers-page-alias-remove-error"
             tone="error"
             status
             data-publishers-alias-remove-error
           >
-            {{ aliasRemoveError }}
+            {{ aliasRemoveError() }}
           </PrksInlineMessage>
           <div class="tags-page-alias-add">
             <input
@@ -355,8 +355,8 @@ onUnmounted(() => {
               :placeholder="t('aliases.newPlaceholder')"
               autocomplete="off"
               :aria-label="t('aliases.new')"
-              :aria-invalid="aliasAddError ? 'true' : undefined"
-              :aria-describedby="aliasAddError ? 'publishers-page-alias-add-error' : undefined"
+              :aria-invalid="aliasAddError() ? 'true' : undefined"
+              :aria-describedby="aliasAddError() ? 'publishers-page-alias-add-error' : undefined"
               @keydown.enter="onAddEnter($event, 'alias-add', addAlias)"
             >
             <PrksButton
@@ -373,13 +373,13 @@ onUnmounted(() => {
             </PrksButton>
           </div>
           <PrksInlineMessage
-            v-if="aliasAddError"
+            v-if="aliasAddError()"
             id="publishers-page-alias-add-error"
             tone="error"
             status
             data-publishers-alias-add-error
           >
-            {{ aliasAddError }}
+            {{ aliasAddError() }}
           </PrksInlineMessage>
           <div class="tags-page-alias-delete">
             <PrksButton
@@ -393,13 +393,13 @@ onUnmounted(() => {
               {{ t('publishers.deletePublisher') }}
             </PrksButton>
             <PrksInlineMessage
-              v-if="aliasDeleteError"
+              v-if="aliasDeleteError()"
               id="publishers-page-delete-error"
               tone="error"
               status
               data-publishers-delete-error
             >
-              {{ aliasDeleteError }}
+              {{ aliasDeleteError() }}
             </PrksInlineMessage>
           </div>
         </div>

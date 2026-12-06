@@ -6,7 +6,9 @@ const path = require('path');
 
 const rootDir = path.resolve(__dirname, '../..');
 require(path.join(rootDir, 'frontend/js/i18n.js'));
-require(path.join(rootDir, 'frontend/js/navigation.js'));
+const nav = require(path.join(rootDir, 'frontend/js/navigation.js'));
+require(path.join(rootDir, 'frontend/js/workspace-tree.js'));
+const { createPrksWorkspaceTabs } = require(path.join(rootDir, 'frontend/js/workspace-tabs.js'));
 const env = require('./lib/workspace_persistence_env.js');
 
 const AUTOSAVE = 'prks.workspace.v1';
@@ -742,6 +744,198 @@ async function reloads() {
     }
 }
 
+function staticHistory(hash) {
+    let href = 'http://127.0.0.1/' + hash;
+    return {
+        getHash: () => new URL(href).hash,
+        getHref: () => href,
+        getState: () => null,
+        pushState: (_s, url) => { href = url; },
+        replaceState: (_s, url) => { href = url; },
+    };
+}
+
+/* A page that loads a cached i18n.js from an older build keeps every tab of the linked workspace. */
+async function olderRuntime() {
+    const routes = ['#/folders', '#/tags', '#/people', '#/concepts', '#/works/W1', '#/works/W2', '#/people/P1', '#/playlists'];
+    const eight = {
+        tabs: routes.map((route, i) => ({ id: 'tab-' + (i + 1), route: route, title: ['Folders', 'Tags', 'People', 'Not found', 'Paper', 'Book', 'Adorno', 'Playlists'][i] })),
+        mainTabId: 'tab-1',
+        secondaryTree: null,
+        mode: 'stacked',
+        mainSplitRatio: 0.58,
+    };
+    const w = profile();
+    const A = await w.open('a0');
+    A.live = eight;
+    const saved8 = await A.prksSaveNamedWorkspace('Eight', A.live);
+    const id = saved8.workspace.id;
+    A.prksScheduleWorkspacePersistence(A.live);
+    await A.prksFlushWorkspacePersistence();
+    A.closePage();
+    const R = await w.open();
+    assertEq('fixture: the reload links the eight-tab workspace', R.prksActiveNamedWorkspaceId(), id);
+    const i18n = globalThis.prksI18n;
+    const english = i18n.english;
+    delete i18n.english;
+    try {
+        const tabs = createPrksWorkspaceTabs({
+            parseRoute: nav.prksParseRoute,
+            routeLoadingTitle: nav.prksRouteLoadingTitle,
+            routeTitle: nav.prksRouteTitle,
+            defaultRouteLabelKind: nav.prksDefaultRouteLabelKind,
+            routeTabIcon: nav.prksRouteTabIcon,
+            historyAdapter: staticHistory('#/folders'),
+            loadSnapshot: () => JSON.parse(JSON.stringify(R.restored)),
+        });
+        tabs.bootstrap('#/folders');
+        R.live = tabs.snapshot();
+        assertEq('an older runtime restores every tab', R.live.tabs.length, 8);
+        assertEq('an older runtime keeps a recognized label', R.live.tabs[1].title, 'Tags');
+        assertEq('an older runtime keeps another label', R.live.tabs[3].title, 'Not found');
+        R.prksScheduleWorkspacePersistence(R.live);
+        await R.prksFlushWorkspacePersistence();
+        const read = await R.prksReadNamedWorkspace(id);
+        assertEq('the named workspace keeps every tab after the flush', read && read.workspace.tabs.length, 8);
+        assertEq('the named workspace keeps the record titles', read && read.workspace.tabs[4].title, 'Paper');
+    } finally {
+        i18n.english = english;
+    }
+}
+
+function withoutTitleKind(layout) {
+    return layout && Object.assign({}, layout, {
+        tabs: layout.tabs.map(function (tab) {
+            const copy = Object.assign({}, tab);
+            delete copy.titleKind;
+            return copy;
+        }),
+    });
+}
+
+/* A cached workspace model that drops `titleKind` still stores a resolved built-in title the restore recognizes. */
+async function olderModel() {
+    const older = Object.assign({}, env.MODEL, {
+        serializePersistedWorkspace: (state) => withoutTitleKind(env.MODEL.serializePersistedWorkspace(state)),
+    });
+    const w = profile();
+    const A = env.loadPage({
+        storage: w.storage,
+        db: w.db,
+        bus: w.bus,
+        snapshot: (ctx) => ctx.live,
+        globals: { prksWorkspaceModel: older, addEventListener: function () {} },
+    });
+    await A.prksWorkspacePersistenceReady();
+    A.live = {
+        tabs: [
+            { id: 'tab-1', route: '#/folders', title: 'Folders', titleBuiltIn: 'route' },
+            { id: 'tab-2', route: '#/people/groups', title: 'Groups', titleBuiltIn: 'route' },
+        ],
+        mainTabId: 'tab-1',
+        secondaryTree: null,
+        mode: 'stacked',
+        mainSplitRatio: 0.58,
+    };
+    const saved2 = await A.prksSaveNamedWorkspace('Groups', A.live);
+    const id = saved2.workspace.id;
+    A.prksScheduleWorkspacePersistence(A.live);
+    await A.prksFlushWorkspacePersistence();
+    const autosave = JSON.parse(w.storage.data[AUTOSAVE]);
+    const autosaveTab = (autosave.workspace || autosave).tabs.find((tab) => tab.route === '#/people/groups');
+    assertEq('older model: the autosave keeps the resolved title as text', autosaveTab && autosaveTab.title, 'Groups');
+    const read = await A.prksReadNamedWorkspace(id);
+    const named = read.workspace.tabs.find((tab) => tab.route === '#/people/groups');
+    assertEq('older model: the named workspace keeps the resolved title as text', named.title, 'Groups');
+    const tabs = createPrksWorkspaceTabs({
+        parseRoute: nav.prksParseRoute,
+        routeLoadingTitle: nav.prksRouteLoadingTitle,
+        routeTitle: nav.prksRouteTitle,
+        defaultRouteLabelKind: nav.prksDefaultRouteLabelKind,
+        routeTabIcon: nav.prksRouteTabIcon,
+        historyAdapter: staticHistory('#/folders'),
+        loadSnapshot: () => JSON.parse(JSON.stringify(read.workspace)),
+    });
+    tabs.bootstrap('#/folders');
+    const restored = tabs.snapshot().tabs.find((tab) => tab.route === '#/people/groups');
+    assertEq('older model: a current restore shows the resolved title', restored.title, 'Groups');
+    assertEq('older model: a current restore treats it as built-in', restored.titleBuiltIn, 'route');
+}
+
+/* A tab from an older build reads the stored English title; a current reader then names the tab in its language. */
+async function olderReader() {
+    const older = Object.assign({}, env.MODEL, {
+        serializePersistedWorkspace: (state) => withoutTitleKind(env.MODEL.serializePersistedWorkspace(state)),
+    });
+    const w = profile();
+    const N = await w.open('n0');
+    const live = createPrksWorkspaceTabs({
+        parseRoute: nav.prksParseRoute,
+        routeLoadingTitle: nav.prksRouteLoadingTitle,
+        routeTitle: nav.prksRouteTitle,
+        defaultRouteLabelKind: nav.prksDefaultRouteLabelKind,
+        routeTabIcon: nav.prksRouteTabIcon,
+        historyAdapter: staticHistory('#/folders'),
+    });
+    live.bootstrap('#/folders');
+    await live.navigate('#/people/groups', { target: 'new-tab', activate: false });
+    const groups = live.snapshot().tabs.find((tab) => tab.route === '#/people/groups');
+    live.setResolvedTitleForTab(groups.id, '#/people/groups', nav.prksRouteTitle('#/people/groups'), null, true);
+    N.live = live.snapshot();
+    const id = (await N.prksSaveNamedWorkspace('Groups', N.live)).workspace.id;
+    const first = (await N.prksReadNamedWorkspace(id)).workspace.tabs.find((tab) => tab.route === '#/people/groups');
+    assertEq('new writer: the resolved title is stored in English', first.title, 'Groups');
+    assertEq('new writer: the resolved title is stored with its kind', first.titleKind, 'route');
+
+    const O = env.loadPage({
+        storage: w.storage,
+        db: w.db,
+        bus: w.bus,
+        snapshot: (ctx) => ctx.live,
+        globals: { prksWorkspaceModel: older, addEventListener: function () {} },
+    });
+    await O.prksWorkspacePersistenceReady();
+    const oldRead = withoutTitleKind((await O.prksReadNamedWorkspace(id)).workspace);
+    const oldPage = createPrksWorkspaceTabs({
+        parseRoute: nav.prksParseRoute,
+        routeLoadingTitle: nav.prksRouteLoadingTitle,
+        routeTabIcon: nav.prksRouteTabIcon,
+        historyAdapter: staticHistory('#/folders'),
+        loadSnapshot: () => JSON.parse(JSON.stringify(oldRead)),
+    });
+    oldPage.bootstrap('#/folders');
+    const oldGroups = oldPage.snapshot().tabs.find((tab) => tab.route === '#/people/groups');
+    assertEq('old reader: shows the stored English title', oldGroups.title, 'Groups');
+    O.live = Object.assign({}, oldPage.snapshot(), {
+        tabs: oldPage.snapshot().tabs.map((tab) => Object.assign({}, tab, { titleBuiltIn: null })),
+    });
+    const rewrite = await O.prksSaveNamedWorkspace('', O.live, { id: id });
+    assert('old reader: rewrites the same workspace', rewrite.ok, JSON.stringify(rewrite));
+    const second = (await O.prksReadNamedWorkspace(id)).workspace.tabs.find((tab) => tab.route === '#/people/groups');
+    assertEq('old reader: keeps the English title', second.title, 'Groups');
+
+    const i18n = globalThis.prksI18n;
+    i18n.setPreference('en-XA');
+    try {
+        const stored = (await N.prksReadNamedWorkspace(id)).workspace;
+        const current = createPrksWorkspaceTabs({
+            parseRoute: nav.prksParseRoute,
+            routeLoadingTitle: nav.prksRouteLoadingTitle,
+            routeTitle: nav.prksRouteTitle,
+            defaultRouteLabelKind: nav.prksDefaultRouteLabelKind,
+            routeTabIcon: nav.prksRouteTabIcon,
+            historyAdapter: staticHistory('#/folders'),
+            loadSnapshot: () => JSON.parse(JSON.stringify(stored)),
+        });
+        current.bootstrap('#/folders');
+        const back = current.snapshot().tabs.find((tab) => tab.route === '#/people/groups');
+        assertEq('new reader: names the tab in the active language', back.title, nav.prksRouteTitle('#/people/groups'));
+        assert('new reader: the title is translated', back.title.indexOf('\u27e6') === 0, back.title);
+    } finally {
+        i18n.setPreference('en');
+    }
+}
+
 /* A damaged record is never written, listed or removed; a change to it waits as its obligation. */
 async function damage() {
     const { w, A, B, id } = await linkedPair();
@@ -1112,6 +1306,9 @@ async function run() {
     await leavingWhileOwing();
     await switching();
     await reloads();
+    await olderRuntime();
+    await olderModel();
+    await olderReader();
     await damage();
     await migration();
     await carriedRules();

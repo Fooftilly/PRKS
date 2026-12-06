@@ -3,7 +3,7 @@ import { t } from '../../i18n'
 import { computed, inject } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
-import { playlistItemCountLabel } from './format'
+import { playlistItemCountLabel, playlistTitleText } from './format'
 import { playlistIntentsKey } from './intents'
 import type { PlaylistIndexProjection } from './projection'
 
@@ -70,7 +70,7 @@ function activateRouteLink(event: KeyboardEvent): void {
             <div class="playlists-page__list-main">
               <span class="playlists-page__badge">
                 <span v-html="icon('clapperboard')"></span>
-                <span>{{ item.title }}</span>
+                <span>{{ playlistTitleText(item.title) }}</span>
               </span>
               <p class="meta-row playlists-page__list-stats">{{ playlistItemCountLabel(item.itemCount) }}</p>
             </div>

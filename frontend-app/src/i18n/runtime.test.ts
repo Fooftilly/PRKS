@@ -72,6 +72,12 @@ describe('message lookup', () => {
     expect(runtime.t('demo.onlyEnglish')).toBe('Only in English')
   })
 
+  it('reads the English source message in any locale', () => {
+    const runtime = make({ storage: memoryStorage({ [LOCALE_STORAGE_KEY]: 'de' }) })
+    expect(runtime.english('demo.greeting', { name: 'Ada' })).toBe('Hello, Ada')
+    expect(runtime.english('demo.missing')).toBe('demo.missing')
+  })
+
   it('shows the key and reports every lookup when English lacks the message', () => {
     const onMissingKey = vi.fn()
     const runtime = make({ onMissingKey })
@@ -185,6 +191,7 @@ describe('pseudo-locale', () => {
   it('accents, brackets and lengthens messages but keeps placeholders', () => {
     expect(pseudoLocalize('Hello, {{name}}')).toMatch(/^⟦Ĥéļļó, \{\{name\}\} ~+⟧$/)
     expect(pseudoLocalize('x'.repeat(40))).toMatch(/ ~{8} ~{8}⟧$/)
+    expect(pseudoLocalize('Use `first_name` as `dd/mm/yyyy`')).toMatch(/^⟦Úšé `first_name` áš `dd\/mm\/yyyy` ~+⟧$/)
     const runtime = make({ storage: memoryStorage({ [LOCALE_STORAGE_KEY]: PSEUDO_LOCALE }) })
     const text = runtime.t('demo.greeting', { name: 'Ada' })
     expect(text).toContain('Ada')

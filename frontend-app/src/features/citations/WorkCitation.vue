@@ -31,7 +31,10 @@ type State = 'idle' | 'loading' | 'ready' | 'error'
 const root = ref<HTMLElement | null>(null)
 const state = ref<State>('idle')
 const entry = ref<CitationEntry | null>(null)
-const copyLabel = ref('Copy citation')
+const copyState = ref<'idle' | 'copied' | 'failed'>('idle')
+const copyLabel = computed(() =>
+  copyState.value === 'copied' ? t('common.status.copied') : copyState.value === 'failed' ? t('common.status.copyFailed') : t('citations.copy'),
+)
 const style = computed(() => effectiveCitationStyle(props.workStyle))
 const styleLabel = computed(() => citationStyleLabel(style.value))
 
@@ -104,12 +107,12 @@ async function copy(): Promise<void> {
   window.clearTimeout(copyTimer)
   try {
     await copyRichText(shown.html, shown.text)
-    copyLabel.value = 'Copied'
+    copyState.value = 'copied'
   } catch {
-    copyLabel.value = 'Copy failed'
+    copyState.value = 'failed'
   }
   copyTimer = window.setTimeout(() => {
-    copyLabel.value = 'Copy citation'
+    copyState.value = 'idle'
   }, 1500)
 }
 

@@ -78,7 +78,7 @@ function viewStill(groupId: string, session: number): boolean {
 
 function report(result: PersonGroupSaveResult | undefined, groupId: string, session: number): void {
   if (!result || result.ok || result.quiet || !viewStill(groupId, session)) return
-  status.value = { kind: result.kind ?? 'error', message: result.message || t('personGroups.detail.couldNotSave') }
+  status.value = { kind: result.kind ?? 'error', message: result.message || (() => t('personGroups.detail.couldNotSave')) }
 }
 
 async function onSave(): Promise<void> {

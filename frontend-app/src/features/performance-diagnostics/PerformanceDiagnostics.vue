@@ -43,9 +43,9 @@ async function onCopy(): Promise<void> {
   try {
     if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable')
     await navigator.clipboard.writeText(text)
-    statusText.value = t('performance.copied')
+    statusText.value = () => t('performance.copied')
   } catch {
-    statusText.value = t('performance.copyFailed')
+    statusText.value = () => t('performance.copyFailed')
   }
 }
 </script>
@@ -102,5 +102,5 @@ async function onCopy(): Promise<void> {
     </PrksButton>
     <PrksButton id="prks-perf-copy-btn" @click="onCopy">{{ t('performance.copy') }}</PrksButton>
   </div>
-  <PrksStatusText id="prks-perf-status">{{ statusText }}</PrksStatusText>
+  <PrksStatusText id="prks-perf-status">{{ statusText() }}</PrksStatusText>
 </template>

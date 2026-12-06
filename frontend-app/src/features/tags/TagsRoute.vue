@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import I18nText from '../../i18n/I18nText'
-import { t } from '../../i18n'
+import { NO_TEXT, t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
 import { registerTagsAliasCloser, registerTagsMergeCloser } from './closers'
 import type { TagsIntents } from './intents'
@@ -26,14 +26,14 @@ const dialogKind = ref<TagsDialogKind>(
 )
 const aliasDraft = ref('')
 const aliasTrigger = ref<HTMLElement | null>(null)
-const aliasAddError = ref('')
-const aliasRemoveError = ref('')
-const aliasDeleteError = ref('')
+const aliasAddError = shallowRef<LiveText>(NO_TEXT)
+const aliasRemoveError = shallowRef<LiveText>(NO_TEXT)
+const aliasDeleteError = shallowRef<LiveText>(NO_TEXT)
 const refreshError = ref('')
 const mergeSourceId = ref<string | null>(props.projection.openMergeSourceId)
 const mergeTargetId = ref<string | null>(props.projection.openMergeTargetId)
 const mergeFilter = ref('')
-const mergeError = ref('')
+const mergeError = shallowRef<LiveText>(NO_TEXT)
 const mergeTrigger = ref<HTMLElement | null>(null)
 const rows = computed(() => props.projection.rows)
 const aliasTag = computed(() => rows.value.find((row) => row.id === aliasTagId.value) ?? null)
@@ -105,7 +105,7 @@ function closeMerge(): void {
   mergeSourceId.value = null
   mergeTargetId.value = null
   mergeFilter.value = ''
-  mergeError.value = ''
+  mergeError.value = NO_TEXT
   mergeTrigger.value = null
   if (dialogKind.value === 'merge') dialogKind.value = aliasTagId.value ? 'alias' : null
   void nextTick(() => restoreFocus(trigger, sourceId ? mergeRowButton(sourceId) : null))
@@ -171,9 +171,9 @@ function focusMergeConfirm(): void {
 }
 
 function clearAliasActionErrors(): void {
-  aliasAddError.value = ''
-  aliasRemoveError.value = ''
-  aliasDeleteError.value = ''
+  aliasAddError.value = NO_TEXT
+  aliasRemoveError.value = NO_TEXT
+  aliasDeleteError.value = NO_TEXT
 }
 
 function addAlias(): void {
@@ -188,7 +188,7 @@ function addAlias(): void {
     if (aliasTagId.value !== tagId) return
     if (outcome.status === 'error') aliasAddError.value = outcome.message
     else if (outcome.status === 'success') {
-      aliasAddError.value = ''
+      aliasAddError.value = NO_TEXT
       aliasDraft.value = ''
       // Refresh may replace the alias input. Keep keyboard entry ready for
       // another alias, but do not steal focus from a different control.
@@ -220,7 +220,7 @@ function removeAlias(alias: string): void {
     const outcome = await props.intents.removeAlias(tagId, alias)
     if (aliasTagId.value !== tagId) return
     if (outcome.status === 'error') aliasRemoveError.value = outcome.message
-    else if (outcome.status === 'success') aliasRemoveError.value = ''
+    else if (outcome.status === 'success') aliasRemoveError.value = NO_TEXT
   })
 }
 
@@ -232,7 +232,7 @@ function removeTag(): void {
     const outcome = await props.intents.remove(tagId, tag.name)
     if (aliasTagId.value !== tagId) return
     if (outcome.status === 'error') aliasDeleteError.value = outcome.message
-    else if (outcome.status === 'success') aliasDeleteError.value = ''
+    else if (outcome.status === 'success') aliasDeleteError.value = NO_TEXT
   })
 }
 
@@ -270,7 +270,7 @@ watch(aliasTagId, (id) => {
 }, { immediate: true })
 
 watch(mergeSourceId, (id) => {
-  mergeError.value = ''
+  mergeError.value = NO_TEXT
   if (!id) return
   void nextTick(() => {
     if (mergeTargetId.value) focusMergeConfirm()
@@ -279,7 +279,7 @@ watch(mergeSourceId, (id) => {
 }, { immediate: true })
 
 watch(mergeTargetId, () => {
-  mergeError.value = ''
+  mergeError.value = NO_TEXT
 })
 
 onMounted(() => {
@@ -402,13 +402,13 @@ onUnmounted(() => {
             </li>
           </ul>
           <PrksInlineMessage
-            v-if="aliasRemoveError"
+            v-if="aliasRemoveError()"
             id="tags-page-alias-remove-error"
             tone="error"
             status
             data-tags-alias-remove-error
           >
-            {{ aliasRemoveError }}
+            {{ aliasRemoveError() }}
           </PrksInlineMessage>
           <div class="tags-page-alias-add">
             <input
@@ -421,8 +421,8 @@ onUnmounted(() => {
               autocomplete="off"
               :aria-label="t('aliases.new')"
               @keydown.enter="onAliasInputEnter"
-              :aria-invalid="aliasAddError ? 'true' : undefined"
-              :aria-describedby="aliasAddError ? 'tags-page-alias-add-error' : undefined"
+              :aria-invalid="aliasAddError() ? 'true' : undefined"
+              :aria-describedby="aliasAddError() ? 'tags-page-alias-add-error' : undefined"
             >
             <PrksButton
               id="tags-page-alias-add-btn"
@@ -437,13 +437,13 @@ onUnmounted(() => {
             </PrksButton>
           </div>
           <PrksInlineMessage
-            v-if="aliasAddError"
+            v-if="aliasAddError()"
             id="tags-page-alias-add-error"
             tone="error"
             status
             data-tags-alias-add-error
           >
-            {{ aliasAddError }}
+            {{ aliasAddError() }}
           </PrksInlineMessage>
           <div class="tags-page-alias-delete">
             <PrksButton
@@ -457,13 +457,13 @@ onUnmounted(() => {
               {{ t('tags.deleteTag') }}
             </PrksButton>
             <PrksInlineMessage
-              v-if="aliasDeleteError"
+              v-if="aliasDeleteError()"
               id="tags-page-alias-delete-error"
               tone="error"
               status
               data-tags-alias-delete-error
             >
-              {{ aliasDeleteError }}
+              {{ aliasDeleteError() }}
             </PrksInlineMessage>
           </div>
         </div>
@@ -536,13 +536,13 @@ onUnmounted(() => {
               <template #target><strong>{{ mergeTarget.name }}</strong></template>
             </I18nText>
             <PrksInlineMessage
-              v-if="mergeError"
+              v-if="mergeError()"
               id="tags-page-merge-error"
               tone="error"
               status
               data-tags-merge-error
             >
-              {{ mergeError }}
+              {{ mergeError() }}
             </PrksInlineMessage>
             <div class="tags-page-merge-confirm-actions">
               <PrksButton

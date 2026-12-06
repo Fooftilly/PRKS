@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksLinkButton from '../../components/PrksLinkButton.vue'
-import { t } from '../../i18n'
+import { NO_TEXT, t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
 import SearchResultsCollection from '../search/SearchResultsCollection.vue'
 import type { SavedViewIntents } from './intents'
@@ -17,7 +17,7 @@ const props = defineProps<{
 const { actionBusy, withBusy } = usePendingAction()
 const rootEl = ref<HTMLElement | null>(null)
 const modeHost = ref<HTMLElement | null>(null)
-const deleteError = ref('')
+const deleteError = shallowRef<LiveText>(NO_TEXT)
 const view = computed(() => props.projection.view)
 
 function edit(): void {
@@ -30,7 +30,7 @@ function remove(): void {
   void withBusy('delete', async () => {
     const outcome = await props.intents.remove(current.id)
     if (outcome.status === 'error') deleteError.value = outcome.message
-    else if (outcome.status === 'success') deleteError.value = ''
+    else if (outcome.status === 'success') deleteError.value = NO_TEXT
   })
 }
 
@@ -71,8 +71,8 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
         </div>
       </div>
     </div>
-    <PrksInlineMessage v-if="deleteError" tone="error" status data-sv-delete-error>
-      {{ deleteError }}
+    <PrksInlineMessage v-if="deleteError()" tone="error" status data-sv-delete-error>
+      {{ deleteError() }}
     </PrksInlineMessage>
     <SearchResultsCollection :projection="projection.results" />
   </div>

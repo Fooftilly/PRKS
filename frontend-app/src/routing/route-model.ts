@@ -13,7 +13,9 @@
 
 import { isPeopleRole } from '../domain/people-roles'
 import { WORK_STATUSES, isWorkStatus, type WorkStatus } from '../domain/work-status'
-import { t, type PlainMessageKey } from '../i18n'
+import { i18nRuntime, withSourceFallback, type PlainMessageKey } from '../i18n'
+import { sourceMessage } from '../i18n/source'
+import routesEnglish from '../i18n/locales/en/routes.json'
 
 export const HOME_HASH = '#/folders'
 
@@ -30,17 +32,24 @@ export interface RouteMeta {
 
 type RouteLabels = 'title' | 'loadingTitle' | 'backLabel'
 
+// A cached i18n.js may lack a route message; a tab must never store the key as its name.
+const t = withSourceFallback('routes', routesEnglish)
+
+const TAB_TITLE_KEYS = new WeakMap<RouteMeta, { readonly route: PlainMessageKey; readonly loading: PlainMessageKey }>()
+
 /** Labels resolve on each read, so they follow the active language. */
 function route(
   [title, loading = title, back = title]: [PlainMessageKey, PlainMessageKey?, PlainMessageKey?],
   meta: Omit<RouteMeta, RouteLabels>,
 ): RouteMeta {
-  return {
+  const resolved: RouteMeta = {
     ...meta,
     get title() { return t(title) },
     get loadingTitle() { return t(loading) },
     get backLabel() { return t(back) },
   }
+  TAB_TITLE_KEYS.set(resolved, { route: title, loading })
+  return resolved
 }
 
 export const ROUTE_META = {
@@ -565,4 +574,33 @@ export function parseRoute(hash: unknown): PrksParsedRoute {
 /** True for every parsed route except `unknown`. */
 export function isRecognizedRoute(route: { readonly name?: unknown } | null | undefined): boolean {
   return !!(route && route.name && route.name !== 'unknown')
+}
+
+/** Detail routes whose tab title is always the route's own title, never a Library record's name. */
+const ROUTE_TITLED_DETAIL: ReadonlySet<PrksRouteName> = new Set<PrksRouteName>(['type-detail'])
+
+/**
+ * Which built-in tab title of `hash` the stored `label` is, in English or the
+ * active language; null for a record title or another label. A layout saved
+ * before tab titles followed the language holds these labels as plain text.
+ * Detail routes that show a record's name answer null: a record may be named like the route.
+ */
+export function defaultRouteLabelKind(hash: unknown, label: string): 'route' | 'loading' | null {
+  const name = parseRoute(hash).name
+  const meta: RouteMeta = ROUTE_META[name]
+  const keys = TAB_TITLE_KEYS.get(meta)
+  if (!keys || (meta.detail && !ROUTE_TITLED_DETAIL.has(name)) || !label) return null
+  const runtime = i18nRuntime()
+  // A cached i18n.js from an older build may lack `english`; the stored title then stays as it is.
+  if (typeof runtime.english !== 'function') return null
+  // A cached i18n.js without the key answers the key itself, and a tab may have stored it.
+  const matches = (key: PlainMessageKey) => label === key || label === runtime.t(key) || label === runtime.english(key)
+  if (matches(keys.route)) return 'route'
+  return matches(keys.loading) ? 'loading' : null
+}
+
+/** The route's own tab title in English, stored beside `titleKind` so a reader from an older build shows readable text. */
+export function englishRouteTitle(hash: unknown): string {
+  const keys = TAB_TITLE_KEYS.get(ROUTE_META[parseRoute(hash).name])
+  return keys ? (sourceMessage({ routes: routesEnglish }, keys.route, undefined) ?? '') : ''
 }

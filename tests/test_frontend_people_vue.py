@@ -101,7 +101,7 @@ class PeopleVueContracts(unittest.TestCase):
         self.assertNotIn('busy-label="Deleting…"', detail)
         self.assertNotIn('v-else class="document-view document-view--person"', detail)
         self.assertLess(detail.index('v-if="showForm"'), detail.index("person-profile__works"))
-        self.assertIn("t('Remove link to {{title}} ({{role}})', { title: work.title, role: roleLabel(work.roleType) })", detail)
+        self.assertIn("t('Remove link to {{title}} ({{role}})', { title: workCardTitle(work), role: roleLabel(work.roleType) })", detail)
         people = (FRONTEND / "components" / "people.js").read_text()
         people_delete = people[people.index("async function deletePerson(") : people.index("function prksTogglePersonWorksEdit(")]
         self.assertIn("busyLabel: 'Deleting…'", people_delete)
