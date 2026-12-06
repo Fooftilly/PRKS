@@ -265,8 +265,8 @@
         const entityCoherence = new Map();
         /** @type {Set<string>} */
         const ineligibleEntities = new Set();
-        /** The operation whose ACK attempt fenced an entity, and the generation it left, by entity key.
-         * @type {Map<string, { opId: string, generation: number }>}
+        /** The ACK whose attempt fenced an entity, and the generation it left, by entity key.
+         * @type {Map<string, PrksAckFence>}
          */
         const ackFences = new Map();
         /** A relayed ACK whose check could not read the cache, by entity key.
@@ -3076,13 +3076,16 @@
         }
 
         /**
+         * The fence is this ACK's, or one of an earlier write of the same
+         * field, while nothing else changed the entity.
          * @param {string} key
-         * @param {string} opId
+         * @param {PrksAckFence} ack
          * @param {number} generation
          */
-        function ownsAckFence(key, opId, generation) {
+        function ownsAckFence(key, ack, generation) {
             const fence = ackFences.get(key);
-            return !!fence && !!opId && fence.opId === opId && fence.generation === generation;
+            if (!fence || !ack.opId || fence.generation !== generation) return false;
+            return fence.opId === ack.opId || (fence.field === ack.field && ack.revision > fence.revision);
         }
 
         /**
@@ -3100,15 +3103,17 @@
             if (!op || op.operation !== 'SET_PLAYLIST_FIELD' || !result || !store) return false;
             const id = String(result.playlist_id);
             const bodyKey = entityKey('playlist', id);
-            const opId = String(op.op_id || '');
+            const write = playlistFieldWrite(result.field, op);
+            if (!write || !reconcileCore.isRevision(result.server_revision)) return false;
+            const field = write.field;
+            const ack = { opId: String(op.op_id || ''), field, revision: result.server_revision, generation: 0 };
             const generation = currentEntityGeneration('playlist', id);
             const stillFenced = () => currentEntityGeneration('playlist', id) === generation &&
-                ownsAckFence(bodyKey, opId, generation);
+                ownsAckFence(bodyKey, ack, generation);
             pendingRelays.delete(bodyKey);
             if (!stillFenced()) return false;
-            const write = playlistFieldWrite(result.field, op);
-            if (!write) return false;
-            const field = write.field;
+            const fence = ackFences.get(bodyKey);
+            const later = !!fence && fence.opId !== ack.opId;
             /** @type {[PrksEntityEnvelope<PrksCachedEntity<'playlist'>> | null, PrksEntityEnvelope<PrksCachedEntity<'playlist-state'>> | null]} */
             let snapshots;
             try {
@@ -3123,6 +3128,8 @@
             const [held, state] = snapshots;
             const entry = state && state.value && state.value.fields ? state.value.fields[field] : null;
             if (entry && superseded(result.server_revision, entry.revision)) return false;
+            /* A later write releases an earlier one's fence only when the cache holds its revision. */
+            if (later && (!entry || entry.revision !== result.server_revision)) return false;
             if (!held || !held.value || held.value.id !== id || !write.sameValue(held.value)) return false;
             ackFences.delete(bodyKey);
             ineligibleEntities.delete(bodyKey);
@@ -3190,22 +3197,23 @@
              * fenced at once and dropped only after the member Works are
              * evicted. */
             const bodyKey = entityKey('playlist', id);
-            const opId = String((op && op.op_id) || '');
+            /** @type {PrksAckFence} */
+            const ack = { opId: String((op && op.op_id) || ''), field, revision: result.server_revision, generation: 0 };
             /* An earlier attempt of this ACK fenced the body, and nothing changed it since. */
-            const fencedByAck = ownsAckFence(bodyKey, opId, currentEntityGeneration('playlist', id));
+            const fencedByAck = ownsAckFence(bodyKey, ack, currentEntityGeneration('playlist', id));
             ackFences.delete(bodyKey);
             const bodyToken = currentEntityGeneration('playlist', id) + 1;
             entityCoherence.set(bodyKey, bodyToken);
             /* The retry still owns the fence, unless a later change moved the generation. */
             const keepAckFence = function () {
                 if (fencedByAck && currentEntityGeneration('playlist', id) === bodyToken) {
-                    ackFences.set(bodyKey, { opId, generation: bodyToken });
+                    ackFences.set(bodyKey, Object.assign({}, ack, { generation: bodyToken }));
                 }
             };
             /* A retry of this operation that proves the body may serve it again. */
             const fenceForRetry = function () {
                 fenceEntity('playlist', id);
-                ackFences.set(bodyKey, { opId, generation: currentEntityGeneration('playlist', id) });
+                ackFences.set(bodyKey, Object.assign({}, ack, { generation: currentEntityGeneration('playlist', id) }));
             };
             /** @type {PrksEntityEnvelope<PrksCachedEntity<'playlist'>> | null} */
             let held;

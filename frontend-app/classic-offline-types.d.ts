@@ -60,6 +60,14 @@ interface PrksCacheBasis {
   readonly writeId?: string
 }
 
+/** The ACK whose attempt fenced a cached entity in this page. */
+interface PrksAckFence {
+  readonly opId: string
+  readonly field: string
+  readonly revision: number
+  readonly generation: number
+}
+
 /** The offline-store.js methods the runtime calls. Every write resolves
  * whether it committed. */
 interface PrksOfflineStore {

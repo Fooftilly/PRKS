@@ -1329,8 +1329,10 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   cache read proves nothing, and the fence stays. When another tab retires
   the operation, its relayed ACK releases the fence only while nothing else
   changed the entity, before or during the check, and the held value shows
-  the acknowledged one. A check that could not read the cache runs again
-  before the next read of that entity.
+  the acknowledged one. A later write of the same field, at a higher
+  revision, also releases it when the cache holds that revision and value.
+  A check that could not read the cache runs again before the next read of
+  that entity.
 - A value that already shows the ACK needs no proof.
 - An ACK with no revision that places a row (a create, a Recent open) writes
   it only into a list read before the operation. A list that already holds
