@@ -174,6 +174,42 @@ async function parkedSourceOwner() {
     assert.equal(older.entity.provider_id, 'AAA', 'a proven ACK applies');
 }
 
+/* A Work page read its Work after the filing was queued but before the
+ * server applied it. The filing ACK MUST leave the page on the new Folder. */
+async function workFolderOwner() {
+    require('../../frontend/js/folder-state.js');
+    const apply = globalThis.prksApplyWorkFolderEntityAck;
+    const filed = { folder_id: 'F-NEW', folder_title: 'Reading' };
+    let reads = 0;
+    const painted = [];
+    globalThis.prksRefreshOwnedWorkFolder = (_ctx, work) => painted.push(work.folder_title);
+    globalThis.prksOfflineReadEntity = async (_kind, _id, _path, options) => {
+        reads += 1;
+        assert.equal(options.requestPolicy.dedupe, false, 'the re-read does not join an older GET');
+        return { value: core.observe({ id: 'W', title: 'Paper', ...filed }, readOrder.watermark()),
+            source: 'server', cachedAt: Date.now() };
+    };
+    const ack = { code: 'ACKNOWLEDGED', work_id: 'W', changed: true, server_revision: 2, ...filed };
+    const op = createdNow();
+    await later();
+    const stale = ownerCtx({ id: 'W', title: 'Paper', folder_id: 'F-OLD', folder_title: 'Uncategorized' });
+    apply(stale, ack, op);
+    await flush();
+    assert.equal(reads, 1, 'an unproven filing ACK re-reads the Work');
+    assert.equal(stale.entity.folder_title, 'Reading', 'the page names the new Folder');
+    assert.equal(stale.entity.title, 'Paper');
+    assert.equal(painted[painted.length - 1], 'Reading', 'the panel is repainted');
+
+    const older = ownerCtx(core.observe({ id: 'W', title: 'Paper', folder_id: 'F-OLD', folder_title: 'Uncategorized' },
+        readOrder.watermark()));
+    await later();
+    apply(older, ack, createdNow());
+    await flush();
+    assert.equal(reads, 1, 'a proven filing ACK needs no re-read');
+    assert.equal(older.entity.folder_id, 'F-NEW', 'a proven filing ACK applies');
+    delete globalThis.prksRefreshOwnedWorkFolder;
+}
+
 /* A parked owner's Work metadata field ACK follows the same rule (#1425). */
 async function parkedMetadataOwner() {
     let reads = 0;
@@ -1135,6 +1171,7 @@ async function main() {
     await notesCache();
     await parkedSourceOwner();
     await parkedMetadataOwner();
+    await workFolderOwner();
     await notesOwner();
     await notesOwnerCorrectiveRead();
     await sourceRereadKeepsOtherFamilies();

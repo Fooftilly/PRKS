@@ -1039,6 +1039,39 @@
         reconcile: (data, op) => root.prksOfflineReconcileFolderField(data, op),
     };
 
+    /** A Work page's held Work after its filing is acknowledged. The page
+     * read it may have sent before the server applied the filing. */
+    function applyWorkFolderEntityAck(ctx, ack, op) {
+        if (!ctx || ctx.destroyed || !ack || !Number.isSafeInteger(ack.server_revision)) return;
+        const workId = ack.work_id;
+        const columns = { folder_id: ack.folder_id || null, folder_title: ack.folder_title || '' };
+        const set = value => {
+            ctx.setEntity('work', value);
+            if (typeof root.prksRefreshOwnedWorkFolder === 'function') root.prksRefreshOwnedWorkFolder(ctx, value);
+        };
+        reconcileCore().applyOwnerAck({
+            ackRevision: ack.server_revision,
+            heldRevision: null,
+            operationOrder: operationOrder(op),
+        }, {
+            get: () => {
+                const work = ctx.getEntity('work');
+                return work && work.id === workId ? work : null;
+            },
+            set,
+            agrees: work => (work.folder_id || null) === columns.folder_id &&
+                (work.folder_title || '') === columns.folder_title,
+            patch: work => Object.assign({}, work, columns),
+            /* Fresh, never joined: an older in-flight GET could hold the
+             * folder from before another device's filing. */
+            read: () => root.prksOfflineReadEntity('work', workId, '/api/works/' + encodeURIComponent(workId),
+                { validate: value => !!value && value.id === workId, requestPolicy: { dedupe: false } }),
+            merge: (held, fresh) => reconcileCore().carryObservation(fresh, Object.assign({}, held,
+                { folder_id: fresh.folder_id || null, folder_title: fresh.folder_title || '' })),
+            correction: { scope: ctx, entity: workId, family: 'work', part: 'folder' },
+        });
+    }
+
     const workFolderHandler = {
         isResult: function (data, op) {
             if (!data || data.work_id !== op.entity_id) return false;
@@ -1096,6 +1129,7 @@
         prksEffectiveWorkFolderRows: effectiveWorkFolderRows,
         prksSetPendingWorkFolders: setPendingWorkFolders,
         prksRefreshPendingWorkFolders: refreshPendingWorkFolders,
+        prksApplyWorkFolderEntityAck: applyWorkFolderEntityAck,
         prksApplyPendingWorkFolders: applyPendingWorkFolders,
         prksIsFolderStateShape: isFolderStateShape,
         prksIsWorkFolderStateShape: isWorkFolderStateShape,

@@ -857,6 +857,24 @@ function renderFolderAttachControlsHtml(work, ownerCtx) {
     `;
 }
 
+/** Repaints the folder of the Work panel after its held Work changed. An open
+ *  folder editor keeps its draft. */
+function prksRefreshOwnedWorkFolder(ctx, work) {
+    const panel = document.getElementById('panel-content');
+    if (!panel || !work || typeof prksRightPanelOwnedBy !== 'function' || !prksRightPanelOwnedBy(ctx, panel)) return;
+    if (!(ctx && ctx.ui && ctx.ui.workFolderEditing)) {
+        const card = panel.querySelector('.prks-work-folder-card');
+        if (card) {
+            card.outerHTML = renderFolderAttachControlsHtml(work, ctx);
+            void mountFolderAttachControlsForWork(work, ctx);
+        }
+    }
+    if (typeof prksPublishWorkPanelRead === 'function' && typeof prksWorkDetailsMode === 'function' &&
+        prksWorkDetailsMode(ctx, work) === 'view') {
+        prksPublishWorkPanelRead(ctx, work);
+    }
+}
+
 async function mountFolderAttachControlsForWork(work, ownerCtx) {
     const wid = work && work.id ? String(work.id) : '';
     if (!wid) return;
@@ -1074,6 +1092,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
 
 window.renderFolderAttachControlsHtml = renderFolderAttachControlsHtml;
 window.mountFolderAttachControlsForWork = mountFolderAttachControlsForWork;
+window.prksRefreshOwnedWorkFolder = prksRefreshOwnedWorkFolder;
 window.prksFolderRowLabel = prksFolderRowLabel;
 window.prksCollectFolderDescendantIds = prksCollectFolderDescendantIds;
 window.prksRefreshLiveFolderDetailTrees = prksRefreshLiveFolderDetailTrees;
