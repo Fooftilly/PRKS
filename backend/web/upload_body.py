@@ -1,0 +1,83 @@
+"""A streamed request body read with an idle timeout and an overall deadline.
+
+The PDF uploads (Processing queue, a Work's PDF) and the backup stage read
+their bodies through :class:`TimedBody`, so a stalled or trickling client
+cannot hold a request thread: each read waits at most
+``UPLOAD_IDLE_SECONDS``, and the whole body must arrive by a deadline set
+from its declared length.
+"""
+
+from __future__ import annotations
+
+import time
+from typing import Optional
+
+from backend.web.http import Request, RequestBody
+
+# How long one read of an upload's body may wait for a byte.
+UPLOAD_IDLE_SECONDS = 30.0
+# The whole body must arrive within the grace plus its length at this rate,
+# so a trickle cannot hold a request thread forever.
+UPLOAD_GRACE_SECONDS = 60.0
+UPLOAD_MIN_BYTES_PER_SECOND = 256 * 1024
+# The largest PDF one upload may carry.
+MAX_PDF_BYTES = 2 * 1024 * 1024 * 1024
+
+
+class UploadTimedOut(Exception):
+    """The body stalled for ``UPLOAD_IDLE_SECONDS`` or missed its deadline."""
+
+
+class TimedBody:
+    """The request body, read with an idle timeout and an overall deadline.
+
+    Each ``read`` makes at most one body read (``read1``), so a client that
+    sends a byte at a time cannot stretch one read past the deadline.
+    """
+
+    def __init__(self, body: RequestBody, content_length: int) -> None:
+        self._body = body
+        self._deadline = (time.monotonic() + UPLOAD_GRACE_SECONDS
+                          + content_length / UPLOAD_MIN_BYTES_PER_SECOND)
+
+    def read(self, size: int) -> bytes:
+        left = self._deadline - time.monotonic()
+        if left <= 0:
+            raise UploadTimedOut()
+        self._body.settimeout(min(UPLOAD_IDLE_SECONDS, left))
+        try:
+            return self._body.read1(size)
+        except TimeoutError as exc:
+            raise UploadTimedOut() from exc
+
+
+def single_header(req: Request, name: str) -> Optional[str]:
+    values = req.headers.get_all(name)
+    return values[0] if len(values) == 1 else None
+
+
+class PdfHeadRefused(Exception):
+    """The head of a PDF upload is refused: ``reason`` is ``length_required``, ``invalid_length`` or ``not_pdf_media``."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def pdf_content_length(req: Request) -> int:
+    """The declared length of a PDF body sent as ``application/pdf`` with ``Content-Length``."""
+    from email.message import Message
+
+    if req.headers.get_all("Transfer-Encoding"):
+        raise PdfHeadRefused("length_required")
+    raw_length = single_header(req, "Content-Length")
+    if raw_length is None:
+        raise PdfHeadRefused("length_required")
+    if not raw_length.isdigit() or len(raw_length) > 19:
+        raise PdfHeadRefused("invalid_length")
+    content_type = single_header(req, "Content-Type")
+    parsed = Message()
+    parsed["content-type"] = content_type or ""
+    if content_type is None or parsed.get_content_type() != "application/pdf":
+        raise PdfHeadRefused("not_pdf_media")
+    return int(raw_length)
