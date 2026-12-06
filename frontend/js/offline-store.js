@@ -635,10 +635,12 @@
                         envelope.fence = fenceOf(held);
                         if (held && held.sweeps) envelope.sweeps = held.sweeps;
                     } else {
-                        /* A merge keeps the clock of the content it builds on. */
+                        /* A merge or a patch keeps the clock of the content it
+                         * builds on: the fields it did not change are that old. */
                         const base = op.type === 'merge' && live(held) ? held : null;
                         if (op.type === 'merge') envelope.readStart = base ? base.readStart || null : null;
-                        envelope.readClock = base ? (isClock(base.readClock) ? base.readClock : null) : clock;
+                        envelope.readClock = base ? (isClock(base.readClock) ? base.readClock : null)
+                            : op.readClock !== undefined ? op.readClock : clock;
                         if (op.sweep) envelope.sweeps = chained(held && held.sweeps, op.sweep, fenceOf(held), clock);
                         envelope.fence = clock;
                     }
@@ -797,8 +799,14 @@
          * Every other write is unconditional. A value an acknowledgement
          * produced MUST reach the cache: a skipped write would let its
          * operation retire with the cache unchanged. */
-        function putEntity(kind, id, value, sourceRevision, readOrder, serverRead) {
-            return commitOne(entityPut(kind, id, value, sourceRevision, readOrder, serverRead), false);
+        /* `basis`, when given, is the cached envelope `value` was patched from. */
+        function patchedFrom(op, basis) {
+            if (basis) op.readClock = isClock(basis.readClock) ? basis.readClock : null;
+            return op;
+        }
+
+        function putEntity(kind, id, value, sourceRevision, readOrder, serverRead, basis) {
+            return commitOne(patchedFrom(entityPut(kind, id, value, sourceRevision, readOrder, serverRead), basis), false);
         }
 
         /**
@@ -1030,9 +1038,9 @@
                     });
                 },
 
-                putEntity(kind, id, value, sourceRevision, readOrder) {
+                putEntity(kind, id, value, sourceRevision, readOrder, _serverRead, basis) {
                     open();
-                    const op = entityPut(kind, id, value, sourceRevision, readOrder, null);
+                    const op = patchedFrom(entityPut(kind, id, value, sourceRevision, readOrder, null), basis);
                     return buffer(entityName(kind, id), op, op.envelope);
                 },
 
@@ -1042,7 +1050,7 @@
                     return api.getEntity(kind, id).then(function (held) {
                         const next = merge(held ? held.value : null);
                         if (next == null) return true;
-                        const op = entityPut(kind, id, next, '', readOrder, null);
+                        const op = patchedFrom(entityPut(kind, id, next, '', readOrder, null), held);
                         op.envelope.readStart = held ? held.readStart || null : null;
                         return buffer(entityName(kind, id), op, op.envelope);
                     });

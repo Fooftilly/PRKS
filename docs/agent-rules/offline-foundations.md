@@ -142,10 +142,14 @@ a check with a write.
   on its own (`afterCommit(fn, otherwise)`).
 - An in-memory fence that an attempt set stays until an attempt of the same
   ACK commits (`afterCommit(fn, otherwise, release)`). An ACK that gives up
-  keeps its fences by `op_id`, and its replay lifts them when it commits.
+  keeps its fences by `op_id`, and its replay lifts them when it commits,
+  also after an attempt that threw. A release lifts only its own fence: a
+  later block of the key takes it over.
 - A superseded ACK keeps the newer state. A body cached from a read that
   began before that state was stored is dropped (`readClock` <
-  state `version`, `dropBodyOlderThanState`).
+  state `version`, `dropBodyOlderThanState`). A patch keeps the read clock
+  of the body it patched (`putEntity(..., basis)`): its other fields are
+  that old.
 - A handler MUST NOT call a function outside `cacheScope` that reaches the
   page's store, except through `afterCommit`
   (`test_ack_handlers_reach_the_cache_only_through_their_unit`).

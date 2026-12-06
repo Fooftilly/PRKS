@@ -276,6 +276,9 @@
         const entityCoherence = new Map();
         /** @type {Set<string>} */
         const ineligibleEntities = new Set();
+        /** The ACK fence that last blocked a key, while no other block replaced it.
+         * @type {Map<string, object>} */
+        const entityFenceOwners = new Map();
         // A sweep of a whole kind (`dropStaleKinds`) stales records this
         // device cannot name. Every key of the kind is at least at its
         // floor, so a read started before the sweep cannot publish after
@@ -1063,14 +1066,15 @@
              * @param {number} coherenceToken
              * @param {PrksSyncOrder | null} [readOrder]
              * @param {PrksServerRead} [serverRead] only for the answer of a server GET
+             * @param {{ readonly readClock?: number | null } | null} [basis] the cached envelope `value` patches
              * @returns {Promise<boolean>}
              */
-            function cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrder, serverRead) {
+            function cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrder, serverRead, basis) {
                 if (value == null || !store || typeof store.putEntity !== 'function') return Promise.resolve(false);
                 const key = entityKey(kind, id);
                 if (coherenceToken !== currentEntityGeneration(kind, id)) return Promise.resolve(false);
                 try {
-                    return Promise.resolve(store.putEntity(kind, id, value, coherenceToken, readOrder || null, serverRead)).then(function (ok) {
+                    return Promise.resolve(store.putEntity(kind, id, value, coherenceToken, readOrder || null, serverRead, basis)).then(function (ok) {
                         if (!ok || coherenceToken !== currentEntityGeneration(kind, id)) return false;
                         afterCommit(function () {
                             if (coherenceToken === currentEntityGeneration(kind, id)) ineligibleEntities.delete(key);
@@ -3771,7 +3775,7 @@
                 if (!value) return true;
                 const next = mutate(value);
                 if (next === null) return true;
-                return cacheEntityIfCurrent(kind, id, next, token, readOrderOf(snapshot));
+                return cacheEntityIfCurrent(kind, id, next, token, readOrderOf(snapshot), undefined, snapshot);
             }
 
             /** Patch a cached record that carries no revision for the acknowledged
@@ -3807,7 +3811,7 @@
                 const next = mutate(value);
                 if (next === null) return true;
                 if (next === UNSTATED_PATCH) return dropUnprovenEntity(kind, id);
-                return cacheEntityIfCurrent(kind, id, next, token, readOrderOf(snapshot));
+                return cacheEntityIfCurrent(kind, id, next, token, readOrderOf(snapshot), undefined, snapshot);
             }
 
             /** The list form of patchProvenEntity: one cached list snapshot whose
@@ -4282,11 +4286,14 @@
              */
             function fenceEntity(kind, id) {
                 const key = entityKey(kind, id);
-                const next = currentEntityGeneration(kind, id) + 1;
-                entityCoherence.set(key, next);
+                entityCoherence.set(key, currentEntityGeneration(kind, id) + 1);
                 ineligibleEntities.add(key);
+                const owner = {};
+                entityFenceOwners.set(key, owner);
                 afterCommit(function () {}, null, function () {
-                    if (currentEntityGeneration(kind, id) === next) ineligibleEntities.delete(key);
+                    if (entityFenceOwners.get(key) !== owner) return;
+                    entityFenceOwners.delete(key);
+                    ineligibleEntities.delete(key);
                 });
             }
 
@@ -4399,6 +4406,7 @@
                 const next = currentEntityGeneration(kind, id) + 1;
                 entityCoherence.set(key, next);
                 ineligibleEntities.add(key);
+                entityFenceOwners.delete(key);
                 const sweep = SWEEP_PREFIX + (sweepCount += 1);
                 const before = entityInvalidation.get(key);
                 entityInvalidation.set(key, { generation: next, sweeps: (before ? before.sweeps : []).concat(sweep) });
@@ -4474,6 +4482,7 @@
                     if (!ok) return false;
                     if (domainCacheEligible(domain, domainToken)) return true;
                     ineligibleEntities.add(entityKey(kind, id));
+                    entityFenceOwners.delete(entityKey(kind, id));
                     void invalidateEntity(kind, id);
                     return false;
                 });
@@ -4849,48 +4858,55 @@
             };
             /** Domains this ACK's attempts swept without committing. @type {Set<string>} */
             const unswept = new Set();
-            for (let attempt = 0; attempt < ACK_UNIT_ATTEMPTS; attempt += 1) {
-                const unit = store.unit();
-                const before = new Set(unsweptDomains.keys());
-                /** @type {Array<() => void> | null} */
-                let dropped = [];
-                /** @type {Array<() => void>} */
-                const releases = [];
-                const scope = cacheScope(unit, function (fn, otherwise, release) {
-                    unit.afterCommit(fn);
-                    if (release) {
-                        if (dropped) releases.push(release);
-                        else if (!committed) abandoned.push(release);
+            try {
+                for (let attempt = 0; attempt < ACK_UNIT_ATTEMPTS; attempt += 1) {
+                    const unit = store.unit();
+                    const before = new Set(unsweptDomains.keys());
+                    /** @type {Array<() => void> | null} */
+                    let dropped = [];
+                    /** @type {Array<() => void>} */
+                    const releases = [];
+                    const scope = cacheScope(unit, function (fn, otherwise, release) {
+                        unit.afterCommit(fn);
+                        if (release) {
+                            if (dropped) releases.push(release);
+                            else if (!committed) abandoned.push(release);
+                        }
+                        if (!otherwise) return;
+                        if (dropped) dropped.push(otherwise);
+                        else if (!committed) otherwise();
+                    });
+                    let committed = false;
+                    let outcome = 'failed';
+                    try {
+                        if (await reconcile(scope) === true) outcome = await unit.commit();
+                    } finally {
+                        committed = outcome === 'committed';
+                        const queued = dropped || [];
+                        dropped = null;
+                        if (!committed) {
+                            queued.forEach(function (fn) { fn(); });
+                            abandoned.push(...releases);
+                            unsweptDomains.forEach(function (_spec, domain) {
+                                if (!before.has(domain)) unswept.add(domain);
+                            });
+                        }
                     }
-                    if (!otherwise) return;
-                    if (dropped) dropped.push(otherwise);
-                    else if (!committed) otherwise();
-                });
-                let committed = false;
-                let outcome = 'failed';
-                try {
-                    if (await reconcile(scope) === true) outcome = await unit.commit();
-                } finally {
-                    committed = outcome === 'committed';
-                    const queued = dropped || [];
-                    dropped = null;
-                    if (!committed) {
-                        queued.forEach(function (fn) { fn(); });
-                        abandoned.push(...releases);
-                        unsweptDomains.forEach(function (_spec, domain) {
-                            if (!before.has(domain)) unswept.add(domain);
-                        });
+                    if (committed) abandoned.splice(0).forEach(function (release) { release(); });
+                    /* A committed retry may no longer sweep what a conflicted attempt did. */
+                    if (outcome !== 'conflict') {
+                        /* A sweep of its own that does not commit keeps the
+                         * operation queued: its replay sweeps again. */
+                        await sweepUnswept();
+                        if (!committed) holdForReplay();
+                        return committed && !Array.from(unswept).some(domain => unsweptDomains.has(domain));
                     }
                 }
-                if (committed) abandoned.splice(0).forEach(function (release) { release(); });
-                /* A committed retry may no longer sweep what a conflicted attempt did. */
-                if (outcome !== 'conflict') {
-                    /* A sweep of its own that does not commit keeps the
-                     * operation queued: its replay sweeps again. */
-                    await sweepUnswept();
-                    if (!committed) holdForReplay();
-                    return committed && !Array.from(unswept).some(domain => unsweptDomains.has(domain));
-                }
+            } catch (error) {
+                /* A handler that threw is replayed like one that gave up. */
+                await sweepUnswept();
+                holdForReplay();
+                throw error;
             }
             await sweepUnswept();
             holdForReplay();

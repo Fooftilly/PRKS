@@ -76,7 +76,8 @@ interface PrksListEnvelope<T = unknown> {
 interface PrksOfflineStore {
   isAvailable(): Promise<boolean>
   getEntity<K extends string>(kind: K, id: string): Promise<PrksEntityEnvelope<PrksCachedEntity<K>> | null>
-  putEntity(kind: string, id: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, serverRead?: PrksServerRead): Promise<boolean>
+  /** `basis` is the cached envelope `value` was patched from; the write keeps its read clock. */
+  putEntity(kind: string, id: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, serverRead?: PrksServerRead, basis?: { readonly readClock?: number | null } | null): Promise<boolean>
   /** Writes `merge(held)` in the transaction that read `held`; null writes nothing. */
   updateEntity?<K extends string>(
     kind: K,
@@ -113,7 +114,7 @@ interface PrksCacheUnit {
   getEntity<K extends string>(kind: K, id: string): Promise<PrksEntityEnvelope<PrksCachedEntity<K>> | null>
   getEntitiesByKind<K extends string>(kind: K): Promise<PrksEntityEnvelope<PrksCachedEntity<K>>[] | null>
   getList<T = unknown>(listKey: string): Promise<PrksListEnvelope<T> | null>
-  putEntity(kind: string, id: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null): Promise<boolean>
+  putEntity(kind: string, id: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, serverRead?: PrksServerRead | null, basis?: { readonly readClock?: number | null } | null): Promise<boolean>
   updateEntity<K extends string>(
     kind: K,
     id: string,

@@ -19,6 +19,7 @@ require('../../frontend/js/folder-state.js');
 require('../../frontend/js/playlist-state.js');
 require('../../frontend/js/position-state.js');
 require('../../frontend/js/person-group-state.js');
+require('../../frontend/js/folder-tag-state.js');
 const readOrder = require('./lib/read_order.js');
 
 const FOLDER = 'F-1';
@@ -320,12 +321,75 @@ async function aReplayLiftsTheFencesOfAnAckThatGaveUp() {
     assert.ok(interleaved >= 2, 'every attempt conflicted');
     await storeRead(b, 'folder-state', FOLDER, moved(2));
     await storeRead(b, 'folder', FOLDER, { id: FOLDER, title: 'Folder', parent_id: 'F-B' });
+    const unit = a.cache.unit;
+    a.cache.unit = function () {
+        const scoped = unit.call(a.cache);
+        scoped.isAvailable = async () => { throw new Error('cache read failed'); };
+        return scoped;
+    };
+    await assert.rejects(a.offline.reconcileFolderField(ack, op), /cache read failed/, 'a replay that throws');
+    a.cache.unit = unit;
     assert.equal(await a.offline.reconcileFolderField(ack, op), true, 'the replay retires');
     assert.equal((await offlineValue(world, 'folder', FOLDER)).parent_id, 'F-B', 'a fresh tab serves it offline');
     a.offline.noteRequestFailure();
     const read = await a.offline.readThroughEntity('folder', FOLDER, '/api/folders/' + FOLDER,
         { preferCacheWhenOffline: true }).catch(() => null);
     assert.equal(read && read.source, 'cache', 'this tab serves it offline too');
+}
+
+/* The first attempt of a Folder tag ACK drops the detail it cannot prove and
+ * conflicts: another tab stores the tag at revision 2 and the detail. The
+ * retry bumps the detail's generation and exits as superseded. This tab
+ * MUST serve the detail offline again. */
+async function aSupersededRetryLiftsTheDropFence() {
+    readOrder.install();
+    const world = browser();
+    const [a, b] = [world.tab(), world.tab()];
+    const options = revision => ({ folder_id: FOLDER, assigned: [{ tag_id: 'T-1', relation_revision: revision }],
+        known_absent: {} });
+    await storeRead(a, 'folder-tag-options', FOLDER, { folder_id: FOLDER, assigned: [], known_absent: {} });
+    const op = readOrder.operation({ op_id: 'op-tag', payload: { tag_id: 'T-1', present: true } });
+    await storeRead(a, 'folder', FOLDER, { id: FOLDER, title: 'Folder', tags: [] });
+    let between = async () => {
+        await storeRead(b, 'folder-tag-options', FOLDER, options(2));
+        await storeRead(b, 'folder', FOLDER, { id: FOLDER, title: 'Folder', tags: [{ id: 'T-1', name: 'B' }] });
+    };
+    const unhook = afterCacheCall(a.cache, 'deleteEntity', async ([kind]) => {
+        const write = between;
+        if (kind !== 'folder' || !write) return;
+        between = null;
+        await write();
+    });
+    assert.equal(await a.offline.reconcileFolderTag({ code: 'ACKNOWLEDGED', folder_id: FOLDER, tag_id: 'T-1',
+        present: true, tag: { id: 'T-1', name: 'A' }, server_revision: 1 }, op), true, 'the superseded ACK retires');
+    unhook();
+    assert.equal(between, null, 'the first attempt dropped the detail and conflicted');
+    assert.equal((await offlineValue(world, 'folder', FOLDER)).tags[0].name, 'B', 'a fresh tab serves it offline');
+    a.offline.noteRequestFailure();
+    const read = await a.offline.readThroughEntity('folder', FOLDER, '/api/folders/' + FOLDER,
+        { preferCacheWhenOffline: true }).catch(() => null);
+    assert.equal(read && read.source, 'cache', 'this tab serves it offline too');
+}
+
+/* A title ACK patches the detail that a private-notes state of revision 2
+ * outdates. The patch keeps the detail's read clock, so a delayed
+ * private-notes ACK at revision 1 still drops the old notes. */
+async function aPatchKeepsTheBodysReadClock() {
+    readOrder.install();
+    const world = browser();
+    const a = world.tab();
+    await storeRead(a, 'folder', FOLDER, folderBody('old notes'));
+    const state = folderState(2);
+    state.fields.title = { revision: 0 };
+    await storeRead(a, 'folder-state', FOLDER, state);
+    const titled = readOrder.operation({ payload: { value: 'Renamed' } });
+    assert.equal(await a.offline.reconcileFolderField({ code: 'ACKNOWLEDGED', folder_id: FOLDER, field: 'title',
+        server_revision: 1, changed: true }, titled), true);
+    const patched = await a.cache.getEntity('folder', FOLDER);
+    assert.equal(patched && patched.value.title, 'Renamed', 'the title is patched');
+    const notes = readOrder.operation({ payload: { value: 'new notes' } });
+    assert.equal(await a.offline.reconcileFolderField(remindersAck(1), notes), true);
+    assert.equal(await a.cache.getEntity('folder', FOLDER), null, 'the old notes are dropped');
 }
 
 /* Both membership projections already hold the newer pair when a delayed
@@ -404,6 +468,8 @@ async function main() {
     await aFailedOutstandingSweepKeepsTheAckQueued();
     await aRetryLiftsTheFenceOfAnAttemptThatDidNotCommit();
     await aReplayLiftsTheFencesOfAnAckThatGaveUp();
+    await aSupersededRetryLiftsTheDropFence();
+    await aPatchKeepsTheBodysReadClock();
     await aSupersededMembershipAckLeavesHeldPairs();
     console.log('All ' + checks + ' ACK unit: ACK ordering checks passed');
 }
