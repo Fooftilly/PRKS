@@ -828,5 +828,5 @@ def _write(scope: LibraryScope, plan: MergePlan, outcome: Outcome) -> None:
 
 
 def _advance_all(scope: LibraryScope, scopes: list[tuple[str, str]]) -> None:
-    for scope_type, scope_id in revisions.lock_many(scope, scopes):
-        revisions.advance(scope, scope_type, scope_id)
+    revisions.lock_many(scope, scopes)
+    revisions.advance_many(scope, scopes)

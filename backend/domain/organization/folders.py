@@ -49,6 +49,7 @@ delete removes its Tag links without the Tags.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any, LiteralString, Optional
 
 from backend.domain.organization import folder_rules as rules
@@ -185,17 +186,23 @@ SELECT folder_id FROM prks.folder_files WHERE library_id = %(library_id)s AND wo
 _UNFILE_SQL: LiteralString = """
 DELETE FROM prks.folder_files WHERE library_id = %(library_id)s AND work_id = %(work_id)s
 """
-_FILE_SQL: LiteralString = """
-INSERT INTO prks.folder_files (library_id, work_id, folder_id)
-VALUES (%(library_id)s, %(work_id)s, %(folder_id)s)
-"""
 _FILE_NEW_SQL: LiteralString = """
 INSERT INTO prks.folder_files (library_id, work_id, folder_id)
 VALUES (%(library_id)s, %(work_id)s, %(folder_id)s)
 ON CONFLICT DO NOTHING
 """
-_TOUCH_WORK_SQL: LiteralString = """
-UPDATE prks.works SET updated_at = now() WHERE library_id = %(library_id)s AND id = %(work_id)s
+_WORK_FOLDERS_SQL: LiteralString = """
+SELECT work_id, folder_id FROM prks.folder_files WHERE library_id = %(library_id)s AND work_id = ANY(%(work_ids)s)
+"""
+_UNFILE_WORKS_SQL: LiteralString = """
+DELETE FROM prks.folder_files WHERE library_id = %(library_id)s AND work_id = ANY(%(work_ids)s)
+"""
+_FILE_WORKS_SQL: LiteralString = """
+INSERT INTO prks.folder_files (library_id, work_id, folder_id)
+SELECT %(library_id)s, w.id, %(folder_id)s FROM unnest(%(work_ids)s::text[]) AS w(id)
+"""
+_TOUCH_WORKS_SQL: LiteralString = """
+UPDATE prks.works SET updated_at = now() WHERE library_id = %(library_id)s AND id = ANY(%(work_ids)s)
 """
 _WORK_EXISTS_SQL: LiteralString = "SELECT 1 FROM prks.works WHERE library_id = %(library_id)s AND id = %(work_id)s"
 # Held like any filing target (``share``), so its delete waits for the filing.
@@ -524,28 +531,38 @@ def lock_work(scope: LibraryScope, work_id: str) -> bool:
     return links.lock_owner(scope, links.WORK, work_id)
 
 
-def set_work_folder(scope: LibraryScope, work_id: str, folder_id: Optional[str]) -> bool:
-    """``set_work_folder_on_conn``: file, move or clear (``""``); True when it changed.
+def set_works_folder(scope: LibraryScope, work_ids: Iterable[str], folder_id: Optional[str]) -> list[str]:
+    """File, move or clear (``""``) several Works; the ids of those that changed, sorted.
 
-    The caller holds the Work (:func:`lock_work`). The target Folder is held
+    The caller holds the Works (:func:`lock_work`). The target Folder is held
     ``FOR KEY SHARE``, so a Folder delete cannot pass between the check and
     the filing. Run it SERIALIZABLE (§7.1: ``folder_files`` is a peer table
     of the Work merge).
     """
     desired = ("" if folder_id is None else str(folder_id)).strip()
-    current = work_folder(scope, work_id)
-    if current == desired:
-        return False
+    ids = sorted(set(work_ids))
+    current = {str(row["work_id"]): str(row["folder_id"])
+               for row in scope.execute(_WORK_FOLDERS_SQL, {"work_ids": ids}).fetchall()}
+    changing = [work_id for work_id in ids if current.get(work_id, "") != desired]
+    if not changing:
+        return []
     if desired and not share(scope, desired):
         raise FolderRuleError("FOLDER_NOT_FOUND", "Folder not found.")
-    revisions.lock(scope, WORK_SCOPE_TYPE, work_id)
-    scope.execute(_UNFILE_SQL, {"work_id": work_id})
+    keys = [(WORK_SCOPE_TYPE, work_id) for work_id in changing]
+    revisions.lock_many(scope, keys)
+    params = {"work_ids": changing, "folder_id": desired}
+    scope.execute(_UNFILE_WORKS_SQL, params)
     if desired:
-        scope.execute(_FILE_SQL, {"work_id": work_id, "folder_id": desired})
-    revisions.advance(scope, WORK_SCOPE_TYPE, work_id)
+        scope.execute(_FILE_WORKS_SQL, params)
+    revisions.advance_many(scope, keys)
     # A cached Work detail embeds `folder_title`, and both Folders' counts move.
-    scope.execute(_TOUCH_WORK_SQL, {"work_id": work_id})
-    return True
+    scope.execute(_TOUCH_WORKS_SQL, params)
+    return changing
+
+
+def set_work_folder(scope: LibraryScope, work_id: str, folder_id: Optional[str]) -> bool:
+    """``set_work_folder_on_conn``: :func:`set_works_folder` for one Work; True when it changed."""
+    return bool(set_works_folder(scope, [work_id], folder_id))
 
 
 def apply_work_folder_operation(scope: LibraryScope, work_id: str, desired: str,

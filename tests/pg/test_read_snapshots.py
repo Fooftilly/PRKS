@@ -20,21 +20,14 @@ from backend.domain.works import work_commands
 from tests import acting_context, people_fixtures, works_fixtures
 from tests.pg.test_research_graph import GraphReadTestCase
 from tests.route_calls import call_route
+from tests.pg.statements import scoped_statements
 
 
 class SnapshotTestCase(GraphReadTestCase):
     writes = 0
 
     def statements(self, read: Callable[[], Any]) -> int:
-        real, count = LibraryScope.execute, [0]
-
-        def counted(scope: LibraryScope, query: Any, params: Any = None) -> Any:
-            count[0] += 1
-            return real(scope, query, params)
-
-        with mock.patch.object(LibraryScope, "execute", autospec=True, side_effect=counted):
-            read()
-        return count[0]
+        return len(scoped_statements(read)[1])
 
     def read_with_write(self, read: Callable[[], Any], write: Callable[[int], None], after: int) -> Any:
         """``read``'s answer with ``write`` committed after its statement number ``after``."""

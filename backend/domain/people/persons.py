@@ -375,8 +375,8 @@ def delete_person(scope: LibraryScope, person_id: str) -> tuple[bool, int]:
     # a base 0 read before the delete must be stale against a Person
     # recreated under the same id.
     field_scopes = [(SCOPE_TYPE, scope_id(person_id, field)) for field in rules.SYNCED_FIELDS]
-    for key in revisions.lock_many(scope, field_scopes):
-        revisions.advance(scope, *key)
+    revisions.lock_many(scope, field_scopes)
+    revisions.advance_many(scope, field_scopes)
     from backend.domain.objects import portraits
 
     portraits.forget(scope, person_id)  # the cached portrait's key is claimed, never deleted here

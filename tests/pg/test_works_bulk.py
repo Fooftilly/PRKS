@@ -17,11 +17,12 @@ from backend.domain.works.rules import PRKS_BULK_WORK_MAX, BulkWorkError
 from backend.domain.identity.authorization import AccessRefused, Refusal
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.organization import folders, links, tags
-from backend.domain.works import bulk, commands, metadata
+from backend.domain.works import bulk, commands, metadata, revisions
 from backend.domain.entity_ids import generate
 from tests import acting_context as facade_context
 from backend.sync import protocol
 from backend.sync.families import Environment
+from tests.pg.statements import scoped_statements
 from tests.pg.test_folders import FolderTestCase
 from tests.narrowing import require
 from backend.domain.identity.library_scope import library_query
@@ -236,31 +237,44 @@ class RefusalTests(BulkTestCase):
                                   tag_ids=[tag, "T-\x00"])
         self.assertEqual(self.snapshot(), before)
 
-    def test_a_failure_on_a_later_work_rolls_back_every_earlier_one(self) -> None:
+    def test_a_failure_after_the_writes_rolls_back_every_work(self) -> None:
         works = sorted(works_fixtures.add_work(self.db, self.ctx, self.storage, t, status="Paused") for t in "ABC")
         x, y = self.folder("X"), self.folder("Y")
         tag = self.tag("T")
         for work_id in works:
             folder_commands.move_work(self.db, self.ctx, work_id, x)
         before = self.snapshot()
-        writers = {"set_status": (metadata, "set_synced_field", {"status": "Completed"}),
-                   "move_folder": (folders, "set_work_folder", {"folder_id": y}),
-                   "add_tags": (links, "set_state", {"tag_ids": [tag]})}
-        for action, (module, name, body) in writers.items():
-            real = getattr(module, name)
-            calls: list[int] = []
+        real = revisions.advance_many
+        for action, body in (("set_status", {"status": "Completed"}), ("move_folder", {"folder_id": y}),
+                             ("add_tags", {"tag_ids": [tag]})):
+            advanced: list[int] = []
 
-            def failing(*args: Any, real: Any = real, calls: list[int] = calls) -> Any:
-                calls.append(1)
-                if len(calls) == 3:
-                    raise RuntimeError("injected")
-                return real(*args)
+            def failing(scope: Any, keys: Any, advanced: list[int] = advanced) -> Any:
+                advanced.append(len(real(scope, keys)))
+                raise RuntimeError("injected")
 
-            with self.subTest(action=action), mock.patch.object(module, name, side_effect=failing):
+            with self.subTest(action=action), mock.patch.object(revisions, "advance_many", side_effect=failing):
                 with self.assertRaises(RuntimeError):
                     self.bulk(action, works, **body)
-                self.assertEqual(len(calls), 3)  # two Works were changed before the failure
+                self.assertEqual(advanced, [3])  # every Work was written before the failure
             self.assertEqual(self.snapshot(), before)
+
+
+class StatementCountTests(BulkTestCase):
+    def test_the_statement_count_does_not_grow_with_the_works_or_tags(self) -> None:
+        def counts(size: int) -> list[int]:
+            works = [works_fixtures.add_work(self.db, self.ctx, self.storage, "W%d %d" % (size, i), status="Paused")
+                     for i in range(size)]
+            tag_ids = [self.tag("T%d %d" % (size, i)) for i in range(size)]
+            folder = self.folder("F%d" % size)
+            seen = []
+            for action, body in (("set_status", {"status": "Completed"}), ("move_folder", {"folder_id": folder}),
+                                 ("add_tags", {"tag_ids": tag_ids}), ("add_tags", {"tag_ids": tag_ids}),
+                                 ("remove_tags", {"tag_ids": tag_ids})):
+                seen.append(len(scoped_statements(lambda: self.bulk(action, works, **body))[1]))
+            return seen
+
+        self.assertEqual(counts(2), counts(7))
 
 
 class IsolationAndRoleTests(BulkTestCase):

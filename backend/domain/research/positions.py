@@ -249,8 +249,7 @@ def delete(scope: LibraryScope, position_id: str) -> tuple[bool, Optional[str]]:
     # recreated Position starts from: ensured here, it advances with the rest.
     locked = revisions.lock_many(scope, [(FIELD_SCOPE_TYPE, rules.scope_key(position_id, field))
                                          for field in rules.FIELDS])
-    for scope_type, scope_id in locked:
-        revisions.advance(scope, scope_type, scope_id)
+    revisions.advance_many(scope, locked)
     scope.execute(_DELETE_SQL, {"position_id": position_id})
     return True, None
 

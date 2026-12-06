@@ -295,24 +295,29 @@ def describe(scope: LibraryScope, plan: PersonMergePlan) -> dict[str, Any]:
 # -- the merge --------------------------------------------------------------------
 
 
-_FILL_CREDIT: LiteralString = """
-UPDATE prks.roles SET credit_name = %(credit_name)s
-WHERE library_id = %(library_id)s AND person_id = %(target)s AND work_id = %(work_id)s
-  AND role_type = %(role_type)s AND manifestation_id IS NOT DISTINCT FROM %(manifestation_id)s
+_FILL_CREDITS: LiteralString = """
+UPDATE prks.roles AS r SET credit_name = k.credit_name
+FROM unnest(%(work_ids)s::text[], %(role_types)s::text[], %(manifestation_ids)s::text[],
+            %(credit_names)s::text[]) AS k(work_id, role_type, manifestation_id, credit_name)
+WHERE r.library_id = %(library_id)s AND r.person_id = %(target)s AND r.work_id = k.work_id
+  AND r.role_type = k.role_type AND r.manifestation_id IS NOT DISTINCT FROM k.manifestation_id
 """
-_DROP_SHARED_CREDIT: LiteralString = """
-DELETE FROM prks.roles
-WHERE library_id = %(library_id)s AND person_id = %(source)s AND work_id = %(work_id)s
-  AND role_type = %(role_type)s AND manifestation_id IS NOT DISTINCT FROM %(manifestation_id)s
+_DROP_SHARED_CREDITS: LiteralString = """
+DELETE FROM prks.roles AS r
+USING unnest(%(work_ids)s::text[], %(role_types)s::text[], %(manifestation_ids)s::text[])
+      AS k(work_id, role_type, manifestation_id)
+WHERE r.library_id = %(library_id)s AND r.person_id = %(source)s AND r.work_id = k.work_id
+  AND r.role_type = k.role_type AND r.manifestation_id IS NOT DISTINCT FROM k.manifestation_id
 """
 _MOVE_CREDITS: LiteralString = """
 UPDATE prks.roles SET person_id = %(target)s
 WHERE library_id = %(library_id)s AND person_id = %(source)s
 """
-_DROP_SHARED_DRAFT_ROLE: LiteralString = """
-DELETE FROM prks.processing_item_roles
-WHERE library_id = %(library_id)s AND item_id = %(item_id)s AND person_id = %(source)s
-  AND role_type = %(role_type)s
+_DROP_SHARED_DRAFT_ROLES: LiteralString = """
+DELETE FROM prks.processing_item_roles AS r
+USING unnest(%(item_ids)s::text[], %(role_types)s::text[]) AS k(item_id, role_type)
+WHERE r.library_id = %(library_id)s AND r.person_id = %(source)s AND r.item_id = k.item_id
+  AND r.role_type = k.role_type
 """
 _MOVE_DRAFT_ROLES: LiteralString = """
 UPDATE prks.processing_item_roles SET person_id = %(target)s
@@ -341,9 +346,14 @@ def apply(scope: LibraryScope, source_id: str, target_id: str, plan_token: str,
     return {**pair, "credits_moved": len(found.credits_moved)}
 
 
+def _credit_keys(credits: list[Credit]) -> dict[str, list[Any]]:
+    return {"work_ids": [c.work_id for c in credits], "role_types": [c.role_type for c in credits],
+            "manifestation_ids": [c.manifestation_id for c in credits]}
+
+
 def _advance_all(scope: LibraryScope, scopes: list[tuple[str, str]]) -> None:
-    for scope_type, scope_id in revisions.lock_many(scope, scopes):
-        revisions.advance(scope, scope_type, scope_id)
+    revisions.lock_many(scope, scopes)
+    revisions.advance_many(scope, scopes)
 
 
 def _write(scope: LibraryScope, plan: PersonMergePlan) -> None:
@@ -353,21 +363,21 @@ def _write(scope: LibraryScope, plan: PersonMergePlan) -> None:
     pair = {"source": source, "target": target}
     lifecycle.mark_merged(scope, source, target)
     # Credits: a shared one stays the target's; the rest are re-pointed.
-    for twin, credit_name in plan.credit_fills:
-        scope.execute(_FILL_CREDIT, {**pair, "work_id": twin.work_id, "role_type": twin.role_type,
-                                     "manifestation_id": twin.manifestation_id, "credit_name": credit_name})
-    for credit, _ in plan.credits_shared:
-        scope.execute(_DROP_SHARED_CREDIT, {**pair, "work_id": credit.work_id, "role_type": credit.role_type,
-                                            "manifestation_id": credit.manifestation_id})
+    if plan.credit_fills:
+        scope.execute(_FILL_CREDITS, {**pair, **_credit_keys([twin for twin, _ in plan.credit_fills]),
+                                      "credit_names": [name for _, name in plan.credit_fills]})
+    if plan.credits_shared:
+        scope.execute(_DROP_SHARED_CREDITS, {**pair, **_credit_keys([mine for mine, _ in plan.credits_shared])})
     scope.execute(_MOVE_CREDITS, pair)
     _advance_all(scope, [c.role(target).revision_scope() for c in plan.credits_moved]
                  + [twin.role(target).revision_scope() for twin, _ in plan.credit_fills])
     for group_id in plan.groups_added:
         groups.set_member(scope, group_id, target, True)
     if plan.drafts:
-        for item_id, role_type, on_target in plan.drafts:
-            if on_target:
-                scope.execute(_DROP_SHARED_DRAFT_ROLE, {**pair, "item_id": item_id, "role_type": role_type})
+        shared = [(item_id, role_type) for item_id, role_type, on_target in plan.drafts if on_target]
+        if shared:
+            scope.execute(_DROP_SHARED_DRAFT_ROLES, {**pair, "item_ids": [item for item, _ in shared],
+                                                     "role_types": [role for _, role in shared]})
         scope.execute(_MOVE_DRAFT_ROLES, pair)
         scope.execute(_BUMP_ITEMS, {"ids": sorted({item for item, _, _ in plan.drafts})})
     for name, value in plan.filled:

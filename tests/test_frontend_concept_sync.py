@@ -180,7 +180,7 @@ class ConceptSyncFrontendTests(unittest.TestCase):
         body = self.domain_function('set_parents')
         self.assertIn('moved = present ^ set(wanted)', body)
         self.assertIn('(PARENTS_SCOPE_TYPE, other) for other in moved | {concept_id}', body)
-        self.assertIn('revisions.advance(scope, scope_type, scope_id)', body)
+        self.assertIn('revisions.advance_many(scope, locked)', body)
 
     def test_a_parent_created_here_is_waited_for(self):
         at = self.store.index('function setConceptParents(')

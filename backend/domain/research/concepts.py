@@ -591,8 +591,7 @@ def set_parents(scope: LibraryScope, concept_id: str, raw_parent_ids: Sequence[A
     params = {"concept_id": concept_id, "parent_ids": wanted}
     scope.execute(_UNLINK_PARENTS_SQL, params)
     scope.execute(_LINK_PARENTS_SQL, params)
-    for scope_type, scope_id in locked:
-        revisions.advance(scope, scope_type, scope_id)
+    revisions.advance_many(scope, locked)
     return True, locked[(PARENTS_SCOPE_TYPE, concept_id)] + 1
 
 
@@ -728,8 +727,7 @@ def delete(scope: LibraryScope, concept_id: str) -> tuple[bool, Optional[str]]:
     # recreated Concept starts from: ensured here, it advances with the rest.
     locked = revisions.lock_many(scope, owned + [(PARENTS_SCOPE_TYPE, other) for other in related])
     scope.execute(_UNLINK_ALL_SQL, params)
-    for scope_type, scope_id in locked:
-        revisions.advance(scope, scope_type, scope_id)
+    revisions.advance_many(scope, locked)
     scope.execute(_DELETE_SQL, params)
     return True, None
 

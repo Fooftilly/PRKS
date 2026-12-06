@@ -20,6 +20,7 @@ from backend.domain.works import commands
 from backend.domain.entity_ids import generate
 from tests import acting_context as facade_context
 from backend.domain.organization.playlist_rules import PlaylistRuleError, scope_key
+from tests.pg.statements import scoped_statements
 from tests.pg.test_tags import OrganizationTestCase
 from backend.web.etags import etag_for_representation
 from tests.narrowing import require
@@ -221,6 +222,13 @@ class DeleteTests(PlaylistTestCase):
         # A Playlist created again under the id starts from the tombstones.
         self.run_command(lambda scope: playlists.insert(scope, playlist_id, "Again"))
         self.assertEqual(self.state(playlist_id), ({"description": 1, "original_url": 1, "title": 2}, 3))
+
+    def test_a_delete_does_not_grow_with_the_members(self) -> None:
+        def count(size: int) -> int:
+            playlist_id = self.add("P%d" % size, *self.works(*("W%d %d" % (size, i) for i in range(size))))
+            return len(scoped_statements(partial(playlist_commands.delete, self.db, self.ctx, playlist_id))[1])
+
+        self.assertEqual(count(2), count(7))
 
     def test_a_work_delete_leaves_its_playlist_and_advances_its_order(self) -> None:
         member, kept, never = self.works("Member", "Kept", "Never")
