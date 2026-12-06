@@ -82,8 +82,12 @@ function card(n) { return \`<div class="card">\${n}</div><p class="x">Empty card
 el.textContent = '<Untitled>';
 document.createTextNode('<No title>');
 function empty() { return '<p class="x">Nothing yet</p>'; }
+prksAlertMessage('<Unnamed>');
+prksConfirmDialog({ title: '<Draft>', message: '<No title>', messageHtml: '<strong>Keep</strong> it' });
 `
-    expect(texts(scanner.scanScript(js, { fileName: 'x.js' }))).toEqual(['<Untitled>', '<No title>', 'Nothing yet'])
+    expect(texts(scanner.scanScript(js, { fileName: 'x.js' }))).toEqual([
+      '<Untitled>', '<No title>', 'Nothing yet', '<Unnamed>', '<Draft>', '<No title>', 'Keep', 'it',
+    ])
   })
 
   it('read user-facing attributes in every HTML quoting form', () => {

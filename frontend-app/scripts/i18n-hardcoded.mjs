@@ -95,7 +95,6 @@ const USER_OBJECT_KEYS = new Set([
   'actionLabel',
 ])
 const DIALOG_CALL = /^(alert|confirm|prompt|prks\w*(Alert|Confirm|Prompt|Announce)\w*)$/
-const NATIVE_DIALOG = new Set(['alert', 'confirm', 'prompt'])
 const MARKUP = /<\/?[a-z][a-z0-9-]*[\s>/]/i
 const HTML_ATTRIBUTE = /\b(title|aria-label|aria-description|placeholder|alt)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g
 
@@ -162,6 +161,21 @@ export function scanScript(text, { fileName = 'x.ts', lineOffset = 0, fullText =
       if (isUserText(piece, { prose: markup })) findings.push({ line: line + 1, text: piece.replace(/\s+/g, ' ').trim() })
     }
   }
+  const dialogOptions = new Set()
+  /** Dialogs show text; only the `messageHtml` option is markup. */
+  function dialogArgument(arg) {
+    if (!ts.isObjectLiteralExpression(arg)) {
+      for (const piece of literalPieces(arg)) report(piece.node, piece.text, false)
+      return
+    }
+    for (const prop of arg.properties) {
+      if (!ts.isPropertyAssignment(prop) || !(ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name))) continue
+      const key = prop.name.text
+      if (key !== 'messageHtml' && !USER_OBJECT_KEYS.has(key)) continue
+      dialogOptions.add(prop)
+      for (const piece of literalPieces(prop.initializer)) report(piece.node, piece.text, key === 'messageHtml')
+    }
+  }
   function visit(node) {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(node.left)) {
       const name = node.left.name.text
@@ -176,13 +190,14 @@ export function scanScript(text, { fileName = 'x.ts', lineOffset = 0, fullText =
         for (const piece of literalPieces(second)) report(piece.node, piece.text, false)
       } else if (name === 'insertAdjacentHTML') {
         for (const piece of literalPieces(second)) report(piece.node, piece.text, true)
-      } else if (name === 'createTextNode' || DIALOG_CALL.test(name)) {
-        const html = name === 'createTextNode' || NATIVE_DIALOG.has(name) ? false : null
-        for (const arg of node.arguments) for (const piece of literalPieces(arg)) report(piece.node, piece.text, html)
+      } else if (name === 'createTextNode') {
+        for (const arg of node.arguments) for (const piece of literalPieces(arg)) report(piece.node, piece.text, false)
+      } else if (DIALOG_CALL.test(name)) {
+        for (const arg of node.arguments) dialogArgument(arg)
       }
     } else if (ts.isReturnStatement(node) && node.expression) {
       for (const piece of literalPieces(node.expression)) report(piece.node, piece.text, null)
-    } else if (ts.isPropertyAssignment(node) && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) && USER_OBJECT_KEYS.has(node.name.text)) {
+    } else if (ts.isPropertyAssignment(node) && !dialogOptions.has(node) && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) && USER_OBJECT_KEYS.has(node.name.text)) {
       for (const piece of literalPieces(node.initializer)) report(piece.node, piece.text, null)
     }
     ts.forEachChild(node, visit)
