@@ -205,9 +205,10 @@ export interface IdbApi {
   wrap: typeof wrap
 }
 
-function errorFromTransaction(tx: Tx): RecoveryStoreError {
-  const name = tx.error && tx.error.name
-  if (name === 'QuotaExceededError') return new RecoveryStoreError('quota', 'Recovery storage is full.')
+/** A request can fail with the quota error before the transaction records one. */
+function errorFromTransaction(tx: Tx, cause?: unknown): RecoveryStoreError {
+  const names = [tx.error?.name, (cause as { name?: unknown } | null | undefined)?.name]
+  if (names.includes('QuotaExceededError')) return new RecoveryStoreError('quota', 'Recovery storage is full.')
   return new RecoveryStoreError('aborted', 'The recovery write was rolled back.')
 }
 
@@ -354,19 +355,19 @@ export function createRecoveryStore(options: RecoveryStoreOptions): RecoveryStor
     let value: T
     try {
       value = await fn(tx)
-    } catch {
+    } catch (cause) {
       try {
         tx.abort()
       } catch {
         /* already finished */
       }
       await tx.done.catch(() => {})
-      throw errorFromTransaction(tx)
+      throw errorFromTransaction(tx, cause)
     }
     try {
       await tx.done
-    } catch {
-      throw errorFromTransaction(tx)
+    } catch (cause) {
+      throw errorFromTransaction(tx, cause)
     }
     return value
   }

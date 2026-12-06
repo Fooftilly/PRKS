@@ -5,7 +5,8 @@
  * database in creation order, which is what real IndexedDB guarantees for
  * overlapping readwrite scopes and what compare-and-set depends on. Writes are
  * staged and applied only at commit; `failCommits` aborts with a
- * QuotaExceededError after the requests succeeded. `rejectOptions` makes
+ * QuotaExceededError after the requests succeeded; `failPuts` fails a put
+ * request itself with one and leaves the abort to the caller. `rejectOptions` makes
  * `transaction()` throw when given an options argument (no durability support).
  */
 
@@ -23,6 +24,7 @@ export interface FakeIdbControls {
   /** Every transaction() call: mode and the options argument, if any. */
   log: Array<{ mode: string; options: unknown }>
   failCommits: number
+  failPuts: number
   rejectOptions: boolean
   openFails: boolean
   /** Opens fire `blocked` and never succeed. */
@@ -158,12 +160,17 @@ class FakeTx extends EventTarget {
   objectStore(name: string) {
     const def = this.db.stores.get(name)
     if (!def || !this.names.includes(name)) throw new Error('No such store ' + name)
-    const request = (fn: (rows: Map<string, Row>) => unknown) => {
+    const request = (fn: (rows: Map<string, Row>) => unknown, failure?: { name: string }) => {
       const req = new FakeRequest()
       this.pending += 1
       const run = () =>
         tick(() => {
           if (this.done) return
+          if (failure) {
+            req.error = failure
+            fire(req, 'error')
+            return
+          }
           req.result = fn(this.staged.get(name) as Map<string, Row>)
           this.pending -= 1
           fire(req, 'success')
@@ -182,10 +189,15 @@ class FakeTx extends EventTarget {
       put: (value) => {
         writable()
         const copy = structuredClone(value)
+        let failure: { name: string } | undefined
+        if (this.db.controls.failPuts > 0) {
+          this.db.controls.failPuts -= 1
+          failure = { name: 'QuotaExceededError' }
+        }
         return request((rows) => {
           rows.set(String(copy[def.keyPath]), copy)
           return copy[def.keyPath]
-        })
+        }, failure)
       },
       delete: (key) => {
         writable()
@@ -234,6 +246,7 @@ export function createFakeIdb(): FakeIdbControls {
     factory: null as unknown as IDBFactory,
     log: [],
     failCommits: 0,
+    failPuts: 0,
     rejectOptions: false,
     openFails: false,
     openBlocked: false,

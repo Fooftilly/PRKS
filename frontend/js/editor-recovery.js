@@ -272,8 +272,9 @@ var prksEditorRecovery = (function(exports) {
 			return false;
 		}
 	}
-	function errorFromTransaction(tx) {
-		if ((tx.error && tx.error.name) === "QuotaExceededError") return new RecoveryStoreError("quota", "Recovery storage is full.");
+	/** A request can fail with the quota error before the transaction records one. */
+	function errorFromTransaction(tx, cause) {
+		if ([tx.error?.name, cause?.name].includes("QuotaExceededError")) return new RecoveryStoreError("quota", "Recovery storage is full.");
 		return new RecoveryStoreError("aborted", "The recovery write was rolled back.");
 	}
 	function clonePipeline(pipeline) {
@@ -398,17 +399,17 @@ var prksEditorRecovery = (function(exports) {
 			let value;
 			try {
 				value = await fn(tx);
-			} catch {
+			} catch (cause) {
 				try {
 					tx.abort();
 				} catch {}
 				await tx.done.catch(() => {});
-				throw errorFromTransaction(tx);
+				throw errorFromTransaction(tx, cause);
 			}
 			try {
 				await tx.done;
-			} catch {
-				throw errorFromTransaction(tx);
+			} catch (cause) {
+				throw errorFromTransaction(tx, cause);
 			}
 			return value;
 		}

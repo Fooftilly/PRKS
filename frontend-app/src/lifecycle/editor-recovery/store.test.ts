@@ -77,6 +77,19 @@ describe('recovery store', () => {
     expect(await store.getBody('d-a')).toMatchObject({ generation: 1, body: 'body one' })
   })
 
+  it('reports quota when a put request itself fails, keeps the old rows and commits the next attempt', async () => {
+    const { idb, store } = setup()
+    await seed(store)
+    idb.failPuts = 1
+    await expect(store.writeGeneration({ draftId: 'd-a', pageInstanceId: 'p-a', generation: 2, body: 'lost' })).rejects.toMatchObject({
+      code: 'quota',
+    })
+    expect((await store.get('d-a'))?.generation).toBe(1)
+    expect(await store.getBody('d-a')).toMatchObject({ generation: 1, body: 'body one' })
+    expect(await store.writeGeneration({ draftId: 'd-a', pageInstanceId: 'p-a', generation: 2, body: 'kept' })).toBe('ok')
+    expect(await store.getBody('d-a')).toMatchObject({ generation: 2, body: 'kept' })
+  })
+
   it('rolls back every request and reports aborted when a check throws mid-transaction', async () => {
     let fail = false
     const { idb, store } = setup({
