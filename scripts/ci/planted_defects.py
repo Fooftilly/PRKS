@@ -58,6 +58,7 @@ _REPLACE = "backend/domain/objects/replace.py"
 _RESTORE_CONTRACT = "tests.pg.test_restore_equivalence_contract"
 _RESTORE = "backend/domain/maintenance/restore.py"
 _QUEUE = "backend/jobs/queue.py"
+_QUEUE_TESTS = "tests.pg.test_jobs_queue"
 _CONSISTENCY = "backend/domain/maintenance/consistency.py"
 _CONSISTENCY_TESTS = "tests.pg.test_library_consistency"
 _NEVER = "if False:"
@@ -76,7 +77,8 @@ DEFECTS: tuple[Defect, ...] = (
     Defect("auth-worker-any-lease", _AUTH, "   AND lease_id = %(lease_id)s\n", "",
            "tests.pg.test_authorization", high_risk=True),
     Defect("auth-worker-not-running", _AUTH, "   AND state = 'running'\n", "",
-           "tests.pg.test_authorization"),
+           "tests.pg.test_authorization",
+           equivalent="equivalent: the jobs_lease constraint lets only a running job hold a lease"),
     Defect("auth-worker-any-library", _AUTH,
            "   AND library_id IS NOT DISTINCT FROM %(library_id)s\n", "",
            "tests.pg.test_authorization", high_risk=True),
@@ -269,6 +271,27 @@ DEFECTS: tuple[Defect, ...] = (
     Defect("credit-search-not-refreshed", _ROLES,
            "    search_refresh.refresh_work_search(scope, [role.work_id])\n", "",
            _INTERACTIONS),
+    # -- the job row: its lease, claim count and end time agree with its state --
+    Defect("job-succeeded-keeps-lease", _QUEUE,
+           "   SET state = 'succeeded', finished_at = now(), lease_id = NULL, locked_by = NULL,\n",
+           "   SET state = 'succeeded', finished_at = now(), locked_by = NULL,\n",
+           _QUEUE_TESTS, high_risk=True),
+    Defect("job-retry-keeps-end-time", _QUEUE,
+           "       finished_at = CASE WHEN cur.stale OR cur.exhausted OR cur.twin THEN now() ELSE NULL END,\n"
+           "       last_error = %(error)s,\n",
+           "       finished_at = now(),\n       last_error = %(error)s,\n",
+           _QUEUE_TESTS),
+    Defect("job-reaped-without-end-time", _QUEUE,
+           "       finished_at = now(), lease_id = NULL, locked_by = NULL, locked_until = NULL\n",
+           "       lease_id = NULL, locked_by = NULL, locked_until = NULL\n",
+           _QUEUE_TESTS),
+    Defect("job-release-below-zero-claims", _QUEUE,
+           "ELSE GREATEST(j.attempts - 1, 0) END", "ELSE j.attempts - 2 END",
+           _QUEUE_TESTS),
+    Defect("restore-cancel-keeps-lease", _RESTORE,
+           "UPDATE prks.jobs SET state = 'cancelled', lease_id = NULL, locked_by = NULL, locked_until = NULL,\n",
+           "UPDATE prks.jobs SET state = 'cancelled',\n",
+           "tests.pg.test_restore_commit", high_risk=True),
     # -- the consistency check: a job that corrects nothing makes nothing pending --
     Defect("consistency-spent-job-pending", _QUEUE,
            "((j.state = 'queued' AND j.attempts < j.max_attempts)", "((j.state = 'queued')",

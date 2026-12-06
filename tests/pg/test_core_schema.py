@@ -11,6 +11,8 @@ from tests.pg.harness import PostgresTestCase, fetch_one
 ROOT_ID = "SR-" + "a" * 32
 LIB = "LIB-" + "1" * 32
 USER = "U-" + "2" * 32
+RUNNING_COLUMNS = "state, attempts, lease_id, locked_by, locked_until"
+RUNNING_VALUES = "'running', 1, gen_random_uuid(), 'w', now()"
 
 
 class CoreSchemaTests(PostgresTestCase):
@@ -101,15 +103,58 @@ class CoreSchemaTests(PostgresTestCase):
             "VALUES (%s, 1, 'search.rebuild', 'all', %s)"
         )
         self.conn.execute(insert.encode(), (LIB, "queued"))
-        self.conn.execute(insert.encode(), (LIB, "running"))  # a running twin is allowed
+        self.conn.execute(  # a running twin is allowed
+            "INSERT INTO prks.jobs (library_id, library_epoch, kind, dedupe_key, " + RUNNING_COLUMNS + ") "
+            "VALUES (%s, 1, 'search.rebuild', 'all', " + RUNNING_VALUES + ")", (LIB,))
         self.refused(psycopg.errors.UniqueViolation, insert, (LIB, "queued"))
         self.refused(psycopg.errors.CheckViolation, insert, (LIB, "paused"))
 
     def test_one_running_job_per_singleton_key(self) -> None:
-        insert = "INSERT INTO prks.jobs (kind, singleton_key, state) VALUES ('objects.sweep', 'sweep', %s)"
-        self.conn.execute(insert.encode(), ("running",))
-        self.conn.execute(insert.encode(), ("queued",))
-        self.refused(psycopg.errors.UniqueViolation, insert, ("running",))
+        running = (
+            "INSERT INTO prks.jobs (kind, singleton_key, " + RUNNING_COLUMNS + ") "
+            "VALUES ('objects.sweep', 'sweep', " + RUNNING_VALUES + ")"
+        )
+        self.conn.execute(running.encode())
+        self.conn.execute("INSERT INTO prks.jobs (kind, singleton_key) VALUES ('objects.sweep', 'sweep')")
+        self.refused(psycopg.errors.UniqueViolation, running)
+
+    def test_job_columns_agree_with_the_state(self) -> None:
+        held = "gen_random_uuid(), 'w', now()"
+        insert = (
+            "INSERT INTO prks.jobs (kind, state, attempts, max_attempts, lease_id, locked_by, locked_until,"
+            " finished_at) VALUES ('test.kind', %s, %s, %s, {lease}, {finished})"
+        )
+        valid = [
+            (insert.format(lease="NULL, NULL, NULL", finished="NULL"), ("queued", 0, 3)),
+            (insert.format(lease="NULL, NULL, NULL", finished="NULL"), ("queued", 3, 3)),
+            (insert.format(lease=held, finished="NULL"), ("running", 1, 3)),
+            (insert.format(lease="NULL, NULL, NULL", finished="now()"), ("succeeded", 1, 3)),
+            (insert.format(lease="NULL, NULL, NULL", finished="now()"), ("failed", 3, 3)),
+            (insert.format(lease="NULL, NULL, NULL", finished="now()"), ("cancelled", 0, 3)),
+        ]
+        for statement, params in valid:
+            self.conn.execute(statement.encode(), params)
+        invalid = {
+            "running without a lease": (insert.format(lease="NULL, NULL, NULL", finished="NULL"), ("running", 1, 3)),
+            "running without a claim": (insert.format(lease=held, finished="NULL"), ("running", 0, 3)),
+            "running with an end": (insert.format(lease=held, finished="now()"), ("running", 1, 3)),
+            "queued with a lease": (insert.format(lease=held, finished="NULL"), ("queued", 0, 3)),
+            "queued with an end": (insert.format(lease="NULL, NULL, NULL", finished="now()"), ("queued", 0, 3)),
+            "ended with a lease": (insert.format(lease=held, finished="now()"), ("failed", 3, 3)),
+            "ended without an end": (insert.format(lease="NULL, NULL, NULL", finished="NULL"), ("succeeded", 1, 3)),
+            "succeeded without a claim": (insert.format(lease="NULL, NULL, NULL", finished="now()"), ("succeeded", 0, 3)),
+            "a lease without its worker": (
+                insert.format(lease="gen_random_uuid(), NULL, now()", finished="NULL"), ("running", 1, 3)),
+            "a lease without its end": (
+                insert.format(lease="gen_random_uuid(), 'w', NULL", finished="NULL"), ("running", 1, 3)),
+            "a worker without a lease": (insert.format(lease="NULL, 'w', NULL", finished="NULL"), ("queued", 0, 3)),
+            "more claims than allowed": (insert.format(lease="NULL, NULL, NULL", finished="NULL"), ("queued", 4, 3)),
+            "a negative claim count": (insert.format(lease="NULL, NULL, NULL", finished="NULL"), ("queued", -1, 3)),
+            "no claim allowed": (insert.format(lease="NULL, NULL, NULL", finished="NULL"), ("queued", 0, 0)),
+        }
+        for name, (statement, params) in invalid.items():
+            with self.subTest(name):
+                self.refused(psycopg.errors.CheckViolation, statement, params)
 
     def test_sync_ledger_references_device_user_and_library(self) -> None:
         self.library_and_owner()
