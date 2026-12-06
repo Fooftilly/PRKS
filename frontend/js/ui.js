@@ -2457,7 +2457,7 @@ function prksRememberUnsavedPrivateNote(family, ctx, session) {
      * leaves only when the pane takes it back or its exact text is saved.
      * The holds stay bounded by the entities with unsaved text, not by the
      * entities a pane visited. */
-    ctx.ui[family.holdsSlot][String(session.entityId)] = String(session.draftText || '');
+    ctx.ui[family.holdsSlot][String(session.entityId)] = String(session.text || '');
     if (!family.holdBasesSlot) return;
     if (!ctx.ui[family.holdBasesSlot]) ctx.ui[family.holdBasesSlot] = Object.create(null);
     /* The text keeps the base it was typed on: back on this entity, a newer
@@ -2497,10 +2497,9 @@ function prksReconcileSavedPrivateNote(family, ctx, settledSession, id, content)
     if (!current || current === settledSession) return;
     if (String(current.entityId) !== key || String(current.ownerTabId) !== String(ctx.tabId)) return;
     if (current.promise || current.editGeneration > (current.inheritedGeneration || 0)) return;
-    if (String(current.draftText) !== saved) return;
+    if (String(current.text) !== saved) return;
+    if (!window.prksNoteSave.adoptConfirmed(current, saved)) return;
     current.dirty = false;
-    current.state = 'committed';
-    current.saveError = false;
     /* A save may settle on the replaced generation after its successor was
      * mounted from an old Work GET. Transfer only the identical saved body's
      * base proof; later saves still conflict with foreign revisions. */
@@ -2542,27 +2541,24 @@ function prksEnsurePrivateNoteSession(family, ctx, id, initialText) {
     const priorCommitted = window.prksWorkPrivateNoteNeedsCommittedHandoff(
         family, existing, ctx, id, initialText, carried
     );
-    const session = {
+    const noteSave = window.prksNoteSave;
+    const save = priorCommitted ? noteSave.handOffNoteSave(existing)
+        : noteSave.createNoteSave(carried ? remembered.text : String(initialText == null ? '' : initialText));
+    if (carried) noteSave.restoreNote(save, remembered.text, 0, 'drafting');
+    /* The save fields belong to prksNoteSave; nothing else writes them. */
+    const session = Object.assign(save, {
         key: prksPrivateNoteSessionKey(family, ctx.tabId, id),
         entityType: family.entityType,
         entityId: String(id),
         ownerTabId: String(ctx.tabId),
         ownerGeneration: ctx.generation,
-        draftText: carried ? remembered.text : priorCommitted ? String(existing.draftText) : String(initialText == null ? '' : initialText),
-        editGeneration: 0,
-        saveSequence: priorCommitted ? existing.saveSequence : 0,
-        latestSaveToken: priorCommitted ? existing.latestSaveToken : 0,
-        latestSaveEditGeneration: 0,
-        settledSaveToken: priorCommitted ? existing.settledSaveToken : 0,
         settledOpId: priorCommitted ? existing.settledOpId : null,
         /* A locally saved draft remains tied to the base it was measured on.
          * Never let an edit of a carried value silently adopt the new route's
          * unrelated revision: that would overwrite a concurrent writer. */
         settledBase: priorCommitted ? Object.assign({}, existing.settledBase) : null,
         handoffBase: priorCommitted ? Object.assign({}, existing.settledBase) : null,
-        handoffText: priorCommitted ? String(existing.draftText) : null,
-        state: carried ? 'drafting' : 'committed',
-        saveError: false,
+        handoffText: priorCommitted ? String(existing.text) : null,
         dirty: carried,
         retired: false,
         promise: null,
@@ -2574,7 +2570,7 @@ function prksEnsurePrivateNoteSession(family, ctx, id, initialText) {
         editBase: carried ? remembered.base : null,
         statusKey: '',
         updatedAt: Date.now(),
-    };
+    });
     session[family.idField] = String(id);
     if (family.tracksOwnQueued) session.ownQueued = prksFolderInheritedOwnRow(ctx, id);
     ctx.ui[family.sessionSlot] = session;
@@ -2601,13 +2597,13 @@ function prksPrivateNoteText(family, ctx, id, serverText) {
         ? ctx.getResource('workNotesCanonical') : null;
     const stored = canonical && String(canonical.id) === String(id)
         ? String(canonical.private_notes == null ? '' : canonical.private_notes) : server;
-    if (session.state === 'committed' && !session.promise && session.draftText === stored) {
+    if (session.state === 'committed' && !session.promise && session.text === stored) {
         session.retired = true;
         const drop = prksPrivateNoteRecoveryHook(family, 'drop');
         if (drop) drop(session);
         return acknowledged;
     }
-    return session.draftText;
+    return session.text;
 }
 
 function prksWorkPrivateNoteText(ctx, entityId, serverText) {
@@ -2901,7 +2897,7 @@ function prksAdoptWorkPrivateNoteAfterDiscard(ctx, id, text, dueKey) {
     if (!work || String(work.id) !== id || !ctx.ui) return false;
     const session = ctx.ui[family.sessionSlot];
     if (session && String(session.entityId) === id && !session.retired) {
-        if (prksPrivateNoteUnsaved(session) || session.draftText !== text) return false;
+        if (prksPrivateNoteUnsaved(session) || session.text !== text) return false;
         session.retired = true;
         /* The discarded save proves no base for the next edit. */
         session.settledBase = null;
@@ -3025,7 +3021,7 @@ function prksPrivateNotesRecovery(family) {
         entries: function () { return prksPrivateRecoveryEntries(family); },
         key: function (ctx, id) { return prksPrivateNoteSessionKey(family, ctx && ctx.tabId, id); },
         entry: function (ctx, id) { return prksPrivateRecoveryEntry(family, ctx, id); },
-        text: function (session) { return String(session.draftText == null ? '' : session.draftText); },
+        text: function (session) { return String(session.text == null ? '' : session.text); },
         hasSession: function (ctx, id) { return prksPrivateRecoveryHasSession(family, ctx, id); },
         paintable: function (owner, id, generation) { return prksPrivateNotesMayPaint(family, owner, id, generation); },
         target: function (ctx, id) { return prksPrivateNotesRecoveryTarget(family, ctx, id); },
@@ -3180,7 +3176,7 @@ function prksPrivateRecoveryInherit(family, session) {
     });
     /* Generations continue the lineage, so the writer keeps accepting edits.
      * Only an edit past the inherited generation is new to this session. */
-    session.editGeneration = Math.max(session.editGeneration, from.editGeneration);
+    window.prksNoteSave.continueEdits(session, from.editGeneration);
     session.inheritedGeneration = session.editGeneration;
     from.recoveryHeir = session;
     sessions.delete(from);
@@ -3208,16 +3204,16 @@ function prksPrivateRecoveryInstall(family, api, ctx, id, writer, restore, base)
         return null;
     }
     if (session.recovery && session.recovery !== writer) adapter.release(session);
-    /* A session that already saved here numbers past its earlier saves. */
-    const generation = Math.max(restore.record.generation, session.latestSaveEditGeneration + 1);
-    session.draftText = restore.body;
-    session.editGeneration = generation;
-    /* Reminders have no blocked state: a save behind its own sent predecessor
-     * waits for it through the scope_busy retry, then saves on its acknowledgement. */
-    session.state = 'drafting';
+    /* A session that already saved here numbers past its earlier saves. Reminders
+     * have no blocked state: a save behind its own sent predecessor waits for it
+     * through the scope_busy retry, then saves on its acknowledgement. */
+    window.prksNoteSave.restoreNote(session, restore.body,
+        Math.max(restore.record.generation, session.latestSaveEditGeneration + 1), 'drafting');
+    /* An inherited lineage can already number past the record; the writer MUST
+     * hold the generation the save will acknowledge. */
+    const generation = session.editGeneration;
     session.dirty = true;
     session.retired = false;
-    session.saveError = false;
     session.updatedAt = Date.now();
     session.recovery = writer;
     session.recoveryBase = base;
@@ -3258,7 +3254,7 @@ function prksPrivateNotesShowRestored(family, ctx, id, session) {
     const editor = prksPrivateNotesRecoveryTarget(family, ctx, id);
     session.statusKey = PRKS_PRIVATE_NOTES_RESTORED_STATUS;
     if (editor) {
-        editor.textarea.value = session.draftText;
+        editor.textarea.value = session.text;
         editor.dirty = true;
         prksPrivateNotesSetStatus(editor, PRKS_PRIVATE_NOTES_RESTORED_STATUS);
         ctx.clearTimer(editor.timerKey);
@@ -3735,19 +3731,11 @@ function prksEnqueuePrivateNoteSave(family, editor) {
         String(session.ownerTabId) !== String(editor.ctx.tabId)) {
         return null;
     }
-    if (editor.textarea && editor.textarea.isConnected) {
-        session.draftText = String(editor.textarea.value);
-    }
-    const content = String(session.draftText);
-    const savedGeneration = session.editGeneration;
+    const content = editor.textarea && editor.textarea.isConnected ? String(editor.textarea.value) : String(session.text);
+    const token = window.prksNoteSave.beginSave(session, content);
+    const savedGeneration = session.latestSaveEditGeneration;
     editor.dirty = false;
     session.dirty = false;
-    session.saveSequence += 1;
-    const token = session.saveSequence;
-    session.latestSaveToken = token;
-    session.latestSaveEditGeneration = session.editGeneration;
-    session.state = 'saving';
-    session.saveError = false;
     session.retired = false;
     session.updatedAt = Date.now();
     /* A retry behind another pane's row keeps saying it waits, not "Saving…" each time. */
@@ -3775,9 +3763,9 @@ function prksEnqueuePrivateNoteSave(family, editor) {
                 const refreshing = family.refreshPending();
                 if (refreshing) await refreshing;
             }
-            if (token !== session.latestSaveToken) return;
             const hasNewerDraft = session.editGeneration > session.latestSaveEditGeneration;
-            session.settledSaveToken = token;
+            const outcome = code === 'scope_busy' ? 'retry' : ok ? 'saved' : 'refused';
+            if (!window.prksNoteSave.settleSave(session, token, outcome)) return;
             /* A scope_busy retry did not save a new body. Keep the prior
              * carried op ID until the original ACK can prove its revision;
              * clearing it here would restore the first-edit self-conflict. */
@@ -3788,8 +3776,6 @@ function prksEnqueuePrivateNoteSave(family, editor) {
             session.foreignWaits = foreign && !hasNewerDraft ? (session.foreignWaits || 0) + 1 : 0;
             if (code === 'scope_busy' && !hasNewerDraft) {
                 // Park-flush may still be in flight; keep this body and retry.
-                session.saveError = false;
-                session.state = 'drafting';
                 session.dirty = true;
                 session.updatedAt = Date.now();
                 editor.dirty = true;
@@ -3808,8 +3794,6 @@ function prksEnqueuePrivateNoteSave(family, editor) {
             /* A row that needs resolution: the text stays unsaved, and the next
              * edit, blur or leave tries again; a timer would only meet it again. */
             const keepDirty = (code === 'conflict' || code === 'stale_handoff') && !hasNewerDraft;
-            session.saveError = !ok && !hasNewerDraft;
-            session.state = hasNewerDraft ? 'drafting' : !ok ? 'error' : 'committed';
             session.dirty = hasNewerDraft || keepDirty;
             if (keepDirty) editor.dirty = true;
             session.updatedAt = Date.now();
@@ -3835,13 +3819,10 @@ function prksEnqueuePrivateNoteSave(family, editor) {
             void prksCheckPrivateNotesRefused(editor).catch(function () {});
         })
         .catch(function () {
-            if (token !== session.latestSaveToken) return;
             const hasNewerDraft = session.editGeneration > session.latestSaveEditGeneration;
+            if (!window.prksNoteSave.settleSave(session, token, 'refused')) return;
             session.foreignWaits = 0;
-            session.settledSaveToken = token;
             session.promise = null;
-            session.saveError = !hasNewerDraft;
-            session.state = hasNewerDraft ? 'drafting' : 'error';
             session.dirty = hasNewerDraft;
             session.updatedAt = Date.now();
             if (settled) settled(editor.ctx, entityId, session, { code: 'failed' }, savedGeneration, content);
@@ -3927,10 +3908,7 @@ function prksPrivateNotesNoteEdit(editor) {
     if (liveSession) {
         /* A clean session's first edit is typed on what the field showed. */
         const pin = family.pin && !prksPrivateNoteUnsaved(liveSession) ? family.pin : null;
-        liveSession.draftText = String(ta.value);
-        liveSession.editGeneration += 1;
-        liveSession.state = 'drafting';
-        liveSession.saveError = false;
+        window.prksNoteSave.editNote(liveSession, String(ta.value));
         liveSession.retired = false;
         liveSession.dirty = true;
         liveSession.updatedAt = Date.now();
@@ -3982,7 +3960,7 @@ function prksBindPrivateNotesField(entityType, entityId, ownerCtx) {
     const entity = shownEntity();
     const painted = prksPrivateNoteText(family, ctx, entityId, entity && entity.private_notes);
     const session = prksEnsurePrivateNoteSession(family, ctx, entityId, painted);
-    ta.value = session && !session.retired ? session.draftText : painted;
+    ta.value = session && !session.retired ? session.text : painted;
     const editor = {
         key: editorKey,
         entityType: family.entityType,

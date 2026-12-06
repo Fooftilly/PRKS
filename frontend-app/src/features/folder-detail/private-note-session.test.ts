@@ -11,6 +11,7 @@ import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import workNotesStateClassic from '../../../../frontend/js/work-notes-state.js?raw'
 import syncReconcileSource from '../../../../frontend/js/sync-reconcile.js?raw'
 import uiClassicSource from '../../../../frontend/js/ui.js?raw'
+import noteSaveSource from '../../../../frontend/js/note-save.js?raw'
 import { createFolderQueue, type FolderServer } from './test-support/folder-note-queue'
 
 // The notes state loads the shared ACK core as the page does, from its global.
@@ -21,7 +22,7 @@ type Folder = { id: string; title: string; private_notes: string }
 type Session = {
   folderId: string
   entityId: string
-  draftText: string
+  text: string
   dirty: boolean
   state: string
   retired: boolean
@@ -182,6 +183,7 @@ beforeAll(() => {
   w.eval(tabContextSource)
   w.eval(pythonTextSource)
   w.eval(folderStateSource)
+  w.eval(noteSaveSource)
   w.eval(uiSource)
 })
 
@@ -472,8 +474,8 @@ describe('Folder Reminders sessions', () => {
     const b = mountCard(ownerB, FA)
     expect(b.field.value).toBe('Typed in Main')
     type(b.field, 'Typed in Secondary')
-    expect(session(ownerA)?.draftText).toBe('Typed in Main')
-    expect(session(ownerB)?.draftText).toBe('Typed in Secondary')
+    expect(session(ownerA)?.text).toBe('Typed in Main')
+    expect(session(ownerB)?.text).toBe('Typed in Secondary')
   })
 
   describe('two panes on one Folder', () => {
@@ -512,7 +514,7 @@ describe('Folder Reminders sessions', () => {
       expect(session(ownerA)?.ownQueued?.opId).toBe(mainRow.op_id)
       expect(session(ownerB)?.ownQueued).toBeNull()
       expect(session(ownerB)?.dirty).toBe(true)
-      expect(session(ownerB)?.draftText).toBe('From Secondary')
+      expect(session(ownerB)?.text).toBe('From Secondary')
       expect(b.field.value).toBe('From Secondary')
       expect(b.status.textContent).toBe('Still syncing — wait or resolve the conflict in Diagnostics')
 
@@ -693,7 +695,7 @@ describe('Folder Reminders sessions', () => {
     /* The acknowledgement is the busy retry's cue: the newer edit is saved
      * at once, on the acknowledged revision. */
     queue.ack(older.op_id, 5)
-    expect(session(ownerA)?.draftText).toBe('Generation two')
+    expect(session(ownerA)?.text).toBe('Generation two')
     expect(field.value).toBe('Generation two')
     expect(w.prksFolderNoteObserved(ownerA, FA)).toMatchObject({ value: 'Generation one', revision: 5 })
     await vi.advanceTimersByTimeAsync(0)
@@ -746,7 +748,7 @@ describe('Folder Reminders sessions', () => {
     expect(queue.saves).toHaveLength(0)
     expect(status.textContent).toBe('Reminders cannot be saved yet — open this folder while connected once')
     expect(session(ownerA)?.state).toBe('error')
-    expect(session(ownerA)?.draftText).toBe('Offline first visit')
+    expect(session(ownerA)?.text).toBe('Offline first visit')
   })
 
   it('a cached base still saves, against the cached revision', async () => {
@@ -878,7 +880,7 @@ describe('Folder Reminders edit base', () => {
     /* Main's pane learns what the server holds; its unsaved text keeps its base. */
     expect(w.prksFolderNoteObserved(ownerA, FA)).toMatchObject({ value: 'B edit', revision: 5 })
     expect(session(ownerA)?.editBase).toEqual({ value: 'Server A', revision: 4, source: 'server', start: 'Server A' })
-    expect(session(ownerA)?.draftText).toBe('A edit')
+    expect(session(ownerA)?.text).toBe('A edit')
 
     w.prksFlushPendingPrivateNotes(ownerA)
     await settle()
@@ -1028,7 +1030,7 @@ describe('Folder Reminders edit base', () => {
     await settle()
     expect(noteRows()).toEqual([])
     expect(status.textContent).toBe('Reminders changed elsewhere — copy your text, then reopen this folder')
-    expect(session(ownerA)?.draftText).toBe('Typed offline, still')
+    expect(session(ownerA)?.text).toBe('Typed offline, still')
     expect(server[FA]!.private_notes).toBe('Elsewhere')
   })
 

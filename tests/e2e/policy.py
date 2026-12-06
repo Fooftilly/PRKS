@@ -578,6 +578,9 @@ AFFECTED_RULES = (
         "paths": (
             "frontend/js/work-notes-state.js",
             "frontend/js/work-note-recovery.js",
+            "frontend/js/note-save.js",
+            "frontend-app/src/lifecycle/note-save*.ts",
+            "frontend-app/scripts/build-note-save.mjs",
             "backend/domain/works/note_rules.py",
         ),
         "features": ("notes",),
@@ -648,6 +651,9 @@ AFFECTED_RULES = (
         "paths": (
             "frontend/js/editor-recovery.js",
             "frontend/js/work-note-recovery.js",
+            "frontend/js/note-save.js",
+            "frontend-app/src/lifecycle/note-save*.ts",
+            "frontend-app/scripts/build-note-save.mjs",
             "frontend-app/src/lifecycle/editor-recovery/**",
             "frontend-app/src/lifecycle/editor-recovery-entry.ts",
             "frontend-app/src/features/editor-recovery/**",
