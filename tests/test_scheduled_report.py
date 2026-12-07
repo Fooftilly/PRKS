@@ -646,6 +646,8 @@ class CIReportTests(unittest.TestCase):
             1: [_job(9, "failure", step="Run E2E selection shard", name="E2E (1/8)"), _job(9, attempt=2)],
         }
         self.assertEqual(self._cost(gh, "e2e-gate.yml").counts, self._counts(passed=1, deferred=1, flaky=1))
+        with mock.patch.object(report, "CI_FAILED_READ", 0):
+            self.assertEqual(self._cost(gh, "e2e-gate.yml").counts, self._counts(passed=1, deferred=1, flaky=1))
         mixed = deferral + [_job(3, "failure", step="Decide E2E gate mode", name="E2E plan")]
         self.assertFalse(report.deferred_attempt(mixed, 1))
         self.assertFalse(report.deferred_attempt([], 1))

@@ -690,7 +690,17 @@ def summarize_attempts(attempts: list[Attempt]) -> dict[str, Any]:
         )
 
     held = [a for a in attempts if a.gate in ("deferred", "would-defer")]
-    saved = [a for a in held if superseded(a)]
+    observed = [a for a in held if a.gate == "would-defer" and superseded(a)]
+    avoided = [a for a in held if a.gate == "deferred" and superseded(a)]
+    full: dict[str, list[float]] = {}
+    for a in attempts:
+        if a.gate == "ran" and a.conclusion == "success":
+            full.setdefault(a.workflow, []).append(a.minutes)
+    estimates = [
+        max(0.0, statistics.median(full[a.workflow]) - a.minutes)
+        for a in avoided
+        if a.workflow in full
+    ]
     resumed = {}
     for a in attempts:
         if a.attempt > 1:
@@ -721,10 +731,14 @@ def summarize_attempts(attempts: list[Attempt]) -> dict[str, Any]:
         "deferred": len([a for a in held if a.gate == "deferred"]),
         "would_defer": len([a for a in held if a.gate == "would-defer"]),
         "held_runner_minutes": round(sum(a.minutes for a in held), 1),
-        "superseded_runs": len(saved),
-        "saved_runner_minutes": round(
-            sum(a.minutes - a.gate_minutes for a in saved), 1
+        "superseded_observed_runs": len(observed),
+        "potential_saved_runner_minutes": round(
+            sum(a.minutes - a.gate_minutes for a in observed), 1
         ),
+        "superseded_deferred_runs": len(avoided),
+        "estimated_saved_runner_minutes": round(sum(estimates), 1)
+        if len(estimates) == len(avoided)
+        else None,
         "gate_overhead_minutes": round(sum(a.gate_minutes for a in attempts), 1),
         "deferred_again_after_resume": duplicates,
         "median_resume_wait_minutes": round(statistics.median(waits), 1)

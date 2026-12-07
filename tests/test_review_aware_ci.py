@@ -776,14 +776,32 @@ class AttemptSummaryTests(unittest.TestCase):
                 gate="ran",
                 started=NOW + dt.timedelta(minutes=32),
                 conclusion="success",
+                minutes=44.0,
             ),
         ]
         summary = rg.summarize_attempts(attempts)
         self.assertEqual(summary["deferred"], 4 - 1)
-        self.assertEqual(summary["superseded_runs"], 1)
-        self.assertEqual(summary["saved_runner_minutes"], 1.5)
+        self.assertEqual(summary["superseded_deferred_runs"], 1)
+        self.assertEqual(summary["estimated_saved_runner_minutes"], 42 - 2)
+        self.assertEqual(summary["superseded_observed_runs"], 0)
+        self.assertEqual(summary["potential_saved_runner_minutes"], 0)
         self.assertEqual(summary["deferred_again_after_resume"], 1)
         self.assertEqual(summary["median_resume_wait_minutes"], 15.0)
+
+    def test_keeps_observed_savings_apart_from_avoided_tests(self):
+        later = NOW + dt.timedelta(minutes=30)
+        newer = {"run_id": 9, "head_sha": "b" * 40, "created": later, "gate": "off"}
+        observed = rg.summarize_attempts(
+            [
+                self.attempt(gate="would-defer", minutes=30.0),
+                self.attempt(**newer),
+            ]
+        )
+        self.assertEqual(observed["potential_saved_runner_minutes"], 29.5)
+        self.assertEqual(observed["estimated_saved_runner_minutes"], 0)
+        unknown = rg.summarize_attempts([self.attempt(), self.attempt(**newer)])
+        self.assertEqual(unknown["superseded_deferred_runs"], 1)
+        self.assertIsNone(unknown["estimated_saved_runner_minutes"])
 
     def test_classifies_gate_jobs(self):
         self.assertEqual(rg.classify_attempt(_deferred_jobs()), "deferred")
@@ -839,6 +857,15 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(names[-2:], [rg.OBSERVE_STEP, rg.DEFER_STEP])
         self.assertEqual(job["steps"][-1]["if"], "steps.decide.outputs.defer == 'true'")
         self.assertIn("exit 1", job["steps"][-1]["run"])
+
+    def test_the_weekly_report_knows_the_deferral(self):
+        from scripts.ci import scheduled_report
+
+        self.assertEqual(scheduled_report.DEFER_STEP, rg.DEFER_STEP)
+        self.assertEqual(
+            scheduled_report.DEFERRING,
+            {path.rsplit("/", 1)[-1] for path in rg.GATED_WORKFLOWS},
+        )
 
     def test_required_jobs_fail_while_deferred_and_are_never_skipped_for_it(self):
         for name, flow in self.flows.items():

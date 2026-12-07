@@ -537,8 +537,10 @@ BRANCH = "master"
 MASTER_EVENTS = frozenset({"push", "schedule", "workflow_dispatch"})
 CI_CLASSES = ("passed", "superseded", "deferred", "cancelled", "infrastructure", "flaky", "regression", "failed",
               "other")
-# Keep equal to DEFER_STEP in scripts/ci/review_gate.py.
+# Keep equal to DEFER_STEP and GATED_WORKFLOWS in scripts/ci/review_gate.py.
 DEFER_STEP = "Defer expensive tests"
+DEFERRING = frozenset({"test-gate.yml", "e2e-gate.yml", "e2e-classic-distribution-gate.yml",
+                       "deployment-validation.yml"})
 _FAILED = frozenset({"failure", "timed_out", "startup_failure"})
 _SETUP_STEP = re.compile(r"(Set up job|Initialize containers|Set ?up\b|Checkout\b|Install\b)", re.IGNORECASE)
 _CI_MARKER = "<!-- ci-report -->"
@@ -849,16 +851,18 @@ def classify_run(client: Client, workflow: str, repo: str, run: dict[str, Any], 
                  jobs: Jobs | None, scope_jobs: Jobs | None = None) -> str:
     """One completed run's class. ``jobs`` is None when the failed-run read budget is spent.
 
-    ``scope_jobs`` reads the jobs that tell a classic run's scope; it is read
-    only for the classic gate, so the job reads stay bounded.
+    ``scope_jobs`` reads the jobs that tell a classic run's scope and whether
+    a pull request run only deferred; it is read only for those runs, so the
+    job reads stay bounded.
     """
     conclusion = run.get("conclusion")
     attempt = int(run.get("run_attempt") or 1)
+    deferring = scope_jobs if run.get("event") == "pull_request" and workflow in DEFERRING else None
     if conclusion == "success":
         for previous in range(attempt - 1, 0, -1):
             earlier = client.request("GET", f"actions/runs/{run['id']}/attempts/{previous}") or {}
             if earlier.get("conclusion") in _FAILED and not (
-                    jobs is not None and deferred_attempt(jobs(run), previous)):
+                    deferring is not None and deferred_attempt(deferring(run), previous)):
                 return "flaky"
         return "passed"
     if conclusion == "cancelled":
@@ -866,7 +870,7 @@ def classify_run(client: Client, workflow: str, repo: str, run: dict[str, Any], 
     if conclusion not in _FAILED:
         # skipped, neutral, stale, action_required: neither a pass nor a failure.
         return "other"
-    if conclusion == "failure" and jobs is not None and deferred_attempt(jobs(run), attempt):
+    if conclusion == "failure" and deferring is not None and deferred_attempt(deferring(run), attempt):
         return "deferred"
     aggregators = AGGREGATORS.get(workflow, frozenset())
     if conclusion == "startup_failure" or (jobs is not None and infrastructure_failure(jobs(run), attempt, aggregators)):
@@ -903,9 +907,9 @@ def workflow_cost(client: Client, workflow: str, repo: str, since: datetime) -> 
     failed_read = 0
     for run in completed:
         budget = jobs if failed_read < CI_FAILED_READ else None
-        if run.get("conclusion") in _FAILED:
-            failed_read += 1
         classes[int(run["id"])] = classify_run(client, workflow, repo, run, runs, budget, jobs)
+        if run.get("conclusion") in _FAILED and classes[int(run["id"])] != "deferred":
+            failed_read += 1
     counts = {name: 0 for name in CI_CLASSES}
     for name in classes.values():
         counts[name] += 1
