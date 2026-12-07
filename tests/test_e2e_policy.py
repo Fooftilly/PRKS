@@ -310,35 +310,17 @@ class PackagedGatePlanTests(unittest.TestCase):
                 self.assertEqual(plan["mode"], "full")
                 self.assertIn("frontend/sw.js", plan["reason"])
 
-    @staticmethod
-    def _npm(runtime=None, dev=None):
-        runtime = {"vue": "3.5.46", **(runtime or {})}
-        dev = {"vite": "8.0.0", **(dev or {})}
-        package = {"name": "prks-frontend-app", "dependencies": runtime, "devDependencies": dev}
-        lock = {"name": "prks-frontend-app", "lockfileVersion": 3, "packages": {
-            "": {"name": "prks-frontend-app", "dependencies": runtime, "devDependencies": dev},
-            **{"node_modules/" + n: {"version": v} for n, v in runtime.items()},
-            **{"node_modules/" + n: {"version": v, "dev": True} for n, v in dev.items()},
-        }}
-        return package, lock
-
-    def _rebuild(self, *extra, npm=None):
+    def _rebuild(self, *extra):
         """The #1711 shape: a classic output rebuilt, its digest and the stamp, plus ``extra`` paths."""
         paths = ["frontend-app/src/x.ts", "frontend/js/editor-recovery.js", policy.DEPENDENCY_MANIFEST,
                  "frontend/sw.js", *extra]
         contents = {policy.DEPENDENCY_MANIFEST: (
             self._manifest(), self._manifest(**{"prks-editor-recovery": "1" * 64}))}
-        if npm is not None:
-            (base_package, base_lock), (head_package, head_lock) = npm
-            contents[policy.FRONTEND_APP_PACKAGE] = (base_package, head_package)
-            contents[policy.FRONTEND_APP_LOCKFILE] = (base_lock, head_lock)
         stamp = {"frontend/sw.js": self._sw_diff(*self._STAMP)}
         return policy.plan_packaged_e2e(paths, path_diffs=stamp, contents=contents)
 
-    def test_a_runtime_dependency_beside_a_rebuilt_output_stays_smoke(self):
-        npm = (self._npm(), self._npm(runtime={"idb": "8.0.3"}))
-        plan = self._rebuild(policy.FRONTEND_APP_PACKAGE, policy.FRONTEND_APP_LOCKFILE, npm=npm)
-        self.assertEqual(plan["mode"], "smoke")
+    def test_the_rebuild_shape_alone_stays_smoke(self):
+        self.assertEqual(self._rebuild()["mode"], "smoke")
 
     def test_a_build_recipe_change_keeps_the_full_packaged_run(self):
         # Commit d68b031 shape: the shared classic builder changed, one output
@@ -354,22 +336,25 @@ class PackagedGatePlanTests(unittest.TestCase):
                 plan = self._rebuild(recipe)
                 self.assertEqual(plan["mode"], "full")
                 self.assertIn("frontend/sw.js", plan["reason"])
-        base_package, base_lock = self._npm()
-        bumped_package, bumped_lock = self._npm(dev={"vite": "8.1.0"})
-        script_package = {**base_package, "scripts": {"build": "node scripts/build.mjs"}}
-        transitive_lock = {**base_lock, "packages": {
-            **base_lock["packages"], "node_modules/rollup": {"version": "4.0.0", "dev": True}}}
-        for label, npm in (
-            ("build tool bump", ((base_package, base_lock), (bumped_package, bumped_lock))),
-            ("npm script", ((base_package, base_lock), (script_package, base_lock))),
-            ("transitive build tool", ((base_package, base_lock), (base_package, transitive_lock))),
-            ("unreadable lockfile", ((base_package, None), (base_package, base_lock))),
+
+    def test_any_npm_change_keeps_the_full_packaged_run(self):
+        # A runtime-flagged lockfile entry can still feed the build: Vite
+        # depends on PostCSS, which depends on source-map-js, and the lockfile
+        # flags neither as dev. A bump of that shared entry with a classic-only
+        # rebuild keeps the full run.
+        for changed in (
+            ("frontend-app/package-lock.json",),
+            ("frontend-app/package.json", "frontend-app/package-lock.json"),
         ):
-            with self.subTest(label):
-                plan = self._rebuild(policy.FRONTEND_APP_PACKAGE, policy.FRONTEND_APP_LOCKFILE, npm=npm)
+            with self.subTest(changed):
+                plan = self._rebuild(*changed)
                 self.assertEqual(plan["mode"], "full")
-        self.assertEqual(self._rebuild(policy.FRONTEND_APP_LOCKFILE)["mode"], "full",
-                         "an npm change with no contents to compare fails closed")
+                self.assertIn("frontend/sw.js", plan["reason"])
+        lock = json.loads((Path(_PROJECT_DIR) / "frontend-app/package-lock.json").read_text(encoding="utf-8"))
+        packages = lock["packages"]
+        self.assertIn("postcss", packages["node_modules/vite"].get("dependencies", {}))
+        self.assertIn("source-map-js", packages["node_modules/postcss"].get("dependencies", {}))
+        self.assertFalse(packages["node_modules/source-map-js"].get("dev"))
 
     def test_the_planner_reads_its_json_inputs_from_git_and_the_tree(self):
         root = Path(_PROJECT_DIR)

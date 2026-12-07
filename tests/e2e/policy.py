@@ -1743,55 +1743,19 @@ def manifest_change_is_rebuilt_outputs(base, head, changed_paths) -> bool:
     return rebuilt
 
 
-FRONTEND_APP_PACKAGE = "frontend-app/package.json"
-FRONTEND_APP_LOCKFILE = "frontend-app/package-lock.json"
 # The recipe that turns frontend-app source into generated outputs. A change
 # here changes how every output is built, so the stamp exception never applies.
+# npm files are in it: a runtime package can also be a build tool's dependency.
 FRONTEND_BUILD_RECIPE_PATHS = (
+    "frontend-app/package.json",
+    "frontend-app/package-lock.json",
     "frontend-app/scripts/**",
     "frontend-app/vite.config.*",
     "frontend-app/tsconfig*.json",
     "scripts/build_frontend.py",
     "tools/resolve-python3.mjs",
 )
-PACKAGED_PLAN_JSON_INPUTS = (DEPENDENCY_MANIFEST, FRONTEND_APP_PACKAGE, FRONTEND_APP_LOCKFILE)
-
-
-def _without(mapping, key):
-    return {k: v for k, v in mapping.items() if k != key}
-
-
-def npm_change_is_runtime_only(base_package, head_package, base_lock, head_lock) -> bool:
-    """True when frontend-app's npm files changed only runtime dependencies.
-
-    ``package.json`` MAY change only ``dependencies``. Every changed lockfile
-    package MUST be a runtime package on both sides (not ``dev`` or
-    ``devOptional``), and the root entry MAY change only ``dependencies``. A
-    build tool, a script or an override is part of the build recipe.
-    Missing or malformed files fail closed.
-    """
-    if not all(isinstance(doc, dict) for doc in (base_package, head_package, base_lock, head_lock)):
-        return False
-    if _without(base_package, "dependencies") != _without(head_package, "dependencies"):
-        return False
-    if _without(base_lock, "packages") != _without(head_lock, "packages"):
-        return False
-    old, new = base_lock.get("packages"), head_lock.get("packages")
-    if not isinstance(old, dict) or not isinstance(new, dict):
-        return False
-    for name in set(old) | set(new):
-        before, after = old.get(name), new.get(name)
-        if before == after:
-            continue
-        if name == "":
-            if not (isinstance(before, dict) and isinstance(after, dict)
-                    and _without(before, "dependencies") == _without(after, "dependencies")):
-                return False
-            continue
-        for entry in (before, after):
-            if entry is not None and (not isinstance(entry, dict) or entry.get("dev") or entry.get("devOptional")):
-                return False
-    return True
+PACKAGED_PLAN_JSON_INPUTS = (DEPENDENCY_MANIFEST,)
 
 
 def plan_packaged_e2e(changed_paths, *, force_full: bool = False, path_diffs=None, contents=None) -> dict:
@@ -1801,10 +1765,9 @@ def plan_packaged_e2e(changed_paths, *, force_full: bool = False, path_diffs=Non
     A ``frontend/sw.js`` diff that is only the generated ``DEPENDENCY_REVISION``
     stamp is not a packaging change when ``contents`` (path to the parsed base
     and head JSON) shows that only rebuilt frontend-app outputs in this diff
-    moved the manifest, and the build recipe is unchanged: no
-    ``FRONTEND_BUILD_RECIPE_PATHS`` file and no npm change beyond runtime
-    dependencies. The required static analysis rebuilds those outputs and
-    refuses any drift. A missing diff or file fails closed to full.
+    moved the manifest, and no ``FRONTEND_BUILD_RECIPE_PATHS`` file changed.
+    The required static analysis rebuilds those outputs and refuses any
+    drift. A missing diff or file fails closed to full.
     """
     paths = [_posix(path) for path in changed_paths]
     diffs = path_diffs or {}
@@ -1814,10 +1777,9 @@ def plan_packaged_e2e(changed_paths, *, force_full: bool = False, path_diffs=Non
         found = pairs.get(path)
         return found if isinstance(found, tuple) and len(found) == 2 else (None, None)
 
-    npm_changed = FRONTEND_APP_PACKAGE in paths or FRONTEND_APP_LOCKFILE in paths
     recipe_same = not any(
         _path_matches(p, pattern) for p in paths for pattern in FRONTEND_BUILD_RECIPE_PATHS
-    ) and (not npm_changed or npm_change_is_runtime_only(*pair(FRONTEND_APP_PACKAGE), *pair(FRONTEND_APP_LOCKFILE)))
+    )
     stamp_explained = (
         recipe_same
         and DEPENDENCY_MANIFEST in paths
