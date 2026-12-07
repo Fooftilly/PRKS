@@ -304,6 +304,29 @@ describe('Research Projects session', () => {
     expect(shown.indexOf('RQ-3')).toBeLessThan(shown.indexOf('RQ-1'))
   })
 
+  it('keeps an open link draft when a refresh moves the link to another role group', async () => {
+    let served = detail(1)
+    fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: served }) })
+    const tab = owner('project-detail')
+    const el = host()
+    presentProjectDetail({ owner: tab, host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    const link = () => el.querySelector('[data-prks-project-link="RL-1"]') as HTMLElement
+    ;([...link().querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Edit') as HTMLButtonElement).click()
+    await flush()
+    const note = link().querySelector('textarea') as HTMLTextAreaElement
+    note.value = 'My unsaved reading.'
+    note.dispatchEvent(new Event('input'))
+
+    served = { ...served, links: served.links.map((l) => ({ ...l, role: 'supports' })) }
+    await prksQueryClient().invalidateQueries({ queryKey: prksQueryKeys.projects.all() })
+    await flush()
+
+    expect(link().closest('[data-prks-evidence]')?.getAttribute('data-prks-evidence')).toBe('supports')
+    expect((link().querySelector('textarea') as HTMLTextAreaElement).value).toBe('My unsaved reading.')
+    await expect(assessProjectDraftLeave(tab)).resolves.toMatchObject({ status: 'rejected-unsaved-edit' })
+  })
+
   it('gives each pane its own editor control ids', async () => {
     fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: detail(4) }) })
     const panes = [host(), host()]

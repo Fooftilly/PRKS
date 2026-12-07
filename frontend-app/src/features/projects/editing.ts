@@ -38,6 +38,12 @@ export interface ProjectEditing {
   removeLink(link: ProjectLink): Promise<EditOutcome>
   /** Guards leaving the Project while `changed` answers true. */
   trackDraft(changed: () => boolean): ProjectDraftGuard
+  /**
+   * Keeps an open editor's state while a refresh moves its record to another
+   * place on the page, which remounts the editor; `unpark` takes it back once.
+   */
+  park(key: string, state: unknown): void
+  unpark(key: string): unknown
 }
 
 export const projectEditingKey: InjectionKey<ProjectEditing> = Symbol('prks-project-editing')
@@ -62,6 +68,7 @@ export function projectEditing(
   // so the next one waits for a read made after it.
   let moving = false
   let lastMoveSentAt = 0
+  const parked = new Map<string, unknown>()
 
   async function run(write: () => Promise<ProjectDetail>, fallback = t('projects.error.save')): Promise<EditOutcome> {
     try {
@@ -145,6 +152,16 @@ export function projectEditing(
 
     trackDraft(changed) {
       return intents.trackDraft(changed)
+    },
+
+    park(key, state) {
+      parked.set(key, state)
+    },
+
+    unpark(key) {
+      const state = parked.get(key)
+      parked.delete(key)
+      return state
     },
   }
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -23,6 +23,15 @@ const saving = ref(false)
 const status = ref<EditStatus | null>(null)
 const draft = ref({ role: props.link.role as LinkRole, locator: props.link.locator, note: props.link.note })
 let opened = { ...draft.value }
+type Parked = { draft: typeof draft.value; opened: typeof opened; status: EditStatus | null }
+const parkKey = `link:${props.link.id}`
+const restored = editing?.unpark(parkKey) as Parked | undefined
+if (restored) {
+  draft.value = restored.draft
+  opened = restored.opened
+  status.value = restored.status
+  open.value = true
+}
 
 const draftGuard = editing?.trackDraft(
   () =>
@@ -31,7 +40,11 @@ const draftGuard = editing?.trackDraft(
     (draft.value.role !== opened.role || draft.value.locator !== opened.locator || draft.value.note !== opened.note),
 )
 watch([draft, open, saving], () => draftGuard?.sync(), { deep: true })
-onBeforeUnmount(() => draftGuard?.release())
+onMounted(() => draftGuard?.sync())
+onBeforeUnmount(() => {
+  if (open.value && !busy.value) editing?.park(parkKey, { draft: draft.value, opened, status: status.value } satisfies Parked)
+  draftGuard?.release()
+})
 
 const href = computed(() => linkTargetHref(props.link))
 const formId = projectEditorDomId('link')
