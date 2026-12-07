@@ -134,6 +134,9 @@ watch(project, refreshIcons, { flush: 'post' })
       </div>
       <PrksInlineMessage v-if="refreshFailed" tone="error" status data-prks-project-refresh-error>
         {{ t('projects.detail.refreshError') }}
+        <PrksButton variant="secondary" size="sm" data-prks-role="project-refresh-retry" @click="retry">
+          {{ t('projects.index.tryAgain') }}
+        </PrksButton>
       </PrksInlineMessage>
 
       <div class="research-entity prks-project">
