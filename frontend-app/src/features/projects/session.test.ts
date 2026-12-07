@@ -266,6 +266,54 @@ describe('Research Projects session', () => {
     expect(moves()).toBe(3)
   })
 
+  it('does not count a read that started before a move as the read after it', async () => {
+    const third = {
+      id: 'RQ-3', parent_question_id: null, kind: 'question', statement: 'Who heard it late?', notes: '',
+      state: 'open', resolution: '', order_index: 3, revision: 0, created_at: NOW, updated_at: NOW,
+    }
+    const base = detail(1)
+    const served = { ...base, questions: [...base.questions, third] }
+    let releaseSlowRead: (() => void) | null = null
+    let reads: 'ok' | 'slow' | 'fail' = 'ok'
+    let moves = 0
+    const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit = {}) => {
+        const key = `${init.method ?? 'GET'} ${new URL(url, location.origin).pathname}`
+        if (key === 'GET /api/projects/RP-1') {
+          if (reads === 'fail') return reply(500, { error: 'Down.' })
+          if (reads === 'slow') await new Promise<void>((resolve) => { releaseSlowRead = resolve })
+          return reply(200, served)
+        }
+        if (key === 'PUT /api/projects/RP-1/questions/order') {
+          moves += 1
+          releaseSlowRead?.()
+          await flush()
+          reads = 'fail'
+          return reply(500, { error: 'Lost.' })
+        }
+        return reply(404, { error: 'Not found.' })
+      }),
+    )
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    reads = 'slow'
+    void prksQueryClient().refetchQueries({ queryKey: prksQueryKeys.projects.all() })
+    await flush()
+    const moveDown = () =>
+      (el.querySelector('[data-prks-project-question="RQ-1"] [aria-label="Move down"]') as HTMLButtonElement).click()
+
+    moveDown()
+    for (let i = 0; i < 3; i += 1) await flush()
+    expect(moves).toBe(1)
+    expect(el.querySelector('[data-prks-project-refresh-error]')).not.toBeNull()
+    moveDown()
+    await flush()
+    expect(moves).toBe(1)
+  })
+
   it('sends the order it showed, so a move from a stale order is refused', async () => {
     const third = {
       id: 'RQ-3', parent_question_id: null, kind: 'question', statement: 'Who heard it late?', notes: '',

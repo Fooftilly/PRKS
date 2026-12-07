@@ -125,8 +125,8 @@ export function useProjectDetail(projectId: MaybeRefOrGetter<string>, queryClien
   )
   return {
     project: computed<ProjectDetail | null | undefined>(() => query.data.value),
-    /** When the shown copy was read, in ms since the epoch. */
-    readAt: computed(() => query.dataUpdatedAt.value),
+    /** How many reads of this Project have landed in the cache. */
+    readCount: () => queryClient.getQueryState(prksQueryKeys.projects.detail(toValue(projectId)))?.dataUpdateCount ?? 0,
     ...readState(query),
     retry: () => void query.refetch(),
   }
