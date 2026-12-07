@@ -20,7 +20,7 @@ import {
 } from '../../api/projects'
 import type { ProjectIntents } from './intents'
 import type { ProjectDraftGuard } from './leave'
-import { isRevisionConflict, ProjectOfflineRefusal, projectActionMessage, projectWrite } from './records'
+import { isRevisionConflict, ProjectOfflineRefusal, projectActionMessage, projectWrite, type ProjectReadMarks } from './records'
 import { fullOrder, movedOrder } from './view'
 
 /** `null` when the write landed; otherwise what the editor shows. */
@@ -61,14 +61,13 @@ function refused(err: unknown, fallback: string): EditStatus {
  */
 export function projectEditing(
   current: () => ProjectDetail,
-  readCount: () => number,
+  reads: ProjectReadMarks,
   intents: ProjectIntents,
 ): ProjectEditing {
   // A move is computed from the painted order. A sent move may have landed even when its answer was lost,
-  // so the next one waits for a read that lands after it settles. The write's invalidation cancels reads
-  // already in flight, so such a read started after the settle.
+  // so the next one waits for a read that was sent after this one settled.
   let moving = false
-  let readsAtLastMove = -1
+  let lastMoveSettledAt = -1
   const editors = new Map<string, object>()
 
   async function run(write: () => Promise<ProjectDetail>, fallback = t('projects.error.save')): Promise<EditOutcome> {
@@ -118,7 +117,7 @@ export function projectEditing(
 
     async moveQuestion(siblings, questionId, step) {
       if (moving) return null
-      if (readCount() <= readsAtLastMove) return { kind: 'error', message: () => t('projects.detail.refreshError') }
+      if (reads.landed() <= lastMoveSettledAt) return { kind: 'error', message: () => t('projects.detail.refreshError') }
       const project = current()
       const next = movedOrder(siblings, questionId, step)
       if (!next) return null
@@ -128,7 +127,7 @@ export function projectEditing(
           try {
             return await reorderQuestions(project.id, fullOrder(project, next), project.questions.map((q) => q.id))
           } finally {
-            readsAtLastMove = readCount()
+            lastMoveSettledAt = reads.started()
           }
         })
       } finally {
