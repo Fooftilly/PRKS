@@ -96,7 +96,7 @@ export function watchLinkTargets(queryClient: QueryClient = prksQueryClient()): 
   if (watchedClient !== queryClient && typeof sync?.subscribe === 'function') {
     watchedClient = queryClient
     sync.subscribe((event) => {
-      if (changesLinkTargets(event)) void queryClient.invalidateQueries({ queryKey: prksQueryKeys.projects.all() })
+      if (changesLinkTargets(event)) void refreshProjects(queryClient)
     })
   }
   const onMerged = window.prksOfflineOnMergedElsewhere

@@ -834,6 +834,38 @@ describe('Research Projects session', () => {
     expect(el.querySelector('[data-prks-project-link="RL-1"]')).toBeNull()
   })
 
+  it('hears a linked record\'s deletion while the route reads the Project title', async () => {
+    let served = detail(4)
+    const held: (() => void)[] = []
+    let hold = true
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit = {}) => {
+      const body = served
+      if (hold) {
+        await new Promise<void>((resolve) => held.push(resolve))
+        if (init.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+      }
+      return new Response(JSON.stringify(body), { status: 200 })
+    }))
+    let hear: (event?: unknown) => void = () => {}
+    window.prksSync = { subscribe: vi.fn((listener) => { hear = listener; return () => {} }) }
+    registerProjectsBridge(window)
+    const title = window.prksReadProjectTitle?.('RP-1')
+    await flush()
+
+    hold = false
+    served = { ...detail(4), links: [] }
+    hear({ acknowledged: { server_revision: 3 }, operation: 'DELETE_WORK', op: {} })
+    await flush()
+    held.shift()!()
+    await expect(title).resolves.toBe('Late style')
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+
+    expect(el.querySelector('[data-prks-project-question="RQ-1"]')).not.toBeNull()
+    expect(el.querySelector('[data-prks-project-link="RL-1"]')).toBeNull()
+  })
+
   it('does not let a title read sent before a merge paint the old links', async () => {
     let served = detail(4)
     const held: (() => void)[] = []
