@@ -12,9 +12,9 @@
     "codemirror": "5.65.21",
     "dompurify": "3.5.0",
     "easymde": "2.21.0",
-    "idb": "8.0.3",
-    "lucide": "1.77.0",
-    "swagger-ui-dist": "5.35.1"
+    "idb": "8.0.4",
+    "lucide": "1.84.0",
+    "swagger-ui-dist": "5.36.0"
   },
   "scarfSettings": {
     "enabled": false
