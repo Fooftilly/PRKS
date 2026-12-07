@@ -122,13 +122,30 @@ export function useProjectsList(queryClient: QueryClient = prksQueryClient()) {
   }
 }
 
+let readsStarted = 0
+const landedReadStart = new Map<string, number>()
+
+/** Reads one Project and notes when the read started, so a write can wait for a read that began after it. */
+async function readProject(projectId: string, signal?: AbortSignal): Promise<ProjectDetail | null> {
+  const started = ++readsStarted
+  const project = await getProject(projectId, signal)
+  landedReadStart.set(projectId, Math.max(landedReadStart.get(projectId) ?? 0, started))
+  return project
+}
+
+/** Marks for Project reads: `started` names the latest read sent, `landed` the latest sent read that answered. */
+export interface ProjectReadMarks {
+  started(): number
+  landed(): number
+}
+
 /** One Project. `project` is `null` when the server has none with that id. */
 export function useProjectDetail(projectId: MaybeRefOrGetter<string>, queryClient: QueryClient = prksQueryClient()) {
   watchLinkTargets(queryClient)
   const query = useQuery(
     {
       queryKey: computed(() => prksQueryKeys.projects.detail(toValue(projectId))),
-      queryFn: ({ signal }) => getProject(toValue(projectId), signal),
+      queryFn: ({ signal }) => readProject(toValue(projectId), signal),
       // The coordinator reads the same Project for the tab title just before mount.
       staleTime: DETAIL_FRESH_MS,
       refetchOnMount: true,
@@ -138,8 +155,10 @@ export function useProjectDetail(projectId: MaybeRefOrGetter<string>, queryClien
   )
   return {
     project: computed<ProjectDetail | null | undefined>(() => query.data.value),
-    /** How many reads of this Project have landed in the cache. */
-    readCount: () => queryClient.getQueryState(prksQueryKeys.projects.detail(toValue(projectId)))?.dataUpdateCount ?? 0,
+    reads: {
+      started: () => readsStarted,
+      landed: () => landedReadStart.get(toValue(projectId)) ?? 0,
+    } satisfies ProjectReadMarks,
     ...readState(query),
     retry: () => void query.refetch(),
   }
@@ -165,7 +184,7 @@ export function readProjectTitle(
     queryClient
       .fetchQuery({
         queryKey: prksQueryKeys.projects.detail(projectId),
-        queryFn: ({ signal: requestSignal }) => getProject(projectId, requestSignal),
+        queryFn: ({ signal: requestSignal }) => readProject(projectId, requestSignal),
         staleTime: 0,
         meta: PROJECTS_READ_META,
       })

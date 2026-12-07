@@ -6,7 +6,10 @@ import { dismissRouteSurface, resetRouteSurfaceForTests } from '../../route-surf
 import { mount } from '@vue/test-utils'
 import { assessProjectDraftLeave } from './leave'
 import ProjectReferencesSection from './ProjectReferencesSection.vue'
+import { projectEditing } from './editing'
+import type { ProjectIntents } from './intents'
 import { changesLinkTargets } from './records'
+import type { ProjectDetail } from '../../api/projects'
 import { presentProjectDetail, presentProjectsIndex, registerProjectsBridge } from './session'
 
 afterEach(() => {
@@ -317,6 +320,31 @@ describe('Research Projects session', () => {
     moveDown()
     await flush()
     expect(moves).toBe(1)
+  })
+
+  it('does not count a read sent before a move that lands after the move settles', async () => {
+    const base = detail(1)
+    let moves = 0
+    fakeServer({
+      'GET /api/projects/RP-1': () => ({ status: 500, body: { error: 'Down.' } }),
+      'PUT /api/projects/RP-1/questions/order': () => {
+        moves += 1
+        return { status: 500, body: { error: 'Lost.' } }
+      },
+    })
+    let started = 4
+    let landed = 4
+    const editing = projectEditing(() => base as ProjectDetail, { started: () => started, landed: () => landed }, {} as ProjectIntents)
+    await editing.moveQuestion(['RQ-1', 'RQ-2'], 'RQ-1', 1)
+    expect(moves).toBe(1)
+
+    landed = 4
+    await expect(editing.moveQuestion(['RQ-1', 'RQ-2'], 'RQ-1', 1)).resolves.toMatchObject({ kind: 'error' })
+    expect(moves).toBe(1)
+    started = 5
+    landed = 5
+    await editing.moveQuestion(['RQ-1', 'RQ-2'], 'RQ-1', 1)
+    expect(moves).toBe(2)
   })
 
   it('sends the order it showed, so a move from a stale order is refused', async () => {
