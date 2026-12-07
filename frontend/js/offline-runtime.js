@@ -59,6 +59,7 @@
     const CONCEPTS_LIST_KEY = 'concepts:index';
     const DOMAIN_POSITIONS = 'positions';
     const DOMAIN_PROJECT_REFERENCES = 'project-references';
+    const DOMAIN_PROJECTS = 'projects';
     const POSITIONS_LIST_KEY = 'positions:index';
     const DOMAIN_ARGUMENTS = 'arguments';
     const ARGUMENTS_LIST_KEY = 'arguments:index';
@@ -2467,6 +2468,7 @@
                 // Before any await, as reconcileMergedWork: nothing either Person
                 // or any Work showed is served until it is dropped and read again.
                 const swept = sweepWorkDomains();
+                markProjectsChanged();
                 [source, target].forEach(function (id) {
                     PERSON_MERGE_KINDS.forEach(function (kind) { fenceEntity(kind, id); });
                 });
@@ -3981,6 +3983,7 @@
                 [source, target].forEach(function (id) {
                     WORK_KINDS.forEach(function (kind) { fenceEntity(kind, id); });
                 });
+                markProjectsChanged();
                 const gone = await reconcileDeletedWork({ work_id: source });
                 if (!store || !await store.isAvailable()) return false;
                 const kept = await dropStaleEntities(WORK_KINDS.map(kind => [kind, target]));
@@ -5063,6 +5066,11 @@
                 return markDomainChanged(DOMAIN_PROJECT_REFERENCES, { entityKinds: ['project-references'] });
             }
 
+            /** The cached Projects: each holds the label and kind of every record it links. */
+            function markProjectsChanged() {
+                return markDomainChanged(DOMAIN_PROJECTS, { entityKinds: ['project', 'project-index'] });
+            }
+
             /**
              * The one place that spells out what the Arguments offline domain contains.
              * Stances are Arguments with `kind: 'stance'` -- one record family, one
@@ -5198,6 +5206,7 @@
                 markPlaylistsIndexChanged,
                 markPositionsChanged,
                 markProjectReferencesChanged,
+                markProjectsChanged,
                 markRecentChanged,
                 markRecentlyAddedChanged,
                 markResearchGraphCoreChanged,
@@ -5440,7 +5449,12 @@
                 const args = Array.prototype.slice.call(arguments);
                 if (before) before.apply(null, args);
                 const op = args.find(function (arg) { return arg && typeof arg.op_id === 'string'; });
-                return runAckUnit(function (scope) { return pick(scope).apply(null, args); }, op ? op.op_id : null);
+                const linked = op && typeof root.prksChangesProjectLinkTargets === 'function' &&
+                    root.prksChangesProjectLinkTargets(op);
+                return runAckUnit(function (scope) {
+                    if (linked) scope.markProjectsChanged();
+                    return pick(scope).apply(null, args);
+                }, op ? op.op_id : null);
             }));
         }
 
@@ -5463,6 +5477,7 @@
             markPlaylistsIndexChanged,
             markPositionsChanged,
             markProjectReferencesChanged,
+            markProjectsChanged,
             markRecentChanged,
             markRecentlyAddedChanged,
             markResearchGraphCoreChanged,
@@ -6253,6 +6268,7 @@
             markConceptsChanged,
             markPositionsChanged,
             markProjectReferencesChanged,
+            markProjectsChanged,
             markArgumentsChanged,
             markPeopleChanged,
             markPersonGroupsChanged,
@@ -6515,6 +6531,7 @@
         prksOfflineMarkConceptsChanged: production.markConceptsChanged,
         prksOfflineMarkPositionsChanged: production.markPositionsChanged,
         prksOfflineMarkProjectReferencesChanged: production.markProjectReferencesChanged,
+        prksOfflineMarkProjectsChanged: production.markProjectsChanged,
         prksOfflineMarkArgumentsChanged: production.markArgumentsChanged,
         prksOfflineMarkPeopleChanged: production.markPeopleChanged,
         prksOfflineMarkPersonGroupsChanged: production.markPersonGroupsChanged,
@@ -6533,6 +6550,7 @@
         PRKS_OFFLINE_CONCEPTS_LIST_KEY: CONCEPTS_LIST_KEY,
         PRKS_OFFLINE_DOMAIN_POSITIONS: DOMAIN_POSITIONS,
         PRKS_OFFLINE_DOMAIN_PROJECT_REFERENCES: DOMAIN_PROJECT_REFERENCES,
+        PRKS_OFFLINE_DOMAIN_PROJECTS: DOMAIN_PROJECTS,
         PRKS_OFFLINE_POSITIONS_LIST_KEY: POSITIONS_LIST_KEY,
         PRKS_OFFLINE_DOMAIN_ARGUMENTS: DOMAIN_ARGUMENTS,
         PRKS_OFFLINE_ARGUMENTS_LIST_KEY: ARGUMENTS_LIST_KEY,

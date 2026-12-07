@@ -61,7 +61,7 @@ Distinguish **implemented constraints** from **accepted target architecture**.
 
 ## Storage
 
-- Default: never write `data/` or a live `PRKS_STORAGE` tree. `python run_tests.py` sets `PRKS_TESTING=1`, points `PRKS_STORAGE` at `data_testing/` and clears `PRKS_LOG_FILE`.
+- Default: never write `data/` or a live `PRKS_STORAGE` tree. `python run_tests.py` sets `PRKS_TESTING=1`, points `PRKS_STORAGE` at `data_testing/` (each parallel unit worker at its own temporary directory) and clears `PRKS_LOG_FILE`.
 - Run-real: an instruction to run the real app or Compose authorizes normal application writes only.
 - Destructive: deleting PDFs, resetting or replacing the production database, or clearing production storage needs a separate explicit confirmation naming that action. Run-real is not that confirmation.
 

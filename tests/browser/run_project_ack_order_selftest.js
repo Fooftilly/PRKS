@@ -10,6 +10,7 @@ const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
 const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
 globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
+require('../../frontend/js/work-metadata-state.js');
 const state = require('../../frontend/js/project-state.js');
 
 const later = () => new Promise(resolve => setTimeout(resolve, 3));
@@ -64,6 +65,15 @@ async function edits() {
         ['Older', 3]);
     assert.deepEqual([(await held(cache, ...INDEX))[0].title, (await held(cache, ...INDEX))[0].revision],
         ['Older', 3]);
+
+    /* An answer that skips a revision, or changed nothing at a newer one, proves another writer: read again. */
+    assert(await offline.reconcileProjectOperation({ ...ACK, project_id: ID, server_revision: 5 }, op));
+    assert.equal(await held(cache, 'project', ID), null);
+    assert.equal(await held(cache, ...INDEX), null);
+    await cache.putEntity('project', ID, project(5, 'Older', [question('RQ-1', 3, 'Newer?')]), '');
+    assert(await offline.reconcileProjectOperation(
+        { ...ACK, changed: false, question_id: 'RQ-1', server_revision: 4 }, nested));
+    assert.equal(await held(cache, 'project', ID), null);
 }
 
 async function creates() {
@@ -131,7 +141,36 @@ async function wholeProjects() {
     assert.deepEqual(await held(cache, ...INDEX), []);
 }
 
+async function linkedRecords() {
+    /* A change to a record that links name: no held Project is proven to show it. */
+    const cases = [
+        [o => o.reconcileDeletedWork, { work_id: 'W-00000001' }, queued('DELETE_WORK', 'work', 'W-00000001', {})],
+        [o => o.reconcileWorkField, { work_id: 'W-00000001', field: 'title', value: 'Renamed', server_revision: 2 },
+            queued('SET_WORK_METADATA_FIELD', 'work', 'W-00000001', { field: 'title', value: 'Renamed' })],
+        [o => o.reconcileMergedWork, { work_id: 'W-00000001', target_work_id: 'W-00000002' }, null],
+    ];
+    for (const [pick, result, op] of cases) {
+        const { cache, offline } = setup();
+        await cache.putEntity('project', ID, project(1, 'Held'), '');
+        await cache.putEntity(...INDEX, [state.prksProjectSummaryOf(project(1, 'Held'))], '');
+        await later();
+        await pick(offline)(result, op);
+        await later();
+        assert.equal(await held(cache, 'project', ID), null);
+        assert.equal(await held(cache, ...INDEX), null);
+    }
+    /* A field that no link shows keeps the copies. */
+    const { cache, offline } = setup();
+    await cache.putEntity('project', ID, project(1, 'Held'), '');
+    await later();
+    await offline.reconcileWorkField({ work_id: 'W-00000001', field: 'abstract', value: 'Text', server_revision: 2 },
+        queued('SET_WORK_METADATA_FIELD', 'work', 'W-00000001', { field: 'abstract', value: 'Text' }));
+    await later();
+    assert.equal((await held(cache, 'project', ID)).title, 'Held');
+}
+
 async function main() {
+    await linkedRecords();
     await edits();
     await creates();
     await wholeProjects();
