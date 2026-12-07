@@ -3,10 +3,12 @@ import { newRequestId } from '../../api/request-id'
 import { createProject, deleteProject } from '../../api/projects'
 import { projectHref } from './view'
 import { ProjectOfflineRefusal, projectActionMessage, projectWrite } from './records'
+import { trackProjectDraft } from './leave'
 
 /** Owning TabContext fields Project intents need. Not a second route model. */
 export interface ProjectIntentOwner {
   tabId?: string
+  destroyed?: boolean
   isCurrent?: (generation: number) => boolean
   lastResolvedRoute?: { name?: string } | null
   route?: { name?: string } | null
@@ -21,6 +23,8 @@ export interface ProjectIntents {
   confirm(title: string, message: string, confirmLabel: string): Promise<boolean>
   /** Shows a refusal the page has no place for. */
   alert(title: string, err: unknown, fallback: string): Promise<void>
+  /** Guards leaving this owner while `changed` answers true. Returns its release. */
+  trackDraft(changed: () => boolean): () => void
 }
 
 function owns(owner: ProjectIntentOwner | null | undefined, generation: number, routeName: string): boolean {
@@ -89,5 +93,9 @@ export function browserProjectIntents(owner: ProjectIntentOwner | null, generati
     },
 
     alert,
+
+    trackDraft(changed) {
+      return trackProjectDraft(owner, changed)
+    },
   }
 }

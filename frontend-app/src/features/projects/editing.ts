@@ -35,6 +35,8 @@ export interface ProjectEditing {
   deleteQuestion(question: ProjectQuestion): Promise<EditOutcome>
   saveLink(link: ProjectLink, fields: LinkFields): Promise<EditOutcome>
   removeLink(link: ProjectLink): Promise<EditOutcome>
+  /** Guards leaving the Project while `changed` answers true. Returns its release. */
+  trackDraft(changed: () => boolean): () => void
 }
 
 export const projectEditingKey: InjectionKey<ProjectEditing> = Symbol('prks-project-editing')
@@ -119,6 +121,10 @@ export function projectEditing(current: () => ProjectDetail, intents: ProjectInt
 
     removeLink(link) {
       return run(() => deleteLink(current().id, link.id), t('projects.error.delete'))
+    },
+
+    trackDraft(changed) {
+      return intents.trackDraft(changed)
     },
   }
 }

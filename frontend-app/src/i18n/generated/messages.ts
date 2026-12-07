@@ -1647,6 +1647,8 @@ export interface MessageParams {
   'projects.index.title': never
   'projects.index.titlePrompt': never
   'projects.index.tryAgain': never
+  'projects.leave.message': never
+  'projects.leave.title': never
   'projects.link.inProject': { project: string | number }
   'projects.link.locator': never
   'projects.link.locatorHelp': never

@@ -2142,6 +2142,10 @@ var prksI18nRuntime = (function() {
 				"load": "Could not load Research Projects.",
 				"refresh": "Could not refresh Research Projects. The list shows the last copy read.",
 				"conflict": "This Project changed in another place. Save again to replace that change with yours, or cancel to see it."
+			},
+			leave: {
+				"title": "Discard Research Project changes?",
+				"message": "Your unsaved changes to this Research Project will be discarded."
 			}
 		},
 		"./locales/en/publishers.json": {

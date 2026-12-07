@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { inject, nextTick, onMounted, ref } from 'vue'
+import { inject, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -22,13 +22,19 @@ const busy = ref(false)
 const status = ref<EditStatus | null>(null)
 const titleInput = ref<HTMLInputElement | null>(null)
 let baseRevision = props.project.revision
-const draft = ref({
+const opened = {
   title: props.project.title,
   purpose: props.project.purpose,
   scope: props.project.scope,
   description: props.project.description,
   state: props.project.state as ProjectState,
-})
+}
+const draft = ref({ ...opened })
+
+const releaseDraft = editing?.trackDraft(
+  () => !busy.value && (Object.keys(opened) as (keyof typeof opened)[]).some((key) => draft.value[key] !== opened[key]),
+)
+onBeforeUnmount(() => releaseDraft?.())
 
 onMounted(() => void nextTick(() => titleInput.value?.focus()))
 
