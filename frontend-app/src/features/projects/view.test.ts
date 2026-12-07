@@ -4,6 +4,7 @@ import {
   evidenceGroups,
   changedFields,
   rebasedDraft,
+  clashedFields,
   linkTargetHref,
   matchesProject,
   movedOrder,
@@ -98,6 +99,17 @@ describe('Research Project view helpers', () => {
     const rebased = rebasedDraft(draft, opened, current)
     expect(rebased).toEqual({ statement: 'New', notes: 'Theirs', state: 'resolved' })
     expect(changedFields(rebased, current)).toEqual({ statement: 'New' })
+  })
+
+  it('lists the saved values of fields both sides changed, and keeps listing them after a second rebase', () => {
+    const opened = { statement: 'Old', notes: 'Old' }
+    const draft = { statement: 'Mine', notes: 'Old' }
+    const first = { statement: 'Theirs', notes: 'Other' }
+    expect(clashedFields({}, draft, opened, first)).toEqual({ statement: 'Theirs' })
+    expect(clashedFields({}, { statement: 'Theirs', notes: 'Old' }, opened, first)).toEqual({})
+    const later = { statement: 'Theirs again', notes: 'Other' }
+    expect(clashedFields({ statement: 'Theirs' }, draft, first, later)).toEqual({ statement: 'Theirs again' })
+    expect(clashedFields({ statement: 'Theirs' }, draft, first, first)).toEqual({ statement: 'Theirs' })
   })
 
   it('filters by title and purpose and leaves empty counts out', () => {

@@ -7,7 +7,7 @@ import type { EditStatus } from '../../components/edit-status'
 import { t } from '../../i18n'
 import { LINK_ROLES, type LinkFields, type LinkRole, type ProjectLink } from '../../api/projects'
 import { projectEditingKey } from './editing'
-import { changedFields, linkRoleLabel, linkTargetHref, projectEditorDomId, rebasedDraft, targetTypeLabel } from './view'
+import { changedFields, clashedFields, linkRoleLabel, linkTargetHref, projectEditorDomId, rebasedDraft, targetTypeLabel } from './view'
 
 const props = defineProps<{
   link: ProjectLink
@@ -29,10 +29,11 @@ function blankEditor() {
     draft: fieldsOf(props.link),
     /** The link as the editor opened on it; its revision is the save's base. */
     base: props.link,
+    elsewhere: {} as Partial<ReturnType<typeof fieldsOf>>,
   }
 }
 const editor = editing ? editing.editorState(`link:${props.link.id}`, blankEditor) : reactive(blankEditor())
-const { open, busy, saving, status, draft, base } = toRefs(editor)
+const { open, busy, saving, status, draft, base, elsewhere } = toRefs(editor)
 
 const draftGuard = editing?.trackDraft(
   () => open.value && !saving.value && Object.keys(changedFields(draft.value, fieldsOf(base.value))).length > 0,
@@ -42,7 +43,10 @@ onMounted(() => draftGuard?.sync())
 onBeforeUnmount(() => draftGuard?.release())
 
 function rebase(): void {
-  draft.value = rebasedDraft(draft.value, fieldsOf(base.value), fieldsOf(props.link))
+  const opened = fieldsOf(base.value)
+  const current = fieldsOf(props.link)
+  elsewhere.value = clashedFields(elsewhere.value, draft.value, opened, current)
+  draft.value = rebasedDraft(draft.value, opened, current)
   base.value = props.link
 }
 // The refresh after a conflict can reach this prop after Save returns.
@@ -67,6 +71,7 @@ const kindLine = computed(() => {
 function startEdit(): void {
   base.value = props.link
   draft.value = fieldsOf(props.link)
+  elsewhere.value = {}
   status.value = null
   open.value = true
 }
@@ -145,6 +150,7 @@ async function remove(): Promise<void> {
           <option v-for="role in LINK_ROLES" :key="role" :value="role">{{ linkRoleLabel(role) }}</option>
         </select>
       </PrksField>
+      <ProjectSavedElsewhere v-if="onQuestion" field="role" :value="elsewhere.role && linkRoleLabel(elsewhere.role)" />
       <PrksField
         v-if="link.target.type === 'work'"
         v-slot="{ labelledBy, describedBy }"
@@ -164,6 +170,7 @@ async function remove(): Promise<void> {
           :aria-describedby="describedBy"
         >
       </PrksField>
+      <ProjectSavedElsewhere v-if="link.target.type === 'work'" field="locator" :value="elsewhere.locator" />
       <PrksField
         v-slot="{ labelledBy, describedBy }"
         :label="t('projects.link.note')"
@@ -180,6 +187,7 @@ async function remove(): Promise<void> {
           :aria-describedby="describedBy"
         ></textarea>
       </PrksField>
+      <ProjectSavedElsewhere field="note" :value="elsewhere.note" />
       <div class="prks-project-form__actions">
         <PrksButton type="submit" variant="primary" size="sm" :busy="busy" :busy-label="t('common.status.saving')">
           {{ t('common.action.save') }}

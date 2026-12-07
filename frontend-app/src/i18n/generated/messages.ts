@@ -1626,6 +1626,8 @@ export interface MessageParams {
   'projects.detail.scopeHelp': never
   'projects.detail.state': never
   'projects.detail.title': never
+  'projects.edit.clearedElsewhere': never
+  'projects.edit.savedElsewhere': { value: string | number }
   'projects.error.conflict': never
   'projects.error.create': never
   'projects.error.delete': never

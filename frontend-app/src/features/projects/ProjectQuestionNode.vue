@@ -8,8 +8,10 @@ import { t } from '../../i18n'
 import { QUESTION_STATES, type ProjectQuestion, type QuestionState } from '../../api/projects'
 import { projectEditingKey, type EditOutcome } from './editing'
 import ProjectLinkItem from './ProjectLinkItem.vue'
+import ProjectSavedElsewhere from './ProjectSavedElsewhere.vue'
 import {
   changedFields,
+  clashedFields,
   evidenceGroups,
   projectEditorDomId,
   questionKindLabel,
@@ -50,12 +52,13 @@ function blankEditor() {
     draft: blankDraft(),
     /** The question as the editor opened on it; its revision is the save's base. */
     base: props.node.question,
+    elsewhere: {} as Partial<ReturnType<typeof fieldsOf>>,
   }
 }
 const editor = editing
   ? editing.editorState(`question:${props.node.question.id}`, blankEditor)
   : reactive(blankEditor())
-const { open, busy, status, draft, base } = toRefs(editor)
+const { open, busy, status, draft, base, elsewhere } = toRefs(editor)
 
 const draftGuard = editing?.trackDraft(
   () =>
@@ -71,7 +74,10 @@ onMounted(() => draftGuard?.sync())
 onBeforeUnmount(() => draftGuard?.release())
 
 function rebase(): void {
-  draft.value = rebasedDraft(draft.value, fieldsOf(base.value), fieldsOf(props.node.question))
+  const opened = fieldsOf(base.value)
+  const current = fieldsOf(props.node.question)
+  elsewhere.value = clashedFields(elsewhere.value, draft.value, opened, current)
+  draft.value = rebasedDraft(draft.value, opened, current)
   base.value = props.node.question
 }
 // The refresh after a conflict can reach this prop after Save returns.
@@ -103,6 +109,7 @@ async function act(run: (ops: NonNullable<typeof editing>) => Promise<EditOutcom
 function startEdit(): void {
   base.value = props.node.question
   draft.value = blankDraft()
+  elsewhere.value = {}
   status.value = null
   open.value = true
 }
@@ -207,6 +214,7 @@ async function save(): Promise<void> {
           :aria-describedby="describedBy"
         >
       </PrksField>
+      <ProjectSavedElsewhere field="statement" :value="elsewhere.statement" />
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('projects.question.state')" :for-id="`${formId}-state`">
         <select
           :id="`${formId}-state`"
@@ -219,6 +227,7 @@ async function save(): Promise<void> {
           <option v-for="state in QUESTION_STATES" :key="state" :value="state">{{ questionStateLabel(state) }}</option>
         </select>
       </PrksField>
+      <ProjectSavedElsewhere field="state" :value="elsewhere.state && questionStateLabel(elsewhere.state)" />
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('projects.question.notes')" :for-id="`${formId}-notes`">
         <textarea
           :id="`${formId}-notes`"
@@ -230,6 +239,7 @@ async function save(): Promise<void> {
           :aria-describedby="describedBy"
         ></textarea>
       </PrksField>
+      <ProjectSavedElsewhere field="notes" :value="elsewhere.notes" />
       <PrksField
         v-slot="{ labelledBy, describedBy }"
         :label="t('projects.question.resolution')"
@@ -246,6 +256,7 @@ async function save(): Promise<void> {
           :aria-describedby="describedBy"
         ></textarea>
       </PrksField>
+      <ProjectSavedElsewhere field="resolution" :value="elsewhere.resolution" />
       <div class="prks-project-form__actions">
         <PrksButton type="submit" variant="primary" size="sm" :busy="busy" :busy-label="t('common.status.saving')">
           {{ t('common.action.save') }}

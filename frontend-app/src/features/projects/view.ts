@@ -196,6 +196,19 @@ export function rebasedDraft<T extends Fields>(draft: T, opened: T, current: T):
   return { ...current, ...changedFields(draft, opened) }
 }
 
+/**
+ * The values saved in another place for fields the draft disagrees with after a conflict: fields both
+ * changed, and fields `shown` already lists. The editor shows them so a Save does not replace them unseen.
+ */
+export function clashedFields<T extends Fields>(shown: Partial<T>, draft: T, opened: T, current: T): Partial<T> {
+  const clashed: Partial<T> = {}
+  for (const key of Object.keys(opened) as (keyof T)[]) {
+    const both = draft[key] !== opened[key] && current[key] !== opened[key]
+    if ((both || key in shown) && draft[key] !== current[key]) clashed[key] = current[key]
+  }
+  return clashed
+}
+
 let editorSeq = 0
 
 /** A DOM id prefix unique in the document. Vue useId() restarts in each route-surface render root, so two panes would share ids. */

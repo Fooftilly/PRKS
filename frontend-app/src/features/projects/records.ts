@@ -198,6 +198,8 @@ export function readProjectTitle(
   queryClient: QueryClient = prksQueryClient(),
 ): Promise<string | null> {
   if (signal?.aborted) return Promise.reject(abortError())
+  // A route that opens a Project reads its title before the page mounts: a merge in that gap must still refresh it.
+  watchLinkTargets(queryClient)
   const fetchTitle = (): Promise<string | null> =>
     queryClient
       .fetchQuery({
