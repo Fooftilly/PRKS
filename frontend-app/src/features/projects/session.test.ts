@@ -210,6 +210,50 @@ describe('Research Projects session', () => {
     expect(el.querySelector('.prks-page-title')?.textContent).toContain('Mine')
   })
 
+  it('refuses another move until a refresh paints the last one', async () => {
+    const third = {
+      id: 'RQ-3', parent_question_id: null, kind: 'question', statement: 'Who heard it late?', notes: '',
+      state: 'open', resolution: '', order_index: 3, revision: 0, created_at: NOW, updated_at: NOW,
+    }
+    const base = detail(1)
+    let served = { ...base, questions: [...base.questions, third] }
+    let readFails = false
+    const requests = fakeServer({
+      'GET /api/projects/RP-1': () => (readFails ? { status: 500, body: { error: 'Down.' } } : { status: 200, body: served }),
+      'PUT /api/projects/RP-1/questions/order': (init) => {
+        const order = (JSON.parse(String(init.body)) as { question_ids: string[] }).question_ids
+        served = {
+          ...served,
+          questions: served.questions.map((q) => ({ ...q, order_index: order.indexOf(q.id) + 1 })),
+        }
+        readFails = true
+        return { status: 200, body: served }
+      },
+    })
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    const moveDown = () =>
+      (el.querySelector('[data-prks-project-question="RQ-1"] [aria-label="Move down"]') as HTMLButtonElement).click()
+    const moves = () => requests.filter((request) => request.key === 'PUT /api/projects/RP-1/questions/order').length
+
+    moveDown()
+    await flush()
+    expect(moves()).toBe(1)
+    expect(el.querySelector('[data-prks-project-refresh-error]')).not.toBeNull()
+    moveDown()
+    await flush()
+    expect(moves()).toBe(1)
+
+    readFails = false
+    await prksQueryClient().invalidateQueries({ queryKey: prksQueryKeys.projects.all() })
+    await flush()
+    expect(el.querySelector('[data-prks-project-refresh-error]')).toBeNull()
+    ;(el.querySelector('[data-prks-project-question="RQ-1"] [aria-label="Move up"]') as HTMLButtonElement).click()
+    await flush()
+    expect(moves()).toBe(2)
+  })
+
   it('gives each pane its own editor control ids', async () => {
     fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: detail(4) }) })
     const panes = [host(), host()]

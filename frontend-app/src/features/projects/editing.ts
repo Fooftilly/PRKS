@@ -54,8 +54,9 @@ function refused(err: unknown, fallback: string): EditStatus {
  * so a change saved elsewhere meanwhile answers a conflict.
  */
 export function projectEditing(current: () => ProjectDetail, intents: ProjectIntents): ProjectEditing {
-  // One move at a time: each move is computed from the order the last one refreshed.
+  // A move is computed from the painted order, so the next one waits for a refresh that paints the last.
   let moving = false
+  let movedFrom: ProjectDetail | null = null
 
   async function run(write: () => Promise<ProjectDetail>, fallback = t('projects.error.save')): Promise<EditOutcome> {
     try {
@@ -105,11 +106,14 @@ export function projectEditing(current: () => ProjectDetail, intents: ProjectInt
     async moveQuestion(siblings, questionId, step) {
       if (moving) return null
       const project = current()
+      if (project === movedFrom) return { kind: 'error', message: () => t('projects.detail.refreshError') }
       const next = movedOrder(siblings, questionId, step)
       if (!next) return null
       moving = true
       try {
-        return await run(() => reorderQuestions(project.id, fullOrder(project, next)))
+        const outcome = await run(() => reorderQuestions(project.id, fullOrder(project, next)))
+        if (!outcome) movedFrom = project
+        return outcome
       } finally {
         moving = false
       }
