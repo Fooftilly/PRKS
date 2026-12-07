@@ -389,6 +389,19 @@ class LateOperationTests(ProjectSyncTestCase):
         self.assertEqual(self.detail(project_id)["links"], [])
         self.new_link(project_id, target)
 
+    def test_a_link_to_a_work_merged_away_is_refused_before_its_dependencies(self) -> None:
+        project_id = self.new_project()
+        source, target = self.work("Source"), self.work("Target")
+        never = self.op("CREATE_PROJECT", generate("RP"), project_payload())["op_id"]
+        merged_id, live_id = generate("RL"), generate("RL")
+        late = self.op("CREATE_PROJECT_LINK", merged_id, link_payload(project_id, source), depends_on=[never])
+        live = self.op("CREATE_PROJECT_LINK", live_id, link_payload(project_id, target), depends_on=[never])
+        self.merge(source, target)
+        self.assertEqual(self.send(late), (409, {"link_id": merged_id, "project_id": project_id,
+                                                 "code": "WORK_MERGED", "work_id": source,
+                                                 "target_work_id": target}))
+        self.assertEqual(self.send(live), (400, {"code": "UNSATISFIED_DEPENDENCY"}))
+
     def test_an_edit_made_before_a_merge_moved_the_link_conflicts(self) -> None:
         project_id = self.new_project()
         source, target = self.work("Source"), self.work("Target")

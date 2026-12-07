@@ -15,7 +15,7 @@ operation runs READ COMMITTED behind the Project's row lock.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 
 from backend.db.database import Isolation
 from backend.domain.identity.authorization import AccessRefused, Refusal
@@ -38,6 +38,11 @@ def _family(validate: Callable[[dict[str, Any]], None], decide: Decide,
             raise AccessRefused(Refusal.FORBIDDEN) from None
 
     return FamilyHandler(validate, apply, isolation=isolation)
+
+
+def merged_link_target(scope: LibraryScope, op: dict[str, Any]) -> Optional[Result]:
+    """The ``WORK_MERGED`` refusal of a ``CREATE_PROJECT_LINK`` that names a merged-away Work, or None."""
+    return operations.merged_link_target(scope, op["entity_id"], op["payload"], op["operation"])
 
 
 CREATE_PROJECT = _family(rules.validate_create_project,

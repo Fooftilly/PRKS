@@ -123,18 +123,6 @@ export function effectiveProjectDetail(
   return typeof project === 'function' ? project(detail, projectId, pending) : detail
 }
 
-/** Operations that remove a record a Project link names: the server cascades or moves the links. */
-const LINK_TARGET_REMOVALS = new Set([
-  'DELETE_WORK', 'DELETE_PERSON', 'DELETE_CONCEPT', 'DELETE_POSITION', 'DELETE_ARGUMENT', 'MERGE_WORKS',
-])
-/** Field operations that change the label or kind a Project link shows for its record. */
-const LINK_LABEL_FIELDS: Readonly<Record<string, readonly string[]>> = {
-  SET_WORK_METADATA_FIELD: ['title'],
-  SET_PERSON_METADATA_FIELD: ['first_name', 'last_name'],
-  SET_POSITION_FIELD: ['name'],
-  SET_ARGUMENT_FIELD: ['name', 'kind'],
-}
-
 let watchedClient: QueryClient | null = null
 let mergeWatchedClient: QueryClient | null = null
 
@@ -164,10 +152,8 @@ function acknowledgementOf(event: unknown): Acknowledgement | null {
 
 export function changesLinkTargets(event: unknown): boolean {
   const ack = acknowledgementOf(event)
-  if (!ack) return false
-  if (LINK_TARGET_REMOVALS.has(ack.operation) || ack.operation === 'SET_CONCEPT_IDENTITY') return true
-  const field = ack.op?.payload?.field
-  return typeof field === 'string' && !!LINK_LABEL_FIELDS[ack.operation]?.includes(field)
+  const changes = window.prksChangesProjectLinkTargets
+  return !!ack && typeof changes === 'function' && changes({ operation: ack.operation, payload: ack.op?.payload })
 }
 
 /**
@@ -291,6 +277,9 @@ async function cachedRead<T>(
   return answer.value === null ? null : parse(answer.value)
 }
 
+/** The offline domain a change to a linked record sweeps. */
+const PROJECTS_DOMAIN = (): string => window.PRKS_OFFLINE_DOMAIN_PROJECTS ?? 'projects'
+
 function parseList<T>(item: (entry: unknown) => T): (value: unknown) => T[] {
   return (value) => {
     if (!Array.isArray(value)) throw new PrksApiError('PRKS answered in an unexpected shape.', 200, 'invalid_response')
@@ -306,6 +295,7 @@ async function readProjects(signal?: AbortSignal): Promise<ProjectSummary[]> {
     parseList(parseProjectSummary),
     () => listProjects(signal),
     signal,
+  PROJECTS_DOMAIN(),
   )
   return rows ?? []
 }
@@ -318,6 +308,7 @@ function readProject(projectId: string, signal?: AbortSignal): Promise<ProjectDe
     parseProjectDetail,
     () => getProject(projectId, signal),
     signal,
+  PROJECTS_DOMAIN(),
   )
 }
 

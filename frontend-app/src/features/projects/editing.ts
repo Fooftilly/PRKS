@@ -401,10 +401,10 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
 
     async resumeDraft(draft) {
       const key = `${draft.record.kind}:${draft.record.id}`
-      if (!this.canResume(draft) || !(await drafts.take(key, draft))) return
       // A read during the adoption may have removed the record or opened its editor.
+      const usable = () => present(draft.record) && !editors.get(key)?.state.open
+      if (!this.canResume(draft) || !(await drafts.take(key, draft, usable))) return
       const tracked = editors.get(key)
-      if (!present(draft.record) || tracked?.state.open) return
       if (tracked) tracked.resume(draft.changes)
       else resuming.set(key, draft.changes)
     },

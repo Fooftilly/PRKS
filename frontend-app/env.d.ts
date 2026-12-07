@@ -411,6 +411,8 @@ interface PrksClassicGlobals {
   PRKS_PROJECT_INDEX_KIND?: string
   PRKS_PROJECT_INDEX_ID?: string
   PRKS_OFFLINE_DOMAIN_PROJECT_REFERENCES?: string
+  PRKS_OFFLINE_DOMAIN_PROJECTS?: string
+  prksChangesProjectLinkTargets?: (op: { operation: string; payload?: unknown }) => boolean
   prksProjectOperations?: () => Promise<import('./src/features/projects/records').ProjectOperation[]>
   prksIsProjectOperation?: (op: unknown) => boolean
   prksProjectIdOfOperation?: (op: unknown) => string | null

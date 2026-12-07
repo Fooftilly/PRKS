@@ -212,6 +212,25 @@ describe('Research Project editor drafts', () => {
     next.close()
   })
 
+  it('lists a draft again when its record left the page while Continue editing was opening it', async () => {
+    const first = await openDetail()
+    await typePurpose(first.el, 'Still wanted')
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    startPage()
+    const drafts = projectDrafts('RP-1', 'pane-late')
+    await vi.waitFor(async () => {
+      await drafts.load()
+      expect(drafts.recovered.value).toHaveLength(1)
+    })
+    expect(await drafts.take('project:RP-1', drafts.recovered.value[0], () => false)).toBe(false)
+    expect(drafts.recovered.value.map((draft) => draft.changes)).toEqual([{ purpose: 'Still wanted' }])
+    expect(await drafts.take('project:RP-1', drafts.recovered.value[0])).toBe(true)
+    expect(drafts.recovered.value).toEqual([])
+    drafts.close()
+  })
+
   it('offers copy and discard only for a draft whose question is gone', async () => {
     const first = await openDetail()
     const question = first.el.querySelector('[data-prks-project-question]') as HTMLElement
