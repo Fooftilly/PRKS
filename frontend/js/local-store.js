@@ -4530,8 +4530,9 @@
             }
             return runIntent(async (request, setResult) => {
                 const rows = await request(STORE_OPERATIONS, s => s.getAll());
-                assertProjectRecordsLive(rows, projectId, kind === 'question' ? [entityId] : [], 'edited');
-                const existing = rows.find(r => r.operation === spec.set && r.entity_id === entityId &&
+                const recordId = kind === 'link' ? keptProjectLink(rows, entityId) : entityId;
+                assertProjectRecordsLive(rows, projectId, kind === 'question' ? [recordId] : [], 'edited');
+                const existing = rows.find(r => r.operation === spec.set && r.entity_id === recordId &&
                     r.status !== STATUS_ACKNOWLEDGED);
                 if (existing) {
                     if (!neverSent(existing)) {
@@ -4549,14 +4550,14 @@
                     setResult(merged);
                     return;
                 }
-                const waitFor = projectDependencies(rows, projectId, kind === 'question' ? [entityId] : []);
+                const waitFor = projectDependencies(rows, projectId, kind === 'question' ? [recordId] : []);
                 if (kind === 'link') {
-                    const created = creationDependency(rows, spec.create, spec.type, entityId,
+                    const created = creationDependency(rows, spec.create, spec.type, recordId,
                         'This link could not be created on the server, so it cannot be edited.');
                     if (created && waitFor.indexOf(created.op_id) === -1) waitFor.push(created.op_id);
                 }
                 setResult(await insertEnvelopeIn(request, {
-                    operation: spec.set, entity_type: spec.type, entity_id: entityId,
+                    operation: spec.set, entity_type: spec.type, entity_id: recordId,
                     payload: kind === 'project' ? { fields } : { project_id: projectId, fields },
                     base_revision: baseRevision, depends_on: waitFor,
                 }, null));
@@ -4667,7 +4668,8 @@
             }
             return runIntent(async (request, setResult) => {
                 const rows = await request(STORE_OPERATIONS, s => s.getAll());
-                const unsettled = rows.filter(r => r && r.status !== STATUS_ACKNOWLEDGED && r.entity_id === entityId);
+                const recordId = kind === 'link' ? keptProjectLink(rows, entityId) : entityId;
+                const unsettled = rows.filter(r => r && r.status !== STATUS_ACKNOWLEDGED && r.entity_id === recordId);
                 const already = unsettled.find(r => r.operation === spec.remove);
                 if (already) { setResult(already); return; }
                 const creation = unsettled.find(r => r.operation === spec.create);
@@ -4680,15 +4682,29 @@
                     }
                 }
                 setResult(await insertEnvelopeIn(request, {
-                    operation: spec.remove, entity_type: spec.type, entity_id: entityId,
+                    operation: spec.remove, entity_type: spec.type, entity_id: recordId,
                     payload: kind === 'project' ? {} : { project_id: projectId }, base_revision: null,
                 }, deleteContext(label)));
             });
         }
 
         /**
+         * The id a link operation must name: the server's, once the creation
+         * of `linkId` was answered with an equal link under another id.
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} linkId
+         * @returns {string}
+         */
+        function keptProjectLink(rows, linkId) {
+            const creation = rows.find(r => r && r.operation === 'CREATE_PROJECT_LINK' && r.entity_id === linkId);
+            const kept = creation ? /** @type {{ stored_link_id?: unknown }} */ (creation).stored_link_id : null;
+            return isNonBlankString(kept) ? kept : linkId;
+        }
+
+        /**
          * Point the unsent link operations that name `fromId` at `toId`: the
-         * server kept an equal link under another id.
+         * server kept an equal link under another id. The creation records
+         * `toId`, so an operation queued before it settles names `toId` too.
          * @param {unknown} fromId
          * @param {unknown} toId
          * @returns {Promise<number>} how many operations changed
@@ -4703,6 +4719,10 @@
                     r.operation !== 'CREATE_PROJECT_LINK' && neverSent(r));
                 for (const row of waiting) {
                     await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, { entity_id: toId })));
+                }
+                const creation = rows.find(r => r && r.operation === 'CREATE_PROJECT_LINK' && r.entity_id === fromId);
+                if (creation) {
+                    await request(STORE_OPERATIONS, s => s.put(Object.assign({}, creation, { stored_link_id: toId })));
                 }
                 setResult(waiting.length);
             });

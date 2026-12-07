@@ -2978,10 +2978,25 @@ same ACK unit. A Work or Person merge that the page learns of marks it too.
 The sweep drops every cached `project` and `project-index` entry that was
 read before the change.
 
+A Project can link a question of another Project. When a question or
+Project is deleted, or a linked question or its Project is named again, the
+reconcile drops each other cached Project that links a question of that
+Project (`dropProjectsLinkingInto`). A delete also drops the list, because a
+link count changed.
+
+A live page shows a dropped copy with the fields of the operation and the
+revision the copy was read at, until it reads again. An edit from that copy
+names a base the server can refuse.
+
+A read that the server answers with not-found removes the cached Project.
+
 `CREATE_PROJECT_LINK` can answer with another `stored_link_id`. Before the
 operation is marked acknowledged, the reconcile calls
 `renameProjectLink(from, to)`. The unsent edits and deletes of that link
-then name the link the server kept.
+then name the link the server kept. The same store transaction records
+`stored_link_id` on the creation. An edit or delete queued while the
+creation is still in the queue names the recorded id, and the pending
+projection shows the link under it.
 
 Store rules:
 
