@@ -666,9 +666,22 @@ class Attempt:
     skipped: frozenset[str] = frozenset()
 
 
+# A pull request runs one job of each group, chosen by a plan the deferral skips.
+ALTERNATIVE_JOBS = (frozenset({"Packaged classic bundles", "Packaged classic smoke"}),)
+
+
 def job_family(name: str) -> str:
     """A job's name without its matrix suffix: a skipped matrix job is not expanded."""
     return name.split(" (", 1)[0]
+
+
+def runs_held_jobs(held: frozenset[str], executed: frozenset[str]) -> bool:
+    for group in ALTERNATIVE_JOBS:
+        if held & group:
+            if not executed & group:
+                return False
+            held -= group
+    return held <= executed
 
 
 def classify_attempt(jobs: list[dict]) -> str:
@@ -722,7 +735,7 @@ def summarize_attempts(attempts: list[Attempt]) -> dict[str, Any]:
         found = [
             a.minutes
             for a in passing
-            if a.workflow == tries[0].workflow and held_jobs <= a.executed
+            if a.workflow == tries[0].workflow and runs_held_jobs(held_jobs, a.executed)
         ]
         return statistics.median(found) if found else None
 

@@ -880,9 +880,43 @@ class AttemptSummaryTests(unittest.TestCase):
         self.assertEqual(full["estimated_saved_runner_minutes"], 30 - 2)
         self.assertEqual(rg.job_family("E2E (${{ matrix.shard }}/8)"), "E2E")
 
+    def test_one_packaged_mode_is_a_baseline(self):
+        later = NOW + dt.timedelta(minutes=60)
+        newer = {"run_id": 9, "head_sha": "b" * 40, "created": later, "gate": "off"}
+        held = {"skipped": frozenset({"Packaged E2E plan", *rg.ALTERNATIVE_JOBS[0]})}
+        tested = {"run_id": 5, "head_sha": "c" * 40, "pr": 8, "gate": "ran"}
+        smoke = frozenset({"Packaged E2E plan", "Packaged classic smoke"})
+        summary = rg.summarize_attempts(
+            [
+                self.attempt(**held),
+                self.attempt(
+                    **tested, conclusion="success", minutes=12.0, executed=smoke
+                ),
+                self.attempt(**newer),
+            ]
+        )
+        self.assertEqual(summary["estimated_saved_runner_minutes"], 12 - 2)
+        self.assertFalse(
+            rg.runs_held_jobs(held["skipped"], frozenset({"Packaged E2E plan"}))
+        )
+
+    def test_alternative_jobs_exclude_each_other_in_the_workflow(self):
+        jobs = _load(WORKFLOWS / "e2e-classic-distribution-gate.yml")["jobs"]
+        pull_mode = re.compile(r"needs\.packaged-plan\.outputs\.mode == '(\w+)'")
+        for group in rg.ALTERNATIVE_JOBS:
+            modes = [
+                pull_mode.findall(" ".join(str(job.get("if", "")).split()))
+                for job in jobs.values()
+                if rg.job_family(str(job.get("name"))) in group
+            ]
+            self.assertEqual(len(modes), len(group))
+            self.assertEqual(len({m for found in modes for m in found}), len(group))
+
     def test_each_held_rerun_counts_once(self):
         attempts = [self.attempt(attempt=n) for n in range(1, 7)]
-        self.assertEqual(rg.summarize_attempts(attempts)["deferred_again_after_resume"], 5)
+        self.assertEqual(
+            rg.summarize_attempts(attempts)["deferred_again_after_resume"], 5
+        )
 
     def test_classifies_gate_jobs(self):
         self.assertEqual(rg.classify_attempt(_deferred_jobs()), "deferred")
