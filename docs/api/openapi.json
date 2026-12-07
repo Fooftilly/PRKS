@@ -20582,6 +20582,35 @@
           "code": {
             "title": "Code",
             "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "MERGE_LINK_NOTE_TOO_LONG: the Research Project with the notes to shorten.",
+            "title": "Project Id"
+          },
+          "link_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "MERGE_LINK_NOTE_TOO_LONG: the two links whose notes would join, merged away first.",
+            "title": "Link Ids"
           }
         },
         "required": [
@@ -27881,6 +27910,35 @@
           "code": {
             "title": "Code",
             "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "MERGE_LINK_NOTE_TOO_LONG: the Research Project with the notes to shorten.",
+            "title": "Project Id"
+          },
+          "link_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "MERGE_LINK_NOTE_TOO_LONG: the two links whose notes would join, merged away first.",
+            "title": "Link Ids"
           }
         },
         "required": [

@@ -23,7 +23,7 @@ merges away as a set (``works/merge.py`` ``PEER_WRITERS``).
 **Merges.** :func:`move_work` and :func:`move_person` re-point the links of
 a record merged away onto the record kept, inside the merge's transaction.
 A link that becomes equal to one the kept record already has collapses into
-it, keeping both notes. :func:`notes_fit` refuses a merge before it starts
+it, keeping both notes. :func:`long_note` refuses a merge before it starts
 when the joined notes would pass the note limit.
 """
 
@@ -283,7 +283,7 @@ ORDER BY s.id COLLATE "C"
 }
 _TWINS_SQL: dict[str, LiteralString] = {
     column: """
-SELECT s.id AS source_link, t.id AS target_link, s.note AS source_note, t.note AS target_note
+SELECT s.project_id, s.id AS source_link, t.id AS target_link, s.note AS source_note, t.note AS target_note
 FROM prks.research_project_links s
 JOIN prks.research_project_links t
   ON t.library_id = s.library_id AND t.project_id = s.project_id
@@ -331,10 +331,12 @@ def _joined(twin: Any) -> Optional[str]:
     return source_note if not target_note else target_note + NOTE_SEPARATOR + source_note
 
 
-def notes_fit(scope: LibraryScope, column: str, source_id: str, target_id: str) -> bool:
-    """False when a merge would join two link notes past the note limit."""
-    return all(len(_joined(twin) or "") <= rules.LINK_NOTE_MAX
-               for twin in scope.execute(_TWINS_SQL[column], {"source": source_id, "target": target_id}))
+def long_note(scope: LibraryScope, column: str, source_id: str, target_id: str) -> Optional[dict[str, Any]]:
+    """The first Project and link pair whose notes a merge would join past the note limit, or None."""
+    for twin in scope.execute(_TWINS_SQL[column], {"source": source_id, "target": target_id}):
+        if len(_joined(twin) or "") > rules.LINK_NOTE_MAX:
+            return {"project_id": twin["project_id"], "link_ids": [twin["source_link"], twin["target_link"]]}
+    return None
 
 
 def _move(scope: LibraryScope, column: str, source_id: str, target_id: str) -> None:

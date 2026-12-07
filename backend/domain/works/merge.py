@@ -707,8 +707,8 @@ def merge(scope: LibraryScope, source_id: str, target_id: str, plan_token: str,
     outcome = _decide(plan, choices)  # every refusal comes before the first write
     from backend.domain.projects import links as project_links
 
-    if plan.project_links and not project_links.notes_fit(scope, "work_id", source_id, target_id):
-        raise MergeRefused(400, {"code": "MERGE_LINK_NOTE_TOO_LONG", **pair})
+    if plan.project_links and (long := project_links.long_note(scope, "work_id", source_id, target_id)):
+        raise MergeRefused(400, {"code": "MERGE_LINK_NOTE_TOO_LONG", **pair, **long})
     _write(scope, plan, outcome)
     return {**pair, "manifestations_moved": len(plan.manifestation_ids)}
 

@@ -363,23 +363,29 @@ class MergeTests(ProjectTestCase):
         source, target = self.work("Source"), self.work("Target")
         self.link(pid, "work", source, note="s" * 10)
         self.link(pid, "work", target, note="t" * rules.LINK_NOTE_MAX)
+        ids = {l["target"]["id"]: l["id"] for l in self.ok("GET", f"/api/projects/{pid}")["links"]}
         preview = work_commands.merge_preview(self.db, self.ctx, source, target)
         with self.assertRaises(WorkMergeRefused) as refused:
             work_commands.merge_works(self.db, self.ctx, source, target, preview["plan_token"],
                                       {name: "target" for name in preview["choices"]},
                                       test_key("POST /api/works/{work_id}/merge"))
-        self.assertEqual(refused.exception.result["code"], "MERGE_LINK_NOTE_TOO_LONG")
+        self.assertEqual(refused.exception.result, {
+            "code": "MERGE_LINK_NOTE_TOO_LONG", "work_id": source, "target_work_id": target,
+            "project_id": pid, "link_ids": [ids[source], ids[target]]})
         notes = sorted((l["target"]["id"], len(l["note"])) for l in self.ok("GET", f"/api/projects/{pid}")["links"])
         self.assertEqual(notes, sorted([(source, 10), (target, rules.LINK_NOTE_MAX)]))
 
         people = self.person("A.", "Smith"), self.person("Adam", "Smith")
         self.link(pid, "person", people[0], note="a" * 10)
         self.link(pid, "person", people[1], note="b" * rules.LINK_NOTE_MAX)
+        ids = {l["target"]["id"]: l["id"] for l in self.ok("GET", f"/api/projects/{pid}")["links"]}
         preview = person_commands.merge_preview(self.db, self.ctx, *people)
         with self.assertRaises(PersonMergeRefused) as refused_person:
             person_commands.merge_persons(self.db, self.ctx, *people, preview["plan_token"],
                                           test_key("POST /api/persons/{person_id}/merge"))
-        self.assertEqual(refused_person.exception.result["code"], "MERGE_LINK_NOTE_TOO_LONG")
+        self.assertEqual(refused_person.exception.result, {
+            "code": "MERGE_LINK_NOTE_TOO_LONG", "person_id": people[0], "target_person_id": people[1],
+            "project_id": pid, "link_ids": [ids[people[0]], ids[people[1]]]})
 
     def test_a_link_added_after_the_preview_changes_the_plan(self) -> None:
         pid = self.project()["id"]

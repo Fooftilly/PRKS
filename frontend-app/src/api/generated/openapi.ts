@@ -4950,6 +4950,18 @@ export interface components {
             code: string;
             /** Error */
             error: string;
+            /**
+             * Link Ids
+             * @description MERGE_LINK_NOTE_TOO_LONG: the two links whose notes would join, merged away first.
+             * @default null
+             */
+            link_ids?: string[] | null;
+            /**
+             * Project Id
+             * @description MERGE_LINK_NOTE_TOO_LONG: the Research Project with the notes to shorten.
+             * @default null
+             */
+            project_id?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -7439,6 +7451,18 @@ export interface components {
             code: string;
             /** Error */
             error: string;
+            /**
+             * Link Ids
+             * @description MERGE_LINK_NOTE_TOO_LONG: the two links whose notes would join, merged away first.
+             * @default null
+             */
+            link_ids?: string[] | null;
+            /**
+             * Project Id
+             * @description MERGE_LINK_NOTE_TOO_LONG: the Research Project with the notes to shorten.
+             * @default null
+             */
+            project_id?: string | null;
         } & {
             [key: string]: unknown;
         };
