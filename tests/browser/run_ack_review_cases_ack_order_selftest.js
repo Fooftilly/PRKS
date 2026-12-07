@@ -117,6 +117,21 @@ async function aRenameKeepsAWorkThatMovedAway() {
     assert.equal((await a.cache.getEntity('playlist', 'L')).value.title, 'New');
 }
 
+/* A Work read after the detail names another playlist, but a membership state
+ * cached later names this one: the Work moved back. The rename MUST drop it. */
+async function aRenameDropsAMovedWorkWhoseMembershipNamesThePlaylist() {
+    readOrder.install();
+    const world = browser();
+    const [a, b] = [world.tab(), world.tab()];
+    await storeRead(a, 'playlist-state', 'L', playlistState(0, 0));
+    await storeRead(a, 'playlist', 'L', playlist('Old', ['W']));
+    await storeRead(b, 'work', 'W', work('W', 'L2'));
+    await storeRead(b, 'work-playlist-state', 'W', { work_id: 'W', playlist_id: 'L', revision: 3 });
+    const op = readOrder.operation({ payload: { field: 'title', value: 'New' } });
+    assert.equal(await a.offline.reconcilePlaylistField(renameAck, op), true);
+    assert.equal(await a.cache.getEntity('work', 'W'), null, 'the Work its membership contradicts goes');
+}
+
 /* A Work read before the detail may have moved into this playlist since. The
  * rename MUST drop and fence it, so a Work GET begun before the rename cannot
  * cache the old title. */
@@ -244,6 +259,7 @@ async function main() {
     await aSupersededReorderDropsAnOlderDetail();
     await aRenameKeepsAWorkThatMovedAway();
     await aRenameDropsAWorkReadBeforeTheDetail();
+    await aRenameDropsAMovedWorkWhoseMembershipNamesThePlaylist();
     await aDeletionWithoutADetailClearsEveryMember();
     await aSupersededMetadataAckGivesRecentTheNewerValue();
     await aDelayedAckKeepsALaterWorkRead();

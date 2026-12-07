@@ -3473,6 +3473,17 @@
                      * started before this ACK cannot cache the old title after
                      * it, and one that could not be deleted is served by no read
                      * before the retry. */
+                    /* A cached membership naming this playlist outranks the
+                     * Work's own: the Work may have moved back since. */
+                    for (const workId of [...moved.keys()]) {
+                        const membership = await store.getEntity('work-playlist-state', workId)
+                            .then(function (row) { return row; }, function () { return undefined; });
+                        if (membership === undefined || (membership && membership.value &&
+                            membership.value.playlist_id === id)) {
+                            moved.delete(workId);
+                            if (members) members.add(workId);
+                        }
+                    }
                     for (const workId of members || []) {
                         if (!await dropUnprovenEntity('work', workId)) worksDropped = false;
                     }
