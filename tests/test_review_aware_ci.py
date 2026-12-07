@@ -944,6 +944,25 @@ class AttemptSummaryTests(unittest.TestCase):
                 self.assertIn(f"needs.{key}.outputs.{output.group(1)}", condition)
         self.assertEqual(scoped, set(rg.SCOPED_JOBS))
 
+    def test_off_and_observed_passes_are_baselines(self):
+        later = NOW + dt.timedelta(minutes=60)
+        newer = {"run_id": 9, "head_sha": "b" * 40, "created": later, "gate": "off"}
+        jobs = frozenset({"Docker runtime startup and API smoke"})
+        for gate in ("off", "would-defer", "ran"):
+            tested = self.attempt(
+                run_id=5,
+                head_sha="c" * 40,
+                pr=8,
+                gate=gate,
+                conclusion="success",
+                minutes=40.0,
+                executed=jobs,
+            )
+            summary = rg.summarize_attempts(
+                [self.attempt(skipped=jobs), tested, self.attempt(**newer)]
+            )
+            self.assertEqual(summary["estimated_saved_runner_minutes"], 40 - 2, gate)
+
     def test_one_packaged_mode_is_a_baseline(self):
         later = NOW + dt.timedelta(minutes=60)
         newer = {"run_id": 9, "head_sha": "b" * 40, "created": later, "gate": "off"}

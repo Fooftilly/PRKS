@@ -744,7 +744,9 @@ def summarize_attempts(attempts: list[Attempt]) -> dict[str, Any]:
         for tries in runs.values()
         if all(a.gate == "deferred" for a in tries) and superseded(tries[0])
     ]
-    passing = [a for a in attempts if a.gate == "ran" and a.conclusion == "success"]
+    passing = [
+        a for a in attempts if a.gate != "deferred" and a.conclusion == "success"
+    ]
 
     def baseline(tries: list[Attempt]) -> float | None:
         # Comparable runs executed every job the deferral held, so a run whose
