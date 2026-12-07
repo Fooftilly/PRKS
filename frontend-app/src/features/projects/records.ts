@@ -125,6 +125,8 @@ export function useProjectDetail(projectId: MaybeRefOrGetter<string>, queryClien
   )
   return {
     project: computed<ProjectDetail | null | undefined>(() => query.data.value),
+    /** When the shown copy was read, in ms since the epoch. */
+    readAt: computed(() => query.dataUpdatedAt.value),
     ...readState(query),
     retry: () => void query.refetch(),
   }

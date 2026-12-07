@@ -58,10 +58,15 @@ function refused(err: unknown, fallback: string): EditStatus {
  * the invalidation that follows it. Editors send the revision they opened on,
  * so a change saved elsewhere meanwhile answers a conflict.
  */
-export function projectEditing(current: () => ProjectDetail, intents: ProjectIntents): ProjectEditing {
-  // A move is computed from the painted order, so the next one waits for a refresh that paints the last.
+export function projectEditing(
+  current: () => ProjectDetail,
+  readAt: () => number,
+  intents: ProjectIntents,
+): ProjectEditing {
+  // A move is computed from the painted order. A sent move may have landed even when its answer was lost,
+  // so the next one waits for a read made after it.
   let moving = false
-  let movedFrom: ProjectDetail | null = null
+  let lastMoveSentAt = 0
 
   async function run(write: () => Promise<ProjectDetail>, fallback = t('projects.error.save')): Promise<EditOutcome> {
     try {
@@ -110,15 +115,16 @@ export function projectEditing(current: () => ProjectDetail, intents: ProjectInt
 
     async moveQuestion(siblings, questionId, step) {
       if (moving) return null
+      if (readAt() < lastMoveSentAt) return { kind: 'error', message: () => t('projects.detail.refreshError') }
       const project = current()
-      if (project === movedFrom) return { kind: 'error', message: () => t('projects.detail.refreshError') }
       const next = movedOrder(siblings, questionId, step)
       if (!next) return null
       moving = true
       try {
-        const outcome = await run(() => reorderQuestions(project.id, fullOrder(project, next)))
-        if (!outcome) movedFrom = project
-        return outcome
+        return await run(() => {
+          lastMoveSentAt = Date.now()
+          return reorderQuestions(project.id, fullOrder(project, next))
+        })
       } finally {
         moving = false
       }

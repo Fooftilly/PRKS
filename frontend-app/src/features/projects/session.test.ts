@@ -222,6 +222,7 @@ describe('Research Projects session', () => {
     const base = detail(1)
     let served = { ...base, questions: [...base.questions, third] }
     let readFails = false
+    let answerLost = false
     const requests = fakeServer({
       'GET /api/projects/RP-1': () => (readFails ? { status: 500, body: { error: 'Down.' } } : { status: 200, body: served }),
       'PUT /api/projects/RP-1/questions/order': (init) => {
@@ -231,7 +232,7 @@ describe('Research Projects session', () => {
           questions: served.questions.map((q) => ({ ...q, order_index: order.indexOf(q.id) + 1 })),
         }
         readFails = true
-        return { status: 200, body: served }
+        return answerLost ? { status: 500, body: { error: 'Lost.' } } : { status: 200, body: served }
       },
     })
     const el = host()
@@ -256,6 +257,17 @@ describe('Research Projects session', () => {
     ;(el.querySelector('[data-prks-project-question="RQ-1"] [aria-label="Move up"]') as HTMLButtonElement).click()
     await flush()
     expect(moves()).toBe(2)
+
+    readFails = false
+    await prksQueryClient().invalidateQueries({ queryKey: prksQueryKeys.projects.all() })
+    await flush()
+    answerLost = true
+    moveDown()
+    await flush()
+    expect(moves()).toBe(3)
+    moveDown()
+    await flush()
+    expect(moves()).toBe(3)
   })
 
   it('gives each pane its own editor control ids', async () => {
