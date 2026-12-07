@@ -253,6 +253,18 @@ def _lacks_artifacts(client: Client, producer: str, head: str) -> bool:
         return True
 
 
+def _withdraw(client: Client, workflow: str, run: dict[str, Any], tested: str, first: str) -> tuple[bool, str]:
+    """Cancel a run that started on a commit ``first`` did not test. Returns (cancelled, message)."""
+    ran_on = str(run.get("head_sha"))[:8]
+    try:
+        client.request("POST", f"actions/runs/{run['id']}/cancel")
+    except Exception as error:  # noqa: BLE001 - one workflow's failure must not stop the others
+        return False, (f"{workflow}: {run.get('html_url')} started on {ran_on}, which {first} did not test, "
+                       f"and could not be cancelled: {error}")
+    return True, (f"{workflow}: cancelled {run.get('html_url')}, because master moved from {tested[:8]} "
+                  f"to {ran_on} before its dispatch; the next night tests the new head")
+
+
 def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: bool = False,
             sleep: Callable[[float], None] = time.sleep, now: datetime | None = None) -> tuple[bool, list[str]]:
     """Bring every workflow up to date with master's head, then wait for all. Returns (passed, messages).
@@ -295,16 +307,23 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
             if needed:
                 fresh[first] = 0 if _lacks_artifacts(client, first, head) else PRODUCER_DAYS[first]
 
-    def launch(workflow: str) -> None:
+    def launch(workflow: str, tested: str | None = None) -> None:
         nonlocal passed
         try:
-            run, message = begin(client, workflow, head, dry_run=dry_run, sleep=sleep, now=now,
+            run, message = begin(client, workflow, tested or head, dry_run=dry_run, sleep=sleep, now=now,
                                  fresh_days=fresh.get(workflow))
         except Exception as error:  # noqa: BLE001 - one workflow's failure must not stop the others
             passed = False
             message, run = f"{workflow}: could not start: {error}", None
             failed_to_start.add(workflow)
             annotate(message)
+        if run is not None and tested is not None and run.get("head_sha") != tested:
+            # The dispatch takes master's head when GitHub receives it, so it can move after the last read.
+            cancelled, message = _withdraw(client, workflow, run, tested, AFTER[workflow])
+            run = None
+            if not cancelled:
+                passed = False
+                annotate(message)
         print(message, flush=True)
         if run is None:
             messages.append(message)
@@ -344,7 +363,7 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
                 print(message, flush=True)
                 messages.append(message)
             else:
-                launch(workflow)
+                launch(workflow, tested)
 
     for workflow in workflows:
         if AFTER.get(workflow) in workflows and not dry_run:

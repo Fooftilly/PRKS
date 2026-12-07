@@ -225,10 +225,19 @@ class Several(FakeActions):
         self.next_id = 1000
         self.events: list[str] = []
         self.missing: dict[int, set[str]] = {}
+        self.cancelled: list[int] = []
 
     def request(self, method, path, body=None):
         if path == "branches/master":
             return {"commit": {"sha": self.head}}
+        if method == "POST" and path.startswith("actions/runs/") and path.endswith("/cancel"):
+            run_id = int(path.split("/")[2])
+            self.cancelled.append(run_id)
+            for runs in self.by_workflow.values():
+                for run in runs:
+                    if run["id"] == run_id:
+                        run.update(status="completed", conclusion="cancelled")
+            return None
         if path.startswith("actions/runs/") and "/artifacts?" in path:
             run_id = int(path.split("/")[2])
             return {"artifacts": [{"name": name, "expired": False}
@@ -325,6 +334,43 @@ class RunAllTests(unittest.TestCase):
         self.assertIn("sonarcloud.yml: not started, because master moved from aaaaaaaa to cccccccc after "
                       "test-gate.yml tested it; the next night tests the new head", messages)
         self.assertNotIn("::error", out.getvalue())
+
+    def test_master_moving_after_the_last_read_cancels_the_sonarcloud_run_for_the_next_night(self):
+        class MovingAtDispatch(Several):
+            def request(self, method, path, body=None):
+                if method == "POST" and "/sonarcloud.yml/" in path:
+                    self.ran_on = NEW
+                return super().request(method, path, body)
+
+        gh = MovingAtDispatch({"test-gate.yml": [_run(1, OLD)], "sonarcloud.yml": [_run(2, OLD)]})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            passed, messages = master_ci.run_all(gh, ("test-gate.yml", "sonarcloud.yml"), sleep=_no_sleep)
+        self.assertTrue(passed, messages)
+        scan = gh.by_workflow["sonarcloud.yml"][0]
+        self.assertEqual(gh.cancelled, [scan["id"]])
+        self.assertIn(f"sonarcloud.yml: cancelled {scan['html_url']}, because master moved from aaaaaaaa to "
+                      "cccccccc before its dispatch; the next night tests the new head", messages)
+        self.assertNotIn("::error", out.getvalue())
+        self.assertEqual(master_ci.decide(scan, NEW)[0], "start")
+
+    def test_a_sonarcloud_run_on_another_commit_that_cannot_be_cancelled_fails_the_night(self):
+        class Uncancellable(Several):
+            def request(self, method, path, body=None):
+                if method == "POST" and "/sonarcloud.yml/" in path:
+                    self.ran_on = NEW
+                if path.endswith("/cancel"):
+                    raise RuntimeError("HTTP 409")
+                return super().request(method, path, body)
+
+        gh = Uncancellable({"test-gate.yml": [_run(1, OLD)], "sonarcloud.yml": [_run(2, OLD)]})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            passed, messages = master_ci.run_all(gh, ("test-gate.yml", "sonarcloud.yml"), sleep=_no_sleep)
+        self.assertFalse(passed)
+        self.assertIn("::error title=Master CI workflow::sonarcloud.yml: https://example.test/runs/1002 started on "
+                      "cccccccc, which test-gate.yml did not test, and could not be cancelled: HTTP 409",
+                      out.getvalue())
 
     def test_an_unreadable_head_leaves_sonarcloud_unstarted_and_fails_the_night(self):
         class Unreadable(Several):

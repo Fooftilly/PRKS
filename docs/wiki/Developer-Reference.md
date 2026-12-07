@@ -106,7 +106,9 @@ measure. After that run passed, master CI dispatches SonarCloud. Its Vitest
 job runs the full suite with V8 coverage. The scan job finds the passed Test
 Gate run of exactly its commit (`scripts/ci/sonar_coverage_source.py`), and
 refuses to scan when a job of that run uploaded no coverage. When master moves
-while the Test Gate runs, SonarCloud waits for the next night. Coverage is kept
+while the Test Gate runs, SonarCloud waits for the next night. When it moves
+just before the SonarCloud dispatch, master CI cancels the new run and the next
+night scans the new head. Coverage is kept
 3 days: when SonarCloud needs a run and the Test Gate pass of the commit is
 older than 2 days, or lacks a coverage artifact because a coverage step failed,
 master CI runs the Test Gate again first. A release gate
