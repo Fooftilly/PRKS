@@ -12,6 +12,8 @@ Merging ``source`` into ``target`` keeps ``target`` and retires ``source``:
   the source. The name counts as one field: it is filled only when the target
   has no name at all.
 - Processing drafts that credit the source credit the target.
+- Research Project links to the source link the target; an equal link
+  collapses into the target's.
 - The source's id is recorded as merged (:mod:`backend.domain.people.lifecycle`),
   its revision scopes are tombstoned, and its row is deleted.
 
@@ -38,6 +40,8 @@ from typing import Any, LiteralString, Optional
 
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.people import groups, lifecycle, persons, roles
+from backend.domain.projects import links as project_links
+from backend.domain.projects.links import SourceLink
 from backend.domain.people.role_rules import credit_promotable_as_alias, parse_person_aliases
 from backend.domain.works import revisions
 
@@ -93,6 +97,8 @@ class PersonMergePlan:
     aliases_added: tuple[str, ...]
     # (item, role type, whether the target holds that role there already)
     drafts: tuple[tuple[str, str, bool], ...]
+    # Research Project links to the source, re-pointed to the target or collapsed into its equal link.
+    project_links: tuple[SourceLink, ...] = ()
 
     @property
     def credit_fills(self) -> tuple[tuple[Credit, str], ...]:
@@ -234,6 +240,7 @@ def plan(scope: LibraryScope, source_id: str, target_id: str) -> PersonMergePlan
         groups_shared=tuple(sorted(source_groups & target_groups)),
         filled=tuple(filled), dropped=tuple(dropped), aliases=aliases, aliases_added=added,
         drafts=drafts,
+        project_links=project_links.source_links(scope, "person_id", source_id, target_id),
     )
 
 
@@ -254,6 +261,7 @@ def _plan_facts(plan: PersonMergePlan) -> dict[str, Any]:
         "credits_shared": [[credit(a), credit(b)] for a, b in plan.credits_shared],
         "groups_added": list(plan.groups_added), "groups_shared": list(plan.groups_shared),
         "drafts": [list(d) for d in plan.drafts],
+        "project_links": [list(item) for item in plan.project_links],
     }
 
 
@@ -335,13 +343,16 @@ def apply(scope: LibraryScope, source_id: str, target_id: str, plan_token: str,
 
     Raises :class:`MergeRefused`: :func:`plan`'s refusals;
     ``MERGE_PLAN_CHANGED`` (409, with the new ``plan_token``) when the plan
-    is no longer the one confirmed.
+    is no longer the one confirmed; ``MERGE_LINK_NOTE_TOO_LONG`` (400) when
+    two Research Project links would join notes past a link note's limit.
     """
     found = plan(scope, source_id, target_id)
     pair = {"person_id": source_id, "target_person_id": target_id}
     current = token(found)
     if plan_token != current:
         raise MergeRefused(409, {"code": "MERGE_PLAN_CHANGED", **pair, "plan_token": current})
+    if found.project_links and (long := project_links.long_note(scope, "person_id", source_id, target_id)):
+        raise MergeRefused(400, {"code": "MERGE_LINK_NOTE_TOO_LONG", **pair, **long})
     _write(scope, found)
     return {**pair, "credits_moved": len(found.credits_moved)}
 
@@ -383,6 +394,8 @@ def _write(scope: LibraryScope, plan: PersonMergePlan) -> None:
     for name, value in plan.filled:
         persons.set_field(scope, target, name, value)
     persons.set_field(scope, target, "aliases", plan.aliases)
+    if plan.project_links:
+        project_links.move_person(scope, source, target)
     # The source holds no credit now: the protected delete removes its
     # memberships and aliases and tombstones its scopes.
     deleted, linked = persons.delete_person(scope, source)

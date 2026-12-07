@@ -63,10 +63,13 @@ import hashlib
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, LiteralString, Optional
+from typing import TYPE_CHECKING, Any, LiteralString, Optional
 
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.works import commands, lifecycle, lifecycle_rules, revisions
+
+if TYPE_CHECKING:
+    from backend.domain.projects.links import SourceLink
 
 
 class Disposition(enum.Enum):
@@ -148,6 +151,9 @@ RELATIONSHIPS: tuple[Relationship, ...] = (
     # An import's provenance: the Work a Processing item became (§11.5).
     Relationship("processing_items", "processing_items_imported_work_fkey", "works", Disposition.MOVED,
                  OnSourceDelete.SET_NULL, "L-PR-1", peer=True),
+    # Equal links collapse into the target's, keeping both notes.
+    Relationship("research_project_links", "research_project_links_work_fkey", "works", Disposition.UNION,
+                 OnSourceDelete.CASCADE, "#315", peer=True),
 )
 
 
@@ -193,8 +199,9 @@ PEER_WRITERS: frozenset[str] = frozenset({
     "SET_ARGUMENT_SOURCES",     # argument_sources
     "MERGE_WORKS",              # every peer table, onto the target
 })
-# A Processing import (processing_items.imported_work_id) is no sync
-# operation; its transaction is SERIALIZABLE (``processing.commands``).
+# A Processing import (processing_items.imported_work_id) and a Research
+# Project link add are no sync operations; their transactions are SERIALIZABLE
+# (``processing.commands``, ``projects.commands.add_link``).
 
 
 class MergeRefused(Exception):
@@ -290,6 +297,8 @@ class MergePlan:
     duplicate_decisions: tuple[tuple[str, str], ...]
     # Processing items whose import made the source, re-pointed to the target.
     imported_items: tuple[str, ...]
+    # Research Project links to the source, re-pointed to the target or collapsed into its equal link.
+    project_links: tuple[SourceLink, ...] = field(default=())
     blocked: tuple[str, ...] = field(default=())
 
     @property
@@ -434,6 +443,7 @@ def prepare(scope: LibraryScope, source_id: str, target_id: str) -> MergePlan:
                        for (person, role), sides in roles.items()
                        if set(sides) == {False, True} and sides[False] != sides[True])
 
+    from backend.domain.projects import links as project_links
     from backend.domain.research import arguments
 
     citing = tuple(str(row["argument_id"]) for row in scope.execute(_CITING, pair))
@@ -480,6 +490,7 @@ def prepare(scope: LibraryScope, source_id: str, target_id: str) -> MergePlan:
         duplicate_decisions=tuple((str(row["low_id"]), str(row["high_id"]))
                                   for row in scope.execute(_DECISIONS, {"work_id": source_id})),
         imported_items=tuple(str(row["id"]) for row in scope.execute(_IMPORTED_ITEMS, {"work_id": source_id})),
+        project_links=project_links.source_links(scope, "work_id", source_id, target_id),
         blocked=blocked,
     )
 
@@ -518,6 +529,7 @@ def _plan_facts(plan: MergePlan) -> dict[str, Any]:
         "author_text": [plan.author_text.source, plan.author_text.target],
         "duplicate_decisions": [list(item) for item in plan.duplicate_decisions],
         "imported_items": list(plan.imported_items),
+        "project_links": [list(item) for item in plan.project_links],
         "blocked": list(plan.blocked),
     }
 
@@ -681,7 +693,9 @@ def merge(scope: LibraryScope, source_id: str, target_id: str, plan_token: str,
     (:data:`DEFERRED`); ``MERGE_PLAN_CHANGED`` (409, with the new
     ``plan_token``) when the plan is no longer the one confirmed;
     ``MERGE_CHOICE_REQUIRED`` (400) when a decision of the plan has no answer;
-    ``MERGE_NOTE_TOO_LONG`` (400) when the joined notes exceed a note's limit.
+    ``MERGE_NOTE_TOO_LONG`` (400) when the joined notes exceed a note's limit;
+    ``MERGE_LINK_NOTE_TOO_LONG`` (400) when two Research Project links would
+    join notes past a link note's limit.
     """
     plan = prepare(scope, source_id, target_id)
     pair = {"work_id": source_id, "target_work_id": target_id}
@@ -691,6 +705,10 @@ def merge(scope: LibraryScope, source_id: str, target_id: str, plan_token: str,
     if plan_token != current:
         raise MergeRefused(409, {"code": "MERGE_PLAN_CHANGED", **pair, "plan_token": current})
     outcome = _decide(plan, choices)  # every refusal comes before the first write
+    from backend.domain.projects import links as project_links
+
+    if plan.project_links and (long := project_links.long_note(scope, "work_id", source_id, target_id)):
+        raise MergeRefused(400, {"code": "MERGE_LINK_NOTE_TOO_LONG", **pair, **long})
     _write(scope, plan, outcome)
     return {**pair, "manifestations_moved": len(plan.manifestation_ids)}
 
@@ -758,6 +776,7 @@ def _write(scope: LibraryScope, plan: MergePlan, outcome: Outcome) -> None:
     """
     from backend.domain.organization import folders, links, playlists
     from backend.domain.people import roles
+    from backend.domain.projects import links as project_links
     from backend.domain.research import arguments, reindex
     from backend.domain.search import refresh as search_refresh
     from backend.domain.works import metadata, notes
@@ -800,6 +819,8 @@ def _write(scope: LibraryScope, plan: MergePlan, outcome: Outcome) -> None:
         arguments.advance_sources(scope, sorted(plan.citing_arguments))
     if plan.imported_items:
         scope.execute(_MOVE_IMPORTS, pair)
+    if plan.project_links:
+        project_links.move_work(scope, source, target)
     if plan.duplicate_decisions:
         scope.execute(_DROP_DECISIONS, pair)
     folders.release_work(scope, source)

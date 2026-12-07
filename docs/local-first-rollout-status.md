@@ -147,7 +147,10 @@ the server — not a claim that the rest of PRKS is read-only offline.
 
 ### Not yet durable, no known blocker
 
-_(none — remaining connection-required surfaces above are classified.)_
+* **Research Projects (#315).** `/api/projects` (Projects, their questions
+  and open problems, and their links to records) is connection-required while
+  the model settles. Durable Project, question and link families are planned
+  #315 work before 1.0 (`docs/research-projects.md`).
 
 ### Implemented, but with no control in the app
 

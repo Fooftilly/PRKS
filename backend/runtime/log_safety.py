@@ -59,6 +59,7 @@ KNOWN_CLIENT_SOURCES = frozenset(
         "concepts.fetch",
         "positions.fetch",
         "arguments.fetch",
+        "projects.fetch",
         "research-graph.fetch",
         "works.bulk",
     }
@@ -104,6 +105,8 @@ _STATIC_API_PATHS = frozenset(
         "/api/argument-verdicts",
         "/api/concepts",
         "/api/positions",
+        "/api/projects",
+        "/api/projects/references",
         "/api/openapi.json",
         "/api/research-graph",
         "/api/remote-images",
@@ -124,6 +127,7 @@ _RESOURCE_SLOT = {
     "concepts": ":id",
     "positions": ":id",
     "arguments": ":id",
+    "projects": ":id",
     "assets": ":id",
     "bibtex": ":id",
 }
@@ -160,17 +164,21 @@ _NESTED_STATIC = {
     "processing-items": frozenset({"pdf", "import"}),
     "concepts": frozenset({"parents", "aliases"}),
     "arguments": frozenset({"sources", "targets"}),
+    "projects": frozenset({"questions", "links"}),
 }
 
 _NESTED_ID_AFTER = {
     ("works", "tags"): ":id",
     ("playlists", "items"): ":id",
     ("folders", "tags"): ":id",
+    ("projects", "questions"): ":id",
+    ("projects", "links"): ":id",
 }
 
 # Static action after a nested collection, e.g. /api/works/:id/annotations/adopt
 _NESTED_STATIC_TAIL = {
     ("works", "annotations"): frozenset({"adopt"}),
+    ("projects", "questions"): frozenset({"order"}),
 }
 
 _FIRST_PARTY_EXACT = frozenset(
@@ -389,13 +397,13 @@ def safe_route(path: str) -> str:
     if len(rest) == 1:
         return "/".join(out)
 
-    nested_slot = _NESTED_ID_AFTER.get((family, rest[0]))
-    if nested_slot is not None and len(rest) == 2:
-        out.append(nested_slot)
-        return "/".join(out)
     nested_tail = _NESTED_STATIC_TAIL.get((family, rest[0]))
     if nested_tail is not None and len(rest) == 2 and rest[1] in nested_tail:
         out.append(rest[1])
+        return "/".join(out)
+    nested_slot = _NESTED_ID_AFTER.get((family, rest[0]))
+    if nested_slot is not None and len(rest) == 2:
+        out.append(nested_slot)
         return "/".join(out)
     return "/api/:unknown"
 
