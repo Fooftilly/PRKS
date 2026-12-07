@@ -1,0 +1,24 @@
+name: Review thread signal
+
+# A reply in a review thread usually comes just before the thread is
+# resolved, and GitHub has no workflow event for a resolved thread. This run
+# only marks the reply. "Review-aware CI resume" runs from the default branch
+# when it completes and reads the threads itself. This workflow holds no
+# token scope, checks nothing out and writes nothing.
+on:
+  pull_request_review_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  signal:
+    name: Record a thread reply
+    if: >-
+      vars.PRKS_REVIEW_AWARE_CI == 'enforce' &&
+      github.event.comment.in_reply_to_id
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - name: Record the reply
+        run: echo "A review thread got a reply; the resume workflow reads the threads."

@@ -1,0 +1,97 @@
+name: Review-aware CI resume
+
+# Re-runs the failed jobs of pull request runs that Review-aware CI deferred,
+# once every review thread of the pull request is resolved. The re-run
+# decides again from the live threads. GitHub has no workflow trigger for a
+# resolved thread. A thread reply, a review and a failed gated run start a
+# check of their pull request; the schedule reconciles every open pull
+# request, but GitHub starts frequent schedules hours late. This workflow
+# runs default-branch code only and never checks out pull request code.
+# Rules and rollback: docs/review-aware-ci.md.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_run: # zizmor: ignore[dangerous-triggers] default-branch code only; reads no artifact or code of the triggering run
+    workflows:
+      - Review event signal
+      - Review thread signal
+      - PRKS Test Gate
+      - PRKS Full E2E Gate
+      - Deployment validation
+      - E2E Classic Production Distribution Gate
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Pull request number (empty: every open pull request)"
+        type: string
+        default: ""
+      dry_run:
+        description: "Report only; re-run nothing"
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: review-aware-ci-resume-${{ github.event.workflow_run.pull_requests[0].number || inputs.pr || 'all' }}
+  cancel-in-progress: false
+  # Each event of a pull request gets its check; none replaces a pending one.
+  queue: max
+
+jobs:
+  resume:
+    name: Resume deferred tests
+    # With the switch off, only a manual run works: it re-runs every deferred
+    # run, and each re-run then runs its tests (rollback).
+    if: >-
+      github.ref == 'refs/heads/master' &&
+      (github.event_name == 'workflow_dispatch' ||
+      ((vars.PRKS_REVIEW_AWARE_CI == 'observe' || vars.PRKS_REVIEW_AWARE_CI == 'enforce') &&
+      (github.event_name == 'schedule' ||
+      github.event.workflow_run.event == 'pull_request_review' ||
+      (github.event.workflow_run.event == 'pull_request_review_comment' &&
+      github.event.workflow_run.conclusion == 'success') ||
+      (github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'failure'))))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout the default-branch policy
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/ci/review_gate.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Re-run deferred runs whose review threads are resolved
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PRKS_REVIEW_AWARE_CI: ${{ vars.PRKS_REVIEW_AWARE_CI }}
+          PR_INPUT: ${{ inputs.pr }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          SIGNAL_PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+          SIGNAL_EVENT: ${{ github.event.workflow_run.event }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(resume)
+          pr="${PR_INPUT:-$SIGNAL_PR}"
+          if [[ -n "$pr" ]]; then
+            if [[ ! "$pr" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::The pull request number is not valid."
+              exit 1
+            fi
+            args+=(--pr "$pr")
+            if [[ "$SIGNAL_EVENT" == "pull_request_review_comment" ]]; then
+              args+=(--wait 120)
+            fi
+          fi
+          if [[ "$DRY_RUN" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+          python3 -I scripts/ci/review_gate.py "${args[@]}"

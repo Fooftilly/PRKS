@@ -31,7 +31,9 @@ Two reports, both stdlib-only and driven by the workflow's ``GITHUB_TOKEN``:
     findings of each advisory job in ``ADVISORIES``, read from the summary
     artifact of its newest master run, as clean, failed, missing, stale or
     incomplete. A cancelled run with a newer run in its concurrency group is
-    superseded: the expected cost of fast feedback, never a failure.
+    superseded: the expected cost of fast feedback, never a failure. A run
+    whose only failures are review deferrals (docs/review-aware-ci.md) is
+    deferred, never failed or flaky.
     A finding is (tool, rule, location); the comment keeps the last findings in
     a hidden state block, so each one is new, persistent or resolved. A new
     comment, which notifies, is posted only for a new finding or a workflow
@@ -527,13 +529,20 @@ CI_DAYS = 7
 CI_SAMPLE = 60
 # Failed runs per workflow whose jobs are read to find infrastructure failures.
 CI_FAILED_READ = 60
+# Pull request runs per workflow whose jobs are read to find review deferrals.
+CI_DEFERRAL_READ = 60
 # GitHub returns at most this many runs for one filtered run search.
 RUN_CAP = 1000
 BRANCH = "master"
 # Runs of master itself. A pull request (a fork's ``master`` branch included)
 # is never one.
 MASTER_EVENTS = frozenset({"push", "schedule", "workflow_dispatch"})
-CI_CLASSES = ("passed", "superseded", "cancelled", "infrastructure", "flaky", "regression", "failed", "other")
+CI_CLASSES = ("passed", "superseded", "deferred", "unread", "cancelled", "infrastructure", "flaky", "regression",
+              "failed", "other")
+# Keep equal to DEFER_STEP and GATED_WORKFLOWS in scripts/ci/review_gate.py.
+DEFER_STEP = "Defer expensive tests"
+DEFERRING = frozenset({"test-gate.yml", "e2e-gate.yml", "e2e-classic-distribution-gate.yml",
+                       "deployment-validation.yml"})
 _FAILED = frozenset({"failure", "timed_out", "startup_failure"})
 _SETUP_STEP = re.compile(r"(Set up job|Initialize containers|Set ?up\b|Checkout\b|Install\b)", re.IGNORECASE)
 _CI_MARKER = "<!-- ci-report -->"
@@ -722,7 +731,8 @@ def concurrency_group(workflow: str, run: dict[str, Any]) -> str | None:
             return None
         return (f"rerun-{run.get('head_sha')}-" if attempt > 1 else "") + key
     if workflow == "e2e-classic-distribution-gate.yml":
-        return key if event == "pull_request" else None
+        return (key + (f"-rerun-{run.get('id')}" if attempt > 1 else "")
+                if event == "pull_request" else None)
     if workflow == "deployment-validation.yml":
         return f"{key}-{run.get('id') if attempt > 1 else 'first'}" if event == "pull_request" else None
     return key
@@ -792,6 +802,18 @@ def infrastructure_failure(jobs: list[dict[str, Any]], attempt: int, aggregators
     return bool(failed)
 
 
+def deferred_attempt(jobs: list[dict[str, Any]], attempt: int) -> bool:
+    """Every failed job of the attempt failed only at the review deferral step."""
+    failed = [job for job in jobs if job.get("run_attempt", attempt) == attempt
+              and job.get("conclusion") not in (None, "success", "skipped", "neutral")]
+    for job in failed:
+        steps = [step.get("name") for step in job.get("steps") or []
+                 if step.get("conclusion") not in (None, "success", "skipped", "neutral")]
+        if job.get("conclusion") != "failure" or steps != [DEFER_STEP]:
+            return False
+    return bool(failed)
+
+
 class _Jobs:
     """Each run's jobs, all attempts, read once."""
 
@@ -828,19 +850,31 @@ def _passed_later(workflow: str, run: dict[str, Any], runs: list[dict[str, Any]]
                and run_scope(workflow, other, jobs) == scope for other in runs)
 
 
+Deferral = Callable[[dict[str, Any], int], bool | None]
+
+
 def classify_run(client: Client, workflow: str, repo: str, run: dict[str, Any], runs: list[dict[str, Any]],
-                 jobs: Jobs | None, scope_jobs: Jobs | None = None) -> str:
+                 jobs: Jobs | None, scope_jobs: Jobs | None = None, deferral: Deferral | None = None) -> str:
     """One completed run's class. ``jobs`` is None when the failed-run read budget is spent.
 
     ``scope_jobs`` reads the jobs that tell a classic run's scope; it is read
-    only for the classic gate, so the job reads stay bounded.
+    only for the classic gate, so the job reads stay bounded. ``deferral``
+    tells whether an attempt of a pull request run of a gated workflow only
+    deferred its tests, or None when its jobs could not be read: such a run is
+    ``unread``, never a failure or a flake.
     """
     conclusion = run.get("conclusion")
     attempt = int(run.get("run_attempt") or 1)
+    deferring = deferral if run.get("event") == "pull_request" and workflow in DEFERRING else None
     if conclusion == "success":
         for previous in range(attempt - 1, 0, -1):
             earlier = client.request("GET", f"actions/runs/{run['id']}/attempts/{previous}") or {}
-            if earlier.get("conclusion") in _FAILED:
+            if earlier.get("conclusion") not in _FAILED:
+                continue
+            only_deferred = deferring(run, previous) if deferring is not None else False
+            if only_deferred is None:
+                return "unread"
+            if not only_deferred:
                 return "flaky"
         return "passed"
     if conclusion == "cancelled":
@@ -848,6 +882,12 @@ def classify_run(client: Client, workflow: str, repo: str, run: dict[str, Any], 
     if conclusion not in _FAILED:
         # skipped, neutral, stale, action_required: neither a pass nor a failure.
         return "other"
+    if conclusion == "failure" and deferring is not None:
+        only_deferred = deferring(run, attempt)
+        if only_deferred is None:
+            return "unread"
+        if only_deferred:
+            return "deferred"
     aggregators = AGGREGATORS.get(workflow, frozenset())
     if conclusion == "startup_failure" or (jobs is not None and infrastructure_failure(jobs(run), attempt, aggregators)):
         return "infrastructure"
@@ -864,7 +904,8 @@ class WorkflowCost:
     counts: dict[str, int]
     measured_runs: int
     measured_minutes: dict[str, float]
-    weekly_minutes: float
+    # None: runs completed, but no sampled run's jobs could be read.
+    weekly_minutes: float | None
     regressing: bool
     # The run search hit GitHub's result cap: the week's totals are incomplete.
     capped: bool = False
@@ -879,33 +920,56 @@ def workflow_cost(client: Client, workflow: str, repo: str, since: datetime) -> 
     completed = sorted((run for run in runs if run.get("status") == "completed"),
                        key=lambda run: str(run.get("created_at", "")), reverse=True)
     jobs = _Jobs(client)
+    deferral_read: set[int] = set()
+
+    def deferral(run: dict[str, Any], attempt: int) -> bool | None:
+        if int(run["id"]) not in deferral_read:
+            if len(deferral_read) >= CI_DEFERRAL_READ:
+                return None
+            deferral_read.add(int(run["id"]))
+        try:
+            return deferred_attempt(jobs(run), attempt)
+        except ApiError:
+            return None
+
     classes: dict[int, str] = {}
     failed_read = 0
     for run in completed:
         budget = jobs if failed_read < CI_FAILED_READ else None
-        if run.get("conclusion") in _FAILED:
+        classes[int(run["id"])] = classify_run(client, workflow, repo, run, runs, budget, jobs, deferral)
+        if run.get("conclusion") in _FAILED and classes[int(run["id"])] not in ("deferred", "unread"):
             failed_read += 1
-        classes[int(run["id"])] = classify_run(client, workflow, repo, run, runs, budget, jobs)
     counts = {name: 0 for name in CI_CLASSES}
     for name in classes.values():
         counts[name] += 1
     step = max(1, math.ceil(len(completed) / CI_SAMPLE))
     sample = completed[::step]
     minutes = {name: 0.0 for name in CI_CLASSES}
+    measured_runs = 0
     for run in sample:
-        minutes[classes[int(run["id"])]] += job_minutes(jobs(run))
+        try:
+            spent = job_minutes(jobs(run))
+        except ApiError:
+            # An unread run is left out of the sample; its minutes are not zero.
+            continue
+        minutes[classes[int(run["id"])]] += spent
+        measured_runs += 1
     measured = sum(minutes.values())
-    weekly = measured * len(completed) / len(sample) if sample else 0.0
+    weekly = (measured * len(completed) / measured_runs if measured_runs
+              else None if completed else 0.0)
     # The newest comparable master run of each scope decides: a nightly unit
     # pass never clears a full gate's failure.
     newest: dict[str, str] = {}
     for run in completed:
         if on_master(run, repo) and classes[int(run["id"])] not in ("superseded", "cancelled", "other"):
-            scope = run_scope(workflow, run, jobs)
+            try:
+                scope = run_scope(workflow, run, jobs)
+            except ApiError:
+                scope = "unknown"
             if scope != "unknown":
                 newest.setdefault(scope, classes[int(run["id"])])
     regressing = "regression" in newest.values()
-    return WorkflowCost(workflow, counts, len(sample), minutes, weekly, regressing, capped)
+    return WorkflowCost(workflow, counts, measured_runs, minutes, weekly, regressing, capped)
 
 
 def read_advisory(client: ArtifactClient, advisory: Advisory, server: str, repo: str,
@@ -1052,7 +1116,7 @@ def _cost_tables(costs: list[WorkflowCost]) -> list[str]:
         superseded = cost.measured_minutes["superseded"]
         not_passed = sum(cost.measured_minutes[name] for name in ("infrastructure", "flaky", "regression", "failed"))
         lines.append(f"| {_workflow_cell(cost)} | {cost.measured_runs} | {_minutes(total)} | "
-                     f"{_minutes(cost.weekly_minutes)} | {_share(superseded, total)} | {_share(not_passed, total)} |")
+                     f"{'unknown' if cost.weekly_minutes is None else _minutes(cost.weekly_minutes)} | {_share(superseded, total)} | {_share(not_passed, total)} |")
     return lines
 
 
@@ -1194,7 +1258,8 @@ CI_BODY = (
     "no notification): the gate workflows' runs by class, their job-minutes, and the findings of "
     "the advisory jobs on master.\n\n"
     "A superseded run (cancelled because a newer run started in its concurrency group) is the expected cost "
-    "of fast feedback, not a failure. A new comment, which does notify, appears only for a new "
+    "of fast feedback, not a failure. A deferred run held its tests while review threads were open. "
+    "A new comment, which does notify, appears only for a new "
     "advisory finding or a workflow that newly fails on master." + _FOOTER
 )
 

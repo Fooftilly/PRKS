@@ -34,6 +34,8 @@ NOT_TEST_RUNS = (
     "scheduled-report.yml",
     # Its hourly schedule sets pull request statuses; it runs no tests.
     "integration-freshness.yml",
+    # It re-runs deferred pull request runs; it runs no tests.
+    "review-aware-ci-resume.yml",
 )
 
 
@@ -539,7 +541,7 @@ class CIReportTests(unittest.TestCase):
         self.assertEqual(round(cost.measured_minutes["superseded"]), 35)
         gh.runs = {name: list(gh.runs["static-analysis.yml"]) for name in report.CI_WORKFLOWS}
         _ci(gh)
-        self.assertIn("| static-analysis.yml | 5 | 1 | 3 | 1 | 0 | 0 | 0 | 0 | 0 |", _sticky(gh))
+        self.assertIn("| static-analysis.yml | 5 | 1 | 3 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |", _sticky(gh))
         self.assertIn('"regressions":[]', _sticky(gh))
 
     def test_supersession_follows_each_workflows_concurrency_group(self):
@@ -573,6 +575,13 @@ class CIReportTests(unittest.TestCase):
         gh.runs["deployment-validation.yml"] = [_run(2, "success", branch="pr", pr=4, hours=1, attempt=1),
                                                 _run(1, "cancelled", branch="pr", pr=4, hours=2, attempt=2)]
         self.assertEqual(self._cost(gh, "deployment-validation.yml").counts, self._counts(passed=1, cancelled=1))
+        # So does the classic gate's pull request rerun.
+        gh.runs[report.CLASSIC] = [_run(2, "success", branch="pr", pr=4, hours=1, attempt=1),
+                                   _run(1, "cancelled", branch="pr", pr=4, hours=2, attempt=2)]
+        self.assertEqual(self._cost(gh, report.CLASSIC).counts, self._counts(passed=1, cancelled=1))
+        gh.runs[report.CLASSIC] = [_run(2, "success", branch="pr", pr=4, hours=1),
+                                   _run(1, "cancelled", branch="pr", pr=4, hours=2)]
+        self.assertEqual(self._cost(gh, report.CLASSIC).counts, self._counts(passed=1, superseded=1))
 
     def test_a_pull_request_from_a_forks_master_is_not_master(self):
         gh = FakeCI()
@@ -625,6 +634,63 @@ class CIReportTests(unittest.TestCase):
                                                          _job(1, "failure", step="Unit tests", attempt=2)], 2))
         self.assertTrue(report.infrastructure_failure([_job(1, "failure", step="Unit tests", attempt=1),
                                                         _job(1, "failure", attempt=2)], 2))
+
+    def test_a_review_deferral_is_neither_a_failure_nor_a_flake(self):
+        deferral = [_job(0.2, "failure", step=report.DEFER_STEP, name="Review-aware CI"),
+                    _job(0.1, "failure", step=report.DEFER_STEP, name="Full E2E gate"),
+                    _job(0, "skipped", name="E2E (1/8)")]
+        gh = FakeCI()
+        gh.runs["e2e-gate.yml"] = [
+            _run(3, "success", branch="pr-a", hours=1, attempt=2),  # resumed after the threads were resolved
+            _run(2, "failure", branch="pr-b", hours=2),  # still deferred
+            _run(1, "success", branch="pr-c", hours=3, attempt=2),  # a real failure passed on a rerun
+        ]
+        gh.attempts[(3, 1)] = {"conclusion": "failure"}
+        gh.attempts[(1, 1)] = {"conclusion": "failure"}
+        gh.run_jobs = {
+            3: deferral + [_job(9, attempt=2, name="E2E (1/8)")],
+            2: deferral,
+            1: [_job(9, "failure", step="Run E2E selection shard", name="E2E (1/8)"), _job(9, attempt=2)],
+        }
+        self.assertEqual(self._cost(gh, "e2e-gate.yml").counts, self._counts(passed=1, deferred=1, flaky=1))
+        with mock.patch.object(report, "CI_FAILED_READ", 0):
+            self.assertEqual(self._cost(gh, "e2e-gate.yml").counts, self._counts(passed=1, deferred=1, flaky=1))
+        # Without the jobs, a run that may have only deferred is neither a failure nor a flake.
+        with mock.patch.object(report, "CI_DEFERRAL_READ", 0):
+            self.assertEqual(self._cost(gh, "e2e-gate.yml").counts, self._counts(unread=3))
+        paged = report._paged
+
+        def refuse_jobs(client: Any, path: str, key: str) -> Any:
+            if path.startswith("actions/runs/2/jobs"):
+                raise report.ApiError(403, "GET", path)
+            return paged(client, path, key)
+
+        with mock.patch.object(report, "_paged", side_effect=refuse_jobs), \
+                mock.patch.object(report, "CI_SAMPLE", 1):
+            self.assertEqual(self._cost(gh, "e2e-gate.yml").counts, self._counts(passed=1, unread=1, flaky=1))
+
+        def refuse_sampled(client: Any, path: str, key: str) -> Any:
+            if path.startswith("actions/runs/3/jobs"):
+                raise report.ApiError(403, "GET", path)
+            return paged(client, path, key)
+
+        # The sampled run is unread: the report still ends, and no zero minutes stand in for it.
+        with mock.patch.object(report, "_paged", side_effect=refuse_sampled), \
+                mock.patch.object(report, "CI_SAMPLE", 1):
+            cost = self._cost(gh, "e2e-gate.yml")
+        self.assertEqual(cost.counts, self._counts(unread=1, deferred=1, flaky=1))
+        self.assertEqual((cost.measured_runs, cost.weekly_minutes), (0, None))
+        self.assertIn("| e2e-gate.yml | 0 | 0 | unknown |", "\n".join(report._cost_tables([cost])))
+        with mock.patch.object(report, "_paged", side_effect=refuse_sampled), \
+                mock.patch.object(report, "CI_SAMPLE", 3):
+            cost = self._cost(gh, "e2e-gate.yml")
+        self.assertEqual(cost.measured_runs, 2)
+        assert cost.weekly_minutes is not None
+        self.assertAlmostEqual(cost.weekly_minutes, sum(cost.measured_minutes.values()) * 3 / 2)
+        mixed = deferral + [_job(3, "failure", step="Decide E2E gate mode", name="E2E plan")]
+        self.assertFalse(report.deferred_attempt(mixed, 1))
+        self.assertFalse(report.deferred_attempt([], 1))
+        self.assertTrue(report.deferred_attempt(deferral, 1))
 
     def test_a_nightly_unit_pass_neither_excuses_nor_clears_a_full_gate_failure(self):
         gh = FakeCI()
@@ -717,6 +783,7 @@ class CIReportTests(unittest.TestCase):
             cost = self._cost(gh)
         self.assertEqual(cost.measured_runs, 2)
         self.assertEqual(round(cost.measured_minutes["passed"]), 11 + 31)  # runs 1 and 3
+        assert cost.weekly_minutes is not None
         self.assertEqual(round(cost.weekly_minutes), 84)
         self.assertEqual(round(report.job_minutes(gh.run_jobs[2])), 21)
 
@@ -1307,7 +1374,10 @@ class WorkflowWiringTests(unittest.TestCase):
                                    "|| github.ref }}",
             "sonarcloud.yml": "sonarcloud-${{ github.event.pull_request.number || github.ref }}",
             "e2e-classic-distribution-gate.yml": "e2e-classic-distribution-${{ github.event.pull_request.number || "
-                                                 "format('{0}-{1}', github.ref, inputs.packaged_mode) }}",
+                                                 "format('{0}-{1}', github.ref, inputs.packaged_mode) }}"
+                                                 "${{ github.event_name == 'pull_request' && "
+                                                 "github.run_attempt != '1' && format('-rerun-{0}', github.run_id) "
+                                                 "|| '' }}",
             "deployment-validation.yml": "deployment-validation-${{ github.event.pull_request.number || github.ref }}"
                                          "-${{ github.run_attempt > 1 && github.run_id || 'first' }}",
         }

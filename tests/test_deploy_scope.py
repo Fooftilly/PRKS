@@ -264,8 +264,12 @@ class WorkflowTests(unittest.TestCase):
     def test_both_jobs_depend_on_the_scope(self):
         for job in ("runtime", "compose"):
             with self.subTest(job=job):
-                self.assertEqual(self.jobs[job]["needs"], "scope")
-                self.assertEqual(self.jobs[job]["if"], "needs.scope.outputs.run == 'true'")
+                self.assertEqual(self.jobs[job]["needs"], ["scope", "review-gate"])
+                self.assertEqual(
+                    self.jobs[job]["if"],
+                    "!cancelled() && needs.scope.result == 'success' && "
+                    "needs.scope.outputs.run == 'true' && needs.review-gate.outputs.defer != 'true'",
+                )
         self.assertIn("bash scripts/ci/test_postgres_compose.sh", self.text)
 
     def test_a_python_series_change_upgrades_a_library_from_the_base_image(self):
@@ -288,9 +292,9 @@ class WorkflowTests(unittest.TestCase):
     def test_the_gate_reports_after_every_outcome_and_passes_only_on_proof(self):
         gate = self.jobs["gate"]
         self.assertEqual(gate["name"], "Deployment validation gate")
-        self.assertEqual(gate["needs"], ["scope", "runtime", "compose"])
+        self.assertEqual(gate["needs"], ["scope", "review-gate", "runtime", "compose"])
         self.assertEqual(gate["if"], "${{ !cancelled() }}")
-        script = gate["steps"][0]["run"]
+        script = gate["steps"][-1]["run"]
         for line in ('if [[ "$SCOPE" != "success" ]]; then',
                      'if [[ "$RUNTIME" != "skipped" || "$COMPOSE" != "skipped" ]]; then',
                      'if [[ "$RUN" != "true" || "$RUNTIME" != "success" || "$COMPOSE" != "success" ]]; then'):
@@ -298,7 +302,7 @@ class WorkflowTests(unittest.TestCase):
                 self.assertIn(line, script)
 
     def test_gate_logic_outcomes(self):
-        script = self.jobs["gate"]["steps"][0]["run"]
+        script = self.jobs["gate"]["steps"][-1]["run"]
         cases = (
             ("success", "false", "skipped", "skipped", 0),
             ("success", "true", "success", "success", 0),

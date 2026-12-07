@@ -58,7 +58,7 @@ class FrontendCISelectionTests(unittest.TestCase):
         self.assertIn('PRKS_E2E_CI_FRONTEND_FULL: "1"', source)
         self.assertIn('plan="$(python tests/e2e/run.py --ci-plan --base "$base")"', source)
         self.assertIn('if [[ "${{ steps.base.outputs.force }}" == "1" ]]; then', source)
-        self.assertIn("needs: [e2e-plan, e2e, e2e-pointer]", source)
+        self.assertIn("needs: [e2e-plan, review-gate, e2e, e2e-pointer]", source)
         self.assertIn("github.event_name != 'workflow_dispatch'", source)
         self.assertIn("PRKS_E2E_CI_MANUAL_SHARDS:", source)
 

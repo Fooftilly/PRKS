@@ -96,8 +96,12 @@ class DocsScopeActionTests(unittest.TestCase):
                 for step in job.get("steps", []):
                     if step.get("uses") == USES:
                         users.append((Path(path).name, job_id, step.get("with")))
-                        self.assertEqual(step["id"], "docs-scope")
-        self.assertEqual(len(users), 11)
+                        # The plan also records the unit job's own scope for Review-aware CI.
+                        second = (Path(path).name, job_id, step.get("with")) == (
+                            "test-gate.yml", "docs-only-plan", None
+                        )
+                        self.assertEqual(step["id"], "unit-scope" if second else "docs-scope")
+        self.assertEqual(len(users), 12)
         self.assertEqual([u for u in users if u[2]], [("test-gate.yml", "docs-only-plan", {"scope": "postgres"})])
 
 
