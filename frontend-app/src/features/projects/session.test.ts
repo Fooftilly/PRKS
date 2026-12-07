@@ -9,7 +9,7 @@ import { projectEditing } from './editing'
 import type { ProjectIntents } from './intents'
 import { refreshProjects, refreshProjectOperations } from './records'
 import { NOW, detail, fakeServer, flush, host, owner, type Reply } from './test-support/page'
-import { fakeQueue } from './test-support/queue'
+import { fakeQueue, type QueuedOperation } from './test-support/queue'
 import type { ProjectDetail } from '../../api/projects'
 import { presentProjectDetail, presentProjectsIndex, registerProjectsBridge } from './session'
 
@@ -675,6 +675,20 @@ describe('Research Projects session', () => {
     await flush()
     expect(reads()).toBe(before + 1)
     expect(el.querySelector('.prks-page-title')?.textContent).toContain('Later style')
+  })
+
+  it('keeps a newer title when an older acknowledgement arrives late', async () => {
+    const { queue, el } = await openDetail(() => detail(6, 'Read later'))
+    expect(el.querySelector('.prks-page-title')?.textContent).toContain('Read later')
+    const edit = await (window.prksSync?.store as unknown as {
+      saveProjectRecord(kind: string, projectId: string, id: string, changes: object, base: number): Promise<QueuedOperation>
+    }).saveProjectRecord('project', 'RP-1', 'RP-1', { title: 'Sent earlier' }, 4)
+    queue.acknowledge(edit, { project_id: 'RP-1', server_revision: 5 })
+    expect(prksQueryClient().getQueryData<ProjectDetail>(prksQueryKeys.projects.detail('RP-1'))).toMatchObject({
+      title: 'Read later', revision: 6,
+    })
+    await flush()
+    expect(el.querySelector('.prks-page-title')?.textContent).toContain('Read later')
   })
 
   it('adds a second unsent edit of a record to the first', async () => {

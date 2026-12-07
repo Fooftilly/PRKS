@@ -4686,6 +4686,28 @@
             });
         }
 
+        /**
+         * Point the unsent link operations that name `fromId` at `toId`: the
+         * server kept an equal link under another id.
+         * @param {unknown} fromId
+         * @param {unknown} toId
+         * @returns {Promise<number>} how many operations changed
+         */
+        function renameProjectLink(fromId, toId) {
+            if (!isNonBlankString(fromId) || !isNonBlankString(toId)) {
+                return Promise.reject(localStoreError('invalid_envelope', 'Invalid link.'));
+            }
+            return runIntent(async (request, setResult) => {
+                const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                const waiting = rows.filter(r => r && r.entity_type === 'project-link' && r.entity_id === fromId &&
+                    r.operation !== 'CREATE_PROJECT_LINK' && neverSent(r));
+                for (const row of waiting) {
+                    await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, { entity_id: toId })));
+                }
+                setResult(waiting.length);
+            });
+        }
+
         /* ---- Concepts: construction, definition, identity, hierarchy, deletion ---- */
 
         /**
@@ -7236,7 +7258,7 @@
             savePositionFields: savePositionFields,
             deletePosition: deletePosition,
             createProject, createProjectQuestion, saveProjectRecord, moveProjectQuestion, createProjectLink,
-            deleteProjectRecord,
+            deleteProjectRecord, renameProjectLink,
             createArgument: createArgument,
             saveArgumentFields: saveArgumentFields,
             setArgumentSources: setArgumentSources,

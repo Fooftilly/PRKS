@@ -32,11 +32,13 @@ class ProjectSyncFrontendTests(unittest.TestCase):
         self.state = (FRONTEND / 'project-state.js').read_text()
 
     def test_runtime_selftests(self):
-        proc = subprocess.run(
-            ['node', str(ROOT / 'tests' / 'browser' / 'run_project_sync_selftest.js')],
-            cwd=ROOT, capture_output=True, text=True, timeout=300)
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn('project checks passed', proc.stdout)
+        for runner, passed in (('run_project_sync_selftest.js', 'project checks passed'),
+                               ('run_project_ack_order_selftest.js', 'ACK ordering checks passed')):
+            with self.subTest(runner=runner):
+                proc = subprocess.run(['node', str(ROOT / 'tests' / 'browser' / runner)],
+                                      cwd=ROOT, capture_output=True, text=True, timeout=300)
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                self.assertIn(passed, proc.stdout)
 
     def test_every_family_is_registered_on_both_sides(self):
         server = {name for name in envelope.supported_operations() if '_PROJECT' in name}

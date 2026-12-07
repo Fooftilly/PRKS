@@ -25,6 +25,7 @@ const assert = new Proxy(function (...args) { checks += 1; return strict(...args
 const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
 const { createPrksLocalStore } = require('../../frontend/js/local-store.js');
 require('../../frontend/js/sync-runtime.js');
+const core = require('../../frontend/js/sync-reconcile.js');
 const state = require('../../frontend/js/project-state.js');
 
 const realSetTimeout = globalThis.setTimeout;
@@ -253,6 +254,7 @@ function createDevice(server, seed) {
     let made = 0;
     const uuid = () => '00000000-0000-4000-8000-' + (seed * 100000 + (made += 1)).toString(16).padStart(12, '0');
     const cache = new Map();
+    const reads = new Map();
     const sent = new Map();
     let lose = 0;
     let clock = Date.parse('2026-12-07T12:00:00Z') + seed * 1000;
@@ -292,16 +294,30 @@ function createDevice(server, seed) {
         });
         globalThis.prksSync = runtime;
     }
-    /* The offline cache, as far as project-state.js uses it. */
+    /* The offline cache as offline-runtime.js keeps it for a Project: each copy
+     * knows where its read sits in the operation order. */
     function bind() {
-        globalThis.prksOfflineMergeEntity = async (kind, id, merge) => {
-            const next = merge(cache.has(kind + ':' + id) ? clone(cache.get(kind + ':' + id)) : null);
-            if (next == null) return false;
-            cache.set(kind + ':' + id, clone(next));
+        globalThis.prksOfflineReconcileProjectOperation = async (data, op) => {
+            const order = store.operationOrder(op);
+            const step = (key, plan) => {
+                const held = cache.has(key) ? clone(cache.get(key)) : null;
+                const out = plan(held, held !== null && core.readBefore(reads.get(key), order));
+                if (out.action === 'drop' || (out.action === 'write' && out.value === null)) {
+                    cache.delete(key);
+                    reads.delete(key);
+                } else if (out.action === 'write') {
+                    cache.set(key, clone(out.value));
+                    if (held === null) reads.set(key, order);
+                }
+                return out;
+            };
+            const id = state.prksProjectIdOfOperation(op);
+            const detail = step('project:' + id,
+                (held, first) => state.prksPlanProjectAcknowledgement(held, op, data, first));
+            step('project-index:all',
+                (held, first) => state.prksPlanProjectIndexAcknowledgement(held, op, data, first, detail));
             return true;
         };
-        globalThis.prksOfflineInvalidateEntity = async (kind, id) => cache.delete(kind + ':' + id);
-        globalThis.prksOfflineMarkProjectReferencesChanged = () => {};
         globalThis.prksSync = runtime;
     }
     open();
@@ -322,10 +338,14 @@ function createDevice(server, seed) {
         },
         async operations() { bind(); return globalThis.prksProjectOperations(); },
         /* A page read: the server's answer replaces the cached copy. */
-        read(id) {
+        async read(id) {
             const detail = server.detail(id);
-            if (detail) cache.set('project:' + id, clone(detail));
-            else cache.delete('project:' + id);
+            await device.hold('project:' + id, detail || null);
+        },
+        async hold(key, value) {
+            if (value === null) cache.delete(key);
+            else cache.set(key, clone(value));
+            reads.set(key, await store.readWatermark());
         },
         cached(id) { return cache.has('project:' + id) ? clone(cache.get('project:' + id)) : null; },
         async shown(id) {
@@ -402,7 +422,7 @@ async function aLostResponseReplaysAndAppliesOnce() {
     const project = await device.store.createProject({ title: 'Kafka' });
     const id = project.entity_id;
     await device.drain();
-    device.read(id);
+    await device.read(id);
     await device.store.saveProjectRecord('project', id, id, { purpose: 'The law' }, 0);
     await device.store.createProjectQuestion(id, { statement: 'Before the law?' });
     device.loseResponses(2);
@@ -421,7 +441,7 @@ async function aSecondSaveJoinsAnUnsentOneAndWaitsForASentOne() {
     const device = createDevice(server, 3);
     const id = (await device.store.createProject({ title: 'Adorno' })).entity_id;
     await device.drain();
-    device.read(id);
+    await device.read(id);
     const first = await device.store.saveProjectRecord('project', id, id, { title: 'Adorno, late' }, 0);
     const second = await device.store.saveProjectRecord('project', id, id, { purpose: 'Essays' }, 0);
     assert.equal(second.op_id, first.op_id, 'one unsent Save takes the next one');
@@ -452,8 +472,8 @@ async function anEditOfAFieldChangedElsewhereIsRefusedAndReapplied() {
     const other = createDevice(server, 6);
     const id = (await device.store.createProject({ title: 'Benjamin' })).entity_id;
     await device.drain();
-    device.read(id);
-    other.read(id);
+    await device.read(id);
+    await other.read(id);
     await other.store.saveProjectRecord('project', id, id, { title: 'Benjamin, Arcades', purpose: 'Theirs' }, 0);
     await other.drain();
     await device.store.saveProjectRecord('project', id, id, { title: 'Benjamin, Passagen', scope: 'Mine' }, 0);
@@ -471,10 +491,10 @@ async function anEditOfAFieldChangedElsewhereIsRefusedAndReapplied() {
     assert.equal(server.detail(id).purpose, 'Theirs', 'a field this device did not change keeps the other value');
 
     // An edit of other fields than the ones changed elsewhere applies on the old base.
-    other.read(id);
+    await other.read(id);
     await other.store.saveProjectRecord('project', id, id, { purpose: 'Theirs again' }, 2);
     await other.drain();
-    device.read(id);
+    await device.read(id);
     await other.store.saveProjectRecord('project', id, id, { state: 'paused' }, 3);
     await other.drain();
     await device.store.saveProjectRecord('project', id, id, { state: 'paused' }, 3);
@@ -488,8 +508,8 @@ async function aRefusedCreationKeepsEveryIntentThatWaitedForIt() {
     const other = createDevice(server, 8);
     const id = (await device.store.createProject({ title: 'Doomed' })).entity_id;
     await device.drain();
-    device.read(id);
-    other.read(id);
+    await device.read(id);
+    await other.read(id);
     await other.store.deleteProjectRecord('project', id, id, 'Doomed');
     await other.drain();
     const question = await device.store.createProjectQuestion(id, { statement: 'Still here?' });
@@ -505,7 +525,7 @@ async function aRefusedCreationKeepsEveryIntentThatWaitedForIt() {
     ]);
     assert.equal(rows[0].payload.statement, 'Still here?');
     // A refusal makes the page read the Project again.
-    device.read(id);
+    await device.read(id);
     assert.equal(await device.shown(id), null);
     for (const op of rows) {
         if ((await device.operations()).some(row => row.op_id === op.op_id)) {
@@ -525,8 +545,8 @@ async function concurrentMovesOfDifferentQuestionsBothApply() {
         ids.push((await device.store.createProjectQuestion(id, { statement })).entity_id);
     }
     await device.drain();
-    device.read(id);
-    other.read(id);
+    await device.read(id);
+    await other.read(id);
     await other.store.moveProjectQuestion(id, ids[3], null, 'question');
     await other.drain();
     await device.store.moveProjectQuestion(id, ids[0], ids[1], 'question');
@@ -551,7 +571,7 @@ async function aDeleteWinsOverEditsQueuedBeforeIt() {
     const question = await device.store.createProjectQuestion(id, { statement: 'Parent' });
     const child = await device.store.createProjectQuestion(id, { statement: 'Child', parent_question_id: question.entity_id });
     await device.drain();
-    device.read(id);
+    await device.read(id);
     await device.store.saveProjectRecord('question', id, child.entity_id, { notes: 'Soon gone' }, 0);
     await device.store.createProjectLink(id, { target: { type: 'question', id: child.entity_id }, role: 'related' }, {});
     await device.store.deleteProjectRecord('question', id, question.entity_id, 'Parent');
@@ -571,28 +591,103 @@ async function aTwinLinkKeepsTheStoredOne() {
     const other = createDevice(server, 13);
     const id = (await device.store.createProject({ title: 'Twins' })).entity_id;
     await device.drain();
-    device.read(id);
-    other.read(id);
+    await device.read(id);
+    await other.read(id);
     const link = { target: { type: 'work', id: 'W-1' }, role: 'related' };
     const theirs = await other.store.createProjectLink(id, link, {});
     await other.drain();
     const mine = await device.store.createProjectLink(id, link, { label: 'Beethoven' });
     assert.equal((await device.store.createProjectLink(id, link, {})).op_id, mine.op_id, 'one pending link per identity');
+    const edit = await device.store.saveProjectRecord('link', id, mine.entity_id, { note: 'Mine' }, 0);
+    assert.equal(edit.entity_id, mine.entity_id);
     await device.drain();
     assert.deepEqual(await device.operations(), []);
-    assert.deepEqual(device.cached(id).links.map(held => held.id), [theirs.entity_id],
-        'the acknowledgement names the link the server kept');
+    assert.equal(device.cached(id), null, 'a copy read after their link was made cannot take the acknowledgement');
+    assert.deepEqual(server.detail(id).links.map(held => [held.id, held.note]), [[theirs.entity_id, 'Mine']],
+        'an edit that waited for the creation reaches the link the server kept');
+
+    await device.read(id);
+    const again = await device.store.createProjectLink(id,
+        { target: { type: 'work', id: 'W-2' }, role: 'related' }, {});
+    await other.store.createProjectLink(id, { target: { type: 'work', id: 'W-2' }, role: 'related' }, {});
+    await other.drain();
+    await device.store.claimOperation(again.op_id);
+    await device.store.deleteProjectRecord('link', id, again.entity_id, 'Second');
+    device.reload();
+    await device.drain();
+    assert.deepEqual(await device.operations(), []);
+    assert.deepEqual(server.detail(id).links.map(held => held.id), [theirs.entity_id],
+        'a delete that waited for the creation removes the link the server kept');
+}
+
+/* A copy already past an acknowledgement keeps what it holds. */
+function aLateAcknowledgementLeavesNewerRecordsAlone() {
+    const stamp = '2026-12-07 12:00:00';
+    const held = { id: 'RP-1', title: 'Newer', purpose: '', description: '', scope: '', state: 'active', revision: 2,
+        created_at: stamp, updated_at: stamp,
+        questions: [{ id: 'RQ-1', parent_question_id: null, kind: 'question', statement: 'Newer?', notes: '',
+            state: 'open', resolution: '', order_index: 0, revision: 3, created_at: stamp, updated_at: stamp }],
+        links: [{ id: 'RL-1', question_id: null, role: 'related', target: { type: 'work', id: 'W-1' }, locator: '',
+            note: 'Newer', revision: 1, created_at: stamp, updated_at: stamp }] };
+    const edit = (operation, type, id, fields) => ({ operation, entity_type: type, entity_id: id,
+        payload: type === 'project' ? { fields } : { project_id: 'RP-1', fields } });
+    const late = [
+        [edit('SET_PROJECT_FIELDS', 'project', 'RP-1', { title: 'Older' }), 1],
+        [edit('SET_PROJECT_QUESTION_FIELDS', 'project-question', 'RQ-1', { statement: 'Older?' }), 2],
+        [edit('SET_PROJECT_LINK_FIELDS', 'project-link', 'RL-1', { note: 'Older' }), 0],
+    ];
+    late.forEach(function ([op, revision]) {
+        const plan = state.prksPlanProjectAcknowledgement(held, op,
+            { code: 'ACKNOWLEDGED', changed: true, server_revision: revision }, true);
+        assert.equal(plan.action, 'keep', op.operation + ' older than the held record');
+        assert.equal(plan.value, held);
+    });
+    const current = state.prksPlanProjectAcknowledgement(held, late[0][0],
+        { code: 'ACKNOWLEDGED', changed: true, server_revision: 3 }, false);
+    assert.deepEqual([current.action, current.value.title, current.value.revision], ['write', 'Older', 3],
+        'a newer acknowledgement applies whenever the copy was read');
+
+    const rows = [state.prksProjectSummaryOf(held)];
+    assert.equal(state.prksPlanProjectIndexAcknowledgement(rows, late[0][0],
+        { code: 'ACKNOWLEDGED', changed: true, server_revision: 1 }, true, null).action, 'keep',
+    'a list row keeps a newer title');
+
+    const create = { operation: 'CREATE_PROJECT_QUESTION', entity_type: 'project-question', entity_id: 'RQ-2',
+        created_at: '2026-12-07T12:00:00Z', payload: { project_id: 'RP-1', parent_question_id: null, kind: 'question',
+            statement: 'Added?', notes: '', state: 'open', resolution: '' } };
+    const answer = { code: 'ACKNOWLEDGED', changed: true };
+    const unproven = state.prksPlanProjectAcknowledgement(held, create, answer, false);
+    assert.equal(unproven.action, 'drop', 'a copy read after the creation may have seen the question deleted');
+    assert.equal(unproven.value.questions.length, 2, 'a live page still shows the question until it reads again');
+    const proven = state.prksPlanProjectAcknowledgement(held, create, answer, true);
+    assert.equal(proven.action, 'write');
+    assert.equal(state.prksPlanProjectAcknowledgement(proven.value, create, answer, false).action, 'keep');
+    const counted = state.prksPlanProjectIndexAcknowledgement(rows, create, answer, true, proven);
+    assert.deepEqual([counted.action, counted.value[0].question_count], ['write', 2]);
+    assert.equal(state.prksPlanProjectIndexAcknowledgement(rows, create, answer, false, proven).action, 'drop');
+    assert.equal(state.prksPlanProjectIndexAcknowledgement(rows, create, answer, true, unproven).action, 'drop',
+        'counts move only by a change the cached Project took');
+
+    const move = { operation: 'MOVE_PROJECT_QUESTION', entity_type: 'project-question', entity_id: 'RQ-2',
+        payload: { project_id: 'RP-1', after_question_id: null, kind: 'question' } };
+    assert.equal(state.prksPlanProjectAcknowledgement(proven.value, move, answer, false).action, 'drop');
+    const placed = state.prksPlanProjectAcknowledgement(proven.value, move, answer, true);
+    assert.equal(placed.action, 'write');
+    assert.equal(state.prksPlanProjectAcknowledgement(placed.value, move, answer, false).action, 'keep',
+        'a copy that already shows the order needs no proof');
 }
 
 async function theListFollowsAcknowledgements() {
     const server = createServer(RECORDS);
     const device = createDevice(server, 14);
-    device.cache.set('project-index:all', []);
     const id = (await device.store.createProject({ title: 'beta' })).entity_id;
+    await device.drain();
+    await device.hold('project-index:all', [state.prksProjectSummaryOf(server.detail(id))]);
     const second = (await device.store.createProject({ title: 'Alpha' })).entity_id;
     await device.store.createProjectQuestion(id, { statement: 'One?' });
-    const rows = state.prksEffectiveProjects([], await device.operations());
-    assert.deepEqual(rows.map(row => [row.title, row.question_count]), [['Alpha', 0], ['beta', 1]]);
+    const rows = state.prksEffectiveProjects(device.cache.get('project-index:all'), await device.operations());
+    assert.deepEqual(rows.map(row => [row.title, row.question_count]), [['Alpha', 0], ['beta', 0]],
+        'counts of an acknowledged Project stay the server\'s until its changes are acknowledged');
     await device.drain();
     assert.deepEqual(device.cache.get('project-index:all').map(row => [row.title, row.question_count, row.open_question_count]),
         [['Alpha', 0, 0], ['beta', 1, 1]]);
@@ -620,6 +715,12 @@ async function referencesShowPendingLinks() {
         project_state: 'active' }]);
     assert.deepEqual(state.prksEffectiveProjectReferences([], { type: 'work', id: 'W-2' },
         await device.operations(), known), []);
+    const reworded = { operation: 'SET_PROJECT_QUESTION_FIELDS', entity_type: 'project-question',
+        entity_id: question.entity_id, status: 'pending', sequence: 99,
+        payload: { project_id: id, fields: { statement: 'Quoted?', kind: 'open_problem' } } };
+    assert.deepEqual(state.prksEffectiveProjectReferences(rows, { type: 'work', id: 'W-1' }, [reworded], known)
+        .map(row => [row.question_statement, row.question_kind]), [['Quoted?', 'open_problem']],
+    'a pending edit of the question shows on the record page');
     await device.store.deleteProjectRecord('project', id, id, 'Refs');
     assert.deepEqual(state.prksEffectiveProjectReferences(rows, { type: 'work', id: 'W-1' },
         await device.operations(), known), rows, 'cancelled creations leave the read rows as they are');
@@ -719,13 +820,13 @@ async function sequence(seed, steps) {
         async read(id) {
             // A page read lands only on a queue with nothing sent and unanswered.
             if ((await device.operations()).some(op => op.attempt_count > 0 && op.status !== 'conflict')) return;
-            device.read(id);
+            await device.read(id);
         },
         async remoteEdit(id) {
             const held = server.detail(id);
             if (!held) return;
             remote = true;
-            other.read(id);
+            await other.read(id);
             const question = held.questions.length ? pick(held.questions) : null;
             const change = pick(['title', 'question', 'delete', 'add']);
             if (change === 'title') await other.store.saveProjectRecord('project', id, id, { title: word() }, held.revision);
@@ -795,6 +896,7 @@ async function main() {
     await concurrentMovesOfDifferentQuestionsBothApply();
     await aDeleteWinsOverEditsQueuedBeforeIt();
     await aTwinLinkKeepsTheStoredOne();
+    aLateAcknowledgementLeavesNewerRecordsAlone();
     await theListFollowsAcknowledgements();
     await referencesShowPendingLinks();
     const seed = Number(process.env.PRKS_PROJECT_SEED || 315);

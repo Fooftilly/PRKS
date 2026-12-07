@@ -172,28 +172,25 @@ export function changesLinkTargets(event: unknown): boolean {
 
 /**
  * Put an acknowledged Project operation into the read copies before the queue
- * drops it, so the page never paints the Project without the change.
+ * drops it, so the page never paints the Project without the change. A copy
+ * that holds a newer revision keeps it. The page reads again after every
+ * acknowledgement, so a change whose order is not proven still shows until then.
  */
 function applyAcknowledged(queryClient: QueryClient, ack: Acknowledgement): boolean {
   const op = ack.op
   const projectId = op ? window.prksProjectIdOfOperation?.(op) : null
-  const apply = window.prksApplyProjectOperation
-  if (!op || !projectId || typeof apply !== 'function') return false
-  let applied: ProjectDetail | null | undefined
+  const plan = window.prksPlanProjectAcknowledgement
+  const planIndex = window.prksPlanProjectIndexAcknowledgement
+  if (!op || !projectId || typeof plan !== 'function' || typeof planIndex !== 'function') return false
+  let detail: ReturnType<typeof plan> | null = null
   queryClient.setQueryData<ProjectDetail | null>(prksQueryKeys.projects.detail(projectId), (held) => {
     if (held === undefined) return undefined
-    applied = apply(held, op, ack.acknowledged)
-    return applied
+    detail = plan(held, op, ack.acknowledged, false)
+    return detail.value
   })
-  const summary = applied ? window.prksProjectSummaryOf?.(applied) : null
-  queryClient.setQueryData<ProjectSummary[]>(prksQueryKeys.projects.list(), (rows) => {
-    if (!rows) return undefined
-    if (applied === null) return rows.filter((row) => row.id !== projectId)
-    if (!summary) return rows
-    return rows.some((row) => row.id === projectId)
-      ? rows.map((row) => (row.id === projectId ? summary : row))
-      : [...rows, summary]
-  })
+  queryClient.setQueryData<ProjectSummary[]>(prksQueryKeys.projects.list(), (rows) =>
+    rows ? planIndex(rows, op, ack.acknowledged, false, detail).value : undefined,
+  )
   return true
 }
 

@@ -2946,10 +2946,28 @@ values for display (`prksEffectiveProjectDetail`, `prksEffectiveProjects`,
 refused operation is no part of what a page shows: the Project page lists it
 with the text the user typed.
 
-An acknowledgement applies the operation to the cached detail and list row
-with the server's revision. The reconcile drops the entry when the write
-fails. It marks the references domain changed when the operation adds,
+An acknowledgement goes through the shared ordering rule
+(`prksSyncReconcile`). `prksPlanProjectAcknowledgement` and
+`prksPlanProjectIndexAcknowledgement` decide for one held copy.
+`reconcileProjectOperation` in `offline-runtime.js` applies the decision to
+the cache as one ACK unit. The Project page applies the same plans to its
+live copies and then reads again.
+
+| Operation | Rule |
+| --- | --- |
+| An edit | The record's own `revision` orders it. A copy with a newer revision keeps its fields. |
+| A delete | It always applies. An id is never used again. |
+| A create or a move | It applies to a copy read before the operation was queued. A copy that already shows it is kept. Any other copy is dropped. |
+| `CREATE_PROJECT` with no cached detail | The detail is made from the payload. Its read order is the operation's. |
+| A list row's counts | They move by what the cached detail took, in a list read before the operation was queued. A list that cannot state its counts is dropped. |
+
+The reconcile marks the references domain changed when the operation adds,
 removes or moves a link, or deletes a question or Project.
+
+`CREATE_PROJECT_LINK` can answer with another `stored_link_id`. Before the
+operation is marked acknowledged, the reconcile calls
+`renameProjectLink(from, to)`. The unsent edits and deletes of that link
+then name the link the server kept.
 
 Store rules:
 
