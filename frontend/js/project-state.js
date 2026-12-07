@@ -420,14 +420,16 @@
      *
      * An edit is ordered by the revision its record carries. A create and a
      * move carry none: they apply only to a copy read before the operation
-     * was queued (`readFirst`).
+     * was queued (`readFirst`). A creation that recorded a read with no
+     * Project (`read_absent`) writes nothing: the Project may be gone.
      */
     function planAcknowledged(held, op, ack, readFirst) {
         const answer = ack && typeof ack === 'object' ? ack : {};
         const keep = { action: KEEP, value: held, before: null };
         if (!isProjectOperation(op)) return keep;
         if (op.operation === 'CREATE_PROJECT') {
-            return held || answer.changed !== true ? keep : { action: WRITE, value: createdProject(op), before: null };
+            return held || answer.changed !== true || op.read_absent === true
+                ? keep : { action: WRITE, value: createdProject(op), before: null };
         }
         if (!held || projectIdOf(op) !== held.id) return keep;
         const write = () => ({ action: WRITE, value: applyOperation(held, op, answer), before: held });
@@ -490,7 +492,8 @@
         if (op.operation === 'CREATE_PROJECT') {
             if (at !== -1) return keep;
             const row = summaryOf(createdProject(op));
-            return answer.changed === true && readFirst ? withRow(row) : { action: DROP, value: withRow(row).value };
+            return answer.changed === true && readFirst && op.read_absent !== true
+                ? withRow(row) : { action: DROP, value: withRow(row).value };
         }
         if (at === -1) return keep;
         if (op.operation === 'SET_PROJECT_FIELDS') {
@@ -536,10 +539,38 @@
         }
     }
 
+    /* Whether the server holds the Project now; null when it gives no answer. */
+    async function projectIsThere(projectId) {
+        if (typeof root.prksRequest !== 'function') return null;
+        try {
+            const answer = await root.prksRequest('/api/projects/' + encodeURIComponent(projectId), { method: 'GET' });
+            return answer.status === 200 ? true : answer.status === 404 ? false : null;
+        } catch (_e) {
+            return null;
+        }
+    }
+
+    /* A read found no Project while its creation waited. The queue row holds
+     * that; the operation in hand can be older. The read may also be older
+     * than the creation on the server, so the server is asked once more: the
+     * creation carries `read_absent` unless the server holds the Project now. */
+    async function withReadAbsence(op) {
+        if (op.operation !== 'CREATE_PROJECT') return op;
+        let noted = op.read_absent === true;
+        try {
+            const stored = await sync().store.getOperation(op.op_id);
+            noted = noted || (!!stored && stored.read_absent === true);
+        } catch (_e) {
+            // The operation in hand is all there is.
+        }
+        return Object.assign({}, op, { read_absent: noted && await projectIsThere(op.entity_id) !== true });
+    }
+
     /** Apply an acknowledged operation to the cached detail and list. */
     async function reconcile(data, op) {
         if (projectIdOf(op) === null) return true;
-        return await adoptStoredLink(data, op) && root.prksOfflineReconcileProjectOperation(data, op);
+        return await adoptStoredLink(data, op) &&
+            root.prksOfflineReconcileProjectOperation(data, await withReadAbsence(op));
     }
 
     /* ---- sync handlers ---- */
