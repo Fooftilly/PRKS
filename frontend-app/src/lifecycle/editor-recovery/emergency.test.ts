@@ -115,6 +115,24 @@ describe('mergeEmergencyEntries', () => {
     expect([...storage.map.keys()].sort()).toEqual([emergencyKeyOf(TEST_NAMES, 'p-live'), emergencyKeyOf(TEST_NAMES, 'p-me')])
   })
 
+  it('checks every page before waiting on any one answer', async () => {
+    const storage = memoryStorage()
+    for (const page of ['p-a', 'p-b', 'p-c']) writeEmergency(storage, emergencyKeyOf(TEST_NAMES, page), payload(page))
+    const { store, applied } = fakeStore()
+    const asked: string[] = []
+    let answer: (alive: boolean) => void = () => {}
+    const unanswered = new Promise<boolean>((resolve) => { answer = resolve })
+    const merged = mergeEmergencyEntries({
+      storage, names: TEST_NAMES, store, pageInstanceId: 'p-me',
+      isPageAlive: (id) => { asked.push(id); return unanswered },
+    })
+    await Promise.resolve()
+    expect(asked.sort()).toEqual(['p-a', 'p-b', 'p-c'])
+    answer(false)
+    await merged
+    expect(applied.sort()).toEqual(['p-a', 'p-b', 'p-c'])
+  })
+
   it('on a re-scan, merges only a definite dead page that had settled its claim', async () => {
     const storage = memoryStorage()
     for (const page of ['p-unknown', 'p-dead', 'p-unsettled']) writeEmergency(storage, emergencyKeyOf(TEST_NAMES, page), payload(page))

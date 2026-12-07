@@ -842,6 +842,14 @@ document.addEventListener('securitypolicyviolation', (event) => {
 """
 
 
+def _response_code(res) -> str | None:
+    try:
+        body = res.json()
+    except Exception:  # an unreadable answer excuses nothing
+        return None
+    return body.get("code") if isinstance(body, dict) else None
+
+
 class PageCollector:
     """Fail the scenario on unexpected page errors, console errors, 5xx, and off-origin HTTP."""
 
@@ -943,7 +951,7 @@ class PageCollector:
         path = parsed.path or ""
         if method == "POST" and path.endswith("/pdf"):
             self._pdf_posts.append(status)
-            if status == 409:
+            if status == 409 and _response_code(res) == "ANNOTATION_MATERIALIZATION_STALE":
                 self._stale_pdf_paths.append(path)
         if method == "POST" and path.endswith("/annotations"):
             self._ann_posts.append(status)
@@ -1078,9 +1086,9 @@ class PageCollector:
     def _excuse_stale_materialization_notices(self) -> None:
         """Drop Chromium's resource line for each 409 POST /api/works/{id}/pdf.
 
-        That 409 is ANNOTATION_MATERIALIZATION_STALE: an ACK moved the set
-        while the export was on the wire, and the page claims again. Each
-        excused line needs its own recorded response.
+        Only an ANNOTATION_MATERIALIZATION_STALE answer counts: an ACK moved
+        the set while the export was on the wire, and the page claims again.
+        Each excused line needs its own recorded response.
         """
         paths, self._stale_pdf_paths = self._stale_pdf_paths, []
         kept = []

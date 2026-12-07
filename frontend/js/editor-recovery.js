@@ -910,11 +910,10 @@ var prksEditorRecovery = (function(exports) {
 		};
 	}
 	async function mergeEmergencyEntries(env) {
+		const keys = readEmergencyKeys(env.storage, env.names);
+		const verdicts = await Promise.all(keys.map((stored) => mergeable(env, stored)));
 		const reports = [];
-		for (const stored of readEmergencyKeys(env.storage, env.names)) {
-			if (!await mergeable(env, stored)) continue;
-			reports.push(await mergeKey(env, stored, stored.payload));
-		}
+		for (const [i, stored] of keys.entries()) if (verdicts[i]) reports.push(await mergeKey(env, stored, stored.payload));
 		return reports;
 	}
 	/**

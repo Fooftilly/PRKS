@@ -148,7 +148,7 @@
       "runtime_files": [
         {
           "path": "/js/editor-recovery.js",
-          "sha256": "26e820b1f55722413d13dc982954f58d27c4f80a254212b7245445e2eb237802"
+          "sha256": "9007a5d298312106ef75e24cb303f1b1b451c21ab7ccc63d04426f17c062f49d"
         }
       ],
       "source_category": "frontend-app:editor-recovery",

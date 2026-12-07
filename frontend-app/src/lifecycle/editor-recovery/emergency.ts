@@ -255,10 +255,12 @@ async function mergeKey(env: MergeEnv, stored: StoredEmergency, payload: Emergen
 }
 
 export async function mergeEmergencyEntries(env: MergeEnv): Promise<MergeReport[]> {
+  const keys = readEmergencyKeys(env.storage, env.names)
+  // A liveness check may wait out an unanswered ping, so the checks overlap.
+  const verdicts = await Promise.all(keys.map((stored) => mergeable(env, stored)))
   const reports: MergeReport[] = []
-  for (const stored of readEmergencyKeys(env.storage, env.names)) {
-    if (!(await mergeable(env, stored))) continue
-    reports.push(await mergeKey(env, stored, stored.payload as EmergencyPayload))
+  for (const [i, stored] of keys.entries()) {
+    if (verdicts[i]) reports.push(await mergeKey(env, stored, stored.payload as EmergencyPayload))
   }
   return reports
 }

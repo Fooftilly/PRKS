@@ -34,9 +34,11 @@ class StaleMaterializationNoticeTests(unittest.TestCase):
         collector._pdf_posts = []
         collector._ann_posts = []
         collector._stale_pdf_paths = []
-        for method, path, status in responses:
+        for method, path, status, *code in responses:
+            body = {'code': code[0] if code else 'ANNOTATION_MATERIALIZATION_STALE'}
             collector._on_response(SimpleNamespace(
-                url='http://127.0.0.1:1' + path, status=status, request=SimpleNamespace(method=method)))
+                url='http://127.0.0.1:1' + path, status=status, request=SimpleNamespace(method=method),
+                json=lambda body=body: body))
         for text, url in console:
             collector._on_console(SimpleNamespace(type='error', text=text, location={'url': url}))
         return collector
@@ -57,6 +59,7 @@ class StaleMaterializationNoticeTests(unittest.TestCase):
             ([], self.PDF),
             ([('POST', self.PDF, 409)], '/api/works/W-1/annotations'),
             ([('POST', '/api/works/W-2/pdf', 409)], self.PDF),
+            ([('POST', self.PDF, 409, 'LIBRARY_EPOCH_CHANGED')], self.PDF),
         ):
             with self.subTest(responses=responses, url=url):
                 collector = self.collector(responses, [(self.LINE, 'http://127.0.0.1:1' + url)])
