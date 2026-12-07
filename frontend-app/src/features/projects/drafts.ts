@@ -21,6 +21,8 @@ export interface DraftText {
   fields: { label: string; value: string }[]
   /** The changed fields by name, for opening the editor again. */
   changes: Record<string, string>
+  /** The record's revision the changes were typed on; null when unknown. */
+  baseRevision: number | null
 }
 
 /** A draft an earlier page of this browser left behind. */
@@ -36,14 +38,19 @@ export interface ProjectDrafts {
   /** The drafts of this Project that no live page holds. */
   readonly recovered: ShallowRef<readonly RecoveredDraft[]>
   /** Keeps `text` for the editor `key`; null lets its draft go. */
-  hold(key: string, text: DraftText | null, baseRevision: number | null): void
+  hold(key: string, text: DraftText | null): void
   /** Reads the drafts earlier pages left. */
   load(): Promise<void>
   /** Makes a recovered draft the editor `key`'s own. False when another page took it first. */
   take(key: string, draft: RecoveredDraft, usable?: () => boolean): Promise<boolean>
   discard(draft: RecoveredDraft): Promise<void>
-  /** Lets every draft of this page go: the researcher saved, cancelled or confirmed leaving. */
-  close(): void
+  /** The Save of the editor `key` ended: a draft `close` kept for it goes when `saved`, and stays stored otherwise. */
+  settle(key: string, saved: boolean): void
+  /**
+   * Lets the drafts of this page go: the researcher saved, cancelled or confirmed leaving.
+   * A draft whose key is in `saving` stays stored until `settle` names it.
+   */
+  close(saving?: ReadonlySet<string>): void
 }
 
 function pageRuntime(): EditorRecoveryRuntime | null {
@@ -78,7 +85,8 @@ export function parseDraftText(body: string): DraftText | null {
       ? [{ label: field.label, value: field.value }]
       : [],
   )
-  return { record: { kind, id }, title: typeof parsed.title === 'string' ? parsed.title : '', fields, changes }
+  const baseRevision = Number.isSafeInteger(parsed.baseRevision) ? (parsed.baseRevision as number) : null
+  return { record: { kind, id }, title: typeof parsed.title === 'string' ? parsed.title : '', fields, changes, baseRevision }
 }
 
 /**
@@ -90,6 +98,8 @@ export function parseDraftText(body: string): DraftText | null {
 export function projectDrafts(projectId: string, paneId: string): ProjectDrafts {
   const recovered = shallowRef<readonly RecoveredDraft[]>([])
   const held = new Map<string, { writer: DraftWriter; generation: number }>()
+  /** Writers of a closed page whose Save has not ended. */
+  const leaving = new Map<string, DraftWriter>()
   let closed = false
 
   function letGo(writer: DraftWriter): void {
@@ -102,7 +112,7 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
   return {
     recovered,
 
-    hold(key, text, baseRevision) {
+    hold(key, text) {
       if (closed) return
       const known = held.get(key)
       if (!text) {
@@ -122,7 +132,12 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
             entityType: 'project',
             entityId: projectId,
             paneId,
-            base: { revision: baseRevision, length: null, fingerprint: null, source: baseRevision === null ? 'unknown' : 'server' },
+            base: {
+              revision: text.baseRevision,
+              length: null,
+              fingerprint: null,
+              source: text.baseRevision === null ? 'unknown' : 'server',
+            },
           })
           entry = { writer, generation: 0 }
         } catch {
@@ -203,9 +218,20 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
       }
     },
 
-    close() {
+    settle(key, saved) {
+      const writer = leaving.get(key)
+      if (!writer) return
+      leaving.delete(key)
+      if (saved) letGo(writer)
+      else void writer.release().catch(() => undefined)
+    },
+
+    close(saving = new Set()) {
       closed = true
-      for (const entry of held.values()) letGo(entry.writer)
+      for (const [key, entry] of held) {
+        if (saving.has(key)) leaving.set(key, entry.writer)
+        else letGo(entry.writer)
+      }
       held.clear()
     },
   }

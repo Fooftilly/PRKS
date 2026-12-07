@@ -313,7 +313,11 @@ async function cachedRead<T>(
   }
   const answer = await read(kind, id, path, { signal, preferCacheWhenOffline: true, validate, ...(domain ? { domain } : {}) })
   if (answer.source === 'unavailable') throw new ProjectUnavailable()
-  return answer.value === null ? null : parse(answer.value)
+  if (answer.value === null) {
+    if (answer.source === 'server') void window.prksOfflineInvalidateEntity?.(kind, id)
+    return null
+  }
+  return parse(answer.value)
 }
 
 /** The offline domain a change to a linked record sweeps. */
