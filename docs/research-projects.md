@@ -60,12 +60,17 @@ label.
 - `locator` is the pages or section of a linked Work.
 
 One Project holds one link per (question, role, record, locator). Adding the
-same link again changes nothing.
+same link again with no note, or with the note it has, changes nothing. Adding
+it again with another note is refused (`duplicate_link`).
 
 When a record is deleted, its links are deleted. When a Work or Person is
-merged, its links move to the record that is kept; equal links collapse and
-keep both notes. Deleting a Project deletes its questions and links, never a
-record.
+merged, its links move to the record that is kept. Equal links collapse into
+one. When the moved link has a note the kept link does not have, the kept
+link gets it: appended to its own note, or as its note when it has none. An
+equal note is not repeated. A merge whose
+joined note would pass the note limit is refused
+(`MERGE_LINK_NOTE_TOO_LONG`). Deleting a Project deletes its questions and
+links, never a record.
 
 ## Concurrency and outcomes
 

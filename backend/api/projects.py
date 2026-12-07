@@ -220,6 +220,7 @@ _NOT_FOUND = error("No such Research Project (or question, or link).")
 _REFUSED = error("Domain refusal: a field's type, bound or allowed value.")
 _STALE = error("The record changed since `base_revision` (code `revision_conflict`).")
 _DETAIL = ok(ProjectDetail, "The Research Project's detail after the change.")
+_REPLAYED = ok(ProjectDetail, "The same request key and body again: the recorded detail; nothing changed.")
 
 ROUTES = (
     route("GET", "/api/projects", catalog, contract=Operation(
@@ -227,12 +228,13 @@ ROUTES = (
         {200: ok(list[ProjectSummary], "Research Projects by title, with question and link counts.")})),
     route("POST", "/api/projects", create, outcome=Outcome.KEYED, contract=Operation(
         "createProject", "Create a Research Project", _TAG,
-        {201: ok(ProjectDetail, "Created."), 400: _REFUSED},
+        {201: ok(ProjectDetail, "Created."), 200: _REPLAYED, 400: _REFUSED},
         request=body(ProjectCreateRequest))),
     route("GET", "/api/projects/references", references, contract=Operation(
         "listProjectReferences", "Research Project links to one record", _TAG,
-        {200: ok(list[ProjectReference], "Every link to the record, by Project title."),
-         400: error("`type` or `id` is missing or unknown.")},
+        {200: ok(list[ProjectReference], "Every link to the record, by Project title. Empty when no Project "
+                                          "links it, also when this Library has no such record."),
+         400: error("`type` is missing or not a link target type, or `id` is missing or empty.")},
         params=(Param("type", required=True, schema={"type": "string", "enum": list(TARGET_TYPES)}),
                 Param("id", required=True)))),
     route("GET", _ID, detail, contract=Operation(
@@ -248,7 +250,7 @@ ROUTES = (
         description="Deletes its questions and links, never a Work, Person or research record they name.")),
     route("POST", _ID + "/questions", create_question, outcome=Outcome.KEYED, contract=Operation(
         "createProjectQuestion", "Add a question or open problem", _TAG,
-        {201: _DETAIL, 400: _REFUSED, 404: _NOT_FOUND,
+        {201: _DETAIL, 200: _REPLAYED, 400: _REFUSED, 404: _NOT_FOUND,
          409: error("Parent cycle, or the Project has the maximum number of questions.")},
         request=body(QuestionCreateRequest))),
     route("PUT", _ID + "/questions/order", reorder_questions, outcome=Outcome.IDEMPOTENT, contract=Operation(

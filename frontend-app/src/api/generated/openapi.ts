@@ -12270,6 +12270,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same request key and body again: the recorded detail; nothing changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetail"];
+                };
+            };
             /** @description Created. */
             201: {
                 headers: {
@@ -12622,6 +12631,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same request key and body again: the recorded detail; nothing changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetail"];
+                };
+            };
             /** @description The Research Project's detail after the change. */
             201: {
                 headers: {
@@ -12832,7 +12850,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Every link to the record, by Project title. */
+            /** @description Every link to the record, by Project title. Empty when no Project links it, also when this Library has no such record. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12841,7 +12859,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectReference"][];
                 };
             };
-            /** @description `type` or `id` is missing or unknown. */
+            /** @description `type` is missing or not a link target type, or `id` is missing or empty. */
             400: {
                 headers: {
                     [name: string]: unknown;
