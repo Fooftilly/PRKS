@@ -69,6 +69,17 @@ describe('runtime claim with Web Locks', () => {
     expect(await b.identity.isPageAlive(a.identity.pageInstanceId)).toBe(false)
     expect(await b.identity.isRuntimeAlive(ca.runtimeId)).toBe(false)
   })
+
+  it('reads a page that does not hold its lock yet as alive while it answers', async () => {
+    const browser = createFakeBrowser()
+    const starting = page(browser, 'starting', 'locks')
+    const b = page(browser, 'b', 'locks')
+    await b.identity.claim()
+    expect(browser.held.has(TEST_NAMES.pageLockPrefix + starting.identity.pageInstanceId)).toBe(false)
+    expect(await b.identity.isPageAlive(starting.identity.pageInstanceId)).toBe(true)
+    starting.identity.dispose()
+    expect(await b.identity.isPageAlive(starting.identity.pageInstanceId)).toBe(false)
+  })
 })
 
 describe('runtime claim over BroadcastChannel (no Web Locks)', () => {
