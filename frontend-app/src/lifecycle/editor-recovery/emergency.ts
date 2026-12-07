@@ -169,8 +169,11 @@ export interface MergeEnv {
   /** This page; its own key is never merged. */
   pageInstanceId: string
   isPageAlive(pageInstanceId: string): Promise<boolean | null>
-  /** Cheap re-check, right before a merge, for a page that took its lock after its liveness check. */
-  holdsPageLock?(pageInstanceId: string): Promise<boolean>
+  /**
+   * Re-check before a later merge, for a page that came alive while an earlier
+   * key merged. null (no Web Locks) falls back to a fresh liveness check.
+   */
+  holdsPageLock?(pageInstanceId: string): Promise<boolean | null>
   /**
    * Startup (false): a page whose liveness cannot be established (null) is
    * treated as dead, since such a key is almost always a previous load's.
@@ -256,6 +259,12 @@ async function mergeKey(env: MergeEnv, stored: StoredEmergency, payload: Emergen
   return { key: stored.key, outcomes, removed: complete }
 }
 
+async function stillMergeable(env: MergeEnv, stored: StoredEmergency): Promise<boolean> {
+  const locked = env.holdsPageLock ? await env.holdsPageLock(stored.pageInstanceId) : null
+  if (locked !== null) return !locked
+  return mergeable(env, stored)
+}
+
 export async function mergeEmergencyEntries(env: MergeEnv): Promise<MergeReport[]> {
   const keys = readEmergencyKeys(env.storage, env.names)
   // A liveness check may wait out an unanswered ping, so the checks overlap.
@@ -263,7 +272,7 @@ export async function mergeEmergencyEntries(env: MergeEnv): Promise<MergeReport[
   const reports: MergeReport[] = []
   for (const [i, stored] of keys.entries()) {
     if (!verdicts[i]) continue
-    if (env.holdsPageLock && (await env.holdsPageLock(stored.pageInstanceId))) continue
+    if (reports.length > 0 && !(await stillMergeable(env, stored))) continue
     reports.push(await mergeKey(env, stored, stored.payload as EmergencyPayload))
   }
   return reports
