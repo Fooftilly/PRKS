@@ -1278,6 +1278,24 @@ class AttemptSummaryTests(unittest.TestCase):
         self.assertEqual(rg.classify_attempt([]), "no-gate")
 
 
+def _held_by_deferral(jobs: dict, name: str) -> bool:
+    if name == "review-gate":
+        return False
+    job = jobs[name]
+    needs = job.get("needs", [])
+    needs = [needs] if isinstance(needs, str) else needs
+    condition = str(job.get("if", ""))
+    return (
+        any(step.get("name") == rg.DEFER_STEP for step in job["steps"])
+        or "needs.review-gate.outputs.defer" in condition
+        # always() runs a job whatever its needs concluded.
+        or (
+            "always()" not in condition
+            and any(_held_by_deferral(jobs, need) for need in needs)
+        )
+    )
+
+
 def _ancestors(jobs: dict, name: str) -> set[str]:
     found: set[str] = set()
     todo = [name]
@@ -1357,14 +1375,12 @@ class WorkflowTests(unittest.TestCase):
                         self.assertRegex(str(job.get("if", "")), status)
 
     def test_the_report_knows_the_jobs_a_deferral_runs_in_full(self):
-        kept = set()
-        for flow in self.flows.values():
-            jobs = flow["jobs"]
-            for job_name, job in jobs.items():
-                if job_name == "review-gate" or "review-gate" not in _ancestors(
-                    jobs, job_name
-                ):
-                    kept.add(rg.job_family(job["name"]))
+        kept = {
+            rg.job_family(job["name"])
+            for flow in self.flows.values()
+            for name, job in flow["jobs"].items()
+            if not _held_by_deferral(flow["jobs"], name)
+        }
         self.assertEqual(kept, rg.KEPT_JOBS)
 
     def test_required_jobs_fail_while_deferred_and_are_never_skipped_for_it(self):

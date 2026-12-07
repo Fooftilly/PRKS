@@ -704,7 +704,13 @@ SCOPED_JOBS = frozenset(
 )
 # Jobs that run in full while a deferral holds the rest.
 KEPT_JOBS = frozenset(
-    {GATE_JOB, "PostgreSQL docs-only scope", "E2E plan", "Deployment scope"}
+    {
+        GATE_JOB,
+        "PostgreSQL docs-only scope",
+        "E2E plan",
+        "Deployment scope",
+        "Interaction report",
+    }
 )
 # The plan also picks this job when it runs browser tests, so a held run may not need it.
 PLAN_OPTIONAL_JOBS = frozenset({"E2E pointer capture"})
