@@ -44,7 +44,7 @@ A question can have a parent in the same Project (a subquestion). The parent
 chain is acyclic. Deleting a question deletes its subquestions and their
 links. `order_index` orders the Project's questions as one list. A reorder
 changes the order of the questions under one parent (`parent_question_id`,
-null for the top level). It names the new order and that list as the client
+null for the top level), or of those of one `kind` there. It names the new order and that list as the client
 showed it (`base_question_ids`). When the current list is neither, the
 server refuses with `order_changed` (409), so a stale view never undoes a
 move or a change of parent made elsewhere. The reordered questions keep the

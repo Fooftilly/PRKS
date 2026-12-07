@@ -6093,6 +6093,12 @@ export interface components {
              */
             base_question_ids: string[];
             /**
+             * Kind
+             * @description `question` or `open_problem`: only the questions of that kind under the parent. Null: all of them.
+             * @default null
+             */
+            kind?: string | null;
+            /**
              * Parent Question Id
              * @description The parent, or null for the top level.
              * @default null

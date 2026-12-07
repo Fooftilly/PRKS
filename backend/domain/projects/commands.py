@@ -89,9 +89,9 @@ def update_question(db: Database, ctx: RequestContext, project_id: Optional[str]
 
 
 def reorder_questions(db: Database, ctx: RequestContext, project_id: Optional[str], parent_question_id: Any,
-                      question_ids: Any, base_question_ids: Any) -> dict[str, Any]:
+                      kind: Any, question_ids: Any, base_question_ids: Any) -> dict[str, Any]:
     pid = _id(project_id)
-    return _command(db, ctx, lambda scope: questions.reorder(scope, pid, parent_question_id, question_ids,
+    return _command(db, ctx, lambda scope: questions.reorder(scope, pid, parent_question_id, kind, question_ids,
                                                              base_question_ids))
 
 

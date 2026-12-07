@@ -24285,6 +24285,19 @@
             "description": "The parent, or null for the top level.",
             "title": "Parent Question Id"
           },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`question` or `open_problem`: only the questions of that kind under the parent. Null: all of them.",
+            "title": "Kind"
+          },
           "question_ids": {
             "description": "The questions under that parent, in the new order.",
             "items": {

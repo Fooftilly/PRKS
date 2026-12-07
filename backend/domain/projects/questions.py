@@ -6,7 +6,8 @@ Project lock. Deleting a question deletes its subquestions and the links of
 each. ``order_index`` orders a Project's questions as one list; a client
 draws the tree from it and ``parent_question_id``. A reorder changes the
 order of the questions under one parent and keeps the places they hold in
-the list.
+the list. A reorder may name a kind: then the list holds only the questions
+of that kind under the parent.
 
 A question's ``revision`` starts at 0 and advances by one on every change of
 its fields. An edit names the revision it opened on; any other is
@@ -48,6 +49,7 @@ _SIBLINGS_SQL: LiteralString = """
 SELECT id, order_index FROM prks.research_questions
 WHERE library_id = %(library_id)s AND project_id = %(project_id)s
   AND parent_question_id IS NOT DISTINCT FROM %(parent_question_id)s
+  AND (%(kind)s::text IS NULL OR kind = %(kind)s::text)
 ORDER BY order_index, id COLLATE "C"
 """
 _PARENTS_SQL: LiteralString = """
@@ -164,9 +166,9 @@ def update(scope: LibraryScope, project_id: str, question_id: str, base_revision
     return projects.detail_or_refuse(scope, project_id)
 
 
-def reorder(scope: LibraryScope, project_id: str, parent_id: Any, question_ids: Any,
+def reorder(scope: LibraryScope, project_id: str, parent_id: Any, kind: Any, question_ids: Any,
             base_question_ids: Any) -> dict[str, Any]:
-    """Put the questions under ``parent_id`` (None: the top level) in the order given.
+    """Put the questions under ``parent_id`` (None: the top level), of ``kind`` when given, in the order given.
 
     ``base_question_ids`` is that list as the client showed it, and the new
     order names each of its questions once. When the current list is another
@@ -174,13 +176,16 @@ def reorder(scope: LibraryScope, project_id: str, parent_id: Any, question_ids: 
     """
     if parent_id is not None and not isinstance(parent_id, str):
         raise projects.refuse(BAD_ORDER)
+    if kind is not None:
+        kind = rules.question_field("kind", kind)
     if (not _is_id_list(question_ids) or not _is_id_list(base_question_ids)
             or len(set(question_ids)) != len(question_ids) or sorted(question_ids) != sorted(base_question_ids)):
         raise projects.refuse(BAD_ORDER)
     projects.lock(scope, project_id)
     if parent_id is not None and one(scope, project_id, parent_id) is None:
         raise projects.refuse(PARENT_NOT_FOUND)
-    siblings = scope.execute(_SIBLINGS_SQL, {"project_id": project_id, "parent_question_id": parent_id}).fetchall()
+    siblings = scope.execute(_SIBLINGS_SQL, {"project_id": project_id, "parent_question_id": parent_id,
+                                             "kind": kind}).fetchall()
     current = [str(row["id"]) for row in siblings]
     if current != question_ids:
         if current != base_question_ids:

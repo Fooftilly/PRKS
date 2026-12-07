@@ -162,7 +162,7 @@ def reorder_questions(req: Request) -> Response:
         return refused  # type: ignore[return-value]
     try:
         item = commands.reorder_questions(*req.actor, _param(req, "project_id"), fields.get("parent_question_id"),
-                                          fields["question_ids"], fields["base_question_ids"])
+                                          fields.get("kind"), fields["question_ids"], fields["base_question_ids"])
     except ProjectError as e:
         return _refused(req, e)
     return json_response(req, 200, item)
