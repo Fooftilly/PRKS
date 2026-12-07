@@ -461,7 +461,7 @@ describe('saveNewFile', () => {
   it('says why a refused step created nothing, and asks for another press when an answer was lost', async () => {
     let marked = 0
     const refused = recorder({ markCreated: () => (marked += 1) })
-    fakeQueue(refused, (method) => (method === 'PATCH' ? Promise.resolve(json(400, { code: 'VALIDATION_ERROR', error: 'Invalid status_draft value.' })) : null))
+    fakeQueue(refused, (method) => (method === 'PATCH' ? Promise.resolve(json(400, { error: 'VALIDATION_ERROR', code: 'VALIDATION_ERROR', message: 'Invalid status_draft value.' })) : null))
     await saveNewFile(refused.deps)
     expect(refused.status.at(-1)).toBe('Invalid status_draft value. Nothing was saved.')
     expect(refused.opened).toEqual([])

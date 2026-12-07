@@ -1,9 +1,9 @@
 import { t } from '../../../i18n'
 import type { DurableWorkFields, RoleLink, VideoMeta } from './runtime'
 import { FOLDER_GONE, FOLDER_NOT_PICKED } from './folder'
-import { PrksApiError, serverExplanation } from '../../../api/http'
+import { PrksApiError } from '../../../api/http'
 import { PdfCreatedWithOtherDetails, type PdfUploadKeys } from '../../../api/works-create'
-import type { ProcessingDraftFill } from '../../../api/processing-items'
+import { processingErrorMessage, type ProcessingDraftFill } from '../../../api/processing-items'
 
 export type SourceKind = 'pdf' | 'video'
 
@@ -359,7 +359,7 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     // Each step repeats safely under this opening's upload key, so Create
     // pressed again finishes the same Work: a refusal says why, anything
     // else asks for that press.
-    deps.setStatus(refused ? deps.failureText(serverExplanation(error) || t('createForms.newFile.createFailed')) : PDF_UNCONFIRMED())
+    deps.setStatus(refused ? deps.failureText(processingErrorMessage(error, t('createForms.newFile.createFailed'))) : PDF_UNCONFIRMED())
     const code = refused && error instanceof PrksApiError ? error.code : null
     if (code === 'FOLDER_NOT_FOUND') {
       deps.setFieldError('folder', FOLDER_GONE())
