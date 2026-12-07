@@ -3,7 +3,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.ci.pg_test_shards import discover_modules, load_seconds, module_seconds, refresh, shard_modules
+from scripts.ci.pg_test_shards import (
+    discover_modules, load_seconds, module_samples, module_seconds, refresh, shard_modules,
+)
 
 
 class PGHelperShardsTests(unittest.TestCase):
@@ -95,3 +97,19 @@ class PGHelperShardsTests(unittest.TestCase):
             path = Path(root) / "seconds.json"
             refresh(lines, path)
             self.assertEqual(load_seconds(path), {"tests.pg.test_one": 0.1})
+
+    def test_refresh_takes_each_modules_median_over_several_runs(self):
+        def log(start, one, two):
+            return [
+                f"2026-12-06T17:{start}:00.0000000Z test_a (tests.pg.test_one.OneTests.test_a) ... ok",
+                f"2026-12-06T17:{start}:{one:02d}.0000000Z test_b (tests.pg.test_one.OneTests.test_b) ... ok",
+                f"2026-12-06T17:{start}:{one + two:02d}.0000000Z test_c (tests.pg.test_two.TwoTests.test_c) ... ok",
+                f"2026-12-06T17:{start}:59.0000000Z Ran 3 tests in 59.000s",
+            ]
+        lines = log("10", 2, 9) + log("20", 4, 1) + log("30", 30, 3)
+        self.assertEqual(module_samples(lines), {"tests.pg.test_one": [2.0, 4.0, 30.0],
+                                                 "tests.pg.test_two": [9.0, 1.0, 3.0]})
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "seconds.json"
+            refresh(lines, path)
+            self.assertEqual(load_seconds(path), {"tests.pg.test_one": 4.0, "tests.pg.test_two": 3.0})

@@ -3485,15 +3485,39 @@
                      * The detail this device holds names some, and every cached
                      * Work that shows this playlist names itself: the detail may
                      * be gone or older than a video's move into it. */
-                    const members = await playlistMembers(id, held, ['work']);
+                    /** @type {Map<string, PrksEntityEnvelope>} */
+                    const moved = new Map();
+                    const members = await playlistMembers(id, held, ['work'], moved);
                     /* A failed read is not "no Work shows it". */
                     let worksDropped = !!members;
                     /* Each is fenced before it is deleted: a Work read that
                      * started before this ACK cannot cache the old title after
                      * it, and one that could not be deleted is served by no read
                      * before the retry. */
+                    /* A cached membership that disagrees with the Work and was
+                     * not stored before the Work's read outranks it: the Work
+                     * may have moved back since. */
+                    for (const [workId, envelope] of [...moved]) {
+                        const membership = await store.getEntity('work-playlist-state', workId)
+                            .then(function (row) { return row; }, function () { return undefined; });
+                        if (membership === undefined || (membership && membership.value &&
+                            (membership.value.playlist_id || null) !== (envelope.value.playlist_id || null) &&
+                            !(isSafeInteger(membership.version) && isSafeInteger(envelope.readClock) &&
+                                envelope.readClock >= membership.version))) {
+                            moved.delete(workId);
+                            if (members) members.add(workId);
+                        }
+                    }
                     for (const workId of members || []) {
                         if (!await dropUnprovenEntity('work', workId)) worksDropped = false;
+                    }
+                    /* A moved Work stays, rewritten so its key is fenced: it may
+                     * have moved back since, and a GET begun before this ACK
+                     * would cache the old title. */
+                    for (const [workId, envelope] of moved) {
+                        const token = currentEntityGeneration('work', workId) + 1;
+                        entityCoherence.set(entityKey('work', workId), token);
+                        if (!await cachePatchedEntity('work', workId, envelope.value, token, envelope)) worksDropped = false;
                     }
                     if (members && members.size) {
                         markWorksBrowseChanged();
@@ -3665,13 +3689,18 @@
             /** The videos a Playlist holds, as far as this device's cache knows:
              * those its cached detail lists, and every cached record of `kinds`
              * that names the Playlist itself. The detail may be gone, or older
-             * than a video's move into it. Null when a cache read failed.
+             * than a video's move into it. Null when a cache read failed. With
+             * `moved`, a listed video goes there instead when its cached record
+             * of `kinds` names another playlist, or none, and was read after the
+             * detail was stored: the detail predates its move out. A record read
+             * earlier may predate a move in.
              * @param {string} id
              * @param {PrksEntityEnvelope | null | undefined} held
              * @param {readonly string[]} kinds
+             * @param {Map<string, PrksEntityEnvelope>} [moved]
              * @returns {Promise<Set<string> | null>}
              */
-            async function playlistMembers(id, held, kinds) {
+            async function playlistMembers(id, held, kinds, moved) {
                 const items = held && held.value && isList(held.value.items) ? held.value.items : [];
                 const members = new Set(items.map(item => (isRow(item) ? item.id : null))
                     .filter(isId));
@@ -3681,7 +3710,13 @@
                     const rows = await db.getEntitiesByKind(kinds[i]).catch(function () { return null; });
                     if (!Array.isArray(rows)) return null;
                     rows.forEach(function (row) {
-                        if (row && row.value && row.value.playlist_id === id) members.add(row.id);
+                        if (!row || !row.value) return;
+                        if (row.value.playlist_id === id) members.add(row.id);
+                        else if (moved && held && members.has(row.id) && isSafeInteger(row.readClock) &&
+                            isSafeInteger(held.version) && row.readClock >= held.version) {
+                            members.delete(row.id);
+                            moved.set(row.id, row);
+                        }
                     });
                 }
                 return members;

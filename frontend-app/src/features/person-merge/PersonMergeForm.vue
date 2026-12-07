@@ -65,7 +65,7 @@ const preview = ref<PersonMergePreview | null>(null)
 const error = ref('')
 const notice = ref('')
 /** The Research Project whose link notes refused the merge, while its error shows. */
-const blockingProject = ref<{ id: string, tabId?: string } | null>(null)
+const blockingProject = ref<{ id: string, owner: PersonMergeOpener | null } | null>(null)
 watch(error, () => (blockingProject.value = null), { flush: 'sync' })
 const loading = ref(false)
 const busy = ref(false)
@@ -209,7 +209,7 @@ async function onMerge(): Promise<void> {
     } else {
       error.value = mergeRefusalMessage(code)
       if (code === 'MERGE_LINK_NOTE_TOO_LONG' && refused.project_id) {
-        blockingProject.value = { id: refused.project_id, ...(owner?.tabId ? { tabId: owner.tabId } : {}) }
+        blockingProject.value = { id: refused.project_id, owner }
       }
     }
   } finally {
@@ -296,7 +296,9 @@ function openBlockingProject(): void {
   const project = blockingProject.value
   if (!project) return
   runtime().closeModals?.()
-  runtime().prksNavigate?.(projectHref(project.id), project.tabId ? { tabId: project.tabId } : {})
+  const { owner } = project
+  if (owner && !owner.owns()) return
+  runtime().prksNavigate?.(projectHref(project.id), owner?.tabId ? { tabId: owner.tabId } : {})
 }
 
 defineExpose({ openFor, prepare, loadPreview })

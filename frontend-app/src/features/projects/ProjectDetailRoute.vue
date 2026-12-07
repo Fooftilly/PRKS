@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, provide, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -12,9 +12,11 @@ import { t } from '../../i18n'
 import type { ProjectDetail, QuestionKind } from '../../api/projects'
 import { projectEditing, projectEditingKey } from './editing'
 import type { ProjectIntents } from './intents'
+import { useConnected } from './connected'
 import ProjectLinkItem from './ProjectLinkItem.vue'
 import ProjectOverviewEditor from './ProjectOverviewEditor.vue'
 import ProjectQuestionNode from './ProjectQuestionNode.vue'
+import ProjectStrandedDrafts from './ProjectStrandedDrafts.vue'
 import { useProjectDetail } from './records'
 import { projectLinkGroups, projectStateLabel, questionForest, targetTypeLabel } from './view'
 
@@ -24,6 +26,8 @@ const props = defineProps<{
 }>()
 
 const { project, reads, loaded, loading, loadFailed, refreshFailed, retry } = useProjectDetail(() => props.projectId)
+// Going offline hides the editors. Their drafts and leave guards stay with `editing`.
+const connected = useConnected(retry)
 
 const rootEl = ref<HTMLElement | null>(null)
 const editingOverview = ref(false)
@@ -33,6 +37,14 @@ const addStatus = ref<EditStatus | null>(null)
 
 const editing = projectEditing(() => project.value as ProjectDetail, reads, props.intents)
 provide(projectEditingKey, editing)
+onBeforeUnmount(() => editing.close())
+// A save can finish while the editor is unmounted offline, so its `done` event never arrives.
+watch(
+  () => editing.isOpen({ kind: 'project', id: props.projectId }),
+  (open, was) => {
+    if (was && !open) editingOverview.value = false
+  },
+)
 
 const forest = computed(() => (project.value ? questionForest(project.value) : { questions: [], openProblems: [] }))
 const questionIds = computed(() => forest.value.questions.map((node) => node.question.id))
@@ -80,7 +92,7 @@ async function onDelete(): Promise<void> {
   if (deleting.value || !project.value) return
   deleting.value = true
   try {
-    await props.intents.remove(project.value.id)
+    if (await props.intents.remove(project.value.id)) editing.close()
   } finally {
     deleting.value = false
   }
@@ -96,7 +108,13 @@ watch(project, refreshIcons, { flush: 'post' })
 
 <template>
   <div ref="rootEl" data-prks-project-detail-view>
-    <PrksState v-if="loading" kind="loading" :message="t('projects.detail.loading')" />
+    <template v-if="!connected">
+      <div class="prks-page-header page-header">
+        <h2 class="prks-page-title">{{ t('projects.error.offline') }}</h2>
+      </div>
+      <PrksInlineMessage data-prks-role="offline-unavailable">{{ t('common.offline.itemUnavailable') }}</PrksInlineMessage>
+    </template>
+    <PrksState v-else-if="loading" kind="loading" :message="t('projects.detail.loading')" />
     <PrksState v-else-if="loadFailed" kind="error" :message="t('projects.detail.loadError')">
       <PrksButton variant="secondary" size="sm" @click="retry">{{ t('projects.index.tryAgain') }}</PrksButton>
     </PrksState>
@@ -107,6 +125,7 @@ watch(project, refreshIcons, { flush: 'post' })
       <p class="meta-row">
         <PrksLinkButton href="#/projects">{{ t('projects.detail.back') }}</PrksLinkButton>
       </p>
+      <ProjectStrandedDrafts v-if="!deleting" :intents="intents" />
     </template>
     <template v-else-if="project">
       <div class="prks-page-header page-header">
@@ -140,6 +159,7 @@ watch(project, refreshIcons, { flush: 'post' })
       </PrksInlineMessage>
 
       <div class="research-entity prks-project">
+        <ProjectStrandedDrafts v-if="!deleting" :intents="intents" />
         <section class="research-entity__section" aria-labelledby="prks-project-overview-h">
           <PrksResearchSectionHead
             :title="t('projects.detail.overview')"

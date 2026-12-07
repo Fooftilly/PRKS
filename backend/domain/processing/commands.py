@@ -115,9 +115,11 @@ def delete(db: Database, ctx: RequestContext, item_id: str) -> dict[str, Any]:
 # -- import -------------------------------------------------------------------------
 
 
-def import_one(db: Database, ctx: RequestContext, storage: StorageBackend, item_id: str) -> imports.Imported:
+def import_one(db: Database, ctx: RequestContext, storage: StorageBackend, item_id: str,
+               chosen: imports.Chosen = imports.Chosen()) -> imports.Imported:
     ids = imports.NewIds.mint()
-    return _command(db, ctx, lambda scope: imports.import_item(scope, storage, item_id, ids), serializable=True)
+    return _command(db, ctx, lambda scope: imports.import_item(scope, storage, item_id, ids, chosen),
+                    serializable=True)
 
 
 @dataclass(frozen=True)

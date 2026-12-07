@@ -14,6 +14,19 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/e2e-classic-distribution-gate.yml"
 
 
+def job_condition(job: str) -> str:
+    match = re.search(r"(?m)^    if: >-\n((?:      .*\n)+)", job)
+    if match is None:
+        raise AssertionError("Job-level if missing")
+    return " ".join(line.strip() for line in match.group(1).splitlines())
+
+
+PLAN_CONDITION = (
+    "!cancelled() && needs.review-gate.outputs.defer != 'true' && "
+    "(github.event_name != 'workflow_dispatch' || inputs.packaged_mode != 'smoke')"
+)
+
+
 def job_source(workflow: str, job: str) -> str:
     match = re.search(
         r"(?ms)^  " + re.escape(job) + r":\n(.*?)(?=^  [a-z][a-z-]*:\n|\Z)",
@@ -30,10 +43,7 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
         plan = job_source(workflow, "packaged-plan")
         full = job_source(workflow, "packaged-frontend")
         self.assertIn("  pull_request:\n", workflow)
-        self.assertIn(
-            "if: github.event_name != 'workflow_dispatch' || inputs.packaged_mode != 'smoke'",
-            plan,
-        )
+        self.assertEqual(job_condition(plan), PLAN_CONDITION)
         # Manual runs (including the nightly master CI) always run every test.
         self.assertIn(
             "PRKS_E2E_CI_FORCE_FULL: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}",
@@ -47,7 +57,8 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
         )
         self.assertIn("needs: packaged-plan", full)
         # A smoke plan has no matrix: the shard job must be skipped, never expanded.
-        self.assertRegex(full, r"(?m)^    if: needs\.packaged-plan\.outputs\.mode == 'full'$")
+        self.assertRegex(full, r"(?m)^    if: \$\{\{ !cancelled\(\) && needs\.packaged-plan\.result == 'success' "
+            r"&& needs\.packaged-plan\.outputs\.mode == 'full' \}\}$")
         self.assertIn("matrix: ${{ fromJSON(needs.packaged-plan.outputs.matrix) }}", full)
         self.assertIn("PRKS_E2E_SHARD_INDEX: ${{ matrix.shard }}", full)
         self.assertIn("PRKS_E2E_SHARD_TOTAL: ${{ matrix.total }}", full)
@@ -75,7 +86,9 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn(
             "group: e2e-classic-distribution-${{ github.event.pull_request.number || "
-            "format('{0}-{1}', github.ref, inputs.packaged_mode) }}",
+            "format('{0}-{1}', github.ref, inputs.packaged_mode) }}"
+            "${{ github.event_name == 'pull_request' && github.run_attempt != '1' && "
+            "format('-rerun-{0}', github.run_id) || '' }}",
             workflow,
         )
         self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", workflow)
@@ -107,17 +120,18 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
             "        default: full",
             workflow,
         )
-        self.assertIn(
-            "if: github.event_name != 'workflow_dispatch' || inputs.packaged_mode != 'smoke'",
-            job_source(workflow, "packaged-plan"),
-        )
+        self.assertEqual(job_condition(job_source(workflow, "packaged-plan")), PLAN_CONDITION)
         self.assertIn("needs: packaged-plan", full)
         # Conditions must be attached to their actual job, not merely
         # present somewhere in the workflow. Both independent guard jobs
-        # remain unconditional for PRs, full, smoke and paired runs.
+        # run for PRs, full, smoke and paired runs; only a review deferral
+        # holds them.
         for guard in ("docker-build-modes", "worker-upgrade-rollback"):
             guard_body = job_source(workflow, guard)
-            self.assertNotRegex(guard_body, r"(?m)^    if:")
+            self.assertEqual(
+                re.findall(r"(?m)^    if: (.*)$", guard_body),
+                ["${{ !cancelled() && needs.review-gate.outputs.defer != 'true' }}"],
+            )
         # This must be the same packaged application, not a faster fake.
         for command in (
             "python -m scripts.build_classic_distribution --root . --output .tests/classic-distribution",

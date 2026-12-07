@@ -1,5 +1,5 @@
 import { t } from '../../i18n'
-import { reactive, type InjectionKey } from 'vue'
+import { effectScope, reactive, shallowReactive, watch, type InjectionKey } from 'vue'
 import type { EditStatus } from '../../components/edit-status'
 import { newRequestId } from '../../api/request-id'
 import {
@@ -45,11 +45,48 @@ export interface ProjectEditing {
   /** Guards leaving the Project while `changed` answers true. */
   trackDraft(changed: () => boolean): ProjectDraftGuard
   /**
-   * The state of one record's editor, shared by every instance with that key.
+   * The state of one record's editor, shared by every instance of that record.
    * A refresh that moves the record remounts its editor, and Vue can mount the
-   * new instance before it unmounts the old one.
+   * new instance before it unmounts the old one. The page keeps the state and
+   * its leave guard, so a draft outlives a merge or delete that removes the record.
    */
-  editorState<T extends object>(key: string, create: () => T): T
+  recordEditor<T extends { open: boolean; busy: boolean }>(record: EditedRecord, spec: RecordEditorSpec<T>): T
+  /** Whether the record's editor is open; it stays readable while no instance is mounted. */
+  isOpen(record: EditedRecord): boolean
+  /** Dirty drafts whose record is no longer in the Project. */
+  strandedDrafts(): StrandedDraft[]
+  /** Drops a stranded draft and its leave guard. */
+  discardStranded(key: string): void
+  /** Releases every leave guard; the page is gone. */
+  close(): void
+}
+
+export interface EditedRecord {
+  /** `project` is the overview editor of the Project itself. */
+  kind: 'project' | 'link' | 'question'
+  id: string
+}
+
+export interface RecordEditorSpec<T> {
+  create(): T
+  /** Whether a leave would lose the draft. */
+  dirty(state: T): boolean
+  /** What a stranded draft shows: the record's name and the draft's text fields. */
+  describe(state: T): { title: string; fields: { label: string; value: string }[] }
+}
+
+export interface StrandedDraft extends EditedRecord {
+  key: string
+  title: string
+  fields: { label: string; value: string }[]
+}
+
+interface Tracked {
+  record: EditedRecord
+  state: { open: boolean; busy: boolean }
+  dirty(): boolean
+  describe(): { title: string; fields: { label: string; value: string }[] }
+  guard: ProjectDraftGuard
 }
 
 export const projectEditingKey: InjectionKey<ProjectEditing> = Symbol('prks-project-editing')
@@ -74,7 +111,46 @@ export function projectEditing(
   // so the next one waits for a read that was sent after this one settled.
   let moving = false
   let lastMoveSettledAt = -1
-  const editors = new Map<string, object>()
+  const editors = shallowReactive(new Map<string, Tracked>())
+  // Editors register from their own setup; their guard watchers must outlive that component.
+  const scope = effectScope(true)
+
+  function present(record: EditedRecord): boolean {
+    const project: ProjectDetail | null = current()
+    if (!project) return false
+    if (record.kind === 'project') return project.id === record.id
+    return record.kind === 'link'
+      ? project.links.some((link) => link.id === record.id)
+      : project.questions.some((question) => question.id === record.id)
+  }
+
+  /** Editor keys of a question, its subquestions and their links. */
+  function deletedWith(project: ProjectDetail, questionId: string): string[] {
+    const ids = new Set([questionId])
+    for (let grew = true; grew; ) {
+      grew = false
+      for (const q of project.questions) {
+        if (q.parent_question_id && ids.has(q.parent_question_id) && !ids.has(q.id)) {
+          ids.add(q.id)
+          grew = true
+        }
+      }
+    }
+    const links = project.links.filter((link) => link.question_id && ids.has(link.question_id))
+    return [...[...ids].map((id) => `question:${id}`), ...links.map((link) => `link:${link.id}`)]
+  }
+
+  function editedRecordIn(project: ProjectDetail, key: string): boolean {
+    const id = key.slice(key.indexOf(':') + 1)
+    return key.startsWith('link:') ? project.links.some((link) => link.id === id) : project.questions.some((q) => q.id === id)
+  }
+
+  function forget(key: string): void {
+    const tracked = editors.get(key)
+    if (!tracked) return
+    editors.delete(key)
+    tracked.guard.release()
+  }
 
   async function run(write: () => Promise<unknown>, fallback = t('projects.error.save')): Promise<EditOutcome> {
     try {
@@ -150,8 +226,22 @@ export function projectEditing(
         t('projects.question.deleteConfirm.message'),
         t('common.action.delete'),
       )
-      if (!confirmed) return null
-      return run(() => deleteQuestion(current().id, question.id), t('projects.error.delete'))
+      // A read during the dialog may have found the Project gone.
+      const project: ProjectDetail | null = current()
+      if (!confirmed || !project) return null
+      const confirmedLoss = deletedWith(project, question.id)
+      let after = null as ProjectDetail | null
+      const outcome = await run(async () => {
+        after = await deleteQuestion(project.id, question.id)
+      }, t('projects.error.delete'))
+      // The researcher confirmed losing these drafts. Their editors stay tracked: a failed refresh still paints the rows.
+      if (!outcome && after) {
+        for (const key of confirmedLoss) {
+          const tracked = editors.get(key)
+          if (tracked && !editedRecordIn(after, key)) tracked.state.open = false
+        }
+      }
+      return outcome
     },
 
     async linkRecord(question, role) {
@@ -178,13 +268,38 @@ export function projectEditing(
       return intents.trackDraft(changed)
     },
 
-    editorState<T extends object>(key: string, create: () => T): T {
-      let state = editors.get(key)
-      if (!state) {
-        state = reactive(create())
-        editors.set(key, state)
+    recordEditor<T extends { open: boolean; busy: boolean }>(record: EditedRecord, spec: RecordEditorSpec<T>): T {
+      const key = `${record.kind}:${record.id}`
+      const known = editors.get(key)
+      if (known) return known.state as T
+      const state = reactive(spec.create()) as T
+      const dirty = () => spec.dirty(state)
+      const guard = intents.trackDraft(dirty)
+      editors.set(key, { record, state, dirty, describe: () => spec.describe(state), guard })
+      scope.run(() => watch(dirty, () => guard.sync()))
+      return state
+    },
+
+    isOpen(record) {
+      return editors.get(`${record.kind}:${record.id}`)?.state.open ?? false
+    },
+
+    strandedDrafts() {
+      const stranded: StrandedDraft[] = []
+      for (const [key, tracked] of editors) {
+        // A write of the editor itself, such as its own Remove, is still in flight.
+        if (tracked.state.busy || !tracked.dirty() || present(tracked.record)) continue
+        stranded.push({ key, ...tracked.record, ...tracked.describe() })
       }
-      return state as T
+      return stranded
+    },
+
+    discardStranded: forget,
+
+    close() {
+      scope.stop()
+      for (const tracked of editors.values()) tracked.guard.release()
+      editors.clear()
     },
   }
 }

@@ -8051,11 +8051,16 @@ class WorkspaceTilingTests(_BrowserE2E):
         tree = _build_three_leaf_tree(page, server)
         held = []
 
+        # The opening catch-up holds the materialization gate, and a flush
+        # that cannot take it exports nothing.
         page.wait_for_function(
             """(id) => {
                 const ctx = window.prksGetTabContext(id);
                 const pdf = ctx && ctx.getResource('pdf');
-                return !!(pdf && typeof pdf._flushAnnotationsImpl === 'function');
+                return !!(pdf && typeof pdf._flushAnnotationsImpl === 'function' &&
+                    !pdf._annotationMaterializing && !pdf._annotationMaterializationHandoff &&
+                    !pdf._annotationCatchUpBlocksMutation && !pdf._annotationMaterializationGate &&
+                    !pdf._annotationStaleSnapshotRetryScheduled && !(pdf._annotationCatchUpsWaiting > 0));
             }""",
             arg=tree["d_id"],
             timeout=20000,
@@ -13113,12 +13118,12 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         def hold_create(route):
             req = route.request
             path = urlparse(req.url).path
-            if req.method == "POST" and path == "/api/works":
+            if req.method == "POST" and path == "/api/processing-items":
                 held.append(route)
                 return
             route.fallback()
 
-        page.route("**/api/works", hold_create)
+        page.route("**/api/processing-items", hold_create)
         try:
             page.locator("#save-work-btn").click()
             page.wait_for_function("() => document.getElementById('save-work-btn').disabled === true")
@@ -13131,7 +13136,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         finally:
             _continue_held_routes(held)
             try:
-                page.unroute("**/api/works", hold_create)
+                page.unroute("**/api/processing-items", hold_create)
             except Exception:
                 pass
         page.wait_for_function("() => location.hash.indexOf('#/works/') === 0")
@@ -13695,14 +13700,16 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         try:
             page.locator("#save-work-btn").click()
             page.locator("#work-folder-error", has_text="no longer exists").wait_for()
-            page.locator("#upload-status-msg", has_text="Nothing was saved.").wait_for()
+            page.locator("#upload-status-msg", has_text="The PDF stays in Files for Processing.").wait_for()
             self.assertEqual(page.locator("#work-title").input_value(), "E2E Stale Folder Work")
             self.assertTrue(page.locator("#work-modal").is_visible())
             titles = page.evaluate("async () => (await fetchWorks()).map(w => w.title)")
             self.assertNotIn("E2E Stale Folder Work", titles)
         finally:
+            # The draft write names the deleted Folder: FOLDER_NOT_FOUND is a 409.
             collector.console_errors[:] = [
-                e for e in collector.console_errors if "404 (Not Found)" not in e
+                e for e in collector.console_errors
+                if not ("409 (Conflict)" in e and "/api/processing-items/" in e)
             ]
 
     def test_escape_layers_cancel_and_fresh_reopen(self):
@@ -14081,7 +14088,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         page.fill("#upload-person-search", "Never Picked")
         page.locator("#work-title").click()
         posts = []
-        page.on("request", lambda r: posts.append(r.url) if r.method == "POST" and "/api/works" in r.url else None)
+        page.on("request", lambda r: posts.append(r.url) if r.method == "POST" and "/api/processing-items" in r.url else None)
         page.locator("#save-work-btn").click()
         page.locator("#upload-people-error", has_text="Pick this person").wait_for()
         self.assertEqual(page.locator("#upload-person-search").get_attribute("aria-invalid"), "true")
@@ -14160,7 +14167,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         page.on(
             "request",
             lambda req: posts.append(req.url)
-            if req.method == "POST" and req.url.endswith("/api/works") else None,
+            if req.method == "POST" and "/api/processing-items" in req.url else None,
         )
         page.locator("#save-work-btn").click()
         page.wait_for_function("() => typeof window.__e2eReleasePeople === 'function'")
@@ -14215,17 +14222,17 @@ class WorkCreateWorkflowTests(_BrowserE2E):
             "() => document.querySelector('#work-modal .modal-body--scroll').hasAttribute('inert')"))
         self.assertTrue(page.locator("#work-modal-cancel").is_enabled())
         # Hold sync so the Tag's CREATE_TAG reaches the server only when
-        # released: the Work's Tag link must wait for it, never race it (the
-        # link used to be refused with a 500 when it got there first).
+        # released: the draft that names the Tag must wait for it.
         held = []
-        tag_links = []
+        tag_drafts = []
 
         def hold_sync(route):
             held.append(route)
 
         def record(request):
-            if request.method == "POST" and urlparse(request.url).path.endswith("/tags"):
-                tag_links.append(request.url)
+            if request.method == "PATCH" and urlparse(request.url).path.startswith("/api/processing-items/"):
+                if (request.post_data_json or {}).get("tags"):
+                    tag_drafts.append(request.url)
 
         page.route("**/api/sync/operations", hold_sync)
         page.on("request", record)
@@ -14243,22 +14250,22 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         )
         try:
             page.evaluate("() => window.__e2eReleaseTag()")
-            # The Work exists and the form is at its Tag step while sync is
-            # held, so the CREATE_TAG cannot have been acknowledged.
+            # The form is at its Tag step while sync is held, so the
+            # CREATE_TAG cannot have been acknowledged.
             page.wait_for_function("() => window.__e2eTagWaits >= 1")
             wait_for_async(
                 page,
                 """() => prksSync.store.listOperations().then(rows => rows.some(
                     r => r && r.operation === 'CREATE_TAG' && r.status !== 'acknowledged'))""",
             )
-            self.assertEqual(tag_links, [])
+            self.assertEqual(tag_drafts, [])
         finally:
             page.unroute("**/api/sync/operations", hold_sync)
             for route in held:
                 route.continue_()
         work = self._work_detail(page, self._created_work_id(page))
         self.assertEqual([t.get("name") for t in work.get("tags") or []], ["racetag"])
-        self.assertEqual(len(tag_links), 1)
+        self.assertEqual(len(tag_drafts), 1)
         page.remove_listener("request", record)
 
     def test_submit_waiting_on_a_person_never_touches_the_reopened_form(self):

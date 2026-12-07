@@ -13,7 +13,6 @@ nothing is written under the storage root. These replace the SQLite
 
 from __future__ import annotations
 
-import base64
 import http.client
 import json
 import os
@@ -25,7 +24,6 @@ from psycopg_pool import PoolTimeout
 from backend.runtime import performance
 from backend.library import PostgresLibrary
 from tests.pg.http_fixtures import HttpAuthTestCase, Response
-from tests.pg.test_search_text import pdf_bytes
 
 SECRET_QUERY = "PRIVATE_RESEARCH_X9Q7"
 SECRET_PDF = "PRIVATE_BOOK_X9Q7.pdf"
@@ -231,11 +229,7 @@ class PerformanceHttpTests(HttpAuthTestCase):
             self.assertIn("dur=", token)
 
     def test_a_thumbnail_counts_its_cache_miss_hit_and_render(self) -> None:
-        payload = {"title": "Thumb Perf Work", "status": "Planned", "file_name": "thumb_perf.pdf",
-                   "file_b64": base64.b64encode(pdf_bytes("thumb token")).decode("ascii")}
-        res = self.post("/api/works", payload)
-        self.assertEqual(res.status, 200, res.raw)
-        work_id = res.body["id"]
+        work_id = self.create_pdf_work("Thumb Perf Work", "thumb token", "thumb_perf.pdf", status="Planned")["id"]
         performance.reset()
         for _ in range(2):
             res = self.get(f"/api/works/{work_id}/thumbnail?page=1")

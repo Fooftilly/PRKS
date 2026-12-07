@@ -36,14 +36,73 @@ permissions:
   contents: read
 
 concurrency:
-  group: e2e-classic-distribution-${{ github.event.pull_request.number || format('{0}-{1}', github.ref, inputs.packaged_mode) }}
+  # A re-run keeps its original commit, so it gets its own group and cannot
+  # cancel the run of a newer head.
+  group: e2e-classic-distribution-${{ github.event.pull_request.number || format('{0}-{1}', github.ref, inputs.packaged_mode) }}${{ github.event_name == 'pull_request' && github.run_attempt != '1' && format('-rerun-{0}', github.run_id) || '' }}
   # A new push supersedes a pull request run; a manual run (including the
   # nightly master CI dispatch) queues behind another instead of cancelling it.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  review-gate:
+    # Review-aware CI (docs/review-aware-ci.md). A deferral fails this job
+    # and every required gate of this workflow; it never skips one. Keep
+    # this job identical in every gated workflow.
+    name: Review-aware CI
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.base.ref == 'master' &&
+      (vars.PRKS_REVIEW_AWARE_CI == 'observe' || vars.PRKS_REVIEW_AWARE_CI == 'enforce')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      defer: ${{ steps.decide.outputs.defer }}
+    steps:
+      # A pull request must not change how its own tests are held.
+      - name: Checkout the base commit's policy
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: scripts/ci/review_gate.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Decide from the live review threads (any doubt runs the tests)
+        id: decide
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PRKS_REVIEW_AWARE_CI: ${{ vars.PRKS_REVIEW_AWARE_CI }}
+          PRKS_TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          if [[ -f scripts/ci/review_gate.py ]]; then
+            python3 -I scripts/ci/review_gate.py decide --pr "$PR_NUMBER" \
+              || echo "::warning title=Review-aware CI::The policy failed, so the tests run."
+          else
+            echo "The base commit has no review policy, so the tests run."
+          fi
+
+      - name: Record observed deferral
+        if: steps.decide.outputs.would_defer == 'true' && steps.decide.outputs.defer != 'true'
+        env:
+          REASON: ${{ steps.decide.outputs.reason }}
+        run: echo "::notice title=Review-aware CI observation::$REASON"
+
+      - name: Defer expensive tests
+        if: steps.decide.outputs.defer == 'true'
+        run: |
+          echo "::error title=Tests deferred::Unresolved review threads hold these tests. They run after the last thread is resolved, or when you re-run the failed jobs."
+          exit 1
+
   docker-build-modes:
     name: Docker classic bundle and rollback build smoke
+    needs: review-gate
+    if: ${{ !cancelled() && needs.review-gate.outputs.defer != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -91,6 +150,8 @@ jobs:
 
   worker-upgrade-rollback:
     name: Classic bundle SW upgrade and rollback (real Chromium)
+    needs: review-gate
+    if: ${{ !cancelled() && needs.review-gate.outputs.defer != 'true' }}
     runs-on: ubuntu-latest
     # Every E2E server runs PRKS_AUTH=loopback-owner on its own disposable
     # database of this PostgreSQL 18 server (tests/e2e/postgres_identity.py).
@@ -157,7 +218,11 @@ jobs:
     # above runs only the packaged smoke job; the required Full E2E gate
     # already runs every test on the source tree. Manual runs, which include
     # the nightly master CI, always run every test.
-    if: github.event_name != 'workflow_dispatch' || inputs.packaged_mode != 'smoke'
+    needs: review-gate
+    if: >-
+      !cancelled() &&
+      needs.review-gate.outputs.defer != 'true' &&
+      (github.event_name != 'workflow_dispatch' || inputs.packaged_mode != 'smoke')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -218,7 +283,9 @@ jobs:
     # job is skipped before it is expanded). Manual compare runs BOTH the
     # shards and the smoke job against one SHA.
     needs: packaged-plan
-    if: needs.packaged-plan.outputs.mode == 'full'
+    # Explicit status check: implicit success() also requires the skipped
+    # review gate, which would skip these shards whenever the gate is off.
+    if: ${{ !cancelled() && needs.packaged-plan.result == 'success' && needs.packaged-plan.outputs.mode == 'full' }}
     runs-on: ubuntu-latest
     # Every E2E server runs PRKS_AUTH=loopback-owner on its own disposable
     # database of this PostgreSQL 18 server (tests/e2e/postgres_identity.py).

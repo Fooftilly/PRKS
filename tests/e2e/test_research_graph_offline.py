@@ -890,7 +890,7 @@ class ResearchGraphOfflineTests(unittest.TestCase):
                 page.locator('#person-results .result-item--person-pick', has_text=PERSON_DISPLAY).first.click()
                 page.locator('#upload-roles-list .prks-upload-person-row').first.wait_for()
                 self.assertEqual(page.locator('#upload-roles-list [data-upload-role-select="0"]').input_value(), 'Author')
-            with page.expect_response(lambda r: '/api/works' in r.url and r.request.method == 'POST') as response:
+            with page.expect_response(lambda r: r.url.endswith('/import') and r.request.method == 'POST') as response:
                 page.locator('#save-work-btn').click()
             self.assertTrue(response.value.ok)
             page.locator('#work-modal').wait_for(state='hidden')

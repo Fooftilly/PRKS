@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, reactive, toRefs, watch } from 'vue'
+import { computed, inject, reactive, toRefs, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -12,6 +12,7 @@ import {
   changedFields,
   clashedFields,
   elsewhereNoteId,
+  linkLabel,
   linkRoleLabel,
   linkTargetHref,
   projectEditorDomId,
@@ -42,15 +43,18 @@ function blankEditor() {
     elsewhere: {} as Partial<ReturnType<typeof fieldsOf>>,
   }
 }
-const editor = editing ? editing.editorState(`link:${props.link.id}`, blankEditor) : reactive(blankEditor())
+function dirty(state: ReturnType<typeof blankEditor>): boolean {
+  return state.open && !state.saving && Object.keys(changedFields(state.draft, fieldsOf(state.base))).length > 0
+}
+function describe(state: ReturnType<typeof blankEditor>) {
+  const fields = [{ label: t('projects.link.note'), value: state.draft.note }]
+  if (state.base.target.type === 'work') fields.unshift({ label: t('projects.link.locator'), value: state.draft.locator })
+  return { title: linkLabel(state.base), fields: fields.filter((field) => field.value.trim()) }
+}
+const editor = editing
+  ? editing.recordEditor({ kind: 'link', id: props.link.id }, { create: blankEditor, dirty, describe })
+  : reactive(blankEditor())
 const { open, busy, saving, status, draft, base, elsewhere } = toRefs(editor)
-
-const draftGuard = editing?.trackDraft(
-  () => open.value && !saving.value && Object.keys(changedFields(draft.value, fieldsOf(base.value))).length > 0,
-)
-watch([draft, open, saving], () => draftGuard?.sync(), { deep: true })
-onMounted(() => draftGuard?.sync())
-onBeforeUnmount(() => draftGuard?.release())
 
 function rebase(): void {
   const opened = fieldsOf(base.value)
@@ -69,9 +73,7 @@ watch(
 )
 
 const href = computed(() => linkTargetHref(props.link))
-const label = computed(
-  () => props.link.target.label || t(props.link.target.type === 'person' ? 'common.unnamedPerson' : 'common.untitled'),
-)
+const label = computed(() => linkLabel(props.link))
 const formId = projectEditorDomId('link')
 const kindLine = computed(() => {
   const parts = [targetTypeLabel(props.link.target.type)]
@@ -88,6 +90,11 @@ function startEdit(): void {
   elsewhere.value = {}
   status.value = null
   open.value = true
+}
+
+function cancel(): void {
+  open.value = false
+  status.value = null
 }
 
 async function save(): Promise<void> {
@@ -117,8 +124,12 @@ async function save(): Promise<void> {
 async function remove(): Promise<void> {
   if (!editing || busy.value) return
   busy.value = true
-  status.value = await editing.removeLink(props.link)
-  busy.value = false
+  try {
+    status.value = await editing.removeLink(props.link)
+  } finally {
+    busy.value = false
+  }
+  if (!status.value) open.value = false
 }
 </script>
 
@@ -208,7 +219,7 @@ async function remove(): Promise<void> {
         <PrksButton type="submit" variant="primary" size="sm" :busy="busy" :busy-label="t('common.status.saving')">
           {{ t('common.action.save') }}
         </PrksButton>
-        <PrksButton variant="ghost" size="sm" :disabled="busy" @click="open = false">
+        <PrksButton variant="ghost" size="sm" :disabled="busy" @click="cancel">
           {{ t('common.action.cancel') }}
         </PrksButton>
       </div>

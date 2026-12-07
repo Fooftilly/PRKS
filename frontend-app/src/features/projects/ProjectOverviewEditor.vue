@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { inject, nextTick, onMounted, reactive, ref, toRefs, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -20,8 +20,6 @@ const emit = defineEmits<{
 
 const editing = inject(projectEditingKey)
 const uid = projectEditorDomId('overview')
-const busy = ref(false)
-const status = ref<EditStatus | null>(null)
 const titleInput = ref<HTMLInputElement | null>(null)
 const titleError = ref<string | null>(null)
 function fieldsOf(project: ProjectDetail) {
@@ -33,17 +31,44 @@ function fieldsOf(project: ProjectDetail) {
     state: project.state as ProjectState,
   }
 }
-let baseRevision = props.project.revision
-let opened = fieldsOf(props.project)
-const draft = ref({ ...opened })
-const elsewhere = ref<Partial<typeof opened>>({})
+function blankEditor() {
+  return {
+    open: false,
+    busy: false,
+    status: null as EditStatus | null,
+    baseRevision: props.project.revision,
+    opened: fieldsOf(props.project),
+    draft: fieldsOf(props.project),
+    elsewhere: {} as Partial<ReturnType<typeof fieldsOf>>,
+  }
+}
+function dirty(state: ReturnType<typeof blankEditor>): boolean {
+  return state.open && !state.busy && Object.keys(changedFields(state.draft, state.opened)).length > 0
+}
+function describe(state: ReturnType<typeof blankEditor>) {
+  const fields = [
+    { label: t('projects.detail.title'), value: state.draft.title },
+    { label: t('projects.detail.purpose'), value: state.draft.purpose },
+    { label: t('projects.detail.scope'), value: state.draft.scope },
+    { label: t('projects.detail.description'), value: state.draft.description },
+  ]
+  return { title: state.opened.title, fields: fields.filter((field) => field.value.trim()) }
+}
+const editor = editing
+  ? editing.recordEditor({ kind: 'project', id: props.project.id }, { create: blankEditor, dirty, describe })
+  : reactive(blankEditor())
+const { busy, status, draft, elsewhere } = toRefs(editor)
+if (!editor.open) {
+  Object.assign(editor, blankEditor())
+  editor.open = true
+}
 
 function rebase(): void {
   const current = fieldsOf(props.project)
-  elsewhere.value = clashedFields(elsewhere.value, draft.value, opened, current)
-  draft.value = rebasedDraft(draft.value, opened, current)
-  opened = current
-  baseRevision = props.project.revision
+  elsewhere.value = clashedFields(elsewhere.value, draft.value, editor.opened, current)
+  draft.value = rebasedDraft(draft.value, editor.opened, current)
+  editor.opened = current
+  editor.baseRevision = props.project.revision
 }
 // The refresh after a conflict can reach this prop after Save returns.
 watch(
@@ -53,19 +78,19 @@ watch(
   },
 )
 
-const draftGuard = editing?.trackDraft(
-  () => !busy.value && (Object.keys(opened) as (keyof typeof opened)[]).some((key) => draft.value[key] !== opened[key]),
-)
-watch([draft, busy], () => draftGuard?.sync(), { deep: true })
 watch(
   () => draft.value.title.trim(),
   (title) => {
     if (title) titleError.value = null
   },
 )
-onBeforeUnmount(() => draftGuard?.release())
 
 onMounted(() => void nextTick(() => titleInput.value?.focus()))
+
+function done(): void {
+  editor.open = false
+  emit('done')
+}
 
 async function save(): Promise<void> {
   const title = draft.value.title.trim()
@@ -75,19 +100,19 @@ async function save(): Promise<void> {
     titleInput.value?.focus()
     return
   }
-  const changes = changedFields({ ...draft.value, title }, opened)
+  const changes = changedFields({ ...draft.value, title }, editor.opened)
   if (Object.keys(changes).length === 0) {
-    emit('done')
+    done()
     return
   }
   busy.value = true
   try {
-    status.value = await editing.saveProject(changes, baseRevision)
+    status.value = await editing.saveProject(changes, editor.baseRevision)
   } finally {
     busy.value = false
   }
   if (status.value?.kind === 'conflict') rebase()
-  if (!status.value) emit('done')
+  if (!status.value) done()
 }
 </script>
 
@@ -201,7 +226,7 @@ async function save(): Promise<void> {
       >
         {{ t('common.action.save') }}
       </PrksButton>
-      <PrksButton variant="ghost" size="sm" :disabled="busy" @click="emit('done')">
+      <PrksButton variant="ghost" size="sm" :disabled="busy" @click="done">
         {{ t('common.action.cancel') }}
       </PrksButton>
     </div>

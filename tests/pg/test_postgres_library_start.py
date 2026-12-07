@@ -38,11 +38,8 @@ _CATALOGUES = ("prks_data.db", "prks_data_testing.db")
 
 class PostgresLibraryStartTests(RootPairingTestCase):
     def migrated(self) -> str:
-        name = self.harness.create_database("pglib", empty=True)
+        name = self.harness.create_database("pglib")
         self.addCleanup(self.harness.drop_database, name)
-        from backend.db.migrate import migrate
-
-        migrate(self.harness.conninfo(name))
         return name
 
     def environment(self, name: Optional[str], **extra: str) -> dict[str, str]:
@@ -290,11 +287,7 @@ class PostgresLibraryStartTests(RootPairingTestCase):
     def test_pdf_works_upload_replace_and_delete_through_postgresql(self) -> None:
         with self.serving() as (name, root, port, headers):
             first = b"%PDF-1.7\n% first upload\n%%EOF\n"
-            status, created, _headers = self.call(port, "POST", "/api/works", {
-                "title": "Uploaded", "file_name": "paper.pdf",
-                "file_b64": base64.b64encode(first).decode("ascii")}, headers)
-            self.assertIn(status, (200, 201), created)
-            work_id = created["id"]
+            work_id = self.pdf_work(port, first, headers)
             status, work, _headers = self.call(port, "GET", f"/api/works/{work_id}")
             self.assertEqual(status, 200, work)
             self.assertTrue(work["file_path"].startswith(f"/api/assets/{work['primary_asset_id']}/content?v="),
@@ -315,6 +308,27 @@ class PostgresLibraryStartTests(RootPairingTestCase):
             self.assertEqual(status, 200)
             db = self.db(name)
             self.assertEqual(fixture_rows(db, "SELECT count(*) AS n FROM prks.works")[0]["n"], 0)
+
+    def pdf_work(self, port: int, data: bytes, headers: dict[str, str]) -> str:
+        """A Work made from ``data`` through Files for Processing; its id."""
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+        try:
+            conn.request("POST", "/api/processing-items", body=data, headers={
+                **headers, "Content-Type": "application/pdf", "Idempotency-Key": uuid.uuid4().hex,
+                "PRKS-Filename": "paper.pdf"})
+            res = conn.getresponse()
+            uploaded = json.loads(res.read())
+            self.assertEqual(res.status, 201, uploaded)
+        finally:
+            conn.close()
+        item = uploaded["item"]
+        status, edited, _headers = self.call(port, "PATCH", f"/api/processing-items/{item['id']}",
+                                             {"revision": item["revision"], "title": "Uploaded"}, headers)
+        self.assertEqual(status, 200, edited)
+        status, imported, _headers = self.call(port, "POST", f"/api/processing-items/{item['id']}/import", {},
+                                               headers)
+        self.assertEqual(status, 201, imported)
+        return imported["work_id"]
 
     def pdf(self, port: int, path: str) -> bytes:
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)

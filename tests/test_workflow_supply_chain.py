@@ -28,6 +28,7 @@ ACTIONS_READERS = {
     ("project3-assignment-request-processor.yml", "assignment"): "reads the signal run and dispatches",
     ("scheduled-report.yml", "report"): "lists the failed jobs of the run",
     ("scheduled-report.yml", "ci-report"): "downloads advisory artifacts of master runs",
+    ("review-aware-ci-resume.yml", "resume"): "re-runs deferred pull request runs (scripts/ci/review_gate.py)",
 }
 ARTIFACT_READERS = {("scheduled-report.yml", "ci-report")}
 # The one job that signs: it attests the tested image and files, then publishes them.

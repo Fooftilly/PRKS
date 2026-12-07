@@ -330,17 +330,14 @@ class FrontendWorkCreateTests(unittest.TestCase):
     def test_outcome_messages_say_whether_a_work_exists(self):
         save = _nf("save.ts")
         self.assertIn("Nothing was saved.", save)
-        self.assertIn("FOLDER_NOT_FOUND", save)
-        self.assertIn("FOLDER_GONE", save)
-        self.assertIn("This folder no longer exists", _nf("folder.ts"))
-        self.assertIn("The file was created, but", save)
-        # A lost response or a server error does not prove nothing was saved.
-        self.assertIn("Could not confirm whether the file was saved", save)
-        self.assertIn("error.status >= 500 ? SERVER_FAILED", save)
+        # A lost answer or a server error asks for another press, which resumes the same upload.
+        self.assertIn(": deps.failureText(reason)", save)
+        self.assertIn("pdfKeptAfter(error) ?", save)
+        self.assertIn("deps.setStatus(PDF_UNCONFIRMED())", save)
         # The create goes through the typed src/api service, never raw transport.
         self.assertNotIn("prksRequest", save)
         self.assertNotIn("prksRequest", _read(_NEW_FILE_FORM))
-        self.assertIn("import { attachTagToWork, createPdfWork } from '../../api/works-create'", _read(_NEW_FILE_FORM))
+        self.assertIn("import { createWorkFromPdf, pdfUploadKeys } from '../../api/works-create'", _read(_NEW_FILE_FORM))
         self.assertNotIn("Could not reach PRKS. Nothing was saved", save)
         people = _nf("NewFilePeople.vue")
         quick = people.split("function quickCreate(): void {", 1)[1].split("\n}\n", 1)[0]
@@ -371,7 +368,7 @@ class FrontendWorkCreateTests(unittest.TestCase):
         self.assertIn("(await pendingPerson) === true", save)
         # The in-flight mark names its opening.
         self.assertIn("if (deps.inFlight() === opening) return", save)
-        self.assertIn("for (const tag of tagsToAttach)", save)
+        self.assertIn("tags: tagIds.map((id) => ({ id })),", save)
         # Every wait re-checks the opening before it touches the form.
         self.assertGreaterEqual(save.count("if (!stillOpening()) return"), 8)
         source = _nf("NewFileSource.vue")
@@ -522,7 +519,7 @@ class FrontendWorkCreateTests(unittest.TestCase):
         agents = _read(_AGENTS)
         self.assertIn("New File / Work creation", design)
         self.assertIn("sticky modal footer", design.lower())
-        self.assertIn("canonical Work creation path", agents)
+        self.assertIn("New File creates a PDF Work through Files for Processing", agents)
         self.assertIn("app-shell", agents)
 
     def test_ribbon_create_lives_in_vue_shell(self):

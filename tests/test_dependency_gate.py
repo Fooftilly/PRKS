@@ -137,6 +137,46 @@ _TEST_GATE_INTERACTION_BODY = (
     '--evidence "$RUNNER_TEMP/interaction-evidence"'
 )
 _TEST_GATE_PG_SCOPE_PLAN_STEP = "Classify docs-only scope for PostgreSQL jobs (fail closed)"
+# Review-aware CI (docs/review-aware-ci.md): the stdlib policy from the base
+# commit, and the deferral step of the gate job and of each required job.
+_TEST_GATE_REVIEW_DECIDE_STEP = "Decide from the live review threads (any doubt runs the tests)"
+_TEST_GATE_REVIEW_DEFER_STEP = "Defer expensive tests"
+_TEST_GATE_REVIEW_RUNS = {
+    _TEST_GATE_REVIEW_DECIDE_STEP: (
+        "|",
+        "if [[ -f scripts/ci/review_gate.py ]]; then\n"
+        'python3 -I scripts/ci/review_gate.py decide --pr "$PR_NUMBER" \\\n'
+        '|| echo "::warning title=Review-aware CI::The policy failed, so the tests run."\n'
+        "else\n"
+        'echo "The base commit has no review policy, so the tests run."\n'
+        "fi",
+    ),
+    "Record observed deferral": (
+        "",
+        'echo "::notice title=Review-aware CI observation::$REASON"',
+    ),
+    "Record a documentation-only unit scope": (
+        "",
+        'echo "This change\'s unit job validates documentation only."',
+    ),
+    "Record a scope that skips expensive jobs": (
+        "",
+        'echo "This change\'s scope skips the PostgreSQL helper shards."',
+    ),
+    _TEST_GATE_REVIEW_DEFER_STEP: (
+        "|",
+        'echo "::error title=Tests deferred::Unresolved review threads hold these tests. '
+        'They run after the last thread is resolved, or when you re-run the failed jobs."\n'
+        "exit 1",
+    ),
+}
+_TEST_GATE_REVIEW_JOBS = {
+    _TEST_GATE_REVIEW_DECIDE_STEP: ["review-gate"],
+    "Record observed deferral": ["review-gate"],
+    "Record a scope that skips expensive jobs": ["docs-only-plan"],
+    "Record a documentation-only unit scope": ["docs-only-plan"],
+    _TEST_GATE_REVIEW_DEFER_STEP: ["review-gate", "unit-api-contract", "postgres-helpers"],
+}
 _TEST_GATE_ALLOWED_RUN_STEP_NAMES = frozenset(
     {
         _TEST_GATE_APPROVED_INSTALL_STEP,
@@ -146,6 +186,7 @@ _TEST_GATE_ALLOWED_RUN_STEP_NAMES = frozenset(
         _TEST_GATE_OPENAPI_STEP,
         _TEST_GATE_INTERACTION_STEP,
         *_TEST_GATE_DOCS_RUNS,
+        *_TEST_GATE_REVIEW_RUNS,
         *(name for pair in _TEST_GATE_PG_PAIRS for name in pair[:2]),
     }
 )
@@ -489,9 +530,9 @@ def assert_test_gate_pg_shards_guarded(workflow: str, pairs: list) -> bool:
         )
         if "  docs-only-plan:\n" in workflow:
             requirements += (
-                "    needs: [docs-only-plan, postgres-helpers-shards]",
+                "    needs: [docs-only-plan, review-gate, postgres-helpers-shards]",
                 "    if: ${{ always() && !cancelled() && github.event_name != 'schedule' }}",
-                "    needs: docs-only-plan",
+                "    needs: [docs-only-plan, review-gate]",
             )
         else:
             requirements += (
@@ -526,6 +567,19 @@ def assert_test_gate_single_run_step_allowed(
         raise ValueError("unreviewed OpenAPI breaking-change command")
     if name == _TEST_GATE_INTERACTION_STEP and (style, body.strip()) != ("", _TEST_GATE_INTERACTION_BODY):
         raise ValueError("unreviewed interaction report command")
+    if name in _TEST_GATE_REVIEW_RUNS:
+        expected_style, expected_body = _TEST_GATE_REVIEW_RUNS[name]
+        # A space after a line-continuation backslash changes the command.
+        normalized = (
+            "\n".join(
+                line.lstrip()
+                for line in body.splitlines()
+                if line.strip() and not line.strip().startswith("#")
+            )
+            if style == "|" else body.strip()
+        )
+        if style != expected_style or normalized != expected_body:
+            raise ValueError(f"unreviewed Review-aware CI command: {name}")
     if name in _TEST_GATE_DOCS_RUNS:
         expected_style, expected_body = _TEST_GATE_DOCS_RUNS[name]
         normalized = (
@@ -585,6 +639,14 @@ def assert_test_gate_run_steps_allowlisted(workflow: str) -> None:
         and jobs_of_test_gate_step(workflow, _TEST_GATE_INTERACTION_STEP) != ["interaction-report"]
     ):
         raise ValueError("the interaction report belongs once in its own job")
+    review_present = sum(
+        count_test_gate_steps_named(workflow, name) for name in _TEST_GATE_REVIEW_RUNS
+    )
+    if review_present and any(
+        jobs_of_test_gate_step(workflow, name) != jobs
+        for name, jobs in _TEST_GATE_REVIEW_JOBS.items()
+    ):
+        raise ValueError("Review-aware CI steps belong to the reviewed jobs")
     # Initial fixtures predate the docs-only pilot. For production workflows,
     # require both guarded docs commands or none; partial setup fails.
     if docs_present and docs_present != set(_TEST_GATE_DOCS_RUNS):
@@ -597,7 +659,7 @@ def assert_test_gate_run_steps_allowlisted(workflow: str) -> None:
     expected = (
         2 + 2 * sum(pair is not None for pair in pairs)
         + len(docs_present) + int(sharded) + qpdf_present
-        + openapi_present + interaction_present
+        + openapi_present + interaction_present + review_present
     )
     if len(run_steps) != expected:
         raise ValueError(
@@ -1963,7 +2025,7 @@ class RepoGateLiveTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "aggregator"):
             assert_test_gate_run_steps_allowlisted(
                 workflow.replace(
-                    "    needs: [docs-only-plan, postgres-helpers-shards]",
+                    "    needs: [docs-only-plan, review-gate, postgres-helpers-shards]",
                     "    needs: []",
                 )
             )
@@ -2031,6 +2093,34 @@ class RepoGateLiveTests(unittest.TestCase):
                 workflow.replace("\n  interaction-report:\n", "\n  another-job:\n")
             )
 
+    def test_live_review_aware_steps_run_exactly_the_reviewed_commands(self):
+        workflow = (_PROJECT / ".github" / "workflows" / "test-gate.yml").read_text(
+            encoding="utf-8",
+        )
+        for old, new in (
+            ("python3 -I scripts/ci/review_gate.py decide", "pip install x && python3 -I scripts/ci/review_gate.py decide"),
+            ('decide --pr "$PR_NUMBER" \\\n', 'decide --pr "$PR_NUMBER" \\ \n'),
+            ('echo "::notice title=Review-aware CI observation::$REASON"', "pip install x"),
+            ("They run after the last thread is resolved, or when you re-run the failed jobs.\"\n          exit 1",
+             "They run after the last thread is resolved, or when you re-run the failed jobs.\"\n          exit 0"),
+        ):
+            with self.subTest(old=old):
+                self.assertIn(old, workflow)
+                with self.assertRaisesRegex(ValueError, "unreviewed Review-aware CI command"):
+                    assert_test_gate_run_steps_allowlisted(workflow.replace(old, new, 1))
+        with self.assertRaisesRegex(ValueError, "reviewed jobs"):
+            assert_test_gate_run_steps_allowlisted(
+                workflow.replace(
+                    "      - name: Classify docs-only scope for PostgreSQL jobs (fail closed)\n",
+                    "      - name: Defer expensive tests\n"
+                    "        run: |\n"
+                    '          echo "::error title=Tests deferred::Unresolved review threads hold these tests. '
+                    'They run after the last thread is resolved, or when you re-run the failed jobs."\n'
+                    "          exit 1\n\n"
+                    "      - name: Classify docs-only scope for PostgreSQL jobs (fail closed)\n",
+                )
+            )
+
     def test_live_interaction_evidence_cannot_fail_the_required_postgres_gate(self):
         workflow = (_PROJECT / ".github" / "workflows" / "test-gate.yml").read_text(
             encoding="utf-8",
@@ -2040,7 +2130,7 @@ class RepoGateLiveTests(unittest.TestCase):
         self.assertIn("        continue-on-error: true\n", upload)
         self.assertEqual(shards.count("continue-on-error"), 1)
         aggregator = workflow[workflow.index("\n  postgres-helpers:\n"):]
-        self.assertIn("    needs: [docs-only-plan, postgres-helpers-shards]\n", aggregator)
+        self.assertIn("    needs: [docs-only-plan, review-gate, postgres-helpers-shards]\n", aggregator)
         self.assertNotIn("interaction-report", aggregator)
 
     def test_live_interaction_report_reads_only_the_evidence_of_its_own_run_attempt(self):
