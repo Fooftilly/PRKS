@@ -24,6 +24,7 @@ afterEach(() => {
   delete window.prksOpenResearchPicker
   delete window.fetchWorks
   delete window.prksConfirmUnsavedRouteLeave
+  delete window.prksSync
 })
 
 async function flush(): Promise<void> {
@@ -240,6 +241,28 @@ describe('Research Projects session', () => {
     confirm.mockClear()
     await expect(assessProjectDraftLeave(tab)).resolves.toBeNull()
     expect(confirm).not.toHaveBeenCalled()
+  })
+
+  it('reads the Project again once a linked record\'s deletion is acknowledged', async () => {
+    let served = detail(4)
+    const requests = fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: served }) })
+    let hear: (event?: unknown) => void = () => {}
+    window.prksSync = { subscribe: vi.fn((listener) => { hear = listener; return () => {} }) }
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    expect(el.querySelector('[data-prks-project-link="RL-1"]')).not.toBeNull()
+    const reads = () => requests.filter((request) => request.key === 'GET /api/projects/RP-1').length
+    const before = reads()
+    hear({ operation: 'DELETE_WORK', acknowledged: false })
+    hear({ operation: 'DELETE_TAG', acknowledged: true })
+    await flush()
+    expect(reads()).toBe(before)
+    served = { ...detail(4), links: [] }
+    hear({ operation: 'DELETE_WORK', acknowledged: true })
+    await flush()
+    expect(reads()).toBe(before + 1)
+    expect(el.querySelector('[data-prks-project-link="RL-1"]')).toBeNull()
   })
 
   it('ends one pane\'s title wait without ending the shared read', async () => {

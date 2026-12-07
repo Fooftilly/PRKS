@@ -7,6 +7,7 @@ import { t } from '../../i18n'
 import { listProjectReferences, type LinkTargetType, type ProjectReference } from '../../api/projects'
 import { prksQueryClient } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
+import { watchLinkedDeletes } from './records'
 import { linkRoleLabel, projectHref, projectStateLabel, questionKindLabel } from './view'
 
 /**
@@ -22,6 +23,8 @@ const props = defineProps<{
 
 // Projects need a connection, so a page painted offline does not ask.
 const online = (window.prksOfflineRuntimeState?.() ?? 'online') === 'online'
+
+watchLinkedDeletes()
 
 const query = useQuery(
   {
