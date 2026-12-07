@@ -3005,7 +3005,10 @@ earlier Library epoch.
 
 `tests/browser/run_project_sync_selftest.js` runs the real store, runtime and
 handlers against a model of `operations.py`: named cases, then generated
-operation sequences with lost responses, reloads and a second device.
+operation sequences with lost responses, reloads, a second device, and
+linked records that are deleted or merged while operations wait.
+`tests/browser/run_project_ack_order_selftest.js` checks the acknowledgement
+rules on the real offline cache.
 
 ## Adding a family: the four shapes and what each must declare
 

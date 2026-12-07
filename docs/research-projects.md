@@ -116,6 +116,9 @@ links, never a record.
   reads again after each Project change.
 - Global search (`/api/search`) covers Works only and feeds Saved Views. It
   does not list Projects.
+- A Saved View stores a Work search. A Project does not link to a Saved View:
+  the link between a saved search and a Project belongs to the discovery
+  trail (#59), with its include and dismiss decisions.
 - A rename names every open tab of the Project again, and the document when
   Main shows it (`prksRetitleRecordRoute`). A Project deleted elsewhere
   titles its open tabs "Research Project not found.".
