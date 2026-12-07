@@ -195,7 +195,7 @@ describe('Research Projects session', () => {
       },
     })
     window.fetchWorks = vi.fn(async () => [{ id: 'W-2', title: 'Doktor Faustus' }])
-    window.prksOpenResearchPicker = vi.fn((opts) => {
+    window.prksOpenResearchPicker = vi.fn<NonNullable<Window['prksOpenResearchPicker']>>((opts) => {
       expect(opts.items().some((item) => item.id === 'RQ-2')).toBe(false)
       opts.onPick('W-2', 'work')
     })
