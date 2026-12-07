@@ -444,5 +444,5 @@ def _wait_for(port: int, path: str, proc: subprocess.Popen[str], timeout: float 
                 return status
         except OSError:
             pass
-        time.sleep(0.3)
+        time.sleep(0.05)
     raise AssertionError(f"{path} never answered 200")

@@ -3,8 +3,10 @@
 
 Shards balance the measured seconds of each module in
 ``pg_module_seconds.json``. A module without a measure counts as the median.
-Refresh the measures from the downloaded logs of all shards of one Test Gate
-run: ``cat job*.log | python scripts/ci/pg_test_shards.py --refresh``.
+Refresh the measures from the downloaded logs of all shards of several Test
+Gate runs: ``cat run*/job*.log | python scripts/ci/pg_test_shards.py --refresh``.
+Each module takes the median of the logs that ran it, so one slow runner does
+not move it.
 """
 import argparse
 import datetime
@@ -75,6 +77,16 @@ def module_seconds(lines):
     the `` ... `` prefix pushes its result to a later line. A ``Ran N tests``
     line ends one log; the first case of a log has no measured time.
     """
+    return {name: sum(samples) for name, samples in module_samples(lines).items()}
+
+
+def module_samples(lines):
+    """Seconds per module and log, as :func:`module_seconds` measures them.
+
+    A ``Ran N tests`` line ends one log, so each log that ran a module gives
+    that module one sample.
+    """
+    samples = {}
     seconds = {}
     previous = None
     module = None
@@ -83,6 +95,9 @@ def module_seconds(lines):
         if stamped is None:
             continue
         if RAN.match(stamped[2]):
+            for name, value in seconds.items():
+                samples.setdefault(name, []).append(value)
+            seconds = {}
             previous = None
             continue
         case = CASE.match(stamped[2])
@@ -94,11 +109,13 @@ def module_seconds(lines):
         elapsed = 0.0 if previous is None else (at - previous).total_seconds()
         seconds[module] = seconds.get(module, 0.0) + elapsed
         previous, module = at, None
-    return seconds
+    for name, value in seconds.items():
+        samples.setdefault(name, []).append(value)
+    return samples
 
 
 def refresh(lines, path=SECONDS):
-    seconds = module_seconds(lines)
+    seconds = {name: statistics.median(values) for name, values in module_samples(lines).items()}
     if not seconds:
         raise ValueError("No PostgreSQL test cases in the logs")
     rounded = {name: max(round(value, 1), 0.1) for name, value in sorted(seconds.items())}
