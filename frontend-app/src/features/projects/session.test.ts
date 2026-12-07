@@ -167,7 +167,10 @@ describe('Research Projects session', () => {
   })
 
   it('shows the connection-required view while the open index is offline', async () => {
-    fakeServer({ 'GET /api/projects': () => ({ status: 200, body: [] }) })
+    let served: Reply = { status: 200, body: [] }
+    const requests = fakeServer({ 'GET /api/projects': () => served })
+    // The classic route refresh waits for a settlement that never comes here.
+    window.prksSync = Object.assign({ subscribe: vi.fn(() => () => {}) }, { settled: () => new Promise<void>(() => {}) })
     let state = 'online'
     const listeners: ((next: string) => void)[] = []
     window.prksOfflineRuntimeState = () => state
@@ -188,11 +191,25 @@ describe('Research Projects session', () => {
     expect(el.querySelector('#prks-project-new')).toBeNull()
     expect(el.querySelector('#prks-project-new-empty')).toBeNull()
 
+    served = { status: 500, body: { error: 'Internal error.' } }
+    await refreshProjects()
+    await flush()
+    const reads = () => requests.filter((request) => request.key === 'GET /api/projects').length
+    const before = reads()
+    served = {
+      status: 200,
+      body: [{
+        id: 'RP-2', title: 'Kafka and the law', purpose: '', state: 'active', revision: 0, question_count: 0,
+        open_question_count: 0, open_problem_count: 0, link_count: 0, created_at: NOW, updated_at: NOW,
+      }],
+    }
     state = 'online'
     listeners.forEach((listener) => listener(state))
     await flush()
+    expect(reads()).toBe(before + 1)
     expect(el.querySelector('[data-prks-role="offline-unavailable"]')).toBeNull()
-    expect(el.querySelector('#prks-project-new')).not.toBeNull()
+    expect(el.querySelector('[data-prks-projects-refresh-error]')).toBeNull()
+    expect(el.querySelector('[data-prks-role="project-row"]')?.textContent).toContain('Kafka and the law')
     dismissRouteSurface(tab)
     expect(listeners).toEqual([])
   })

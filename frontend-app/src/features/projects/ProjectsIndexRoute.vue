@@ -21,7 +21,7 @@ const props = defineProps<{
 
 const { projects, loaded, loading, loadFailed, refreshFailed, retry } = useProjectsList()
 const { actionBusy, actionBlocked, withBusy } = usePendingAction()
-const connected = useConnected()
+const connected = useConnected(retry)
 
 const rootEl = ref<HTMLElement | null>(null)
 const titleIconHost = ref<HTMLElement | null>(null)
@@ -85,6 +85,9 @@ function onCreate(): void {
       </div>
       <PrksInlineMessage v-if="refreshFailed" tone="error" status data-prks-projects-refresh-error>
         {{ t('projects.error.refresh') }}
+        <PrksButton variant="secondary" size="sm" data-prks-role="projects-refresh-retry" @click="retry">
+          {{ t('projects.index.tryAgain') }}
+        </PrksButton>
       </PrksInlineMessage>
       <PrksState v-if="loading" kind="loading" :message="t('projects.index.loading')" />
       <PrksState v-else-if="loadFailed" kind="error" :message="t('projects.error.load')" data-prks-projects-load-error>
