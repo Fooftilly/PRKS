@@ -177,13 +177,28 @@ class QuestionTests(ProjectTestCase):
         pid = self.project()["id"]
         a, b, c = (self.question(pid, name)["id"] for name in ("A", "B", "C"))
         problem = self.question(pid, "Gap", kind="open_problem")["id"]
-        shown = [a, b, c, problem]
+        questions = {"kind": "question"}
+        detail = self.ok("PUT", f"/api/projects/{pid}/questions/order",
+                         {**questions, "question_ids": [a, c, b], "base_question_ids": [a, b, c]})
+        self.assertEqual([q["id"] for q in detail["questions"]], [a, c, b, problem])
+        shown = [a, c, b]
         self.question(pid, "D")
         self.refused(409, "order_changed", "PUT", f"/api/projects/{pid}/questions/order",
-                     {"question_ids": [b, a, c, problem], "base_question_ids": shown})
-        self.ok("PATCH", f"/api/projects/{pid}/questions/{b}", {"base_revision": 0, "parent_question_id": problem})
+                     {**questions, "question_ids": [c, a, b], "base_question_ids": shown})
+        self.question(pid, "Another gap", kind="open_problem")
+        self.ok("PUT", f"/api/projects/{pid}/questions/order",
+                {**questions, "question_ids": [c, a, b, *self.top_ids(pid, "question")[3:]],
+                 "base_question_ids": self.top_ids(pid, "question")})
+        before = self.top_ids(pid, "question")
+        self.ok("PATCH", f"/api/projects/{pid}/questions/{a}", {"base_revision": 0, "parent_question_id": problem})
         self.refused(409, "order_changed", "PUT", f"/api/projects/{pid}/questions/order",
-                     {"question_ids": [b, a, c, problem], "base_question_ids": shown})
+                     {**questions, "question_ids": list(reversed(before)), "base_question_ids": before})
+        self.refused(400, "invalid_kind", "PUT", f"/api/projects/{pid}/questions/order",
+                     {"kind": "hypothesis", "question_ids": [], "base_question_ids": []})
+
+    def top_ids(self, project_id: str, kind: str) -> list[str]:
+        return [q["id"] for q in self.ok("GET", f"/api/projects/{project_id}")["questions"]
+                if q["parent_question_id"] is None and q["kind"] == kind]
 
     def test_a_parent_must_be_in_the_same_project(self) -> None:
         a, b = self.project("A")["id"], self.project("B")["id"]

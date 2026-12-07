@@ -179,6 +179,8 @@ class QuestionOrderRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     parent_question_id: Optional[str] = Field(default=None, description="The parent, or null for the top level.")
+    kind: Optional[str] = Field(default=None, description="`question` or `open_problem`: only the questions of "
+                                                          "that kind under the parent. Null: all of them.")
     question_ids: list[str] = Field(description="The questions under that parent, in the new order.")
     base_question_ids: list[str] = Field(
         description="The questions under that parent as the client showed them. When the current list is "
