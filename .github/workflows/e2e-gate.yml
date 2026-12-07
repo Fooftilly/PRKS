@@ -45,6 +45,7 @@ jobs:
     name: Review-aware CI
     if: >-
       github.event_name == 'pull_request' &&
+      github.event.pull_request.base.ref == 'master' &&
       (vars.PRKS_REVIEW_AWARE_CI == 'observe' || vars.PRKS_REVIEW_AWARE_CI == 'enforce')
     runs-on: ubuntu-24.04
     timeout-minutes: 3

@@ -14,6 +14,19 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/e2e-classic-distribution-gate.yml"
 
 
+def job_condition(job: str) -> str:
+    match = re.search(r"(?m)^    if: >-\n((?:      .*\n)+)", job)
+    if match is None:
+        raise AssertionError("Job-level if missing")
+    return " ".join(line.strip() for line in match.group(1).splitlines())
+
+
+PLAN_CONDITION = (
+    "!cancelled() && needs.review-gate.outputs.defer != 'true' && "
+    "(github.event_name != 'workflow_dispatch' || inputs.packaged_mode != 'smoke')"
+)
+
+
 def job_source(workflow: str, job: str) -> str:
     match = re.search(
         r"(?ms)^  " + re.escape(job) + r":\n(.*?)(?=^  [a-z][a-z-]*:\n|\Z)",
@@ -30,10 +43,7 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
         plan = job_source(workflow, "packaged-plan")
         full = job_source(workflow, "packaged-frontend")
         self.assertIn("  pull_request:\n", workflow)
-        self.assertIn(
-            "(github.event_name != 'workflow_dispatch' || inputs.packaged_mode != 'smoke')",
-            plan,
-        )
+        self.assertEqual(job_condition(plan), PLAN_CONDITION)
         # Manual runs (including the nightly master CI) always run every test.
         self.assertIn(
             "PRKS_E2E_CI_FORCE_FULL: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}",
@@ -110,10 +120,7 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
             "        default: full",
             workflow,
         )
-        self.assertIn(
-            "(github.event_name != 'workflow_dispatch' || inputs.packaged_mode != 'smoke')",
-            job_source(workflow, "packaged-plan"),
-        )
+        self.assertEqual(job_condition(job_source(workflow, "packaged-plan")), PLAN_CONDITION)
         self.assertIn("needs: packaged-plan", full)
         # Conditions must be attached to their actual job, not merely
         # present somewhere in the workflow. Both independent guard jobs

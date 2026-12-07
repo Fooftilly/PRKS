@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import http.client
 import json
 import os
 import statistics
@@ -219,7 +220,7 @@ class GitHub:
         except urllib.error.HTTPError as exc:
             exc.close()
             return exc.code, None
-        except (urllib.error.URLError, OSError) as exc:
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
             raise ReviewLookupError("GitHub did not answer (%s)" % exc) from exc
         if not raw:
             return status, None
@@ -489,9 +490,12 @@ def _resume(client: GitHub, pr: dict, run: dict, *, dry_run: bool) -> Outcome:
     try:
         fresh = client.get("actions/runs/%d" % run["id"])
         current = client.get("pulls/%d" % number)
+        newest = latest_run(client, workflow, current)
     except ReviewLookupError as exc:
         return Outcome(number, workflow, run["id"], "error", str(exc))
     why = run_belongs_to(fresh, current, client.repo)
+    if why is None and (newest is None or newest.get("id") != run["id"]):
+        why = "a newer run exists"
     if why is None and fresh.get("run_attempt") != run.get("run_attempt"):
         why = "another actor re-ran it"
     if why is None and fresh.get("status") != "completed":
@@ -595,15 +599,6 @@ def command_decide(args: argparse.Namespace) -> int:
     )
     if error:
         print("::warning title=Review thread lookup failed::%s" % _output_value(error))
-    _append(
-        "GITHUB_OUTPUT",
-        "defer=%s\nwould_defer=%s\nreason=%s\n"
-        % (
-            "true" if decision.defer else "false",
-            "true" if decision.would_defer else "false",
-            _output_value(decision.reason),
-        ),
-    )
     summary = [
         "## Review-aware CI",
         "",
@@ -624,6 +619,16 @@ def command_decide(args: argparse.Namespace) -> int:
     ]
     _append("GITHUB_STEP_SUMMARY", "\n".join(summary))
     print(decision.reason)
+    # Last: a failure before this line leaves no output, so the tests run.
+    _append(
+        "GITHUB_OUTPUT",
+        "defer=%s\nwould_defer=%s\nreason=%s\n"
+        % (
+            "true" if decision.defer else "false",
+            "true" if decision.would_defer else "false",
+            _output_value(decision.reason),
+        ),
+    )
     return 0
 
 
@@ -656,7 +661,7 @@ def command_resume(args: argparse.Namespace) -> int:
             "::warning title=Review-aware CI resume::PR #%d %s: %s"
             % (o.pr, o.workflow, _output_value(o.detail))
         )
-    return 0
+    return 1 if errors else 0
 
 
 @dataclass(frozen=True)
@@ -673,6 +678,7 @@ class Attempt:
     gate: str
     minutes: float
     gate_minutes: float
+    kept_minutes: float = 0.0
     executed: frozenset[str] = frozenset()
     skipped: frozenset[str] = frozenset()
     marks: frozenset[str] = frozenset()
@@ -694,6 +700,10 @@ SCOPED_JOBS = frozenset(
         "E2E",
         "E2E pointer capture",
     }
+)
+# Jobs that run in full while a deferral holds the rest.
+KEPT_JOBS = frozenset(
+    {GATE_JOB, "PostgreSQL docs-only scope", "E2E plan", "Deployment scope"}
 )
 # The plan also picks this job when it runs browser tests, so a held run may not need it.
 PLAN_OPTIONAL_JOBS = frozenset({"E2E pointer capture"})
@@ -734,6 +744,16 @@ def classify_attempt(jobs: list[dict]) -> str:
     if gates[0].get("conclusion") == "skipped":
         return "off"
     return "ran"
+
+
+def _job_key(job: dict) -> tuple[str, str, str] | None:
+    if not job.get("started_at") or not job.get("completed_at"):
+        return None
+    return (
+        str(job.get("name")),
+        str(job.get("started_at")),
+        str(job.get("completed_at")),
+    )
 
 
 def job_minutes(job: dict) -> float:
@@ -826,7 +846,7 @@ def summarize_attempts(attempts: list[Attempt]) -> dict[str, Any]:
         "held_runner_minutes": round(sum(a.minutes for a in held), 1),
         "superseded_observed_runs": len(observed),
         "potential_saved_runner_minutes": round(
-            sum(a.minutes - a.gate_minutes for a in observed), 1
+            sum(a.minutes - a.kept_minutes for a in observed), 1
         ),
         "superseded_deferred_runs": len(avoided),
         "estimated_saved_runner_minutes": round(sum(estimates), 1)
@@ -863,6 +883,7 @@ def command_report(args: argparse.Namespace) -> int:
                 or []
             )
             for run in runs:
+                earlier: set[tuple[str, str, str] | None] = set()
                 for number in range(1, int(run.get("run_attempt") or 1) + 1):
                     found = (
                         client.get(
@@ -871,7 +892,14 @@ def command_report(args: argparse.Namespace) -> int:
                         ).get("jobs")
                         or []
                     )
-                    own = [j for j in found if j.get("run_attempt") == number]
+                    # A re-run lists the jobs it kept from the attempt before
+                    # under its own attempt number, with their old times.
+                    own = [
+                        j
+                        for j in found
+                        if (key := _job_key(j)) is None or key not in earlier
+                    ]
+                    earlier = {_job_key(j) for j in found} - {None}
                     gate = [j for j in own if j.get("name") == GATE_JOB]
                     starts = [t for t in (_time(j.get("started_at")) for j in own) if t]
                     ends = [t for t in (_time(j.get("completed_at")) for j in own) if t]
@@ -892,6 +920,11 @@ def command_report(args: argparse.Namespace) -> int:
                             gate=classify_attempt(own),
                             minutes=sum(job_minutes(j) for j in own),
                             gate_minutes=sum(job_minutes(j) for j in gate),
+                            kept_minutes=sum(
+                                job_minutes(j)
+                                for j in own
+                                if job_family(str(j.get("name"))) in KEPT_JOBS
+                            ),
                             executed=frozenset(
                                 job_family(str(j.get("name")))
                                 for j in own

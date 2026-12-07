@@ -13,7 +13,7 @@ While a thread is open, these jobs wait:
 | PRKS Test Gate | Unit / API / contract tests, PostgreSQL helper shards | `Unit / API / contract tests`, `PostgreSQL helper tests` |
 | PRKS Full E2E Gate | E2E shards, E2E pointer capture | `Full E2E gate` |
 | Deployment validation | Docker runtime smoke, PostgreSQL Compose acceptance | `Deployment validation gate` |
-| E2E Classic Production Distribution Gate | Docker build modes, service worker upgrade and rollback, packaged plan, shards and smoke | none (the workflow is advisory) |
+| E2E Classic Production Distribution Gate | Docker build modes, service worker upgrade and rollback, packaged plan, shards and smoke | none (the workflow is advisory: its jobs show as skipped and its run fails at **Review-aware CI**) |
 
 These always run: Ruff, Pyright, ESLint, the Vue checks, workflow lint, CodeQL, zizmor, SonarCloud, dependency review, Integration freshness and Mergify Merge Protections. The cheap plan jobs (docs-only scope, E2E plan, deployment scope) also run.
 
@@ -21,7 +21,7 @@ This rule is separate from the docs-only skip and from the affected-test selecti
 
 ## Decision
 
-Each gated workflow has the same first job, **Review-aware CI**. It runs only for `pull_request` events and only when the repository variable `PRKS_REVIEW_AWARE_CI` is `observe` or `enforce`. It reads the policy from the pull request's base commit, so a pull request cannot change how its own tests are held. Its token can only read.
+Each gated workflow has the same first job, **Review-aware CI**. It runs only for `pull_request` events to `master` (the resume handles no other base) and only when the repository variable `PRKS_REVIEW_AWARE_CI` is `observe` or `enforce`. It reads the policy from the pull request's base commit, so a pull request cannot change how its own tests are held. Its token can only read.
 
 | Case | Result |
 | --- | --- |
@@ -65,9 +65,9 @@ For each open pull request to `master`, it reads the newest run of each gated wo
 - in `enforce` mode, the live lookup finds no unresolved thread;
 - just before the re-run, the run and the pull request are read again: same attempt, still completed and failed, same head, still open.
 
-A re-run of failed jobs also re-runs the jobs that depend on the gate, and the gate decides again from the live threads. A thread that opens again holds the tests again. A run that another actor (a person, or Mergify's retry) has re-run in the meantime is left alone. A lookup error re-runs nothing in that cycle. Re-runs of every gated workflow have their own concurrency group, so they never cancel a newer head.
+A re-run of failed jobs also re-runs the jobs that depend on the gate, and the gate decides again from the live threads. A thread that opens again holds the tests again. Just before the re-run, the resume reads the newest run again: a run that another actor (a person, or Mergify's retry) re-ran, or a newer run of the same head, is left alone in that cycle. A re-run that defers again is resumed like any other deferred run. A lookup error re-runs nothing in that cycle. Re-runs of every gated workflow have their own concurrency group, so they never cancel a newer head.
 
-The summary of each resume run lists each pull request, workflow, run and action: `resumed`, `would-resume`, `waiting`, `stuck`, `skipped` or `error`. It writes no comment.
+The summary of each resume run lists each pull request, workflow, run and action: `resumed`, `would-resume`, `waiting`, `stuck`, `skipped` or `error`. It writes no comment. The resume run fails when an action is `error`, after it has tried every other run.
 
 ### Override
 
@@ -97,11 +97,11 @@ Rollback: set the variable to `off` (or delete it), then run "Review-aware CI re
 
 - `deferred` and `would_defer`: attempts held, or held in observation mode;
 - `held_runner_minutes`: job minutes of those attempts;
-- `superseded_observed_runs` and `potential_saved_runner_minutes`: observed attempts whose pull request got a newer head, and their job minutes without the gate job. Checks that keep running are in this number, so it is an upper bound;
-- `superseded_deferred_runs` and `estimated_saved_runner_minutes`: runs whose every attempt deferred, with no other job failed, and whose pull request got a newer head, so their tests never ran. A run where another job failed as well (for example the E2E plan) is left out: that failure skips the held jobs without the deferral. A run counts once, however often it deferred. A deferred attempt does not show the cost of the tests it skipped. The estimate is the median job minutes of passing first attempts that did not defer (gate `ran`, `off` or observed) of the same workflow that ran every job the deferral held (packaged bundles or packaged smoke: either one) and had the same scope (the step "Record a scope that skips expensive jobs" marks a change whose plan skips the PostgreSQL helpers, the deployment jobs or the browser tests, and "Record a plan that runs affected tests only" marks an affected-test E2E plan; E2E pointer capture is never required of a baseline), less the minutes the run's deferred attempts used. It is `null` when a workflow has no such attempt in the window;
+- `superseded_observed_runs` and `potential_saved_runner_minutes`: observed attempts whose pull request got a newer head, and their job minutes without the jobs that run in full during a deferral (the gate and the plan or scope jobs). The required jobs would still start and fail at once, so this is an upper bound;
+- `superseded_deferred_runs` and `estimated_saved_runner_minutes`: runs whose every attempt deferred, with no other job failed, and whose pull request got a newer head, so their tests never ran. A run where another job failed as well (for example the E2E plan) is left out: that failure skips the held jobs without the deferral. A run counts once, however often it deferred. A deferred attempt does not show the cost of the tests it skipped. The estimate is the median job minutes of passing first attempts that did not defer (gate `ran`, `off` or observed) of the same workflow that ran every job the deferral held (packaged bundles or packaged smoke: either one) and had the same scope (the step "Record a scope that skips expensive jobs" marks a change whose plan skips the PostgreSQL helpers, the deployment jobs or the browser tests, and "Record a plan that runs affected tests only" marks an affected-test E2E plan; E2E pointer capture is never required of a baseline), less the minutes the run's deferred attempts used. It is `0` when no deferred run was superseded, and `null` when a superseded run has no such baseline attempt in the window;
 - `gate_overhead_minutes`: job minutes of the gate jobs;
 - `deferred_again_after_resume`: re-runs that were held again;
 - `median_resume_wait_minutes`: time from a deferred attempt to the start of its re-run;
 - `median_time_to_green_minutes`: time from the first attempt to a passing run.
 
-The weekly CI report counts a run that failed only at deferral steps as `deferred`, never as failed or flaky. It reads the jobs of at most 60 failed pull request runs per gated workflow for this. A run past that limit, or whose jobs could not be read, is `unread`: neither a failure nor a flake.
+The weekly CI report counts a run that failed only at deferral steps as `deferred`, never as failed or flaky. It reads the jobs of at most 60 pull request runs per gated workflow for this: failed runs, and passing runs with an earlier failed attempt. A run past that limit, or whose jobs could not be read, is `unread`: neither a failure nor a flake.

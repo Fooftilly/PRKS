@@ -6,6 +6,7 @@ import argparse
 import contextlib
 import datetime as dt
 import email.message
+import http.client
 import io
 import json
 import os
@@ -33,6 +34,14 @@ REQUIRED_JOBS = {
     "e2e-gate.yml": {"e2e-result"},
     "deployment-validation.yml": {"gate"},
     "e2e-classic-distribution-gate.yml": set(),
+}
+# The whole condition of each required job: nothing that a deferral sets may
+# skip it before it fails at its deferral step.
+REQUIRED_CONDITIONS = {
+    "unit-api-contract": "${{ !cancelled() }}",
+    "postgres-helpers": "${{ always() && !cancelled() && github.event_name != 'schedule' }}",
+    "e2e-result": "always() && !cancelled()",
+    "gate": "${{ !cancelled() }}",
 }
 # Cheap jobs that run while tests are deferred.
 UNGATED_JOBS = {
@@ -150,9 +159,12 @@ class FakeGitHub(rg.GitHub):
         pr_now=None,
         fresh=None,
         post=201,
+        runs_then=None,
     ):
         super().__init__("token", REPO)
         self.runs = runs or {}
+        self.runs_then = runs_then
+        self.listed: dict[str, int] = {}
         self.jobs = jobs or {}
         self.thread_answer = threads
         self.pr = pr or _pr()
@@ -165,7 +177,11 @@ class FakeGitHub(rg.GitHub):
         self.calls.append(("GET", path))
         if path.startswith("actions/workflows/"):
             name = path.split("/")[2]
-            return {"workflow_runs": [r for r in self.runs.get(name, [])]}
+            self.listed[name] = self.listed.get(name, 0) + 1
+            runs = self.runs
+            if self.runs_then is not None and self.listed[name] > 1:
+                runs = self.runs_then
+            return {"workflow_runs": [r for r in runs.get(name, [])]}
         match = re.fullmatch(r"actions/runs/(\d+)/attempts/(\d+)/jobs", path)
         if match:
             return {"jobs": self.jobs[(int(match.group(1)), int(match.group(2)))]}
@@ -374,11 +390,40 @@ class DecideCommandTests(unittest.TestCase):
         def not_json(request, timeout):
             return _Raw(b"<html>")
 
-        for opener in (http_error, offline, not_json):
+        def truncated(request, timeout):
+            answer = _Raw(b"")
+            answer.read = mock.Mock(side_effect=http.client.IncompleteRead(b"{"))
+            return answer
+
+        for opener in (http_error, offline, not_json, truncated):
             with self.subTest(opener=opener.__name__):
                 outputs, _ = self.run_decide(opener)
                 self.assertEqual(outputs["defer"], "false")
                 self.assertEqual(outputs["would_defer"], "false")
+
+    def test_no_decision_is_written_when_the_summary_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp, "out")
+            env = {
+                "PRKS_REVIEW_AWARE_CI": "enforce",
+                "GITHUB_EVENT_NAME": "pull_request",
+                "GITHUB_TOKEN": "t",
+                "GITHUB_REPOSITORY": REPO,
+                "GITHUB_OUTPUT": str(output),
+                "GITHUB_STEP_SUMMARY": tmp,
+            }
+            page = _threads_page([(False, False)])
+            with (
+                mock.patch.dict(os.environ, env, clear=True),
+                mock.patch(
+                    "urllib.request.urlopen",
+                    lambda request, timeout: Response(200, page),
+                ),
+                mock.patch("sys.stdout", io.StringIO()),
+                self.assertRaises(OSError),
+            ):
+                rg.main(["decide", "--pr", "7"])
+            self.assertFalse(output.exists())
 
     def test_graphql_errors_run_the_tests(self):
         payload = _threads_page([(False, False)], errors=[{"message": "x"}])
@@ -663,6 +708,14 @@ class ResumeTests(unittest.TestCase):
             "closed meanwhile": {"pr_now": _pr(state="closed")},
             "passed meanwhile": {"fresh": _run(conclusion="success")},
             "another run": {"fresh": _run(created_at="2026-12-07T11:00:00Z")},
+            "newer run of the same head": {
+                "runs_then": {
+                    "test-gate.yml": [
+                        _run(),
+                        _run(id=103, created_at="2026-12-07T11:00:00Z"),
+                    ]
+                }
+            },
         }
         for name, change in cases.items():
             with self.subTest(name=name):
@@ -670,6 +723,19 @@ class ResumeTests(unittest.TestCase):
                 outcomes = self.resume(client)
                 self.assertEqual([o.action for o in outcomes], ["skipped"])
                 self.assertEqual(client.posts(), [])
+
+    def test_the_resume_command_fails_after_an_error(self):
+        for post, status in ((201, 0), (403, 1)):
+            with self.subTest(post=post):
+                client = self.client(post=post)
+                env = {"PRKS_REVIEW_AWARE_CI": "enforce"}
+                with (
+                    mock.patch.dict(os.environ, env, clear=True),
+                    mock.patch.object(rg, "_client", return_value=client),
+                    mock.patch("sys.stdout", io.StringIO()),
+                ):
+                    self.assertEqual(rg.main(["resume", "--pr", "7"]), status)
+                self.assertEqual(len(client.posts()), 1)
 
     def test_a_refused_rerun_is_reported(self):
         client = self.client(post=403)
@@ -826,11 +892,11 @@ class AttemptSummaryTests(unittest.TestCase):
         newer = {"run_id": 9, "head_sha": "b" * 40, "created": later, "gate": "off"}
         observed = rg.summarize_attempts(
             [
-                self.attempt(gate="would-defer", minutes=30.0),
+                self.attempt(gate="would-defer", minutes=30.0, kept_minutes=3.5),
                 self.attempt(**newer),
             ]
         )
-        self.assertEqual(observed["potential_saved_runner_minutes"], 29.5)
+        self.assertEqual(observed["potential_saved_runner_minutes"], 30 - 3.5)
         self.assertEqual(observed["estimated_saved_runner_minutes"], 0)
         unknown = rg.summarize_attempts([self.attempt(), self.attempt(**newer)])
         self.assertEqual(unknown["superseded_deferred_runs"], 1)
@@ -1117,6 +1183,56 @@ class AttemptSummaryTests(unittest.TestCase):
         self.assertEqual(failed["superseded_deferred_runs"], 0)
         self.assertEqual(failed["estimated_saved_runner_minutes"], 0)
 
+    def test_the_report_counts_a_job_once_and_only_held_jobs_as_potential(self):
+        def timed(job, start, minutes, attempt=None):
+            found = {
+                **job,
+                "started_at": "2026-12-07T10:%02d:00Z" % start,
+                "completed_at": "2026-12-07T10:%02d:00Z" % (start + minutes),
+            }
+            if attempt is not None:
+                found["run_attempt"] = attempt
+            return found
+
+        observe = _job(
+            rg.GATE_JOB,
+            "success",
+            [_step(rg.OBSERVE_STEP, "success"), _step(rg.DEFER_STEP, "skipped")],
+        )
+        plan = timed(_job("E2E plan", "success"), 0, 3)
+        first = [
+            timed(observe, 0, 1, 1),
+            plan,
+            timed(_job("E2E (1/8)", "failure"), 3, 20, 1),
+        ]
+        # The re-run lists the plan it kept with the old times.
+        second = [
+            timed(observe, 30, 1, 2),
+            plan,
+            timed(_job("E2E (1/8)", "success"), 31, 20, 2),
+        ]
+        run = {"pull_requests": [{"number": 7}], "conclusion": "success"}
+        runs = [
+            {**run, "id": 1, "run_attempt": 2, "head_sha": HEAD},
+            {**run, "id": 2, "run_attempt": 1, "head_sha": "b" * 40},
+        ]
+        runs[0]["created_at"] = "2026-12-07T10:00:00Z"
+        runs[1]["created_at"] = "2026-12-07T11:00:00Z"
+        fake = FakeGitHub(
+            runs={"e2e-gate.yml": runs},
+            jobs={(1, 1): first, (1, 2): second, (2, 1): []},
+        )
+        out = io.StringIO()
+        with (
+            mock.patch.object(rg, "_client", return_value=fake),
+            contextlib.redirect_stdout(out),
+        ):
+            rg.command_report(argparse.Namespace(since="2026-12-07T00:00:00Z"))
+        summary = json.loads(out.getvalue())
+        self.assertEqual(summary["would_defer"], 2)
+        self.assertEqual(summary["held_runner_minutes"], 24 + 21)
+        self.assertEqual(summary["potential_saved_runner_minutes"], 20 + 20)
+
     def test_classifies_gate_jobs(self):
         self.assertEqual(rg.classify_attempt(_deferred_jobs()), "deferred")
         observed = [
@@ -1167,6 +1283,9 @@ class WorkflowTests(unittest.TestCase):
             job["permissions"], {"contents": "read", "pull-requests": "read"}
         )
         self.assertIn("github.event_name == 'pull_request'", job["if"])
+        # The resume handles pull requests to the default branch only.
+        self.assertEqual(rg.DEFAULT_BRANCH, "master")
+        self.assertIn("github.event.pull_request.base.ref == 'master'", job["if"])
         self.assertIn("vars.%s == 'enforce'" % rg.MODE_VARIABLE, job["if"])
         checkout = job["steps"][0]
         self.assertEqual(
@@ -1206,14 +1325,24 @@ class WorkflowTests(unittest.TestCase):
                     with self.subTest(workflow=name, job=job_name):
                         self.assertRegex(str(job.get("if", "")), status)
 
+    def test_the_report_knows_the_jobs_a_deferral_runs_in_full(self):
+        kept = set()
+        for flow in self.flows.values():
+            jobs = flow["jobs"]
+            for job_name, job in jobs.items():
+                if job_name == "review-gate" or "review-gate" not in _ancestors(
+                    jobs, job_name
+                ):
+                    kept.add(rg.job_family(job["name"]))
+        self.assertEqual(kept, rg.KEPT_JOBS)
+
     def test_required_jobs_fail_while_deferred_and_are_never_skipped_for_it(self):
         for name, flow in self.flows.items():
             for job_name in REQUIRED_JOBS[name]:
                 job = flow["jobs"][job_name]
                 with self.subTest(workflow=name, job=job_name):
                     self.assertIn("review-gate", job["needs"])
-                    self.assertIn("!cancelled()", job["if"])
-                    self.assertNotIn("review-gate", job["if"])
+                    self.assertEqual(job["if"].strip(), REQUIRED_CONDITIONS[job_name])
                     first = job["steps"][0]
                     self.assertEqual(first["name"], rg.DEFER_STEP)
                     self.assertIs(first.get("continue-on-error", False), False)

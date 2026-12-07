@@ -189,7 +189,7 @@ On the 324 merges from 2026-11-10 to 2026-12-03, 177 were tested on the master t
 
 ## Review-aware CI
 
-While a pull request has an unresolved review thread, the unit, PostgreSQL, browser E2E, deployment and packaged tests can wait, and their required checks fail until they run. Static checks always run. Once every thread is resolved, a default-branch workflow re-runs the held jobs. A reply or review starts it at once; otherwise a 15-minute schedule is the backstop, and GitHub can start that schedule late. To run held tests at once, re-run the failed jobs. The repository variable `PRKS_REVIEW_AWARE_CI` switches it (`off`, `observe`, `enforce`). Rules, override, rollout and rollback: [`docs/review-aware-ci.md`](https://github.com/Fooftilly/PRKS/blob/master/docs/review-aware-ci.md).
+While a pull request has an unresolved review thread, the unit, PostgreSQL, browser E2E, deployment and packaged tests can wait. The required checks of the unit, PostgreSQL, E2E and deployment tests fail until they run. The classic packaged tests have no required check: they show as skipped. Static checks always run. Once every thread is resolved, a default-branch workflow re-runs the held jobs. A reply or review starts it at once; otherwise a 15-minute schedule is the backstop, and GitHub can start that schedule late. To run held tests at once, re-run the failed jobs. The repository variable `PRKS_REVIEW_AWARE_CI` switches it (`off`, `observe`, `enforce`). Rules, override, rollout and rollback: [`docs/review-aware-ci.md`](https://github.com/Fooftilly/PRKS/blob/master/docs/review-aware-ci.md).
 
 ## Scheduled results as issues
 

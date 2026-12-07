@@ -564,8 +564,13 @@ def assert_test_gate_single_run_step_allowed(
         raise ValueError("unreviewed interaction report command")
     if name in _TEST_GATE_REVIEW_RUNS:
         expected_style, expected_body = _TEST_GATE_REVIEW_RUNS[name]
+        # A space after a line-continuation backslash changes the command.
         normalized = (
-            _test_gate_run_body_without_shell_comments(body)
+            "\n".join(
+                line.lstrip()
+                for line in body.splitlines()
+                if line.strip() and not line.strip().startswith("#")
+            )
             if style == "|" else body.strip()
         )
         if style != expected_style or normalized != expected_body:
@@ -2089,6 +2094,7 @@ class RepoGateLiveTests(unittest.TestCase):
         )
         for old, new in (
             ("python3 -I scripts/ci/review_gate.py decide", "pip install x && python3 -I scripts/ci/review_gate.py decide"),
+            ('decide --pr "$PR_NUMBER" \\\n', 'decide --pr "$PR_NUMBER" \\ \n'),
             ('echo "::notice title=Review-aware CI observation::$REASON"', "pip install x"),
             ("They run after the last thread is resolved, or when you re-run the failed jobs.\"\n          exit 1",
              "They run after the last thread is resolved, or when you re-run the failed jobs.\"\n          exit 0"),
