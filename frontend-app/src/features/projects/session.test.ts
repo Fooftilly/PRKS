@@ -7,7 +7,7 @@ import { assessProjectDraftLeave } from './leave'
 import ProjectReferencesSection from './ProjectReferencesSection.vue'
 import { projectEditing } from './editing'
 import type { ProjectIntents } from './intents'
-import { refreshProjects, refreshProjectOperations } from './records'
+import { projectRecords, refreshProjects, refreshProjectOperations } from './records'
 import { NOW, detail, fakeServer, flush, host, owner, type Reply } from './test-support/page'
 import { fakeQueue, type QueuedOperation } from './test-support/queue'
 import type { ProjectDetail } from '../../api/projects'
@@ -689,6 +689,49 @@ describe('Research Projects session', () => {
     })
     await flush()
     expect(el.querySelector('.prks-page-title')?.textContent).toContain('Read later')
+  })
+
+  it('names the open tabs again when the title changes, here or in another place', async () => {
+    const retitle = vi.fn()
+    window.prksRetitleRecordRoute = retitle
+    let served = detail(4)
+    const { queue, el } = await openDetail(() => served)
+    retitle.mockClear()
+    await editOverview(el, 'Later style')
+    expect(retitle).toHaveBeenLastCalledWith('#/projects/RP-1', 'Later style')
+
+    served = detail(6, 'Renamed elsewhere')
+    queue.acknowledge(queue.last('SET_PROJECT_FIELDS'), { project_id: 'RP-1', server_revision: 5 })
+    await flush()
+    expect(retitle).toHaveBeenLastCalledWith('#/projects/RP-1', 'Renamed elsewhere')
+    delete window.prksRetitleRecordRoute
+  })
+
+  it('gives the palette the list this device kept, with a Project made on this device', async () => {
+    fakeServer({ 'GET /api/projects': () => ({ status: 503, body: {} }) })
+    const queue = fakeQueue()
+    window.prksOfflineReadEntity = async () => ({
+      source: 'cache',
+      value: [
+        {
+          id: 'RP-1', title: 'Kept on this device', purpose: '', state: 'active', revision: 1, question_count: 0,
+          open_question_count: 0, open_problem_count: 0, link_count: 0, created_at: NOW, updated_at: NOW,
+        },
+      ],
+    })
+    await (window.prksSync?.store as unknown as { createProject(fields: object): Promise<unknown> }).createProject({
+      title: 'Made offline',
+    })
+    const records = projectRecords()
+    expect((await records.list()).map((row) => row.title)).toEqual(['Kept on this device', 'Made offline'])
+
+    const heard = vi.fn()
+    const stop = records.onChange(heard)
+    queue.acknowledge(queue.last('CREATE_PROJECT'), { project_id: queue.last('CREATE_PROJECT').entity_id })
+    await flush()
+    expect(heard).toHaveBeenCalled()
+    stop()
+    delete window.prksOfflineReadEntity
   })
 
   it('adds a second unsent edit of a record to the first', async () => {

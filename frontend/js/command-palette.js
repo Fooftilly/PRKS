@@ -19,6 +19,7 @@
     const MAX_CONCEPTS = 4;
     const MAX_POSITIONS = 3;
     const MAX_ARGUMENTS = 4;
+    const MAX_PROJECTS = 4;
 
     const ALLOWED_MODALS = {
         'work-modal': true,
@@ -451,6 +452,7 @@
         conceptCache: null,
         positionCache: null,
         argumentCache: null,
+        projectCache: null,
         folderPromise: null,
         personPromise: null,
         groupPromise: null,
@@ -459,6 +461,10 @@
         savedViewUnwatch: null,
         savedViewLoading: false,
         savedViewReloadDue: false,
+        projectPromise: null,
+        projectUnwatch: null,
+        projectLoading: false,
+        projectReloadDue: false,
         conceptPromise: null,
         positionPromise: null,
         argumentPromise: null,
@@ -994,6 +1000,7 @@
                 [state.folderCache, 'title', '#/folders/'],
                 [state.groupCache, 'title', '#/people/groups/'],
                 [state.savedViewCache, 'name', '#/views/'],
+                [state.projectCache, 'title', '#/projects/'],
             ];
             for (let c = 0; c < nonTileCaches.length; c++) {
                 const list = nonTileCaches[c][0];
@@ -1177,6 +1184,19 @@
                         function (v) { return '#/views/' + encodeURIComponent(v.id); },
                         'bookmark',
                         MAX_SAVED_VIEWS
+                    )
+                );
+            }
+            if (state.projectCache) {
+                entities = entities.concat(
+                    entityRows(
+                        state.projectCache,
+                        q,
+                        'project',
+                        function (p) { return [String(p.title || '')]; },
+                        function (p) { return '#/projects/' + encodeURIComponent(p.id); },
+                        'telescope',
+                        MAX_PROJECTS
                     )
                 );
             }
@@ -1460,6 +1480,7 @@
         state.conceptCache = null;
         state.positionCache = null;
         state.argumentCache = null;
+        state.projectCache = null;
         state.folderPromise = null;
         state.personPromise = null;
         state.groupPromise = null;
@@ -1467,6 +1488,9 @@
         state.savedViewPromise = null;
         state.savedViewLoading = false;
         state.savedViewReloadDue = false;
+        state.projectPromise = null;
+        state.projectLoading = false;
+        state.projectReloadDue = false;
         state.conceptPromise = null;
         state.positionPromise = null;
         state.argumentPromise = null;
@@ -1504,49 +1528,57 @@
             });
     }
 
-    /**
-     * Saved Views come from the frontend-app records service, so the palette
-     * shares the index's query cache. The list it holds is replaced when a
-     * read finishes, never cleared first.
-     */
-    function loadSavedViews() {
-        const records = root.prksSavedViewRecords;
-        const listSaved = records && typeof records.list === 'function'
+    /* The catalogs a frontend-app records service owns. The palette shares
+     * the service's query cache and hears its writes. */
+    const WATCHED = {
+        savedView: { records: 'prksSavedViewRecords', hears: 'onWrite' },
+        project: { records: 'prksProjectRecords', hears: 'onChange' },
+    };
+
+    /** The list the palette holds is replaced when a read finishes, never cleared first. */
+    function loadWatched(name) {
+        const records = root[WATCHED[name].records];
+        const list = records && typeof records.list === 'function'
             ? function () { return records.list(); }
             : null;
         const session = state.sessionGen;
-        state.savedViewLoading = true;
-        state.savedViewReloadDue = false;
-        state.savedViewPromise = wrapCatalog(listSaved, function (v) { state.savedViewCache = v; })
-            .then(function (list) {
-                if (session !== state.sessionGen) return list;
-                state.savedViewLoading = false;
-                if (state.savedViewReloadDue && state.open) loadSavedViews();
-                return list;
+        state[name + 'Loading'] = true;
+        state[name + 'ReloadDue'] = false;
+        state[name + 'Promise'] = wrapCatalog(list, function (v) { state[name + 'Cache'] = v; })
+            .then(function (rows) {
+                if (session !== state.sessionGen) return rows;
+                state[name + 'Loading'] = false;
+                if (state[name + 'ReloadDue'] && state.open) loadWatched(name);
+                return rows;
             });
     }
 
     /**
-     * A Saved View write anywhere on the page re-reads the open palette's
-     * list, so a renamed or deleted view does not linger until it reopens.
-     * A write during a read queues one more read after it settles; several
-     * such writes still queue one.
+     * A write anywhere on the page re-reads the open palette's list, so a
+     * renamed or deleted record does not linger until it reopens. A write
+     * during a read queues one more read after it settles; several such
+     * writes still queue one.
      */
-    function watchSavedViewWrites() {
-        unwatchSavedViewWrites();
-        const records = root.prksSavedViewRecords;
-        if (!records || typeof records.onWrite !== 'function') return;
-        state.savedViewUnwatch = records.onWrite(function () {
-            if (!state.open || !state.savedViewPromise) return;
-            if (state.savedViewLoading) state.savedViewReloadDue = true;
-            else loadSavedViews();
+    function watchRecordWrites() {
+        unwatchRecordWrites();
+        Object.keys(WATCHED).forEach(function (name) {
+            const records = root[WATCHED[name].records];
+            const hear = records && records[WATCHED[name].hears];
+            if (typeof hear !== 'function') return;
+            state[name + 'Unwatch'] = hear.call(records, function () {
+                if (!state.open || !state[name + 'Promise']) return;
+                if (state[name + 'Loading']) state[name + 'ReloadDue'] = true;
+                else loadWatched(name);
+            });
         });
     }
 
-    function unwatchSavedViewWrites() {
-        const stop = state.savedViewUnwatch;
-        state.savedViewUnwatch = null;
-        if (typeof stop === 'function') stop();
+    function unwatchRecordWrites() {
+        Object.keys(WATCHED).forEach(function (name) {
+            const stop = state[name + 'Unwatch'];
+            state[name + 'Unwatch'] = null;
+            if (typeof stop === 'function') stop();
+        });
     }
 
     function ensureCatalogs() {
@@ -1565,7 +1597,8 @@
             const fetchPl = root.fetchPlaylists;
             state.playlistPromise = wrapCatalog(fetchPl, function (v) { state.playlistCache = v; });
         }
-        if (!state.savedViewPromise) loadSavedViews();
+        if (!state.savedViewPromise) loadWatched('savedView');
+        if (!state.projectPromise) loadWatched('project');
         if (!state.conceptPromise) {
             state.conceptPromise = wrapCatalog(root.fetchConcepts, function (v) { state.conceptCache = v; });
         }
@@ -1776,7 +1809,7 @@
         state.queryGen += 1;
         clearDebounce();
         clearCaches();
-        watchSavedViewWrites();
+        watchRecordWrites();
         publish();
         return true;
     }
@@ -1795,7 +1828,7 @@
         state.emptyCreate = false;
         clearDebounce();
         clearCaches();
-        unwatchSavedViewWrites();
+        unwatchRecordWrites();
         publish({ assemble: false });
         if (restore && prev && typeof prev.focus === 'function') {
             try {

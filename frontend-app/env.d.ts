@@ -844,6 +844,9 @@ interface PrksVueGlobals {
   prksSavedViewRecords?: import('./src/features/saved-views/records').SavedViewRecords
   /** A Research Project's title for the coordinator's tab title; `null` when there is none. Owned by frontend-app. */
   prksReadProjectTitle?: (projectId: string, signal?: AbortSignal) => Promise<string | null>
+  prksProjectRecords?: import('./src/features/projects/records').ProjectRecords
+  /** Published by `navigation.js`: a record's new title for every open tab on its route. */
+  prksRetitleRecordRoute?: (hash: string, title: string) => void
   /** Installed by the Vue Workspaces dialog (`features/workspaces/WorkspacesForm.vue`) for the palette. */
   prksOpenWorkspacesDialog?: () => void
   /** Installed by the Vue merge dialog (`features/work-merge/WorkMergeForm.vue`) for Work detail and the Processing duplicate warning. */

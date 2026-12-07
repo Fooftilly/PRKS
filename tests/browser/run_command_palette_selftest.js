@@ -495,6 +495,20 @@ const sandbox = {
             this.listeners.forEach(function (listener) { listener(); });
         },
     },
+    prksProjectRecords: {
+        listeners: new Set(),
+        list: function () {
+            return Promise.resolve([]);
+        },
+        onChange: function (listener) {
+            const set = this.listeners;
+            set.add(listener);
+            return function () { set.delete(listener); };
+        },
+        changed: function () {
+            this.listeners.forEach(function (listener) { listener(); });
+        },
+    },
 };
 
 sandbox.window = sandbox;
@@ -1121,6 +1135,40 @@ Promise.resolve()
                     .then(function () {
                         assertEq('closing drops the queued read', calls, 1);
                         records.list = previousList;
+                    });
+            })
+            .then(function () {
+                const records = root.prksProjectRecords;
+                records.list = function () {
+                    return Promise.resolve([{ id: 'RP-1', title: 'Late style', purpose: 'PRIVATE_PURPOSE_K3' }]);
+                };
+                root.prksOpenCommandPalette();
+                root.prksCommandPaletteSetQuery('late sty');
+                const projects = function () {
+                    return root.prksCommandPaletteGetResults().filter(function (r) { return r.entity === 'project'; });
+                };
+                return new Promise(function (r) { setTimeout(r, 0); })
+                    .then(function () {
+                        assertEq('Research Project by title', projects().map(function (r) { return r.hash; }).join(),
+                            '#/projects/RP-1');
+                        assertEq('open palette watches Research Projects', records.listeners.size, 1);
+                        records.list = function () {
+                            return Promise.resolve([{ id: 'RP-1', title: 'Late style, renamed' }]);
+                        };
+                        records.changed();
+                        return new Promise(function (r) { setTimeout(r, 0); });
+                    })
+                    .then(function () {
+                        assertEq('a rename reaches the open palette', projects().map(function (r) { return r.label; }).join(),
+                            'Late style, renamed');
+                        root.prksCommandPaletteSetQuery('PRIVATE_PURPOSE_K3');
+                        return new Promise(function (r) { setTimeout(r, 0); });
+                    })
+                    .then(function () {
+                        assertEq('Research Project not matched by purpose', projects().length, 0);
+                        records.list = function () { return Promise.resolve([]); };
+                        root.prksCloseCommandPalette();
+                        assertEq('closed palette stops watching Research Projects', records.listeners.size, 0);
                     });
             })
             .then(function () {

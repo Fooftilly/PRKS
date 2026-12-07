@@ -2127,6 +2127,22 @@
             return setResolvedTitleForTab(tab.id, hash, title, routeGen, builtIn);
         }
 
+        /** A record's new title, for every tab that shows the record under a record title. */
+        function retitleRecord(hash, title) {
+            const want = canonical(hash);
+            const text = String(title == null ? '' : title);
+            if (!text) return false;
+            let changed = false;
+            for (let i = 0; i < state.tabs.length; i++) {
+                const tab = state.tabs[i];
+                if (tab.route !== want || tab.titleBuiltIn || tab.title === text) continue;
+                tab.title = text;
+                changed = true;
+            }
+            if (changed) paint();
+            return changed;
+        }
+
         /** Repaints built-in tab titles in the active language. Record titles stay. */
         function retitleBuiltIn() {
             let changed = false;
@@ -2390,6 +2406,7 @@
             setResolvedTitle: setResolvedTitle,
             setResolvedTitleForTab: setResolvedTitleForTab,
             retitleBuiltIn: retitleBuiltIn,
+            retitleRecord: retitleRecord,
             getMainSplitRatio: getMainSplitRatio,
             setMainSplitRatio: setMainSplitRatio,
             resetMainSplitRatio: resetMainSplitRatio,
@@ -3312,6 +3329,10 @@
         return production.setResolvedTitleForTab(tabId, hash, title, routeGen, builtIn);
     }
 
+    function prksWorkspaceRetitleRecord(hash, title) {
+        return !!production && production.retitleRecord(hash, title);
+    }
+
     function prksWorkspaceGetSplitRatio() {
         if (!production) return DEFAULT_MAIN_SPLIT_RATIO;
         return production.getMainSplitRatio();
@@ -3440,6 +3461,7 @@
         prksWorkspaceSetNarrowFallback: prksWorkspaceSetNarrowFallback,
         prksWorkspaceSetResolvedTitle: prksWorkspaceSetResolvedTitle,
         prksWorkspaceSetResolvedTitleForTab: prksWorkspaceSetResolvedTitleForTab,
+        prksWorkspaceRetitleRecord: prksWorkspaceRetitleRecord,
         prksWorkspaceGetSplitRatio: prksWorkspaceGetSplitRatio,
         prksWorkspaceSetMainSplitRatio: prksWorkspaceSetMainSplitRatio,
         prksWorkspaceResetMainSplitRatio: prksWorkspaceResetMainSplitRatio,

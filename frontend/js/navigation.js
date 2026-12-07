@@ -571,6 +571,24 @@
         });
     }
 
+    /**
+     * A record was renamed while its page stays open: every tab on its route
+     * and, when Main shows it, the document take the new title.
+     */
+    function prksRetitleRecordRoute(hash, title) {
+        const text = String(title == null ? '' : title).trim();
+        const route = prksParseRoute(hash);
+        if (!text || !route) return;
+        const canonical = route.canonicalHash || route.hash;
+        if (typeof root.prksWorkspaceRetitleRecord === 'function') root.prksWorkspaceRetitleRecord(canonical, text);
+        if (!prksMainTitleArgs || typeof document === 'undefined') return;
+        const shown = prksMainTitleArgs[0];
+        const options = prksMainTitleArgs[1] || {};
+        if (!shown || (shown.canonicalHash || shown.hash) !== canonical || options.notFound) return;
+        prksMainTitleArgs = [shown, Object.assign({}, options, { entityTitle: text })];
+        document.title = prksDocumentTitleText(shown, prksMainTitleArgs[1]);
+    }
+
     /** The route's own title for `hash`, in the active language. */
     function prksRouteTitle(hash) {
         return prksResolvedRouteTitle(prksParseRoute(hash), {});
@@ -774,6 +792,7 @@
         prksEnglishRouteTitle: prksEnglishRouteTitle,
         prksRouteTabIcon: prksRouteTabIcon,
         prksRouteSupportsTile: prksRouteSupportsTile,
+        prksRetitleRecordRoute: prksRetitleRecordRoute,
         prksPublishMainShell: prksPublishMainShell,
         prksPublishRouteSidebar: prksPublishRouteSidebar,
         prksIsRouteGenCurrent: prksIsRouteGenCurrent,

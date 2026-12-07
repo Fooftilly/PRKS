@@ -207,16 +207,58 @@ export function watchProjects(queryClient: QueryClient = prksQueryClient()): voi
     sync.subscribe((event) => {
       const ack = acknowledgementOf(event)
       const mine = !!ack && applyAcknowledged(queryClient, ack)
-      void refreshProjectOperations().then(() => {
-        if (mine || changesLinkTargets(event)) return refreshProjects(queryClient)
-      })
+      void refreshProjectOperations()
+        .then(() => (mine || changesLinkTargets(event) ? refreshProjects(queryClient) : undefined))
+        .then(notifyChanged)
     })
     void refreshProjectOperations()
   }
   const onMerged = window.prksOfflineOnMergeLearned
   if (mergeWatchedClient !== queryClient && typeof onMerged === 'function') {
     mergeWatchedClient = queryClient
-    onMerged(() => void refreshProjects(queryClient))
+    onMerged(() => void refreshProjects(queryClient).then(notifyChanged))
+  }
+}
+
+const changeListeners = new Set<() => void>()
+
+function notifyChanged(): void {
+  for (const listener of [...changeListeners]) listener()
+}
+
+/** Research Project reads for callers outside the Projects pages, such as the command palette. */
+export interface ProjectRecords {
+  /**
+   * The Projects with this device's pending changes. Without an answer from
+   * the server it gives the copy this device kept, or only the Projects made
+   * on this device.
+   */
+  list(): Promise<ProjectSummary[]>
+  /** Calls `listener` after a Project changed in the queue or on the server. Returns the unsubscribe. */
+  onChange(listener: () => void): () => void
+}
+
+export function projectRecords(queryClient: QueryClient = prksQueryClient()): ProjectRecords {
+  return {
+    async list() {
+      watchProjects(queryClient)
+      await refreshProjectOperations()
+      const rows = await queryClient
+        .fetchQuery({
+          queryKey: prksQueryKeys.projects.list(),
+          queryFn: ({ signal }) => readProjects(signal),
+          staleTime: 0,
+          meta: PROJECTS_READ_META,
+        })
+        .catch((): ProjectSummary[] => [])
+      const project = window.prksEffectiveProjects
+      return typeof project === 'function' ? project(rows, operations.value) : rows
+    },
+    onChange(listener) {
+      watchProjects(queryClient)
+      changeListeners.add(listener)
+      return () => changeListeners.delete(listener)
+    },
   }
 }
 

@@ -162,6 +162,28 @@
             );
         }
 
+        if (typeof root.prksRetitleRecordRoute === 'function' && typeof document !== 'undefined') {
+            const isMain = root.prksIsMainTabContext;
+            const retitleTabs = root.prksWorkspaceRetitleRecord;
+            const titleBefore = document.title;
+            const retitled = [];
+            root.prksIsMainTabContext = function () { return true; };
+            root.prksWorkspaceRetitleRecord = function (hash, title) { retitled.push(hash + '=' + title); };
+            root.prksSetResolvedDocumentTitle({}, parse('#/projects/RP-1'), { entityTitle: 'Before' });
+            root.prksRetitleRecordRoute('#/projects/RP-2', 'Another');
+            assertEq('a rename of another record keeps the document title', document.title, 'Before — PRKS');
+            root.prksRetitleRecordRoute('#/projects/RP-1', ' After ');
+            assertEq('a rename of the Main record names the document', document.title, 'After — PRKS');
+            assertEq('a rename reaches the tabs by canonical route', retitled.join(),
+                '#/projects/RP-2=Another,#/projects/RP-1=After');
+            root.prksSetResolvedDocumentTitle({}, parse('#/projects/RP-1'), { notFound: true, notFoundTitle: 'Gone' });
+            root.prksRetitleRecordRoute('#/projects/RP-1', 'After');
+            assertEq('a page that shows no record keeps its title', document.title, 'Gone — PRKS');
+            root.prksIsMainTabContext = isMain;
+            root.prksWorkspaceRetitleRecord = retitleTabs;
+            document.title = titleBefore;
+        }
+
         if (typeof root.sessionStorage !== 'undefined' && typeof root.prksRememberOrigin === 'function') {
             try {
                 root.sessionStorage.removeItem(root.PRKS_ROUTE_STATES_KEY);
