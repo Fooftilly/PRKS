@@ -33,7 +33,8 @@ const query = useQuery(
   prksQueryClient(),
 )
 
-const references = computed<ProjectReference[]>(() => query.data.value ?? [])
+// A copy cached while online stays hidden too: its links need a connection.
+const references = computed<ProjectReference[]>(() => (online ? (query.data.value ?? []) : []))
 const headingId = computed(() => `prks-project-refs-${props.targetType}-h`)
 
 function meta(reference: ProjectReference): string[] {

@@ -329,7 +329,7 @@ describe('Research Projects session', () => {
     wrapper.unmount()
 
     window.prksOfflineRuntimeState = () => 'offline'
-    const offline = mount(ProjectReferencesSection, { props: { targetType: 'person', targetId: 'P-1' } })
+    const offline = mount(ProjectReferencesSection, { props: { targetType: 'work', targetId: 'W-1' } })
     await flush()
     expect(offline.find('[data-prks-project-references]').exists()).toBe(false)
     offline.unmount()
