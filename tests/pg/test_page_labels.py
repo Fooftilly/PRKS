@@ -166,6 +166,19 @@ class ReadTests(PageLabelTestCase):
         with mock.patch.object(materialize, "read_native", side_effect=PageLabelsTimeout()):
             self.assertIsNone(self.read_labels(work_id)["page_count"])
 
+    def test_a_document_is_read_once_however_often_it_is_shown(self) -> None:
+        from backend.pdf import pdf_page_labels
+        from backend.pdf.pdf_page_labels import PageLabelsTimeout
+
+        work_id = self.add(pdf(3, native((0, "r", "", 1)), text=uuid.uuid4().hex))
+        real = pdf_page_labels.read
+        answers: list[Callable[[str], Any]] = [mock.Mock(side_effect=PageLabelsTimeout()), real]
+        with mock.patch.object(pdf_page_labels, "read", side_effect=lambda path: answers.pop(0)(path)) as reads:
+            self.assertIsNone(self.read_labels(work_id)["page_count"])
+            self.assertEqual(self.read_labels(work_id)["page_count"], 3)
+            self.assertEqual(self.read_labels(work_id)["ranges"], [rule(0, "roman_lower")])
+            self.assertEqual(reads.call_count, 2)
+
     def test_a_store_failure_is_not_reported_as_a_file_without_labels(self) -> None:
         from backend.storage.objects import StorageObjectError
 

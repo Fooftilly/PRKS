@@ -40,6 +40,8 @@ import logging
 import os
 import shutil
 import tempfile
+import threading
+from collections import OrderedDict
 from typing import Callable, LiteralString, Optional, Sequence, TypeVar
 
 from backend.db.database import Transaction
@@ -144,16 +146,41 @@ def document_replaced(scope: LibraryScope, asset_id: str, *, kept: Optional[Nati
     enqueue(scope, asset_id)
 
 
-def read_upload(storage: StorageBackend, key: StorageKey) -> Native:
-    """``(page_count, ranges)`` of the uploaded PDF at ``key``."""
+# Labels are a function of the bytes, and each read costs a PDF child process:
+# every Work open asks for the native labels until a row holds them.
+_READS: OrderedDict[str, tuple[int, list[PdfRule]]] = OrderedDict()
+_READS_LOCK = threading.Lock()
+MAX_CACHED_READS = 256
+MAX_CACHED_RULES = 1024
+
+
+def _read(storage: StorageBackend, key: StorageKey, sha256: str) -> tuple[int, list[PdfRule]]:
+    """``pdf_page_labels.read`` of the object at ``key``, whose bytes hash to ``sha256``."""
+    with _READS_LOCK:
+        found = _READS.get(sha256)
+        if found is not None:
+            _READS.move_to_end(sha256)
+            return found[0], list(found[1])
     with readable_path(storage, key) as path:
-        page_count, found = pdf_page_labels.read(path)
+        found = pdf_page_labels.read(path)
+    if len(found[1]) <= MAX_CACHED_RULES:
+        with _READS_LOCK:
+            _READS[sha256] = found
+            _READS.move_to_end(sha256)
+            while len(_READS) > MAX_CACHED_READS:
+                _READS.popitem(last=False)
+    return found[0], list(found[1])
+
+
+def read_upload(storage: StorageBackend, key: StorageKey, sha256: str) -> Native:
+    """``(page_count, ranges)`` of the uploaded PDF at ``key``, whose bytes hash to ``sha256``."""
+    page_count, found = _read(storage, key, sha256)
     return page_count, rules.from_pdf_rules(found, page_count)
 
 
 def read_native(storage: StorageBackend, asset: store.Asset) -> Native:
     """``(page_count, ranges)`` of the Asset's pristine bytes."""
-    return read_upload(storage, StorageKey(NAMESPACE_ASSET_OBJECTS, asset.pristine_locator))
+    return read_upload(storage, StorageKey(NAMESPACE_ASSET_OBJECTS, asset.pristine_locator), asset.pristine_sha256)
 
 
 def _store_native(scope: LibraryScope, asset: store.Asset, labels: Optional[store.Labels],
@@ -177,8 +204,8 @@ def refresh_native(scope: LibraryScope, seen: store.Asset, page_count: int, nati
 
 def _upload_rules(storage: StorageBackend, asset: store.Asset) -> list[PdfRule]:
     """The upload's own labels: what the working bytes hold while the user has set no mapping."""
-    with readable_path(storage, StorageKey(NAMESPACE_ASSET_OBJECTS, asset.pristine_locator)) as path:
-        page_count, found = pdf_page_labels.read(path)
+    page_count, found = _read(storage, StorageKey(NAMESPACE_ASSET_OBJECTS, asset.pristine_locator),
+                              asset.pristine_sha256)
     return rules.in_force(found, page_count)
 
 
@@ -250,13 +277,16 @@ def _one_pass(command: Command, storage: StorageBackend, asset_id: str) -> Optio
         return "current"
     custom = labels.custom
     wanted = _upload_rules(storage, asset) if custom is None else rules.to_pdf_rules(rules.pdf_form(custom))
-    with readable_path(storage, StorageKey(NAMESPACE_ASSET_OBJECTS, asset.storage_locator)) as path:
-        page_count, found = pdf_page_labels.read(path)
-        if custom is None:
-            held = rules.in_force(found, page_count) == wanted
-        else:
-            held = rules.held_in_pdf(found, page_count) == rules.pdf_form(custom)
-        written = None if held else _labeled(storage, path, wanted)
+    working = StorageKey(NAMESPACE_ASSET_OBJECTS, asset.storage_locator)
+    page_count, found = _read(storage, working, asset.content_sha256)
+    if custom is None:
+        held = rules.in_force(found, page_count) == wanted
+    else:
+        held = rules.held_in_pdf(found, page_count) == rules.pdf_form(custom)
+    written = None
+    if not held:
+        with readable_path(storage, working) as path:
+            written = _labeled(storage, path, wanted)
     if not command(lambda scope: commit(scope, storage, state, written)):
         return None
     return "marked" if written is None else "written"
