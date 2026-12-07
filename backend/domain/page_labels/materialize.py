@@ -36,7 +36,6 @@ bytes survive; a kept source is never touched.
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import logging
 import os
@@ -44,7 +43,7 @@ import shutil
 import tempfile
 import threading
 from collections import OrderedDict
-from typing import Callable, Iterator, LiteralString, Optional, Sequence, TypeVar
+from typing import Callable, LiteralString, Optional, Sequence, TypeVar
 
 from backend.db.database import Transaction
 from backend.domain.identity.authorization import Capability
@@ -162,32 +161,27 @@ MAX_CACHED_RULES = 1024
 MAX_HASHED_BYTES = 64 * 1024 * 1024
 
 
-@contextlib.contextmanager
-def _object_errors() -> Iterator[None]:
+def _sha256(path: str) -> str:
+    digest = hashlib.sha256()
     try:
-        yield
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(IO_CHUNK_SIZE), b""):
+                digest.update(chunk)
     except FileNotFoundError as exc:
         # A replacement can settle the old object after its path was resolved.
         raise ObjectNotFound("key does not exist") from exc
     except OSError as exc:
         raise StorageObjectError(f"object could not be read: {exc.strerror}") from exc
-
-
-def _sha256(path: str) -> str:
-    digest = hashlib.sha256()
-    with _object_errors(), open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(IO_CHUNK_SIZE), b""):
-            digest.update(chunk)
     return digest.hexdigest()
 
 
 def _read(storage: StorageBackend, key: StorageKey) -> tuple[int, list[PdfRule]]:
     """``pdf_page_labels.read`` of the object at ``key``."""
-    with readable_path(storage, key) as path:
-        with _object_errors():
-            size = os.stat(path).st_size
-        if size > MAX_HASHED_BYTES:
+    info = storage.stat(key)
+    if info is not None and info.size > MAX_HASHED_BYTES:
+        with readable_path(storage, key) as path:
             return pdf_page_labels.read(path)
+    with readable_path(storage, key) as path:
         sha256 = _sha256(path)
         with _READS_LOCK:
             found = _READS.get(sha256)
