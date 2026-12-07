@@ -118,6 +118,7 @@ watch(project, refreshIcons, { flush: 'post' })
         <PrksButton variant="secondary" size="sm" @click="retry">{{ t('projects.index.tryAgain') }}</PrksButton>
       </PrksState>
       <ProjectRefusedChanges :project-id="projectId" :intents="intents" />
+      <ProjectRecoveredDrafts :intents="intents" />
     </template>
     <template v-else-if="loaded && !project">
       <div class="prks-page-header page-header">

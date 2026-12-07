@@ -130,12 +130,17 @@ after another of its list and needs no base.
 
 An open editor keeps its unsaved text in the browser's editor recovery
 storage (kind `project-record`, `features/projects/drafts.ts`). The draft
-goes when the editor saves, cancels or the researcher confirms leaving. After
-a reload, a closed tab or a crash, the Project page lists the text under
+goes when the editor saves, cancels or the researcher confirms leaving. A
+Save that has not ended when the page closes keeps its draft until the queue
+holds the change; a failed queue write leaves the draft stored. After a
+reload, a closed tab or a crash, the Project page lists the text under
 "Unsaved text from an earlier session": Continue editing opens the form on
-the current values with the text typed in, Copy text and Discard are always
-offered. A draft whose values the Project already holds is dropped. Text
-typed before a Library restore is shown for copying only.
+the current values with the text typed in. Copy text and Discard are always
+offered, also when the Project cannot be read. A draft is dropped when the
+Project holds its values on the revision the draft was typed on (this
+device's queued operation) or on a later revision (an acknowledged write). A
+copy of the Project older than the draft does not drop it. Text typed before
+a Library restore is shown for copying only.
 
 ## Backup and restore
 

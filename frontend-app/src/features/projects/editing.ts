@@ -93,6 +93,7 @@ interface Tracked {
   state: { open: boolean; busy: boolean }
   dirty(): boolean
   describe(): { title: string; fields: { label: string; value: string }[] }
+  /** Set by each instance that registers: it reads the record that instance shows. */
   resume(changes: Record<string, string>): void
   guard: ProjectDraftGuard
 }
@@ -150,12 +151,18 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
     return ONE_LINE_FIELDS.has(name) ? typed.replace(/\s+/g, ' ').trim() : typed
   }
 
-  /** Whether the Project already holds every value the draft changed: a Save reached the queue before its page went. */
+  /**
+   * Whether a Save of the draft reached the queue before its page went: the
+   * Project holds every value the draft changed, on the revision the draft was
+   * typed on or a later one. On that revision only this device's queued
+   * operation shows them; a later revision is an acknowledged write. An
+   * earlier revision is a copy older than the draft and proves nothing.
+   */
   function alreadySaved(draft: RecoveredDraft): boolean {
     const project: ProjectDetail | null = current()
-    if (!project) return false
+    if (!project || draft.baseRevision === null) return false
     const { kind, id } = draft.record
-    const record: object | undefined =
+    const record: { revision: number } | undefined =
       kind === 'project'
         ? project.id === id
           ? project
@@ -163,11 +170,11 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
         : kind === 'link'
           ? project.links.find((link) => link.id === id)
           : project.questions.find((question) => question.id === id)
-    if (!record) return false
+    if (!record || record.revision < draft.baseRevision) return false
     const names = Object.keys(draft.changes)
     return (
       names.length > 0 &&
-      names.every((name) => (record as Record<string, unknown>)[name] === storedReading(name, draft.changes[name]))
+      names.every((name) => (record as unknown as Record<string, unknown>)[name] === storedReading(name, draft.changes[name]))
     )
   }
   scope.run(() =>
@@ -181,7 +188,21 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
     if (!tracked) return
     editors.delete(key)
     tracked.guard.release()
-    drafts.hold(key, null, null)
+    drafts.hold(key, null)
+  }
+
+  const saving = new Set<string>()
+
+  /** A Save of the editor `key`. Its draft stays stored until the queue holds the change, also when the page closes first. */
+  async function save(key: string, write: (store: ProjectStore) => Promise<unknown>): Promise<EditOutcome> {
+    saving.add(key)
+    try {
+      const outcome = await run(write)
+      drafts.settle(key, outcome === null)
+      return outcome
+    } finally {
+      saving.delete(key)
+    }
   }
 
   async function run(
@@ -199,7 +220,9 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
   return {
     saveProject(fields, baseRevision) {
       const projectId = current().id
-      return run((store) => store.saveProjectRecord('project', projectId, projectId, { ...fields }, baseRevision))
+      return save(`project:${projectId}`, (store) =>
+        store.saveProjectRecord('project', projectId, projectId, { ...fields }, baseRevision),
+      )
     },
 
     async addQuestion(kind, parent) {
@@ -229,7 +252,9 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
 
     saveQuestion(question, fields) {
       const projectId = current().id
-      return run((store) => store.saveProjectRecord('question', projectId, question.id, { ...fields }, question.revision))
+      return save(`question:${question.id}`, (store) =>
+        store.saveProjectRecord('question', projectId, question.id, { ...fields }, question.revision),
+      )
     },
 
     async moveQuestion(siblings, questionId, step) {
@@ -317,7 +342,9 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
 
     saveLink(link, fields) {
       const projectId = current().id
-      return run((store) => store.saveProjectRecord('link', projectId, link.id, { ...fields }, link.revision))
+      return save(`link:${link.id}`, (store) =>
+        store.saveProjectRecord('link', projectId, link.id, { ...fields }, link.revision),
+      )
     },
 
     removeLink(link) {
@@ -335,7 +362,11 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
     recordEditor<T extends { open: boolean; busy: boolean }>(record: EditedRecord, spec: RecordEditorSpec<T>): T {
       const key = `${record.kind}:${record.id}`
       const known = editors.get(key)
-      if (known) return known.state as T
+      if (known) {
+        const state = known.state as T
+        known.resume = (changes) => spec.resume(state, changes)
+        return state
+      }
       const state = reactive(spec.create()) as T
       const dirty = () => spec.dirty(state)
       const guard = intents.trackDraft(dirty)
@@ -350,7 +381,7 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
       const typed = () => {
         if (!state.open) return null
         const changes = spec.changes(state)
-        return Object.keys(changes).length ? JSON.stringify(changes) : null
+        return Object.keys(changes).length ? JSON.stringify([spec.baseRevision(state), changes]) : null
       }
       scope.run(() => {
         watch(dirty, () => guard.sync())
@@ -358,14 +389,14 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
           typed,
           (now) => {
             if (now === null) {
-              drafts.hold(key, null, null)
+              drafts.hold(key, null)
               return
             }
             const changes = spec.changes(state)
             const { title, fields } = spec.describe(state)
             // The draft lists the text the researcher changed, not every field of the form.
             const changed = fields.filter((field) => field.name in changes).map(({ label, value }) => ({ label, value }))
-            drafts.hold(key, { record, title, fields: changed, changes }, spec.baseRevision(state))
+            drafts.hold(key, { record, title, fields: changed, changes, baseRevision: spec.baseRevision(state) })
           },
           { immediate: true },
         )
@@ -414,7 +445,7 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
     },
 
     close() {
-      drafts.close()
+      drafts.close(saving)
       scope.stop()
       for (const tracked of editors.values()) tracked.guard.release()
       editors.clear()
