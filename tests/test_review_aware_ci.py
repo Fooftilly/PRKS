@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import argparse
+import contextlib
 import datetime as dt
 import email.message
 import io
@@ -164,6 +166,9 @@ class FakeGitHub(rg.GitHub):
         if path.startswith("actions/workflows/"):
             name = path.split("/")[2]
             return {"workflow_runs": [r for r in self.runs.get(name, [])]}
+        match = re.fullmatch(r"actions/runs/(\d+)/attempts/(\d+)/jobs", path)
+        if match:
+            return {"jobs": self.jobs[(int(match.group(1)), int(match.group(2)))]}
         match = re.fullmatch(r"actions/runs/(\d+)/jobs", path)
         if match:
             found = self.jobs[int(match.group(1))]
@@ -1065,6 +1070,52 @@ class AttemptSummaryTests(unittest.TestCase):
         self.assertEqual(
             rg.summarize_attempts(attempts)["deferred_again_after_resume"], 5
         )
+
+    def test_a_plan_that_failed_on_its_own_avoided_nothing(self):
+        def timed(job, minutes):
+            return {
+                **job,
+                "run_attempt": 1,
+                "started_at": "2026-12-07T10:00:00Z",
+                "completed_at": "2026-12-07T10:%02d:00Z" % minutes,
+            }
+
+        def report(plan):
+            held = [
+                timed(_deferred_jobs()[0], 1),
+                timed(_job("E2E plan", plan, [_step("Plan", plan)]), 1),
+                timed(_job("E2E (1/8)", "skipped"), 0),
+            ]
+            tested = [
+                timed(_job(rg.GATE_JOB, "success"), 1),
+                timed(_job("E2E plan", "success"), 1),
+                timed(_job("E2E (1/8)", "success"), 38),
+            ]
+            run = {"run_attempt": 1, "pull_requests": [{"number": 7}]}
+            runs = [
+                {**run, "id": 1, "head_sha": HEAD, "conclusion": "failure"},
+                {**run, "id": 2, "head_sha": "b" * 40, "conclusion": "success"},
+            ]
+            runs[0]["created_at"] = "2026-12-07T10:00:00Z"
+            runs[1]["created_at"] = "2026-12-07T11:00:00Z"
+            fake = FakeGitHub(
+                runs={"e2e-gate.yml": runs}, jobs={(1, 1): held, (2, 1): tested}
+            )
+            out = io.StringIO()
+            with (
+                mock.patch.object(rg, "_client", return_value=fake),
+                contextlib.redirect_stdout(out),
+            ):
+                rg.command_report(argparse.Namespace(since="2026-12-07T00:00:00Z"))
+            return json.loads(out.getvalue())
+
+        deferred = report("success")
+        self.assertEqual(deferred["superseded_deferred_runs"], 1)
+        self.assertEqual(deferred["estimated_saved_runner_minutes"], 40 - 2)
+        failed = report("failure")
+        self.assertEqual(failed["deferred"], 1)
+        self.assertEqual(failed["superseded_deferred_runs"], 0)
+        self.assertEqual(failed["estimated_saved_runner_minutes"], 0)
 
     def test_classifies_gate_jobs(self):
         self.assertEqual(rg.classify_attempt(_deferred_jobs()), "deferred")

@@ -323,11 +323,8 @@ def deferral_state(run: dict, jobs: list[dict], now: dt.datetime) -> tuple[str, 
     gates = [j for j in jobs if j.get("name") == GATE_JOB]
     if len(gates) != 1 or not _failed_at_deferral(gates[0]):
         return "none", "the run was not deferred"
-    for job in jobs:
-        if job.get(
-            "conclusion"
-        ) not in PASSING_JOB_CONCLUSIONS and not _failed_at_deferral(job):
-            return "stuck", "job %r failed as well" % job.get("name")
+    if other := failed_beyond_deferral(jobs):
+        return "stuck", "job %r failed as well" % other
     attempt = run.get("run_attempt")
     if type(attempt) is not int or attempt < 1:
         return "stuck", "the run has no attempt number"
@@ -337,6 +334,16 @@ def deferral_state(run: dict, jobs: list[dict], now: dt.datetime) -> tuple[str, 
     if created is None or now - created >= MAX_RUN_AGE:
         return "stuck", "the run is too old to re-run"
     return "deferred", "attempt %d" % attempt
+
+
+def failed_beyond_deferral(jobs: list[dict]) -> str | None:
+    """The name of a job that failed for a reason other than the deferral."""
+    for job in jobs:
+        if job.get(
+            "conclusion"
+        ) not in PASSING_JOB_CONCLUSIONS and not _failed_at_deferral(job):
+            return str(job.get("name"))
+    return None
 
 
 def _failed_at_deferral(job: dict) -> bool:
@@ -669,6 +676,7 @@ class Attempt:
     executed: frozenset[str] = frozenset()
     skipped: frozenset[str] = frozenset()
     marks: frozenset[str] = frozenset()
+    failed_alone: bool = False
 
     @property
     def narrow(self) -> bool:
@@ -754,7 +762,9 @@ def summarize_attempts(attempts: list[Attempt]) -> dict[str, Any]:
     avoided = [
         tries
         for tries in runs.values()
-        if all(a.gate == "deferred" for a in tries) and superseded(tries[0])
+        # A job that failed on its own may skip the held jobs without the deferral.
+        if all(a.gate == "deferred" and not a.failed_alone for a in tries)
+        and superseded(tries[0])
     ]
     # A re-run runs only the jobs that failed, so only a first attempt shows the
     # cost of the whole workflow.
@@ -893,6 +903,7 @@ def command_report(args: argparse.Namespace) -> int:
                                 if j.get("conclusion") == "skipped"
                             ),
                             marks=scope_marks(own),
+                            failed_alone=failed_beyond_deferral(own) is not None,
                         )
                     )
             if len(runs) < 100:
