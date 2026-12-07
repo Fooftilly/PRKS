@@ -377,13 +377,25 @@ describe('Research Projects session', () => {
         }],
       }),
     })
+    let tell: (state: string) => void = () => {}
+    window.prksOfflineRuntimeSubscribe = (listener) => {
+      tell = listener
+      return () => {}
+    }
     const wrapper = mount(ProjectReferencesSection, { props: { targetType: 'work', targetId: 'W-1' } })
     await flush()
     const row = wrapper.find('[data-prks-role="project-reference"]')
     expect(row.text()).toContain('Late style')
     expect(row.text()).toContain('Open problem: No study of the sketches')
     expect(row.text()).toContain('Contrary')
+    tell('offline')
+    await flush()
+    expect(wrapper.find('[data-prks-project-references]').exists()).toBe(false)
+    tell('online')
+    await flush()
+    expect(wrapper.find('[data-prks-role="project-reference"]').exists()).toBe(true)
     wrapper.unmount()
+    delete window.prksOfflineRuntimeSubscribe
 
     window.prksOfflineRuntimeState = () => 'offline'
     const offline = mount(ProjectReferencesSection, { props: { targetType: 'work', targetId: 'W-1' } })

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import PrksResearchRow from '../../components/PrksResearchRow.vue'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
@@ -21,8 +21,17 @@ const props = defineProps<{
   variant?: 'section' | 'card'
 }>()
 
-// Projects need a connection, so a page painted offline does not ask.
-const online = (window.prksOfflineRuntimeState?.() ?? 'online') === 'online'
+// Projects need a connection: offline the section neither asks nor shows.
+const online = ref((window.prksOfflineRuntimeState?.() ?? 'online') === 'online')
+let stopConnectivity: (() => void) | null = null
+onMounted(() => {
+  const subscribe = window.prksOfflineRuntimeSubscribe
+  if (typeof subscribe === 'function') stopConnectivity = subscribe((state) => (online.value = state === 'online'))
+})
+onBeforeUnmount(() => {
+  stopConnectivity?.()
+  stopConnectivity = null
+})
 
 watchLinkedDeletes()
 
@@ -30,14 +39,14 @@ const query = useQuery(
   {
     queryKey: computed(() => prksQueryKeys.projects.references(`${props.targetType}:${props.targetId}`)),
     queryFn: ({ signal }) => listProjectReferences(props.targetType, props.targetId, signal),
-    enabled: computed(() => online && !!props.targetId),
+    enabled: computed(() => online.value && !!props.targetId),
     retry: false,
   },
   prksQueryClient(),
 )
 
 // A copy cached while online stays hidden too: its links need a connection.
-const references = computed<ProjectReference[]>(() => (online ? (query.data.value ?? []) : []))
+const references = computed<ProjectReference[]>(() => (online.value ? (query.data.value ?? []) : []))
 const headingId = computed(() => `prks-project-refs-${props.targetType}-h`)
 
 function meta(reference: ProjectReference): string[] {

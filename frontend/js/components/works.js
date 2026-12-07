@@ -1126,23 +1126,28 @@ function prksOpenResearchPicker(opts) {
         if (createKind) pick('', (q.value || '').trim(), createKind);
         else pick(btn.getAttribute('data-id'), '', '', btn.getAttribute('data-pick-type'));
     });
+    // onClose may open a replacement picker; an event of this one never closes it.
+    const closeOwn = function () {
+        if (d.getElementById('prks-research-picker') === overlay) prksCloseResearchPicker();
+    };
     overlay.querySelectorAll('.prks-research-picker__close').forEach(function (btn) {
-        btn.addEventListener('click', prksCloseResearchPicker);
+        btn.addEventListener('click', closeOwn);
     });
     overlay.addEventListener('click', function (e) {
-        if (e.target === overlay) prksCloseResearchPicker();
+        if (e.target === overlay) closeOwn();
     });
     overlay.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') {
             e.preventDefault();
-            prksCloseResearchPicker();
+            closeOwn();
         }
     });
     q.addEventListener('input', render);
     q.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') {
             e.preventDefault();
-            prksCloseResearchPicker();
+            e.stopPropagation();
+            closeOwn();
         }
         if (e.key === 'Enter') {
             e.preventDefault();
