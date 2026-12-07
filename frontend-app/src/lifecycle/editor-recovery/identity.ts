@@ -86,8 +86,8 @@ export interface PageIdentity {
    * BroadcastChannel answer is never proof: a frozen or busy page misses it.
    */
   isPageGone(pageInstanceId: string): Promise<boolean>
-  /** Whether held Web Locks show the page lock; null when Web Locks are unavailable. */
-  holdsPageLock(pageInstanceId: string): Promise<boolean | null>
+  /** A snapshot of which pages hold their page lock; null when Web Locks cannot be read. */
+  pageLocks(): Promise<((pageInstanceId: string) => boolean) | null>
   isRuntimeAlive(runtimeId: string): Promise<boolean | null>
   /**
    * Positive evidence that a page was an earlier load of this tab and has
@@ -453,10 +453,10 @@ export function createPageIdentity(env: IdentityEnv): PageIdentity {
       const held = await heldLockNames()
       return held ? !held.has(names.pageLockPrefix + id) : false
     },
-    async holdsPageLock(id) {
-      if (id === pageInstanceId) return true
+    async pageLocks() {
       const held = await heldLockNames()
-      return held ? held.has(names.pageLockPrefix + id) : null
+      if (!held) return null
+      return (id) => id === pageInstanceId || held.has(names.pageLockPrefix + id)
     },
     async isRuntimeAlive(id) {
       if (settled && settled.runtimeId === id) return true

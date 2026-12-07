@@ -219,7 +219,7 @@ export function createEditorRecoveryRuntime(options: EditorRecoveryRuntimeOption
       store,
       pageInstanceId: identity.pageInstanceId,
       isPageAlive: (id: string) => identity.isPageAlive(id),
-      holdsPageLock: (id: string) => identity.holdsPageLock(id),
+      pageLocks: () => identity.pageLocks(),
       wasPageClosed: (id: string) => identity.wasPageClosed(id),
       definiteOnly,
     }

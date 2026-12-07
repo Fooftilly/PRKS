@@ -169,8 +169,8 @@ export interface MergeEnv {
   /** This page; its own key is never merged. */
   pageInstanceId: string
   isPageAlive(pageInstanceId: string): Promise<boolean | null>
-  /** Whether Web Locks show the page lock; null when they are unavailable. */
-  holdsPageLock?(pageInstanceId: string): Promise<boolean | null>
+  /** A snapshot of which pages hold their page lock; null when Web Locks cannot be read. */
+  pageLocks?(): Promise<((pageInstanceId: string) => boolean) | null>
   /**
    * Startup (false): a page whose liveness cannot be established (null) is
    * treated as dead, since such a key is almost always a previous load's.
@@ -259,8 +259,7 @@ async function mergeKey(env: MergeEnv, stored: StoredEmergency, payload: Emergen
 export async function mergeEmergencyEntries(env: MergeEnv): Promise<MergeReport[]> {
   const keys = readEmergencyKeys(env.storage, env.names)
   const reports: MergeReport[] = []
-  const first = keys[0]
-  const locks = first && env.holdsPageLock ? (await env.holdsPageLock(first.pageInstanceId)) !== null : false
+  const locks = env.pageLocks ? await env.pageLocks() : null
   if (!locks) {
     // Only a fresh ping can tell a busy page from a dead one, so ask each page right before its merge.
     for (const stored of keys) {
@@ -269,10 +268,12 @@ export async function mergeEmergencyEntries(env: MergeEnv): Promise<MergeReport[
     return reports
   }
   // A liveness check may wait out an unanswered ping, so the checks overlap;
-  // the lock snapshot right before each merge catches a page that came alive since.
+  // a fresh check right before each merge catches a page that came alive since.
   const verdicts = await Promise.all(keys.map((stored) => mergeable(env, stored)))
   for (const [i, stored] of keys.entries()) {
-    if (!verdicts[i] || (await env.holdsPageLock!(stored.pageInstanceId))) continue
+    if (!verdicts[i]) continue
+    const held = await env.pageLocks!()
+    if (held ? held(stored.pageInstanceId) : !(await mergeable(env, stored))) continue
     reports.push(await mergeKey(env, stored, stored.payload as EmergencyPayload))
   }
   return reports

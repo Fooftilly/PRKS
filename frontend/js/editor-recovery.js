@@ -912,14 +912,15 @@ var prksEditorRecovery = (function(exports) {
 	async function mergeEmergencyEntries(env) {
 		const keys = readEmergencyKeys(env.storage, env.names);
 		const reports = [];
-		const first = keys[0];
-		if (!(first && env.holdsPageLock ? await env.holdsPageLock(first.pageInstanceId) !== null : false)) {
+		if (!(env.pageLocks ? await env.pageLocks() : null)) {
 			for (const stored of keys) if (await mergeable(env, stored)) reports.push(await mergeKey(env, stored, stored.payload));
 			return reports;
 		}
 		const verdicts = await Promise.all(keys.map((stored) => mergeable(env, stored)));
 		for (const [i, stored] of keys.entries()) {
-			if (!verdicts[i] || await env.holdsPageLock(stored.pageInstanceId)) continue;
+			if (!verdicts[i]) continue;
+			const held = await env.pageLocks();
+			if (held ? held(stored.pageInstanceId) : !await mergeable(env, stored)) continue;
 			reports.push(await mergeKey(env, stored, stored.payload));
 		}
 		return reports;
@@ -1860,10 +1861,10 @@ var prksEditorRecovery = (function(exports) {
 				const held = await heldLockNames();
 				return held ? !held.has(names.pageLockPrefix + id) : false;
 			},
-			async holdsPageLock(id) {
-				if (id === pageInstanceId) return true;
+			async pageLocks() {
 				const held = await heldLockNames();
-				return held ? held.has(names.pageLockPrefix + id) : null;
+				if (!held) return null;
+				return (id) => id === pageInstanceId || held.has(names.pageLockPrefix + id);
 			},
 			async isRuntimeAlive(id) {
 				if (settled && settled.runtimeId === id) return true;
@@ -2953,7 +2954,7 @@ var prksEditorRecovery = (function(exports) {
 				store,
 				pageInstanceId: identity.pageInstanceId,
 				isPageAlive: (id) => identity.isPageAlive(id),
-				holdsPageLock: (id) => identity.holdsPageLock(id),
+				pageLocks: () => identity.pageLocks(),
 				wasPageClosed: (id) => identity.wasPageClosed(id),
 				definiteOnly
 			};

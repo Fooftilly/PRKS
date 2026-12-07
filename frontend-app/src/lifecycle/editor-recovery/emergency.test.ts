@@ -3,7 +3,8 @@ import { jsonEscapeExtra, mergeEmergencyEntries, planEmergency, readEmergencyKey
 import { EMERGENCY_BODY_CHARS, EMERGENCY_PAGE_CHARS, UNKNOWN_BASE, emergencyKeyOf, recoveryNames, reservationKeyOf, reservationValue, type EmergencyPayload } from './schema'
 import { createRecoveryStore, type EmergencyOutcome, type RecoveryStore } from './store'
 import { createFakeIdb } from './test-support/fake-idb'
-import { TEST_NAMES } from './test-support/fake-env'
+import { createFakeBrowser, TEST_NAMES } from './test-support/fake-env'
+import { createPageIdentity } from './identity'
 
 function memoryStorage(limitChars = Infinity): EmergencyStorage & { map: Map<string, string> } {
   const map = new Map<string, string>()
@@ -125,7 +126,7 @@ describe('mergeEmergencyEntries', () => {
     const merged = mergeEmergencyEntries({
       storage, names: TEST_NAMES, store, pageInstanceId: 'p-me',
       isPageAlive: (id) => { asked.push(id); return unanswered },
-      holdsPageLock: async () => false,
+      pageLocks: async () => () => false,
     })
     await Promise.resolve()
     expect(asked.sort()).toEqual(['p-a', 'p-b', 'p-c'])
@@ -149,7 +150,7 @@ describe('mergeEmergencyEntries', () => {
     await mergeEmergencyEntries({
       storage, names: TEST_NAMES, store, pageInstanceId: 'p-me',
       isPageAlive: async () => false,
-      holdsPageLock: async (id) => locked.has(id),
+      pageLocks: async () => (id) => locked.has(id),
     })
     expect(applied).toEqual(['p-a'])
     expect(storage.map.has(emergencyKeyOf(TEST_NAMES, 'p-b'))).toBe(true)
@@ -170,7 +171,7 @@ describe('mergeEmergencyEntries', () => {
     await mergeEmergencyEntries({
       storage, names: TEST_NAMES, store, pageInstanceId: 'p-me',
       isPageAlive: async (id) => answering.has(id),
-      holdsPageLock: async () => null,
+      pageLocks: async () => null,
     })
     expect(applied).toEqual(['p-a'])
     expect(storage.map.has(emergencyKeyOf(TEST_NAMES, 'p-b'))).toBe(true)
@@ -190,10 +191,55 @@ describe('mergeEmergencyEntries', () => {
         open--
         return id === 'p-a'
       },
-      holdsPageLock: async () => null,
+      pageLocks: async () => null,
     })
     expect(most).toBe(1)
     expect(applied.sort()).toEqual(['p-b', 'p-c'])
+  })
+
+  it('without Web Locks, scans one by one even when its own key comes first', async () => {
+    const browser = createFakeBrowser()
+    const me = { identity: createPageIdentity({ names: TEST_NAMES, sessionStorage: browser.sessionStorageWith(), locks: null, createChannel: browser.channelFor('me'), claimWaitMs: 30 }) }
+    await me.identity.claim()
+    const storage = memoryStorage()
+    for (const id of [me.identity.pageInstanceId, 'p-a', 'p-b']) writeEmergency(storage, emergencyKeyOf(TEST_NAMES, id), payload(id))
+    const { store, applied } = fakeStore()
+    let open = 0
+    let most = 0
+    await mergeEmergencyEntries({
+      storage, names: TEST_NAMES, store, pageInstanceId: me.identity.pageInstanceId,
+      isPageAlive: async (id) => {
+        most = Math.max(most, ++open)
+        await Promise.resolve()
+        open--
+        return id === 'p-a'
+      },
+      pageLocks: () => me.identity.pageLocks(),
+    })
+    expect(most).toBe(1)
+    expect(applied).toEqual(['p-b'])
+  })
+
+  it('asks a page again when the lock snapshot before its merge cannot be read', async () => {
+    const storage = memoryStorage()
+    for (const id of ['p-a', 'p-b']) writeEmergency(storage, emergencyKeyOf(TEST_NAMES, id), payload(id))
+    const answering = new Set<string>()
+    const applied: string[] = []
+    const store: Pick<RecoveryStore, 'applyEmergencyEntry'> = {
+      applyEmergencyEntry: async (p) => {
+        applied.push(p.pageInstanceId)
+        answering.add('p-b')
+        return 'written'
+      },
+    }
+    let snapshots = 0
+    await mergeEmergencyEntries({
+      storage, names: TEST_NAMES, store, pageInstanceId: 'p-me',
+      isPageAlive: async (id) => answering.has(id),
+      pageLocks: async () => (snapshots++ === 0 ? () => false : null),
+    })
+    expect(applied).toEqual(['p-a'])
+    expect(storage.map.has(emergencyKeyOf(TEST_NAMES, 'p-b'))).toBe(true)
   })
 
   it('on a re-scan, merges only a definite dead page that had settled its claim', async () => {

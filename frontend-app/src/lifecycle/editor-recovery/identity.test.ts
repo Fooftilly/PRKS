@@ -87,9 +87,10 @@ describe('runtime claim with Web Locks', () => {
     const b = page(browser, 'b', 'locks')
     const c = page(browser, 'c', 'channel')
     await Promise.all([a.identity.claim(), b.identity.claim(), c.identity.claim()])
-    expect(await b.identity.holdsPageLock(a.identity.pageInstanceId)).toBe(true)
-    expect(await b.identity.holdsPageLock(c.identity.pageInstanceId)).toBe(false)
-    expect(await c.identity.holdsPageLock(b.identity.pageInstanceId)).toBeNull()
+    const held = await b.identity.pageLocks()
+    expect(held?.(a.identity.pageInstanceId)).toBe(true)
+    expect(held?.(c.identity.pageInstanceId)).toBe(false)
+    expect(await c.identity.pageLocks()).toBeNull()
   })
 })
 
