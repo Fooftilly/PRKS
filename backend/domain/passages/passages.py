@@ -1,0 +1,202 @@
+"""Passages: the store (#50; ``docs/passages.md``).
+
+**Identity.** The request names the Asset. The Work, the Manifestation and
+``source_sha256`` come from the Asset's row in the create transaction, never
+from the request. The captured page labels are what the Asset shows when
+the server captures. No statement here changes a Passage's Asset.
+
+**Replaced files.** A PDF replacement (``objects.replace``) puts another
+document into the same Asset. A Passage keeps what it captured and reads
+``source_state`` ``replaced``: its hash is no longer the Asset's
+``ingest_sha256``, so its pages and geometry describe bytes the Asset no
+longer holds.
+
+**Locks.** A create holds the Asset row ``FOR SHARE``: its state, its hash
+and the count of its Passages stay true until COMMIT. An edit and a delete
+hold the Passage row.
+
+**Revisions.** ``revision`` starts at 0 and advances by one on every change
+of ``title``. An edit names the revision its form opened on; any other is
+``revision_conflict`` (409).
+"""
+
+from __future__ import annotations
+
+from typing import Any, LiteralString, Optional
+
+from psycopg.types.json import Jsonb
+
+from backend.domain.identity.library_scope import LibraryScope
+from backend.domain.passages import rules
+from backend.domain.passages.rules import PassageError
+
+NOT_FOUND = ("not_found", "Passage not found.", 404)
+SOURCE_NOT_FOUND = ("source_not_found", "The file of this Passage was not found.", 404)
+SOURCE_UNAVAILABLE = ("source_unavailable", "A Passage needs a stored file that is not in the trash.", 409)
+CORRECTED_NOT_FOUND = ("corrected_passage_not_found", "The Passage to correct is not on this file.", 404)
+ANNOTATION_NOT_FOUND = ("annotation_not_found", "The annotation is not on this file.", 404)
+SOURCE_UNREADABLE = ("source_unreadable", "This file cannot be read as a PDF.", 409)
+TOO_MANY = ("too_many_passages", "This file has too many Passages.", 409)
+CHANGED_ELSEWHERE = ("revision_conflict",
+                     "This Passage changed in another tab or on another device after you started editing.", 409)
+
+_ASSET_SQL: LiteralString = """
+SELECT id, work_id, kind, state, ingest_sha256
+FROM prks.assets WHERE library_id = %(library_id)s AND id = %(asset_id)s FOR SHARE
+"""
+_COUNT_SQL: LiteralString = (
+    "SELECT count(*) AS n FROM prks.passages WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s"
+)
+_ON_ASSET_SQL: LiteralString = """
+SELECT 1 FROM prks.passages
+WHERE library_id = %(library_id)s AND id = %(passage_id)s AND asset_id = %(asset_id)s FOR KEY SHARE
+"""
+_ANNOTATION_SQL: LiteralString = """
+SELECT 1 FROM prks.annotations
+WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s AND id = %(annotation_id)s FOR KEY SHARE
+"""
+_INSERT_SQL: LiteralString = """
+INSERT INTO prks.passages (library_id, id, asset_id, work_id, source_sha256, page_index_start, page_index_end,
+                           page_label_start, page_label_end, quote, prefix, suffix, geometry, capture_method,
+                           capture_detail, annotation_id, corrects_passage_id, title)
+VALUES (%(library_id)s, %(passage_id)s, %(asset_id)s, %(work_id)s, %(source_sha256)s, %(page_index_start)s,
+        %(page_index_end)s, %(page_label_start)s, %(page_label_end)s, %(quote)s, %(prefix)s, %(suffix)s,
+        %(geometry)s, %(capture_method)s, %(capture_detail)s, %(annotation_id)s, %(corrects_passage_id)s, %(title)s)
+"""
+_COLUMNS: LiteralString = """
+SELECT p.id, p.work_id, a.manifestation_id, p.asset_id, a.state AS asset_state, p.source_sha256,
+       CASE WHEN p.source_sha256 IS NOT DISTINCT FROM a.ingest_sha256 THEN 'current' ELSE 'replaced' END
+         AS source_state,
+       p.page_index_start, p.page_index_end, p.page_label_start, p.page_label_end,
+       p.quote, p.prefix, p.suffix, p.geometry, p.capture_method, p.capture_detail,
+       p.annotation_id, p.corrects_passage_id,
+       COALESCE((SELECT array_agg(c.id ORDER BY c.created_at, c.id COLLATE "C") FROM prks.passages c
+                 WHERE c.library_id = p.library_id AND c.corrects_passage_id = p.id), '{}') AS corrected_by,
+       p.title, p.revision,
+       to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS created_at,
+       to_char(p.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS updated_at
+FROM prks.passages p
+JOIN prks.assets a ON a.library_id = p.library_id AND a.id = p.asset_id
+WHERE p.library_id = %(library_id)s
+"""
+_ROW_SQL: LiteralString = _COLUMNS + " AND p.id = %(passage_id)s"
+_OF_WORK_SQL: LiteralString = _COLUMNS + """ AND p.work_id = %(work_id)s
+ORDER BY p.asset_id COLLATE "C", p.page_index_start, p.created_at, p.id COLLATE "C"
+"""
+_WORK_SQL: LiteralString = "SELECT 1 FROM prks.works WHERE library_id = %(library_id)s AND id = %(work_id)s"
+_LOCK_SQL: LiteralString = """
+SELECT title, revision FROM prks.passages
+WHERE library_id = %(library_id)s AND id = %(passage_id)s FOR UPDATE
+"""
+_UPDATE_SQL: LiteralString = """
+UPDATE prks.passages SET title = %(title)s, revision = revision + 1, updated_at = now()
+WHERE library_id = %(library_id)s AND id = %(passage_id)s
+"""
+_DELETE_SQL: LiteralString = (
+    "DELETE FROM prks.passages WHERE library_id = %(library_id)s AND id = %(passage_id)s"
+)
+
+
+def refuse(rule: tuple[str, str, int]) -> PassageError:
+    return PassageError(*rule)
+
+
+def usable(entity_id: Any) -> bool:
+    # PostgreSQL text cannot hold NUL; no stored id does.
+    return isinstance(entity_id, str) and bool(entity_id) and "\x00" not in entity_id
+
+
+def _plain(found: Any) -> dict[str, Any]:
+    item = dict(found)
+    item["corrected_by"] = list(item["corrected_by"])
+    return item
+
+
+def row(scope: LibraryScope, passage_id: str) -> Optional[dict[str, Any]]:
+    if not usable(passage_id):
+        return None
+    found = scope.execute(_ROW_SQL, {"passage_id": passage_id}).fetchone()
+    return None if found is None else _plain(found)
+
+
+def row_or_refuse(scope: LibraryScope, passage_id: str) -> dict[str, Any]:
+    item = row(scope, passage_id)
+    if item is None:
+        raise refuse(NOT_FOUND)
+    return item
+
+
+def of_work(scope: LibraryScope, work_id: str) -> Optional[list[dict[str, Any]]]:
+    """The Passages on every file of the Work, by file and page; None when the Work is absent."""
+    if not usable(work_id) or scope.execute(_WORK_SQL, {"work_id": work_id}).fetchone() is None:
+        return None
+    return [_plain(found) for found in scope.execute(_OF_WORK_SQL, {"work_id": work_id})]
+
+
+def create(scope: LibraryScope, passage_id: str, body: dict[str, Any],
+           pages: Optional[tuple[int, list[str]]]) -> dict[str, Any]:
+    """Capture a Passage on the Asset ``body`` names; the stored Passage.
+
+    ``pages`` is the Asset's page count and the label each page shows, or
+    None when its file cannot be read as a PDF.
+    """
+    asset_id = body.get("asset_id")
+    quote = rules.quote(body.get("quote"))
+    prefix = rules.context(body.get("prefix", ""), field="prefix")
+    suffix = rules.context(body.get("suffix", ""), field="suffix")
+    title = rules.title(body.get("title", ""))
+    method, detail = rules.capture(body.get("capture_method"), body.get("capture_detail", {}))
+    asset = scope.execute(_ASSET_SQL, {"asset_id": asset_id}).fetchone() if usable(asset_id) else None
+    if asset is None:
+        raise refuse(SOURCE_NOT_FOUND)
+    if asset["kind"] != "managed_file" or asset["state"] != "active":
+        raise refuse(SOURCE_UNAVAILABLE)
+    if pages is None:
+        raise refuse(SOURCE_UNREADABLE)
+    page_count, labels = pages
+    first, last = rules.pages(body.get("page_index_start"), body.get("page_index_end"), page_count)
+    geometry = rules.geometry(body.get("geometry"), first, last)
+    corrects, annotation = body.get("corrects_passage_id"), body.get("annotation_id")
+    if corrects is not None and (not usable(corrects) or scope.execute(
+            _ON_ASSET_SQL, {"passage_id": corrects, "asset_id": asset_id}).fetchone() is None):
+        raise refuse(CORRECTED_NOT_FOUND)
+    if annotation is not None and (not usable(annotation) or scope.execute(
+            _ANNOTATION_SQL, {"annotation_id": annotation, "asset_id": asset_id}).fetchone() is None):
+        raise refuse(ANNOTATION_NOT_FOUND)
+    count = scope.execute(_COUNT_SQL, {"asset_id": asset_id}).fetchone()
+    assert count is not None
+    if int(count["n"]) >= rules.PASSAGES_PER_ASSET_MAX:
+        raise refuse(TOO_MANY)
+    scope.execute(_INSERT_SQL, {
+        "passage_id": passage_id, "asset_id": asset_id, "work_id": asset["work_id"],
+        "source_sha256": asset["ingest_sha256"], "page_index_start": first, "page_index_end": last,
+        "page_label_start": labels[first], "page_label_end": labels[last],
+        "quote": quote, "prefix": prefix, "suffix": suffix, "geometry": Jsonb(geometry),
+        "capture_method": method, "capture_detail": Jsonb(detail), "annotation_id": annotation,
+        "corrects_passage_id": corrects, "title": title,
+    })
+    return row_or_refuse(scope, passage_id)
+
+
+def update(scope: LibraryScope, passage_id: str, base_revision: Any, fields: dict[str, Any]) -> dict[str, Any]:
+    """Change ``title`` on the revision the editor opened; the stored Passage."""
+    base = rules.base_revision(base_revision)
+    if "title" not in fields:
+        raise PassageError("nothing_to_update", "Nothing to update.")
+    title = rules.title(fields["title"])
+    held = scope.execute(_LOCK_SQL, {"passage_id": passage_id}).fetchone() if usable(passage_id) else None
+    if held is None:
+        raise refuse(NOT_FOUND)
+    if base != int(held["revision"]):
+        raise refuse(CHANGED_ELSEWHERE)
+    if title != held["title"]:
+        scope.execute(_UPDATE_SQL, {"passage_id": passage_id, "title": title})
+    return row_or_refuse(scope, passage_id)
+
+
+def delete(scope: LibraryScope, passage_id: str) -> None:
+    """Delete the Passage; a Passage that corrects it stays and names nothing."""
+    held = scope.execute(_LOCK_SQL, {"passage_id": passage_id}).fetchone() if usable(passage_id) else None
+    if held is None:
+        raise refuse(NOT_FOUND)
+    scope.execute(_DELETE_SQL, {"passage_id": passage_id})

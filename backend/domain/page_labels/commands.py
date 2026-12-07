@@ -119,6 +119,35 @@ def _answer(asset: store.Asset, labels: Optional[store.Labels], native: Optional
     }
 
 
+def of_asset(db: Database, ctx: RequestContext, storage: StorageBackend,
+             asset_id: str) -> Optional[tuple[int, list[str]]]:
+    """One Asset's page count and the label each page shows, by page index.
+
+    None when the Asset is absent or its file cannot be read as a PDF.
+    """
+    def seen(scope: LibraryScope) -> tuple[Optional[store.Asset], Optional[store.Labels]]:
+        asset = store.read_asset(scope, asset_id)
+        return asset, None if asset is None else store.read_labels(scope, asset_id)
+
+    for last in (False, True):
+        asset, labels = library_query(db, ctx, seen)
+        if asset is None:
+            return None
+        native = None
+        if labels is None or not labels.native_current(asset):
+            try:
+                native = _native(storage, asset)
+            except StorageObjectError:
+                if last:
+                    raise
+                continue
+        answer = _answer(asset, labels, native)
+        if answer["page_count"] is None:
+            return None
+        return answer["page_count"], rules.labels(rules.parse(answer["ranges"]), answer["page_count"])
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
 def read(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: str) -> dict[str, Any]:
     """What the Work's PDF shows as page labels; raises :class:`NotFound`."""
     seen, native = _seen_with_native(db, ctx, storage, work_id, Capability.READ_LIBRARY)

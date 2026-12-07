@@ -308,6 +308,8 @@ _ROLE = {"person_id": "@person", "role_type": "Author"}
 _LINK_ROLE = _link("POST", "/api/roles", {**_ROLE, "work_id": "@work"})
 _LINK_TAG = _link("POST", "/api/works/@work/tags", {"tag_id": "@tag"})
 _SOURCE = {"work_id": "@work", "manifestation_id": "@work.version", "pages": ""}
+_PASSAGE = {"page_index_start": 0, "page_index_end": 0, "quote": "Xlib quote", "capture_method": "pdf_text",
+            "geometry": [{"page_index": 0, "rects": [[10, 10, 90, 20]]}]}
 _POSITION_TARGET = {"type": "position", "id": "@position", "verdict_id": "supports"}
 _ARGUMENT_TARGET = {"type": "argument", "id": "@argument2", "verdict_id": "opposes"}
 
@@ -433,6 +435,11 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
         path={"project_id": "@link.project", "link_id": "@link"}, body={"base_revision": 0, "note": "Edited"}),
     "DELETE /api/projects/{project_id}/links/{link_id}": Case(
         path={"project_id": "@link.project", "link_id": "@link"}),
+    "GET /api/works/{work_id}/passages": Case(path={"work_id": "@passage.work"}, shows="@passage"),
+    "GET /api/passages/{passage_id}": Case(path={"passage_id": "@passage"}),
+    "PATCH /api/passages/{passage_id}": Case(path={"passage_id": "@passage"},
+                                             body={"base_revision": 0, "title": "Edited"}),
+    "DELETE /api/passages/{passage_id}": Case(path={"passage_id": "@passage"}),
     **_state("citation-styles", "style_id", "style", ""),
     "DELETE /api/citation-styles/{style_id}": Case(path={"style_id": "@style"}),
     "POST /api/processing-items/import": Case(body={"item_ids": ["@item"]}),
@@ -492,6 +499,9 @@ CASES.update({
              body={"base_revision": 0, "statement": "Edited"}),
         Case(path={"project_id": "@question.project", "question_id": "@question"},
              body={"base_revision": 0, "parent_question_id": "@question.sibling"})),
+    "POST /api/passages": (
+        Case(body={**_PASSAGE, "asset_id": "@pdfwork.asset", "annotation_id": "@pdfwork.annotation"}, ok=(201,)),
+        Case(body={**_PASSAGE, "asset_id": "@passage.asset", "corrects_passage_id": "@passage"}, ok=(201,))),
     "POST /api/projects/{project_id}/links": tuple(
         Case(path={"project_id": "@project"}, body={"target": {"type": kind, "id": f"@{kind}"}}, ok=(201,))
         for kind in project_rules.TARGET_TYPES
@@ -578,6 +588,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "path.playlist_id": (200, "removed"),
         "path.work_id": (200, "removed"),
     },
+    "DELETE /api/passages/{passage_id}": {"path.passage_id": (404, "not_found")},
     "DELETE /api/positions/{position_id}": {"path.position_id": (404, "not_found")},
     "DELETE /api/processing-items/{item_id}": {"path.item_id": (404, "ENTITY_NOT_FOUND")},
     "DELETE /api/projects/{project_id}": {"path.project_id": (404, "not_found")},
@@ -589,8 +600,10 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "path.project_id": (404, "not_found"),
         "path.question_id": (404, "question_not_found"),
     },
+    "GET /api/passages/{passage_id}": {"path.passage_id": (404, "not_found")},
     "GET /api/projects/references": {"query.id": (200, None)},
     "GET /api/projects/{project_id}": {"path.project_id": (404, "not_found")},
+    "PATCH /api/passages/{passage_id}": {"path.passage_id": (404, "not_found")},
     "PATCH /api/projects/{project_id}": {"path.project_id": (404, "not_found")},
     "PATCH /api/projects/{project_id}/links/{link_id}": {
         "path.link_id": (404, "link_not_found"),
@@ -600,6 +613,11 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "body.parent_question_id": (400, "parent_not_found"),
         "path.project_id": (404, "not_found"),
         "path.question_id": (404, "question_not_found"),
+    },
+    "POST /api/passages": {
+        "body.annotation_id": (404, "annotation_not_found"),
+        "body.asset_id": (404, "source_not_found"),
+        "body.corrects_passage_id": (404, "corrected_passage_not_found"),
     },
     "POST /api/projects/{project_id}/links": {
         **{f"body.target.id({kind})": (404, "target_not_found") for kind in project_rules.TARGET_TYPES},
@@ -671,6 +689,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/works/{work_id}": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/annotations": {"path.work_id": (200, None)},
     "GET /api/works/{work_id}/annotations-snapshot": {"path.work_id": (404, "Work not found")},
+    "GET /api/works/{work_id}/passages": {"path.work_id": (404, "not_found")},
     "GET /api/works/{work_id}/annotations-state": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/folder-state": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/metadata-state": {"path.work_id": (404, "Work not found")},
@@ -833,7 +852,7 @@ _WORLD: tuple[tuple[str, str, Any], ...] = (
                                                                          "manifestation_id": None}]}),
     ("PUT", "/api/arguments/@argument/targets", {"targets": [_POSITION_TARGET]}),
 )
-_WORLD_KINDS = ("video", "portrait", "view", "style", "item", "backup", "work", "link")
+_WORLD_KINDS = ("video", "portrait", "view", "style", "item", "backup", "work", "link", "passage")
 
 
 # Kinds one POST makes: the route and the body for a name.
@@ -968,6 +987,13 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
         links = self.ok(side, "POST", f"/api/projects/{made['project']}/links", {
             "target": {"type": "person", "id": made["person"]}, "note": f"{made['name']} note"})["links"]
         made["id"] = links[0]["id"]
+
+    def _make_passage(self, side: str, made: dict[str, Any]) -> None:
+        """A Passage on the file of a new Work, titled with the name."""
+        work = self.make(side, "pdfwork")
+        made["work"], made["asset"] = work["id"], work["asset"]
+        made["id"] = self.ok(side, "POST", "/api/passages", {
+            **_PASSAGE, "asset_id": work["asset"], "quote": f"{made['name']} quote", "title": made["name"]})["id"]
 
     def _make_video(self, side: str, made: dict[str, Any]) -> None:
         made["thumb"] = f"https://thumbs.invalid/{uuid.uuid4().hex}.jpg"

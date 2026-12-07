@@ -104,6 +104,8 @@ BACKUP_CONTENT_TABLES: tuple[str, ...] = (
     "prks.research_projects",
     "prks.research_questions",
     "prks.research_project_links",
+    # Passages (190_passages.sql).
+    "prks.passages",
     # Processing queue (160_processing.sql, §11.5): ordinary content rows.
     "prks.processing_items",
     "prks.processing_item_drafts",

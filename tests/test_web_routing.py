@@ -108,6 +108,7 @@ _UNPROTECTED = frozenset({
 _KEYED = frozenset({
     "POST /api/works", "POST /api/works/import", "POST /api/works/{work_id}/merge",
     "POST /api/persons/{person_id}/merge", "POST /api/projects", "POST /api/projects/{project_id}/questions",
+    "POST /api/passages",
 })
 
 

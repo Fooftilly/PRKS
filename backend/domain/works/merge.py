@@ -148,6 +148,9 @@ RELATIONSHIPS: tuple[Relationship, ...] = (
     # Nothing to do: page labels belong to the file and follow the Asset.
     Relationship("asset_page_labels", "asset_page_labels_asset_fkey", "assets", Disposition.FOLLOWS,
                  OnSourceDelete.NOT_REACHED, "#446", peer=False),
+    # Nothing to do: a Passage quotes one file and follows the Asset.
+    Relationship("passages", "passages_asset_fkey", "assets", Disposition.FOLLOWS,
+                 OnSourceDelete.NOT_REACHED, "#50", peer=False),
     # An import's provenance: the Work a Processing item became (§11.5).
     Relationship("processing_items", "processing_items_imported_work_fkey", "works", Disposition.MOVED,
                  OnSourceDelete.SET_NULL, "L-PR-1", peer=True),

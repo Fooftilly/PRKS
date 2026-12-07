@@ -1,0 +1,293 @@
+"""Passages on PostgreSQL (#50).
+
+A Passage through the served routes: what the server derives from the Asset,
+what it refuses, and what stays as captured through a title edit, a
+correction, an annotation delete, a page-label change, a rewrite of the
+working bytes, a PDF replacement, a Work merge and a Work delete.
+``test_restore_round_trip`` carries Passages through a backup.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Optional
+
+from backend.domain.annotations import annotation_commands
+from backend.domain.identity.authorization import AccessRefused
+from backend.domain.passages import commands as passage_commands
+from backend.domain.passages import rules
+from backend.domain.request_outcomes import RequestKeyReused
+from backend.domain.works import work_commands
+from tests.pg.test_annotations import HIGHLIGHT
+from tests.pg.test_annotations_materialize import writing
+from tests.pg.test_page_labels import ROMAN, PageLabelTestCase, native, pdf
+from tests.request_keys import test_key
+from tests.route_calls import call_route
+
+_MISSING = "PS-" + "0" * 32
+_SOURCE = ("asset_id", "source_sha256", "page_index_start", "page_index_end", "page_label_start",
+           "page_label_end", "quote", "prefix", "suffix", "geometry", "capture_method", "capture_detail")
+
+
+def marks(*pages: int) -> list[dict[str, Any]]:
+    return [{"page_index": page, "rects": [[40, 45, 120, 65]]} for page in pages]
+
+
+class PassageTestCase(PageLabelTestCase):
+    def call(self, method: str, target: str, body: Any = None, request_key: Optional[str] = None) -> tuple[int, Any]:
+        return call_route(self.library, method, target, body, request_key=request_key)
+
+    def ok(self, method: str, target: str, body: Any = None, status: int = 200) -> Any:
+        got, answer = self.call(method, target, body)
+        self.assertEqual(got, status, answer)
+        return answer
+
+    def refused(self, status: int, code: str, method: str, target: str, body: Any = None) -> None:
+        got, answer = self.call(method, target, body)
+        self.assertEqual((got, answer.get("code")), (status, code), answer)
+
+    def book(self) -> tuple[str, str]:
+        """``(work_id, asset_id)`` of a seven-page PDF: ``i``-``iii``, then ``1``-``4``."""
+        work_id = self.add(pdf(7, native((0, "r", "", 1), (3, "D", "", 1))))
+        return work_id, self.asset(work_id)["id"]
+
+    def body(self, asset_id: str, first: int = 3, last: Optional[int] = None, **more: Any) -> dict[str, Any]:
+        last = first if last is None else last
+        return {"asset_id": asset_id, "page_index_start": first, "page_index_end": last,
+                "quote": "page 3", "geometry": marks(*sorted({first, last})), "capture_method": "pdf_text", **more}
+
+    def capture(self, asset_id: str, first: int = 3, last: Optional[int] = None, **more: Any) -> dict[str, Any]:
+        return self.ok("POST", "/api/passages", self.body(asset_id, first, last, **more), 201)
+
+    def read(self, passage_id: str) -> dict[str, Any]:
+        return self.ok("GET", f"/api/passages/{passage_id}")
+
+    def ingested(self, asset_id: str) -> str:
+        return self.sql("SELECT ingest_sha256 FROM prks.assets WHERE id = %s", (asset_id,))[0]["ingest_sha256"]
+
+    def source(self, passage: dict[str, Any]) -> dict[str, Any]:
+        return {name: passage[name] for name in _SOURCE}
+
+
+class CaptureTests(PassageTestCase):
+    def test_the_server_derives_the_source_identity_and_the_labels(self) -> None:
+        work_id, asset_id = self.book()
+        made = self.capture(asset_id, 2, 3, quote="  page 2\npage 3 ", prefix="before ", suffix=" after",
+                            title="  The   turn ", work_id="W-" + "F" * 32, manifestation_id="MF-" + "F" * 32,
+                            source_sha256="0" * 64, page_label_start="99")
+        self.assertRegex(made["id"], r"^PS-[0-9A-F]{32}$")
+        (manifestation,) = self.sql("SELECT manifestation_id AS id FROM prks.assets WHERE id = %s", (asset_id,))
+        self.assertEqual(
+            {name: made[name] for name in ("work_id", "manifestation_id", "asset_id", "asset_state",
+                                           "source_sha256", "source_state")},
+            {"work_id": work_id, "manifestation_id": manifestation["id"], "asset_id": asset_id,
+             "asset_state": "active", "source_sha256": self.ingested(asset_id), "source_state": "current"})
+        self.assertEqual((made["page_label_start"], made["page_label_end"], made["current_page_label_start"],
+                          made["current_page_label_end"]), ("iii", "1", "iii", "1"))
+        self.assertEqual((made["quote"], made["prefix"], made["suffix"], made["title"]),
+                         ("  page 2\npage 3 ", "before ", " after", "The turn"))
+        self.assertEqual(made["geometry"], [{"page_index": 2, "rects": [[40.0, 45.0, 120.0, 65.0]]},
+                                            {"page_index": 3, "rects": [[40.0, 45.0, 120.0, 65.0]]}])
+        self.assertEqual((made["capture_method"], made["capture_detail"], made["annotation_id"],
+                          made["corrects_passage_id"], made["corrected_by"], made["revision"]),
+                         ("pdf_text", {}, None, None, [], 0))
+        self.assertEqual(self.read(made["id"]), made)
+        self.assertEqual(self.ok("GET", f"/api/works/{work_id}/passages"), [made])
+        self.assertIsNone(self.row(work_id), "a capture stores no label row")
+
+    def test_passages_of_a_work_are_listed_by_file_and_page(self) -> None:
+        work_id, asset_id = self.book()
+        late, early = self.capture(asset_id, 5), self.capture(asset_id, 0, capture_method="transcription")
+        self.assertEqual([item["id"] for item in self.ok("GET", f"/api/works/{work_id}/passages")],
+                         [early["id"], late["id"]])
+        self.assertEqual(early["capture_method"], "transcription")
+        self.assertEqual(self.ok("GET", f"/api/works/{self.add(pdf(2), 'other.pdf')}/passages"), [])
+        self.refused(404, "not_found", "GET", "/api/works/W-" + "0" * 32 + "/passages")
+        self.refused(404, "not_found", "GET", f"/api/passages/{_MISSING}")
+
+    def test_the_same_request_key_answers_the_first_capture(self) -> None:
+        _work_id, asset_id = self.book()
+        key = "5f0c8d0e-0000-4000-8000-000000000001"
+        status, first = self.call("POST", "/api/passages", self.body(asset_id), request_key=key)
+        again = self.call("POST", "/api/passages", self.body(asset_id), request_key=key)
+        self.assertEqual((status, again[1]["id"]), (201, first["id"]))
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.passages")[0]["n"], 1)
+        with self.assertRaises(RequestKeyReused):
+            self.call("POST", "/api/passages", self.body(asset_id, 4), request_key=key)
+
+    def test_a_capture_is_refused_for_a_source_it_cannot_anchor(self) -> None:
+        work_id, asset_id = self.book()
+        self.refused(404, "source_not_found", "POST", "/api/passages", self.body("AS-" + "0" * 32))
+        self.refused(404, "source_not_found", "POST", "/api/passages", self.body("not an id\x00"))
+        broken = self.asset(self.add(b"%PDF-1.4\nnot really a document", "broken.pdf"))["id"]
+        self.refused(409, "source_unreadable", "POST", "/api/passages", self.body(broken, 0))
+        self.sql("UPDATE prks.assets SET state = 'trashed' WHERE id = %s", (asset_id,))
+        self.refused(409, "source_unavailable", "POST", "/api/passages", self.body(asset_id))
+        self.sql("UPDATE prks.assets SET state = 'active' WHERE id = %s", (asset_id,))
+        self.assertEqual(self.ok("GET", f"/api/works/{work_id}/passages"), [])
+
+    def test_pages_geometry_text_and_capture_method_are_checked(self) -> None:
+        _work_id, asset_id = self.book()
+        cases: list[tuple[int, str, dict[str, Any]]] = [
+            (400, "page_out_of_range", self.body(asset_id, 7)),
+            (400, "page_out_of_range", self.body(asset_id, 6, 7)),
+            (400, "invalid_pages", self.body(asset_id, 3, 2, geometry=marks(2, 3))),
+            (400, "invalid_pages", self.body(asset_id, -1, 0, geometry=marks(0))),
+            (400, "invalid_geometry", self.body(asset_id, geometry=[])),
+            (400, "invalid_geometry", self.body(asset_id, geometry=marks(4))),
+            (400, "invalid_geometry", self.body(asset_id, 2, 4, geometry=marks(2, 3))),
+            (400, "invalid_geometry", self.body(asset_id, 2, 3, geometry=marks(3, 2))),
+            (400, "invalid_geometry", self.body(asset_id, geometry=[{"page_index": 3, "rects": []}])),
+            (400, "invalid_geometry", self.body(asset_id, geometry=[{"page_index": 3, "rects": [[5, 5, 5, 9]]}])),
+            (400, "invalid_geometry", self.body(asset_id, geometry=[{"page_index": 3, "rects": [[0, 0, 1e7, 9]]}])),
+            (400, "invalid_geometry", self.body(asset_id, geometry=[
+                {"page_index": 3, "rects": [[0, 0, 1, 1]] * (rules.RECTS_MAX + 1)}])),
+            (400, "invalid_quote", self.body(asset_id, quote=" \n ")),
+            (400, "invalid_quote", self.body(asset_id, quote="x" * (rules.QUOTE_MAX + 1))),
+            (400, "invalid_quote", self.body(asset_id, quote="a\x00b")),
+            (400, "invalid_prefix", self.body(asset_id, prefix="x" * (rules.CONTEXT_MAX + 1))),
+            (400, "invalid_suffix", self.body(asset_id, suffix="a\x07")),
+            (400, "invalid_title", self.body(asset_id, title="x" * (rules.TITLE_MAX + 1))),
+            (400, "invalid_capture_method", self.body(asset_id, capture_method="guess")),
+            (400, "capture_method_unavailable", self.body(asset_id, capture_method="ocr")),
+            (400, "invalid_capture_detail", self.body(asset_id, capture_detail={"engine": "x"})),
+        ]
+        for status, code, body in cases:
+            with self.subTest(code=code, body={k: v for k, v in body.items() if k != "quote"}):
+                self.refused(status, code, "POST", "/api/passages", body)
+        for body in ({k: v for k, v in self.body(asset_id).items() if k != "quote"},
+                     self.body(asset_id, page_index_start="3"),
+                     self.body(asset_id, geometry=[{"page_index": 3, "rects": [[0, 0, 1, 1]], "more": 1}])):
+            self.assertEqual(self.call("POST", "/api/passages", body)[0], 400)
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.passages")[0]["n"], 0)
+        self.assertEqual(self.capture(asset_id, quote="x" * rules.QUOTE_MAX)["quote"], "x" * rules.QUOTE_MAX)
+
+    def test_a_file_holds_a_bounded_number_of_passages(self) -> None:
+        _work_id, asset_id = self.book()
+        self.capture(asset_id)
+        old, rules.PASSAGES_PER_ASSET_MAX = rules.PASSAGES_PER_ASSET_MAX, 1
+        self.addCleanup(setattr, rules, "PASSAGES_PER_ASSET_MAX", old)
+        self.refused(409, "too_many_passages", "POST", "/api/passages", self.body(asset_id))
+
+    def test_another_library_and_a_reader_change_nothing(self) -> None:
+        _work_id, asset_id = self.book()
+        made = self.capture(asset_id)
+        reader = self.member_context("reader")
+        self.assertEqual(passage_commands.detail(self.db, reader, self.objects, made["id"])["id"], made["id"])
+        with self.assertRaises(AccessRefused):
+            passage_commands.update(self.db, reader, self.objects, made["id"], 0, {"title": "x"})
+        with self.assertRaises(AccessRefused):
+            passage_commands.delete(self.db, reader, made["id"])
+        with self.assertRaises(AccessRefused):
+            passage_commands.create(self.db, reader, self.objects, self.body(asset_id),
+                                    test_key("POST /api/passages"))
+
+
+class EditTests(PassageTestCase):
+    def test_only_the_title_changes_and_only_on_the_revision_read(self) -> None:
+        _work_id, asset_id = self.book()
+        made = self.capture(asset_id)
+        target = f"/api/passages/{made['id']}"
+        named = self.ok("PATCH", target, {"base_revision": 0, "title": " Key   passage ", "quote": "Other words",
+                                          "page_index_start": 0, "asset_id": "AS-" + "0" * 32})
+        self.assertEqual((named["title"], named["revision"]), ("Key passage", 1))
+        self.assertEqual(self.source(named), self.source(made))
+        self.refused(409, "revision_conflict", "PATCH", target, {"base_revision": 0, "title": "Stale"})
+        self.assertEqual(self.ok("PATCH", target, {"base_revision": 1, "title": "Key passage"})["revision"], 1)
+        self.refused(400, "nothing_to_update", "PATCH", target, {"base_revision": 1})
+        self.refused(400, "invalid_title", "PATCH", target, {"base_revision": 1, "title": "x" * 241})
+        self.refused(404, "not_found", "PATCH", f"/api/passages/{_MISSING}", {"base_revision": 0, "title": "x"})
+        self.assertEqual(self.ok("DELETE", target), {"status": "deleted"})
+        self.refused(404, "not_found", "DELETE", target)
+        self.refused(404, "not_found", "GET", target)
+
+    def test_a_correction_is_a_new_passage_on_the_same_file(self) -> None:
+        _work_id, asset_id = self.book()
+        wrong = self.capture(asset_id, quote="pgae 3")
+        right = self.capture(asset_id, corrects_passage_id=wrong["id"])
+        self.assertEqual(right["corrects_passage_id"], wrong["id"])
+        kept = self.read(wrong["id"])
+        self.assertEqual((kept["quote"], kept["corrected_by"], kept["revision"]), ("pgae 3", [right["id"]], 0))
+
+        other = self.asset(self.add(pdf(4), "other.pdf"))["id"]
+        self.refused(404, "corrected_passage_not_found", "POST", "/api/passages",
+                     self.body(other, corrects_passage_id=wrong["id"]))
+        self.refused(404, "corrected_passage_not_found", "POST", "/api/passages",
+                     self.body(asset_id, corrects_passage_id=_MISSING))
+
+        self.ok("DELETE", f"/api/passages/{wrong['id']}")
+        after = self.read(right["id"])
+        self.assertIsNone(after["corrects_passage_id"])
+        self.assertEqual(self.source(after), self.source(right))
+
+
+class SourceChangeTests(PassageTestCase):
+    def test_deleting_the_annotation_it_came_from_keeps_the_passage(self) -> None:
+        work_id, asset_id = self.book()
+        self.assertEqual(self.create(work_id, HIGHLIGHT)[0], 200)
+        made = self.capture(asset_id, annotation_id=HIGHLIGHT["id"])
+        self.assertEqual(made["annotation_id"], HIGHLIGHT["id"])
+        self.refused(404, "annotation_not_found", "POST", "/api/passages", self.body(asset_id, annotation_id="gone"))
+        self.assertEqual(self.send(self.op("DELETE_PDF_ANNOTATION", work_id, HIGHLIGHT, 0))[0], 200)
+        after = self.read(made["id"])
+        self.assertIsNone(after["annotation_id"])
+        self.assertEqual(self.source(after), self.source(made))
+
+    def test_new_page_labels_show_beside_the_labels_captured(self) -> None:
+        work_id, asset_id = self.book()
+        made = self.capture(asset_id, 2, 3)
+        self.save(work_id, [{"page_index": 0, "style": "decimal", "prefix": "A-", "first_number": 10}])
+        after = self.read(made["id"])
+        self.assertEqual((after["page_label_start"], after["page_label_end"]), ("iii", "1"))
+        self.assertEqual((after["current_page_label_start"], after["current_page_label_end"]), ("A-12", "A-13"))
+        self.assertEqual(self.source(after), self.source(made))
+        self.assertEqual(self.capture(asset_id, 2)["page_label_start"], "A-12")
+
+    def test_rewrites_of_the_working_bytes_leave_the_passage_current(self) -> None:
+        work_id, asset_id = self.book()
+        made = self.capture(asset_id)
+        before = self.asset(work_id)["content_sha256"]
+        self.save(work_id, [ROMAN])
+        self.assertEqual(self.write_labels(work_id), "written")
+        labeled = self.asset(work_id)["content_sha256"]
+        self.materialize(work_id, self.edited(work_id), pdf(7, text="rendered", highlight=True))
+        self.assertEqual(len({before, labeled, self.asset(work_id)["content_sha256"]}), 3)
+        self.assertEqual(self.ingested(asset_id), made["source_sha256"])
+        after = self.read(made["id"])
+        self.assertEqual((self.source(after), after["source_state"]), (self.source(made), "current"))
+
+    def test_a_replaced_file_keeps_the_passage_and_marks_its_source_replaced(self) -> None:
+        work_id, asset_id = self.book()
+        made = self.capture(asset_id, 2, 3)
+        annotation_commands.replace_pdf(self.db, self.ctx, self.objects, work_id, writing(pdf(2, text="other")))
+        self.assertEqual(self.asset(work_id)["id"], asset_id)
+        after = self.read(made["id"])
+        self.assertEqual(self.source(after), self.source(made))
+        self.assertEqual((after["source_state"], after["current_page_label_start"], after["current_page_label_end"]),
+                         ("replaced", "", ""))
+        self.refused(400, "page_out_of_range", "POST", "/api/passages", self.body(asset_id, 3))
+        again = self.capture(asset_id, 1)
+        self.assertEqual((again["source_state"], again["source_sha256"]),
+                         ("current", self.ingested(asset_id)))
+        self.assertNotEqual(again["source_sha256"], made["source_sha256"])
+
+    def test_a_work_merge_moves_the_passage_with_its_file(self) -> None:
+        source, asset_id = self.book()
+        target = self.add(pdf(2), "other.pdf")
+        made = self.capture(asset_id)
+        preview = work_commands.merge_preview(self.db, self.ctx, source, target)
+        work_commands.merge_works(self.db, self.ctx, source, target, preview["plan_token"],
+                                  {name: "target" for name in preview["choices"]},
+                                  test_key("POST /api/works/{work_id}/merge"))
+        after = self.read(made["id"])
+        self.assertEqual((after["work_id"], after["manifestation_id"]), (target, made["manifestation_id"]))
+        self.assertEqual((self.source(after), after["source_state"], after["current_page_label_start"]),
+                         (self.source(made), "current", "1"))
+        self.assertEqual([item["id"] for item in self.ok("GET", f"/api/works/{target}/passages")], [made["id"]])
+
+    def test_deleting_the_work_deletes_its_passages(self) -> None:
+        work_id, asset_id = self.book()
+        made = self.capture(asset_id)
+        self.capture(asset_id, corrects_passage_id=made["id"])
+        work_commands.delete(self.db, self.ctx, work_id)
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.passages")[0]["n"], 0)
+        self.refused(404, "not_found", "GET", f"/api/passages/{made['id']}")

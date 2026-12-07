@@ -107,6 +107,7 @@ _STATIC_API_PATHS = frozenset(
         "/api/positions",
         "/api/projects",
         "/api/projects/references",
+        "/api/passages",
         "/api/openapi.json",
         "/api/research-graph",
         "/api/remote-images",
@@ -128,6 +129,7 @@ _RESOURCE_SLOT = {
     "positions": ":id",
     "arguments": ":id",
     "projects": ":id",
+    "passages": ":id",
     "assets": ":id",
     "bibtex": ":id",
 }
@@ -138,6 +140,7 @@ _NESTED_STATIC = {
             "roles",
             "thumbnail",
             "annotations",
+            "passages",
             "annotations-state",
             "annotations-snapshot",
             "pdf-materialization",
