@@ -46,6 +46,25 @@ MODULES = {
     "test_breaks_on_import": """
         raise ImportError("planted import failure")
     """,
+    "test_0_gated": """
+        import os, unittest
+
+        def load_tests(loader, standard_tests, pattern):
+            return standard_tests if os.environ.get("PRKS_UNIT_WORKERS_FIXTURE") else unittest.TestSuite()
+
+        class Gated(unittest.TestCase):
+            def test_hidden(self):
+                pass
+    """,
+    "test_zz_sets_the_gate": """
+        import os, unittest
+
+        os.environ["PRKS_UNIT_WORKERS_FIXTURE"] = "1"
+
+        class Sets(unittest.TestCase):
+            def test_after_the_gate(self):
+                pass
+    """,
 }
 
 
@@ -64,16 +83,18 @@ class UnitWorkersTests(unittest.TestCase):
         self.addCleanup(patch.stop)
 
     def test_every_module_runs_once_and_the_merge_keeps_failures(self) -> None:
+        # test_zz_sets_the_gate changes the environment when discovery imports it:
+        # workers discover in the environment the runner discovered in.
         out = io.StringIO()
-        with contextlib.redirect_stdout(out):
+        with contextlib.redirect_stdout(out), mock.patch.dict(os.environ):
             outcome = unit_workers.run(str(self.root), 2)
         text = out.getvalue()
         self.assertFalse(outcome.successful)
-        self.assertEqual(outcome.counts["run"], 5)
+        self.assertEqual(outcome.counts["run"], 6)
         self.assertEqual((outcome.counts["failures"], outcome.counts["errors"], outcome.counts["skipped"]), (1, 1, 1))
         self.assertIn("planted failure", text)
         self.assertIn("planted import failure", text)
-        self.assertIn("Ran 5 tests in ", text)
+        self.assertIn("Ran 6 tests in ", text)
         self.assertIn("FAILED (failures=1, errors=1, skipped=1)", text)
         self.assertIn("Unit module test_slow took ", text)
         self.assertEqual(outcome.opened, {"README.md"})

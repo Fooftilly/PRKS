@@ -83,9 +83,12 @@ def order(names: list[Optional[str]], seconds: dict[str, float]) -> list[int]:
     return sorted(present, key=lambda index: (-seconds.get(names[index] or "", slowest), names[index], index))
 
 
-def _start(project_dir: str, storage: str, expected: list[Optional[str]]) -> None:
+def _start(project_dir: str, storage: str, environment: dict[str, str], expected: list[Optional[str]]) -> None:
     from scripts.ci.markdown_reads import watch
 
+    # Importing a test module can change the environment, and discovery reads it.
+    os.environ.clear()
+    os.environ.update(environment)
     os.environ["PRKS_STORAGE"] = tempfile.mkdtemp(prefix="worker-", dir=storage)
     global _opened
     _opened = watch(project_dir)
@@ -152,6 +155,7 @@ class Outcome:
 def run(project_dir: str, count: int) -> Outcome:
     """Run the unit suite in ``count`` workers; print each module's output as it ends."""
     started = time.perf_counter()
+    environment = dict(os.environ)
     names = labels(discover(project_dir))
     pending = order(names, load_seconds())
     outcome = Outcome()
@@ -160,7 +164,7 @@ def run(project_dir: str, count: int) -> Outcome:
     try:
         with concurrent.futures.ProcessPoolExecutor(
                 count, mp_context=multiprocessing.get_context("spawn"),
-                initializer=_start, initargs=(project_dir, storage, names)) as pool:
+                initializer=_start, initargs=(project_dir, storage, environment, names)) as pool:
             futures = {pool.submit(_run, index): index for index in pending}
             for future in concurrent.futures.as_completed(futures):
                 part = future.result()
