@@ -3490,6 +3490,12 @@
           "type": "integer"
         },
         {
+          "default": "''::text",
+          "name": "credit_name",
+          "not_null": true,
+          "type": "text"
+        },
+        {
           "identity": "d",
           "name": "seq",
           "not_null": true,
@@ -3497,6 +3503,8 @@
         }
       ],
       "constraints": {
+        "processing_item_roles_credit_name_check": "CHECK (octet_length(credit_name) <= 500)",
+        "processing_item_roles_credit_name_not_null": "NOT NULL credit_name",
         "processing_item_roles_draft_fkey": "FOREIGN KEY (library_id, item_id) REFERENCES prks.processing_item_drafts(library_id, item_id) ON DELETE CASCADE",
         "processing_item_roles_item_id_not_null": "NOT NULL item_id",
         "processing_item_roles_library_id_not_null": "NOT NULL library_id",
@@ -3657,6 +3665,11 @@
           "type": "text"
         },
         {
+          "name": "imported_choice",
+          "not_null": false,
+          "type": "text"
+        },
+        {
           "name": "deleted_at",
           "not_null": false,
           "type": "timestamp with time zone"
@@ -3668,6 +3681,7 @@
         "processing_items_created_at_not_null": "NOT NULL created_at",
         "processing_items_id_check": "CHECK (id ~ '^PI-[0-9A-F]{32}$'::text)",
         "processing_items_id_not_null": "NOT NULL id",
+        "processing_items_imported_choice_check": "CHECK (imported_choice ~ '^[0-9a-f]{64}$'::text)",
         "processing_items_imported_work_fkey": "FOREIGN KEY (library_id, imported_work_id) REFERENCES prks.works(library_id, id) ON DELETE SET NULL (imported_work_id)",
         "processing_items_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id)",
         "processing_items_library_id_id_key": "UNIQUE (library_id, id)",

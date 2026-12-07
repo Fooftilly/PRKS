@@ -1772,7 +1772,7 @@ export interface paths {
         /** Every Work, as summaries or browse rows */
         get: operations["listWorks"];
         put?: never;
-        /** Create a Work from an upload, a managed PDF, a video URL or no file */
+        /** Create a Work from a managed PDF, a video URL or no file */
         post: operations["createWork"];
         delete?: never;
         options?: never;
@@ -5448,6 +5448,11 @@ export interface components {
         };
         /** @description A staged person role, in inbox order. */
         ProcessingFileRole: {
+            /**
+             * Credit Name
+             * @description The name as credited on the Work; empty when none.
+             */
+            credit_name: string;
             /** Order Index */
             order_index: number;
             /** Person Id */
@@ -5464,6 +5469,12 @@ export interface components {
          *     person/role pair keeps its first position.
          */
         ProcessingFileRoleInput: {
+            /**
+             * Credit Name
+             * @description The name as credited; at most 500 UTF-8 bytes.
+             * @default null
+             */
+            credit_name?: string | null;
             /**
              * Person Id
              * @default null
@@ -7164,16 +7175,6 @@ export interface components {
             /** Edition */
             edition?: string;
             /**
-             * File B64
-             * @description The uploaded PDF, base64 encoded. Null: no upload.
-             */
-            file_b64?: string | null;
-            /**
-             * File Name
-             * @description The uploaded file's name; sent with file_b64. Null: no upload.
-             */
-            file_name?: string | null;
-            /**
              * File Path
              * @description A managed PDF (its ``/api/assets/<id>/content?v=<version>`` URL) the new Work adopts.
              */
@@ -7207,7 +7208,7 @@ export interface components {
             provider_id?: string;
             /**
              * Published Date
-             * @description Null: none (the New File form sends null for no date).
+             * @description Null: none.
              */
             published_date?: string | null;
             /** Publisher */
@@ -11987,7 +11988,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItem"];
                 };
             };
-            /** @description No or a bad revision, or a refused draft value, folder, person, tag or role type (VALIDATION_ERROR). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description No or a bad revision, or a refused draft value, tag or role type (VALIDATION_ERROR). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -12007,7 +12008,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description A stale revision (REVISION_CONFLICT), or a marker (PROCESSING_ITEM_IMPORTED, PROCESSING_ITEM_DELETED); `item` is the item as it now is. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description A stale revision (REVISION_CONFLICT), a target Folder or Person that does not exist (FOLDER_NOT_FOUND, PERSON_NOT_FOUND, TAG_NOT_FOUND), or a marker (PROCESSING_ITEM_IMPORTED, PROCESSING_ITEM_DELETED); `item` is the item as it now is. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -12033,10 +12034,19 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description A JSON object, ignored; may be left out. Left out, the request still sends Content-Type: application/json (else 415). */
+        /** @description A JSON object; may be left out. Left out, the request still sends Content-Type: application/json (else 415). */
         requestBody?: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": {
+                    /** @description People the draft's roles must still credit; refused when a Person was deleted. */
+                    person_ids?: string[];
+                    /** @description The draft revision the caller wrote; refused when the draft changed since, also for an item imported from another revision. */
+                    revision?: number;
+                    /** @description Tags the draft must still link; refused when a Tag was deleted. */
+                    tag_ids?: string[];
+                    /** @description File the Work in this Folder ("": Uncategorized) instead of the draft's target; refused when the Folder is gone. */
+                    target_folder_id?: string;
+                };
             };
         };
         responses: {
@@ -12078,7 +12088,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted (IMPORTED_WORK_DELETED), or missing bytes (PROCESSING_OBJECT_MISSING). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted (IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a named Person or Tag whose role or link is gone (PERSON_NOT_FOUND, TAG_NOT_FOUND), a draft changed since the named revision (REVISION_CONFLICT), or missing bytes (PROCESSING_OBJECT_MISSING). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -14404,7 +14414,7 @@ export interface operations {
                     "application/json": components["schemas"]["WorkCreated"];
                 };
             };
-            /** @description An invalid YouTube URL, file_b64, upload or field value. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description An invalid YouTube URL, file_path or field value. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;

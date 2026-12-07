@@ -12,7 +12,6 @@ Examples:
 from __future__ import annotations
 
 import argparse
-import base64
 import json
 import os
 import platform
@@ -359,6 +358,26 @@ def _http_json(method: str, url: str, payload=None, timeout: float = 60.0):
         raise RuntimeError("HTTP %s %s -> %s %s" % (method, url, exc.code, body[:240])) from exc
 
 
+def _pdf_work(base: str, pdf: bytes, file_name: str, draft: dict[str, Any]) -> dict[str, Any]:
+    """Create a Work from ``pdf`` as New File does: upload to Files for Processing, fill the draft, import."""
+    if _LIBRARY_EPOCH is None:
+        _http_json("GET", base + "/api/session")
+    req = urllib.request.Request(_assert_loopback_http_url(base + "/api/processing-items"), data=pdf, method="POST",
+                                 headers={"Origin": base, "PRKS-Library-Epoch": _LIBRARY_EPOCH or "",
+                                          "Content-Type": "application/pdf", "Idempotency-Key": str(uuid.uuid4()),
+                                          "PRKS-Filename": urllib.parse.quote(file_name)})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as res:  # nosec B310
+            _remember_epoch(res.headers)
+            item = json.loads(res.read().decode("utf-8"))["item"]
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError("HTTP POST processing upload -> %s %s" % (exc.code, body[:240])) from exc
+    path = base + "/api/processing-items/" + urllib.parse.quote(item["id"])
+    _http_json("PATCH", path, {"revision": item["revision"], **draft})
+    return {"id": _http_json_object("POST", path + "/import", {})["work_id"]}
+
+
 def _http_json_object(method: str, url: str, payload=None) -> dict[str, Any]:
     """Like ``_http_json`` but the seeding call needs a JSON object back."""
     body = _http_json(method, url, payload)
@@ -455,42 +474,24 @@ def seed_library(base: str) -> dict:  # noqa: C901
             },
         )
     for i in range(TINY_PDF):
-        _http_json(
-            "POST",
-            base + "/api/works",
-            {
-                "title": "Synthetic PDF Batch %02d" % (i + 1),
-                "status": "Not Started",
-                "folder_id": batch["id"],
-                "file_b64": base64.b64encode(pdf_small).decode("ascii"),
-                "file_name": "synthetic-batch-%02d.pdf" % (i + 1),
-            },
-        )
+        _pdf_work(base, pdf_small, "synthetic-batch-%02d.pdf" % (i + 1), {
+            "title": "Synthetic PDF Batch %02d" % (i + 1),
+            "status": "Not Started",
+            "target_folder_id": batch["id"],
+        })
 
     note = "Baseline notes mention [[concept:Synthetic Concept One]]."
-    work_a = _http_json_object(
-        "POST",
-        base + "/api/works",
-        {
-            "title": "Synthetic Work A",
-            "status": "In Progress",
-            "folder_id": library["id"],
-            "text_content": note,
-            "file_b64": base64.b64encode(_tiny_pdf_bytes("Synthetic Work A", PDF_PAGES)).decode("ascii"),
-            "file_name": "synthetic-work-a.pdf",
-        },
-    )
-    work_b = _http_json_object(
-        "POST",
-        base + "/api/works",
-        {
-            "title": "Synthetic Work B",
-            "status": "Planned",
-            "folder_id": library["id"],
-            "file_b64": base64.b64encode(_tiny_pdf_bytes("Synthetic Work B", PDF_PAGES)).decode("ascii"),
-            "file_name": "synthetic-work-b.pdf",
-        },
-    )
+    work_a = _pdf_work(base, _tiny_pdf_bytes("Synthetic Work A", PDF_PAGES), "synthetic-work-a.pdf", {
+        "title": "Synthetic Work A",
+        "status": "In Progress",
+        "target_folder_id": library["id"],
+    })
+    _http_json("PATCH", base + "/api/works/" + urllib.parse.quote(work_a["id"]), {"text_content": note})
+    work_b = _pdf_work(base, _tiny_pdf_bytes("Synthetic Work B", PDF_PAGES), "synthetic-work-b.pdf", {
+        "title": "Synthetic Work B",
+        "status": "Planned",
+        "target_folder_id": library["id"],
+    })
     works = _http_json("GET", base + "/api/works") or []
     return {
         "reused": False,
@@ -1704,7 +1705,7 @@ def main() -> int:  # noqa: C901
             },
             "seed": {
                 "script": "scripts/b5_browser_baselines.py",
-                "procedure": "POST synthetic folders/works/persons/concepts/positions; tiny PyMuPDF bytes via file_b64",
+                "procedure": "POST synthetic folders/works/persons/concepts/positions; tiny PyMuPDF bytes via Files for Processing",
             },
             **measured,
         }

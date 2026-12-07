@@ -157,8 +157,6 @@
     "moreVideo": "Playlist, tags, status & notes",
     "more": "Tags, status & notes",
     "today": "Today (date added)",
-    "readError": "File read error",
-    "readAborted": "File read aborted",
     "createFailed": "Could not create the file.",
     "basic": "Basic information",
     "title": "Title",
@@ -214,18 +212,17 @@
       "badYoutubeUrl": "Enter a valid YouTube URL.",
       "badDate": "Use dd/mm/yyyy.",
       "nothingSaved": "Nothing was saved.",
+      "pdfKept": "The PDF stays in Files for Processing. Press Create File again, or import it from there.",
       "personNotPicked": "Pick this person from the list or quick-create them, or clear the field.",
       "personNotAdded": "That person could not be added, so the file was not created. Try adding them again, then create.",
       "enrichmentNotAdded": "A tag or playlist could not be created, so the file was not created. Nothing was saved.",
       "peopleStillSaving": "A person on this file is still being saved. Nothing was saved; try again in a moment.",
-      "personNotOnServer": "A person on this file has not reached PRKS yet. Try again in a moment.",
-      "unconfirmedSave": "Could not confirm whether the file was saved. Check your library before trying again.",
-      "serverFailed": "PRKS could not finish creating the file. Check your library before trying again.",
-      "pdfNeedsConnection": "Adding a PDF file requires a connection to PRKS."
-    },
-    "tagsNotAttached": "Tags not attached",
-    "tagsFailed_one": "The file was created, but one tag could not be attached. Add it from the file's details.",
-    "tagsFailed_other": "The file was created, but {{count}} tags could not be attached. Add them from the file's details."
+      "pdfNeedsConnection": "Adding a PDF file requires a connection to PRKS.",
+      "pdfUnconfirmed": "PRKS did not confirm the file. Press Create File again to finish. It will not add the PDF twice.",
+      "tagsStillSaving": "A tag on this file is still being saved. Nothing was saved; try again in a moment.",
+      "personGone": "A person on this file no longer exists. Remove them, then create.",
+      "createdWithOtherDetails": "PRKS created this file without these details. Find it in the Library and edit it there."
+    }
   },
   "people": {
     "label": "People",

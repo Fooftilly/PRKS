@@ -193,6 +193,41 @@ export async function updateProcessingItem(
   }))
 }
 
+/** A whole draft, as New File writes it: every field, the roles and the tags. */
+export interface ProcessingDraftFill {
+  title: string
+  status_draft: string
+  doc_type: string
+  abstract: string
+  author_text: string
+  year: string
+  published_date: string
+  source_url: string
+  publisher: string
+  location: string
+  edition: string
+  journal: string
+  volume: string
+  issue: string
+  pages: string
+  isbn: string
+  doi: string
+  private_notes: string
+  thumb_page: number | null
+  target_folder_id: string
+  roles: Array<{ person_id: string; role_type: string; credit_name: string }>
+  tags: Array<{ id: string }>
+}
+
+/** Replace a ready item's whole draft at `revision`. */
+export async function fillProcessingItem(id: string, revision: number, draft: ProcessingDraftFill): Promise<ProcessingItem> {
+  return requireItem(await prksApiRequest(itemPath(id), {
+    method: 'PATCH',
+    body: JSON.stringify({ ...draft, revision }),
+    readError: readRefusal,
+  }))
+}
+
 /** Remove a ready item. The answer is its `deleted` marker. */
 export async function deleteProcessingItem(id: string): Promise<ProcessingItem> {
   return requireItem(await prksApiRequest(itemPath(id), { method: 'DELETE', readError: readRefusal }))
@@ -205,8 +240,19 @@ export interface ProcessingItemImported {
 }
 
 /** Import one item into a Work. A retry answers with the same Work. */
-export async function importProcessingItem(id: string): Promise<ProcessingItemImported> {
-  const payload = record(await prksApiRequest(itemPath(id, '/import'), { method: 'POST', body: '{}', readError: readRefusal }))
+/** What a form chose for the import: refused when the draft changed since `revision`, or that Folder or one of those People or Tags is gone. */
+export interface ProcessingImportChoice {
+  revision: number
+  targetFolderId: string
+  personIds: readonly string[]
+  tagIds: readonly string[]
+}
+
+export async function importProcessingItem(id: string, chosen?: ProcessingImportChoice): Promise<ProcessingItemImported> {
+  const body = JSON.stringify(chosen
+    ? { revision: chosen.revision, target_folder_id: chosen.targetFolderId, person_ids: chosen.personIds, tag_ids: chosen.tagIds }
+    : {})
+  const payload = record(await prksApiRequest(itemPath(id, '/import'), { method: 'POST', body, readError: readRefusal }))
   if (!payload || !text(payload.item_id) || !text(payload.work_id) || typeof payload.created !== 'boolean') {
     throw new ProcessingItemsResponseError('import answer')
   }

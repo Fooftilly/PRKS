@@ -33,7 +33,7 @@ def row(ann_id: str, contents: str) -> dict[str, Any]:
 
 class AnnotationHttpTestCase(ServerApiTestCase):
     def pdf_work(self, title: str) -> str:
-        return self.create_work(title, status="Planned", **self.upload_fields(title, f"{title[:12]}.pdf"))["id"]
+        return self.create_pdf_work(title, title, f"{title[:12]}.pdf", status="Planned")["id"]
 
     def materialization(self, work_id: str) -> dict[str, Any]:
         with self.acting():
