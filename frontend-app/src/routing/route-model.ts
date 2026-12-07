@@ -194,6 +194,19 @@ export const ROUTE_META = {
     detail: true,
     tabIcon: 'messages-square',
   }),
+  projects: route(['routes.projects.title'], {
+    navHref: '#/projects',
+    fallbackBack: '#/projects',
+    sectionHash: '#/projects',
+    tabIcon: 'telescope',
+  }),
+  'project-detail': route(['routes.projectDetail.title'], {
+    navHref: '#/projects',
+    fallbackBack: '#/projects',
+    sectionHash: '#/projects',
+    detail: true,
+    tabIcon: 'telescope',
+  }),
   'research-graph': route(['routes.researchGraph.title'], {
     navHref: '#/graph',
     fallbackBack: '#/graph',
@@ -267,6 +280,8 @@ export interface PrksRouteParamsByName {
   'position-detail': { readonly positionId: string }
   arguments: { readonly kind: string }
   'argument-detail': { readonly argumentId: string }
+  projects: Record<string, never>
+  'project-detail': { readonly projectId: string }
   'research-graph': { readonly focus: string }
   progress: { readonly status: WorkStatus }
   'processing-files': Record<string, never>
@@ -499,6 +514,12 @@ export function parseRoute(hash: unknown): PrksParsedRoute {
     return routeRecord('concept-detail', rawHash, '#/concepts/' + encodePathSegment(conceptId), { conceptId })
   }
 
+  if (head === 'projects' && segs.length === 1) return routeRecord('projects', rawHash, '#/projects', {})
+  if (head === 'projects' && segs.length === 2) {
+    const projectId = idSegment(segs[1])
+    if (projectId == null) return unknownRoute(rawHash)
+    return routeRecord('project-detail', rawHash, '#/projects/' + encodePathSegment(projectId), { projectId })
+  }
   if (head === 'positions' && segs.length === 1) return routeRecord('positions', rawHash, '#/positions', {})
   if (head === 'positions' && segs.length === 2) {
     const positionId = idSegment(segs[1])

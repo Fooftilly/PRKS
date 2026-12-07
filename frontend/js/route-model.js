@@ -153,6 +153,8 @@ var prksRouteModel = (function(exports) {
 		positionDetail: { "title": "Position" },
 		"arguments": { "title": "Arguments & Stances" },
 		argumentDetail: { "title": "Argument" },
+		projects: { "title": "Research Projects" },
+		projectDetail: { "title": "Research Project" },
 		researchGraph: { "title": "Research Graph" },
 		progress: { "title": "Progress" },
 		processingFiles: { "title": "Files for Processing" },
@@ -366,6 +368,19 @@ var prksRouteModel = (function(exports) {
 			sectionHash: "#/arguments",
 			detail: true,
 			tabIcon: "messages-square"
+		}),
+		projects: route(["routes.projects.title"], {
+			navHref: "#/projects",
+			fallbackBack: "#/projects",
+			sectionHash: "#/projects",
+			tabIcon: "telescope"
+		}),
+		"project-detail": route(["routes.projectDetail.title"], {
+			navHref: "#/projects",
+			fallbackBack: "#/projects",
+			sectionHash: "#/projects",
+			detail: true,
+			tabIcon: "telescope"
 		}),
 		"research-graph": route(["routes.researchGraph.title"], {
 			navHref: "#/graph",
@@ -588,6 +603,12 @@ var prksRouteModel = (function(exports) {
 			const conceptId = idSegment(segs[1]);
 			if (conceptId == null) return unknownRoute(rawHash);
 			return routeRecord("concept-detail", rawHash, "#/concepts/" + encodePathSegment(conceptId), { conceptId });
+		}
+		if (head === "projects" && segs.length === 1) return routeRecord("projects", rawHash, "#/projects", {});
+		if (head === "projects" && segs.length === 2) {
+			const projectId = idSegment(segs[1]);
+			if (projectId == null) return unknownRoute(rawHash);
+			return routeRecord("project-detail", rawHash, "#/projects/" + encodePathSegment(projectId), { projectId });
 		}
 		if (head === "positions" && segs.length === 1) return routeRecord("positions", rawHash, "#/positions", {});
 		if (head === "positions" && segs.length === 2) {

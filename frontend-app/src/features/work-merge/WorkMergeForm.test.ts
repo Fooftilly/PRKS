@@ -1,7 +1,9 @@
 import { defineComponent, h, nextTick } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import WorkMergeForm from './WorkMergeForm.vue'
+import { prksQueryClient } from '../../query/client'
+import { prksQueryKeys } from '../../query/keys'
 import { previewPayload } from '../../api/work-merge.fixtures'
 import { dialogsClosed, provideDialogId, resetDialogsForTest } from '../../modal/dialogs'
 import { installCoordinator, removeCoordinator, type Send } from '../../api/coordinator.fixtures'
@@ -138,8 +140,16 @@ describe('Merge dialog', () => {
     answers.push({ status: 200, body: {
       status: 'merged', work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
     } })
+    const cancel = vi.spyOn(prksQueryClient(), 'cancelQueries')
+    const invalidate = vi.spyOn(prksQueryClient(), 'invalidateQueries')
+    onTestFinished(() => {
+      cancel.mockRestore()
+      invalidate.mockRestore()
+    })
     confirm().click()
     await flush()
+    expect(cancel).toHaveBeenCalledWith({ queryKey: prksQueryKeys.projects.all() })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: prksQueryKeys.projects.all() })
     const [, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit]
     expect(JSON.parse(String(init.body))).toEqual({
       target_work_id: TARGET.id,
@@ -254,6 +264,39 @@ describe('Merge dialog', () => {
     host.unmount()
     wrapper = null
     resetDialogsForTest()
+  })
+
+  it('does not open the refusing Research Project once the opening tab moved on', async () => {
+    let owned = true
+    await open({ tabId: 'tab-1', owns: () => owned })
+    answers.push({ status: 200, body: previewPayload({ choices: [] }) })
+    await pick(TARGET.id)
+    answers.push({ status: 400, body: {
+      error: 'Too long.', code: 'MERGE_LINK_NOTE_TOO_LONG', work_id: SOURCE.id, target_work_id: TARGET.id,
+      project_id: 'RP-1', link_ids: ['RL-1'],
+    } })
+    confirm().click()
+    await flush()
+    owned = false
+    ;(document.querySelector('[data-prks-role="work-merge-open-project"]') as HTMLButtonElement).click()
+    expect(stubs().closeModals).toHaveBeenCalled()
+    expect(stubs().prksNavigate).not.toHaveBeenCalled()
+  })
+
+  it('opens the Research Project whose link notes refuse the merge', async () => {
+    await open({ tabId: 'tab-1', owns: () => true })
+    answers.push({ status: 200, body: previewPayload({ choices: [] }) })
+    await pick(TARGET.id)
+    answers.push({ status: 400, body: {
+      error: 'Too long.', code: 'MERGE_LINK_NOTE_TOO_LONG', work_id: SOURCE.id, target_work_id: TARGET.id,
+      project_id: 'RP-1', link_ids: ['RL-1', 'RL-2'],
+    } })
+    confirm().click()
+    await flush()
+    expect(document.getElementById('work-merge-error')?.textContent).toContain('Research Project link')
+    ;(document.querySelector('[data-prks-role="work-merge-open-project"]') as HTMLButtonElement).click()
+    expect(stubs().closeModals).toHaveBeenCalled()
+    expect(stubs().prksNavigate).toHaveBeenCalledWith('#/projects/RP-1', { tabId: 'tab-1' })
   })
 
   it('finishes a merge whose answer was lost when the retry is refused WORK_MERGED', async () => {

@@ -152,6 +152,15 @@
             section: 'goto',
         },
         {
+            id: 'navigate-projects',
+            kind: 'navigate',
+            get label() { return T('palette.command.projects'); },
+            keywords: ['research', 'questions', 'open problems', 'inquiry'],
+            icon: 'telescope',
+            hash: '#/projects',
+            section: 'goto',
+        },
+        {
             id: 'navigate-people',
             kind: 'navigate',
             get label() { return T('palette.command.people'); },

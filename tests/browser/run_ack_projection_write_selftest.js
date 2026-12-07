@@ -1142,6 +1142,29 @@ async function commitElsewhereFencesAnUnlistedRead() {
     assert.equal(await servedOffline(world.page(), 'work', 'W'), false, 'and a later page serves nothing stale');
 }
 
+/* Online views, such as Research Projects, learn of a merge they did not see finish. */
+async function otherPagesHearACommittedMerge() {
+    const world = attemptWorld();
+    const sender = world.page();
+    const observer = world.page();
+    const heard = [];
+    sender.onMergeLearned(() => heard.push('sender'));
+    observer.onMergeLearned(() => heard.push('observer'));
+    const attempt = { person_id: 'S', target_person_id: 'T', attempt_id: 'told' };
+    assert.equal(await sender.beginMerge(attempt), true);
+    assert.equal(await sender.commitMerge(attempt), true);
+    for (let i = 0; i < 20; i += 1) await later();
+    assert.deepEqual(heard, ['observer'], 'only the other page hears the merge');
+
+    const lost = { person_id: 'S2', target_person_id: 'T', attempt_id: 'lost' };
+    world.outcomes.lost = 'committed';
+    assert.equal(await sender.beginMerge(lost), true);
+    assert.equal(await sender.holdMerge(lost), true);
+    for (let i = 0; i < 20; i += 1) await later();
+    assert.deepEqual(world.asked, ['lost']);
+    assert.deepEqual(heard.sort(), ['observer', 'observer', 'sender'], 'a lost answer proved committed reaches the sender too');
+}
+
 /* A close that fails while the page stays online is tried again: no
  * reconnect would resolve the attempt otherwise. */
 async function failedCloseIsRetriedOnline() {
@@ -1486,6 +1509,7 @@ async function main() {
     await attemptResolvedElsewhereFencesLateReads();
     await commitElsewhereFencesAnUnlistedRead();
     await failedCloseIsRetriedOnline();
+    await otherPagesHearACommittedMerge();
     await mergedWorkRepairSurvivesRestart();
     await mergeRepairDiscoveryGatesTheCache();
     await mergeRepairRecordIsRetried();

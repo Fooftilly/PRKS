@@ -1,0 +1,255 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import PrksButton from '../../components/PrksButton.vue'
+import PrksEditStatus from '../../components/PrksEditStatus.vue'
+import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import PrksLinkButton from '../../components/PrksLinkButton.vue'
+import PrksRelSummary from '../../components/PrksRelSummary.vue'
+import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
+import PrksState from '../../components/PrksState.vue'
+import type { EditStatus } from '../../components/edit-status'
+import { t } from '../../i18n'
+import type { ProjectDetail, QuestionKind } from '../../api/projects'
+import { projectEditing, projectEditingKey } from './editing'
+import type { ProjectIntents } from './intents'
+import { useConnected } from './connected'
+import ProjectLinkItem from './ProjectLinkItem.vue'
+import ProjectOverviewEditor from './ProjectOverviewEditor.vue'
+import ProjectQuestionNode from './ProjectQuestionNode.vue'
+import ProjectStrandedDrafts from './ProjectStrandedDrafts.vue'
+import { useProjectDetail } from './records'
+import { projectLinkGroups, projectStateLabel, questionForest, targetTypeLabel } from './view'
+
+const props = defineProps<{
+  projectId: string
+  intents: ProjectIntents
+}>()
+
+const { project, reads, loaded, loading, loadFailed, refreshFailed, retry } = useProjectDetail(() => props.projectId)
+// Going offline hides the editors. Their drafts and leave guards stay with `editing`.
+const connected = useConnected(retry)
+
+const rootEl = ref<HTMLElement | null>(null)
+const editingOverview = ref(false)
+const deleting = ref(false)
+const adding = ref(false)
+const addStatus = ref<EditStatus | null>(null)
+
+const editing = projectEditing(() => project.value as ProjectDetail, reads, props.intents)
+provide(projectEditingKey, editing)
+onBeforeUnmount(() => editing.close())
+// A save can finish while the editor is unmounted offline, so its `done` event never arrives.
+watch(
+  () => editing.isOpen({ kind: 'project', id: props.projectId }),
+  (open, was) => {
+    if (was && !open) editingOverview.value = false
+  },
+)
+
+const forest = computed(() => (project.value ? questionForest(project.value) : { questions: [], openProblems: [] }))
+const questionIds = computed(() => forest.value.questions.map((node) => node.question.id))
+const problemIds = computed(() => forest.value.openProblems.map((node) => node.question.id))
+const linkGroups = computed(() => (project.value ? projectLinkGroups(project.value.links) : []))
+const projectLinkCount = computed(() => linkGroups.value.reduce((sum, group) => sum + group.links.length, 0))
+const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('telescope') ?? '')
+
+const summaryParts = computed(() => {
+  const p = project.value
+  if (!p) return []
+  const questions = p.questions.filter((q) => q.kind === 'question')
+  const open = questions.filter((q) => q.state === 'open' || q.state === 'partly_answered').length
+  const problems = p.questions.length - questions.length
+  return [
+    { text: projectStateLabel(p.state) },
+    questions.length ? { text: t('projects.index.questions', { count: questions.length }) } : null,
+    open ? { text: t('projects.index.openQuestions', { count: open }) } : null,
+    problems ? { text: t('projects.index.openProblems', { count: problems }) } : null,
+    p.links.length ? { text: t('projects.index.links', { count: p.links.length }) } : null,
+  ].filter((part): part is { text: string } => part !== null)
+})
+
+async function addRoot(kind: QuestionKind): Promise<void> {
+  if (adding.value) return
+  adding.value = true
+  try {
+    addStatus.value = await editing.addQuestion(kind, null)
+  } finally {
+    adding.value = false
+  }
+}
+
+async function linkToProject(): Promise<void> {
+  if (adding.value) return
+  adding.value = true
+  try {
+    addStatus.value = await editing.linkRecord(null, 'related')
+  } finally {
+    adding.value = false
+  }
+}
+
+async function onDelete(): Promise<void> {
+  if (deleting.value || !project.value) return
+  deleting.value = true
+  try {
+    if (await props.intents.remove(project.value.id)) editing.close()
+  } finally {
+    deleting.value = false
+  }
+}
+
+function refreshIcons(): void {
+  window.prksRefreshIcons?.(rootEl.value)
+}
+
+onMounted(refreshIcons)
+watch(project, refreshIcons, { flush: 'post' })
+</script>
+
+<template>
+  <div ref="rootEl" data-prks-project-detail-view>
+    <template v-if="!connected">
+      <div class="prks-page-header page-header">
+        <h2 class="prks-page-title">{{ t('projects.error.offline') }}</h2>
+      </div>
+      <PrksInlineMessage data-prks-role="offline-unavailable">{{ t('common.offline.itemUnavailable') }}</PrksInlineMessage>
+    </template>
+    <PrksState v-else-if="loading" kind="loading" :message="t('projects.detail.loading')" />
+    <PrksState v-else-if="loadFailed" kind="error" :message="t('projects.detail.loadError')">
+      <PrksButton variant="secondary" size="sm" @click="retry">{{ t('projects.index.tryAgain') }}</PrksButton>
+    </PrksState>
+    <template v-else-if="loaded && !project">
+      <div class="prks-page-header page-header">
+        <h2 class="prks-page-title">{{ t('projects.detail.notFound') }}</h2>
+      </div>
+      <p class="meta-row">
+        <PrksLinkButton href="#/projects">{{ t('projects.detail.back') }}</PrksLinkButton>
+      </p>
+      <ProjectStrandedDrafts v-if="!deleting" :intents="intents" />
+    </template>
+    <template v-else-if="project">
+      <div class="prks-page-header page-header">
+        <div class="page-header__title-row">
+          <div>
+            <p class="saved-view-detail__kicker">{{ t('projects.detail.kicker') }}</p>
+            <h2 class="prks-page-title">
+              <span class="work-html-slot" aria-hidden="true" v-html="headerIcon"></span>
+              {{ project.title }}
+            </h2>
+            <PrksRelSummary :parts="summaryParts" />
+          </div>
+          <div class="page-header__actions">
+            <PrksButton
+              id="prks-project-delete"
+              variant="quiet-danger"
+              :busy="deleting"
+              :busy-label="t('common.status.deleting')"
+              @click="onDelete"
+            >
+              {{ t('projects.detail.deleteProject') }}
+            </PrksButton>
+          </div>
+        </div>
+      </div>
+      <PrksInlineMessage v-if="refreshFailed" tone="error" status data-prks-project-refresh-error>
+        {{ t('projects.detail.refreshError') }}
+        <PrksButton variant="secondary" size="sm" data-prks-role="project-refresh-retry" @click="retry">
+          {{ t('projects.index.tryAgain') }}
+        </PrksButton>
+      </PrksInlineMessage>
+
+      <div class="research-entity prks-project">
+        <ProjectStrandedDrafts v-if="!deleting" :intents="intents" />
+        <section class="research-entity__section" aria-labelledby="prks-project-overview-h">
+          <PrksResearchSectionHead
+            :title="t('projects.detail.overview')"
+            heading-id="prks-project-overview-h"
+            :action-id="editingOverview ? undefined : 'prks-project-overview-edit'"
+            :action-label="editingOverview ? undefined : t('common.action.edit')"
+            @action="editingOverview = true"
+          />
+          <ProjectOverviewEditor v-if="editingOverview" :project="project" @done="editingOverview = false" />
+          <dl v-else class="prks-project-overview">
+            <dt>{{ t('projects.detail.purpose') }}</dt>
+            <dd class="prks-project-text" data-prks-role="project-purpose">
+              {{ project.purpose || t('projects.detail.noPurpose') }}
+            </dd>
+            <template v-if="project.scope">
+              <dt>{{ t('projects.detail.scope') }}</dt>
+              <dd class="prks-project-text" data-prks-role="project-scope">{{ project.scope }}</dd>
+            </template>
+            <template v-if="project.description">
+              <dt>{{ t('projects.detail.description') }}</dt>
+              <dd class="prks-project-text" data-prks-role="project-description">{{ project.description }}</dd>
+            </template>
+          </dl>
+        </section>
+
+        <section class="research-entity__section" aria-labelledby="prks-project-questions-h">
+          <PrksResearchSectionHead
+            :title="t('projects.detail.questions')"
+            heading-id="prks-project-questions-h"
+            :count="forest.questions.length"
+            action-id="prks-project-add-question"
+            :action-busy="adding"
+            :action-label="t('projects.detail.addQuestion')"
+            @action="addRoot('question')"
+          />
+          <ol v-if="forest.questions.length" class="prks-project-questions">
+            <ProjectQuestionNode
+              v-for="node in forest.questions"
+              :key="node.question.id"
+              :node="node"
+              :siblings="questionIds"
+            />
+          </ol>
+          <p v-else class="meta-row">{{ t('projects.detail.noQuestions') }}</p>
+        </section>
+
+        <section class="research-entity__section" aria-labelledby="prks-project-problems-h">
+          <PrksResearchSectionHead
+            :title="t('projects.detail.openProblems')"
+            heading-id="prks-project-problems-h"
+            :count="forest.openProblems.length"
+            :sub="t('projects.detail.openProblemHelp')"
+            action-id="prks-project-add-problem"
+            :action-busy="adding"
+            :action-label="t('projects.detail.addOpenProblem')"
+            @action="addRoot('open_problem')"
+          />
+          <ol v-if="forest.openProblems.length" class="prks-project-questions">
+            <ProjectQuestionNode
+              v-for="node in forest.openProblems"
+              :key="node.question.id"
+              :node="node"
+              :siblings="problemIds"
+            />
+          </ol>
+          <p v-else class="meta-row">{{ t('projects.detail.noOpenProblems') }}</p>
+        </section>
+        <PrksEditStatus :status="addStatus" />
+
+        <section class="research-entity__section" aria-labelledby="prks-project-links-h">
+          <PrksResearchSectionHead
+            :title="t('projects.detail.links')"
+            heading-id="prks-project-links-h"
+            :count="projectLinkCount"
+            action-id="prks-project-link-record"
+            :action-busy="adding"
+            :action-label="t('projects.link.linkRecord')"
+            @action="linkToProject"
+          />
+          <template v-if="linkGroups.length">
+            <div v-for="group in linkGroups" :key="group.type" class="prks-project-evidence" :data-prks-link-group="group.type">
+              <p class="prks-project-question__label">{{ targetTypeLabel(group.type) }}</p>
+              <ul class="prks-project-links">
+                <ProjectLinkItem v-for="link in group.links" :key="link.id" :link="link" :on-question="false" />
+              </ul>
+            </div>
+          </template>
+          <p v-else class="meta-row">{{ t('projects.detail.noLinks') }}</p>
+        </section>
+      </div>
+    </template>
+  </div>
+</template>

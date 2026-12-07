@@ -30,6 +30,13 @@ export const prksQueryKeys = {
     all: () => ['storage-status'] as const,
     status: () => ['storage-status', 'status'] as const,
   },
+  projects: {
+    all: () => ['projects'] as const,
+    list: () => ['projects', 'list'] as const,
+    detail: (projectId: string) => ['projects', 'detail', projectId] as const,
+    /** `target` is `<type>:<id>`, as `projectReferenceTarget` builds it. */
+    references: (target: string) => ['projects', 'references', target] as const,
+  },
   savedViews: {
     all: () => ['saved-views'] as const,
     list: () => ['saved-views', 'list'] as const,

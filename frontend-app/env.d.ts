@@ -402,7 +402,7 @@ interface PrksClassicGlobals {
   }
   __prksFolderLibraryBrandHomeReset?: boolean
   prksSync?: {
-    subscribe?: (listener: () => void) => () => void
+    subscribe?: (listener: (event?: unknown) => void) => () => void
     store?: { listOperations?: () => Promise<unknown> }
   }
   prksRefusedChange?: (op: unknown) => { what: string; why: string }
@@ -515,6 +515,8 @@ interface PrksClassicGlobals {
     title: string
     items: () => Array<{ id: string; label: string; kind: string; pickType: string; haystack: string }>
     onPick: (id: string, pickType?: string) => void
+    /** Called once when the picker closes without a pick. */
+    onClose?: () => void
   }) => void
   createPosition?: (body: { name: string; description?: string }) => Promise<{ id?: string } | null>
   /** A body with `name` needs the Rename prompt's `identityEdit` session. */
@@ -646,6 +648,7 @@ interface PrksClassicGlobals {
   /** Published by `offline-runtime.js`: repairs the cache after a committed merge, durably until it succeeds. */
   prksOfflineSettleMergedWork?: (result: { work_id: string, target_work_id: string }) => Promise<boolean>
   prksOfflineSettleMergedPerson?: (result: { person_id: string, target_person_id: string }) => Promise<boolean>
+  prksOfflineOnMergeLearned?: (listener: () => void) => void
   prksOfflineBeginMerge?: (attempt: MergeAttempt) => Promise<boolean>
   prksOfflineAbandonMerge?: (attempt: MergeAttempt) => Promise<void>
   prksOfflineCommitMerge?: (attempt: MergeAttempt) => Promise<boolean>
@@ -788,6 +791,8 @@ interface PrksVueGlobals {
   prksOpenSavedViewModal?: (options?: import('./src/features/saved-views/editor').SavedViewOpening) => void
   /** Saved View records for classic callers (coordinator, modal, palette). Owned by frontend-app. */
   prksSavedViewRecords?: import('./src/features/saved-views/records').SavedViewRecords
+  /** A Research Project's title for the coordinator's tab title; `null` when there is none. Owned by frontend-app. */
+  prksReadProjectTitle?: (projectId: string, signal?: AbortSignal) => Promise<string | null>
   /** Installed by the Vue Workspaces dialog (`features/workspaces/WorkspacesForm.vue`) for the palette. */
   prksOpenWorkspacesDialog?: () => void
   /** Installed by the Vue merge dialog (`features/work-merge/WorkMergeForm.vue`) for Work detail and the Processing duplicate warning. */
