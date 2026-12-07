@@ -258,7 +258,8 @@ class ExpiryAfterLockWaitTests(ScopeTestCase):
         return attempt
 
     def any_lock_wait(self) -> bool:
-        return bool(self.run_sql("SELECT 1 FROM pg_locks WHERE NOT granted"))
+        return bool(self.run_sql("SELECT 1 FROM pg_locks WHERE NOT granted"
+                                 " AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())"))
 
     def test_a_session_that_expires_during_a_lock_wait_does_not_authorize(self) -> None:
         ctx = self.ctx(self.member("Editor", "editor"))
@@ -321,7 +322,8 @@ class LibraryRowTests(ScopeTestCase):
         return str(self.run_sql("SELECT name FROM prks.libraries WHERE id = %s", (self.lib_a,))[0]["name"])
 
     def any_lock_wait(self) -> bool:
-        return bool(self.run_sql("SELECT 1 FROM pg_locks WHERE NOT granted"))
+        return bool(self.run_sql("SELECT 1 FROM pg_locks WHERE NOT granted"
+                                 " AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())"))
 
     def test_two_settings_updates_queue_instead_of_deadlocking(self) -> None:
         # The first command has passed its checks and pauses before its UPDATE. Were the

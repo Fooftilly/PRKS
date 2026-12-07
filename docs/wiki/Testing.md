@@ -24,6 +24,8 @@ Runs the Python/API/structural/Node suite without Chromium.
 
 The suite runs in one worker process per CPU, at most four. Each worker has its own `PRKS_STORAGE` directory. The workers take the slowest modules first, by `scripts/ci/unit_module_seconds.json`. `PRKS_UNIT_WORKERS=1` runs the suite in one process. Refresh the measures from several unit job logs: `cat job*.log | python scripts/ci/unit_workers.py --refresh`.
 
+The Test Gate runs the PostgreSQL helper tests in four shards (`PRKS_PG_SHARD`, `scripts/ci/pg_test_shards.py`). In each shard, `scripts/ci/pg_workers.py` runs the shard's modules in one worker process per CPU, at most four (`PRKS_PG_WORKERS` sets the count). A whole module runs in one worker, so class and module fixtures keep their meaning. An idle worker takes the next module, slowest first. Each worker has its own harness run: its own owner role, migrated template and databases, `TMPDIR` and interaction evidence file. All workers use one PostgreSQL server, so a test MUST NOT read server-wide state: a `pg_locks` or `pg_stat_activity` query names the current database or a process id (`tests/test_pg_workers.py` checks this). The shard fails when a worker stops early, a module does not report, a module runs other tests than it holds, a test runs twice, a worker cannot drop its databases, or the server keeps a database or role of the run. Refresh the module seconds from the logs of all shards of several Test Gate runs: `cat run*/job*.log | python scripts/ci/pg_test_shards.py --refresh`.
+
 ```bash
 python run_tests.py --e2e
 ```
