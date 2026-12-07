@@ -246,11 +246,18 @@ export function projectEditing(
 
     async linkRecord(question, role) {
       const projectId = current().id
+      // A read during an await may find the Project or the question gone.
+      const stillThere = (): ProjectDetail | null => {
+        const project: ProjectDetail | null = current()
+        if (!intents.owned() || project?.id !== projectId) return null
+        return question && !project.questions.some((q) => q.id === question.id) ? null : project
+      }
       const catalogs = await loadPickerCatalogs()
-      if (!intents.owned()) return null
-      const items = projectPickerItems(catalogs, current(), question ? question.id : null)
+      const project = stillThere()
+      if (!project) return null
+      const items = projectPickerItems(catalogs, project, question ? question.id : null)
       const picked = await pickRecord(pickerTitle(role), items)
-      if (!picked || !intents.owned()) return null
+      if (!picked || !stillThere()) return null
       return run(() =>
         addLink(projectId, { target: picked, question_id: question ? question.id : null, role }),
       )

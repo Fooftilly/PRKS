@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import PrksResearchRow from '../../components/PrksResearchRow.vue'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
@@ -7,6 +7,7 @@ import { t } from '../../i18n'
 import { listProjectReferences, type LinkTargetType, type ProjectReference } from '../../api/projects'
 import { prksQueryClient } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
+import { useConnected } from './connected'
 import { watchLinkTargets } from './records'
 import { linkRoleLabel, projectHref, projectStateLabel, questionKindLabel } from './view'
 
@@ -22,16 +23,8 @@ const props = defineProps<{
 }>()
 
 // Projects need a connection: offline the section neither asks nor shows.
-const online = ref((window.prksOfflineRuntimeState?.() ?? 'online') === 'online')
-let stopConnectivity: (() => void) | null = null
-onMounted(() => {
-  const subscribe = window.prksOfflineRuntimeSubscribe
-  if (typeof subscribe === 'function') stopConnectivity = subscribe((state) => (online.value = state === 'online'))
-})
-onBeforeUnmount(() => {
-  stopConnectivity?.()
-  stopConnectivity = null
-})
+// Re-enabling a fresh query sends no request, so a reconnect reads again.
+const online = useConnected(() => void query.refetch())
 
 watchLinkTargets()
 

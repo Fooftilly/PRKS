@@ -1598,6 +1598,23 @@ describe('Research Projects session', () => {
     expect(requests.some((request) => request.init.method === 'POST')).toBe(false)
   })
 
+  it('neither opens the picker nor links once a read finds the Project gone', async () => {
+    const requests = fakeServer({})
+    let release: (works: { id: string; title: string }[]) => void = () => {}
+    window.fetchWorks = vi.fn(() => new Promise<{ id: string; title: string }[]>((resolve) => { release = resolve }))
+    window.prksOpenResearchPicker = vi.fn()
+    let project: ProjectDetail | null = detail() as ProjectDetail
+    const intents = { owned: () => true } as unknown as ProjectIntents
+    const editing = projectEditing(() => project as ProjectDetail, { started: () => 0, landed: () => 0 }, intents)
+    const linking = editing.linkRecord(project.questions[0], 'supports')
+    await flush()
+    project = null
+    release([{ id: 'W-2', title: 'Doktor Faustus' }])
+    await expect(linking).resolves.toBeNull()
+    expect(window.prksOpenResearchPicker).not.toHaveBeenCalled()
+    expect(requests).toHaveLength(0)
+  })
+
   it('creates no question when the owner moved on while the prompt was open', async () => {
     const requests = fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: detail() }) })
     let current = true
@@ -1638,9 +1655,21 @@ describe('Research Projects session', () => {
     tell('offline')
     await flush()
     expect(wrapper.find('[data-prks-project-references]').exists()).toBe(false)
+    served = {
+      status: 200,
+      body: [{
+        link_id: 'RL-3', role: 'related', question_id: null, question_statement: null,
+        question_kind: null, project_id: 'RP-2', project_title: 'Kafka and the law', project_state: 'active',
+      }],
+    }
     tell('online')
     await flush()
-    expect(wrapper.find('[data-prks-role="project-reference"]').exists()).toBe(true)
+    const rows = wrapper.findAll('[data-prks-role="project-reference"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].text()).toContain('Kafka and the law')
+    served = reference
+    await refreshProjects()
+    await flush()
 
     served = { status: 503, body: { error: 'Unavailable.' } }
     await refreshProjects()
