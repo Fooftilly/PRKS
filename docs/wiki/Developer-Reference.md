@@ -108,7 +108,9 @@ Gate run of exactly its commit (`scripts/ci/sonar_coverage_source.py`), and
 refuses to scan when a job of that run uploaded no coverage. When master moves
 while the Test Gate runs, SonarCloud waits for the next night. Coverage is kept
 3 days: when SonarCloud needs a run and the Test Gate pass of the commit is
-older than 2 days, master CI runs the Test Gate again first. coverage.py
+older than 2 days, master CI runs the Test Gate again first. A release gate
+does the same in its Test Gate job, and its scan waits up to 10 minutes for
+that run to appear. coverage.py
 starts in every Python process through a `.pth` hook
 (`scripts/ci/sonar_coverage_hook.py`) configured by
 `scripts/ci/sonar-coverage.ini`; there is deliberately no root `.coveragerc`.

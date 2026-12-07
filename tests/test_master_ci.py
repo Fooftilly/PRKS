@@ -348,6 +348,37 @@ class RunAllTests(unittest.TestCase):
         self.assertTrue(passed, messages)
         self.assertEqual(gh.dispatched, [])
 
+    def test_a_release_test_gate_job_refreshes_an_old_pass_when_sonarcloud_needs_a_run(self):
+        old_pass = dict(_run(1, HEAD), created_at="2026-12-01T00:00:00Z")
+        gh = Several({"test-gate.yml": [old_pass], "sonarcloud.yml": [_run(2, HEAD, conclusion="failure")]})
+        passed, message = master_ci.run_workflow(gh, "test-gate.yml", sleep=_no_sleep,
+                                                 now=datetime(2026, 12, 4, tzinfo=UTC))
+        self.assertTrue(passed, message)
+        self.assertEqual([path for path, _ in gh.dispatched], ["actions/workflows/test-gate.yml/dispatches"])
+        gh = Several({"test-gate.yml": [old_pass], "sonarcloud.yml": [_run(2, HEAD)]})
+        passed, message = master_ci.run_workflow(gh, "test-gate.yml", sleep=_no_sleep,
+                                                 now=datetime(2026, 12, 4, tzinfo=UTC))
+        self.assertTrue(passed, message)
+        self.assertEqual(gh.dispatched, [])
+
+    def test_unreadable_sonarcloud_runs_still_let_every_other_workflow_run(self):
+        class Unreadable(Several):
+            def request(self, method, path, body=None):
+                if method == "GET" and "/sonarcloud.yml/" in path:
+                    raise RuntimeError("HTTP 503")
+                return super().request(method, path, body)
+
+        old_pass = dict(_run(1, HEAD), created_at="2026-12-01T00:00:00Z")
+        gh = Unreadable({"test-gate.yml": [old_pass], "e2e-gate.yml": [_run(2, OLD)]})
+        with contextlib.redirect_stdout(io.StringIO()):
+            passed, messages = master_ci.run_all(gh, ("e2e-gate.yml", "test-gate.yml", "sonarcloud.yml"),
+                                                 sleep=_no_sleep, now=datetime(2026, 12, 4, tzinfo=UTC))
+        self.assertFalse(passed)
+        self.assertEqual([path for path, _ in gh.dispatched], ["actions/workflows/e2e-gate.yml/dispatches",
+                                                               "actions/workflows/test-gate.yml/dispatches"])
+        self.assertIn("sonarcloud.yml: could not start: HTTP 503", messages)
+        self.assertTrue(any(m.startswith("e2e-gate.yml: success") for m in messages), messages)
+
     def test_one_failure_fails_the_night_and_names_its_workflow(self):
         gh = Several({name: [_run(i, OLD)] for i, name in enumerate(master_ci.WORKFLOWS)},
                      conclusions={"test-gate.yml": "failure"})

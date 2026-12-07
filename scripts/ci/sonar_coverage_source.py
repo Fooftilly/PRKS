@@ -5,7 +5,8 @@ The Test Gate's master run (``workflow_dispatch`` on master) measures Python
 coverage while it runs the tests. The SonarCloud scan MUST import coverage of
 exactly the commit it analyses, from a run whose tests passed. Master CI
 starts the scan only after that run passed; a release gate starts both at
-once, so this waits for the Test Gate run of the commit to finish.
+once, so this waits for the Test Gate run of the commit to finish. A pass
+whose coverage expired gets a new run from the release's Test Gate job.
 
 Usage::
 
@@ -35,6 +36,8 @@ ARTIFACTS = frozenset({"sonar-coverage-unit", *(f"sonar-coverage-pg-{shard}" for
 POLL_SECONDS = 30
 # The Test Gate's master run takes about 10 minutes.
 WAIT_SECONDS = 45 * 60
+# How long a pass with expired coverage waits for the run that replaces it to appear.
+EXPIRED_WAIT_SECONDS = 10 * 60
 _SHA = re.compile(r"[0-9a-f]{40}\Z")
 
 
@@ -58,7 +61,7 @@ def has_coverage(client: Client, run_id: int) -> bool:
 
 
 def find(client: Client, sha: str, *, sleep: Callable[[float], None] = time.sleep,
-         wait_seconds: float = WAIT_SECONDS) -> int:
+         wait_seconds: float = WAIT_SECONDS, expired_wait_seconds: float = EXPIRED_WAIT_SECONDS) -> int:
     """The newest passed Test Gate master run of ``sha`` whose coverage is kept; waits while one may still pass."""
     if not _SHA.match(sha):
         raise NoCoverage(f"not a commit: {sha!r}")
@@ -69,7 +72,7 @@ def find(client: Client, sha: str, *, sleep: Callable[[float], None] = time.slee
         for run in passed:
             if has_coverage(client, int(run["id"])):
                 return int(run["id"])
-        if passed and all(run.get("status") == "completed" for run in runs):
+        if passed and waited >= expired_wait_seconds and all(run.get("status") == "completed" for run in runs):
             raise NoCoverage(f"the coverage of {WORKFLOW} run {passed[0].get('id')} on {sha[:12]} is gone; "
                              "master CI runs the Test Gate again when SonarCloud needs it")
         if waited >= wait_seconds:

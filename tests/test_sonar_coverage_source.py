@@ -55,14 +55,17 @@ class FindTests(unittest.TestCase):
             source.find(fake, SHA, sleep=lambda _: None, wait_seconds=90)
         self.assertEqual(len(fake.paths), 4)
 
-    def test_a_passed_run_whose_coverage_expired_is_refused_at_once(self):
+    def test_a_passed_run_whose_coverage_expired_waits_for_the_run_that_replaces_it(self):
         fake = Fake([_run(3), _run(2)], gone=frozenset({3}))
         self.assertEqual(source.find(fake, SHA, sleep=lambda _: None), 2)
+        fake = Fake([_run(2)], [_run(4, status="queued", conclusion=None), _run(2)], [_run(4), _run(2)],
+                    gone=frozenset({2}))
+        self.assertEqual(source.find(fake, SHA, sleep=lambda _: None), 4)
         fake = Fake([_run(2)], gone=frozenset({2}))
         slept: list[float] = []
         with self.assertRaisesRegex(source.NoCoverage, "coverage of test-gate.yml run 2 .* is gone"):
             source.find(fake, SHA, sleep=slept.append)
-        self.assertEqual(slept, [])
+        self.assertEqual(sum(slept), source.EXPIRED_WAIT_SECONDS)
 
     def test_a_malformed_commit_is_refused(self):
         with self.assertRaises(source.NoCoverage):

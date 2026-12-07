@@ -264,10 +264,18 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
     held: list[str] = []
     failed_to_start: set[str] = set()
     fresh: dict[str, int] = {}
+    # A release gate runs each workflow in its own job, so the producer reads
+    # whether its reader needs a run even when that reader runs elsewhere.
     for later, first in AFTER.items():
-        if later in workflows and first in workflows and first in PRODUCER_DAYS and not dry_run:
-            runs = dispatched_runs(client, later)
-            if decide(runs[0] if runs else None, head)[0] != "done":
+        if first in workflows and first in PRODUCER_DAYS and not dry_run:
+            try:
+                runs = dispatched_runs(client, later)
+                needed = decide(runs[0] if runs else None, head)[0] != "done"
+            except Exception as error:  # noqa: BLE001 - one workflow's failure must not stop the others
+                print(f"{first}: the runs of {later} could not be read ({error}); "
+                      f"a pass older than {PRODUCER_DAYS[first]} days runs again", flush=True)
+                needed = True
+            if needed:
                 fresh[first] = PRODUCER_DAYS[first]
 
     def launch(workflow: str) -> None:
