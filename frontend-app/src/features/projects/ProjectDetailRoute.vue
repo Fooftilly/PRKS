@@ -23,7 +23,7 @@ const props = defineProps<{
   intents: ProjectIntents
 }>()
 
-const { project, readAt, loaded, loading, loadFailed, refreshFailed, retry } = useProjectDetail(() => props.projectId)
+const { project, readCount, loaded, loading, loadFailed, refreshFailed, retry } = useProjectDetail(() => props.projectId)
 
 const rootEl = ref<HTMLElement | null>(null)
 const editingOverview = ref(false)
@@ -31,7 +31,7 @@ const deleting = ref(false)
 const adding = ref(false)
 const addStatus = ref<EditStatus | null>(null)
 
-const editing = projectEditing(() => project.value as ProjectDetail, () => readAt.value, props.intents)
+const editing = projectEditing(() => project.value as ProjectDetail, readCount, props.intents)
 provide(projectEditingKey, editing)
 
 const forest = computed(() => (project.value ? questionForest(project.value) : { questions: [], openProblems: [] }))
