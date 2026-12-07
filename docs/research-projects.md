@@ -118,8 +118,9 @@ links, never a record.
 
 The server accepts ten sync operations for Projects, questions and links
 (*Research Projects (3K)* in `docs/local-first-sync.md`). A sync edit and an
-HTTP edit name the same `revision`, so each conflicts with a stale edit on
-the other path. A sync move (`MOVE_PROJECT_QUESTION`) puts one question after
+HTTP edit name the same `revision`. A stale HTTP edit conflicts. A stale
+sync edit conflicts only when a submitted field differs from the stored
+value; otherwise it acknowledges `changed: false`. A sync move (`MOVE_PROJECT_QUESTION`) puts one question after
 another of its list and needs no base.
 
 The browser writes through the HTTP routes and needs a connection
