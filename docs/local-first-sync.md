@@ -2892,8 +2892,11 @@ of an id the Project holds acknowledges `changed: false`. An id held by
 another Project or Library is refused unledgered (`FORBIDDEN`).
 
 A link create for an identity the Project already holds acknowledges
-`changed: false` and names the stored link as `stored_link_id`. The same
-identity with another note is `DUPLICATE_LINK` (409).
+`changed: false` and names the stored link as `stored_link_id`. The server
+finds the identity before it checks the id, so this also holds for an id
+that another Project holds. The same identity with a note that is not empty
+and differs from the stored note is `DUPLICATE_LINK` (409). An empty note
+acknowledges and keeps the stored note.
 
 ### Deletes, cascades and merges
 
@@ -2914,7 +2917,10 @@ An operation that arrives after its record was deleted answers by kind:
 
 A Work merge moves the links of the Work merged away onto the Work kept and
 advances each link's revision. A link edit made before the merge is then
-`REVISION_CONFLICT`. A link create that names a Work merged away is
+`REVISION_CONFLICT` when a submitted field differs from the stored value,
+and acknowledges `changed: false` when none does. A link that equals a link
+of the Work kept is removed by the merge; an edit of it is
+`ENTITY_NOT_FOUND`. A link create that names a Work merged away is
 `WORK_MERGED` (409) with `target_work_id`, never a link to the Work kept.
 The protocol decides this before it checks the dependencies of the
 operation, and after the Project lock, the order the HTTP add takes the two
@@ -2972,10 +2978,25 @@ same ACK unit. A Work or Person merge that the page learns of marks it too.
 The sweep drops every cached `project` and `project-index` entry that was
 read before the change.
 
+A Project can link a question of another Project. When a question or
+Project is deleted, or a linked question or its Project is named again, the
+reconcile drops each other cached Project that links a question of that
+Project (`dropProjectsLinkingInto`). A delete also drops the list, because a
+link count changed.
+
+A live page shows a dropped copy with the fields of the operation and the
+revision the copy was read at, until it reads again. An edit from that copy
+names a base the server can refuse.
+
+A read that the server answers with not-found removes the cached Project.
+
 `CREATE_PROJECT_LINK` can answer with another `stored_link_id`. Before the
 operation is marked acknowledged, the reconcile calls
 `renameProjectLink(from, to)`. The unsent edits and deletes of that link
-then name the link the server kept.
+then name the link the server kept. The same store transaction records
+`stored_link_id` on the creation. An edit or delete queued while the
+creation is still in the queue names the recorded id, and the pending
+projection shows the link under it.
 
 Store rules:
 

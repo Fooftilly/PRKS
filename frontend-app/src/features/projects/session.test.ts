@@ -458,6 +458,15 @@ describe('Research Projects session', () => {
     expect(el.textContent).toContain('Research Project not found.')
   })
 
+  it('removes the copy this device kept once PRKS answers that the Project is gone', async () => {
+    window.prksOfflineReadEntity = vi.fn(async () => ({ value: null, source: 'server' as const }))
+    window.prksOfflineInvalidateEntity = vi.fn(async () => true)
+    registerProjectsBridge(window)
+    await expect(window.prksReadProjectTitle?.('RP-9')).resolves.toBeNull()
+    expect(window.prksOfflineInvalidateEntity).toHaveBeenCalledWith('project', 'RP-9')
+    delete window.prksOfflineInvalidateEntity
+  })
+
   it('sends nothing when the picker closes without a pick', async () => {
     const requests = fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: detail() }) })
     window.prksOpenResearchPicker = vi.fn((opts) => opts.onClose?.())
@@ -691,6 +700,25 @@ describe('Research Projects session', () => {
     })
     await flush()
     expect(el.querySelector('.prks-page-title')?.textContent).toContain('Read later')
+  })
+
+  it('edits on the revision it read when an acknowledgement skips a revision and the read fails', async () => {
+    let fail = false
+    const { queue, el } = await openDetail(() => {
+      if (fail) throw new Error('PRKS does not answer')
+      return detail(4)
+    })
+    const edit = await (window.prksSync?.store as unknown as {
+      saveProjectRecord(kind: string, projectId: string, id: string, changes: object, base: number): Promise<QueuedOperation>
+    }).saveProjectRecord('project', 'RP-1', 'RP-1', { purpose: 'Stated elsewhere too' }, 4)
+    fail = true
+    queue.acknowledge(edit, { project_id: 'RP-1', server_revision: 6, changed: false })
+    expect(prksQueryClient().getQueryData<ProjectDetail>(prksQueryKeys.projects.detail('RP-1'))).toMatchObject({
+      purpose: 'Stated elsewhere too', revision: 4,
+    })
+    await flush()
+    await editOverview(el, 'Later style')
+    expect(queue.last('SET_PROJECT_FIELDS')).toMatchObject({ base_revision: 4, payload: { fields: { title: 'Later style' } } })
   })
 
   it('adds a second unsent edit of a record to the first', async () => {

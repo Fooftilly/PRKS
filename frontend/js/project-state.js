@@ -121,6 +121,13 @@
         };
     }
 
+    /* The id the server kept for a link creation: the acknowledgement names
+     * it, and the queued creation holds it once the store adopted it. */
+    function keptLinkId(op, answer) {
+        if (typeof answer.stored_link_id === 'string') return answer.stored_link_id;
+        return typeof op.stored_link_id === 'string' ? op.stored_link_id : op.entity_id;
+    }
+
     function withFields(record, fields, revision) {
         const out = Object.assign({}, record, fields && typeof fields === 'object' ? fields : {});
         if (Number.isSafeInteger(revision)) out.revision = revision;
@@ -195,15 +202,22 @@
                 return Object.assign({}, detail,
                     { questions: detail.questions.concat([createdQuestion(detail, op)]) });
             }
-            case 'SET_PROJECT_QUESTION_FIELDS':
-                return Object.assign({}, detail, { questions: replaced(detail.questions, op.entity_id,
-                    q => withFields(q, p.fields, answer.server_revision)) });
+            case 'SET_PROJECT_QUESTION_FIELDS': {
+                const questions = replaced(detail.questions, op.entity_id,
+                    q => withFields(q, p.fields, answer.server_revision));
+                const question = questions.find(q => q.id === op.entity_id);
+                const names = link => link.target && link.target.type === 'question' && link.target.id === op.entity_id;
+                return Object.assign({}, detail, { questions }, question && detail.links.some(names) ? {
+                    links: detail.links.map(link => (names(link) ? Object.assign({}, link, { target: Object.assign(
+                        {}, link.target, { label: question.statement, kind: question.kind }) }) : link)),
+                } : {});
+            }
             case 'MOVE_PROJECT_QUESTION':
                 return moved(detail, op) || detail;
             case 'DELETE_PROJECT_QUESTION':
                 return withoutQuestion(detail, op.entity_id);
             case 'CREATE_PROJECT_LINK': {
-                const id = typeof answer.stored_link_id === 'string' ? answer.stored_link_id : op.entity_id;
+                const id = keptLinkId(op, answer);
                 const question = p.question_id == null ? null : p.question_id;
                 if (detail.links.some(link => link.id === id || sameLink(link, p))) return detail;
                 if (question !== null && !detail.questions.some(q => q.id === question)) return detail;
@@ -417,7 +431,9 @@
         }
         if (!held || projectIdOf(op) !== held.id) return keep;
         const write = () => ({ action: WRITE, value: applyOperation(held, op, answer), before: held });
-        const unproven = () => ({ action: DROP, value: applyOperation(held, op, answer), before: null });
+        /* An unproven copy keeps the revision it was read at: a later edit
+         * from it must name a base the server can refuse. */
+        const unproven = () => ({ action: DROP, value: applyOperation(held, op, {}), before: null });
         const record = recordOf(held, op);
         switch (op.operation) {
             case 'DELETE_PROJECT':
@@ -435,7 +451,7 @@
                 if (record) return keep;
                 break;
             case 'CREATE_PROJECT_LINK': {
-                const id = typeof answer.stored_link_id === 'string' ? answer.stored_link_id : op.entity_id;
+                const id = keptLinkId(op, answer);
                 if (held.links.some(link => link.id === id)) return keep;
                 break;
             }
@@ -479,9 +495,10 @@
         if (at === -1) return keep;
         if (op.operation === 'SET_PROJECT_FIELDS') {
             if (isNewer(rows[at], answer)) return keep;
-            const renamed = withRow(Object.assign({}, rows[at], summaryFields(op.payload && op.payload.fields),
-                { revision: answer.server_revision }));
-            return follows(rows[at], answer) ? renamed : { action: DROP, value: renamed.value };
+            const shown = Object.assign({}, rows[at], summaryFields(op.payload && op.payload.fields));
+            return follows(rows[at], answer)
+                ? withRow(Object.assign(shown, { revision: answer.server_revision }))
+                : { action: DROP, value: withRow(shown).value };
         }
         const plan = detailPlan || { action: KEEP, value: null, before: null };
         if (plan.action === WRITE && plan.before && plan.value) {
