@@ -6,6 +6,7 @@ import { resetPrksQueryClientForTests } from '../../query/client'
 import { dismissRouteSurface, resetRouteSurfaceForTests } from '../../route-surface/lifecycle'
 import { memoryStorage, startRecoveryPage, type RecoveryPage } from '../work/test-support/work-note-harness'
 import { parseDraftText, projectDrafts } from './drafts'
+import { refreshProjects } from './records'
 import { presentProjectDetail } from './session'
 import { detail, fakeServer, flush, host, owner } from './test-support/page'
 import { fakeQueue } from './test-support/queue'
@@ -175,6 +176,110 @@ describe('Research Project editor drafts', () => {
     const { el } = await openDetail(() => detail(5, 'Late style'))
     await vi.waitFor(async () => expect(await page!.rt.store.listByEntity('project-record', 'RP-1')).toEqual([]))
     expect(el.querySelector('[data-prks-recovered-draft]')).toBeNull()
+  })
+
+  it('keeps a draft whose text only an older copy of the Project holds', async () => {
+    const first = await openDetail()
+    await typePurpose(first.el, 'Typed after the copy')
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    startPage()
+    const { el } = await openDetail(() => ({ ...detail(3), purpose: 'Typed after the copy' }))
+    expect((await recoveredDraft(el)).textContent).toContain('Typed after the copy')
+    expect(await stored()).toHaveLength(1)
+  })
+
+  it('keeps the draft of a Save that fails after the page was left', async () => {
+    const { el, tab, queue } = await openDetail()
+    await typePurpose(el, 'Never queued')
+    expect(await stored()).toHaveLength(1)
+    let fail: (reason: Error) => void = () => undefined
+    queue.store.saveProjectRecord = () => new Promise((_, reject) => (fail = reject))
+    submit(el, 'overview')
+    await flush()
+    dismissRouteSurface(tab)
+    await flush()
+    fail(new Error('The transaction was aborted.'))
+    await flush()
+    await settle()
+    expect(await stored()).toEqual([{ record: { kind: 'project', id: 'RP-1' }, changes: { purpose: 'Never queued' } }])
+
+    const again = await openDetail()
+    expect((await recoveredDraft(again.el)).textContent).toContain('Never queued')
+  })
+
+  it('lets the draft go when a Save reaches the queue after the page was left', async () => {
+    const { el, tab, queue } = await openDetail()
+    await typePurpose(el, 'Queued late')
+    expect(await stored()).toHaveLength(1)
+    let done: (value: never) => void = () => undefined
+    queue.store.saveProjectRecord = () => new Promise((resolve) => (done = resolve))
+    submit(el, 'overview')
+    await flush()
+    dismissRouteSurface(tab)
+    await flush()
+    expect(await stored()).toHaveLength(1)
+    done(null as never)
+    await flush()
+    await settle()
+    expect(await stored()).toEqual([])
+  })
+
+  it('offers copy and discard for a draft whose Project cannot be read', async () => {
+    const first = await openDetail()
+    await typePurpose(first.el, 'Typed before the cache went')
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    startPage()
+    fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 500, body: { error: 'Unavailable.' } }) })
+    fakeQueue()
+    const el = host()
+    presentProjectDetail({ owner: { ...owner('project-detail'), tabId: 'tab-failed' }, host: el, projectId: 'RP-1', generation: 1 })
+    const draft = await recoveredDraft(el)
+    expect(el.querySelector('#prks-project-overview-edit')).toBeNull()
+    expect(draft.textContent).toContain('Typed before the cache went')
+    expect(draft.querySelector('[data-prks-role=project-recovered-resume]')).toBeNull()
+    expect(draft.querySelector('[data-prks-role=project-recovered-copy]')).not.toBeNull()
+    expect(draft.querySelector('[data-prks-role=project-recovered-discard]')).not.toBeNull()
+  })
+
+  it('opens a recovered draft on the question as its remounted editor shows it', async () => {
+    const first = await openDetail()
+    const asked = first.el.querySelector('[data-prks-project-question="RQ-1"]') as HTMLElement
+    ;(asked.querySelector('[data-prks-role=project-question-edit]') as HTMLButtonElement).click()
+    await flush()
+    type(asked.querySelector('textarea[id$="-notes"]'), 'Compare op. 111')
+    await flush()
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    startPage()
+    const base = detail(5)
+    const [question, problem] = base.questions
+    const parent = { ...question, id: 'RQ-3', statement: 'Which works count?', order_index: 3 }
+    const moved = { ...question, parent_question_id: 'RQ-3' as string | null, statement: 'What is late style now?', revision: 1 }
+    let served = { ...base, questions: [question, problem, parent] }
+    const { el, queue } = await openDetail(() => served)
+    await recoveredDraft(el)
+    served = { ...base, questions: [moved as typeof question, problem, parent] }
+    await refreshProjects()
+    await flush()
+
+    const draft = await recoveredDraft(el)
+    ;(draft.querySelector('[data-prks-role=project-recovered-resume]') as HTMLButtonElement).click()
+    await flush()
+    await settle()
+    await flush()
+    const form = el.querySelector('[data-prks-project-question="RQ-1"] form') as HTMLFormElement
+    expect((form.querySelector('textarea[id$="-notes"]') as HTMLTextAreaElement).value).toBe('Compare op. 111')
+    form.dispatchEvent(new Event('submit'))
+    await flush()
+    await settle()
+    expect(queue.last('SET_PROJECT_QUESTION_FIELDS')).toMatchObject({
+      base_revision: 1, payload: { fields: { notes: 'Compare op. 111' } },
+    })
   })
 
   it('lists a changed field by its name, not by a value another field shares', async () => {

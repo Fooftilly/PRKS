@@ -356,6 +356,7 @@ function createDevice(server, seed) {
                 (held, first) => state.prksPlanProjectAcknowledgement(held, op, data, first));
             step('project-index:all',
                 (held, first) => state.prksPlanProjectIndexAcknowledgement(held, op, data, first, detail));
+            if (device.whileSettling) await device.whileSettling(op);
             return true;
         };
         globalThis.prksSync = runtime;
@@ -658,6 +659,39 @@ async function aTwinLinkKeepsTheStoredOne() {
     assert.deepEqual(await device.operations(), []);
     assert.deepEqual(server.detail(id).links.map(held => held.id), [theirs.entity_id],
         'a delete that waited for the creation removes the link the server kept');
+}
+
+/* The store adopted the server's id, and the creation is not settled yet:
+ * an edit or a delete queued now names the link the server kept. */
+async function aLinkChangedWhileItsCreationSettlesNamesTheStoredOne() {
+    for (const change of ['edit', 'delete']) {
+        const server = createServer(RECORDS);
+        const device = createDevice(server, change === 'edit' ? 14 : 16);
+        const other = createDevice(server, change === 'edit' ? 15 : 17);
+        const id = (await device.store.createProject({ title: 'Twins' })).entity_id;
+        await device.drain();
+        await device.read(id);
+        await other.read(id);
+        const link = { target: { type: 'work', id: 'W-00000001' }, role: 'related' };
+        const theirs = await other.store.createProjectLink(id, link, {});
+        await other.drain();
+        const mine = await device.store.createProjectLink(id, link, {});
+        let queued = null;
+        device.whileSettling = async function (op) {
+            if (op.op_id !== mine.op_id || queued) return;
+            const shown = (await device.operations()).find(row => row.op_id === mine.op_id);
+            assert.equal(shown.stored_link_id, theirs.entity_id, 'the waiting creation names the link the server kept');
+            queued = change === 'edit'
+                ? await device.store.saveProjectRecord('link', id, mine.entity_id, { note: 'Late' }, 0)
+                : await device.store.deleteProjectRecord('link', id, mine.entity_id, 'Late');
+        };
+        await device.drain();
+        device.whileSettling = null;
+        assert.equal(queued.entity_id, theirs.entity_id, 'the ' + change + ' names the stored link');
+        assert.deepEqual(await device.operations(), []);
+        assert.deepEqual(server.detail(id).links.map(held => [held.id, held.note]),
+            change === 'edit' ? [[theirs.entity_id, 'Late']] : [], 'the ' + change + ' reaches the stored link');
+    }
 }
 
 /* A copy already past an acknowledgement keeps what it holds. */
@@ -1018,6 +1052,7 @@ async function main() {
     await concurrentMovesOfDifferentQuestionsBothApply();
     await aDeleteWinsOverEditsQueuedBeforeIt();
     await aTwinLinkKeepsTheStoredOne();
+    await aLinkChangedWhileItsCreationSettlesNamesTheStoredOne();
     aLateAcknowledgementLeavesNewerRecordsAlone();
     await theListFollowsAcknowledgements();
     await referencesShowPendingLinks();

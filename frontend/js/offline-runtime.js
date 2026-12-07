@@ -2831,6 +2831,37 @@
                 if (!index.ok) return false;
                 if ((root.prksProjectReferenceChanges || []).indexOf(op.operation) !== -1) markProjectReferencesChanged();
                 if ((root.prksProjectGraphChanges || []).indexOf(op.operation) !== -1) markProjectGraphChanged();
+                return dropProjectsLinkingInto(projectId, op);
+            }
+
+            /** Other cached Projects that link a question of `projectId`: the
+             * server deleted those links with the question, or the link shows
+             * the question's or the Project's changed name.
+             * @param {string} projectId
+             * @param {PrksSyncOperation} op
+             */
+            async function dropProjectsLinkingInto(projectId, op) {
+                const fields = Object.keys(Object(op.payload && op.payload.fields));
+                const deletes = op.operation === 'DELETE_PROJECT' || op.operation === 'DELETE_PROJECT_QUESTION';
+                const renames = (op.operation === 'SET_PROJECT_QUESTION_FIELDS' &&
+                        (fields.includes('statement') || fields.includes('kind'))) ||
+                    (op.operation === 'SET_PROJECT_FIELDS' && fields.includes('title'));
+                const db = requireStore();
+                if ((!deletes && !renames) || typeof db.getEntitiesByKind !== 'function') return true;
+                const cached = await db.getEntitiesByKind('project').catch(function () { return null; });
+                if (!Array.isArray(cached)) return false;
+                let linked = false;
+                for (const row of cached) {
+                    const detail = row && row.value;
+                    if (!detail || detail.id === projectId || !Array.isArray(detail.links) ||
+                        !detail.links.some(link => link && link.target && link.target.type === 'question' &&
+                            link.target.project_id === projectId)) continue;
+                    markEntityChanged('project', String(detail.id));
+                    linked = true;
+                }
+                if (linked && deletes) {
+                    markEntityChanged(String(root.PRKS_PROJECT_INDEX_KIND), String(root.PRKS_PROJECT_INDEX_ID));
+                }
                 return true;
             }
 

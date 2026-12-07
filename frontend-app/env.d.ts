@@ -455,6 +455,8 @@ interface PrksClassicGlobals {
     path: string,
     options?: { signal?: AbortSignal; preferCacheWhenOffline?: boolean; validate?: (value: unknown) => unknown; domain?: string },
   ) => Promise<{ value: unknown; source: 'server' | 'cache' | 'unavailable' }>
+  /** Published by `offline-runtime.js`: removes one cached copy. */
+  prksOfflineInvalidateEntity?: (kind: string, id: string) => Promise<boolean>
   prksRefusedChange?: (op: unknown) => { what: string; why: string }
   prksRefusedRename?: (op: unknown) => boolean
   prksServerRuleRefusal?: (operation: string, payload: Record<string, unknown>) => string | null
@@ -847,8 +849,6 @@ interface PrksVueGlobals {
   /** A Research Project's title for the coordinator's tab title; `null` when there is none. Owned by frontend-app. */
   prksReadProjectTitle?: (projectId: string, signal?: AbortSignal) => Promise<string | null>
   prksProjectRecords?: import('./src/features/projects/records').ProjectRecords
-  /** Published by `navigation.js`: a record's new title for every open tab on its route. */
-  prksRetitleRecordRoute?: (hash: string, title: string) => void
   /** Installed by the Vue Workspaces dialog (`features/workspaces/WorkspacesForm.vue`) for the palette. */
   prksOpenWorkspacesDialog?: () => void
   /** Installed by the Vue merge dialog (`features/work-merge/WorkMergeForm.vue`) for Work detail and the Processing duplicate warning. */

@@ -177,8 +177,44 @@
             assertEq('a rename reaches the tabs by canonical route', retitled.join(),
                 '#/projects/RP-2=Another,#/projects/RP-1=After');
             root.prksSetResolvedDocumentTitle({}, parse('#/projects/RP-1'), { notFound: true, notFoundTitle: 'Gone' });
-            root.prksRetitleRecordRoute('#/projects/RP-1', 'After');
-            assertEq('a page that shows no record keeps its title', document.title, 'Gone — PRKS');
+            root.prksRetitleRecordRoute('#/projects/RP-1', 'Found', false);
+            assertEq('a record read after its page showed none names the document', document.title, 'Found — PRKS');
+            root.prksRetitleRecordRoute('#/projects/RP-1', 'Renamed', false);
+            assertEq('a later rename still names the document', document.title, 'Renamed — PRKS');
+            root.prksRetitleRecordRoute('#/projects/RP-1', 'Not there', true);
+            assertEq('a record that went names the document by its message', document.title, 'Not there — PRKS');
+            root.prksRetitleRecordRoute('#/projects/RP-1', 'Back', false);
+            assertEq('a record that came back names the document', document.title, 'Back — PRKS');
+
+            const snapshot = root.prksWorkspaceSnapshot;
+            const readTitle = root.prksReadProjectTitle;
+            const records = root.prksProjectRecords;
+            const answers = { 'RP-1': 'Parked title', 'RP-2': null };
+            const reads = [];
+            let changed = null;
+            root.prksWorkspaceSnapshot = function () {
+                return { tabs: [
+                    { route: '#/projects/RP-1' }, { route: '#/projects/RP-1' }, { route: '#/projects/RP-2' },
+                    { route: '#/projects/RP-3' }, { route: '#/works/W-1' }, { route: '#/projects' },
+                ] };
+            };
+            root.prksReadProjectTitle = function (id) {
+                reads.push(id);
+                return { then: function (ok, fail) { if (id in answers) ok(answers[id]); else fail(new Error('no answer')); } };
+            };
+            root.prksProjectRecords = { onChange: function (listener) { changed = listener; } };
+            retitled.length = 0;
+            root.prksWatchProjectTitles();
+            root.prksWatchProjectTitles();
+            assert('the coordinator follows Research Project changes', typeof changed === 'function');
+            changed();
+            assertEq('each Research Project a tab shows is read once', reads.join(), 'RP-1,RP-2,RP-3');
+            assertEq('a parked tab takes the title read, a missing Project its message, an unread one keeps its own',
+                retitled.join(), '#/projects/RP-1=Parked title,#/projects/RP-2=' + root.prksI18n.t('projects.detail.notFound'));
+            assertEq('the Main Project takes the title read', document.title, 'Parked title — PRKS');
+            root.prksWorkspaceSnapshot = snapshot;
+            root.prksReadProjectTitle = readTitle;
+            root.prksProjectRecords = records;
             root.prksIsMainTabContext = isMain;
             root.prksWorkspaceRetitleRecord = retitleTabs;
             document.title = titleBefore;

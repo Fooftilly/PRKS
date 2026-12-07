@@ -169,7 +169,65 @@ async function linkedRecords() {
     assert.equal((await held(cache, 'project', ID)).title, 'Held');
 }
 
+/* A Project that links a question of another Project shows that question:
+ * its copy goes when the question is deleted or named again. */
+async function linkedQuestions() {
+    const other = (id, target) => Object.assign(project(1, 'Other'), { id, links: [{ id: 'RL-9', question_id: null,
+        role: 'related', target, locator: '', note: '', revision: 0, created_at: STAMP, updated_at: STAMP }] });
+    const toQuestion = { type: 'question', id: 'RQ-1', label: 'Old?', kind: 'question', project_id: ID,
+        project_title: 'Held' };
+    const cases = [
+        [queued('DELETE_PROJECT_QUESTION', 'project-question', 'RQ-1', { project_id: ID }), { question_id: 'RQ-1' }, true],
+        [queued('DELETE_PROJECT', 'project', ID, {}), { project_id: ID }, true],
+        [queued('SET_PROJECT_QUESTION_FIELDS', 'project-question', 'RQ-1',
+            { project_id: ID, fields: { statement: 'New?' } }), { question_id: 'RQ-1', server_revision: 1 }, false],
+        [queued('SET_PROJECT_FIELDS', 'project', ID, { fields: { title: 'Named again' } }),
+            { project_id: ID, server_revision: 2 }, false],
+        [queued('SET_PROJECT_QUESTION_FIELDS', 'project-question', 'RQ-1',
+            { project_id: ID, fields: { notes: 'No link shows this' } }), { question_id: 'RQ-1', server_revision: 1 }, null],
+    ];
+    for (const [op, result, counted] of cases) {
+        const { cache, offline } = setup();
+        await cache.putEntity('project', ID, project(1, 'Held', [question('RQ-1', 0, 'Old?')]), '');
+        await cache.putEntity('project', 'RP-2', other('RP-2', toQuestion), '');
+        await cache.putEntity('project', 'RP-3', other('RP-3', { type: 'work', id: 'W-00000001', label: 'A Work',
+            kind: null, project_id: null, project_title: null }), '');
+        await cache.putEntity(...INDEX, [state.prksProjectSummaryOf(project(1, 'Held'))], '');
+        await later();
+        assert(await offline.reconcileProjectOperation({ ...ACK, ...result }, op));
+        await later();
+        assert.equal(await held(cache, 'project', 'RP-2') === null, counted !== null, op.operation);
+        assert.equal((await held(cache, 'project', 'RP-3')).title, 'Other', 'a Project with no such link stays');
+        if (counted === true) assert.equal(await held(cache, ...INDEX), null, 'its link count changed');
+        if (counted === false) assert.notEqual(await held(cache, ...INDEX), null);
+    }
+}
+
+/* What a live page shows for an unproven copy keeps the revision it was read at. */
+function unprovenCopies() {
+    const read = project(0, 'A');
+    const op = queued('SET_PROJECT_FIELDS', 'project', ID, { fields: { purpose: 'P' } });
+    const answer = { ...ACK, changed: false, project_id: ID, server_revision: 2 };
+    const plan = state.prksPlanProjectAcknowledgement(read, op, answer, true);
+    assert.deepEqual([plan.action, plan.value.purpose, plan.value.revision], ['drop', 'P', 0]);
+    const rows = state.prksPlanProjectIndexAcknowledgement([state.prksProjectSummaryOf(read)], op, answer, true, plan);
+    assert.deepEqual([rows.action, rows.value[0].revision], ['drop', 0]);
+
+    /* A question named again names the links to it. */
+    const linked = Object.assign(project(1, 'Held', [question('RQ-1', 0, 'Old?')]), { links: [{ id: 'RL-1',
+        question_id: null, role: 'related', target: { type: 'question', id: 'RQ-1', label: 'Old?', kind: 'question',
+            project_id: ID, project_title: 'Held' }, locator: '', note: '', revision: 0, created_at: STAMP,
+        updated_at: STAMP }] });
+    const renamed = state.prksPlanProjectAcknowledgement(linked, queued('SET_PROJECT_QUESTION_FIELDS',
+        'project-question', 'RQ-1', { project_id: ID, fields: { statement: 'New?', kind: 'open_problem' } }),
+    { ...ACK, question_id: 'RQ-1', server_revision: 1 }, true);
+    assert.deepEqual([renamed.action, renamed.value.links[0].target.label, renamed.value.links[0].target.kind],
+        ['write', 'New?', 'open_problem']);
+}
+
 async function main() {
+    unprovenCopies();
+    await linkedQuestions();
     await linkedRecords();
     await edits();
     await creates();

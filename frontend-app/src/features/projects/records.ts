@@ -125,6 +125,9 @@ export function effectiveProjectDetail(
 
 let watchedClient: QueryClient | null = null
 let mergeWatchedClient: QueryClient | null = null
+let titleWatchedClient: QueryClient | null = null
+/** Each Project's title as its last read gave it; null is a Project that is not there. */
+const readTitles = new Map<string, string | null>()
 
 /**
  * Read every Project again after a change elsewhere, such as a Work or Person
@@ -184,7 +187,9 @@ function applyAcknowledged(queryClient: QueryClient, ack: Acknowledgement): bool
  * Keeps the Projects reads current, once per QueryClient: the pending
  * operations after every queue change, and every read after sync
  * acknowledges a Project change or a change to a record a link names, in
- * this tab or another, and after a merge another tab made.
+ * this tab or another, and after a merge another tab made. A read that gives
+ * a Project another title, or finds it gone, tells the change listeners: a
+ * retry, a reconnect and a refresh name no operation.
  */
 export function watchProjects(queryClient: QueryClient = prksQueryClient()): void {
   const sync = window.prksSync
@@ -204,6 +209,22 @@ export function watchProjects(queryClient: QueryClient = prksQueryClient()): voi
     mergeWatchedClient = queryClient
     onMerged(() => void refreshProjects(queryClient).then(notifyChanged))
   }
+  if (titleWatchedClient !== queryClient) {
+    titleWatchedClient = queryClient
+    readTitles.clear()
+    const [family, kind] = prksQueryKeys.projects.detail('')
+    queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== 'updated' || event.action.type !== 'success') return
+      const key = event.query.queryKey
+      if (key.length !== 3 || key[0] !== family || key[1] !== kind || typeof key[2] !== 'string') return
+      const read = event.query.state.data as ProjectDetail | null | undefined
+      const title = read ? read.title : null
+      if (readTitles.has(key[2]) && readTitles.get(key[2]) === title) return
+      readTitles.set(key[2], title)
+      // The listeners read through this cache: they run after it settled.
+      queueMicrotask(notifyChanged)
+    })
+  }
 }
 
 const changeListeners = new Set<() => void>()
@@ -212,11 +233,24 @@ function notifyChanged(): void {
   for (const listener of [...changeListeners]) listener()
 }
 
+/** The Project list has no answer from the server and no kept copy. */
+export class ProjectCatalogUnavailable extends Error {
+  /** The Projects this device made and has not sent: the rest of the catalog is unknown. */
+  readonly known: ProjectSummary[]
+
+  constructor(known: ProjectSummary[]) {
+    super('The Research Project list is not available.')
+    this.name = 'ProjectCatalogUnavailable'
+    this.known = known
+  }
+}
+
 /** Research Project reads for callers outside the Projects pages, such as the command palette. */
 export interface ProjectRecords {
   /**
    * The Projects with this device's pending changes. Without an answer from
-   * the server it gives the copy this device kept, or only the Projects made
+   * the server it gives the copy this device kept. Without that copy it
+   * rejects with `ProjectCatalogUnavailable`, which carries the Projects made
    * on this device.
    */
   list(): Promise<ProjectSummary[]>
@@ -229,16 +263,21 @@ export function projectRecords(queryClient: QueryClient = prksQueryClient()): Pr
     async list() {
       watchProjects(queryClient)
       await refreshProjectOperations()
-      const rows = await queryClient
-        .fetchQuery({
+      const project = window.prksEffectiveProjects
+      const effective = (rows: ProjectSummary[]): ProjectSummary[] =>
+        typeof project === 'function' ? project(rows, operations.value) : rows
+      let rows: ProjectSummary[]
+      try {
+        rows = await queryClient.fetchQuery({
           queryKey: prksQueryKeys.projects.list(),
           queryFn: ({ signal }) => readProjects(signal),
           staleTime: 0,
           meta: PROJECTS_READ_META,
         })
-        .catch((): ProjectSummary[] => [])
-      const project = window.prksEffectiveProjects
-      return typeof project === 'function' ? project(rows, operations.value) : rows
+      } catch {
+        throw new ProjectCatalogUnavailable(effective([]))
+      }
+      return effective(rows)
     },
     onChange(listener) {
       watchProjects(queryClient)
@@ -274,7 +313,11 @@ async function cachedRead<T>(
   }
   const answer = await read(kind, id, path, { signal, preferCacheWhenOffline: true, validate, ...(domain ? { domain } : {}) })
   if (answer.source === 'unavailable') throw new ProjectUnavailable()
-  return answer.value === null ? null : parse(answer.value)
+  if (answer.value === null) {
+    if (answer.source === 'server') void window.prksOfflineInvalidateEntity?.(kind, id)
+    return null
+  }
+  return parse(answer.value)
 }
 
 /** The offline domain a change to a linked record sweeps. */

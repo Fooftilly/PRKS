@@ -113,7 +113,9 @@ links, never a record.
 - The command palette finds a Project by its title. It reads
   `window.prksProjectRecords`: the cached list with the pending operations
   applied, so a Project made offline is found before it syncs. The palette
-  reads again after each Project change.
+  reads again after each Project change. A list with no server answer and no
+  cached copy rejects with `ProjectCatalogUnavailable`: the palette reports
+  the failed read and still matches the Projects made on this device.
 - Global search (`/api/search`) covers Works only and feeds Saved Views. It
   does not list Projects.
 - The Research Graph shows Projects as an optional layer
@@ -130,9 +132,13 @@ links, never a record.
 - A Saved View stores a Work search. A Project does not link to a Saved View:
   the link between a saved search and a Project belongs to the discovery
   trail (#59), with its include and dismiss decisions.
-- A rename names every open tab of the Project again, and the document when
-  Main shows it (`prksRetitleRecordRoute`). A Project deleted elsewhere
-  titles its open tabs "Research Project not found.".
+- The coordinator owns the tab titles (`prksWatchProjectTitles` in
+  `navigation.js`). After each Project change, and after a read that gives a
+  Project another title, it reads the title of every Project a tab shows,
+  parked tabs included, and names those tabs and the document when Main shows
+  the Project (`prksRetitleRecordRoute`). A Project that is gone titles its
+  tabs "Research Project not found."; a Project that loads after a failed
+  read takes its title. A read with no answer leaves the titles as they are.
 - Link and evidence buttons open the shared research picker
   (`prksOpenResearchPicker`) over Works, People, Concepts, Positions, Arguments
   and the Project's own questions. A Project-level link is `related`; an open
@@ -147,18 +153,25 @@ links, never a record.
 Projects, questions and links are durable local-first records
 (*Research Projects (3K)* in `docs/local-first-sync.md`). The browser sends
 ten sync operations and calls no write route. The HTTP write routes stay for
-API clients; both paths name the same `revision`, so each conflicts with a
-stale edit on the other. A move (`MOVE_PROJECT_QUESTION`) puts one question
-after another of its list and needs no base.
+API clients; both paths name the same `revision`. A stale HTTP edit
+conflicts. A stale sync edit conflicts only when a submitted field differs
+from the stored value; otherwise it acknowledges `changed: false`. A move
+(`MOVE_PROJECT_QUESTION`) puts one question after another of its list and
+needs no base.
 
 An open editor keeps its unsaved text in the browser's editor recovery
 storage (kind `project-record`, `features/projects/drafts.ts`). The draft
-goes when the editor saves, cancels or the researcher confirms leaving. After
-a reload, a closed tab or a crash, the Project page lists the text under
+goes when the editor saves, cancels or the researcher confirms leaving. A
+Save that has not ended when the page closes keeps its draft until the queue
+holds the change; a failed queue write leaves the draft stored. After a
+reload, a closed tab or a crash, the Project page lists the text under
 "Unsaved text from an earlier session": Continue editing opens the form on
-the current values with the text typed in, Copy text and Discard are always
-offered. A draft whose values the Project already holds is dropped. Text
-typed before a Library restore is shown for copying only.
+the current values with the text typed in. Copy text and Discard are always
+offered, also when the Project cannot be read. A draft is dropped when the
+Project holds its values on the revision the draft was typed on (this
+device's queued operation) or on a later revision (an acknowledged write). A
+copy of the Project older than the draft does not drop it. Text typed before
+a Library restore is shown for copying only.
 
 ## Backup and restore
 
