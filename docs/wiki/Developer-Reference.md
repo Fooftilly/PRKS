@@ -114,8 +114,9 @@ older than 2 days, or lacks a coverage artifact because a coverage step failed,
 master CI runs the Test Gate again first. SonarCloud does not start when no
 passed Test Gate run of the commit keeps every coverage artifact; master CI
 names the run that lacks one. A release gate
-does the same in its Test Gate job, and its scan waits up to 10 minutes for
-that run to appear. coverage.py
+does the same in its Test Gate job. Its scan waits up to 10 minutes for that
+run to appear, and up to 45 minutes in total while a run is not complete.
+coverage.py
 starts in every Python process through a `.pth` hook
 (`scripts/ci/sonar_coverage_hook.py`) configured by
 `scripts/ci/sonar-coverage.ini`; there is deliberately no root `.coveragerc`.

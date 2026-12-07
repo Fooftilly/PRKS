@@ -77,25 +77,26 @@ def covered_run(client: Client, sha: str) -> int | None:
 
 
 def find(client: Client, sha: str, *, sleep: Callable[[float], None] = time.sleep,
+         clock: Callable[[], float] = time.monotonic,
          wait_seconds: float = WAIT_SECONDS, expired_wait_seconds: float = EXPIRED_WAIT_SECONDS) -> int:
     """The newest passed Test Gate master run of ``sha`` whose coverage is kept; waits while one may still pass."""
     if not _SHA.match(sha):
         raise NoCoverage(f"not a commit: {sha!r}")
-    waited = 0.0
+    start = clock()
     while True:
         runs = runs_of(client, sha)
         passed = _passed(runs)
         covered = _first_covered(client, passed)
         if covered is not None:
             return covered
+        waited = clock() - start
         if passed and waited >= expired_wait_seconds and all(run.get("status") == "completed" for run in runs):
             raise NoCoverage(f"the coverage of {WORKFLOW} run {passed[0].get('id')} on {sha[:12]} is gone; "
                              "master CI runs the Test Gate again when SonarCloud needs it")
         if waited >= wait_seconds:
             seen = ", ".join(f"{run.get('id')} {run.get('status')}/{run.get('conclusion')}" for run in runs)
             raise NoCoverage(f"no passed {WORKFLOW} run on master tested {sha[:12]} ({seen or 'no run'})")
-        sleep(POLL_SECONDS)
-        waited += POLL_SECONDS
+        sleep(min(POLL_SECONDS, wait_seconds - waited))
 
 
 def main(argv: list[str] | None = None) -> int:

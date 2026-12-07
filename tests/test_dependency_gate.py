@@ -381,6 +381,25 @@ def count_test_gate_steps_named(
     return count
 
 
+def conditions_of_test_gate_steps_named(
+    workflow: str, step_name: str, *, step_indent: int = 6
+) -> list[str | None]:
+    """The ``if:`` line of each step whose ``name:`` equals ``step_name``; None when it has none."""
+    dash = f"{' ' * step_indent}- "
+    field = " " * (step_indent + 2)
+    starts = [m.start() for m in re.finditer(rf"(?m)^{re.escape(dash)}", workflow)]
+    conditions: list[str | None] = []
+    for index, start in enumerate(starts):
+        end = starts[index + 1] if index + 1 < len(starts) else len(workflow)
+        block = workflow[start:end]
+        name_match = re.match(rf"^{re.escape(dash)}name:\s*(.+)$", block.split("\n", 1)[0])
+        if not name_match or name_match.group(1).strip() != step_name:
+            continue
+        condition = re.search(rf"(?m)^{re.escape(field)}(if:.*?)\s*$", block)
+        conditions.append(condition.group(1) if condition else None)
+    return conditions
+
+
 def jobs_of_test_gate_step(workflow: str, step_name: str) -> list[str]:
     """The job of each step whose ``name:`` equals ``step_name``."""
     jobs: list[str] = []
@@ -658,7 +677,8 @@ def assert_test_gate_run_steps_allowlisted(workflow: str) -> None:
     coverage_present = count_test_gate_steps_named(workflow, _TEST_GATE_COVERAGE_STEP)
     if coverage_present and (
         jobs_of_test_gate_step(workflow, _TEST_GATE_COVERAGE_STEP) != _TEST_GATE_COVERAGE_JOBS
-        or workflow.count(_TEST_GATE_COVERAGE_IF) != coverage_present
+        or conditions_of_test_gate_steps_named(workflow, _TEST_GATE_COVERAGE_STEP)
+        != [_TEST_GATE_COVERAGE_IF] * coverage_present
     ):
         raise ValueError("SonarCloud coverage runs only on master CI's run of the reviewed jobs")
     review_present = sum(
@@ -2191,10 +2211,12 @@ class RepoGateLiveTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "unreviewed SonarCloud coverage command"):
                     assert_test_gate_run_steps_allowlisted(workflow.replace(old, new))
         # A pull request run never measures coverage.
-        with self.assertRaisesRegex(ValueError, "only on master CI's run"):
-            assert_test_gate_run_steps_allowlisted(workflow.replace(
-                _TEST_GATE_COVERAGE_IF, "if: always()", 1,
-            ))
+        for replacement in ("if: always()", "# " + _TEST_GATE_COVERAGE_IF):
+            with self.subTest(replacement=replacement):
+                with self.assertRaisesRegex(ValueError, "only on master CI's run"):
+                    assert_test_gate_run_steps_allowlisted(workflow.replace(
+                        _TEST_GATE_COVERAGE_IF, replacement, 1,
+                    ))
 
     def test_live_postgres_helper_shards_install_exactly_qpdf(self):
         """The PG helper shards install the qpdf production ships, and only that."""

@@ -17,13 +17,33 @@ def _run(run_id: int, status: str = "completed", conclusion: str | None = "succe
     return {"id": run_id, "head_sha": sha, "status": status, "conclusion": conclusion}
 
 
+class Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.slept: list[float] = []
+
+    def time(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.now += seconds
+
+
 class Fake:
-    def __init__(self, *pages: list[dict[str, Any]], gone: frozenset[int] = frozenset()) -> None:
+    def __init__(self, *pages: list[dict[str, Any]], gone: frozenset[int] = frozenset(),
+                 clock: Clock | None = None, request_seconds: float = 0.0) -> None:
         self.pages = list(pages)
         self.gone = gone
         self.paths: list[str] = []
+        self.clock = clock or Clock()
+        self.request_seconds = request_seconds
+
+    def find(self, sha: str = SHA, **kwargs: Any) -> int:
+        return source.find(self, sha, sleep=self.clock.sleep, clock=self.clock.time, **kwargs)
 
     def request(self, method: str, path: str, body: Any = None) -> Any:
+        self.clock.now += self.request_seconds
         if path.startswith("actions/runs/"):
             run_id = int(path.split("/")[2])
             return {"artifacts": [{"name": name, "expired": run_id in self.gone} for name in source.ARTIFACTS]}
@@ -34,42 +54,48 @@ class Fake:
 class FindTests(unittest.TestCase):
     def test_the_newest_passed_run_of_this_commit_is_used(self):
         fake = Fake([_run(3, conclusion="failure"), _run(2), _run(1)])
-        self.assertEqual(source.find(fake, SHA, sleep=lambda _: None), 2)
+        self.assertEqual(fake.find(), 2)
         self.assertIn(f"head_sha={SHA}", fake.paths[0])
         self.assertIn("test-gate.yml/runs?branch=master&event=workflow_dispatch", fake.paths[0])
 
     def test_a_run_of_another_commit_is_never_used(self):
         fake = Fake([_run(2, sha="b" * 40)])
         with self.assertRaisesRegex(source.NoCoverage, "no passed test-gate.yml run"):
-            source.find(fake, SHA, sleep=lambda _: None, wait_seconds=60)
+            fake.find(wait_seconds=60)
 
     def test_a_run_in_progress_is_awaited(self):
         fake = Fake([_run(2, status="in_progress", conclusion=None)], [_run(2)])
-        slept: list[float] = []
-        self.assertEqual(source.find(fake, SHA, sleep=slept.append), 2)
-        self.assertEqual(slept, [source.POLL_SECONDS])
+        self.assertEqual(fake.find(), 2)
+        self.assertEqual(fake.clock.slept, [source.POLL_SECONDS])
 
     def test_without_a_passed_run_the_wait_ends_and_names_what_it_saw(self):
         fake = Fake([_run(2, conclusion="failure")])
         with self.assertRaisesRegex(source.NoCoverage, "2 completed/failure"):
-            source.find(fake, SHA, sleep=lambda _: None, wait_seconds=90)
+            fake.find(wait_seconds=90)
         self.assertEqual(len(fake.paths), 4)
+
+    def test_slow_reads_count_toward_the_wait(self):
+        fake = Fake([_run(2, status="in_progress", conclusion=None)], request_seconds=15)
+        with self.assertRaises(source.NoCoverage):
+            fake.find(wait_seconds=60)
+        self.assertEqual(len(fake.paths), 2)
+        self.assertEqual(fake.clock.slept, [30])
+        self.assertEqual(fake.clock.now, 60)
 
     def test_a_passed_run_whose_coverage_expired_waits_for_the_run_that_replaces_it(self):
         fake = Fake([_run(3), _run(2)], gone=frozenset({3}))
-        self.assertEqual(source.find(fake, SHA, sleep=lambda _: None), 2)
+        self.assertEqual(fake.find(), 2)
         fake = Fake([_run(2)], [_run(4, status="queued", conclusion=None), _run(2)], [_run(4), _run(2)],
                     gone=frozenset({2}))
-        self.assertEqual(source.find(fake, SHA, sleep=lambda _: None), 4)
+        self.assertEqual(fake.find(), 4)
         fake = Fake([_run(2)], gone=frozenset({2}))
-        slept: list[float] = []
         with self.assertRaisesRegex(source.NoCoverage, "coverage of test-gate.yml run 2 .* is gone"):
-            source.find(fake, SHA, sleep=slept.append)
-        self.assertEqual(sum(slept), source.EXPIRED_WAIT_SECONDS)
+            fake.find()
+        self.assertEqual(sum(fake.clock.slept), source.EXPIRED_WAIT_SECONDS)
 
     def test_a_malformed_commit_is_refused(self):
         with self.assertRaises(source.NoCoverage):
-            source.find(Fake([]), "master")
+            Fake([]).find("master")
 
 
 class HookTests(unittest.TestCase):

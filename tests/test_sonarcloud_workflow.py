@@ -64,10 +64,12 @@ class SonarCloudWorkflowTests(unittest.TestCase):
         self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", scan)
         self.assertIn("github.actor != 'dependabot[bot]'", scan)
         steps = scan.split("    steps:\n", 1)[1].split("      - name: ")[1:]
-        for step in steps:
-            if step.startswith(("Set up Python", "Install pinned coverage", "Find the Test Gate run",
-                                "Download Python coverage", "Download Vitest coverage", "Combine Python")):
-                self.assertIn("if: github.event_name == 'workflow_dispatch'", step, step.splitlines()[0])
+        for prefix in ("Set up Python", "Install pinned coverage", "Find the Test Gate run",
+                       "Download Python coverage", "Download Vitest coverage", "Combine Python"):
+            matching = [step for step in steps if step.startswith(prefix)]
+            self.assertTrue(matching, f"no scan step starts with {prefix!r}")
+            for step in matching:
+                self.assertIn("if: github.event_name == 'workflow_dispatch'", step, prefix)
 
     def test_python_coverage_comes_from_the_test_gate_run_of_this_commit(self):
         scan = self.jobs["scan"]
