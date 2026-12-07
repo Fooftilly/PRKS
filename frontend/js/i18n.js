@@ -2130,7 +2130,14 @@ var prksI18nRuntime = (function() {
 				"locatorHelp": "Page, section or other place in the Work.",
 				"role": "Role",
 				"remove": "Remove link",
-				"inProject": "in {{project}}"
+				"inProject": "in {{project}}",
+				"pickSupporting": "Add supporting evidence",
+				"pickContrary": "Add contrary evidence",
+				"pickAnswer": "Add an answer",
+				"pickRelated": "Link a record",
+				"addSupporting": "Add supporting",
+				"addContrary": "Add contrary",
+				"linkRecord": "Link record"
 			},
 			edit: {
 				"savedElsewhere": "Saved in another place: {{value}}",
@@ -2146,6 +2153,7 @@ var prksI18nRuntime = (function() {
 				"refresh": "Could not refresh Research Projects. The list shows the last copy read.",
 				"conflict": "This Project changed in another place. Your changes are kept. Save again to apply them, or cancel to see the saved copy."
 			},
+			references: { "title": "In Research Projects" },
 			leave: {
 				"title": "Discard Research Project changes?",
 				"message": "Your unsaved changes to this Research Project will be discarded."

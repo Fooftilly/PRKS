@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { prksQueryClient, resetPrksQueryClientForTests } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
 import { dismissRouteSurface, resetRouteSurfaceForTests } from '../../route-surface/lifecycle'
+import { mount } from '@vue/test-utils'
 import { assessProjectDraftLeave } from './leave'
+import ProjectReferencesSection from './ProjectReferencesSection.vue'
 import { projectEditing } from './editing'
 import type { ProjectIntents } from './intents'
 import { changesLinkTargets, projectWrite, refreshProjects } from './records'
@@ -23,6 +25,8 @@ afterEach(() => {
   delete window.prksAlertDialog
   delete window.prksNavigate
   delete window.prksOfflineGuardMutation
+  delete window.prksOpenResearchPicker
+  delete window.fetchWorks
   delete window.prksConfirmUnsavedRouteLeave
   delete window.prksSync
   delete window.prksOfflineOnMergeLearned
@@ -1528,5 +1532,194 @@ describe('Research Projects session', () => {
     presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-9', generation: 1 })
     await flush()
     expect(el.textContent).toContain('Research Project not found.')
+  })
+
+  it('links a picked record as supporting evidence and shows the answer', async () => {
+    let added: unknown = null
+    let served = detail()
+    const requests = fakeServer({
+      'GET /api/projects/RP-1': () => ({ status: 200, body: served }),
+      'POST /api/projects/RP-1/links': (init) => {
+        added = JSON.parse(String(init.body))
+        const next = detail()
+        served = next
+        next.links.push({
+          id: 'RL-2', question_id: 'RQ-2', role: 'supports', locator: '', note: '', revision: 0,
+          target: { type: 'work', id: 'W-2', label: 'Doktor Faustus', kind: null, project_id: null, project_title: null },
+          created_at: NOW, updated_at: NOW,
+        })
+        return { status: 201, body: next }
+      },
+    })
+    window.fetchWorks = vi.fn(async () => [{ id: 'W-2', title: 'Doktor Faustus' }])
+    window.prksOpenResearchPicker = vi.fn<NonNullable<Window['prksOpenResearchPicker']>>((opts) => {
+      expect(opts.items().some((item) => item.id === 'RQ-2')).toBe(false)
+      opts.onPick('W-2', 'work')
+    })
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    ;(el.querySelector('[data-prks-project-question="RQ-2"] [data-prks-role="project-add-supporting"]') as HTMLButtonElement).click()
+    await flush()
+    expect(added).toEqual({ target: { type: 'work', id: 'W-2' }, question_id: 'RQ-2', role: 'supports' })
+    expect(el.querySelector('[data-prks-evidence="supports"]')?.textContent).toContain('Doktor Faustus')
+    expect(requests.filter((request) => request.key === 'POST /api/projects/RP-1/links')).toHaveLength(1)
+  })
+
+  it('sends nothing when the picker closes without a pick', async () => {
+    const requests = fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: detail() }) })
+    window.prksOpenResearchPicker = vi.fn((opts) => opts.onClose?.())
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    const button = el.querySelector('#prks-project-link-record') as HTMLButtonElement
+    button.click()
+    await flush()
+    expect(requests.some((request) => request.init.method === 'POST')).toBe(false)
+    expect(button.disabled).toBe(false)
+  })
+
+  it('neither opens the picker nor links once the owner has moved on', async () => {
+    const requests = fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: detail() }) })
+    let release: (works: { id: string; title: string }[]) => void = () => {}
+    window.fetchWorks = vi.fn(() => new Promise<{ id: string; title: string }[]>((resolve) => { release = resolve }))
+    window.prksOpenResearchPicker = vi.fn()
+    let current = true
+    const moving = { ...owner('project-detail'), isCurrent: () => current }
+    const el = host()
+    presentProjectDetail({ owner: moving, host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    ;(el.querySelector('#prks-project-link-record') as HTMLButtonElement).click()
+    await flush()
+    current = false
+    release([{ id: 'W-2', title: 'Doktor Faustus' }])
+    await flush()
+    expect(window.prksOpenResearchPicker).not.toHaveBeenCalled()
+    expect(requests.some((request) => request.init.method === 'POST')).toBe(false)
+  })
+
+  it('reads references again on reconnect and drops a read sent before the disconnect', async () => {
+    const answers: ((value: Response) => void)[] = []
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answers.push(resolve) })))
+    let tell: (state: string) => void = () => {}
+    window.prksOfflineRuntimeSubscribe = (listener) => {
+      tell = listener
+      return () => {}
+    }
+    const row = (title: string) => new Response(JSON.stringify([{
+      link_id: 'RL-1', role: 'related', question_id: null, question_statement: null,
+      question_kind: null, project_id: 'RP-1', project_title: title, project_state: 'active',
+    }]), { status: 200 })
+    const wrapper = mount(ProjectReferencesSection, { props: { targetType: 'work', targetId: 'W-1' } })
+    await flush()
+    expect(answers).toHaveLength(1)
+    tell('offline')
+    await flush()
+    tell('online')
+    await flush()
+    expect(answers).toHaveLength(2)
+    answers[1](row('After the reconnect'))
+    await flush()
+    answers[0](row('Before the disconnect'))
+    await flush()
+    const rows = wrapper.findAll('[data-prks-role="project-reference"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].text()).toContain('After the reconnect')
+    wrapper.unmount()
+  })
+
+  it('neither opens the picker nor links once a read finds the Project gone', async () => {
+    const requests = fakeServer({})
+    let release: (works: { id: string; title: string }[]) => void = () => {}
+    window.fetchWorks = vi.fn(() => new Promise<{ id: string; title: string }[]>((resolve) => { release = resolve }))
+    window.prksOpenResearchPicker = vi.fn()
+    let project: ProjectDetail | null = detail() as ProjectDetail
+    const intents = { owned: () => true } as unknown as ProjectIntents
+    const editing = projectEditing(() => project as ProjectDetail, { started: () => 0, landed: () => 0 }, intents)
+    const linking = editing.linkRecord(project.questions[0], 'supports')
+    await flush()
+    project = null
+    release([{ id: 'W-2', title: 'Doktor Faustus' }])
+    await expect(linking).resolves.toBeNull()
+    expect(window.prksOpenResearchPicker).not.toHaveBeenCalled()
+    expect(requests).toHaveLength(0)
+  })
+
+  it('creates no question when the owner moved on while the prompt was open', async () => {
+    const requests = fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: detail() }) })
+    let current = true
+    window.prksPromptTextDialog = vi.fn(async () => {
+      current = false
+      return 'Late question'
+    })
+    const el = host()
+    presentProjectDetail({ owner: { ...owner('project-detail'), isCurrent: () => current }, host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    ;(el.querySelector('#prks-project-add-question') as HTMLButtonElement).click()
+    await flush()
+    expect(window.prksPromptTextDialog).toHaveBeenCalled()
+    expect(requests.some((request) => request.init.method === 'POST')).toBe(false)
+  })
+
+  it('lists the Projects that reference a record, and stays hidden offline or after a failed read', async () => {
+    const reference: Reply = {
+      status: 200,
+      body: [{
+        link_id: 'RL-1', role: 'contrary', question_id: 'RQ-2', question_statement: 'No study of the sketches',
+        question_kind: 'open_problem', project_id: 'RP-1', project_title: 'Late style', project_state: 'active',
+      }],
+    }
+    let served = reference
+    fakeServer({ 'GET /api/projects/references': () => served })
+    let tell: (state: string) => void = () => {}
+    window.prksOfflineRuntimeSubscribe = (listener) => {
+      tell = listener
+      return () => {}
+    }
+    const wrapper = mount(ProjectReferencesSection, { props: { targetType: 'work', targetId: 'W-1' } })
+    await flush()
+    const row = wrapper.find('[data-prks-role="project-reference"]')
+    expect(row.text()).toContain('Late style')
+    expect(row.text()).toContain('Open problem: No study of the sketches')
+    expect(row.text()).toContain('Contrary')
+    tell('offline')
+    await flush()
+    expect(wrapper.find('[data-prks-project-references]').exists()).toBe(false)
+    served = {
+      status: 200,
+      body: [{
+        link_id: 'RL-3', role: 'related', question_id: null, question_statement: null,
+        question_kind: null, project_id: 'RP-2', project_title: 'Kafka and the law', project_state: 'active',
+      }],
+    }
+    tell('online')
+    await flush()
+    const rows = wrapper.findAll('[data-prks-role="project-reference"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].text()).toContain('Kafka and the law')
+    served = reference
+    await refreshProjects()
+    await flush()
+
+    window.prksReportClientError = vi.fn()
+    served = { status: 503, body: { error: 'Unavailable.' } }
+    await refreshProjects()
+    await flush()
+    expect(wrapper.find('[data-prks-project-references]').exists()).toBe(false)
+    expect(window.prksReportClientError).toHaveBeenCalledWith({ kind: 'api_client_error', source: 'projects.fetch' })
+    delete window.prksReportClientError
+    served = reference
+    await refreshProjects()
+    await flush()
+    expect(wrapper.find('[data-prks-role="project-reference"]').exists()).toBe(true)
+    wrapper.unmount()
+    delete window.prksOfflineRuntimeSubscribe
+
+    window.prksOfflineRuntimeState = () => 'offline'
+    const offline = mount(ProjectReferencesSection, { props: { targetType: 'work', targetId: 'W-1' } })
+    await flush()
+    expect(offline.find('[data-prks-project-references]').exists()).toBe(false)
+    offline.unmount()
+    delete window.prksOfflineRuntimeState
   })
 })

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { roleLabel, workStatusLabel } from '../../domain/labels'
@@ -20,6 +21,7 @@ const props = defineProps<{
     folder: boolean
     playlist: boolean
     citation: boolean
+    projects: boolean
   }
 }>()
 
@@ -169,6 +171,10 @@ function publisherHref(value: string): string {
 
   <Teleport v-if="slots.citation" to="[data-prks-role='work-panel-citation']">
     <WorkCitation :work-id="model.workId" :work-style="model.display.citationStyle" :revision="citationRevision" />
+  </Teleport>
+
+  <Teleport v-if="slots.projects" to="[data-prks-role='work-panel-projects']">
+    <ProjectReferencesSection target-type="work" :target-id="model.workId" variant="card" />
   </Teleport>
 
   <Teleport v-if="slots.people" to="[data-prks-role='work-people-read']">
