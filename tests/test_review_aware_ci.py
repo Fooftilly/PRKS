@@ -963,6 +963,22 @@ class AttemptSummaryTests(unittest.TestCase):
             )
             self.assertEqual(summary["estimated_saved_runner_minutes"], 40 - 2, gate)
 
+    def test_pointer_capture_is_not_required_of_a_baseline(self):
+        later = NOW + dt.timedelta(minutes=60)
+        newer = {"run_id": 9, "head_sha": "b" * 40, "created": later, "gate": "off"}
+        held = self.attempt(skipped=frozenset({"E2E", "E2E pointer capture"}))
+        tested = self.attempt(
+            run_id=5,
+            head_sha="c" * 40,
+            pr=8,
+            gate="ran",
+            conclusion="success",
+            minutes=60.0,
+            executed=frozenset({"E2E plan", "E2E"}),
+        )
+        summary = rg.summarize_attempts([held, tested, self.attempt(**newer)])
+        self.assertEqual(summary["estimated_saved_runner_minutes"], 60 - 2)
+
     def test_one_packaged_mode_is_a_baseline(self):
         later = NOW + dt.timedelta(minutes=60)
         newer = {"run_id": 9, "head_sha": "b" * 40, "created": later, "gate": "off"}

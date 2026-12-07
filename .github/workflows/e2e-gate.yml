@@ -227,6 +227,9 @@ jobs:
               )
           )
           PY
+      - name: Record a scope that skips expensive jobs
+        if: steps.plan.outputs.run != 'true'
+        run: echo "This change's plan runs no browser tests."
 
   e2e:
     permissions:

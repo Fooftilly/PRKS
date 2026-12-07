@@ -676,8 +676,12 @@ SCOPED_JOBS = frozenset(
         "Docker runtime startup and API smoke",
         "PostgreSQL Compose acceptance",
         "PostgreSQL helpers",
+        "E2E",
+        "E2E pointer capture",
     }
 )
+# The plan also picks this job when it runs browser tests, so a held run may not need it.
+PLAN_OPTIONAL_JOBS = frozenset({"E2E pointer capture"})
 
 
 def job_family(name: str) -> str:
@@ -752,7 +756,7 @@ def summarize_attempts(attempts: list[Attempt]) -> dict[str, Any]:
         # Comparable runs executed every job the deferral held, so a run whose
         # scope skipped those jobs is not a baseline.
         held = tries[0]
-        held_jobs = held.skipped - {job_family(GATE_JOB)}
+        held_jobs = held.skipped - {job_family(GATE_JOB)} - PLAN_OPTIONAL_JOBS
         if held.narrow:
             held_jobs -= SCOPED_JOBS
         found = [
