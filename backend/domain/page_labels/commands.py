@@ -15,6 +15,7 @@ bytes (:mod:`.materialize`). The answer never waits for that write.
 from __future__ import annotations
 
 import hashlib
+from dataclasses import dataclass
 from typing import Any, Optional
 
 from backend.db.database import Database
@@ -119,12 +120,33 @@ def _answer(asset: store.Asset, labels: Optional[store.Labels], native: Optional
     }
 
 
-def of_asset(db: Database, ctx: RequestContext, storage: StorageBackend,
-             asset_id: str) -> Optional[tuple[int, list[str]]]:
-    """One Asset's page count and the label each page shows, by page index.
+@dataclass(frozen=True)
+class AssetPages:
+    """One Asset's pages as one read saw them."""
 
-    None when the Asset is absent or its file cannot be read as a PDF.
+    page_count: int
+    #: The label each page shows, by page index.
+    labels: list[str]
+    #: What :func:`pages_version` answers while the document and its mapping are these.
+    version: tuple[str, str, int]
+
+
+def _version(asset: store.Asset, labels: Optional[store.Labels]) -> tuple[str, str, int]:
+    return asset.ingest_sha256, _document_version(asset), 0 if labels is None else labels.revision
+
+
+def pages_version(scope: LibraryScope, asset_id: str) -> Optional[tuple[str, str, int]]:
+    """Names the Asset's document and mapping revision; None when the Asset is absent.
+
+    Under the Asset's row lock it stays true until COMMIT: every writer of
+    the document or the mapping holds that row.
     """
+    asset = store.read_asset(scope, asset_id)
+    return None if asset is None else _version(asset, store.read_labels(scope, asset_id))
+
+
+def of_asset(db: Database, ctx: RequestContext, storage: StorageBackend, asset_id: str) -> Optional[AssetPages]:
+    """One Asset's pages; None when the Asset is absent or its file cannot be read as a PDF."""
     def seen(scope: LibraryScope) -> tuple[Optional[store.Asset], Optional[store.Labels]]:
         asset = store.read_asset(scope, asset_id)
         return asset, None if asset is None else store.read_labels(scope, asset_id)
@@ -144,7 +166,8 @@ def of_asset(db: Database, ctx: RequestContext, storage: StorageBackend,
         answer = _answer(asset, labels, native)
         if answer["page_count"] is None:
             return None
-        return answer["page_count"], rules.labels(rules.parse(answer["ranges"]), answer["page_count"])
+        return AssetPages(answer["page_count"], rules.labels(rules.parse(answer["ranges"]), answer["page_count"]),
+                          _version(asset, labels))
     raise AssertionError("unreachable")  # pragma: no cover
 
 

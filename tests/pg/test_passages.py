@@ -9,14 +9,21 @@ working bytes, a PDF replacement, a Work merge and a Work delete.
 
 from __future__ import annotations
 
-from typing import Any, Optional
+import contextvars
+import threading
+import time
+from dataclasses import replace
+from typing import Any, Callable, Optional
+from unittest import mock
 
 from backend.domain.annotations import annotation_commands
 from backend.domain.identity.authorization import AccessRefused
+from backend.domain.page_labels import commands as page_label_commands
 from backend.domain.passages import commands as passage_commands
-from backend.domain.passages import rules
+from backend.domain.passages import passages, rules
 from backend.domain.request_outcomes import RequestKeyReused
 from backend.domain.works import work_commands
+from backend.storage.objects import StorageObjectError
 from tests.pg.test_annotations import HIGHLIGHT
 from tests.pg.test_annotations_materialize import writing
 from tests.pg.test_page_labels import ROMAN, PageLabelTestCase, native, pdf
@@ -182,6 +189,105 @@ class CaptureTests(PassageTestCase):
                                     test_key("POST /api/passages"))
 
 
+class CaptureRaceTests(PassageTestCase):
+    def between_read_and_capture(self, change: Callable[[], Any]) -> list[Any]:
+        """Runs ``change`` once, after the first read of the pages and before its transaction; the reads."""
+        real = page_label_commands.of_asset
+        reads: list[Any] = []
+
+        def of_asset(*args: Any) -> Any:
+            seen = real(*args)
+            if not reads:
+                change()
+            reads.append(seen)
+            return seen
+
+        patcher = mock.patch.object(page_label_commands, "of_asset", of_asset)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return reads
+
+    def count(self) -> int:
+        return self.sql("SELECT count(*) AS n FROM prks.passages")[0]["n"]
+
+    def test_a_file_replaced_during_the_capture_is_read_again(self) -> None:
+        work_id, asset_id = self.book()
+        reads = self.between_read_and_capture(lambda: annotation_commands.replace_pdf(
+            self.db, self.ctx, self.objects, work_id, writing(pdf(2, text="other"))))
+        self.refused(400, "page_out_of_range", "POST", "/api/passages", self.body(asset_id, 6))
+        self.assertEqual((len(reads), self.count()), (2, 0))
+        made = self.capture(asset_id, 1)
+        self.assertEqual((made["source_state"], made["source_sha256"]), ("current", self.ingested(asset_id)))
+
+    def test_labels_saved_during_the_capture_are_the_labels_captured(self) -> None:
+        work_id, asset_id = self.book()
+        reads = self.between_read_and_capture(lambda: self.save(
+            work_id, [{"page_index": 0, "style": "decimal", "prefix": "A-", "first_number": 10}]))
+        self.assertEqual(self.capture(asset_id, 2)["page_label_start"], "A-12")
+        self.assertEqual(len(reads), 2)
+
+    def test_a_file_that_changes_at_every_read_refuses_the_capture(self) -> None:
+        _work_id, asset_id = self.book()
+        real = page_label_commands.of_asset
+        with mock.patch.object(page_label_commands, "of_asset",
+                               lambda *args: replace(real(*args), version=("other", "document", 0))):
+            self.refused(409, "source_changed", "POST", "/api/passages", self.body(asset_id))
+        self.assertEqual(self.count(), 0)
+
+    def test_a_label_longer_than_a_title_is_captured(self) -> None:
+        work_id, asset_id = self.book()
+        self.save(work_id, [{"page_index": 0, "style": "alpha_lower", "prefix": "", "first_number": 6000}])
+        made = self.capture(asset_id, 0)
+        self.assertEqual((len(made["page_label_start"]), made["page_label_start"]),
+                         (231, self.read(made["id"])["current_page_label_start"]))
+
+    def test_a_second_capture_waits_for_the_first_and_then_counts_it(self) -> None:
+        _work_id, asset_id = self.book()
+        old, rules.PASSAGES_PER_ASSET_MAX = rules.PASSAGES_PER_ASSET_MAX, 1
+        self.addCleanup(setattr, rules, "PASSAGES_PER_ASSET_MAX", old)
+        real = passages.row_or_refuse
+        inserted, release = threading.Event(), threading.Event()
+
+        def pausing(*args: Any) -> Any:
+            if not inserted.is_set():
+                inserted.set()
+                release.wait(10)
+            return real(*args)
+
+        answers: dict[str, Any] = {}
+
+        def capture(name: str) -> threading.Thread:
+            def run() -> None:
+                try:
+                    answers[name] = passage_commands.create(self.db, self.ctx, self.objects, self.body(asset_id),
+                                                            test_key("POST /api/passages"))["source_state"]
+                except rules.PassageError as refusal:
+                    answers[name] = refusal.code
+                except BaseException as error:  # noqa: BLE001 - reported to the test thread
+                    answers[name] = error
+
+            # The storage of the acting Library is bound to the test's context.
+            thread = threading.Thread(target=contextvars.copy_context().run, args=(run,), name=name)
+            thread.start()
+            return thread
+
+        with mock.patch.object(passages, "row_or_refuse", pausing):
+            threads = [capture("first")]
+            self.assertTrue(inserted.wait(10), answers)
+            threads.append(capture("second"))
+            deadline = time.monotonic() + 10
+            waiting = 0
+            while not waiting and time.monotonic() < deadline:
+                waiting = self.sql("SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database()"
+                                   " AND wait_event_type = 'Lock'")[0]["n"]
+                time.sleep(0.02)
+            release.set()
+            for thread in threads:
+                thread.join(10)
+        self.assertEqual(waiting, 1, "the second capture did not wait for the file's row")
+        self.assertEqual((answers, self.count()), ({"first": "current", "second": "too_many_passages"}, 1))
+
+
 class EditTests(PassageTestCase):
     def test_only_the_title_changes_and_only_on_the_revision_read(self) -> None:
         _work_id, asset_id = self.book()
@@ -269,6 +375,25 @@ class SourceChangeTests(PassageTestCase):
         self.assertEqual((again["source_state"], again["source_sha256"]),
                          ("current", self.ingested(asset_id)))
         self.assertNotEqual(again["source_sha256"], made["source_sha256"])
+
+    def test_a_passage_reads_when_the_labels_shown_now_cannot_be_derived(self) -> None:
+        work_id, asset_id = self.book()
+        made = self.capture(asset_id, 2, 3)
+        with mock.patch.object(page_label_commands, "of_asset", side_effect=StorageObjectError("gone")):
+            after = self.read(made["id"])
+            self.assertEqual(self.source(after), self.source(made))
+            self.assertEqual((after["current_page_label_start"], after["current_page_label_end"]), ("", ""))
+            renamed = self.ok("PATCH", f"/api/passages/{made['id']}", {"base_revision": 0, "title": "Kept"})
+            self.assertEqual((renamed["title"], renamed["revision"]), ("Kept", 1))
+            self.assertEqual(len(self.ok("GET", f"/api/works/{work_id}/passages")), 1)
+
+    def test_a_replaced_passage_reads_without_opening_the_file(self) -> None:
+        work_id, asset_id = self.book()
+        made = self.capture(asset_id, 2, 3)
+        annotation_commands.replace_pdf(self.db, self.ctx, self.objects, work_id, writing(pdf(2, text="other")))
+        with mock.patch.object(page_label_commands, "of_asset") as of_asset:
+            self.assertEqual(self.read(made["id"])["source_state"], "replaced")
+        of_asset.assert_not_called()
 
     def test_a_work_merge_moves_the_passage_with_its_file(self) -> None:
         source, asset_id = self.book()

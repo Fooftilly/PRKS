@@ -119,7 +119,8 @@ ROUTES = (
          404: error("No such file (`source_not_found`), no such Passage to correct on that file "
                     "(`corrected_passage_not_found`), or no such annotation on that file (`annotation_not_found`)."),
          409: error("The file is in the trash or not stored by PRKS (`source_unavailable`), it cannot be read as a PDF "
-                    "(`source_unreadable`), or it has the maximum number of Passages (`too_many_passages`).")},
+                    "(`source_unreadable`), it has the maximum number of Passages (`too_many_passages`), or it "
+                    "changed during the capture (`source_changed`).")},
         request=body(PassageCreateRequest),
         description="The quote, its context, the pages and the geometry are stored as sent and never change. "
                     "PRKS does not compare the quote with the file's text.")),

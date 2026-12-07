@@ -50,8 +50,10 @@ NOT jump to them or mark them. The Passage keeps every captured value.
   file, from 0. A Passage spans at most 50 pages of one Asset.
 - **Page labels.** `page_label_start` and `page_label_end` are the labels
   the pages showed when the server captured the Passage. They never change.
+  A captured label is as long as the page-label mapping makes it.
   `current_page_label_start` and `current_page_label_end` are the labels the
-  pages show now; they are empty for a replaced file.
+  pages show now. They are empty for a replaced file and when the server
+  cannot read the stored file; the stored Passage still reads.
 - **Text.** `quote` is the selected text, unchanged, at most 10,000
   characters. `prefix` and `suffix` are up to 200 characters of the text
   before and after it.
@@ -88,6 +90,13 @@ A capture is refused when:
 | `corrects_passage_id` names no Passage on the same Asset | `corrected_passage_not_found` (404) |
 | `annotation_id` names no annotation on the same Asset | `annotation_not_found` (404) |
 | The Asset holds 5,000 Passages | `too_many_passages` (409) |
+| The file or its page labels changed at each of three reads during the capture | `source_changed` (409) |
+
+The server reads the pages before the transaction. The transaction holds
+the Asset row and compares the document and the page-label revision with
+what that read saw. After a change it reads again, so the bounds, the
+labels and `source_sha256` are of one document. Two captures on one Asset
+run one after the other, so the 5,000 limit holds.
 
 The server does not open the file to compare the quote with its text.
 

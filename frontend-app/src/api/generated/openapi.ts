@@ -10680,7 +10680,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description The file is in the trash or not stored by PRKS (`source_unavailable`), it cannot be read as a PDF (`source_unreadable`), or it has the maximum number of Passages (`too_many_passages`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description The file is in the trash or not stored by PRKS (`source_unavailable`), it cannot be read as a PDF (`source_unreadable`), it has the maximum number of Passages (`too_many_passages`), or it changed during the capture (`source_changed`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -31,8 +31,8 @@ CREATE TABLE prks.passages (
   source_sha256       text CHECK (source_sha256 ~ '^[0-9a-f]{64}$'),
   page_index_start    integer NOT NULL CHECK (page_index_start >= 0),
   page_index_end      integer NOT NULL,
-  page_label_start    text NOT NULL DEFAULT '' CHECK (char_length(page_label_start) <= 200),
-  page_label_end      text NOT NULL DEFAULT '' CHECK (char_length(page_label_end) <= 200),
+  page_label_start    text NOT NULL DEFAULT '',
+  page_label_end      text NOT NULL DEFAULT '',
   quote               text NOT NULL CHECK (char_length(quote) BETWEEN 1 AND 10000
                                            AND quote !~ '[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]'),
   prefix              text NOT NULL DEFAULT '' CHECK (char_length(prefix) <= 200

@@ -11,9 +11,12 @@ document into the same Asset. A Passage keeps what it captured and reads
 ``ingest_sha256``, so its pages and geometry describe bytes the Asset no
 longer holds.
 
-**Locks.** A create holds the Asset row ``FOR SHARE``: its state, its hash
-and the count of its Passages stay true until COMMIT. An edit and a delete
-hold the Passage row.
+**Locks.** A create holds the Asset row ``FOR NO KEY UPDATE``: its state,
+its document, its page labels and the count of its Passages stay true until
+COMMIT, and two creates on one Asset run one after the other. The pages are
+read before the transaction, so the create compares what that read saw with
+the locked Asset (:class:`SourceMoved`). An edit and a delete hold the
+Passage row.
 
 **Revisions.** ``revision`` starts at 0 and advances by one on every change
 of ``title``. An edit names the revision its form opened on; any other is
@@ -22,7 +25,7 @@ of ``title``. An edit names the revision its form opened on; any other is
 
 from __future__ import annotations
 
-from typing import Any, LiteralString, Optional
+from typing import Any, Callable, LiteralString, Optional
 
 from psycopg.types.json import Jsonb
 
@@ -42,7 +45,7 @@ CHANGED_ELSEWHERE = ("revision_conflict",
 
 _ASSET_SQL: LiteralString = """
 SELECT id, work_id, kind, state, ingest_sha256
-FROM prks.assets WHERE library_id = %(library_id)s AND id = %(asset_id)s FOR SHARE
+FROM prks.assets WHERE library_id = %(library_id)s AND id = %(asset_id)s FOR NO KEY UPDATE
 """
 _COUNT_SQL: LiteralString = (
     "SELECT count(*) AS n FROM prks.passages WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s"
@@ -97,6 +100,10 @@ _DELETE_SQL: LiteralString = (
 )
 
 
+class SourceMoved(Exception):
+    """The Asset's document or page labels changed after the pages were read: read them again."""
+
+
 def refuse(rule: tuple[str, str, int]) -> PassageError:
     return PassageError(*rule)
 
@@ -134,11 +141,13 @@ def of_work(scope: LibraryScope, work_id: str) -> Optional[list[dict[str, Any]]]
 
 
 def create(scope: LibraryScope, passage_id: str, body: dict[str, Any],
-           pages: Optional[tuple[int, list[str]]]) -> dict[str, Any]:
+           pages: Optional[tuple[int, list[str]]], still: Callable[[LibraryScope], bool]) -> dict[str, Any]:
     """Capture a Passage on the Asset ``body`` names; the stored Passage.
 
     ``pages`` is the Asset's page count and the label each page shows, or
-    None when its file cannot be read as a PDF.
+    None when its file cannot be read as a PDF. ``still`` answers, under the
+    Asset lock, whether the Asset is as that read saw it; :class:`SourceMoved`
+    when it is not.
     """
     asset_id = body.get("asset_id")
     quote = rules.quote(body.get("quote"))
@@ -151,6 +160,8 @@ def create(scope: LibraryScope, passage_id: str, body: dict[str, Any],
         raise refuse(SOURCE_NOT_FOUND)
     if asset["kind"] != "managed_file" or asset["state"] != "active":
         raise refuse(SOURCE_UNAVAILABLE)
+    if not still(scope):
+        raise SourceMoved()
     if pages is None:
         raise refuse(SOURCE_UNREADABLE)
     page_count, labels = pages
