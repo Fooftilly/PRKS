@@ -48,7 +48,14 @@ class ProjectsRouteSurfaceTests(unittest.TestCase):
         field.fill(text)
         page.locator("#prks-modal-confirm-ok").click()
 
-    def test_create_edit_question_and_delete_round_trip(self):
+    def pick(self, page, label):
+        picker = page.locator("#prks-research-picker")
+        picker.wait_for(state="visible")
+        picker.locator(".prks-research-picker__q").fill(label)
+        picker.locator(f".prks-research-picker__item:has-text('{label}')").first.click()
+        picker.wait_for(state="detached")
+
+    def test_create_edit_link_and_delete_round_trip(self):
         server, page = self.start()
 
         page.locator("#sidebar a.nav-link[href='#/projects']").click()
@@ -79,6 +86,15 @@ class ProjectsRouteSurfaceTests(unittest.TestCase):
         self.answer_prompt(page, "No study reads the sketches")
         page.wait_for_selector(f"{MAIN} .prks-project-question:has-text('Your claim')")
 
+        problem = page.locator(f"{MAIN} .prks-project-question:has-text('Your claim')")
+        problem.locator("[data-prks-role='project-add-supporting']").click()
+        self.pick(page, "E2E Related Work")
+        page.wait_for_selector(f"{MAIN} [data-prks-evidence='supports']:has-text('E2E Related Work')")
+
+        page.locator(f"{MAIN} #prks-project-link-record").click()
+        self.pick(page, "E2E Author")
+        page.wait_for_selector(f"{MAIN} [data-prks-link-group='person']:has-text('E2E Author')")
+
         page.reload()
         page.wait_for_selector(f"{MAIN} [data-prks-project-detail-view] .prks-page-title", timeout=15000)
         self.assertEqual(page.locator(f"{MAIN} [data-prks-project-question]").count(), 2)
@@ -86,6 +102,15 @@ class ProjectsRouteSurfaceTests(unittest.TestCase):
             "Adorno on Beethoven",
             page.locator(f"{MAIN} [data-prks-role='project-purpose']").inner_text(),
         )
+
+        project_hash = page.evaluate("() => location.hash")
+        page.evaluate("id => prksNavigate('#/people/' + id)", server.ids["person"])
+        page.wait_for_selector(
+            f"{MAIN} [data-prks-project-references] [data-prks-role='project-reference']:has-text('Late style')",
+            timeout=15000,
+        )
+        page.evaluate("hash => prksNavigate(hash)", project_hash)
+        page.wait_for_selector(f"{MAIN} #prks-project-delete", timeout=15000)
 
         page.locator(f"{MAIN} #prks-project-delete").click()
         page.locator("#prks-modal-confirm-ok").click()

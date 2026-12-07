@@ -515,6 +515,8 @@ interface PrksClassicGlobals {
     title: string
     items: () => Array<{ id: string; label: string; kind: string; pickType: string; haystack: string }>
     onPick: (id: string, pickType?: string) => void
+    /** Called once when the picker closes without a pick. */
+    onClose?: () => void
   }) => void
   createPosition?: (body: { name: string; description?: string }) => Promise<{ id?: string } | null>
   /** A body with `name` needs the Rename prompt's `identityEdit` session. */

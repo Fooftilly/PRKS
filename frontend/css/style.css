@@ -11298,6 +11298,12 @@ a.prks-project-link__title:focus-visible {
     font-size: var(--text-sm);
 }
 
+.prks-project-question__link-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-xs);
+}
+
 .prks-project-form {
     display: flex;
     flex-direction: column;

@@ -1646,11 +1646,18 @@ export interface MessageParams {
   'projects.index.title': never
   'projects.index.titlePrompt': never
   'projects.index.tryAgain': never
+  'projects.link.addContrary': never
+  'projects.link.addSupporting': never
   'projects.link.inProject': { project: string | number }
+  'projects.link.linkRecord': never
   'projects.link.locator': never
   'projects.link.locatorHelp': never
   'projects.link.note': never
   'projects.link.noteHelp': never
+  'projects.link.pickAnswer': never
+  'projects.link.pickContrary': never
+  'projects.link.pickRelated': never
+  'projects.link.pickSupporting': never
   'projects.link.remove': never
   'projects.link.role': never
   'projects.question.addSubquestion': never
@@ -1678,6 +1685,7 @@ export interface MessageParams {
   'projects.questionState.open': never
   'projects.questionState.partlyAnswered': never
   'projects.questionState.resolved': never
+  'projects.references.title': never
   'projects.role.answer': never
   'projects.role.contrary': never
   'projects.role.related': never

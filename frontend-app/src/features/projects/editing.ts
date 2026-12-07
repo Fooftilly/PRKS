@@ -3,6 +3,7 @@ import type { InjectionKey } from 'vue'
 import type { EditStatus } from '../../components/edit-status'
 import { newRequestId } from '../../api/request-id'
 import {
+  addLink,
   createQuestion,
   deleteLink,
   deleteQuestion,
@@ -11,6 +12,7 @@ import {
   updateProject,
   updateQuestion,
   type LinkFields,
+  type LinkRole,
   type ProjectDetail,
   type ProjectFields,
   type ProjectLink,
@@ -20,6 +22,7 @@ import {
 } from '../../api/projects'
 import type { ProjectIntents } from './intents'
 import { isRevisionConflict, ProjectOfflineRefusal, projectActionMessage, projectWrite, showProject } from './records'
+import { loadPickerCatalogs, pickerTitle, pickRecord, projectPickerItems } from './picker'
 import { fullOrder, movedOrder } from './view'
 
 /** `null` when the write landed; otherwise what the editor shows. */
@@ -31,6 +34,8 @@ export interface ProjectEditing {
   saveQuestion(question: ProjectQuestion, fields: QuestionFields): Promise<EditOutcome>
   moveQuestion(siblings: readonly string[], questionId: string, step: -1 | 1): Promise<EditOutcome>
   deleteQuestion(question: ProjectQuestion): Promise<EditOutcome>
+  /** Opens the research picker and links the chosen record to the Project or `question`. */
+  linkRecord(question: ProjectQuestion | null, role: LinkRole): Promise<EditOutcome>
   saveLink(link: ProjectLink, fields: LinkFields): Promise<EditOutcome>
   removeLink(link: ProjectLink): Promise<EditOutcome>
 }
@@ -109,6 +114,17 @@ export function projectEditing(current: () => ProjectDetail, intents: ProjectInt
       )
       if (!confirmed) return null
       return run(() => deleteQuestion(current().id, question.id), t('projects.error.delete'))
+    },
+
+    async linkRecord(question, role) {
+      const catalogs = await loadPickerCatalogs()
+      const items = projectPickerItems(catalogs, current(), question ? question.id : null)
+      const picked = await pickRecord(pickerTitle(role), items)
+      if (!picked) return null
+      const projectId = current().id
+      return run(() =>
+        addLink(projectId, { target: picked, question_id: question ? question.id : null, role }),
+      )
     },
 
     saveLink(link, fields) {

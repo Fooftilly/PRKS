@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { computed, inject, ref, watch } from 'vue'
+import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -362,6 +363,7 @@ watch(
           </div>
           <p v-else class="meta-row">{{ t('arguments.detail.noMentions') }}</p>
         </section>
+        <ProjectReferencesSection target-type="argument" :target-id="argument.id" />
       </div>
       <form v-else-if="draft" id="prks-arg-form" class="prks-arg-form form-pane" @submit.prevent="onSave">
         <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.name')" for-id="prks-arg-name">

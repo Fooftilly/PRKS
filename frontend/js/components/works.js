@@ -1013,7 +1013,11 @@ function prksCurrentPdfPagesForWork(workId, ctx) {
 
 function prksCloseResearchPicker() {
     const el = document.getElementById('prks-research-picker');
-    if (el && el.parentNode) el.parentNode.removeChild(el);
+    if (!el) return;
+    if (el.parentNode) el.parentNode.removeChild(el);
+    const onClose = el.__prksOnClose;
+    el.__prksOnClose = null;
+    if (typeof onClose === 'function') onClose();
 }
 
 function prksOpenResearchPicker(opts) {
@@ -1026,6 +1030,8 @@ function prksOpenResearchPicker(opts) {
     overlay.setAttribute('aria-modal', 'true');
     overlay.setAttribute('aria-labelledby', 'prks-research-picker-title');
     overlay.tabIndex = -1;
+    // Called once when the picker closes without a pick.
+    overlay.__prksOnClose = typeof opts.onClose === 'function' ? opts.onClose : null;
     const extra = opts.extraHtml
         ? '<div class="prks-research-picker__actions-start">' + opts.extraHtml + '</div>'
         : '';
@@ -1108,6 +1114,7 @@ function prksOpenResearchPicker(opts) {
         list.innerHTML = html;
     }
     function pick(id, createName, createKind, pickType) {
+        overlay.__prksOnClose = null;
         prksCloseResearchPicker();
         if (createName && typeof opts.onCreate === 'function') opts.onCreate(createName, createKind);
         else if (id && typeof opts.onPick === 'function') opts.onPick(id, pickType);

@@ -2131,7 +2131,14 @@ var prksI18nRuntime = (function() {
 				"locatorHelp": "Page, section or other place in the Work.",
 				"role": "Role",
 				"remove": "Remove link",
-				"inProject": "in {{project}}"
+				"inProject": "in {{project}}",
+				"pickSupporting": "Add supporting evidence",
+				"pickContrary": "Add contrary evidence",
+				"pickAnswer": "Add an answer",
+				"pickRelated": "Link a record",
+				"addSupporting": "Add supporting",
+				"addContrary": "Add contrary",
+				"linkRecord": "Link record"
 			},
 			error: {
 				"offline": "Research Projects require a connection to PRKS.",
@@ -2141,7 +2148,8 @@ var prksI18nRuntime = (function() {
 				"load": "Could not load Research Projects.",
 				"refresh": "Could not refresh Research Projects. The list shows the last copy read.",
 				"conflict": "This Project changed in another place. The page now shows the latest copy. Make your change again."
-			}
+			},
+			references: { "title": "In Research Projects" }
 		},
 		"./locales/en/publishers.json": {
 			title: "Publishers",
