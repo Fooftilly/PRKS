@@ -174,16 +174,19 @@ class QuestionUpdateRequest(BaseModel):
 
 
 class QuestionOrderRequest(BaseModel):
-    """``PUT /api/projects/{id}/questions/order``: a new order for the questions under one parent."""
+    """``PUT /api/projects/{id}/questions/order``: a new order for one list.
+
+    The list is the questions under one parent, or only those of one kind when ``kind`` is set.
+    """
 
     model_config = ConfigDict(extra="ignore")
 
     parent_question_id: Optional[str] = Field(default=None, description="The parent, or null for the top level.")
     kind: Optional[str] = Field(default=None, description="`question` or `open_problem`: only the questions of "
                                                           "that kind under the parent. Null: all of them.")
-    question_ids: list[str] = Field(description="The questions under that parent, in the new order.")
+    question_ids: list[str] = Field(description="The questions of the list, in the new order.")
     base_question_ids: list[str] = Field(
-        description="The questions under that parent as the client showed them. When the current list is "
+        description="The questions of the list as the client showed them. When the current list is "
                     "another one, the answer is `order_changed`.")
 
 

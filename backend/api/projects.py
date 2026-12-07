@@ -258,12 +258,13 @@ ROUTES = (
          409: error("Parent cycle, or the Project has the maximum number of questions.")},
         request=body(QuestionCreateRequest))),
     route("PUT", _ID + "/questions/order", reorder_questions, outcome=Outcome.IDEMPOTENT, contract=Operation(
-        "reorderProjectQuestions", "Order the questions under one parent", _TAG,
+        "reorderProjectQuestions", "Order the questions of one list", _TAG,
         {200: _DETAIL, 400: error("The new order does not name each question of the base order once "
-                                  "(`invalid_order`), or the parent is not in this Project (`parent_not_found`)."),
+                                  "(`invalid_order`), the kind is unknown (`invalid_kind`), or the parent is "
+                                  "not in this Project (`parent_not_found`)."),
          404: _NOT_FOUND,
-         409: error("The questions under the parent changed in another place: they are neither the base order "
-                    "nor the new one (`order_changed`).")},
+         409: error("The list changed in another place: it is neither the base order nor the new one "
+                    "(`order_changed`).")},
         request=body(QuestionOrderRequest))),
     route("PATCH", _QUESTION, update_question, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "updateProjectQuestion", "Edit a question, its state or its parent", _TAG,
