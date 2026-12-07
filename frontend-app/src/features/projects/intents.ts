@@ -23,6 +23,8 @@ export interface ProjectIntents {
   confirm(title: string, message: string, confirmLabel: string): Promise<boolean>
   /** Shows a refusal the page has no place for. */
   alert(title: string, err: unknown, fallback: string): Promise<void>
+  /** Whether this owner still shows the Project: a dialog that outlives it must not write. */
+  owned(): boolean
   /** Guards leaving this owner while `changed` answers true. */
   trackDraft(changed: () => boolean): ProjectDraftGuard
 }
@@ -93,6 +95,8 @@ export function browserProjectIntents(owner: ProjectIntentOwner | null, generati
     },
 
     alert,
+
+    owned: () => owns(owner, generation, 'project-detail'),
 
     trackDraft(changed) {
       return trackProjectDraft(owner, changed)
