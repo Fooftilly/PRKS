@@ -42,7 +42,7 @@ export async function projectWrite<T>(run: () => Promise<T>, queryClient: QueryC
     return await mutation.mutate()
   } finally {
     mutation.reset()
-    await queryClient.invalidateQueries({ queryKey: prksQueryKeys.projects.all() })
+    await refreshProjects(queryClient)
   }
 }
 

@@ -7,6 +7,7 @@ import type { EditStatus } from '../../components/edit-status'
 import { t } from '../../i18n'
 import { LINK_ROLES, type LinkFields, type LinkRole, type ProjectLink } from '../../api/projects'
 import { projectEditingKey } from './editing'
+import ProjectSavedElsewhere from './ProjectSavedElsewhere.vue'
 import { changedFields, clashedFields, linkRoleLabel, linkTargetHref, projectEditorDomId, rebasedDraft, targetTypeLabel } from './view'
 
 const props = defineProps<{
