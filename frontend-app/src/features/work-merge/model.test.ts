@@ -152,6 +152,7 @@ describe('Work merge model', () => {
   it('names each refusal and falls back for the rest', () => {
     expect(mergeRefusalMessage('MERGE_PLAN_CHANGED')).toContain('changed since this preview')
     expect(mergeRefusalMessage('MERGE_BLOCKED')).toContain('credited differently')
+    expect(mergeRefusalMessage('MERGE_LINK_NOTE_TOO_LONG')).toContain('Research Project link')
     expect(mergeRefusalMessage(null)).toContain('could not complete the merge')
   })
 })

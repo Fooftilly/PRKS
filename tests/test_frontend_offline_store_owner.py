@@ -2,7 +2,8 @@
 
 A store made per read opens an IndexedDB connection that stays open for the
 page's life, and its reads skip the runtime's merge-repair and eligibility
-checks. Reads go through ``prksOfflinePeekEntity`` and the runtime instead.
+checks. Reads go through ``prksOfflinePeekEntity``, ``prksOfflinePeekList`` and the
+runtime instead.
 """
 import re
 import unittest
@@ -10,8 +11,6 @@ from pathlib import Path
 
 FRONTEND_JS = Path(__file__).resolve().parents[1] / "frontend" / "js"
 OWNERS = {"offline-store.js", "offline-runtime.js"}
-# TODO: folders.js prksPeekCachedBrowseList moves to a runtime list peek.
-PENDING = {"components/folders.js"}
 
 
 class OfflineStoreOwnerTests(unittest.TestCase):
@@ -20,7 +19,7 @@ class OfflineStoreOwnerTests(unittest.TestCase):
         for path in FRONTEND_JS.rglob("*.js"):
             if re.search(r"\bcreatePrksOfflineStore\s*\(", path.read_text(encoding="utf-8")):
                 makers.add(path.relative_to(FRONTEND_JS).as_posix())
-        self.assertEqual(makers - OWNERS, PENDING)
+        self.assertEqual(makers - OWNERS, set())
 
 
 if __name__ == "__main__":

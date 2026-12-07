@@ -342,13 +342,16 @@ def apply(scope: LibraryScope, source_id: str, target_id: str, plan_token: str,
 
     Raises :class:`MergeRefused`: :func:`plan`'s refusals;
     ``MERGE_PLAN_CHANGED`` (409, with the new ``plan_token``) when the plan
-    is no longer the one confirmed.
+    is no longer the one confirmed; ``MERGE_LINK_NOTE_TOO_LONG`` (400) when
+    two Research Project links would join notes past a link note's limit.
     """
     found = plan(scope, source_id, target_id)
     pair = {"person_id": source_id, "target_person_id": target_id}
     current = token(found)
     if plan_token != current:
         raise MergeRefused(409, {"code": "MERGE_PLAN_CHANGED", **pair, "plan_token": current})
+    if found.project_links and not project_links.notes_fit(scope, "person_id", source_id, target_id):
+        raise MergeRefused(400, {"code": "MERGE_LINK_NOTE_TOO_LONG", **pair})
     _write(scope, found)
     return {**pair, "credits_moved": len(found.credits_moved)}
 

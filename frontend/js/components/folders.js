@@ -205,17 +205,12 @@ function prksFolderLibraryCatalogGlanceParts(folders) {
     ];
 }
 
-async function prksPeekCachedBrowseList(listKey) {
+async function prksPeekCachedBrowseList(domain) {
     /* Read-only peek: never start a network warm that would publish into an
      * independent browse domain from Home glance. Missing cache ⇒ omit. */
-    try {
-        if (typeof createPrksOfflineStore !== 'function') return null;
-        const row = await createPrksOfflineStore().getList(listKey);
-        const value = row && row.value;
-        return Array.isArray(value) ? value : null;
-    } catch (_e) {
-        return null;
-    }
+    if (typeof prksOfflinePeekList !== 'function') return null;
+    const value = await prksOfflinePeekList(domain + ':index', domain);
+    return Array.isArray(value) ? value : null;
 }
 
 /* Per-container Folder Library dashboard bridges. Dual-mounted Main/Secondary
@@ -266,7 +261,7 @@ async function prksCollectFolderLibraryGlanceExtras(options) {
      * in-memory tab state only. Never start browse/recently-added read-through
      * fetches here — boot on #/folders must not populate works-browse:index or
      * recent:index as a side effect of the glance band. */
-    let recentRows = await prksPeekCachedBrowseList('recent:index');
+    let recentRows = await prksPeekCachedBrowseList('recent');
     if (Array.isArray(recentRows) && recentRows.length) {
         if (typeof prksEffectiveBrowseRows === 'function') {
             recentRows = prksEffectiveBrowseRows(recentRows, 'recent');
@@ -286,7 +281,7 @@ async function prksCollectFolderLibraryGlanceExtras(options) {
         }
     }
 
-    let browseRows = await prksPeekCachedBrowseList('works-browse:index');
+    let browseRows = await prksPeekCachedBrowseList('works-browse');
     if (Array.isArray(browseRows)) {
         if (typeof prksEffectiveBrowseRows === 'function') {
             browseRows = prksEffectiveBrowseRows(browseRows, 'works-browse');

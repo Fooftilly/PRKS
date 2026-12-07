@@ -1420,6 +1420,7 @@ export interface MessageParams {
   'personMerge.reading': never
   'personMerge.refusal.closed': never
   'personMerge.refusal.failed': never
+  'personMerge.refusal.linkNoteTooLong': never
   'personMerge.refusal.merged': never
   'personMerge.refusal.notFound': never
   'personMerge.refusal.planChanged': never
@@ -2800,6 +2801,7 @@ export interface MessageParams {
   'workMerge.refusal.choiceRequired': never
   'workMerge.refusal.closed': never
   'workMerge.refusal.failed': never
+  'workMerge.refusal.linkNoteTooLong': never
   'workMerge.refusal.merged': never
   'workMerge.refusal.notFound': never
   'workMerge.refusal.noteTooLong': never
