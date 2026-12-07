@@ -140,9 +140,11 @@ describe('Merge dialog', () => {
     answers.push({ status: 200, body: {
       status: 'merged', work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
     } })
+    const cancel = vi.spyOn(prksQueryClient(), 'cancelQueries')
     const invalidate = vi.spyOn(prksQueryClient(), 'invalidateQueries')
     confirm().click()
     await flush()
+    expect(cancel).toHaveBeenCalledWith({ queryKey: prksQueryKeys.projects.all() })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: prksQueryKeys.projects.all() })
     const [, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit]
     expect(JSON.parse(String(init.body))).toEqual({

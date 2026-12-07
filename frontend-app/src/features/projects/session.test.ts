@@ -6,7 +6,7 @@ import { dismissRouteSurface, resetRouteSurfaceForTests } from '../../route-surf
 import { assessProjectDraftLeave } from './leave'
 import { projectEditing } from './editing'
 import type { ProjectIntents } from './intents'
-import { changesLinkTargets } from './records'
+import { changesLinkTargets, refreshProjects } from './records'
 import type { ProjectDetail } from '../../api/projects'
 import { presentProjectDetail, presentProjectsIndex, registerProjectsBridge } from './session'
 
@@ -25,6 +25,7 @@ afterEach(() => {
   delete window.prksOfflineGuardMutation
   delete window.prksConfirmUnsavedRouteLeave
   delete window.prksSync
+  delete window.prksOfflineOnMergedElsewhere
 })
 
 async function flush(): Promise<void> {
@@ -73,7 +74,7 @@ function detail(revision = 0, title = 'Late style') {
     ],
     links: [
       {
-        id: 'RL-1', question_id: 'RQ-2', role: 'contrary', locator: 'p. 12', note: 'Reads the sketches.',
+        id: 'RL-1', question_id: 'RQ-2', role: 'contrary', locator: 'p. 12', note: 'Reads the sketches.', revision: 0,
         target: { type: 'work', id: 'W-1', label: 'Beethoven', kind: null, project_id: null, project_title: null },
         created_at: NOW, updated_at: NOW,
       },
@@ -82,6 +83,41 @@ function detail(revision = 0, title = 'Late style') {
 }
 
 type Reply = { status: number; body: unknown }
+type Question = ReturnType<typeof detail>['questions'][number]
+
+/** Questions kept as the server keeps them: reads sorted by place, and a reorder of one list with its base check. */
+function orderedQuestions(initial: Question[]) {
+  let rows = initial.map((q) => ({ ...q }))
+  const sorted = () => [...rows].sort((a, b) => a.order_index - b.order_index)
+  const listOf = (parent: string | null, kind: string | null) =>
+    sorted().filter((q) => q.parent_question_id === parent && (kind === null || q.kind === kind))
+  return {
+    rows: () => sorted(),
+    set(next: Question[]) {
+      rows = next.map((q) => ({ ...q }))
+    },
+    reorder(init: RequestInit): Reply {
+      const sent = JSON.parse(String(init.body)) as {
+        parent_question_id: string | null; kind: string | null; question_ids: string[]; base_question_ids: string[]
+      }
+      const list = listOf(sent.parent_question_id, sent.kind)
+      const current = list.map((q) => q.id)
+      if (JSON.stringify(current) !== JSON.stringify(sent.question_ids)) {
+        if (JSON.stringify(current) !== JSON.stringify(sent.base_question_ids)) {
+          return { status: 409, body: { error: 'The order of the questions changed in another place.', code: 'order_changed' } }
+        }
+        const places = list.map((q) => q.order_index)
+        rows = rows.map((q) => {
+          const at = sent.question_ids.indexOf(q.id)
+          return at < 0 ? q : { ...q, order_index: places[at] }
+        })
+      }
+      return { status: 200, body: {} }
+    },
+  }
+}
+
+
 
 function fakeServer(routes: Record<string, (init: RequestInit) => Reply>) {
   const requests: { key: string; init: RequestInit }[] = []
@@ -214,25 +250,88 @@ describe('Research Projects session', () => {
     expect(el.querySelector('.prks-page-title')?.textContent).toContain('Mine')
   })
 
+  it('sends only the fields the researcher changed, and keeps another edit across a conflict', async () => {
+    let served = detail(4)
+    const patch = (
+      find: (body: Record<string, unknown>) => { revision: number },
+      apply: (body: Record<string, unknown>) => void,
+    ) => (init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>
+      if (body.base_revision !== find(body).revision) return { status: 409, body: { error: 'Changed.', code: 'revision_conflict' } }
+      apply(body)
+      return { status: 200, body: served }
+    }
+    const question = () => served.questions[0]
+    const link = () => served.links[0]
+    const requests = fakeServer({
+      'GET /api/projects/RP-1': () => ({ status: 200, body: served }),
+      'PATCH /api/projects/RP-1/questions/RQ-1': patch(question, (body) => {
+        served = { ...served, questions: [{ ...question(), ...body, revision: question().revision + 1 }, ...served.questions.slice(1)] }
+      }),
+      'PATCH /api/projects/RP-1/links/RL-1': patch(link, (body) => {
+        served = { ...served, links: [{ ...link(), ...body, revision: link().revision + 1 }] }
+      }),
+    })
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    const node = () => el.querySelector('[data-prks-project-question="RQ-1"]') as HTMLElement
+    const linkItem = () => el.querySelector('[data-prks-project-link="RL-1"]') as HTMLElement
+    ;(node().querySelector('[data-prks-role="project-question-edit"]') as HTMLButtonElement).click()
+    ;([...linkItem().querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Edit') as HTMLButtonElement).click()
+    await flush()
+
+    served = {
+      ...served,
+      questions: [{ ...question(), notes: 'Theirs.', revision: 1 }, ...served.questions.slice(1)],
+      links: [{ ...link(), locator: 'p. 40', revision: 1 }],
+    }
+    const statement = node().querySelector('form input[type="text"]') as HTMLInputElement
+    statement.value = 'What is lateness?'
+    statement.dispatchEvent(new Event('input'))
+    const note = linkItem().querySelector('textarea') as HTMLTextAreaElement
+    note.value = 'My reading.'
+    note.dispatchEvent(new Event('input'))
+    for (const form of [node().querySelector('form'), linkItem().querySelector('form')] as HTMLFormElement[]) {
+      form.dispatchEvent(new Event('submit'))
+      await flush()
+    }
+    expect(node().querySelector('[data-prks-edit-status="conflict"]')).not.toBeNull()
+    expect((linkItem().querySelector('form input[type="text"]') as HTMLInputElement).value).toBe('p. 40')
+    for (const form of [node().querySelector('form'), linkItem().querySelector('form')] as HTMLFormElement[]) {
+      form.dispatchEvent(new Event('submit'))
+      await flush()
+    }
+
+    const sent = requests
+      .filter((request) => request.key.startsWith('PATCH'))
+      .map((request) => JSON.parse(String(request.init.body)) as Record<string, unknown>)
+    expect(sent).toEqual([
+      { base_revision: 0, statement: 'What is lateness?' },
+      { base_revision: 0, note: 'My reading.' },
+      { base_revision: 1, statement: 'What is lateness?' },
+      { base_revision: 1, note: 'My reading.' },
+    ])
+    expect(question()).toMatchObject({ statement: 'What is lateness?', notes: 'Theirs.', revision: 2 })
+    expect(link()).toMatchObject({ note: 'My reading.', locator: 'p. 40', revision: 2 })
+  })
+
   it('refuses another move until a refresh paints the last one', async () => {
     const third = {
       id: 'RQ-3', parent_question_id: null, kind: 'question', statement: 'Who heard it late?', notes: '',
       state: 'open', resolution: '', order_index: 3, revision: 0, created_at: NOW, updated_at: NOW,
     }
     const base = detail(1)
-    let served = { ...base, questions: [...base.questions, third] }
+    const questions = orderedQuestions([...base.questions, third])
     let readFails = false
     let answerLost = false
     const requests = fakeServer({
-      'GET /api/projects/RP-1': () => (readFails ? { status: 500, body: { error: 'Down.' } } : { status: 200, body: served }),
+      'GET /api/projects/RP-1': () =>
+        readFails ? { status: 500, body: { error: 'Down.' } } : { status: 200, body: { ...base, questions: questions.rows() } },
       'PUT /api/projects/RP-1/questions/order': (init) => {
-        const order = (JSON.parse(String(init.body)) as { question_ids: string[] }).question_ids
-        served = {
-          ...served,
-          questions: served.questions.map((q) => ({ ...q, order_index: order.indexOf(q.id) + 1 })),
-        }
+        const answer = questions.reorder(init)
         readFails = true
-        return answerLost ? { status: 500, body: { error: 'Lost.' } } : { status: 200, body: served }
+        return answerLost ? { status: 500, body: { error: 'Lost.' } } : { ...answer, body: { ...base, questions: questions.rows() } }
       },
     })
     const el = host()
@@ -405,42 +504,52 @@ describe('Research Projects session', () => {
     expect(moves).toBe(2)
   })
 
-  it('sends the order it showed, so a move from a stale order is refused', async () => {
-    const third = {
-      id: 'RQ-3', parent_question_id: null, kind: 'question', statement: 'Who heard it late?', notes: '',
-      state: 'open', resolution: '', order_index: 3, revision: 0, created_at: NOW, updated_at: NOW,
-    }
+  it('sends the list it showed, so a move from a stale list is refused', async () => {
+    const extra = (id: string, order: number) => ({
+      id, parent_question_id: null, kind: 'question', statement: `Question ${id}`, notes: '',
+      state: 'open', resolution: '', order_index: order, revision: 0, created_at: NOW, updated_at: NOW,
+    })
     const base = detail(1)
-    let served = { ...base, questions: [...base.questions, third] }
-    const order = () => [...served.questions].sort((a, b) => a.order_index - b.order_index).map((q) => q.id)
+    const questions = orderedQuestions([...base.questions, extra('RQ-3', 3), extra('RQ-4', 4)])
     const requests = fakeServer({
-      'GET /api/projects/RP-1': () => ({ status: 200, body: { ...served, questions: order().map((id) => served.questions.find((q) => q.id === id)) } }),
+      'GET /api/projects/RP-1': () => ({ status: 200, body: { ...base, questions: questions.rows() } }),
       'PUT /api/projects/RP-1/questions/order': (init) => {
-        const sent = JSON.parse(String(init.body)) as { question_ids: string[]; base_question_ids: string[] }
-        if (JSON.stringify(sent.base_question_ids) !== JSON.stringify(order())) {
-          return { status: 409, body: { error: 'The order of the questions changed in another place.', code: 'order_changed' } }
-        }
-        return { status: 200, body: served }
+        const answer = questions.reorder(init)
+        return { ...answer, body: answer.status === 200 ? { ...base, questions: questions.rows() } : answer.body }
       },
     })
     const el = host()
     presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
     await flush()
-    served = {
-      ...served,
-      questions: served.questions.map((q) => ({ ...q, order_index: { 'RQ-1': 3, 'RQ-2': 2, 'RQ-3': 1 }[q.id] ?? 0 })),
+    const painted = () =>
+      [...el.querySelectorAll('[data-prks-project-question]')]
+        .map((node) => node.getAttribute('data-prks-project-question'))
+        .filter((id) => id !== 'RQ-2')
+    const move = async (id: string, label: 'Move up' | 'Move down') => {
+      ;(el.querySelector(`[data-prks-project-question="${id}"] [aria-label="${label}"]`) as HTMLButtonElement).click()
+      for (let i = 0; i < 3; i += 1) await flush()
     }
-    const question = () => el.querySelector('[data-prks-project-question="RQ-1"]') as HTMLElement
-    ;(question().querySelector('[aria-label="Move down"]') as HTMLButtonElement).click()
-    await flush()
+    const sent = () =>
+      requests
+        .filter((request) => request.key === 'PUT /api/projects/RP-1/questions/order')
+        .map((request) => JSON.parse(String(request.init.body)) as Record<string, unknown>)
 
-    const sent = requests.filter((request) => request.key === 'PUT /api/projects/RP-1/questions/order')
-    expect(sent).toHaveLength(1)
-    expect((JSON.parse(String(sent[0].init.body)) as { base_question_ids: string[] }).base_question_ids)
-      .toEqual(['RQ-1', 'RQ-2', 'RQ-3'])
-    expect(question().textContent).toContain('The order of the questions changed in another place.')
-    const shown = [...el.querySelectorAll('[data-prks-project-question]')].map((node) => node.getAttribute('data-prks-project-question'))
-    expect(shown.indexOf('RQ-3')).toBeLessThan(shown.indexOf('RQ-1'))
+    await move('RQ-1', 'Move down')
+    expect(sent()[0]).toEqual({
+      parent_question_id: null, kind: 'question', question_ids: ['RQ-3', 'RQ-1', 'RQ-4'],
+      base_question_ids: ['RQ-1', 'RQ-3', 'RQ-4'],
+    })
+    expect(painted()).toEqual(['RQ-3', 'RQ-1', 'RQ-4'])
+    await move('RQ-1', 'Move down')
+    expect(sent()[1]).toMatchObject({ question_ids: ['RQ-3', 'RQ-4', 'RQ-1'], base_question_ids: ['RQ-3', 'RQ-1', 'RQ-4'] })
+    expect(painted()).toEqual(['RQ-3', 'RQ-4', 'RQ-1'])
+
+    questions.set(questions.rows().map((q) => (q.id === 'RQ-1' ? { ...q, order_index: 0 } : q)))
+    await move('RQ-3', 'Move down')
+    expect(sent()).toHaveLength(3)
+    const question = el.querySelector('[data-prks-project-question="RQ-3"]') as HTMLElement
+    expect(question.textContent).toContain('The order of the questions changed in another place.')
+    expect(painted()).toEqual(['RQ-1', 'RQ-3', 'RQ-4'])
   })
 
   it.each([
@@ -544,6 +653,37 @@ describe('Research Projects session', () => {
     expect(confirm).not.toHaveBeenCalled()
   })
 
+  it('lets the page leave a deleted Project without asking about its open draft', async () => {
+    let served: Reply = { status: 200, body: detail(4) }
+    fakeServer({
+      'GET /api/projects/RP-1': () => served,
+      'DELETE /api/projects/RP-1': () => {
+        served = { status: 500, body: { error: 'Internal error.' } }
+        return { status: 200, body: { status: 'deleted' } }
+      },
+    })
+    window.prksConfirmDestructive = vi.fn(async () => true)
+    window.prksConfirmUnsavedRouteLeave = vi.fn(async () => false)
+    window.prksNavigate = vi.fn()
+    const tab = owner('project-detail')
+    const el = host()
+    presentProjectDetail({ owner: tab, host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    ;(el.querySelector('#prks-project-overview-edit') as HTMLButtonElement).click()
+    await flush()
+    const title = el.querySelector('[data-project-editor=overview] [data-field=title]') as HTMLInputElement
+    title.value = 'Unsaved'
+    title.dispatchEvent(new Event('input'))
+    await expect(assessProjectDraftLeave(tab)).resolves.toMatchObject({ status: 'rejected-unsaved-edit' })
+
+    ;(el.querySelector('#prks-project-delete') as HTMLButtonElement).click()
+    await flush()
+
+    expect(window.prksNavigate).toHaveBeenCalledWith('#/projects', { tabId: 'tab-1', replace: true })
+    await expect(assessProjectDraftLeave(tab)).resolves.toBeNull()
+    expect(window.prksConfirmUnsavedRouteLeave).toHaveBeenCalledTimes(1)
+  })
+
   it('reads the Project again once a linked record\'s deletion is acknowledged', async () => {
     let served = detail(4)
     const requests = fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: served }) })
@@ -593,6 +733,56 @@ describe('Research Projects session', () => {
     await flush()
     expect(reads()).toBe(before + 1)
     expect(el.querySelector('[data-prks-project-link="RL-1"]')?.textContent).toContain('Beethoven, Op. 111')
+  })
+
+  it('reads the Project again after another tab merges a record', async () => {
+    let served = detail(4)
+    const requests = fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: served }) })
+    let merged: () => void = () => {}
+    window.prksOfflineOnMergedElsewhere = vi.fn((listener: () => void) => { merged = listener })
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    expect(window.prksOfflineOnMergedElsewhere).toHaveBeenCalledTimes(1)
+    const reads = () => requests.filter((request) => request.key === 'GET /api/projects/RP-1').length
+    const before = reads()
+
+    served = { ...detail(4), links: [] }
+    merged()
+    await flush()
+
+    expect(reads()).toBe(before + 1)
+    expect(el.querySelector('[data-prks-project-link="RL-1"]')).toBeNull()
+  })
+
+  it('does not let a title read sent before a merge paint the old links', async () => {
+    let served = detail(4)
+    const held: (() => void)[] = []
+    let hold = true
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit = {}) => {
+      const body = served
+      if (hold) {
+        await new Promise<void>((resolve) => held.push(resolve))
+        if (init.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+      }
+      return new Response(JSON.stringify(body), { status: 200 })
+    }))
+    registerProjectsBridge(window)
+    const title = window.prksReadProjectTitle?.('RP-1')
+    await flush()
+    expect(held).toHaveLength(1)
+
+    hold = false
+    served = { ...detail(4), links: [] }
+    await refreshProjects()
+    held.shift()!()
+    await expect(title).resolves.toBe('Late style')
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+
+    expect(el.querySelector('[data-prks-project-question="RQ-1"]')).not.toBeNull()
+    expect(el.querySelector('[data-prks-project-link="RL-1"]')).toBeNull()
   })
 
   it.each([
