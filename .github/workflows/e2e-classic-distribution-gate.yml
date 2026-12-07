@@ -36,7 +36,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: e2e-classic-distribution-${{ github.event.pull_request.number || format('{0}-{1}', github.ref, inputs.packaged_mode) }}
+  # A re-run keeps its original commit, so it gets its own group and cannot
+  # cancel the run of a newer head.
+  group: e2e-classic-distribution-${{ github.event.pull_request.number || format('{0}-{1}', github.ref, inputs.packaged_mode) }}${{ github.event_name == 'pull_request' && github.run_attempt != '1' && format('-rerun-{0}', github.run_id) || '' }}
   # A new push supersedes a pull request run; a manual run (including the
   # nightly master CI dispatch) queues behind another instead of cancelling it.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

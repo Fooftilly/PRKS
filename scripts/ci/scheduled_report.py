@@ -731,7 +731,8 @@ def concurrency_group(workflow: str, run: dict[str, Any]) -> str | None:
             return None
         return (f"rerun-{run.get('head_sha')}-" if attempt > 1 else "") + key
     if workflow == "e2e-classic-distribution-gate.yml":
-        return key if event == "pull_request" else None
+        return (key + (f"-rerun-{run.get('id')}" if attempt > 1 else "")
+                if event == "pull_request" else None)
     if workflow == "deployment-validation.yml":
         return f"{key}-{run.get('id') if attempt > 1 else 'first'}" if event == "pull_request" else None
     return key

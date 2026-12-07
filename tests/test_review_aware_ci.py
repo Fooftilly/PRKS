@@ -809,7 +809,8 @@ class AttemptSummaryTests(unittest.TestCase):
         summary = rg.summarize_attempts(attempts)
         self.assertEqual(summary["deferred"], 4 - 1)
         self.assertEqual(summary["superseded_deferred_runs"], 1)
-        self.assertEqual(summary["estimated_saved_runner_minutes"], 42 - 2)
+        # Attempt 3 is a re-run, so it is no baseline.
+        self.assertEqual(summary["estimated_saved_runner_minutes"], 40 - 2)
         self.assertEqual(summary["superseded_observed_runs"], 0)
         self.assertEqual(summary["potential_saved_runner_minutes"], 0)
         self.assertEqual(summary["deferred_again_after_resume"], 1)
@@ -1009,6 +1010,24 @@ class AttemptSummaryTests(unittest.TestCase):
         summary = rg.summarize_attempts([held, tested, self.attempt(**newer)])
         self.assertEqual(summary["estimated_saved_runner_minutes"], 60 - 2)
 
+    def test_a_partial_rerun_is_no_baseline(self):
+        later = NOW + dt.timedelta(minutes=60)
+        newer = {"run_id": 9, "head_sha": "b" * 40, "created": later, "gate": "off"}
+        e2e = frozenset({"E2E"})
+        rerun = self.attempt(
+            run_id=5,
+            head_sha="c" * 40,
+            pr=8,
+            gate="ran",
+            attempt=2,
+            conclusion="success",
+            minutes=11.0,
+            executed=e2e,
+        )
+        held = self.attempt(skipped=e2e)
+        summary = rg.summarize_attempts([held, rerun, self.attempt(**newer)])
+        self.assertIsNone(summary["estimated_saved_runner_minutes"])
+
     def test_one_packaged_mode_is_a_baseline(self):
         later = NOW + dt.timedelta(minutes=60)
         newer = {"run_id": 9, "head_sha": "b" * 40, "created": later, "gate": "off"}
@@ -1187,16 +1206,14 @@ class WorkflowTests(unittest.TestCase):
                     )
 
     def test_reruns_never_cancel_a_newer_head(self):
-        # The classic gate shares one group per pull request; the resume only
-        # re-runs the run of the current head, so no newer run can exist.
         for name, flow in self.flows.items():
-            if name == "e2e-classic-distribution-gate.yml":
-                continue
             with self.subTest(workflow=name):
                 group = flow["concurrency"]["group"]
                 self.assertTrue(
                     "github.run_attempt > 1 && github.run_id || 'first'" in group
                     or "format('rerun-{0}-', github.event.pull_request.head.sha"
+                    in group
+                    or "github.run_attempt != '1' && format('-rerun-{0}', github.run_id)"
                     in group
                 )
 

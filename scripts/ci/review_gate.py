@@ -756,8 +756,12 @@ def summarize_attempts(attempts: list[Attempt]) -> dict[str, Any]:
         for tries in runs.values()
         if all(a.gate == "deferred" for a in tries) and superseded(tries[0])
     ]
+    # A re-run runs only the jobs that failed, so only a first attempt shows the
+    # cost of the whole workflow.
     passing = [
-        a for a in attempts if a.gate != "deferred" and a.conclusion == "success"
+        a
+        for a in attempts
+        if a.attempt == 1 and a.gate != "deferred" and a.conclusion == "success"
     ]
 
     def baseline(tries: list[Attempt]) -> float | None:

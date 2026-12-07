@@ -76,7 +76,9 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn(
             "group: e2e-classic-distribution-${{ github.event.pull_request.number || "
-            "format('{0}-{1}', github.ref, inputs.packaged_mode) }}",
+            "format('{0}-{1}', github.ref, inputs.packaged_mode) }}"
+            "${{ github.event_name == 'pull_request' && github.run_attempt != '1' && "
+            "format('-rerun-{0}', github.run_id) || '' }}",
             workflow,
         )
         self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", workflow)

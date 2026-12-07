@@ -575,6 +575,13 @@ class CIReportTests(unittest.TestCase):
         gh.runs["deployment-validation.yml"] = [_run(2, "success", branch="pr", pr=4, hours=1, attempt=1),
                                                 _run(1, "cancelled", branch="pr", pr=4, hours=2, attempt=2)]
         self.assertEqual(self._cost(gh, "deployment-validation.yml").counts, self._counts(passed=1, cancelled=1))
+        # So does the classic gate's pull request rerun.
+        gh.runs[report.CLASSIC] = [_run(2, "success", branch="pr", pr=4, hours=1, attempt=1),
+                                   _run(1, "cancelled", branch="pr", pr=4, hours=2, attempt=2)]
+        self.assertEqual(self._cost(gh, report.CLASSIC).counts, self._counts(passed=1, cancelled=1))
+        gh.runs[report.CLASSIC] = [_run(2, "success", branch="pr", pr=4, hours=1),
+                                   _run(1, "cancelled", branch="pr", pr=4, hours=2)]
+        self.assertEqual(self._cost(gh, report.CLASSIC).counts, self._counts(passed=1, superseded=1))
 
     def test_a_pull_request_from_a_forks_master_is_not_master(self):
         gh = FakeCI()
@@ -1367,7 +1374,10 @@ class WorkflowWiringTests(unittest.TestCase):
                                    "|| github.ref }}",
             "sonarcloud.yml": "sonarcloud-${{ github.event.pull_request.number || github.ref }}",
             "e2e-classic-distribution-gate.yml": "e2e-classic-distribution-${{ github.event.pull_request.number || "
-                                                 "format('{0}-{1}', github.ref, inputs.packaged_mode) }}",
+                                                 "format('{0}-{1}', github.ref, inputs.packaged_mode) }}"
+                                                 "${{ github.event_name == 'pull_request' && "
+                                                 "github.run_attempt != '1' && format('-rerun-{0}', github.run_id) "
+                                                 "|| '' }}",
             "deployment-validation.yml": "deployment-validation-${{ github.event.pull_request.number || github.ref }}"
                                          "-${{ github.run_attempt > 1 && github.run_id || 'first' }}",
         }
