@@ -58,6 +58,7 @@
     const DOMAIN_CONCEPTS = 'concepts';
     const CONCEPTS_LIST_KEY = 'concepts:index';
     const DOMAIN_POSITIONS = 'positions';
+    const DOMAIN_PROJECT_REFERENCES = 'project-references';
     const POSITIONS_LIST_KEY = 'positions:index';
     const DOMAIN_ARGUMENTS = 'arguments';
     const ARGUMENTS_LIST_KEY = 'arguments:index';
@@ -5008,6 +5009,11 @@
                 });
             }
 
+            /** The cached "In Research Projects" answers: a link change names no record to drop one by. */
+            function markProjectReferencesChanged() {
+                return markDomainChanged(DOMAIN_PROJECT_REFERENCES, { entityKinds: ['project-references'] });
+            }
+
             /**
              * The one place that spells out what the Arguments offline domain contains.
              * Stances are Arguments with `kind: 'stance'` -- one record family, one
@@ -5142,6 +5148,7 @@
                 markPlaylistsChanged,
                 markPlaylistsIndexChanged,
                 markPositionsChanged,
+                markProjectReferencesChanged,
                 markRecentChanged,
                 markRecentlyAddedChanged,
                 markResearchGraphCoreChanged,
@@ -5405,6 +5412,7 @@
             markPlaylistsChanged,
             markPlaylistsIndexChanged,
             markPositionsChanged,
+            markProjectReferencesChanged,
             markRecentChanged,
             markRecentlyAddedChanged,
             markResearchGraphCoreChanged,
@@ -6192,6 +6200,7 @@
             markDomainChanged: markDomainChanged,
             markConceptsChanged,
             markPositionsChanged,
+            markProjectReferencesChanged,
             markArgumentsChanged,
             markPeopleChanged,
             markPersonGroupsChanged,
@@ -6452,6 +6461,7 @@
         prksOfflineIsDomainBlocked: prksOfflineIsDomainBlocked,
         prksOfflineMarkConceptsChanged: production.markConceptsChanged,
         prksOfflineMarkPositionsChanged: production.markPositionsChanged,
+        prksOfflineMarkProjectReferencesChanged: production.markProjectReferencesChanged,
         prksOfflineMarkArgumentsChanged: production.markArgumentsChanged,
         prksOfflineMarkPeopleChanged: production.markPeopleChanged,
         prksOfflineMarkPersonGroupsChanged: production.markPersonGroupsChanged,
@@ -6469,6 +6479,7 @@
         PRKS_OFFLINE_DOMAIN_CONCEPTS: DOMAIN_CONCEPTS,
         PRKS_OFFLINE_CONCEPTS_LIST_KEY: CONCEPTS_LIST_KEY,
         PRKS_OFFLINE_DOMAIN_POSITIONS: DOMAIN_POSITIONS,
+        PRKS_OFFLINE_DOMAIN_PROJECT_REFERENCES: DOMAIN_PROJECT_REFERENCES,
         PRKS_OFFLINE_POSITIONS_LIST_KEY: POSITIONS_LIST_KEY,
         PRKS_OFFLINE_DOMAIN_ARGUMENTS: DOMAIN_ARGUMENTS,
         PRKS_OFFLINE_ARGUMENTS_LIST_KEY: ARGUMENTS_LIST_KEY,

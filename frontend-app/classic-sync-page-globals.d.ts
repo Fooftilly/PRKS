@@ -17,6 +17,8 @@ declare var prksFolderDeleteSyncHandler: PrksSyncHandler
 declare var prksWorkFolderSyncHandler: PrksSyncHandler
 declare var prksPositionCreateSyncHandler: PrksSyncHandler
 declare var prksPositionFieldSyncHandler: PrksSyncHandler
+declare var prksProjectCreateSyncHandler: PrksSyncHandler
+declare var prksProjectSyncHandler: PrksSyncHandler
 declare var prksPositionDeleteSyncHandler: PrksSyncHandler
 declare var prksArgumentCreateSyncHandler: PrksSyncHandler
 declare var prksArgumentFieldSyncHandler: PrksSyncHandler

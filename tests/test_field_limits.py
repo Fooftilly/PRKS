@@ -11,6 +11,8 @@ import unittest
 
 from backend.domain.organization import folder_rules, playlist_rules, tag_rules
 from backend.domain.people import group_rules, role_rules
+from backend.domain.projects import rules as project_rules
+from backend.domain.projects import sync_rules as project_sync_rules
 from backend.domain.research import argument_rules, concept_rules, position_rules
 from backend.domain.research import rules as research_rules
 from backend.domain.works import lifecycle_rules, metadata_rules, note_rules
@@ -80,6 +82,13 @@ def set_field(validate, operation, prefix):
         "payload": {"field": field, "value": value}}
 
 
+def set_fields(validate, operation, prefix):
+    payload = {} if prefix == "RP" else {"project_id": entity("RP")}
+    return operation, validate, lambda field, value: {
+        "operation": operation, "entity_id": entity(prefix), "base_revision": 1,
+        "payload": dict(payload, fields={field: value})}
+
+
 def credit():
     return "CREATE_WORK", lambda op: lifecycle_rules.canonical_create_payload(op["payload"]), lambda _field, value: {
         "operation": "CREATE_WORK", "entity_id": entity("W"), "base_revision": None,
@@ -97,6 +106,12 @@ WORK_CREATE = {
     "published_date": "", "urldate": "", "private_notes": "", "thumb_url": "", "folder_id": "",
     "playlist_id": "", "roles": [], "source": {"kind": "video", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
 }
+
+PROJECT_TEXT = {"title": project_rules.TITLE_MAX, "purpose": project_rules.PURPOSE_MAX,
+                "description": project_rules.DESCRIPTION_MAX, "scope": project_rules.SCOPE_MAX}
+QUESTION_TEXT = {"statement": project_rules.STATEMENT_MAX, "notes": project_rules.NOTES_MAX,
+                 "resolution": project_rules.RESOLUTION_MAX}
+LINK_TEXT = {"locator": project_rules.LOCATOR_MAX, "note": project_rules.LINK_NOTE_MAX}
 
 # Each operation, the server validator it reaches, and its text fields.
 OPERATIONS = [
@@ -130,6 +145,18 @@ OPERATIONS = [
      {"name": 200, "main_text": 100_000}, "chars"),
     (set_field(argument_rules.validate_field, "SET_ARGUMENT_FIELD", "A"),
      {"name": 200, "main_text": 100_000}, "chars"),
+    (create(project_sync_rules.validate_create_project, "CREATE_PROJECT", "RP",
+            {"title": "T", "purpose": "", "description": "", "scope": "", "state": "active"}), PROJECT_TEXT, "chars"),
+    (set_fields(project_sync_rules.validate_set_project, "SET_PROJECT_FIELDS", "RP"), PROJECT_TEXT, "chars"),
+    (create(project_sync_rules.validate_create_question, "CREATE_PROJECT_QUESTION", "RQ",
+            {"project_id": entity("RP"), "statement": "S", "notes": "", "state": "open", "resolution": "",
+             "kind": "question", "parent_question_id": None}), QUESTION_TEXT, "chars"),
+    (set_fields(project_sync_rules.validate_set_question, "SET_PROJECT_QUESTION_FIELDS", "RQ"),
+     QUESTION_TEXT, "chars"),
+    (create(project_sync_rules.validate_create_link, "CREATE_PROJECT_LINK", "RL",
+            {"project_id": entity("RP"), "question_id": None, "role": "related",
+             "target": {"type": "work", "id": entity("W")}, "locator": "", "note": ""}), LINK_TEXT, "chars"),
+    (set_fields(project_sync_rules.validate_set_link, "SET_PROJECT_LINK_FIELDS", "RL"), LINK_TEXT, "chars"),
     (create(lambda op: lifecycle_rules.canonical_create_payload(op["payload"]), "CREATE_WORK", "W", WORK_CREATE),
      {"title": 64 * 1024, "abstract": 1024 * 1024, "author_text": 64 * 1024,
       "private_notes": note_rules.MAX_PRIVATE_NOTE_UTF8_BYTES}, "bytes"),
@@ -187,6 +214,13 @@ class FieldLimitsTests(unittest.TestCase):
                          "description": rule(research_rules.POSITION_DESCRIPTION_MAX, "chars", "raw", plain=True)},
             "argument": {"name": rule(research_rules.ARGUMENT_NAME_MAX, "chars", "words", True, True),
                          "main_text": rule(research_rules.ARGUMENT_TEXT_MAX, "chars", "raw", plain=True)},
+            "project": {"title": rule(project_rules.TITLE_MAX, "chars", "words", True, True)}
+            | {field: rule(PROJECT_TEXT[field], "chars", "raw", plain=True)
+               for field in ("purpose", "description", "scope")},
+            "project-question": {"statement": rule(project_rules.STATEMENT_MAX, "chars", "words", True, True)}
+            | {field: rule(QUESTION_TEXT[field], "chars", "raw", plain=True) for field in ("notes", "resolution")},
+            "project-link": {"locator": rule(project_rules.LOCATOR_MAX, "chars", "words", plain=True),
+                             "note": rule(project_rules.LINK_NOTE_MAX, "chars", "raw", plain=True)},
             "work": {field: rule(metadata_rules.SYNCED_FIELDS[field],
                                  "bytes" if field in metadata_rules.BYTE_LIMITED_FIELDS else "chars", "strip")
                      for field in ("title", "abstract", "author_text", "year", "published_date")}

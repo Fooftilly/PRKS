@@ -96,7 +96,10 @@ export async function loadPickerCatalogs(): Promise<PickerCatalogs> {
 }
 
 /** Opens the shared research picker; resolves with the pick, or null on close. */
-export function pickRecord(title: string, items: readonly PickerItem[]): Promise<{ type: LinkTargetType; id: string } | null> {
+export function pickRecord(
+  title: string,
+  items: readonly PickerItem[],
+): Promise<{ type: LinkTargetType; id: string; label: string } | null> {
   const open = window.prksOpenResearchPicker
   if (typeof open !== 'function') return Promise.resolve(null)
   return new Promise((resolve) => {
@@ -105,7 +108,7 @@ export function pickRecord(title: string, items: readonly PickerItem[]): Promise
       items: () => [...items],
       onPick: (id, pickType) => {
         const chosen = items.find((entry) => entry.id === id && (!pickType || entry.pickType === pickType))
-        resolve(chosen ? { type: chosen.pickType, id: chosen.id } : null)
+        resolve(chosen ? { type: chosen.pickType, id: chosen.id, label: chosen.label } : null)
       },
       onClose: () => resolve(null),
     })

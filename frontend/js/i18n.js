@@ -2121,7 +2121,8 @@ var prksI18nRuntime = (function() {
 				"deleteConfirm": {
 					"title": "Delete this question?",
 					"message": "This deletes the question, its subquestions and their links. The linked records stay."
-				}
+				},
+				"kind": "Kind"
 			},
 			link: {
 				"note": "Your note",
@@ -2145,13 +2146,12 @@ var prksI18nRuntime = (function() {
 				"textRequired": "Type some text. Spaces only are not enough."
 			},
 			error: {
-				"offline": "Research Projects require a connection to PRKS.",
 				"create": "Could not create the Research Project.",
 				"save": "Could not save the change.",
 				"delete": "Could not delete.",
 				"load": "Could not load Research Projects.",
 				"refresh": "Could not refresh Research Projects. The list shows the last copy read.",
-				"conflict": "This Project changed in another place. Your changes are kept. Save again to apply them, or cancel to see the saved copy."
+				"unavailable": "This device has no copy, and PRKS did not answer."
 			},
 			references: { "title": "In Research Projects" },
 			leave: {
@@ -2171,6 +2171,11 @@ var prksI18nRuntime = (function() {
 					"title": "Discard this unsaved text?",
 					"message": "The text is not saved in any other place."
 				}
+			},
+			refused: {
+				"title": "Changes PRKS did not save",
+				"unexplained": "PRKS refused this change.",
+				"apply": "Apply my change"
 			}
 		},
 		"./locales/en/publishers.json": {
@@ -3068,7 +3073,22 @@ var prksI18nRuntime = (function() {
 				"deletePerson": "Delete person \"{{name}}\"",
 				"deletePersonUnnamed": "Delete a person",
 				"deleteGroup": "Delete group \"{{name}}\"",
-				"deleteGroupUnnamed": "Delete a group"
+				"deleteGroupUnnamed": "Delete a group",
+				"createProject": "Create Research Project \"{{name}}\"",
+				"editProject": "Edit Research Project: {{fields}}",
+				"deleteProject": "Delete Research Project \"{{name}}\"",
+				"deleteProjectUnnamed": "Delete a Research Project",
+				"createProjectQuestion": "Add question \"{{name}}\"",
+				"createOpenProblem": "Add open problem \"{{name}}\"",
+				"editProjectQuestion": "Edit a question: {{fields}}",
+				"moveProjectQuestion": "Move a question",
+				"deleteProjectQuestion": "Delete question \"{{name}}\"",
+				"deleteProjectQuestionUnnamed": "Delete a question",
+				"createProjectLink": "Link \"{{name}}\"",
+				"createProjectLinkUnnamed": "Link a record",
+				"editProjectLink": "Edit a link: {{fields}}",
+				"deleteProjectLink": "Remove link to \"{{name}}\"",
+				"deleteProjectLinkUnnamed": "Remove a link"
 			},
 			refusal: {
 				"nameTaken": "Something else already has that name.",
@@ -3115,7 +3135,20 @@ var prksI18nRuntime = (function() {
 				"relationshipPresent": "The server already has this relationship.",
 				"relationshipAbsent": "The server does not have this relationship.",
 				"serverPreview": "Server currently has \"{{value}}\" ({{size}} KB).",
-				"serverValue": "Server currently has \"{{value}}\"."
+				"serverValue": "Server currently has \"{{value}}\".",
+				"project": {
+					"gone": "It no longer exists on the server.",
+					"projectNotFound": "The Research Project no longer exists on the server.",
+					"questionNotFound": "The question no longer exists on the server.",
+					"parentNotFound": "The parent question no longer exists on the server.",
+					"targetNotFound": "The linked record no longer exists on the server.",
+					"duplicateLink": "The Research Project already has that link with another note.",
+					"orderChanged": "The questions changed in another place, so the move does not apply.",
+					"tooManyQuestions": "The Research Project has the maximum number of questions.",
+					"tooManyLinks": "The Research Project has the maximum number of links.",
+					"changed": "It changed in another place.",
+					"fieldsChanged": "Changed in another place: {{fields}}."
+				}
 			},
 			copyText: "Copy text",
 			copyRetry: "Could not copy; retry",

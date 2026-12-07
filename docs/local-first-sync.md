@@ -2924,6 +2924,53 @@ The other refusals are the domain's own codes in upper case:
 `INVALID_ROLE` and `INVALID_LOCATOR`. Each is decided before the first
 write, so a ledgered refusal stores nothing.
 
+### The browser: one write path, a cache that is never optimistic
+
+The Project pages write only through the durable store
+(`createProject`, `createProjectQuestion`, `saveProjectRecord`,
+`moveProjectQuestion`, `createProjectLink`, `deleteProjectRecord` in
+`frontend/js/local-store.js`). No page calls a write route. A change made
+online and a change made offline take the same path.
+
+The offline entity cache holds what the server acknowledged:
+
+| Cache entry | Value |
+| --- | --- |
+| `project` / `<project id>` | the Project detail |
+| `project-index` / `all` | the list rows |
+| `project-references` / `<type>:<id>` | the links that name one record |
+
+`frontend/js/project-state.js` applies the unacknowledged operations to those
+values for display (`prksEffectiveProjectDetail`, `prksEffectiveProjects`,
+`prksEffectiveProjectReferences`). The cache never holds a pending change. A
+refused operation is no part of what a page shows: the Project page lists it
+with the text the user typed.
+
+An acknowledgement applies the operation to the cached detail and list row
+with the server's revision. The reconcile drops the entry when the write
+fails. It marks the references domain changed when the operation adds,
+removes or moves a link, or deletes a question or Project.
+
+Store rules:
+
+- A Save joins an unsent Save of the same record. It is refused
+  (`scope_busy`) while a Save of that record is sent and unanswered.
+- A record whose creation was never sent is cancelled with everything that
+  waits for it. Nothing reaches the server.
+- A delete carries no dependency. The queue sends in order, and a delete of a
+  record that is gone acknowledges.
+- A refused creation fails each operation that waits for it
+  (`DEPENDENCY_FAILED`). Each keeps its payload.
+- `REVISION_CONFLICT` stores the field names as `changed_fields`.
+  `resolveConflict(op_id, true)` sends the same fields on
+  `current_revision`.
+- The store applies the server's text limits and counts code points
+  (`tests/test_frontend_project_sync.py`).
+
+`tests/browser/run_project_sync_selftest.js` runs the real store, runtime and
+handlers against a model of `operations.py`: named cases, then generated
+operation sequences with lost responses, reloads and a second device.
+
 ## Adding a family: the four shapes and what each must declare
 
 The families that exist fall into a small number of shapes. New work should

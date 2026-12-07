@@ -98,32 +98,38 @@ links, never a record.
 - `#/projects` lists Projects with their state and counts. `#/projects/<id>`
   shows one Project. The sidebar item sits above People.
 - The Vue feature is `frontend-app/src/features/projects/`. It reads through
-  TanStack Query (`prksQueryKeys.projects`) and writes through the typed client
-  in `frontend-app/src/api/projects.ts`. Each sent write invalidates the whole
-  Projects domain.
-- Creates send a fresh `PRKS-Request-Key` per user action. Edits send the
-  revision the user saw. A `revision_conflict` shows the conflict status and the
-  page reloads the Project.
-- The coordinator gates both routes offline and reads the Project title for the
-  tab through `prksReadProjectTitle`.
+  TanStack Query (`prksQueryKeys.projects`) over the offline entity cache, and
+  shows each read with the pending operations applied (`records.ts`).
+- Every write is a durable operation (`window.prksSync.store`). The page shows
+  it at once and the queue sends it. Each sync event refreshes the Projects
+  domain.
+- An editor that is open when its record changes elsewhere shows "Saved in
+  another place" and keeps the typed text.
+- A change the server refused is listed on the Project page with the typed
+  text. The user applies it again on the current values, copies the text, or
+  discards it. The Projects list names a refused creation or deletion.
+- Both routes open offline from the cache. The coordinator reads the Project
+  title for the tab through `prksReadProjectTitle`.
 - Link and evidence buttons open the shared research picker
   (`prksOpenResearchPicker`) over Works, People, Concepts, Positions, Arguments
   and the Project's own questions. A Project-level link is `related`; an open
   problem offers Supporting and Contrary.
 - Concept, Position, Argument and Person pages and the Work panel show
-  "In Research Projects" from `/api/projects/references`. The section stays
-  hidden offline and when the read fails.
+  "In Research Projects" from `/api/projects/references`, with pending link
+  changes applied. Offline the section shows the cached answer. It stays
+  hidden when no answer is available.
 
 ## Local-first status
 
-The server accepts ten sync operations for Projects, questions and links
-(*Research Projects (3K)* in `docs/local-first-sync.md`). A sync edit and an
-HTTP edit name the same `revision`, so each conflicts with a stale edit on
-the other path. A sync move (`MOVE_PROJECT_QUESTION`) puts one question after
-another of its list and needs no base.
+Projects, questions and links are durable local-first records
+(*Research Projects (3K)* in `docs/local-first-sync.md`). The browser sends
+ten sync operations and calls no write route. The HTTP write routes stay for
+API clients; both paths name the same `revision`, so each conflicts with a
+stale edit on the other. A move (`MOVE_PROJECT_QUESTION`) puts one question
+after another of its list and needs no base.
 
-The browser writes through the HTTP routes and needs a connection
-(`docs/local-first-rollout-status.md`).
+An unsaved editor draft is tab state. It survives a pane change, not a
+reload.
 
 ## Backup and restore
 

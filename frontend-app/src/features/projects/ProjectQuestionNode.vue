@@ -82,11 +82,12 @@ function rebase(): void {
   draft.value = rebasedDraft(draft.value, opened, current)
   base.value = props.node.question
 }
-// A conflict's refresh can land before or after Save returns, and can remount this question elsewhere.
+// A copy saved in another place moves an open draft onto it: the next Save names its revision.
+// A refresh can also remount this question elsewhere.
 watch(
-  [() => props.node.question.revision, () => status.value?.kind],
+  () => props.node.question.revision,
   () => {
-    if (open.value && status.value?.kind === 'conflict' && base.value.revision !== props.node.question.revision) rebase()
+    if (open.value && base.value.revision !== props.node.question.revision) rebase()
   },
   { immediate: true },
 )

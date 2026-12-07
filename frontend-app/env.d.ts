@@ -404,7 +404,46 @@ interface PrksClassicGlobals {
   prksSync?: {
     subscribe?: (listener: (event?: unknown) => void) => () => void
     store?: { listOperations?: () => Promise<unknown> }
+    /** Tells sync the queue changed. */
+    changed?: () => void
   }
+  /** Published by `project-state.js`: Research Project overlays over the durable queue. */
+  PRKS_PROJECT_INDEX_KIND?: string
+  PRKS_PROJECT_INDEX_ID?: string
+  PRKS_OFFLINE_DOMAIN_PROJECT_REFERENCES?: string
+  prksProjectOperations?: () => Promise<import('./src/features/projects/records').ProjectOperation[]>
+  prksIsProjectOperation?: (op: unknown) => boolean
+  prksProjectIdOfOperation?: (op: unknown) => string | null
+  prksApplyProjectOperation?: (
+    detail: import('./src/api/projects').ProjectDetail | null,
+    op: unknown,
+    ack: unknown,
+  ) => import('./src/api/projects').ProjectDetail | null
+  prksEffectiveProjectDetail?: (
+    detail: import('./src/api/projects').ProjectDetail | null,
+    projectId: string,
+    operations: readonly unknown[],
+  ) => import('./src/api/projects').ProjectDetail | null
+  prksEffectiveProjects?: (
+    rows: readonly import('./src/api/projects').ProjectSummary[],
+    operations: readonly unknown[],
+  ) => import('./src/api/projects').ProjectSummary[]
+  prksEffectiveProjectReferences?: (
+    rows: readonly import('./src/api/projects').ProjectReference[],
+    target: { type: string; id: string },
+    operations: readonly unknown[],
+    known: { get(projectId: string): { title: string; state: string; questions?: readonly unknown[] } | null },
+  ) => import('./src/api/projects').ProjectReference[]
+  prksProjectSummaryOf?: (
+    detail: import('./src/api/projects').ProjectDetail,
+  ) => import('./src/api/projects').ProjectSummary
+  /** Published by `offline-runtime.js`: the server's answer, or the cached copy when PRKS does not answer. */
+  prksOfflineReadEntity?: (
+    kind: string,
+    id: string,
+    path: string,
+    options?: { signal?: AbortSignal; preferCacheWhenOffline?: boolean; validate?: (value: unknown) => unknown; domain?: string },
+  ) => Promise<{ value: unknown; source: 'server' | 'cache' | 'unavailable' }>
   prksRefusedChange?: (op: unknown) => { what: string; why: string }
   prksRefusedRename?: (op: unknown) => boolean
   prksServerRuleRefusal?: (operation: string, payload: Record<string, unknown>) => string | null
