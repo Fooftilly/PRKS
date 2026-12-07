@@ -11,10 +11,13 @@ from typing import Any, Optional
 
 from backend.domain.identity.authorization import AccessRefused
 from backend.domain.people import person_commands
+from backend.domain.people.merge import MergeRefused as PersonMergeRefused
 from backend.domain.projects import commands as project_commands
+from backend.domain.projects import rules
 from backend.domain.request_outcomes import RequestKeyReused
 from backend.domain.research import concept_commands, position_commands
 from backend.domain.works import work_commands
+from backend.domain.works.merge import MergeRefused as WorkMergeRefused
 from tests import acting_context as facade_context
 from tests import people_fixtures, works_fixtures
 from tests.pg.test_people_facade import PeopleFacadeTestCase
@@ -232,8 +235,11 @@ class LinkTests(ProjectTestCase):
         q = self.question(pid, "Q")
         work = self.work("Source")
         first = self.link(pid, "work", work, question_id=q["id"], role="supports")
-        again = self.link(pid, "work", work, 200, question_id=q["id"], role="supports", note="ignored")
+        again = self.link(pid, "work", work, 200, question_id=q["id"], role="supports")
         self.assertEqual(again, first)
+        self.refused(409, "duplicate_link", "POST", f"/api/projects/{pid}/links",
+                     {"target": {"type": "work", "id": work}, "question_id": q["id"], "role": "supports",
+                      "note": "Another reading."})
         link_id = first["links"][0]["id"]
         edited = self.ok("PATCH", f"/api/projects/{pid}/links/{link_id}",
                          {"role": "contrary", "note": "Reads against it.", "locator": "p. 4"})
@@ -307,6 +313,29 @@ class MergeTests(ProjectTestCase):
             (target, "related", ""),
         ])
 
+    def test_a_merge_that_would_join_notes_past_the_limit_is_refused(self) -> None:
+        pid = self.project()["id"]
+        source, target = self.work("Source"), self.work("Target")
+        self.link(pid, "work", source, note="s" * 10)
+        self.link(pid, "work", target, note="t" * rules.LINK_NOTE_MAX)
+        preview = work_commands.merge_preview(self.db, self.ctx, source, target)
+        with self.assertRaises(WorkMergeRefused) as refused:
+            work_commands.merge_works(self.db, self.ctx, source, target, preview["plan_token"],
+                                      {name: "target" for name in preview["choices"]},
+                                      test_key("POST /api/works/{work_id}/merge"))
+        self.assertEqual(refused.exception.result["code"], "MERGE_LINK_NOTE_TOO_LONG")
+        notes = sorted((l["target"]["id"], len(l["note"])) for l in self.ok("GET", f"/api/projects/{pid}")["links"])
+        self.assertEqual(notes, sorted([(source, 10), (target, rules.LINK_NOTE_MAX)]))
+
+        people = self.person("A.", "Smith"), self.person("Adam", "Smith")
+        self.link(pid, "person", people[0], note="a" * 10)
+        self.link(pid, "person", people[1], note="b" * rules.LINK_NOTE_MAX)
+        preview = person_commands.merge_preview(self.db, self.ctx, *people)
+        with self.assertRaises(PersonMergeRefused) as refused_person:
+            person_commands.merge_persons(self.db, self.ctx, *people, preview["plan_token"],
+                                          test_key("POST /api/persons/{person_id}/merge"))
+        self.assertEqual(refused_person.exception.result["code"], "MERGE_LINK_NOTE_TOO_LONG")
+
     def test_a_link_added_after_the_preview_changes_the_plan(self) -> None:
         pid = self.project()["id"]
         source, target = self.work("Source"), self.work("Target")
@@ -329,6 +358,8 @@ class IsolationTests(ProjectTestCase):
         pid = self.project()["id"]
         qid = self.question(pid, "Mine")["id"]
         work = self.work("Mine")
+        lid = self.link(pid, "work", work, question_id=qid, role="supports", note="Mine.")["links"][0]["id"]
+        before = self.ok("GET", f"/api/projects/{pid}")
         other = self.other_actor()
         with facade_context.acting_as(other.context):
             self.assertEqual(self.ok("GET", "/api/projects"), [])
@@ -337,6 +368,13 @@ class IsolationTests(ProjectTestCase):
             self.assertEqual(self.call("DELETE", f"/api/projects/{pid}")[0], 404)
             self.assertEqual(self.call("POST", f"/api/projects/{pid}/questions", {"statement": "X"})[0], 404)
             self.assertEqual(self.call("DELETE", f"/api/projects/{pid}/questions/{qid}")[0], 404)
+            self.assertEqual(self.call("PATCH", f"/api/projects/{pid}/questions/{qid}",
+                                       {"base_revision": 0, "statement": "X"})[0], 404)
+            self.assertEqual(self.call("PUT", f"/api/projects/{pid}/questions/order", {"question_ids": [qid]})[0], 404)
+            self.assertEqual(self.call("POST", f"/api/projects/{pid}/links",
+                                       {"target": {"type": "concept", "id": "C-" + "0" * 32}})[0], 404)
+            self.assertEqual(self.call("PATCH", f"/api/projects/{pid}/links/{lid}", {"note": "X"})[0], 404)
+            self.assertEqual(self.call("DELETE", f"/api/projects/{pid}/links/{lid}")[0], 404)
             self.assertEqual(self.ok("GET", f"/api/projects/references?type=work&id={work}"), [])
             theirs = self.project("Theirs")["id"]
             self.refused(404, "target_not_found", "POST", f"/api/projects/{theirs}/links",
@@ -344,6 +382,7 @@ class IsolationTests(ProjectTestCase):
             self.refused(404, "target_not_found", "POST", f"/api/projects/{theirs}/links",
                          {"target": {"type": "question", "id": qid}})
         self.assertEqual([p["id"] for p in self.ok("GET", "/api/projects")], [pid])
+        self.assertEqual(self.ok("GET", f"/api/projects/{pid}"), before)
 
     def test_a_reader_reads_and_cannot_write(self) -> None:
         pid = self.project()["id"]
