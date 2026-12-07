@@ -11617,6 +11617,10 @@ a.prks-project-link__title:focus-visible {
     color: var(--status-paused-border);
 }
 
+.research-graph__legend-icon--project {
+    color: var(--text-primary);
+}
+
 .research-graph__swatch,
 .research-graph__line {
     width: 14px;
@@ -11690,6 +11694,11 @@ a.prks-project-link__title:focus-visible {
 
 .research-graph__line--author {
     border-style: dashed;
+}
+
+.research-graph__line--project {
+    border-style: dashed;
+    border-color: var(--text-primary);
 }
 
 .research-graph__stage {

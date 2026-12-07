@@ -116,6 +116,17 @@ links, never a record.
   reads again after each Project change.
 - Global search (`/api/search`) covers Works only and feeds Saved Views. It
   does not list Projects.
+- The Research Graph shows Projects as an optional layer
+  (`GET /api/projects/graph`, `backend/domain/projects/graph.py`). A Project
+  is a node. One `project_link` edge joins it to each linked Work, Person,
+  Concept, Position or Argument, with the roles and the count of the links.
+  A link to a question is no edge. The page merges the layer into the graph
+  snapshot (`prksWithProjectsGraphLayer`) and shows it with the Research
+  Projects filter. A record that only the layer holds shows with that
+  filter. The layer is cached as `research-graph-projects` / `snapshot`. A
+  Project operation that changes a node or an edge, and each change to a
+  linked record, drops the cached layer. The layer holds no pending
+  operation: a Project made offline is in the graph after it syncs.
 - A Saved View stores a Work search. A Project does not link to a Saved View:
   the link between a saved search and a Project belongs to the discovery
   trail (#59), with its include and dismiss decisions.

@@ -389,6 +389,36 @@ assertEq(rows, 'find culture id', hits[0].id, 'concept:C-1');
 const none = g.findNodesByLabel(fixture, 'zzzz-no-match');
 assertEq(rows, 'find no match', none.length, 0);
 
+{
+    const layer = {
+        nodes: [
+            { id: 'project:RP-1', record_id: 'RP-1', type: 'project', label: 'Late style', route: '#/projects/RP-1', state: 'active' },
+            { id: 'concept:C-1', record_id: 'C-1', type: 'concept', label: 'Culture Industry', route: '#/concepts/C-1' },
+        ],
+        edges: [{ id: 'project_link:project:RP-1>concept:C-1', type: 'project_link', source: 'project:RP-1',
+            target: 'concept:C-1', roles: ['contrary', 'supports'], count: 3 }],
+        meta: { node_count: 2, edge_count: 1 },
+    };
+    const merged = g.prksWithProjectsGraphLayer(fixture, layer);
+    const project = g.inspectorModel(merged, 'project:RP-1');
+    assertEq(rows, 'project inspector type', project.typeLabel, 'Research Project');
+    assertEq(rows, 'project inspector open', project.openLabel, 'Open Research Project');
+    assert(rows, 'project inspector counts its records',
+        project.stats.some((s) => s.label === 'Linked records' && s.value === 1));
+    const linked = project.lists.find((list) => list.title === 'Linked records');
+    assertEq(rows, 'project inspector names the roles', linked.items[0].hint, 'Contrary, Supports');
+    const concept = g.inspectorModel(merged, 'concept:C-1');
+    assert(rows, 'a record lists its Research Projects',
+        concept.lists.some((list) => list.title === 'Research Projects' && list.items[0].label === 'Late style'));
+    const edge = g.inspectorEdgeModel(merged, 'project_link:project:RP-1>concept:C-1');
+    assertEq(rows, 'project edge relation', edge.relation, 'Linked in Research Project');
+    assert(rows, 'project edge stats',
+        edge.stats.some((s) => s.label === 'Roles' && s.value === 'Contrary, Supports') &&
+        edge.stats.some((s) => s.label === 'Links' && s.value === 3));
+    const el = g.toCytoscapeElements(merged).find((item) => item.data.id === 'project:RP-1');
+    assertEq(rows, 'project node class', el.classes, 'graph-node graph-node--project');
+}
+
 const insp = g.inspectorModel(fixture, 'concept:C-1');
 assertEq(rows, 'inspector type', insp.typeLabel, 'Concept');
 assertEq(rows, 'inspector label', insp.label, 'Culture Industry');

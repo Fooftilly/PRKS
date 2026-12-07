@@ -931,7 +931,29 @@ async function prksOfflineResearchGraphFetch(includePeople, signal) {
      * into a projection nobody computed. Edges are structure the projection
      * decides, so a pending reparent moves none of them either. */
     const snapshot = prksEffectiveResearchGraphLabels(withRoles);
-    return { snapshot, source: result.source, cachedAt: result.cachedAt };
+    if (!snapshot || result.source === 'unavailable') return { snapshot, source: result.source, cachedAt: result.cachedAt };
+    const layer = await prksResearchGraphProjectsLayer(signal);
+    return { snapshot: prksWithProjectsGraphLayer(snapshot, layer,
+        { nodes: PRKS_RESEARCH_GRAPH_MAX_NODES, edges: PRKS_RESEARCH_GRAPH_MAX_EDGES }),
+        source: result.source, cachedAt: result.cachedAt };
+}
+
+/** The Research Projects layer for the Graph, or null: the Graph then shows without Projects. */
+async function prksResearchGraphProjectsLayer(signal) {
+    const kind = PRKS_OFFLINE_DOMAIN_RESEARCH_GRAPH_PROJECTS;
+    try {
+        const result = await prksOfflineDetailFetch(kind, 'snapshot', '/api/projects/graph', signal, {
+            domain: kind, validate: prksIsProjectsGraphLayer, preferCacheWhenOffline: true });
+        if (result.source === 'unavailable') return null;
+        if (prksIsProjectsGraphLayer(result.value)) return result.value;
+        if (result.source !== 'server' && typeof prksOfflineInvalidateEntity === 'function') {
+            void prksOfflineInvalidateEntity(kind, 'snapshot');
+        }
+        return null;
+    } catch (err) {
+        if (typeof prksIsAbortError === 'function' && prksIsAbortError(err)) throw err;
+        return null;
+    }
 }
 
 /**

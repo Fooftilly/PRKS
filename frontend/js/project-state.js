@@ -365,6 +365,10 @@
         return !!fields && fields.indexOf(op.payload && op.payload.field) !== -1;
     }
 
+    /* The operations that change a Project node or a Project edge of the Research Graph. */
+    const GRAPH_CHANGES = Object.freeze(['CREATE_PROJECT', 'SET_PROJECT_FIELDS', 'DELETE_PROJECT',
+        'DELETE_PROJECT_QUESTION', 'CREATE_PROJECT_LINK', 'SET_PROJECT_LINK_FIELDS', 'DELETE_PROJECT_LINK']);
+
     function isRevision(value) {
         return Number.isSafeInteger(value) && value >= 0;
     }
@@ -587,6 +591,7 @@
         prksPlanProjectAcknowledgement: planAcknowledged,
         prksPlanProjectIndexAcknowledgement: planIndexAcknowledged,
         prksProjectReferenceChanges: REFERENCE_CHANGES,
+        prksProjectGraphChanges: GRAPH_CHANGES,
         prksReconcileProjectOperation: reconcile,
         prksProjectCreateSyncHandler: createHandler,
         prksProjectSyncHandler: handler,

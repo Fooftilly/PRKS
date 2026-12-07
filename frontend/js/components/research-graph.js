@@ -8,7 +8,7 @@
 
     const T = (key, params) => root.prksI18n.t(key, params);
 
-    const NODE_FILTER_KEYS = ['concepts', 'positions', 'arguments', 'works', 'people'];
+    const NODE_FILTER_KEYS = ['concepts', 'positions', 'arguments', 'works', 'people', 'projects'];
     const EDGE_FILTER_KEYS = ['hierarchy', 'responds', 'sources', 'mentions'];
     const DEFAULT_FILTERS = {
         concepts: true,
@@ -16,6 +16,7 @@
         arguments: true,
         works: true,
         people: false,
+        projects: false,
         hierarchy: true,
         responds: true,
         sources: true,
@@ -35,6 +36,59 @@
 
     function peopleRequiredForFocus(focus) {
         return String(focus || '').startsWith('person:');
+    }
+
+    function projectsRequiredForFocus(focus) {
+        return String(focus || '').startsWith('project:');
+    }
+
+    const LAYER_ROUTES = { project: 'projects', work: 'works', person: 'people', concept: 'concepts',
+        position: 'positions', argument: 'arguments' };
+    const LINK_ROLES = ['related', 'supports', 'contrary', 'answer'];
+
+    /** Whether `value` is the Research Projects layer the server gives (`GET /api/projects/graph`). */
+    function isProjectsLayer(value) {
+        const object = v => !!v && typeof v === 'object' && !Array.isArray(v);
+        if (!object(value) || !Array.isArray(value.nodes) || !Array.isArray(value.edges) || !object(value.meta) ||
+            value.meta.node_count !== value.nodes.length || value.meta.edge_count !== value.edges.length) return false;
+        const types = new Map();
+        for (const n of value.nodes) {
+            if (!object(n) || typeof n.record_id !== 'string' || typeof n.label !== 'string' ||
+                !Object.prototype.hasOwnProperty.call(LAYER_ROUTES, n.type) ||
+                !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(n.record_id) || n.id !== n.type + ':' + n.record_id ||
+                n.route !== '#/' + LAYER_ROUTES[n.type] + '/' + n.record_id || types.has(n.id)) return false;
+            if (n.type === 'argument' && n.kind !== 'argument' && n.kind !== 'stance') return false;
+            types.set(n.id, n.type);
+        }
+        const seen = new Set();
+        for (const e of value.edges) {
+            if (!object(e) || e.type !== 'project_link' || types.get(e.source) !== 'project' ||
+                !types.has(e.target) || types.get(e.target) === 'project' ||
+                e.id !== 'project_link:' + e.source + '>' + e.target || seen.has(e.id) ||
+                !Number.isInteger(e.count) || e.count < 1 || !Array.isArray(e.roles) || !e.roles.length ||
+                !e.roles.every(role => LINK_ROLES.indexOf(role) !== -1)) return false;
+            seen.add(e.id);
+        }
+        return true;
+    }
+
+    /**
+     * `snapshot` with the Research Projects layer. A record that only the
+     * layer holds is marked `via_projects`: it shows with the Projects.
+     * `limits` are the graph's node and edge bounds: a merge past them, or
+     * no layer, leaves the snapshot without Projects.
+     */
+    function withProjectsLayer(snapshot, layer, limits) {
+        const without = Object.assign({}, snapshot,
+            { meta: Object.assign({}, snapshot.meta, { projects_included: false }) });
+        if (!layer) return without;
+        const held = new Set(snapshot.nodes.map(n => n.id));
+        const nodes = snapshot.nodes.concat(layer.nodes.filter(n => !held.has(n.id)).map(n =>
+            (n.type === 'project' ? n : Object.assign({}, n, { via_projects: true }))));
+        const edges = snapshot.edges.concat(layer.edges);
+        if (limits && (nodes.length > limits.nodes || edges.length > limits.edges)) return without;
+        return Object.assign({}, snapshot, { nodes, edges, meta: Object.assign({}, snapshot.meta,
+            { node_count: nodes.length, edge_count: edges.length, projects_included: true }) });
     }
 
     function token(name, fallback) {
@@ -58,6 +112,7 @@
             return T('graph.edge.mentionedInNotes');
         }
         if (t === 'work_author') return T('graph.relation.author');
+        if (t === 'project_link') return T('graph.edge.linkedInProject');
         return t || '';
     }
 
@@ -73,6 +128,7 @@
             return n > 1 ? T('graph.edge.mentionCount', { count: n }) : T('graph.relation.mention');
         }
         if (t === 'work_author') return T('graph.relation.author');
+        if (t === 'project_link') return T('graph.relation.project');
         return t || '';
     }
 
@@ -95,6 +151,7 @@
         if (t === 'argument_source') return 'graph-edge graph-edge--source';
         if (t === 'mentions_concept' || t === 'mentions_argument') return 'graph-edge graph-edge--mentions';
         if (t === 'work_author') return 'graph-edge graph-edge--author';
+        if (t === 'project_link') return 'graph-edge graph-edge--project';
         return 'graph-edge';
     }
 
@@ -131,6 +188,7 @@
                     verdict_label: e.verdict_label || '',
                     pages: e.pages || '',
                     count: e.count || 0,
+                    roles: Array.isArray(e.roles) ? e.roles.join(',') : '',
                     canvasLabel: canvasLabelForEdge(e),
                     inspectorLabel: inspectorLabelForEdge(e),
                     displayLabel: inspectorLabelForEdge(e),
@@ -143,6 +201,11 @@
 
     function nodeVisible(node, f) {
         const t = node && node.type;
+        if (t === 'project' || (node && node.via_projects)) {
+            if (!f.projects) return false;
+            // A Person that only a Project brings is no Author: the People choice does not hide it.
+            if (t === 'project' || t === 'person') return true;
+        }
         if (t === 'concept') return !!f.concepts;
         if (t === 'position') return !!f.positions;
         if (t === 'argument') return !!f.arguments;
@@ -159,6 +222,7 @@
         if (t === 'argument_source') return !!f.sources;
         if (t === 'mentions_concept' || t === 'mentions_argument') return !!f.mentions;
         if (t === 'work_author') return !!f.people;
+        if (t === 'project_link') return !!f.projects;
         return true;
     }
 
@@ -286,6 +350,8 @@
             noteLinkedWorks: [],
             authors: [],
             authoredWorks: [],
+            projects: [],
+            projectRecords: [],
         };
         for (let i = 0; i < edges.length; i++) {
             const e = edges[i];
@@ -318,6 +384,10 @@
                 groups.authors.push({ id: e.source, edge: e });
             } else if (e.type === 'work_author' && e.source === nodeId) {
                 groups.authoredWorks.push({ id: e.target, edge: e });
+            } else if (e.type === 'project_link' && e.target === nodeId) {
+                groups.projects.push({ id: e.source, edge: e });
+            } else if (e.type === 'project_link' && e.source === nodeId) {
+                groups.projectRecords.push({ id: e.target, edge: e });
             }
         }
         return groups;
@@ -331,7 +401,14 @@
         if (node.type === 'argument') return T('graph.kind.argument');
         if (node.type === 'work') return T('graph.kind.work');
         if (node.type === 'person') return T('graph.kind.person');
+        if (node.type === 'project') return T('graph.kind.project');
         return node.type || T('graph.kind.record');
+    }
+
+    /** The roles of a Project's links to one record, as the Project page names them. */
+    function roleText(edge) {
+        const roles = Array.isArray(edge && edge.roles) ? edge.roles : [];
+        return roles.map(role => T('projects.role.' + role)).join(', ');
     }
 
     function openLabel(node) {
@@ -362,6 +439,8 @@
             stats.push({ label: T('graph.inspector.researchConnections'), value: researchConnections });
         } else if (node.type === 'person') {
             stats.push({ label: T('graph.inspector.authoredWorks'), value: g.authoredWorks.length });
+        } else if (node.type === 'project') {
+            stats.push({ label: T('graph.inspector.linkedRecords'), value: g.projectRecords.length });
         }
         const lists = [];
         function pushList(title, items) {
@@ -373,7 +452,7 @@
                     return {
                         id: row.id,
                         label: n ? n.label : row.id,
-                        hint: inspectorLabelForEdge(row.edge),
+                        hint: row.edge.type === 'project_link' ? roleText(row.edge) : inspectorLabelForEdge(row.edge),
                     };
                 }),
             });
@@ -388,6 +467,8 @@
         pushList(T('graph.edge.mentionedInNotes'), g.noteLinkedWorks);
         pushList(T('graph.inspector.authors'), g.authors);
         pushList(T('graph.inspector.authoredWorks'), g.authoredWorks);
+        pushList(T('graph.inspector.projects'), g.projects);
+        pushList(T('graph.inspector.linkedRecords'), g.projectRecords);
         return {
             id: node.id,
             type: node.type,
@@ -415,6 +496,10 @@
         }
         if (edge.pages) {
             stats.push({ label: T('graph.inspector.pages'), value: edge.pages });
+        }
+        if (edge.type === 'project_link') {
+            stats.push({ label: T('graph.inspector.roles'), value: roleText(edge) });
+            stats.push({ label: T('graph.inspector.links'), value: Number(edge.count) || 1 });
         }
         return {
             id: edge.id,
@@ -525,6 +610,10 @@
                 style: nodeIconStyle('user', paused),
             },
             {
+                selector: 'node.graph-node--project',
+                style: nodeIconStyle('telescope', text, { shape: 'round-rectangle' }),
+            },
+            {
                 selector: 'node:selected, node.graph-node--selected',
                 style: {
                     // Cytoscape cannot parse CSS color-mix() tokens. Tint the
@@ -590,6 +679,10 @@
             {
                 selector: 'edge.graph-edge--author',
                 style: { 'line-style': 'dashed', width: 1.5 },
+            },
+            {
+                selector: 'edge.graph-edge--project',
+                style: { 'line-style': 'dashed', width: 1.5, 'line-color': text, 'target-arrow-color': text },
             },
             {
                 selector: 'edge.graph-edge--label-on',
@@ -1523,6 +1616,18 @@
             if (el) el.checked = !!includePeople;
         }
 
+        /* The Projects choice is a filter of this page. It needs the layer in the snapshot. */
+        function syncProjectsCheckbox() {
+            const el = liveDom && liveDom.querySelector ? liveDom.querySelector('[data-graph-filter="projects"]') : null;
+            const held = !!(snapshot && snapshot.meta && snapshot.meta.projects_included);
+            if (!held) filters.projects = false;
+            if (!el) return;
+            el.checked = !!filters.projects;
+            el.disabled = !held;
+            if (held) el.removeAttribute('title');
+            else el.setAttribute('title', T('graph.projectsUnavailable'));
+        }
+
         async function loadSnapshot(people, signal) {
             const result = typeof options.loadSnapshot === 'function'
                 ? await options.loadSnapshot(people, signal)
@@ -1575,6 +1680,7 @@
                 paintAdoptedBody(host, htmlOpts);
                 bindShell(host);
                 syncPeopleCheckbox();
+                syncProjectsCheckbox();
                 mountCytoscape(host);
                 applyProvenance(result);
                 if (typeof root.prksRefreshIcons === 'function') root.prksRefreshIcons(host);
@@ -1609,6 +1715,7 @@
             includePeople = peopleRequiredForFocus(focus);
             filters = Object.assign({}, DEFAULT_FILTERS);
             filters.people = includePeople;
+            filters.projects = projectsRequiredForFocus(focus);
             pendingFocus = focus;
             statusMessage = '';
             selectedId = '';
@@ -1642,6 +1749,7 @@
                     derivedOff: data.meta && data.meta.derived_note_edges_available === false,
                 };
                 paintAdoptedBody(originHost, htmlOpts);
+                syncProjectsCheckbox();
                 mountCytoscape(originHost);
                 applyProvenance(result);
             } catch (e) {
@@ -1790,6 +1898,9 @@
         prksGetResearchGraphDebug: prksGetResearchGraphDebug,
         reloadGraph: reloadGraph,
         peopleRequiredForFocus: peopleRequiredForFocus,
+        projectsRequiredForFocus: projectsRequiredForFocus,
+        prksIsProjectsGraphLayer: isProjectsLayer,
+        prksWithProjectsGraphLayer: withProjectsLayer,
         prksResearchGraphHasInspectorSelection: researchGraphHasInspectorSelection,
         getSelectedGraphNodeId: function () {
             const rt = resolveActiveRuntime();
