@@ -357,6 +357,92 @@ class ImportAndDeleteTests(ProcessingHttpTestCase):
         self.refused(self.send("DELETE", path), 409, "PROCESSING_ITEM_IMPORTED")
         self.refused(self.get(f"{path}/pdf"), 404, "ENTITY_NOT_FOUND")
 
+    def test_an_import_files_into_the_chosen_folder_or_refuses_when_it_is_gone(self) -> None:
+        folder = self.ok(self.send("POST", "/api/folders", {"title": "Chosen"}))["id"]
+        other = self.ok(self.send("POST", "/api/folders", {"title": "Draft's"}))["id"]
+        item = self.upload()
+        path = f"/api/processing-items/{item['id']}"
+        self.ok(self.send("PATCH", path, {"revision": item["revision"], "target_folder_id": other}))
+        done = self.ok(self.send("POST", f"{path}/import", {"target_folder_id": folder}), 201)
+        self.assertEqual(self.ok(self.get(f"/api/works/{done['work_id']}"))["folder_id"], folder)
+
+        gone = self.upload()
+        gone_path = f"/api/processing-items/{gone['id']}"
+        self.ok(self.send("PATCH", gone_path, {"revision": gone["revision"], "target_folder_id": other}))
+        self.ok(self.send("DELETE", f"/api/folders/{other}"))
+        refused = self.refused(self.send("POST", f"{gone_path}/import", {"target_folder_id": other}), 409,
+                               "FOLDER_NOT_FOUND")
+        self.assertEqual(refused["item"]["status"], "ready")
+        self.assertEqual(self.ok(self.get(gone_path))["status"], "ready")
+        self.assertEqual(self.ok(self.send("POST", f"{gone_path}/import", {"target_folder_id": 7}), 400)["code"],
+                         "VALIDATION_ERROR")
+
+    def test_an_import_refuses_when_a_named_person_is_gone(self) -> None:
+        kept = self.ok(self.send("POST", "/api/persons", {"first_name": "Kept", "last_name": "Person"}))["id"]
+        gone = self.ok(self.send("POST", "/api/persons", {"first_name": "Gone", "last_name": "Person"}))["id"]
+        item = self.upload()
+        path = f"/api/processing-items/{item['id']}"
+        self.ok(self.send("PATCH", path, {"revision": item["revision"], "roles": [
+            {"person_id": kept, "role_type": "Author"}, {"person_id": gone, "role_type": "Editor"}]}))
+        self.ok(self.send("DELETE", f"/api/persons/{gone}"))
+        refused = self.refused(self.send("POST", f"{path}/import", {"person_ids": [kept, gone]}), 409,
+                               "PERSON_NOT_FOUND")
+        self.assertEqual(refused["item"]["status"], "ready")
+        self.assertEqual(self.ok(self.send("POST", f"{path}/import", {"person_ids": "x"}), 400)["code"],
+                         "VALIDATION_ERROR")
+        work = self.ok(self.send("POST", f"{path}/import", {"person_ids": [kept]}), 201)["work_id"]
+        self.assertEqual([one["id"] for one in self.ok(self.get(f"/api/works/{work}"))["roles"]], [kept])
+
+    def test_an_import_refuses_when_a_named_tag_is_gone(self) -> None:
+        kept = self.ok(self.add_tag(self.cookies, "kept"))["id"]
+        gone = self.ok(self.add_tag(self.cookies, "gone"))["id"]
+        item = self.upload()
+        path = f"/api/processing-items/{item['id']}"
+        self.ok(self.send("PATCH", path, {"revision": item["revision"], "tags": [{"id": kept}, {"id": gone}]}))
+        self.ok(self.send("DELETE", f"/api/tags/{gone}"))
+        refused = self.refused(self.send("POST", f"{path}/import", {"tag_ids": [kept, gone]}), 409, "TAG_NOT_FOUND")
+        self.assertEqual(refused["item"]["status"], "ready")
+        work = self.ok(self.send("POST", f"{path}/import", {"tag_ids": [kept]}), 201)["work_id"]
+        self.assertEqual([one["id"] for one in self.ok(self.get(f"/api/works/{work}"))["tags"]], [kept])
+
+    def test_an_import_refuses_a_draft_changed_since_the_named_revision(self) -> None:
+        item = self.upload()
+        path = f"/api/processing-items/{item['id']}"
+        mine = self.ok(self.send("PATCH", path, {"revision": item["revision"], "title": "Mine"}))["revision"]
+        theirs = self.ok(self.send("PATCH", path, {"revision": mine, "title": "Theirs"}))["revision"]
+        refused = self.refused(self.send("POST", f"{path}/import", {"revision": mine}), 409, "REVISION_CONFLICT")
+        self.assertEqual((refused["item"]["status"], refused["item"]["revision"]), ("ready", theirs))
+        self.assertEqual(self.ok(self.send("POST", f"{path}/import", {"revision": True}), 400)["code"],
+                         "VALIDATION_ERROR")
+        done = self.ok(self.send("POST", f"{path}/import", {"revision": theirs}), 201)
+        # A replay names the revision it imported; another one was not its import.
+        self.assertEqual(self.ok(self.send("POST", f"{path}/import", {"revision": theirs}))["work_id"],
+                         done["work_id"])
+        self.refused(self.send("POST", f"{path}/import", {"revision": mine}), 409, "REVISION_CONFLICT")
+
+    def test_a_form_import_replays_only_its_own_choice(self) -> None:
+        folder = self.ok(self.send("POST", "/api/folders", {"title": "Chosen"}))["id"]
+        item = self.upload()
+        path = f"/api/processing-items/{item['id']}"
+        mine = self.ok(self.send("PATCH", path, {"revision": item["revision"], "target_folder_id": folder}))["revision"]
+        # The chosen Folder goes without a new draft revision; the queue imports the item.
+        self.ok(self.send("DELETE", f"/api/folders/{folder}"))
+        queued = self.ok(self.send("POST", f"{path}/import", {}), 201)
+        refused = self.refused(self.send("POST", f"{path}/import", {"revision": mine, "target_folder_id": folder}),
+                               409, "REVISION_CONFLICT")
+        self.assertEqual((refused["item"]["status"], refused["item"]["imported_work_id"]),
+                         ("imported", queued["work_id"]))
+
+        other = self.upload()
+        other_path = f"/api/processing-items/{other['id']}"
+        done = self.ok(self.send("POST", f"{other_path}/import", {"revision": other["revision"],
+                                                                  "target_folder_id": ""}), 201)
+        again = self.ok(self.send("POST", f"{other_path}/import", {"revision": other["revision"],
+                                                                   "target_folder_id": ""}))
+        self.assertEqual((again["work_id"], again["created"]), (done["work_id"], False))
+        self.refused(self.send("POST", f"{other_path}/import", {"revision": other["revision"]}), 409,
+                     "REVISION_CONFLICT")
+
     def test_delete_is_idempotent_and_refuses_import(self) -> None:
         item = self.upload()
         path = f"/api/processing-items/{item['id']}"

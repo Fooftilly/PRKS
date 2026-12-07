@@ -36,6 +36,7 @@ class ProcessingFileRole(BaseModel):
     person_name: str
     role_type: str
     order_index: int
+    credit_name: str = Field(description="The name as credited on the Work; empty when none.")
 
 
 class ProcessingFileTag(BaseModel):
@@ -64,6 +65,7 @@ class ProcessingFileRoleInput(BaseModel):
         default=None,
         description="A People role type (domain-checked).",
     )
+    credit_name: str | None = Field(default=None, description="The name as credited; at most 500 UTF-8 bytes.")
 
 
 class ProcessingFileTagInput(BaseModel):

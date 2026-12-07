@@ -1,106 +1,185 @@
 /**
- * Typed client for creating a PDF Work over HTTP (`POST /api/works`) and
- * attaching its first Tags (`POST /api/works/:id/tags`).
+ * Create a PDF Work through Files for Processing: stream the PDF to the
+ * queue, replace the item's draft with the form's fields, then import it.
  *
  * A video Work is created through the durable CREATE_WORK operation, not
  * here: PDF bytes have no offline Blob design yet, so a PDF create stays
- * online-only. This module owns the request and response contracts. What a
- * refusal means for the form (which field, which message) stays with the
- * New File submit coordinator.
+ * online-only. What a refusal means for the form stays with the New File
+ * submit coordinator.
  */
-import { PrksApiError, noteFinalPrksTransportFailure, prksApiRequest } from './http'
-import { PRKS_REQUEST_KEY_HEADER, newRequestId } from './request-id'
+import { PrksApiError, noteFinalPrksTransportFailure } from './http'
+import {
+  fillProcessingItem,
+  importProcessingItem,
+  processingRefusal,
+  uploadProcessingItem,
+  type ProcessingDraftFill,
+  type ProcessingImportChoice,
+  type ProcessingItem,
+} from './processing-items'
 
-/** One Person a new Work is born with. */
-export interface WorkCreateRole {
-  person_id: string
-  role_type: string
-  credit_name: string
+/** A draft write the server confirmed for one upload key. */
+export interface PdfDrafted {
+  /** The written fields, as `JSON.stringify` gives them. */
+  draft: string
+  revision: number
 }
 
-/** The body of `POST /api/works` for a PDF upload. */
-export interface PdfWorkCreateRequest {
-  title: string
-  status: string
-  doc_type: string
-  abstract: string
-  author_text: string
-  year: string
-  folder_id: string | null
-  /** Base64 of the PDF bytes, without a data-URL prefix. */
-  file_b64: string | null
-  file_name: string | null
-  roles: WorkCreateRole[]
-  source_kind: 'pdf'
-  source_url: string
-  thumb_url: string
-  provider: string
-  published_date: string | null
-  urldate: string
-  playlist_id: string
-  private_notes: string
-  thumb_page: number | null
-  publisher: string
-  location: string
-  edition: string
-  journal: string
-  volume: string
-  issue: string
-  pages: string
-  isbn: string
-  doi: string
+/** The upload key a New File submit sends, and a fresh one for a PDF the queue no longer holds. */
+export interface PdfUploadKeys {
+  current: () => string
+  renew: () => string
+  /** This key's last confirmed draft write, or null. */
+  drafted: () => PdfDrafted | null
+  markDrafted: (drafted: PdfDrafted) => void
 }
 
-export interface WorkCreated {
-  id: string
-}
-
-const CREATE_ERROR = 'PRKS answered the create in an unexpected shape.'
-const ATTACH_ERROR = 'PRKS answered the tag attach in an unexpected shape.'
-
-function invalid(message: string): PrksApiError {
-  return new PrksApiError(message, 200, 'invalid_response')
-}
-
-function asRecord(value: unknown, message: string): Record<string, unknown> {
-  if (value == null || typeof value !== 'object' || Array.isArray(value)) throw invalid(message)
-  return value as Record<string, unknown>
-}
-
-export function parseWorkCreated(payload: unknown): WorkCreated {
-  const record = asRecord(payload, CREATE_ERROR)
-  if (typeof record.id !== 'string' || !record.id.trim()) throw invalid(CREATE_ERROR)
-  return { id: record.id }
-}
-
-export function parseTagAttached(payload: unknown): void {
-  const record = asRecord(payload, ATTACH_ERROR)
-  if (record.status !== 'added') throw invalid(ATTACH_ERROR)
-}
-
-/** A 2xx answer whose body is not the contract: the Work may well exist. */
-export function isInvalidCreateAnswer(error: unknown): boolean {
-  return error instanceof PrksApiError && error.code === 'invalid_response'
+interface UploadRecord {
+  opening: string
+  file: File
+  key: string
+  drafted: PdfDrafted | null
 }
 
 /**
- * One mutation outside the Query cache, so nothing retries it: a transport
- * failure is final here and is reported to the offline runtime at once
- * (the classic mutation coordinator did the same).
+ * The upload keys of one form: one key and draft receipt per opening and
+ * PDF. A press's keys write only to the record they were made for, so a late
+ * answer to an earlier opening never changes a later opening's key.
  */
-async function postOnce(path: string, body: unknown, headers?: Record<string, string>): Promise<unknown> {
-  try {
-    return await prksApiRequest(path, { method: 'POST', body: JSON.stringify(body), headers })
-  } catch (error) {
-    noteFinalPrksTransportFailure(error)
-    throw error
+export function pdfUploadKeys(newKey: () => string): (opening: string, file: File) => PdfUploadKeys {
+  let latest: UploadRecord | null = null
+  return (opening, file) => {
+    if (!latest || latest.opening !== opening || latest.file !== file) {
+      latest = { opening, file, key: newKey(), drafted: null }
+    }
+    const record = latest
+    return {
+      current: () => record.key,
+      renew: () => {
+        record.key = newKey()
+        record.drafted = null
+        return record.key
+      },
+      drafted: () => record.drafted,
+      markDrafted: (drafted) => {
+        record.drafted = drafted
+      },
+    }
   }
 }
 
-export async function createPdfWork(request: PdfWorkCreateRequest): Promise<WorkCreated> {
-  return parseWorkCreated(await postOnce('/api/works', request, { [PRKS_REQUEST_KEY_HEADER]: newRequestId() }))
+const keptUploads = new WeakSet<PrksApiError>()
+
+/** The refusal came after the upload, so the PDF stays in Files for Processing. */
+export function pdfKeptAfter(error: unknown): boolean {
+  return error instanceof PrksApiError && keptUploads.has(error)
 }
 
-export async function attachTagToWork(workId: string, tagId: string): Promise<void> {
-  parseTagAttached(await postOnce(`/api/works/${encodeURIComponent(workId)}/tags`, { tag_id: tagId }))
+/** The queue imported the PDF from another draft than this press's: the Work lacks these details. */
+export class PdfCreatedWithOtherDetails extends Error {
+  constructor(readonly workId: string) {
+    super('The PDF was imported from another draft.')
+    this.name = 'PdfCreatedWithOtherDetails'
+  }
+}
+
+function importedWork(item: ProcessingItem | null): string | null {
+  return item && item.status === 'imported' && item.imported_work_id ? item.imported_work_id : null
+}
+
+function choice(revision: number, draft: ProcessingDraftFill): ProcessingImportChoice {
+  return {
+    revision,
+    targetFolderId: draft.target_folder_id,
+    personIds: draft.roles.map((role) => role.person_id),
+    tagIds: draft.tags.map((tag) => tag.id),
+  }
+}
+
+/** An import that refused a revision this press wrote: the Work another import made, if any. */
+function importedByAnother(error: unknown): never {
+  const now = refusedItem(error, 'REVISION_CONFLICT')
+  if (importedWork(now)) throw new PdfCreatedWithOtherDetails(importedWork(now) ?? '')
+  throw error
+}
+
+/**
+ * The Work of an imported item, when this press's confirmed draft and
+ * choices made it. The server answers only the import that recorded them;
+ * another tab's, the queue's, or one from fields changed since refuses.
+ */
+async function ours(item: ProcessingItem, keys: PdfUploadKeys, draft: ProcessingDraftFill): Promise<string> {
+  const drafted = keys.drafted()
+  if (!drafted || drafted.draft !== JSON.stringify(draft)) {
+    throw new PdfCreatedWithOtherDetails(importedWork(item) ?? '')
+  }
+  try {
+    return (await importProcessingItem(item.id, choice(drafted.revision, draft))).workId
+  } catch (error) {
+    return importedByAnother(error)
+  }
+}
+
+async function upload(file: File, keys: PdfUploadKeys): Promise<ProcessingItem> {
+  try {
+    const { item } = await uploadProcessingItem(file, keys.current())
+    if (item.status !== 'imported' || item.imported_work_id) return item
+  } catch (error) {
+    if (!(error instanceof PrksApiError) || error.code !== 'PROCESSING_ITEM_DELETED') throw error
+  }
+  // The item this key named was deleted from the queue, or its Work was:
+  // nothing of this submit is left, so the PDF goes in again.
+  return (await uploadProcessingItem(file, keys.renew())).item
+}
+
+function refusedItem(error: unknown, code: string): ProcessingItem | null {
+  return error instanceof PrksApiError && error.code === code ? processingRefusal(error)?.item ?? null : null
+}
+
+/** Write the form's draft: the revision written, or the Work an import of this draft made. */
+async function fill(item: ProcessingItem, keys: PdfUploadKeys, draft: ProcessingDraftFill): Promise<number | string> {
+  let written: ProcessingItem
+  try {
+    written = await fillProcessingItem(item.id, item.revision, draft)
+  } catch (error) {
+    const imported = refusedItem(error, 'PROCESSING_ITEM_IMPORTED')
+    if (importedWork(imported)) return ours(imported as ProcessingItem, keys, draft)
+    // An earlier press wrote the draft and its answer was lost, or a queue edit moved the revision.
+    const now = refusedItem(error, 'REVISION_CONFLICT')
+    if (now?.status !== 'ready') throw error
+    written = await fillProcessingItem(now.id, now.revision, draft)
+  }
+  keys.markDrafted({ draft: JSON.stringify(draft), revision: written.revision })
+  return written.revision
+}
+
+/**
+ * The new Work's id. Every step repeats safely under the same upload key: a
+ * submit pressed again after an unconfirmed answer finds the item it
+ * uploaded, writes the draft again and gets the Work the first import made.
+ */
+export async function createWorkFromPdf(file: File, keys: PdfUploadKeys, draft: ProcessingDraftFill): Promise<string> {
+  let uploaded = false
+  try {
+    let item = await upload(file, keys)
+    uploaded = true
+    if (importedWork(item)) return await ours(item, keys, draft)
+    for (let rewrites = 0; ; rewrites += 1) {
+      const written = await fill(item, keys, draft)
+      if (typeof written === 'string') return written
+      try {
+        // The form's draft, Folder, People and Tags: a change to any of them meanwhile refuses.
+        return (await importProcessingItem(item.id, choice(written, draft))).workId
+      } catch (error) {
+        const now = refusedItem(error, 'REVISION_CONFLICT')
+        // Another tab edited the draft after this write: write the form's draft again, once.
+        if (now?.status !== 'ready' || rewrites > 0) importedByAnother(error)
+        item = now as ProcessingItem
+      }
+    }
+  } catch (error) {
+    noteFinalPrksTransportFailure(error)
+    if (uploaded && error instanceof PrksApiError) keptUploads.add(error)
+    throw error
+  }
 }

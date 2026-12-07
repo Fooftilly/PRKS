@@ -12,8 +12,6 @@ from __future__ import annotations
 
 import os
 import threading
-import time
-from datetime import timedelta
 from typing import Any
 from unittest import mock
 from urllib.parse import quote
@@ -32,9 +30,7 @@ from backend.domain.identity.library_scope import library_query
 from backend.db.errors import LockTimeoutError
 from backend.domain.organization import folders
 from backend.domain.people import roles
-from backend.storage.objects import LocalFilesystemStorage
 from tests import works_fixtures
-from tests.narrowing import require
 
 
 class RequestIdTests(ServerApiTestCase):
@@ -113,7 +109,7 @@ class WorkRouteTests(ServerApiTestCase):
         self.assertEqual(self.ok(self.get(f"/api/works/{work['id']}"))["citation_style"], "")
 
     def test_the_delete_route_leaves_no_row_of_the_work_and_a_consistent_library(self) -> None:
-        work = self.create_work("Route Delete", **self.upload_fields("Route delete text.", "route.pdf"))
+        work = self.create_pdf_work("Route Delete", "Route delete text.", "route.pdf")
         self.run_jobs()
         self.assertEqual(self.ok(self.send("DELETE", f"/api/works/{work['id']}")), {"status": "deleted"})
         self.assertEqual(consistency.check(self.db, self.lib).confirmed, ())
@@ -158,8 +154,7 @@ class CreateRefusalTests(ServerApiTestCase):
 
     def test_a_missing_folder_is_refused_before_anything_is_stored(self) -> None:
         objects = self.sql("SELECT count(*) AS n FROM prks.assets")
-        res = self.send("POST", "/api/works", {"title": "Stale Folder Work", "folder_id": "F-does-not-exist",
-                                              **self.upload_fields("Stale folder body", "stale_folder.pdf")})
+        res = self.send("POST", "/api/works", {"title": "Stale Folder Work", "folder_id": "F-does-not-exist"})
         body = self.refused(res, 404)
         self.assertEqual(body["code"], "FOLDER_NOT_FOUND")
         self.assertIn("folder", body["error"].lower())
@@ -177,8 +172,7 @@ class CreateRefusalTests(ServerApiTestCase):
 
     def test_an_unknown_person_is_refused_before_anything_is_stored(self) -> None:
         res = self.send("POST", "/api/works", {"title": "Unknown Person Work",
-                                              "roles": [{"person_id": "P-not-yet-synced", "role_type": "Author"}],
-                                              **self.upload_fields("Unknown person body", "unknown.pdf")})
+                                              "roles": [{"person_id": "P-not-yet-synced", "role_type": "Author"}]})
         self.assertEqual(self.refused(res, 409)["code"], "PERSON_NOT_FOUND")
         self.assert_no_work("Unknown Person Work")
         self.assertEqual(self.sql("SELECT id FROM prks.assets"), [])
@@ -190,8 +184,7 @@ class CreateRefusalTests(ServerApiTestCase):
             res = self.send("POST", "/api/works", {
                 "title": "Alias Rollback Work",
                 "roles": [{"person_id": person, "role_type": "Author", "credit_name": "A. Keeper"},
-                          {"person_id": "P-deleted-meanwhile", "role_type": "Editor"}],
-                **self.upload_fields("Alias rollback body", "alias.pdf")})
+                          {"person_id": "P-deleted-meanwhile", "role_type": "Editor"}]})
         self.assertEqual(self.refused(res, 409)["code"], "PERSON_NOT_FOUND")
         self.assert_no_work("Alias Rollback Work")
         after = self.ok(self.get(f"/api/persons/{person}"))
@@ -219,7 +212,7 @@ class CreateRefusalTests(ServerApiTestCase):
         def adopted(name: str) -> tuple[str, str]:
             """Another Work's content URL and the stored file it reads."""
             assert self.storage is not None
-            owner = self.create_work("Owner of " + name, **self.upload_fields("adopted", name))
+            owner = self.create_pdf_work("Owner of " + name, "adopted", name)
             url = self.ok(self.get(f"/api/works/{owner['id']}"))["file_path"]
             return url, os.path.join(self.storage.pdfs_dir, self.stored_name(url))
 
@@ -261,12 +254,6 @@ class AtomicCreateTests(ServerApiTestCase):
         self.assertEqual(self.library_rows(), before)
         self.assertEqual(self.sql("SELECT id FROM prks.works WHERE title = %s", (title,)), [])
 
-    def assert_orphans_are_swept(self) -> None:
-        from backend.domain.objects import lifecycle
-
-        objects = LocalFilesystemStorage.for_config(require(self.storage))
-        self.assertGreater(lifecycle.sweep(self.db, objects, grace=timedelta(0), now=time.time() + 60), 0)
-
     def filed_in(self, work_id: str) -> list[str]:
         return [row["folder_id"] for row in self.sql(
             "SELECT folder_id FROM prks.folder_files WHERE work_id = %s", (work_id,))]
@@ -274,8 +261,7 @@ class AtomicCreateTests(ServerApiTestCase):
     def test_a_folder_lock_timeout_leaves_no_work_and_the_retry_creates_one(self) -> None:
         folder = self.folder("Locked Target")
         before = self.library_rows()
-        body = {"title": "Lock Timeout Work", "folder_id": folder,
-                **self.upload_fields("Lock timeout body", "lock_timeout.pdf")}
+        body = {"title": "Lock Timeout Work", "folder_id": folder}
         with psycopg.connect(self.harness.fixture_conninfo(self.name)) as blocker:
             blocker.execute("BEGIN")
             blocker.execute("SELECT 1 FROM prks.folders WHERE id = %s FOR UPDATE", (folder,))
@@ -283,7 +269,6 @@ class AtomicCreateTests(ServerApiTestCase):
             blocker.execute("ROLLBACK")
         self.assertEqual(self.refused(res, 503)["code"], "LOCK_TIMEOUT")
         self.assert_unchanged(before, "Lock Timeout Work")
-        self.assert_orphans_are_swept()
         work = self.create_work(**body)
         self.assertEqual([row["id"] for row in self.sql(
             "SELECT id FROM prks.works WHERE title = %s", ("Lock Timeout Work",))], [work["id"]])
@@ -293,7 +278,7 @@ class AtomicCreateTests(ServerApiTestCase):
         before = self.library_rows()
         with mock.patch.object(folders, "set_work_folder", side_effect=LockTimeoutError()):
             res = self.send("POST", "/api/works", {
-                "title": "Filing Failure Work", **self.upload_fields("Filing failure body", "filing.pdf")})
+                "title": "Filing Failure Work"})
         self.assertEqual(self.refused(res, 503)["code"], "LOCK_TIMEOUT")
         self.assert_unchanged(before, "Filing Failure Work")
         self.assertEqual(self.sql("SELECT asset_id FROM derived.asset_text"), [])
@@ -306,22 +291,19 @@ class AtomicCreateTests(ServerApiTestCase):
         with mock.patch.object(roles, "insert_initial_roles", side_effect=LockTimeoutError()):
             res = self.send("POST", "/api/works", {
                 "title": "Credit Failure Work", "folder_id": folder,
-                "roles": [{"person_id": person, "role_type": "Author", "credit_name": "R. Back"}],
-                **self.upload_fields("Credit failure body", "credit.pdf")})
+                "roles": [{"person_id": person, "role_type": "Author", "credit_name": "R. Back"}]})
         self.assertEqual(self.refused(res, 503)["code"], "LOCK_TIMEOUT")
         self.assert_unchanged(before, "Credit Failure Work")
         after_person = self.ok(self.get(f"/api/persons/{person}"))
         self.assertEqual((after_person.get("aliases"), after_person.get("revision")),
                          (before_person.get("aliases"), before_person.get("revision")))
-        self.assert_orphans_are_swept()
 
     def test_a_folder_deleted_after_the_check_refuses_the_create(self) -> None:
         folder = self.folder("Deleted Meanwhile")
         self.ok(self.send("DELETE", f"/api/folders/{folder}"))
         before = self.library_rows()
         with mock.patch.object(folders_api, "exists", return_value=True):
-            res = self.send("POST", "/api/works", {"title": "Late Folder Work", "folder_id": folder,
-                                                  **self.upload_fields("Late folder body", "late.pdf")})
+            res = self.send("POST", "/api/works", {"title": "Late Folder Work", "folder_id": folder})
         self.assertEqual(self.refused(res, 409)["error"], "The selected folder no longer exists.")
         self.assert_unchanged(before, "Late Folder Work")
 

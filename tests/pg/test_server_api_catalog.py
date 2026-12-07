@@ -10,7 +10,6 @@ These replace the matching ``tests/test_server_api.py`` cases.
 
 from __future__ import annotations
 
-import base64
 import json
 from typing import Any
 
@@ -230,11 +229,6 @@ class CitationExportTests(ServerApiTestCase):
         self.refused(self.cite(work_id, schema_valid=False), 400)
         self.refused(self.send("POST", "/api/citations", ["not", "an", "object"]), 400)
 
-    def test_new_file_refuses_an_empty_or_non_pdf_upload(self) -> None:
-        before = self.titles()
-        empty = self.send("POST", "/api/works", {"title": "Empty Upload", "file_b64": "", "file_name": "e.pdf"})
-        self.assertEqual(self.refused(empty, 400)["error"], "The uploaded file is empty.")
-        text = self.send("POST", "/api/works", {"title": "Text Upload", "file_name": "t.pdf",
-                                                "file_b64": base64.b64encode(b"hello").decode("ascii")})
-        self.assertEqual(self.refused(text, 400)["error"], "The upload is not a PDF.")
-        self.assertEqual(self.titles(), before)
+    def test_a_create_ignores_an_inline_file(self) -> None:
+        created = self.create_work("Inline File", file_name="e.pdf", file_b64="JVBERi0=")
+        self.assertEqual(self.ok(self.get(f"/api/works/{created['id']}"))["file_path"], "")

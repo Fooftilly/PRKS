@@ -1,18 +1,15 @@
 """PDF uploads and YouTube oEmbed lookups over HTTP on the PostgreSQL Library (PG-C2 #641).
 
-An upload is stored under a fresh managed name inside the PDF store whatever
-``file_name`` it carries: never outside it, never shared with another
-upload, sanitized without being mangled and within a filesystem's name
-limit. A linearization that fails never fails the upload. The oEmbed lookup
-is best effort for malformed input and sends only the canonical, validated
-YouTube URL. Bytes a refused or failed create stored are left to the orphan
-sweep on PostgreSQL (``tests/pg/test_objects_ingest.py``).
-These replace the matching ``tests/test_server_api.py`` cases.
+A PDF a Work is created from (uploaded to Files for Processing, then
+imported) is stored under a fresh managed name inside the PDF store whatever
+file name it carries: never outside it, never shared with another upload,
+sanitized without being mangled and within a filesystem's name limit. The
+oEmbed lookup is best effort for malformed input and sends only the
+canonical, validated YouTube URL.
 """
 
 from __future__ import annotations
 
-import base64
 import json
 import os
 from typing import Any
@@ -27,7 +24,7 @@ PDF = b"%PDF-1.4\n%%EOF\n"
 
 class UploadTests(ServerApiTestCase):
     def upload(self, title: str, file_name: str, body: bytes = PDF) -> str:
-        created = self.create_work(title, file_name=file_name, file_b64=base64.b64encode(body).decode("ascii"))
+        created = self.create_pdf_work(title, "", file_name, data=body)
         return self.stored_name(self.ok(self.get(f"/api/works/{created['id']}"))["file_path"])
 
     def stored(self, name: str) -> bytes:
@@ -50,24 +47,6 @@ class UploadTests(ServerApiTestCase):
         self.assertNotEqual(first, second, "each Work owns its own managed PDF")
         self.assertIn(b"FIRST-WORK-CONTENT", self.stored(first))
         self.assertIn(b"SECOND-WORK-CONTENT", self.stored(second))
-
-    def test_an_upload_wins_over_a_path_sent_beside_it(self) -> None:
-        old = self.upload("Old Upload", "old.pdf", b"%PDF-1.4\n%% OLD-CONTENT\n%%EOF\n")
-        old_url = self.ok(self.get("/api/works"))[0]["file_path"]
-        created = self.create_work("New Upload", file_path=old_url, file_name="new.pdf",
-                                   file_b64=base64.b64encode(b"%PDF-1.4\n%% NEW-CONTENT\n%%EOF\n").decode("ascii"))
-        name = self.stored_name(self.ok(self.get(f"/api/works/{created['id']}"))["file_path"])
-        self.assertNotEqual(name, old)
-        self.assertIn(b"NEW-CONTENT", self.stored(name))
-        self.assertIn(b"OLD-CONTENT", self.stored(old))
-
-    def test_a_failed_linearization_never_fails_the_upload(self) -> None:
-        from backend.domain.objects import ingest
-
-        with mock.patch.object(ingest, "linearize_pdf_to", side_effect=OSError(28, "No space left on device")) as fail:
-            name = self.upload("Linearize Fails", "paper.pdf")
-        fail.assert_called_once()
-        self.assertEqual(self.stored(name), PDF)
 
     def test_upload_names_are_sanitized_without_being_mangled(self) -> None:
         for raw, suffix in (("../../../../etc/passwd", "passwd.pdf"), ("***", "file.pdf"), ("..", "file.pdf"),

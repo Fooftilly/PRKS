@@ -6711,7 +6711,7 @@
             }
           },
           "400": {
-            "description": "No or a bad revision, or a refused draft value, folder, person, tag or role type (VALIDATION_ERROR). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "No or a bad revision, or a refused draft value, tag or role type (VALIDATION_ERROR). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6744,7 +6744,7 @@
             }
           },
           "409": {
-            "description": "A stale revision (REVISION_CONFLICT), or a marker (PROCESSING_ITEM_IMPORTED, PROCESSING_ITEM_DELETED); `item` is the item as it now is. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "A stale revision (REVISION_CONFLICT), a target Folder or Person that does not exist (FOLDER_NOT_FOUND, PERSON_NOT_FOUND, TAG_NOT_FOUND), or a marker (PROCESSING_ITEM_IMPORTED, PROCESSING_ITEM_DELETED); `item` is the item as it now is. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6814,11 +6814,36 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object"
+                "type": "object",
+                "properties": {
+                  "target_folder_id": {
+                    "type": "string",
+                    "description": "File the Work in this Folder (\"\": Uncategorized) instead of the draft's target; refused when the Folder is gone."
+                  },
+                  "person_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "People the draft's roles must still credit; refused when a Person was deleted."
+                  },
+                  "tag_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Tags the draft must still link; refused when a Tag was deleted."
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The draft revision the caller wrote; refused when the draft changed since, also for an item imported from another revision."
+                  }
+                }
               }
             }
           },
-          "description": "A JSON object, ignored; may be left out. Left out, the request still sends Content-Type: application/json (else 415)."
+          "description": "A JSON object; may be left out. Left out, the request still sends Content-Type: application/json (else 415)."
         },
         "responses": {
           "200": {
@@ -6875,7 +6900,7 @@
             }
           },
           "409": {
-            "description": "A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted (IMPORTED_WORK_DELETED), or missing bytes (PROCESSING_OBJECT_MISSING). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted (IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a named Person or Tag whose role or link is gone (PERSON_NOT_FOUND, TAG_NOT_FOUND), a draft changed since the named revision (REVISION_CONFLICT), or missing bytes (PROCESSING_OBJECT_MISSING). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -10771,7 +10796,7 @@
       },
       "post": {
         "operationId": "createWork",
-        "summary": "Create a Work from an upload, a managed PDF, a video URL or no file",
+        "summary": "Create a Work from a managed PDF, a video URL or no file",
         "tags": [
           "works"
         ],
@@ -10822,7 +10847,7 @@
             }
           },
           "400": {
-            "description": "An invalid YouTube URL, file_b64, upload or field value. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "An invalid YouTube URL, file_path or field value. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -22312,13 +22337,19 @@
           "order_index": {
             "title": "Order Index",
             "type": "integer"
+          },
+          "credit_name": {
+            "description": "The name as credited on the Work; empty when none.",
+            "title": "Credit Name",
+            "type": "string"
           }
         },
         "required": [
           "person_id",
           "person_name",
           "role_type",
-          "order_index"
+          "order_index",
+          "credit_name"
         ],
         "type": "object"
       },
@@ -22383,6 +22414,19 @@
             "default": null,
             "description": "A People role type (domain-checked).",
             "title": "Role Type"
+          },
+          "credit_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The name as credited; at most 500 UTF-8 bytes.",
+            "title": "Credit Name"
           }
         },
         "type": "object"
@@ -27095,7 +27139,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null: none (the New File form sends null for no date).",
+            "description": "Null: none.",
             "title": "Published Date"
           },
           "publisher": {
@@ -27138,30 +27182,6 @@
             "description": "A managed PDF (its ``/api/assets/<id>/content?v=<version>`` URL) the new Work adopts.",
             "title": "File Path",
             "type": "string"
-          },
-          "file_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The uploaded file's name; sent with file_b64. Null: no upload.",
-            "title": "File Name"
-          },
-          "file_b64": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The uploaded PDF, base64 encoded. Null: no upload.",
-            "title": "File B64"
           },
           "source_kind": {
             "description": "``pdf`` or ``video``; inferred when left out.",
