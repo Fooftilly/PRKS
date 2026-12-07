@@ -104,29 +104,67 @@ def disk_sectors() -> dict[str, int]:
     return {"read_sectors": read, "write_sectors": written, "busy_ms": busy}
 
 
-def processes() -> dict[str, int]:
-    total = browsers = browser_rss = servers = 0
-    page = os.sysconf("SC_PAGE_SIZE")
-    for entry in os.scandir("/proc"):
-        if not entry.name.isdigit():
-            continue
-        total += 1
-        comm = _read("/proc/%s/comm" % entry.name).strip().lower()
-        if any(name in comm for name in BROWSER_NAMES):
-            browsers += 1
-            statm = _read("/proc/%s/statm" % entry.name).split()
-            if len(statm) > 1:
-                browser_rss += int(statm[1]) * page
-        elif comm.startswith("python"):
-            cmdline = _read("/proc/%s/cmdline" % entry.name)
-            if "prks_app.py" in cmdline:
-                servers += 1
-    return {
-        "processes": total,
-        "browser_processes": browsers,
-        "browser_rss_bytes": browser_rss,
-        "prks_servers": servers,
-    }
+CATEGORIES = ("browser", "prks_server", "e2e_runner", "postgres", "other")
+
+
+def _category(pid: str) -> str:
+    comm = _read("/proc/%s/comm" % pid).strip().lower()
+    if any(name in comm for name in BROWSER_NAMES):
+        return "browser"
+    if comm.startswith("postgres"):
+        return "postgres"
+    if comm.startswith("python"):
+        cmdline = _read("/proc/%s/cmdline" % pid)
+        if "prks_app.py" in cmdline:
+            return "prks_server"
+        if "tests/e2e/run.py" in cmdline:
+            return "e2e_runner"
+    return "other"
+
+
+class ProcessTable:
+    """Per-category process counts and CPU seconds.
+
+    CPU is the largest utime+stime seen for each process, so a process that
+    exits between two samples loses only its last interval.
+    """
+
+    def __init__(self):
+        self.page = os.sysconf("SC_PAGE_SIZE")
+        self.tick = os.sysconf("SC_CLK_TCK")
+        self.seen: dict[tuple[str, str], list] = {}
+
+    def sample(self) -> dict:
+        counts = dict.fromkeys(CATEGORIES, 0)
+        browser_rss = total = 0
+        for entry in os.scandir("/proc"):
+            if not entry.name.isdigit():
+                continue
+            stat = _read("/proc/%s/stat" % entry.name)
+            fields = stat.rpartition(")")[2].split()
+            if len(fields) < 20:
+                continue
+            total += 1
+            key = (entry.name, fields[19])
+            record = self.seen.get(key)
+            if record is None:
+                record = self.seen[key] = [_category(entry.name), 0]
+            record[1] = max(record[1], int(fields[11]) + int(fields[12]))
+            counts[record[0]] += 1
+            if record[0] == "browser":
+                statm = _read("/proc/%s/statm" % entry.name).split()
+                if len(statm) > 1:
+                    browser_rss += int(statm[1]) * self.page
+        cpu = dict.fromkeys(CATEGORIES, 0)
+        for category, ticks in self.seen.values():
+            cpu[category] += ticks
+        return {
+            "processes": total,
+            "browser_processes": counts["browser"],
+            "browser_rss_bytes": browser_rss,
+            "prks_servers": counts["prks_server"],
+            "cpu_seconds_by": {k: round(v / self.tick, 2) for k, v in cpu.items()},
+        }
 
 
 class PostgresProbe:
@@ -181,6 +219,7 @@ def sample_loop(out: Path, interval: float, pg_every: int) -> int:
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
     probe = PostgresProbe(os.environ.get("PRKS_TEST_DATABASE_URL"))
+    table = ProcessTable()
     workspace = os.environ.get("GITHUB_WORKSPACE") or "."
     with out.open("w", encoding="utf-8") as handle:
         handle.write(json.dumps({"machine": machine()}) + "\n")
@@ -198,7 +237,7 @@ def sample_loop(out: Path, interval: float, pg_every: int) -> int:
                 "psi_memory": pressure("memory"),
                 "psi_io": pressure("io"),
                 **disk_sectors(),
-                **processes(),
+                **table.sample(),
             }
             if tick % pg_every == 0:
                 pg = probe.sample()
@@ -276,6 +315,9 @@ def summarize(samples: list[dict], header: dict) -> dict:
         "browser_rss_max_bytes": max(r["browser_rss_bytes"] for r in rows),
         "prks_servers_max": max(r["prks_servers"] for r in rows),
     }
+    first_cpu = rows[0].get("cpu_seconds_by") or {}
+    for category, seconds in (rows[-1].get("cpu_seconds_by") or {}).items():
+        summary["cpu_seconds_%s" % category] = round(seconds - first_cpu.get(category, 0), 1)
     if pg:
         summary.update(
             {
