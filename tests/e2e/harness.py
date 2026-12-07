@@ -874,6 +874,7 @@ class PageCollector:
         self._fast_local_route = _env_enabled(ROUTE_FASTPATH_ENV)
         self._pdf_posts = []
         self._ann_posts = []
+        self._stale_pdf_paths = []
         page.on("pageerror", self._on_page_error)
         page.on("console", self._on_console)
         page.on("requestfailed", self._on_failed)
@@ -942,6 +943,8 @@ class PageCollector:
         path = parsed.path or ""
         if method == "POST" and path.endswith("/pdf"):
             self._pdf_posts.append(status)
+            if status == 409:
+                self._stale_pdf_paths.append(path)
         if method == "POST" and path.endswith("/annotations"):
             self._ann_posts.append(status)
         if status >= 500:
@@ -1072,8 +1075,27 @@ class PageCollector:
             kept.append(entry)
         self.console_errors[:] = kept
 
+    def _excuse_stale_materialization_notices(self) -> None:
+        """Drop Chromium's resource line for each 409 POST /api/works/{id}/pdf.
+
+        That 409 is ANNOTATION_MATERIALIZATION_STALE: an ACK moved the set
+        while the export was on the wire, and the page claims again. Each
+        excused line needs its own recorded response.
+        """
+        paths, self._stale_pdf_paths = self._stale_pdf_paths, []
+        kept = []
+        for entry in self.console_errors:
+            match = next((p for p in paths if "status of 409 (Conflict)" in entry
+                          and (entry.endswith(p + ")") or p + "?" in entry)), None)
+            if match is None:
+                kept.append(entry)
+            else:
+                paths.remove(match)
+        self.console_errors[:] = kept
+
     def assert_clean(self) -> None:
         self._excuse_webkit_select_style_notices()
+        self._excuse_stale_materialization_notices()
         problems = []
         if self.pageerrors:
             problems.append("pageerror: " + "; ".join(self.pageerrors[:5]))
