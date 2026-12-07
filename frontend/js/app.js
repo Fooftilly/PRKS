@@ -918,25 +918,30 @@ async function prksOfflineResearchGraphFetch(includePeople, signal) {
      *
      * The pending map is hydrated by the ROUTE, which is where staleness is
      * re-checked after awaiting; this helper only reads it. */
-    const withFields = typeof prksEffectiveWorkReferences === 'function'
-        ? prksEffectiveWorkReferences(kind, result.value) : result.value;
-    /* Pending Work-Person links are the Graph's other pending truth: a link
-     * made offline has to draw its edge, and an unlink has to hide one. Only
-     * the Author role produces edges, and only where the node data to draw
-     * them exactly is available -- see `effectiveResearchGraph`. */
-    const withRoles = typeof prksEffectiveResearchGraphRoles === 'function'
-        ? prksEffectiveResearchGraphRoles(withFields) : withFields;
-    /* And pending Concept and Position NAMES, which are node labels. Only
-     * labels: a node the snapshot does not contain is one the server did not
-     * put there, and a Concept or Position created offline is never invented
-     * into a projection nobody computed. Edges are structure the projection
-     * decides, so a pending reparent moves none of them either. */
-    const snapshot = prksEffectiveResearchGraphLabels(withRoles);
-    if (!snapshot || result.source === 'unavailable') return { snapshot, source: result.source, cachedAt: result.cachedAt };
+    const effective = function (value) {
+        const withFields = typeof prksEffectiveWorkReferences === 'function'
+            ? prksEffectiveWorkReferences(kind, value) : value;
+        /* Pending Work-Person links are the Graph's other pending truth: a link
+         * made offline has to draw its edge, and an unlink has to hide one. Only
+         * the Author role produces edges, and only where the node data to draw
+         * them exactly is available -- see `effectiveResearchGraph`. */
+        const withRoles = typeof prksEffectiveResearchGraphRoles === 'function'
+            ? prksEffectiveResearchGraphRoles(withFields) : withFields;
+        /* And pending Concept and Position NAMES, which are node labels. Only
+         * labels: a node the snapshot does not contain is one the server did not
+         * put there, and a Concept or Position created offline is never invented
+         * into a projection nobody computed. Edges are structure the projection
+         * decides, so a pending reparent moves none of them either. */
+        return prksEffectiveResearchGraphLabels(withRoles);
+    };
+    if (!result.value || result.source === 'unavailable') {
+        return { snapshot: effective(result.value), source: result.source, cachedAt: result.cachedAt };
+    }
+    // The layer joins first: a record that only a Project brings takes the pending values too.
     const layer = await prksResearchGraphProjectsLayer(signal);
-    return { snapshot: prksWithProjectsGraphLayer(snapshot, layer,
-        { nodes: PRKS_RESEARCH_GRAPH_MAX_NODES, edges: PRKS_RESEARCH_GRAPH_MAX_EDGES }),
-        source: result.source, cachedAt: result.cachedAt };
+    const merged = prksWithProjectsGraphLayer(result.value, layer,
+        { nodes: PRKS_RESEARCH_GRAPH_MAX_NODES, edges: PRKS_RESEARCH_GRAPH_MAX_EDGES });
+    return { snapshot: effective(merged), source: result.source, cachedAt: result.cachedAt };
 }
 
 /** The Research Projects layer for the Graph, or null: the Graph then shows without Projects. */

@@ -125,10 +125,13 @@ links, never a record.
   A link to a question is no edge. The page merges the layer into the graph
   snapshot (`prksWithProjectsGraphLayer`) and shows it with the Research
   Projects filter. A record that only the layer holds shows with that
-  filter. The layer is cached as `research-graph-projects` / `snapshot`. A
-  Project operation that changes a node or an edge, and each change to a
-  linked record, drops the cached layer. The layer holds no pending
-  operation: a Project made offline is in the graph after it syncs.
+  filter alone: the filter of its own type does not hide it. The layer is
+  cached as `research-graph-projects` / `snapshot`. A Project operation that
+  changes a node or an edge, and each change to a linked record that its
+  node shows (label, kind, a Work's document type), drops the cached layer.
+  The layer holds no pending Project operation: a Project made offline is in
+  the graph after it syncs. Pending edits of the linked records apply to the
+  merged graph, so a Work that only a Project brings shows its queued title.
 - A Saved View stores a Work search. A Project does not link to a Saved View:
   the link between a saved search and a Project belongs to the discovery
   trail (#59), with its include and dismiss decisions.

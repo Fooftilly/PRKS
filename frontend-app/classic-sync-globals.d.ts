@@ -60,6 +60,7 @@ declare var PRKS_PROJECT_INDEX_ID: string | undefined
 declare var prksProjectReferenceChanges: readonly string[] | undefined
 declare var prksProjectGraphChanges: readonly string[] | undefined
 declare var prksChangesProjectLinkTargets: ((op: object) => boolean) | undefined
+declare var prksChangesProjectGraphTargets: ((op: object) => boolean) | undefined
 declare var prksProjectIdOfOperation: ((op: unknown) => string | null) | undefined
 declare var prksIsProjectDetailShape: ((value: unknown, id: string) => boolean) | undefined
 declare var prksPlanProjectAcknowledgement:

@@ -273,6 +273,17 @@ async function run() {
         same(ids({...on,projects:false}).filter(id=>/^(project|person)/.test(id)),[]);
         same(ids({...on,people:false}).filter(id=>/^(project|person)/.test(id)),['person:P-1','project:RP-1'],
             'a Person that only a Project brings shows without the People choice');
+        const withWork=copy(layer);
+        withWork.nodes.push({id:'work:W2',record_id:'W2',type:'work',label:'Only linked',route:'#/works/W2'});
+        withWork.edges.push({id:'project_link:project:RP-1>work:W2',type:'project_link',source:'project:RP-1',
+            target:'work:W2',roles:['related'],count:1});
+        withWork.meta={node_count:4,edge_count:3};
+        const more=g.prksWithProjectsGraphLayer(snapshot,withWork,{nodes:2500,edges:7500});
+        const shown=g.visibleGraph(more,{...on,works:false});
+        same(shown.nodes.filter(n=>n.type==='work').map(n=>n.id),['work:W2'],
+            'a Work that only a Project brings shows without the Works choice');
+        same(shown.edges.map(x=>x.id).filter(id=>/W2/.test(id)),['project_link:project:RP-1>work:W2']);
+        same(g.visibleGraph(more,{...on,projects:false}).nodes.filter(n=>n.id==='work:W2'),[]);
         same(g.visibleGraph(merged,{...on,projects:false}).edges.map(x=>x.type),['mentions_concept']);
         assert.equal(g.projectsRequiredForFocus('project:RP-1'),true);
         assert.equal(g.projectsRequiredForFocus('work:W'),false);
@@ -292,6 +303,40 @@ async function run() {
         assert(!e.entities.has(projects));assert(e.entities.has(core));
         const without=await e.ctx.prksOfflineResearchGraphFetch(false);
         same([without.source,without.snapshot.meta.projects_included],['cache',false]);
+    }
+    {
+        /* A pending Work edit reaches a Work that only the layer holds. */
+        const withWork=copy(layer);
+        withWork.nodes.push({id:'work:W2',record_id:'W2',type:'work',label:'Only linked',route:'#/works/W2'});
+        withWork.edges.push({id:'project_link:project:RP-1>work:W2',type:'project_link',source:'project:RP-1',
+            target:'work:W2',roles:['related'],count:1});
+        withWork.meta={node_count:4,edge_count:3};
+        const e=environment();e.setLayer(async()=>({ok:true,status:200,json:async()=>withWork}));
+        e.ctx.prksEffectiveWorkReferences=(_kind,value)=>({...value,nodes:value.nodes.map(
+            n=>n.type==='work'&&n.record_id==='W2'?{...n,label:'Renamed offline',doc_type:'book'}:n)});
+        const got=await e.ctx.prksOfflineResearchGraphFetch(false);
+        same(got.snapshot.nodes.filter(n=>n.id==='work:W2').map(n=>[n.label,n.doc_type,n.via_projects]),
+            [['Renamed offline','book',true]]);
+        assert.equal(e.entities.get(projects).value.nodes.find(n=>n.id==='work:W2').label,'Only linked',
+            'the cached layer is not rewritten');
+    }
+    {
+        /* A linked Work's document type is drawn on its node: its change drops the layer, not the Projects. */
+        const e=environment();e.setLayer(async()=>({ok:true,status:200,json:async()=>copy(layer)}));
+        vm.runInContext(read('frontend/js/project-state.js'),e.ctx);
+        await e.ctx.prksOfflineResearchGraphFetch(false);
+        e.entities.set('project',{value:{id:'RP-1'},cachedAt:1});
+        const op=field=>({op_id:'op-'+field,operation:'SET_WORK_METADATA_FIELD',entity_type:'work',entity_id:'W',
+            payload:{field,value:'book'}});
+        assert.equal(e.ctx.prksChangesProjectGraphTargets(op('doc_type')),true);
+        assert.equal(e.ctx.prksChangesProjectGraphTargets(op('title')),false);
+        assert.equal(e.ctx.prksChangesProjectGraphTargets(op('year')),false);
+        const answer=field=>({work_id:'W',field,value:'book',server_revision:2,changed:true});
+        await Promise.resolve(e.ctx.prksOfflineReconcileWorkField(answer('year'),op('year'))).catch(()=>false);await tick();
+        assert(e.entities.has(projects),'another Work field keeps the layer');
+        await Promise.resolve(e.ctx.prksOfflineReconcileWorkField(answer('doc_type'),op('doc_type'))).catch(()=>false);await tick();
+        assert(!e.entities.has(projects),'a document type change drops the layer');
+        assert(e.entities.has('project'),'and keeps the cached Projects');
     }
     {
         /* A layer the page cannot read, or a refusal, leaves the graph without Projects. */

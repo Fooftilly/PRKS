@@ -5245,6 +5245,7 @@
                 markPlaylistsChanged,
                 markPlaylistsIndexChanged,
                 markPositionsChanged,
+                markProjectGraphChanged,
                 markProjectReferencesChanged,
                 markProjectsChanged,
                 markRecentChanged,
@@ -5491,8 +5492,11 @@
                 const op = args.find(function (arg) { return arg && typeof arg.op_id === 'string'; });
                 const linked = op && typeof root.prksChangesProjectLinkTargets === 'function' &&
                     root.prksChangesProjectLinkTargets(op);
+                const drawn = !linked && op && typeof root.prksChangesProjectGraphTargets === 'function' &&
+                    root.prksChangesProjectGraphTargets(op);
                 return runAckUnit(function (scope) {
                     if (linked) scope.markProjectsChanged();
+                    if (drawn) scope.markProjectGraphChanged();
                     return pick(scope).apply(null, args);
                 }, op ? op.op_id : null);
             }));

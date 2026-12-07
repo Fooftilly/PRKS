@@ -201,11 +201,8 @@
 
     function nodeVisible(node, f) {
         const t = node && node.type;
-        if (t === 'project' || (node && node.via_projects)) {
-            if (!f.projects) return false;
-            // A Person that only a Project brings is no Author: the People choice does not hide it.
-            if (t === 'project' || t === 'person') return true;
-        }
+        // A record that only a Project brings shows with the Projects choice alone.
+        if (t === 'project' || (node && node.via_projects)) return !!f.projects;
         if (t === 'concept') return !!f.concepts;
         if (t === 'position') return !!f.positions;
         if (t === 'argument') return !!f.arguments;
