@@ -8,10 +8,9 @@
 -- to the record kept. Deleting a Project deletes its questions and links and
 -- never a record they name.
 --
--- Projects, questions and links are connection-required: no sync family
--- writes them yet, so they own no `entity_revisions` scope. A Project, a
--- question and a link carry their own `revision`, which an edit names as its
--- base. A merge that changes a link advances its revision.
+-- A Project, a question and a link carry their own `revision`, which an HTTP
+-- edit and a sync operation name as the base. They own no `entity_revisions`
+-- scope. A merge that changes a link advances its revision.
 --
 -- Text bounds are in characters. A one-line field (`title`, `statement`,
 -- `locator`) is stored canonical: trimmed, with single U+0020 spaces and no

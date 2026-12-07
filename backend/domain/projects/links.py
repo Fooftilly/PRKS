@@ -110,8 +110,12 @@ INSERT INTO prks.research_project_links
    linked_question_id, locator, note)
 VALUES (%(library_id)s, %(link_id)s, %(project_id)s, %(question_id)s, %(role)s, %(work_id)s, %(person_id)s,
         %(concept_id)s, %(position_id)s, %(argument_id)s, %(linked_question_id)s, %(locator)s, %(note)s)
-ON CONFLICT ON CONSTRAINT research_project_links_target_key DO NOTHING
+ON CONFLICT DO NOTHING
 RETURNING id
+"""
+_HELD_SQL: LiteralString = """
+SELECT 1 AS found FROM prks.research_project_links
+WHERE library_id = %(library_id)s AND project_id = %(project_id)s AND id = %(link_id)s
 """
 _FIND_SQL: LiteralString = """
 SELECT id, note FROM prks.research_project_links
@@ -168,11 +172,8 @@ def _target_columns(target_type: str, target_id: str) -> dict[str, Optional[str]
     return columns
 
 
-def add(scope: LibraryScope, project_id: str, link_id: str, body: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
-    """Add the link ``body`` describes; ``(created, the Project's detail)``.
-
-    The same link again (question, role, record and locator) creates nothing.
-    """
+def parse(body: dict[str, Any]) -> dict[str, Any]:
+    """The link ``body`` describes, canonical; refuses what no stored state can allow."""
     target_type, target_id = rules.link_target(body.get("target"))
     question_id = body.get("question_id")
     if question_id is not None and (not isinstance(question_id, str) or not question_id.strip()):
@@ -187,7 +188,22 @@ def add(scope: LibraryScope, project_id: str, link_id: str, body: dict[str, Any]
         raise projects.refuse(LOCATOR_NOT_WORK)
     if target_type == "question" and target_id == question_id:
         raise projects.refuse(SELF_LINK)
-    projects.lock(scope, project_id)
+    return {"question_id": question_id, "role": role, "locator": locator, "note": note,
+            "target_type": target_type, "target_id": target_id}
+
+
+def store(scope: LibraryScope, project_id: str, link_id: str, new: dict[str, Any]) -> tuple[bool, str]:
+    """Store the parsed link ``new``; ``(created, the stored link's id)``. The caller holds the Project.
+
+    The same link again (question, role, record and locator) creates nothing
+    and answers the stored link's id, and so does an id the Project already
+    holds. Raises :class:`~backend.domain.projects.projects.ForeignId` for
+    an id held elsewhere.
+    """
+    if projects.usable(link_id) and scope.execute(
+            _HELD_SQL, {"project_id": project_id, "link_id": link_id}).fetchone() is not None:
+        return False, link_id
+    question_id, target_type, target_id = new["question_id"], new["target_type"], new["target_id"]
     if question_id is not None and questions.one(scope, project_id, question_id) is None:
         raise projects.refuse(questions.NOT_FOUND)
     if not projects.usable(target_id) or scope.execute(
@@ -195,41 +211,63 @@ def add(scope: LibraryScope, project_id: str, link_id: str, body: dict[str, Any]
         raise projects.refuse(TARGET_NOT_FOUND)
     count = scope.execute(_COUNT_SQL, {"project_id": project_id}).fetchone()
     assert count is not None
-    values = {"project_id": project_id, "question_id": question_id, "role": role, "locator": locator,
+    values = {"project_id": project_id, "question_id": question_id, "role": new["role"], "locator": new["locator"],
               **_target_columns(target_type, target_id)}
-    created = False
     stored = scope.execute(_FIND_SQL, values).fetchone()
-    if stored is None:
-        if int(count["n"]) >= rules.LINKS_MAX:
-            raise projects.refuse(TOO_MANY)
-        created = scope.execute(_INSERT_SQL, {**values, "link_id": link_id, "note": note}).fetchone() is not None
-    elif note and note != stored["note"]:
-        raise projects.refuse(DUPLICATE)
+    if stored is not None:
+        if new["note"] and new["note"] != stored["note"]:
+            raise projects.refuse(DUPLICATE)
+        return False, str(stored["id"])
+    if int(count["n"]) >= rules.LINKS_MAX:
+        raise projects.refuse(TOO_MANY)
+    if scope.execute(_INSERT_SQL, {**values, "link_id": link_id, "note": new["note"]}).fetchone() is None:
+        raise projects.ForeignId(link_id)
+    return True, link_id
+
+
+def add(scope: LibraryScope, project_id: str, link_id: str, body: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
+    """Add the link ``body`` describes; ``(created, the Project's detail)``.
+
+    The same link again (question, role, record and locator) creates nothing.
+    """
+    new = parse(body)
+    projects.lock(scope, project_id)
+    created, _ = store(scope, project_id, link_id, new)
     return created, projects.detail_or_refuse(scope, project_id)
 
 
-def update(scope: LibraryScope, project_id: str, link_id: str, base_revision: Any,
-           body: dict[str, Any]) -> dict[str, Any]:
-    """Change the role, locator or note sent, on the revision the editor opened; the Project's detail."""
-    base = rules.base_revision(base_revision)
-    names = [name for name in rules.LINK_FIELDS if name in body]
-    if not names:
-        raise ProjectError("nothing_to_update", "Nothing to update.")
-    projects.lock(scope, project_id)
-    current = None
-    if projects.usable(link_id):
-        current = scope.execute(_ONE_SQL, {"project_id": project_id, "link_id": link_id}).fetchone()
-    if current is None:
-        raise projects.refuse(NOT_FOUND)
-    if base != int(current["revision"]):
-        raise projects.refuse(CHANGED_ELSEWHERE)
-    after = {"role": current["role"], "locator": current["locator"], "note": current["note"]}
+def changes_of(body: dict[str, Any]) -> dict[str, str]:
+    """The canonical role, locator and note ``body`` names; refuses none."""
+    changes: dict[str, str] = {}
     if "role" in body:
-        after["role"] = rules.choice(body["role"], field="role", allowed=rules.LINK_ROLES)
+        changes["role"] = rules.choice(body["role"], field="role", allowed=rules.LINK_ROLES)
     if "locator" in body:
-        after["locator"] = rules.locator(body["locator"])
+        changes["locator"] = rules.locator(body["locator"])
     if "note" in body:
-        after["note"] = rules.link_note(body["note"])
+        changes["note"] = rules.link_note(body["note"])
+    if not changes:
+        raise ProjectError("nothing_to_update", "Nothing to update.")
+    return changes
+
+
+def held(scope: LibraryScope, project_id: str, link_id: str) -> Optional[dict[str, Any]]:
+    """The link, held ``FOR UPDATE``; None when the Project has none."""
+    if not projects.usable(link_id):
+        return None
+    found = scope.execute(_ONE_SQL, {"project_id": project_id, "link_id": link_id}).fetchone()
+    return None if found is None else dict(found)
+
+
+def differs(current: dict[str, Any], changes: dict[str, str]) -> bool:
+    return any(current[name] != value for name, value in changes.items())
+
+
+def write(scope: LibraryScope, project_id: str, current: dict[str, Any], changes: dict[str, str]) -> bool:
+    """Apply ``changes`` to the link held as ``current``; True when it changed. The caller holds the Project."""
+    before = {"role": current["role"], "locator": current["locator"], "note": current["note"]}
+    after = {**before, **changes}
+    if after == before:
+        return False
     if current["question_id"] is None and after["role"] != "related":
         raise projects.refuse(PROJECT_ROLE)
     if after["locator"] and current["work_id"] is None:
@@ -245,16 +283,36 @@ def update(scope: LibraryScope, project_id: str, link_id: str, base_revision: An
             **{column: current[column] for column in rules.TARGET_COLUMNS.values()}}).fetchone()
         if twin is not None:
             raise projects.refuse(DUPLICATE)
-    if after != {"role": current["role"], "locator": current["locator"], "note": current["note"]}:
-        scope.execute(_UPDATE_SQL, {"project_id": project_id, "link_id": link_id, **after})
+    scope.execute(_UPDATE_SQL, {"project_id": project_id, "link_id": current["id"], **after})
+    return True
+
+
+def update(scope: LibraryScope, project_id: str, link_id: str, base_revision: Any,
+           body: dict[str, Any]) -> dict[str, Any]:
+    """Change the role, locator or note sent, on the revision the editor opened; the Project's detail."""
+    base = rules.base_revision(base_revision)
+    changes = changes_of(body)
+    projects.lock(scope, project_id)
+    current = held(scope, project_id, link_id)
+    if current is None:
+        raise projects.refuse(NOT_FOUND)
+    if base != int(current["revision"]):
+        raise projects.refuse(CHANGED_ELSEWHERE)
+    write(scope, project_id, current, changes)
     return projects.detail_or_refuse(scope, project_id)
+
+
+def remove(scope: LibraryScope, project_id: str, link_id: str) -> bool:
+    """Remove the link (never its record); False when it is gone. The caller holds the Project."""
+    if not projects.usable(link_id):
+        return False
+    return scope.execute(_DELETE_SQL, {"project_id": project_id, "link_id": link_id}).rowcount > 0
 
 
 def delete(scope: LibraryScope, project_id: str, link_id: str) -> dict[str, Any]:
     """Remove the link (never its record); the Project's detail. A missing link is already removed."""
     projects.lock(scope, project_id)
-    if projects.usable(link_id):
-        scope.execute(_DELETE_SQL, {"project_id": project_id, "link_id": link_id})
+    remove(scope, project_id, link_id)
     return projects.detail_or_refuse(scope, project_id)
 
 

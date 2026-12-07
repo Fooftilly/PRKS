@@ -116,9 +116,14 @@ links, never a record.
 
 ## Local-first status
 
-Projects are connection-required. No durable sync family writes them yet
-(`docs/local-first-rollout-status.md`). Durable offline editing is planned
-work in #315.
+The server accepts ten sync operations for Projects, questions and links
+(*Research Projects (3K)* in `docs/local-first-sync.md`). A sync edit and an
+HTTP edit name the same `revision`, so each conflicts with a stale edit on
+the other path. A sync move (`MOVE_PROJECT_QUESTION`) puts one question after
+another of its list and needs no base.
+
+The browser writes through the HTTP routes and needs a connection
+(`docs/local-first-rollout-status.md`).
 
 ## Backup and restore
 

@@ -10,6 +10,10 @@ it ``FOR UPDATE``.
 every change of its own fields. An edit names the revision its form opened
 on; any other is ``revision_conflict`` (409), so a stale form never replaces
 a save made elsewhere. Questions and links do not advance it.
+
+**Ids.** A Project id is unique across Libraries. A create of an id this
+Library already holds changes nothing (:func:`insert` answers False); an id
+of another Library raises :class:`ForeignId`.
 """
 
 from __future__ import annotations
@@ -73,6 +77,12 @@ WHERE library_id = %(library_id)s AND id = %(project_id)s FOR UPDATE
 _INSERT_SQL: LiteralString = """
 INSERT INTO prks.research_projects (library_id, id, title, purpose, description, scope, state)
 VALUES (%(library_id)s, %(project_id)s, %(title)s, %(purpose)s, %(description)s, %(scope)s, %(state)s)
+ON CONFLICT (id) DO NOTHING
+RETURNING id
+"""
+_SHARE_SQL: LiteralString = """
+SELECT 1 AS found FROM prks.research_projects
+WHERE library_id = %(library_id)s AND id = %(project_id)s FOR KEY SHARE
 """
 _FIELDS_SQL: LiteralString = """
 SELECT title, purpose, description, scope, state FROM prks.research_projects
@@ -87,6 +97,10 @@ WHERE library_id = %(library_id)s AND id = %(project_id)s
 _DELETE_SQL: LiteralString = (
     "DELETE FROM prks.research_projects WHERE library_id = %(library_id)s AND id = %(project_id)s"
 )
+
+
+class ForeignId(Exception):
+    """The id is a record of another Library."""
 
 
 def refuse(rule: tuple[str, str, int]) -> ProjectError:
@@ -139,30 +153,61 @@ def detail_or_refuse(scope: LibraryScope, project_id: str) -> dict[str, Any]:
     return item
 
 
-def create(scope: LibraryScope, project_id: str, fields: dict[str, Any]) -> dict[str, Any]:
-    """A new Project from ``fields`` (``title`` required); its detail."""
+def new_values(fields: dict[str, Any]) -> dict[str, str]:
+    """The stored fields of a new Project from ``fields`` (``title`` required)."""
     values = {name: rules.project_field(name, fields[name]) for name in rules.PROJECT_FIELDS if name in fields}
     if "title" not in values:
         raise ProjectError("invalid_title", "Title is required.")
-    values = {"purpose": "", "description": "", "scope": "", "state": "active", **values}
-    scope.execute(_INSERT_SQL, {"project_id": project_id, **values})
+    return {"purpose": "", "description": "", "scope": "", "state": "active", **values}
+
+
+def insert(scope: LibraryScope, project_id: str, values: dict[str, str]) -> bool:
+    """Store a new Project; False when this Library already holds the id."""
+    # Twice: the winner of a same-id race can be deleted between its COMMIT and this hold.
+    for _ in range(2):
+        if scope.execute(_INSERT_SQL, {"project_id": project_id, **values}).fetchone() is not None:
+            return True
+        if scope.execute(_SHARE_SQL, {"project_id": project_id}).fetchone() is not None:
+            return False
+    raise ForeignId(project_id)
+
+
+def create(scope: LibraryScope, project_id: str, fields: dict[str, Any]) -> dict[str, Any]:
+    """A new Project from ``fields`` (``title`` required); its detail."""
+    insert(scope, project_id, new_values(fields))
     return detail_or_refuse(scope, project_id)
+
+
+def changes_of(fields: dict[str, Any]) -> dict[str, str]:
+    """The canonical value of each Project field ``fields`` names; refuses none."""
+    changes = {name: rules.project_field(name, fields[name]) for name in rules.PROJECT_FIELDS if name in fields}
+    if not changes:
+        raise ProjectError("nothing_to_update", "Nothing to update.")
+    return changes
+
+
+def fields_of(scope: LibraryScope, project_id: str) -> dict[str, str]:
+    current = scope.execute(_FIELDS_SQL, {"project_id": project_id}).fetchone()
+    assert current is not None
+    return dict(current)
+
+
+def write(scope: LibraryScope, project_id: str, after: dict[str, str]) -> None:
+    """Store ``after`` and advance the revision. The caller holds the Project."""
+    scope.execute(_UPDATE_SQL, {"project_id": project_id, **after})
 
 
 def update(scope: LibraryScope, project_id: str, base_revision: Any, fields: dict[str, Any]) -> dict[str, Any]:
     """Change the fields given, on the revision the editor opened; its detail."""
     base = rules.base_revision(base_revision)
-    changes = {name: rules.project_field(name, fields[name]) for name in rules.PROJECT_FIELDS if name in fields}
-    if not changes:
-        raise ProjectError("nothing_to_update", "Nothing to update.")
+    changes = changes_of(fields)
     revision = lock(scope, project_id)
     if base != revision:
         raise refuse(CHANGED_ELSEWHERE)
-    current = scope.execute(_FIELDS_SQL, {"project_id": project_id}).fetchone()
-    assert current is not None
-    after = {**dict(current), **changes}
-    if after != dict(current):
-        scope.execute(_UPDATE_SQL, {"project_id": project_id, **after})
+    current = fields_of(scope, project_id)
+    after = {**current, **changes}
+    if after != current:
+        write(scope, project_id, after)
     return detail_or_refuse(scope, project_id)
 
 
