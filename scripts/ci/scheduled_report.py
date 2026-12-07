@@ -1413,7 +1413,7 @@ CI_BODY = (
     "The weekly **CI report** keeps one comment below, edited in place each week (an edit sends "
     "no notification): the gate workflows' runs by class, their job-minutes, and the findings of "
     "the advisory jobs on master, and CI timing against an accepted reference "
-    "(docs/performance-monitoring.md).\n\n"
+    "(see the performance monitoring guide in docs).\n\n"
     "A superseded run (cancelled because a newer run started in its concurrency group) is the expected cost "
     "of fast feedback, not a failure. A deferred run held its tests while review threads were open. "
     "A new comment, which does notify, appears only for a new "

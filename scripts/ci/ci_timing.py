@@ -566,7 +566,7 @@ def recommendations(weeks: Sequence[WeekTiming], findings: Sequence[perf_signal.
     for finding in findings:
         if finding.stage in (perf_signal.CONFIRMED, perf_signal.PERSISTENT):
             found.append(f"Investigate `{_short(finding.metric)}` with a same-runner A/B "
-                         "(docs/performance-monitoring.md).")
+                         "(performance monitoring guide in docs).")
     for week in weeks:
         chosen = comparable(week.master)
         for name in sorted({name for timing in chosen for name in timing.shards}):
