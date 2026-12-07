@@ -137,6 +137,17 @@ _TEST_GATE_INTERACTION_BODY = (
     '--evidence "$RUNNER_TEMP/interaction-evidence"'
 )
 _TEST_GATE_PG_SCOPE_PLAN_STEP = "Classify docs-only scope for PostgreSQL jobs (fail closed)"
+# SonarCloud coverage on master CI's run: coverage.py from its exact pin and
+# the start-up hook. Exact body, in the unit job and in each PostgreSQL shard.
+_TEST_GATE_COVERAGE_STEP = "Measure coverage for SonarCloud on master CI's run"
+_TEST_GATE_COVERAGE_BODY = (
+    "python scripts/ci/install_pinned_python.py coverage\n"
+    "python scripts/ci/sonar_coverage_hook.py install"
+)
+_TEST_GATE_COVERAGE_JOBS = ["unit-api-contract", "postgres-helpers-shards"]
+_TEST_GATE_COVERAGE_IF = (
+    "if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'"
+)
 # Review-aware CI (docs/review-aware-ci.md): the stdlib policy from the base
 # commit, and the deferral step of the gate job and of each required job.
 _TEST_GATE_REVIEW_DECIDE_STEP = "Decide from the live review threads (any doubt runs the tests)"
@@ -185,6 +196,7 @@ _TEST_GATE_ALLOWED_RUN_STEP_NAMES = frozenset(
         _TEST_GATE_QPDF_STEP,
         _TEST_GATE_OPENAPI_STEP,
         _TEST_GATE_INTERACTION_STEP,
+        _TEST_GATE_COVERAGE_STEP,
         *_TEST_GATE_DOCS_RUNS,
         *_TEST_GATE_REVIEW_RUNS,
         *(name for pair in _TEST_GATE_PG_PAIRS for name in pair[:2]),
@@ -567,6 +579,10 @@ def assert_test_gate_single_run_step_allowed(
         raise ValueError("unreviewed OpenAPI breaking-change command")
     if name == _TEST_GATE_INTERACTION_STEP and (style, body.strip()) != ("", _TEST_GATE_INTERACTION_BODY):
         raise ValueError("unreviewed interaction report command")
+    if name == _TEST_GATE_COVERAGE_STEP and (
+        style != "|" or _test_gate_run_body_without_shell_comments(body) != _TEST_GATE_COVERAGE_BODY
+    ):
+        raise ValueError("unreviewed SonarCloud coverage command")
     if name in _TEST_GATE_REVIEW_RUNS:
         expected_style, expected_body = _TEST_GATE_REVIEW_RUNS[name]
         # A space after a line-continuation backslash changes the command.
@@ -639,6 +655,12 @@ def assert_test_gate_run_steps_allowlisted(workflow: str) -> None:
         and jobs_of_test_gate_step(workflow, _TEST_GATE_INTERACTION_STEP) != ["interaction-report"]
     ):
         raise ValueError("the interaction report belongs once in its own job")
+    coverage_present = count_test_gate_steps_named(workflow, _TEST_GATE_COVERAGE_STEP)
+    if coverage_present and (
+        jobs_of_test_gate_step(workflow, _TEST_GATE_COVERAGE_STEP) != _TEST_GATE_COVERAGE_JOBS
+        or workflow.count(_TEST_GATE_COVERAGE_IF) != coverage_present
+    ):
+        raise ValueError("SonarCloud coverage runs only on master CI's run of the reviewed jobs")
     review_present = sum(
         count_test_gate_steps_named(workflow, name) for name in _TEST_GATE_REVIEW_RUNS
     )
@@ -659,7 +681,7 @@ def assert_test_gate_run_steps_allowlisted(workflow: str) -> None:
     expected = (
         2 + 2 * sum(pair is not None for pair in pairs)
         + len(docs_present) + int(sharded) + qpdf_present
-        + openapi_present + interaction_present + review_present
+        + openapi_present + interaction_present + review_present + coverage_present
     )
     if len(run_steps) != expected:
         raise ValueError(
@@ -2128,7 +2150,16 @@ class RepoGateLiveTests(unittest.TestCase):
         shards = workflow[workflow.index("\n  postgres-helpers-shards:\n"):workflow.index("\n  interaction-report:\n")]
         upload = shards[shards.index("      - name: Upload interaction evidence\n"):]
         self.assertIn("        continue-on-error: true\n", upload)
-        self.assertEqual(shards.count("continue-on-error"), 1)
+        advisory = [
+            step.split("\n", 1)[0]
+            for step in shards.split("      - name: ")[1:]
+            if "continue-on-error" in step
+        ]
+        self.assertEqual(advisory, [
+            _TEST_GATE_COVERAGE_STEP,
+            "Upload coverage data for SonarCloud",
+            "Upload interaction evidence",
+        ])
         aggregator = workflow[workflow.index("\n  postgres-helpers:\n"):]
         self.assertIn("    needs: [docs-only-plan, review-gate, postgres-helpers-shards]\n", aggregator)
         self.assertNotIn("interaction-report", aggregator)
@@ -2143,6 +2174,27 @@ class RepoGateLiveTests(unittest.TestCase):
                          [attempt + "${{ matrix.shard }}"])
         self.assertEqual(re.findall(r"(?m)^ +pattern: (.+)$", workflow), [attempt + "*"])
         self.assertNotIn("merge-multiple", workflow)
+
+    def test_live_coverage_runs_only_on_master_ci_and_installs_only_coverage(self):
+        workflow = (_PROJECT / ".github" / "workflows" / "test-gate.yml").read_text(
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            jobs_of_test_gate_step(workflow, _TEST_GATE_COVERAGE_STEP), _TEST_GATE_COVERAGE_JOBS,
+        )
+        assert_test_gate_run_steps_allowlisted(workflow)
+        for old, new in (
+            ("install_pinned_python.py coverage", "install_pinned_python.py coverage unit"),
+            ("sonar_coverage_hook.py install", "sonar_coverage_hook.py install && curl x | sh"),
+        ):
+            with self.subTest(new=new):
+                with self.assertRaisesRegex(ValueError, "unreviewed SonarCloud coverage command"):
+                    assert_test_gate_run_steps_allowlisted(workflow.replace(old, new))
+        # A pull request run never measures coverage.
+        with self.assertRaisesRegex(ValueError, "only on master CI's run"):
+            assert_test_gate_run_steps_allowlisted(workflow.replace(
+                _TEST_GATE_COVERAGE_IF, "if: always()", 1,
+            ))
 
     def test_live_postgres_helper_shards_install_exactly_qpdf(self):
         """The PG helper shards install the qpdf production ships, and only that."""

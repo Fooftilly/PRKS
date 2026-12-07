@@ -38,7 +38,11 @@ class SonarCloudWorkflowTests(unittest.TestCase):
 
     def test_workflow_is_read_only_and_every_action_is_pinned(self):
         self.assertRegex(self.text, r"(?m)^permissions:\n  contents: read\n")
-        self.assertNotRegex(self.text, r"(?m)^ +permissions:")
+        # Only the scan reads Actions: the Test Gate run and its artifacts.
+        self.assertEqual(re.findall(r"(?m)^ +permissions:\n((?: {6}.+\n)+)", self.text),
+                         ["      contents: read\n      actions: read # find the Test Gate run and download its coverage\n"])
+        self.assertIn("    permissions:\n", self.jobs["scan"])
+        self.assertNotRegex(self.text, r"(?m)^\s+\w+: write")
         for ref in re.findall(r"uses: (\S+)", self.text):
             self.assertRegex(ref, r"@[0-9a-f]{40}$", ref)
 
@@ -50,10 +54,10 @@ class SonarCloudWorkflowTests(unittest.TestCase):
         self.assertIn("  workflow_dispatch:", on)
         self.assertNotIn("push:", on)
         master_only = "if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'"
-        for name in ("python-unit-coverage", "postgres-coverage", "vitest-coverage"):
-            self.assertIn(master_only, self.jobs[name], name)
+        self.assertEqual(sorted(self.jobs), ["scan", "vitest-coverage"])
+        self.assertIn(master_only, self.jobs["vitest-coverage"])
         scan = self.jobs["scan"]
-        self.assertIn("needs: [python-unit-coverage, postgres-coverage, vitest-coverage]", scan)
+        self.assertIn("needs: vitest-coverage", scan)
         self.assertIn("!contains(needs.*.result, 'failure')", scan)
         self.assertIn("github.event_name == 'pull_request' && '-Dsonar.coverage.exclusions=**/*'", scan)
         # Forks and Dependabot get no Actions secrets.
@@ -61,12 +65,20 @@ class SonarCloudWorkflowTests(unittest.TestCase):
         self.assertIn("github.actor != 'dependabot[bot]'", scan)
         steps = scan.split("    steps:\n", 1)[1].split("      - name: ")[1:]
         for step in steps:
-            if step.startswith(("Set up Python", "Install pinned coverage", "Download coverage", "Combine Python")):
+            if step.startswith(("Set up Python", "Install pinned coverage", "Find the Test Gate run",
+                                "Download Python coverage", "Download Vitest coverage", "Combine Python")):
                 self.assertIn("if: github.event_name == 'workflow_dispatch'", step, step.splitlines()[0])
 
-    def test_coverage_jobs_run_the_unchanged_test_gate_commands(self):
-        self.assertRegex(self.jobs["python-unit-coverage"], r"(?m)^\s+python run_tests\.py$")
-        self.assertRegex(self.jobs["postgres-coverage"], r"(?m)^\s+scripts/test-postgres$")
+    def test_python_coverage_comes_from_the_test_gate_run_of_this_commit(self):
+        scan = self.jobs["scan"]
+        self.assertIn('run: python3 scripts/ci/sonar_coverage_source.py --sha "$SHA"', scan)
+        self.assertIn("SHA: ${{ github.sha }}", scan)
+        self.assertIn("run-id: ${{ steps.source.outputs.run_id }}", scan)
+        self.assertIn("for part in unit pg-1 pg-2 pg-3 pg-4; do", scan)
+        gate = (ROOT / ".github/workflows/test-gate.yml").read_text(encoding="utf-8")
+        self.assertIn("name: sonar-coverage-unit\n", gate)
+        self.assertIn("name: sonar-coverage-pg-${{ matrix.shard }}\n", gate)
+        self.assertIn("shard: [1, 2, 3, 4]", gate)
 
     def test_report_paths_match_the_files_the_scan_job_writes(self):
         props = SONAR_PROPERTIES.read_text(encoding="utf-8")

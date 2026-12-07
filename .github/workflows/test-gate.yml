@@ -177,6 +177,17 @@ jobs:
         # (PIP_REQUIREMENT, PIP_EDITABLE, …).
         run: python scripts/ci/install_pinned_python.py unit
 
+      # SonarCloud reads coverage from master CI's run, so these tests run
+      # once a night, not twice. A failed set-up leaves the tests to run
+      # without it.
+      - name: Measure coverage for SonarCloud on master CI's run
+        id: coverage
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+        continue-on-error: true
+        run: |
+          python scripts/ci/install_pinned_python.py coverage
+          python scripts/ci/sonar_coverage_hook.py install
+
       - name: Run PRKS unit, API, structural, and Node tests
         if: steps.docs-scope.outputs.docs_only != 'true'
         id: tests
@@ -186,6 +197,19 @@ jobs:
           # Keep the approved command unchanged for the dependency gate (#180).
           PRKS_UNIT_REPETITIONS: ${{ github.event_name == 'schedule' && '3' || '1' }}
         run: python run_tests.py
+
+      # A failed upload leaves the Test Gate result to the tests; the
+      # SonarCloud scan then refuses the incomplete coverage.
+      - name: Upload coverage data for SonarCloud
+        if: steps.coverage.outcome == 'success' && steps.tests.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sonar-coverage-unit
+          path: ${{ runner.temp }}/prks-coverage/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
 
       # Advisory before 1.0 (#1519): lists the changes to the published API
       # that may break a client in the job summary, and never fails the PR.
@@ -276,6 +300,14 @@ jobs:
         # The approved installer selects the exact runtime package pins.
         run: python scripts/ci/install_pinned_python.py postgres
 
+      - name: Measure coverage for SonarCloud on master CI's run
+        id: coverage
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+        continue-on-error: true
+        run: |
+          python scripts/ci/install_pinned_python.py coverage
+          python scripts/ci/sonar_coverage_hook.py install
+
       - name: Install qpdf for real linearization tests
         # Production images ship qpdf (Dockerfile); without it the corpus and
         # ingest tests only cover the missing-qpdf path.
@@ -290,7 +322,21 @@ jobs:
           PRKS_INTERACTION_EVIDENCE: ${{ runner.temp }}/interaction-evidence.jsonl
         # Keep the existing command allowlist exact. The approved wrapper
         # enumerates all modules and fail-closed partitions by PRKS_PG_SHARD.
+        id: tests
         run: scripts/test-postgres
+
+      # A failed upload leaves the Test Gate result to the tests; the
+      # SonarCloud scan then refuses the incomplete coverage.
+      - name: Upload coverage data for SonarCloud
+        if: steps.coverage.outcome == 'success' && steps.tests.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sonar-coverage-pg-${{ matrix.shard }}
+          path: ${{ runner.temp }}/prks-coverage/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
 
       # Advisory: a failed upload MUST NOT fail the shard. The report then
       # shows the shard's cases as not run. The name holds the run attempt:

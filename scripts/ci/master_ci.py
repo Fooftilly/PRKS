@@ -13,6 +13,9 @@ last run of that workflow it started (a ``workflow_dispatch`` run on master by
 - it tested this commit and failed, timed out or was cancelled: start one
   again, so a flaky failure gets its retry and a real one keeps reporting.
 
+A workflow in ``AFTER`` starts only once the run it reads has passed:
+SonarCloud imports the coverage of the Test Gate run.
+
 The job then waits for every run it started or found and fails when any of
 them fails, so the scheduled "Master CI after merges" run fails too and
 ``scheduled-report.yml`` opens (or updates, or closes) the issue "Scheduled
@@ -74,6 +77,9 @@ WEEKLY_DAY = calendar.MONDAY
 # after 7 days: a quiet master still gets a run this often, so the weekly CI
 # report never reads a run older than its window.
 REFRESH_DAYS = {"static-analysis.yml": 5}
+# SonarCloud reads the coverage that the Test Gate's master run measured on
+# the same commit, so it starts only after that run passed.
+AFTER = {"sonarcloud.yml": "test-gate.yml"}
 # master-ci.yml's schedule is in this zone, so its Monday is this zone's.
 WEEKLY_ZONE = "Europe/Podgorica"
 WEEKLY = (
@@ -247,12 +253,17 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
             passed = False
             annotate(finished[workflow])
 
-    for workflow in workflows:
+    held: list[str] = []
+    failed_to_start: set[str] = set()
+
+    def launch(workflow: str) -> None:
+        nonlocal passed
         try:
             run, message = begin(client, workflow, head, dry_run=dry_run, sleep=sleep, now=now)
         except Exception as error:  # noqa: BLE001 - one workflow's failure must not stop the others
             passed = False
             message, run = f"{workflow}: could not start: {error}", None
+            failed_to_start.add(workflow)
             annotate(message)
         print(message, flush=True)
         if run is None:
@@ -261,7 +272,30 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
             pending[workflow] = run
             if run.get("status") == "completed":
                 finish(workflow, run)
-    while len(finished) < len(pending):
+
+    def release_held() -> None:
+        nonlocal passed
+        for workflow in list(held):
+            first = AFTER[workflow]
+            if first in pending and first not in finished:
+                continue
+            held.remove(workflow)
+            if first in failed_to_start or (first in finished and pending[first].get("conclusion") != "success"):
+                passed = False
+                message = f"{workflow}: not started, because {first} did not pass"
+                annotate(message)
+                print(message, flush=True)
+                messages.append(message)
+            else:
+                launch(workflow)
+
+    for workflow in workflows:
+        if AFTER.get(workflow) in workflows and not dry_run:
+            held.append(workflow)
+        else:
+            launch(workflow)
+    release_held()
+    while held or len(finished) < len(pending):
         sleep(POLL_SECONDS)
         for workflow, run in pending.items():
             if workflow not in finished:
@@ -271,6 +305,7 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
                     pending[workflow] = dict(run, status="completed", conclusion=f"unknown ({error})")
                 if pending[workflow].get("status") == "completed":
                     finish(workflow, pending[workflow])
+        release_held()
     messages += [finished[workflow] for workflow in pending]
     return passed, messages
 

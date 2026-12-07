@@ -253,12 +253,54 @@ class RunAllTests(unittest.TestCase):
         gh = Several({name: [_run(i, OLD)] for i, name in enumerate(master_ci.WORKFLOWS)})
         passed, messages = master_ci.run_all(gh, sleep=_no_sleep)
         self.assertTrue(passed, messages)
+        independent = [name for name in master_ci.WORKFLOWS if name not in master_ci.AFTER]
         self.assertEqual([path for path, _ in gh.dispatched],
-                         [f"actions/workflows/{name}/dispatches" for name in master_ci.WORKFLOWS])
+                         [f"actions/workflows/{name}/dispatches" for name in independent + list(master_ci.AFTER)])
         self.assertEqual(len(messages), len(master_ci.WORKFLOWS))
         self.assertTrue(all(": success at aaaaaaaa" in message for message in messages), messages)
         first_poll = gh.events.index("poll")
-        self.assertEqual(gh.events[:first_poll], ["dispatch"] * len(master_ci.WORKFLOWS))
+        self.assertEqual(gh.events[:first_poll], ["dispatch"] * len(independent))
+
+    def test_sonarcloud_starts_only_after_the_test_gate_run_passed(self):
+        gh = Several({"test-gate.yml": [_run(1, OLD)], "sonarcloud.yml": [_run(2, OLD)]})
+        passed, messages = master_ci.run_all(gh, ("test-gate.yml", "sonarcloud.yml"), sleep=_no_sleep)
+        self.assertTrue(passed, messages)
+        self.assertEqual(gh.events[0], "dispatch")
+        sonar = gh.events.index("dispatch", 1)
+        self.assertIn("poll", gh.events[1:sonar])
+        self.assertEqual(gh.dispatched[1][0], "actions/workflows/sonarcloud.yml/dispatches")
+
+    def test_a_failed_test_gate_run_leaves_sonarcloud_unstarted_and_named(self):
+        gh = Several({"test-gate.yml": [_run(1, OLD)], "sonarcloud.yml": [_run(2, OLD)]},
+                     conclusions={"test-gate.yml": "failure"})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            passed, messages = master_ci.run_all(gh, ("test-gate.yml", "sonarcloud.yml"), sleep=_no_sleep)
+        self.assertFalse(passed)
+        self.assertEqual(gh.dispatched, [("actions/workflows/test-gate.yml/dispatches", {"ref": "master"})])
+        self.assertIn("sonarcloud.yml: not started, because test-gate.yml did not pass", messages)
+        self.assertIn("::error title=Master CI workflow::sonarcloud.yml: not started, because "
+                      "test-gate.yml did not pass", out.getvalue())
+
+    def test_a_test_gate_that_cannot_start_leaves_sonarcloud_unstarted(self):
+        class Refusing(Several):
+            def request(self, method, path, body=None):
+                if method == "POST" and "/test-gate.yml/" in path:
+                    raise RuntimeError("HTTP 500")
+                return super().request(method, path, body)
+
+        gh = Refusing({"test-gate.yml": [_run(1, OLD)], "sonarcloud.yml": [_run(2, OLD)]})
+        passed, messages = master_ci.run_all(gh, ("test-gate.yml", "sonarcloud.yml"), sleep=_no_sleep)
+        self.assertFalse(passed)
+        self.assertEqual(gh.dispatched, [])
+        self.assertIn("sonarcloud.yml: not started, because test-gate.yml did not pass", messages)
+
+    def test_a_test_gate_that_passed_on_this_commit_lets_sonarcloud_start_at_once(self):
+        gh = Several({"test-gate.yml": [_run(1, HEAD)], "sonarcloud.yml": [_run(2, HEAD, conclusion="failure")]})
+        passed, messages = master_ci.run_all(gh, ("test-gate.yml", "sonarcloud.yml"), sleep=_no_sleep)
+        self.assertTrue(passed, messages)
+        self.assertEqual(gh.events[0], "dispatch")
+        self.assertEqual(gh.dispatched, [("actions/workflows/sonarcloud.yml/dispatches", {"ref": "master"})])
 
     def test_one_failure_fails_the_night_and_names_its_workflow(self):
         gh = Several({name: [_run(i, OLD)] for i, name in enumerate(master_ci.WORKFLOWS)},

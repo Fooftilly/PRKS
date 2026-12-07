@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Find the Test Gate run on master whose coverage SonarCloud imports.
+
+The Test Gate's master run (``workflow_dispatch`` on master) measures Python
+coverage while it runs the tests. The SonarCloud scan MUST import coverage of
+exactly the commit it analyses, from a run whose tests passed. Master CI
+starts the scan only after that run passed; a release gate starts both at
+once, so this waits for the Test Gate run of the commit to finish.
+
+Usage::
+
+    python3 scripts/ci/sonar_coverage_source.py --sha <commit>
+
+Writes ``run_id=<id>`` to ``$GITHUB_OUTPUT``.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.ci.scheduled_report import Client, GitHubClient  # noqa: E402
+
+WORKFLOW = "test-gate.yml"
+POLL_SECONDS = 30
+# The Test Gate's master run takes about 10 minutes.
+WAIT_SECONDS = 45 * 60
+_SHA = re.compile(r"[0-9a-f]{40}\Z")
+
+
+class NoCoverage(RuntimeError):
+    pass
+
+
+def runs_of(client: Client, sha: str) -> list[dict[str, Any]]:
+    page = client.request(
+        "GET",
+        f"actions/workflows/{WORKFLOW}/runs?branch=master&event=workflow_dispatch&head_sha={sha}&per_page=20",
+    )
+    return [run for run in (page or {}).get("workflow_runs", []) if run.get("head_sha") == sha]
+
+
+def find(client: Client, sha: str, *, sleep: Callable[[float], None] = time.sleep,
+         wait_seconds: float = WAIT_SECONDS) -> int:
+    """The newest passed Test Gate master run of ``sha``; waits while one may still pass."""
+    if not _SHA.match(sha):
+        raise NoCoverage(f"not a commit: {sha!r}")
+    waited = 0.0
+    while True:
+        runs = runs_of(client, sha)
+        for run in runs:
+            if run.get("status") == "completed" and run.get("conclusion") == "success":
+                return int(run["id"])
+        if waited >= wait_seconds:
+            seen = ", ".join(f"{run.get('id')} {run.get('status')}/{run.get('conclusion')}" for run in runs)
+            raise NoCoverage(f"no passed {WORKFLOW} run on master tested {sha[:12]} ({seen or 'no run'})")
+        sleep(POLL_SECONDS)
+        waited += POLL_SECONDS
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--sha", required=True)
+    args = parser.parse_args(argv)
+    client = GitHubClient(
+        os.environ["GITHUB_TOKEN"], os.environ["GITHUB_REPOSITORY"],
+        os.environ.get("GITHUB_API_URL", "https://api.github.com"),
+    )
+    try:
+        run_id = find(client, args.sha)
+    except NoCoverage as error:
+        print(f"::error title=SonarCloud coverage::{error}")
+        return 1
+    print(f"Coverage from Test Gate run {run_id}")
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+        fh.write(f"run_id={run_id}\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
