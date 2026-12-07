@@ -1,0 +1,639 @@
+#!/usr/bin/env python3
+"""CI timing for the weekly CI report: execution kinds, phases, shards, suites, regressions.
+
+The weekly ``ci`` report of ``scheduled_report.py`` already reads each gate
+workflow's runs and the jobs of a spread sample of them. This module turns
+those job lists, with their step times, into timing, without new runs and
+without logs:
+
+- each sampled run's **execution kind**: full, affected, smoke, docs-only,
+  deferred, cancelled, failed, incomplete, skipped or other;
+- each job's **phases**: queue (created to started), setup, install, work
+  and teardown, from its step names;
+- **shard imbalance**: the slowest matrix shard over the median shard;
+- **suites**: test counts and the slowest modules and tests, from the one
+  timing record each test job of a master run writes (``timing_record.py``).
+
+Only master runs that ran the full gate and passed are compared with the
+accepted reference (``ci_perf_reference.json``): a pull request runs a plan,
+so its runs are not equivalent. ``perf_signal.py`` judges each metric.
+
+``python scripts/ci/ci_timing.py reference --since 2026-11-30`` builds a
+candidate reference from GitHub (``GITHUB_TOKEN``, ``GITHUB_REPOSITORY``).
+docs/performance-monitoring.md says when to accept one.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import statistics
+import sys
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.ci import perf_signal, review_gate, timing_record  # noqa: E402
+
+REFERENCE = Path(__file__).with_name("ci_perf_reference.json")
+REFERENCE_SCHEMA = "prks-ci-perf-reference/v1"
+KINDS = ("full", "affected", "smoke", "docs-only", "deferred", "cancelled", "failed", "incomplete", "skipped",
+         "nightly-unit", "other")
+PHASES = ("queue", "setup", "install", "work", "teardown")
+# Job families that run tests and write a timing record on master.
+TEST_JOBS = frozenset({"Unit / API / contract tests", "PostgreSQL helpers", "E2E", "Packaged classic bundles"})
+# The packaged gate runs one of these: every packaged test, or the smoke set.
+PACKAGED_FULL = "Packaged classic bundles"
+PACKAGED_SMOKE = "Packaged classic smoke"
+# Annotation reads per workflow and report: the token's hourly budget is shared.
+RECORD_READS = 60
+# Master runs per workflow whose records are read, newest first.
+RECORD_RUNS = 5
+# Weekly medians the state keeps per metric.
+HISTORY = 12
+# A shard this far above the median shard is worth rebalancing.
+SHARD_RATIO_HINT = 1.20
+QUEUE_HINT_S = 60.0
+INSTALL_SHARE_HINT = 0.20
+# Metrics a slower runner moves as much as the code: they get the control ratio.
+CONTROLLED = ("wall", "runner", "work")
+
+_TEARDOWN = re.compile(r"^(Post |Complete job|Stop containers|Upload |Report .* to Mergify|Export |Summarize |Retain )")
+_INSTALL = re.compile(r"^(Install |Ensure Chromium|Cache Playwright)")
+_SETUP = re.compile(r"^(Set up |Initialize containers|Checkout|Resolve |Classify |Decide |Require |Record |"
+                    r"Defer expensive tests)")
+
+
+def _time(value: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")) if value else None
+    except ValueError:
+        return None
+
+
+def _seconds(start: Any, end: Any) -> float:
+    a, b = _time(start), _time(end)
+    return max(0.0, (b - a).total_seconds()) if a and b else 0.0
+
+
+def phase_of(step: str) -> str:
+    if _TEARDOWN.match(step):
+        return "teardown"
+    if _INSTALL.match(step):
+        return "install"
+    if _SETUP.match(step):
+        return "setup"
+    return "work"
+
+
+def attempt_jobs(jobs: Sequence[Mapping[str, Any]], attempt: int) -> list[Mapping[str, Any]]:
+    """The jobs one attempt ran itself: a re-run relists kept jobs with their old times."""
+    seen: set[tuple[str, str, str]] = set()
+    own: list[Mapping[str, Any]] = []
+    for number in range(1, attempt + 1):
+        listed = [job for job in jobs if int(job.get("run_attempt") or 1) == number]
+        keys = {(str(job.get("name")), str(job.get("started_at")), str(job.get("completed_at"))) for job in listed}
+        if number == attempt:
+            own = [job for job in listed
+                   if (str(job.get("name")), str(job.get("started_at")), str(job.get("completed_at"))) not in seen]
+        seen |= keys
+    return own
+
+
+def ran(job: Mapping[str, Any]) -> bool:
+    return job.get("conclusion") not in (None, "skipped") and bool(job.get("started_at"))
+
+
+def job_phases(job: Mapping[str, Any]) -> dict[str, float]:
+    phases = {name: 0.0 for name in PHASES}
+    if not ran(job):
+        return phases
+    phases["queue"] = _seconds(job.get("created_at"), job.get("started_at"))
+    steps = job.get("steps") or []
+    for step in steps:
+        phases[phase_of(str(step.get("name", "")))] += _seconds(step.get("started_at"), step.get("completed_at"))
+    total = _seconds(job.get("started_at"), job.get("completed_at"))
+    # Runner boot before the first step counts as setup.
+    phases["setup"] += max(0.0, total - sum(phases[name] for name in PHASES if name != "queue"))
+    return phases
+
+
+def family(name: str) -> str:
+    return review_gate.job_family(name)
+
+
+def shard_spread(jobs: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Per matrix family: shard count, slowest and median duration, their ratio, the slowest shard."""
+    shards: dict[str, list[tuple[float, str]]] = {}
+    for job in jobs:
+        name = str(job.get("name", ""))
+        if not ran(job) or not re.search(r"\(\d+/\d+\)$", name):
+            continue
+        shards.setdefault(family(name), []).append(
+            (_seconds(job.get("started_at"), job.get("completed_at")), name[len(family(name)):].strip(" ()")))
+    found = {}
+    for name, values in shards.items():
+        if len(values) < 2:
+            continue
+        median = statistics.median(value for value, _ in values)
+        slowest, label = max(values)
+        found[name] = {"shards": len(values), "max": slowest, "median": median,
+                       "ratio": slowest / median if median else None, "slowest": label}
+    return found
+
+
+def execution_kind(workflow: str, run: Mapping[str, Any], jobs: Sequence[Mapping[str, Any]], scope: str) -> str:
+    """What the run's latest attempt did. ``scope`` is ``scheduled_report.run_scope`` of the run."""
+    if run.get("status") != "completed":
+        return "incomplete"
+    attempt = int(run.get("run_attempt") or 1)
+    own = attempt_jobs(jobs, attempt)
+    conclusion = run.get("conclusion")
+    if conclusion == "cancelled":
+        return "cancelled"
+    failed = [job for job in own if job.get("conclusion") not in (None, "success", "skipped", "neutral")]
+    if failed and all(job.get("conclusion") == "failure"
+                      and [step.get("name") for step in job.get("steps") or []
+                           if step.get("conclusion") not in (None, "success", "skipped", "neutral")]
+                      == [review_gate.DEFER_STEP] for job in failed):
+        return "deferred"
+    if conclusion in ("failure", "timed_out", "startup_failure"):
+        return "failed"
+    if conclusion != "success":
+        return "other"
+    if scope == "nightly-unit":
+        return "nightly-unit"
+    marks = review_gate.scope_marks([dict(job) for job in own])
+    if review_gate.SCOPE_STEP in marks or review_gate.UNIT_DOCS_STEP in marks:
+        return "docs-only"
+    if review_gate.AFFECTED_STEP in marks:
+        return "affected"
+    families = {family(str(job.get("name"))) for job in own if ran(job)}
+    if scope == "smoke" or (PACKAGED_SMOKE in families and PACKAGED_FULL not in families):
+        return "smoke"
+    if not any(ran(job) and family(str(job.get("name"))) not in review_gate.KEPT_JOBS for job in own):
+        return "skipped"
+    return "full"
+
+
+@dataclass(frozen=True)
+class RunTiming:
+    workflow: str
+    run_id: int
+    head_sha: str
+    master: bool
+    kind: str
+    created: str
+    wall: float | None
+    runner: float
+    phases: dict[str, float]
+    shards: dict[str, dict[str, Any]]
+    attempts: int
+    rerun: float
+    control: float = 0.0
+    jobs: int = 0
+    records: tuple[dict[str, Any], ...] = ()
+
+
+def run_timing(workflow: str, run: Mapping[str, Any], jobs: Sequence[Mapping[str, Any]], *,
+               kind: str, master: bool) -> RunTiming:
+    attempt = int(run.get("run_attempt") or 1)
+    own = attempt_jobs(jobs, attempt)
+    every = [job for number in range(1, attempt + 1) for job in attempt_jobs(jobs, number)]
+    phases = {name: 0.0 for name in PHASES}
+    for job in own:
+        for name, value in job_phases(job).items():
+            phases[name] += value
+    ends = [_time(job.get("completed_at")) for job in own if ran(job)]
+    start = _time(run.get("run_started_at") or run.get("created_at"))
+    finished = max((end for end in ends if end), default=None)
+    wall = (finished - start).total_seconds() if start and finished and finished > start else None
+    runner = sum(_seconds(job.get("started_at"), job.get("completed_at")) for job in every if ran(job))
+    rerun = sum(_seconds(job.get("started_at"), job.get("completed_at"))
+                for number in range(2, attempt + 1) for job in attempt_jobs(jobs, number) if ran(job))
+    return RunTiming(workflow, int(run["id"]), str(run.get("head_sha") or ""), master, kind,
+                     str(run.get("created_at") or ""), wall, runner, phases, shard_spread(own), attempt, rerun,
+                     control=phases["setup"] + phases["install"], jobs=sum(1 for job in own if ran(job)))
+
+
+def with_records(timing: RunTiming, records: Sequence[dict[str, Any]]) -> RunTiming:
+    return RunTiming(**{**timing.__dict__, "records": tuple(records)})
+
+
+# --- metrics ---------------------------------------------------------------
+
+def suite_totals(records: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, float]]:
+    """Per suite: tests and seconds summed over a run's shards."""
+    totals: dict[str, dict[str, float]] = {}
+    for record in records:
+        entry = totals.setdefault(str(record["suite"]), {"tests": 0.0, "seconds": 0.0, "shards": 0.0})
+        entry["tests"] += float(record["tests"])
+        entry["seconds"] += float(record["seconds"])
+        entry["shards"] += 1
+    return totals
+
+
+def run_metrics(timing: RunTiming) -> dict[str, float]:
+    """One comparable run's metrics, keyed ``<workflow>:<metric>``."""
+    found: dict[str, float] = {}
+    key = timing.workflow
+    if timing.wall is not None:
+        found[f"{key}:wall"] = timing.wall
+    found[f"{key}:runner"] = timing.runner
+    for name in PHASES:
+        found[f"{key}:{name}"] = timing.phases[name]
+    found[f"{key}:control"] = timing.control
+    for name, spread in timing.shards.items():
+        if spread.get("ratio"):
+            found[f"{key}:shards:{name}"] = float(spread["ratio"])
+    for suite, totals in suite_totals(timing.records).items():
+        found[f"{key}:suite:{suite}:tests"] = totals["tests"]
+        if totals["tests"]:
+            found[f"{key}:suite:{suite}:ms_per_test"] = 1000 * totals["seconds"] / totals["tests"]
+    return found
+
+
+def collect(timings: Iterable[RunTiming]) -> dict[str, list[float]]:
+    samples: dict[str, list[float]] = {}
+    for timing in timings:
+        for metric, value in run_metrics(timing).items():
+            samples.setdefault(metric, []).append(value)
+    return samples
+
+
+def comparable(timings: Iterable[RunTiming]) -> list[RunTiming]:
+    """Master runs that ran the full gate and passed: the only runs compared with the reference."""
+    return [timing for timing in timings if timing.master and timing.kind == "full"]
+
+
+def judged(metric: str) -> bool:
+    """Counts are context. Queue time is the runner pool's. Setup and install make up the control,
+    which tells a slow runner from slow code, so they are context too."""
+    tail = metric.rsplit(":", 1)[-1]
+    return tail not in ("tests", "control", "queue", "setup", "install")
+
+
+@dataclass(frozen=True)
+class Verdicts:
+    current: dict[str, perf_signal.Stat]
+    assessments: dict[str, perf_signal.Assessment]
+
+
+def assess_week(samples: Mapping[str, Sequence[float]], reference: Mapping[str, perf_signal.Stat],
+                history: Mapping[str, Sequence[float]], expected: Iterable[str] = ()) -> Verdicts:
+    """Each judged metric's verdict. ``expected`` are metrics that must be present: absent is missing."""
+    current = {metric: stat for metric, values in samples.items() if (stat := perf_signal.Stat.of(values))}
+    assessments: dict[str, perf_signal.Assessment] = {}
+    for metric in sorted(set(samples) | set(reference) | set(expected)):
+        if not judged(metric):
+            continue
+        workflow, _, name = metric.partition(":")
+        control = None
+        if name in CONTROLLED or name.endswith(":ms_per_test"):
+            now, ref = current.get(f"{workflow}:control"), reference.get(f"{workflow}:control")
+            if now and ref and ref.median > 0:
+                control = now.median / ref.median
+        assessments[metric] = perf_signal.assess(current.get(metric), reference.get(metric),
+                                                 history.get(metric, ()), control=control)
+    return Verdicts(current, assessments)
+
+
+# --- state and reference ---------------------------------------------------
+
+def load_reference(path: Path = REFERENCE) -> tuple[dict[str, perf_signal.Stat], dict[str, Any]]:
+    """The accepted reference's metrics and its description; none when absent or unreadable."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if data.get("schema") != REFERENCE_SCHEMA:
+            return {}, {"note": "unknown reference schema"}
+        metrics = {str(name): perf_signal.Stat.from_json(stat) for name, stat in data["metrics"].items()}
+    except FileNotFoundError:
+        return {}, {"note": "no reference file"}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return {}, {"note": "unreadable reference file"}
+    return metrics, {key: value for key, value in data.items() if key != "metrics"}
+
+
+def build_reference(timings: Iterable[RunTiming], *, since: str, until: str, note: str = "") -> dict[str, Any]:
+    chosen = comparable(timings)
+    samples = collect(chosen)
+    runs: dict[str, list[int]] = {}
+    for timing in chosen:
+        runs.setdefault(timing.workflow, []).append(timing.run_id)
+    return {
+        "schema": REFERENCE_SCHEMA,
+        "accepted": datetime.now(UTC).strftime("%Y-%m-%d"),
+        "window": {"since": since, "until": until},
+        "configuration": "master full-gate runs that passed (workflow_dispatch by master-ci.yml); "
+                         "GitHub-hosted ubuntu runners as each workflow names them",
+        "note": note,
+        "runs": {workflow: sorted(ids) for workflow, ids in sorted(runs.items())},
+        "shas": sorted({timing.head_sha[:12] for timing in chosen}),
+        "metrics": {metric: stat.to_json() for metric, values in sorted(samples.items())
+                    if (stat := perf_signal.Stat.of(values))},
+    }
+
+
+def read_state(data: Any) -> tuple[dict[str, list[float]], dict[str, int]]:
+    """History and finding counts from the report's state block; anything malformed starts over."""
+    try:
+        history = {str(metric): [float(value) for value in values][-HISTORY:]
+                   for metric, values in (data or {}).get("h", {}).items()}
+        counts = {str(metric): int(value) for metric, value in (data or {}).get("c", {}).items() if int(value) > 0}
+    except (ValueError, TypeError, AttributeError):
+        return {}, {}
+    return history, counts
+
+
+def next_state(history: Mapping[str, Sequence[float]], current: Mapping[str, perf_signal.Stat],
+               counts: Mapping[str, int]) -> dict[str, Any]:
+    merged = {metric: list(values) for metric, values in history.items()}
+    for metric, stat in current.items():
+        merged.setdefault(metric, []).append(round(stat.median, 3))
+    return {"h": {metric: values[-HISTORY:] for metric, values in sorted(merged.items())},
+            "c": dict(sorted(counts.items()))}
+
+
+# --- review-aware CI -------------------------------------------------------
+
+def review_attempts(workflow: str, run: Mapping[str, Any], jobs: Sequence[Mapping[str, Any]]) -> list[review_gate.Attempt]:
+    """``review_gate.Attempt`` rows from a run's already-read jobs (``filter=all`` lists every attempt)."""
+    found = []
+    path = f".github/workflows/{workflow}"
+    prs = run.get("pull_requests") or []
+    for number in range(1, int(run.get("run_attempt") or 1) + 1):
+        own = [dict(job) for job in attempt_jobs(jobs, number)]
+        starts = [t for t in (_time(job.get("started_at")) for job in own) if t]
+        ends = [t for t in (_time(job.get("completed_at")) for job in own) if t]
+        gate = [job for job in own if job.get("name") == review_gate.GATE_JOB]
+        found.append(review_gate.Attempt(
+            workflow=path, run_id=int(run["id"]), pr=prs[0].get("number") if prs else None,
+            head_sha=str(run.get("head_sha") or ""), attempt=number,
+            created=_time(run.get("created_at")) or datetime.now(UTC),
+            started=min(starts) if starts else None, finished=max(ends) if ends else None,
+            conclusion=run.get("conclusion") if number == int(run.get("run_attempt") or 1) else None,
+            gate=review_gate.classify_attempt(own),
+            minutes=sum(review_gate.job_minutes(job) for job in own),
+            gate_minutes=sum(review_gate.job_minutes(job) for job in gate),
+            kept_minutes=sum(review_gate.job_minutes(job) for job in own
+                             if family(str(job.get("name"))) in review_gate.KEPT_JOBS),
+            executed=frozenset(family(str(job.get("name"))) for job in own if ran(job)),
+            skipped=frozenset(family(str(job.get("name"))) for job in own if job.get("conclusion") == "skipped"),
+            marks=review_gate.scope_marks(own),
+            failed_alone=review_gate.failed_beyond_deferral(own) is not None,
+        ))
+    return found
+
+
+# --- report ----------------------------------------------------------------
+
+@dataclass
+class WeekTiming:
+    workflow: str
+    sampled: list[RunTiming] = field(default_factory=list)
+    master: list[RunTiming] = field(default_factory=list)
+    # Master runs of the week (any result), and the runner-minutes they used.
+    master_runs: int = 0
+    master_minutes: float = 0.0
+    missing_records: int = 0
+    notes: list[str] = field(default_factory=list)
+
+
+def _m(seconds: float | None) -> str:
+    return "-" if seconds is None else f"{seconds / 60:,.1f}"
+
+
+def _median(values: Iterable[float | None]) -> float | None:
+    found = [value for value in values if value is not None]
+    return statistics.median(found) if found else None
+
+
+def _short(metric: str) -> str:
+    return metric.replace(".yml", "")
+
+
+def kind_rows(weeks: Sequence[WeekTiming]) -> list[str]:
+    shown = [kind for kind in KINDS if any(timing.kind == kind for week in weeks for timing in week.sampled)]
+    lines = [f"| Workflow (sampled runs) | {' | '.join(shown)} | Full: wall min | Full: runner-min | Reruns |",
+             "| --- |" + " ---: |" * (len(shown) + 3)]
+    for week in weeks:
+        counts = [sum(1 for timing in week.sampled if timing.kind == kind) for kind in shown]
+        full = [timing for timing in week.sampled if timing.kind == "full"]
+        reruns = sum(1 for timing in week.sampled if timing.attempts > 1)
+        lines.append(f"| {week.workflow} | {' | '.join(map(str, counts))} | "
+                     f"{_m(_median(timing.wall for timing in full))} | "
+                     f"{_m(_median(timing.runner for timing in full))} | {reruns} |")
+    return lines
+
+
+def phase_rows(weeks: Sequence[WeekTiming]) -> list[str]:
+    lines = ["| Workflow (master full runs) | Runs | Wall | Runner | " + " | ".join(p.capitalize() for p in PHASES)
+             + " | Slowest shard / median |", "| --- |" + " ---: |" * (len(PHASES) + 4)]
+    for week in weeks:
+        chosen = comparable(week.master)
+        if not chosen:
+            lines.append(f"| {week.workflow} | 0 | missing |" + " - |" * (len(PHASES) + 2))
+            continue
+        spreads = []
+        for name in sorted({name for timing in chosen for name in timing.shards}):
+            ratio = _median(timing.shards[name]["ratio"] for timing in chosen if name in timing.shards)
+            if ratio:
+                spreads.append(f"{name} {ratio:.2f}")
+        phases = [_m(_median(timing.phases[p] for timing in chosen)) for p in PHASES]
+        lines.append(f"| {week.workflow} | {len(chosen)} | {_m(_median(t.wall for t in chosen))} | "
+                     f"{_m(_median(t.runner for t in chosen))} | {' | '.join(phases)} | {'; '.join(spreads) or '-'} |")
+    return lines
+
+
+def suite_rows(weeks: Sequence[WeekTiming], reference: Mapping[str, perf_signal.Stat]) -> list[str]:
+    lines = ["| Suite | Runs | Tests (ref) | Seconds | ms per test (ref) |", "| --- | ---: | ---: | ---: | ---: |"]
+    tops: dict[str, dict[str, list[float]]] = {"modules": {}, "cases": {}}
+    for week in weeks:
+        chosen = [timing for timing in comparable(week.master) if timing.records]
+        suites = sorted({record["suite"] for timing in chosen for record in timing.records})
+        for suite in suites:
+            per_run = [suite_totals(timing.records)[suite] for timing in chosen if suite in suite_totals(timing.records)]
+            tests = _median(entry["tests"] for entry in per_run)
+            seconds = _median(entry["seconds"] for entry in per_run)
+            per_test = _median(1000 * entry["seconds"] / entry["tests"] for entry in per_run if entry["tests"])
+            ref_tests = reference.get(f"{week.workflow}:suite:{suite}:tests")
+            ref_ms = reference.get(f"{week.workflow}:suite:{suite}:ms_per_test")
+            lines.append(f"| {_short(week.workflow)} {suite} | {len(per_run)} | "
+                         f"{tests:,.0f} ({'-' if ref_tests is None else f'{ref_tests.median:,.0f}'}) | "
+                         f"{0 if seconds is None else seconds:,.0f} | "
+                         f"{'-' if per_test is None else f'{per_test:,.0f}'} "
+                         f"({'-' if ref_ms is None else f'{ref_ms.median:,.0f}'}) |")
+        newest = max(chosen, key=lambda timing: timing.created, default=None)
+        for record in newest.records if newest else ():
+            for key in ("modules", "cases"):
+                for name, value in record[key]:
+                    tops[key].setdefault(f"{record['suite']} {name}", []).append(value)
+    if len(lines) == 2:
+        lines.append("| no timing records | - | - | - | - |")
+    for key, title in (("modules", "Slowest modules"), ("cases", "Slowest tests")):
+        ranked = sorted(((max(values), name) for name, values in tops[key].items()), reverse=True)[:8]
+        if ranked:
+            lines += ["", f"{title} (newest master run, seconds): "
+                      + "; ".join(f"`{_cell(name)}` {value:,.0f}" for value, name in ranked)]
+    return lines
+
+
+_UNSAFE = re.compile(r"[^A-Za-z0-9 _.,:;/@#+=()\[\]{}*~'!?$%&^-]")
+
+
+def _cell(text: str) -> str:
+    return _UNSAFE.sub("?", text)[:100]
+
+
+def contributor_rows(weeks: Sequence[WeekTiming], runs: Mapping[str, int]) -> list[str]:
+    """Runner-minutes per job family, scaled from each workflow's sample to its week of runs."""
+    minutes: dict[str, float] = {}
+    for week in weeks:
+        if not week.sampled:
+            continue
+        scale = runs.get(week.workflow, len(week.sampled)) / len(week.sampled)
+        for timing in week.sampled:
+            for name, value in timing.phases.items():
+                if name != "queue":
+                    minutes[f"{week.workflow} {name}"] = minutes.get(f"{week.workflow} {name}", 0.0) + value * scale / 60
+    total = sum(minutes.values())
+    ranked = sorted(minutes.items(), key=lambda item: -item[1])[:8]
+    if not ranked or not total:
+        return []
+    return ["Largest runner-minute contributors (est. per week): "
+            + "; ".join(f"{_short(name)} {value:,.0f} ({value / total:.0%})" for name, value in ranked)]
+
+
+def review_line(summary: Mapping[str, Any] | None, read_runs: int) -> list[str]:
+    if not summary or not summary.get("attempts"):
+        return ["Review-aware CI: no pull request run of a gated workflow was read."]
+    def value(key: str) -> str:
+        found = summary.get(key)
+        return "unknown" if found is None else str(found)
+    return [f"Review-aware CI (from {read_runs} read pull request runs): {value('deferred')} deferred attempts, "
+            f"{value('superseded_deferred_runs')} runs avoided, est. {value('estimated_saved_runner_minutes')} "
+            f"runner-min saved, gate overhead {value('gate_overhead_minutes')} min, "
+            f"median resume wait {value('median_resume_wait_minutes')} min, "
+            f"{value('deferred_again_after_resume')} deferred again after a resume."]
+
+
+def packaged_line(week: WeekTiming | None, escapes: Sequence[str]) -> list[str]:
+    if week is None:
+        return []
+    prs = [timing for timing in week.sampled if not timing.master]
+    smoke = sum(1 for timing in prs if timing.kind == "smoke")
+    full = sum(1 for timing in prs if timing.kind == "full")
+    line = (f"Packaged E2E (sampled pull request runs): {smoke} smoke, {full} full, "
+            f"{sum(1 for timing in prs if timing.kind == 'docs-only')} docs-only. ")
+    line += (f"Master full packaged runs that failed (possible smoke escapes): {', '.join(escapes)}."
+             if escapes else "No master full packaged run failed this week.")
+    return [line]
+
+
+def nightly_line(weeks: Sequence[WeekTiming]) -> list[str]:
+    parts = [f"{_short(week.workflow)} {week.master_runs} runs {week.master_minutes:,.0f} min"
+             for week in weeks if week.master_runs]
+    total = sum(week.master_minutes for week in weeks)
+    if not parts:
+        return ["Master (nightly) validation: no master run this week."]
+    return [f"Master (nightly) validation, coverage included: {total:,.0f} runner-min. " + "; ".join(parts) + "."]
+
+
+def finding_rows(findings: Sequence[perf_signal.Finding], verdicts: Verdicts,
+                 reference: Mapping[str, perf_signal.Stat]) -> list[str]:
+    lines = ["| Stage | Metric | Now | Reference | Change | Band | Note |", "| --- | --- | ---: | ---: | ---: | ---: | --- |"]
+    order = {perf_signal.CONFIRMED: 0, perf_signal.PERSISTENT: 1, perf_signal.SUSPECTED: 2,
+             perf_signal.UNVERIFIED: 3, perf_signal.RESOLVED: 4}
+    for finding in sorted(findings, key=lambda f: (order.get(f.stage, 9), f.metric)):
+        now, ref, verdict = verdicts.current.get(finding.metric), reference.get(finding.metric), finding.assessment
+        change = "-" if verdict.ratio is None else f"{verdict.ratio - 1:+.0%}"
+        band = "-" if verdict.band is None else f"±{verdict.band:.0%}"
+        lines.append(f"| {finding.stage} ({verdict.status}) | `{_short(finding.metric)}` | "
+                     f"{'-' if now is None else f'{now.median:,.1f}'} | {'-' if ref is None else f'{ref.median:,.1f}'} | "
+                     f"{change} | {band} | {_cell(verdict.note) or '-'} |")
+    return lines if len(lines) > 2 else []
+
+
+def recommendations(weeks: Sequence[WeekTiming], findings: Sequence[perf_signal.Finding]) -> list[str]:
+    found: list[str] = []
+    for finding in findings:
+        if finding.stage in (perf_signal.CONFIRMED, perf_signal.PERSISTENT):
+            found.append(f"Investigate `{_short(finding.metric)}` with a same-runner A/B "
+                         "(docs/performance-monitoring.md).")
+    for week in weeks:
+        chosen = comparable(week.master)
+        for name in sorted({name for timing in chosen for name in timing.shards}):
+            ratio = _median(timing.shards[name]["ratio"] for timing in chosen if name in timing.shards)
+            if ratio and ratio >= SHARD_RATIO_HINT:
+                found.append(f"Rebalance `{name}` shards in {_short(week.workflow)}: the slowest shard is "
+                             f"{ratio - 1:.0%} above the median.")
+        jobs = [timing for timing in week.sampled if timing.kind == "full"]
+        queue = _median(timing.phases["queue"] / timing.jobs for timing in jobs if timing.jobs)
+        if queue and queue >= QUEUE_HINT_S:
+            found.append(f"{_short(week.workflow)} jobs wait {queue:.0f} s for a runner (median of full runs).")
+        runner = sum(timing.runner for timing in jobs)
+        install = sum(timing.phases["install"] for timing in jobs)
+        if runner and install / runner >= INSTALL_SHARE_HINT:
+            found.append(f"{_short(week.workflow)} spends {install / runner:.0%} of full-run runner time installing.")
+    return found[:6]
+
+
+def render(weeks: Sequence[WeekTiming], verdicts: Verdicts, findings: Sequence[perf_signal.Finding],
+           reference: Mapping[str, perf_signal.Stat], reference_meta: Mapping[str, Any], runs: Mapping[str, int],
+           review: Mapping[str, Any] | None, review_runs: int, escapes: Sequence[str]) -> list[str]:
+    accepted = reference_meta.get("accepted") or reference_meta.get("note") or "none"
+    lines = ["", "#### CI timing", "",
+             f"Reference baseline: `scripts/ci/ci_perf_reference.json`, accepted {accepted}. "
+             "Only master full-gate runs that passed are compared with it.", "",
+             *kind_rows(weeks), "", *phase_rows(weeks), "", *suite_rows(weeks, reference), ""]
+    lines += contributor_rows(weeks, runs)
+    lines += ["", *review_line(review, review_runs), "",
+              *packaged_line(next((w for w in weeks if w.workflow == "e2e-classic-distribution-gate.yml"), None),
+                             escapes), "", *nightly_line(weeks)]
+    missing = [f"{_short(week.workflow)}: {week.missing_records} test jobs without a timing record"
+               for week in weeks if week.missing_records]
+    missing += [f"{_short(week.workflow)}: {note}" for week in weeks for note in week.notes]
+    if missing:
+        lines += ["", "Missing or unreliable measurements: " + "; ".join(missing) + "."]
+    rows = finding_rows(findings, verdicts, reference)
+    if rows:
+        lines += ["", *rows]
+    advice = recommendations(weeks, findings)
+    if advice:
+        lines += ["", "Recommendations:", *[f"- {item}" for item in advice]]
+    return lines
+
+
+# --- command line ----------------------------------------------------------
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    ref = sub.add_parser("reference", help="print a candidate reference from master runs since a date")
+    ref.add_argument("--since", required=True, help="ISO date: first day of the window")
+    ref.add_argument("--until", default=None, help="ISO date: end of the window (default now)")
+    ref.add_argument("--note", default="")
+    args = parser.parse_args(argv)
+    from scripts.ci import scheduled_report
+
+    repo = os.environ["GITHUB_REPOSITORY"]
+    client = scheduled_report.GitHubClient(os.environ["GITHUB_TOKEN"], repo,
+                                           os.environ.get("GITHUB_API_URL", "https://api.github.com"))
+    since = datetime.fromisoformat(args.since).replace(tzinfo=UTC)
+    until = datetime.fromisoformat(args.until).replace(tzinfo=UTC) if args.until else datetime.now(UTC)
+    timings = scheduled_report.master_timings(client, repo, since, until)
+    json.dump(build_reference(timings, since=since.strftime("%Y-%m-%d"), until=until.strftime("%Y-%m-%d"),
+                              note=args.note), sys.stdout, indent=1, sort_keys=True)
+    sys.stdout.write("\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

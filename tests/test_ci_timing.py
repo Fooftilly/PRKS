@@ -1,0 +1,380 @@
+"""CI timing in the weekly CI report (scripts/ci/ci_timing.py, timing_record.py, timed_unittest.py)."""
+
+from __future__ import annotations
+
+import io
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from scripts.ci import ci_timing, perf_signal, review_gate, timing_record, timed_unittest
+from scripts.ci import scheduled_report as report
+from tests.test_scheduled_report import BOT, FakeCI
+
+ROOT = Path(__file__).resolve().parents[1]
+REPO = "o/r"
+NOW = datetime(2026, 12, 14, 6, 0, tzinfo=UTC)
+
+
+def _stamp(at: datetime) -> str:
+    return at.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _job(job_id: int, name: str, start: datetime, steps: list[tuple[str, float]], *, queue: float = 5,
+         conclusion: str = "success", attempt: int = 1, failed_step: str | None = None) -> dict[str, Any]:
+    rows, at = [], start
+    for number, (step, seconds) in enumerate(steps, 1):
+        rows.append({"number": number, "name": step, "started_at": _stamp(at),
+                     "completed_at": _stamp(at + timedelta(seconds=seconds)),
+                     "conclusion": "failure" if step == failed_step else "success"})
+        at += timedelta(seconds=seconds)
+    return {"id": job_id, "name": name, "created_at": _stamp(start - timedelta(seconds=queue)),
+            "started_at": _stamp(start), "completed_at": _stamp(at), "conclusion": conclusion,
+            "run_attempt": attempt, "steps": rows}
+
+
+def _e2e_jobs(run_id: int, start: datetime, *, work: float, setup: float = 10, install: float = 30,
+              shards: tuple[float, ...] = (1.0, 1.0)) -> list[dict[str, Any]]:
+    jobs = [_job(run_id * 10, "E2E plan", start, [("Set up job", 2), ("Decide E2E gate mode", 3)])]
+    for index, weight in enumerate(shards, 1):
+        jobs.append(_job(run_id * 10 + index, f"E2E ({index}/{len(shards)})", start + timedelta(seconds=10), [
+            ("Set up job", setup), ("Install runtime and E2E dependencies", install),
+            ("Run E2E selection shard", work * weight), ("Post Checkout repository", 2), ("Complete job", 1)]))
+    return jobs
+
+
+def _master(run_id: int, hours: float, now: datetime = NOW) -> dict[str, Any]:
+    created = now - timedelta(hours=hours)
+    return {"id": run_id, "status": "completed", "conclusion": "success", "head_branch": "master",
+            "head_sha": f"{run_id:040x}", "created_at": _stamp(created), "run_started_at": _stamp(created),
+            "run_attempt": 1, "event": "workflow_dispatch", "head_repository": {"full_name": REPO},
+            "pull_requests": []}
+
+
+def _record(suite: str, tests: int, seconds: float) -> dict[str, Any]:
+    message = json.dumps(timing_record.record(suite, tests=tests, seconds=seconds,
+                                              modules={"tests.e2e.test_slow": seconds / 2},
+                                              cases={"tests.e2e.test_slow.Case.test_one": seconds / 4}))
+    return {"title": timing_record.TITLE, "message": message, "annotation_level": "notice"}
+
+
+class WeekCI(FakeCI):
+    """Three master E2E runs a week, each with two shard jobs that wrote a timing record."""
+
+    def week(self, now: datetime, *, work: float, setup: float = 10, install: float = 30,
+             records: bool = True, first_id: int = 100) -> None:
+        self.runs = {workflow: [] for workflow in report.CI_WORKFLOWS}
+        self.run_jobs, self.annotations = {}, {}
+        for offset, run_id in enumerate(range(first_id, first_id + 3)):
+            start = now - timedelta(hours=10 + offset * 24)
+            self.runs["e2e-gate.yml"].append(_master(run_id, 10 + offset * 24, now))
+            self.run_jobs[run_id] = _e2e_jobs(run_id, start, work=work, setup=setup, install=install)
+            for job in self.run_jobs[run_id]:
+                if job["name"].startswith("E2E ("):
+                    self.annotations[job["id"]] = [_record("e2e", 400, work)] if records else []
+
+    def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+        if re.fullmatch(r"check-runs/\d+/annotations", path.split("?", 1)[0]):
+            self.calls.append((method, "annotations"))
+        return super().request(method, path, body)
+
+
+def _reference(path: Path, work: float = 300.0) -> None:
+    timings = []
+    for run_id, offset in ((1, 0.0), (2, 6.0), (3, -6.0), (4, 3.0), (5, -3.0)):
+        start = NOW - timedelta(days=30)
+        run = _master(run_id, 24 * 30)
+        jobs = _e2e_jobs(run_id, start, work=work + offset)
+        timed = ci_timing.run_timing("e2e-gate.yml", run, jobs, kind="full", master=True)
+        timings.append(ci_timing.with_records(timed, timing_record.parse([_record("e2e", 400, work + offset)] * 2)))
+    path.write_text(json.dumps(ci_timing.build_reference(timings, since="2026-11-01", until="2026-11-08")))
+
+
+class PhaseTests(unittest.TestCase):
+    def test_steps_fall_into_phases_and_runner_boot_is_setup(self):
+        start = NOW
+        job = _job(1, "E2E (1/2)", start, [("Set up job", 4), ("Checkout repository", 2),
+                                            ("Install runtime and E2E dependencies", 30),
+                                            ("Run E2E selection shard", 300), ("Upload shard failure log", 1),
+                                            ("Post Checkout repository", 1), ("Complete job", 1)], queue=12)
+        job["completed_at"] = _stamp(start + timedelta(seconds=345))
+        phases = ci_timing.job_phases(job)
+        self.assertEqual(phases, {"queue": 12, "setup": 12, "install": 30, "work": 300, "teardown": 3})
+
+    def test_a_rerun_does_not_count_the_jobs_it_kept(self):
+        first = _job(1, "E2E (1/2)", NOW, [("Run E2E selection shard", 60)])
+        failed = _job(2, "E2E (2/2)", NOW, [("Run E2E selection shard", 60)], conclusion="failure")
+        kept = dict(first, id=3, run_attempt=2)
+        retried = _job(4, "E2E (2/2)", NOW + timedelta(minutes=5), [("Run E2E selection shard", 90)], attempt=2)
+        jobs = [first, failed, kept, retried]
+        self.assertEqual([job["id"] for job in ci_timing.attempt_jobs(jobs, 2)], [4])
+        run = dict(_master(9, 1), run_attempt=2)
+        timed = ci_timing.run_timing("e2e-gate.yml", run, jobs, kind="full", master=True)
+        self.assertEqual((timed.runner, timed.rerun, timed.attempts), (210, 90, 2))
+
+    def test_shard_spread_names_the_slowest_shard(self):
+        jobs = _e2e_jobs(1, NOW, work=100, shards=(1.0, 1.5, 1.0))
+        spread = ci_timing.shard_spread(jobs)["E2E"]
+        self.assertEqual((spread["shards"], spread["slowest"]), (3, "2/3"))
+        self.assertAlmostEqual(spread["ratio"], 193 / 143)
+
+
+class KindTests(unittest.TestCase):
+    def _kind(self, jobs, *, conclusion="success", scope="full", workflow="e2e-gate.yml", status="completed"):
+        run = dict(_master(1, 1), conclusion=conclusion, status=status)
+        return ci_timing.execution_kind(workflow, run, jobs, scope)
+
+    def test_each_kind(self):
+        full = _e2e_jobs(1, NOW, work=10)
+        self.assertEqual(self._kind(full), "full")
+        self.assertEqual(self._kind(full, status="in_progress"), "incomplete")
+        self.assertEqual(self._kind(full, conclusion="cancelled"), "cancelled")
+        self.assertEqual(self._kind(full, conclusion="failure"), "failed")
+        self.assertEqual(self._kind(full, scope="smoke"), "smoke")
+        smoke = [_job(9, "Packaged E2E plan", NOW, [("Decide the packaged test set", 1)]),
+                 _job(8, "Packaged classic smoke", NOW, [("Run", 60)]),
+                 dict(_job(7, "Packaged classic bundles (1/8)", NOW, []), conclusion="skipped")]
+        self.assertEqual(self._kind(smoke, scope="pull-request", workflow="e2e-classic-distribution-gate.yml"),
+                         "smoke")
+        self.assertEqual(self._kind(full, scope="nightly-unit", workflow="test-gate.yml"), "nightly-unit")
+        affected = full + [_job(9, "E2E plan", NOW, [(review_gate.AFFECTED_STEP, 1)])]
+        self.assertEqual(self._kind(affected), "affected")
+        docs = [_job(9, "Deployment scope", NOW, [(review_gate.SCOPE_STEP, 1)])]
+        self.assertEqual(self._kind(docs, workflow="deployment-validation.yml"), "docs-only")
+        deferred = [_job(9, "E2E (1/2)", NOW, [(review_gate.DEFER_STEP, 1)], conclusion="failure",
+                         failed_step=review_gate.DEFER_STEP)]
+        self.assertEqual(self._kind(deferred, conclusion="failure"), "deferred")
+        skipped = [dict(_job(9, "E2E (1/2)", NOW, []), conclusion="skipped"),
+                   _job(8, "E2E plan", NOW, [("Decide E2E gate mode", 1)])]
+        self.assertEqual(self._kind(skipped), "skipped")
+
+
+class TimingRecordTests(unittest.TestCase):
+    ENV = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch"}
+
+    def test_a_record_round_trips_through_an_annotation(self):
+        out = io.StringIO()
+        timing_record.emit("pg", tests=12, seconds=3.456, modules={"tests.pg.test_a": 2.0},
+                           cases={"tests.pg.test_a.C.test_%\n": 1.5}, shard="2/4", stream=out, environ=self.ENV)
+        line = out.getvalue()
+        self.assertTrue(line.startswith("::notice title=PRKS timing record::"))
+        self.assertEqual(line.count("\n"), 1)
+        message = line.split("::", 2)[2].rstrip("\n").replace("%0A", "\n").replace("%0D", "\r").replace("%25", "%")
+        (parsed,) = timing_record.parse([{"title": timing_record.TITLE, "message": message}])
+        self.assertEqual((parsed["suite"], parsed["tests"], parsed["seconds"], parsed["shard"]), ("pg", 12, 3.46, "2/4"))
+        self.assertEqual(parsed["cases"], [("tests.pg.test_a.C.test_%\n", 1.5)])
+
+    def test_pull_requests_and_local_runs_write_nothing(self):
+        for environ in ({}, {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "pull_request"}):
+            out = io.StringIO()
+            timing_record.emit("unit", tests=1, seconds=1, stream=out, environ=environ)
+            self.assertEqual(out.getvalue(), "")
+
+    def test_malformed_or_foreign_annotations_are_left_out(self):
+        good = {"title": timing_record.TITLE, "message": json.dumps(timing_record.record("e2e", tests=1, seconds=1))}
+        rows = [{"title": "Master CI workflow", "message": "x"}, {"title": timing_record.TITLE, "message": "{"},
+                {"title": timing_record.TITLE, "message": json.dumps({"schema": "other"})},
+                {"title": timing_record.TITLE, "message": json.dumps({**json.loads(good["message"]), "tests": -1})},
+                good]
+        self.assertEqual(len(timing_record.parse(rows)), 1)
+
+    def test_modules_come_from_test_ids(self):
+        self.assertEqual(timing_record.by_module({"tests.e2e.test_a.C.test_x": 1, "tests.e2e.test_a.C.test_y": 2,
+                                                  "tests.e2e.test_b.C.test_z": 4}),
+                         {"tests.e2e.test_a": 3, "tests.e2e.test_b": 4})
+
+    def test_the_unittest_wrapper_keeps_unittest_exit_codes(self):
+        self.assertEqual(timed_unittest.case_seconds([("test_x (tests.pg.test_a.C.test_x)", 1.0)]),
+                         {"tests.pg.test_a.C.test_x": 1.0})
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "test_pass.py").write_text("import unittest\nclass T(unittest.TestCase):\n"
+                                                 "    def test_ok(self): pass\n")
+            Path(tmp, "test_fail.py").write_text("import unittest\nclass T(unittest.TestCase):\n"
+                                                 "    def test_bad(self): self.fail()\n")
+            run = lambda *args: subprocess.run(  # noqa: E731
+                [sys.executable, "-m", "scripts.ci.timed_unittest", *args], cwd=ROOT, capture_output=True,
+                text=True, env={"PYTHONPATH": f"{ROOT}:{tmp}", "GITHUB_ACTIONS": "true",
+                                "GITHUB_EVENT_NAME": "schedule", "PATH": "/usr/bin:/bin"}).returncode
+            self.assertEqual(run("test_pass"), 0)
+            self.assertEqual(run("test_fail"), 1)
+            self.assertEqual(run("discover", "-s", tmp, "-p", "nothing_*.py"), 5)
+            out = subprocess.run([sys.executable, "-m", "scripts.ci.timed_unittest", "-v", "test_pass"], cwd=ROOT,
+                                 capture_output=True, text=True,
+                                 env={"PYTHONPATH": f"{ROOT}:{tmp}", "GITHUB_ACTIONS": "true",
+                                      "GITHUB_EVENT_NAME": "schedule", "PATH": "/usr/bin:/bin"})
+            self.assertIn("test_ok (test_pass.T.test_ok) ... ok", out.stderr)
+            self.assertIn('"suite":"pg"', out.stdout)
+            self.assertIn('"tests":1', out.stdout)
+
+    def test_the_postgresql_wrapper_runs_tests_through_the_timed_runner(self):
+        script = (ROOT / "scripts" / "test-postgres").read_text()
+        self.assertNotIn("-m unittest", script)
+        self.assertEqual(script.count("-m scripts.ci.timed_unittest"), 3)
+
+
+class ReferenceTests(unittest.TestCase):
+    def test_only_master_full_runs_make_a_reference(self):
+        run = _master(1, 1)
+        jobs = _e2e_jobs(1, NOW, work=100)
+        full = ci_timing.run_timing("e2e-gate.yml", run, jobs, kind="full", master=True)
+        pull = ci_timing.run_timing("e2e-gate.yml", dict(run, id=2), jobs, kind="full", master=False)
+        smoke = ci_timing.run_timing("e2e-gate.yml", dict(run, id=3), jobs, kind="affected", master=True)
+        built = ci_timing.build_reference([full, pull, smoke], since="a", until="b")
+        self.assertEqual(built["runs"], {"e2e-gate.yml": [1]})
+        self.assertEqual(built["metrics"]["e2e-gate.yml:work"]["median"], 200)
+
+    def test_an_unreadable_reference_is_no_reference(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "ref.json")
+            self.assertEqual(ci_timing.load_reference(path)[0], {})
+            path.write_text("{")
+            self.assertEqual(ci_timing.load_reference(path)[1]["note"], "unreadable reference file")
+            path.write_text(json.dumps({"schema": ci_timing.REFERENCE_SCHEMA, "metrics": {"a:wall": {"n": 0}}}))
+            self.assertEqual(ci_timing.load_reference(path)[0], {})
+
+    def test_the_checked_in_reference_loads(self):
+        metrics, meta = ci_timing.load_reference()
+        self.assertTrue(metrics)
+        self.assertTrue(all(name.split(":", 1)[0] in report.CI_WORKFLOWS for name in metrics))
+        self.assertIn("runs", meta)
+
+    def test_counts_controls_and_queue_are_context_not_findings(self):
+        self.assertFalse(ci_timing.judged("e2e-gate.yml:suite:e2e:tests"))
+        self.assertFalse(ci_timing.judged("e2e-gate.yml:control"))
+        self.assertFalse(ci_timing.judged("e2e-gate.yml:queue"))
+        self.assertFalse(ci_timing.judged("e2e-gate.yml:install"))
+        self.assertTrue(ci_timing.judged("e2e-gate.yml:suite:e2e:ms_per_test"))
+
+    def test_more_tests_at_the_same_cost_per_test_is_not_a_regression(self):
+        stat = perf_signal.Stat.of([750, 760, 740])
+        assert stat is not None
+        reference = {"w:suite:e2e:ms_per_test": stat}
+        samples = {"w:suite:e2e:tests": [800, 800, 800], "w:suite:e2e:ms_per_test": [752, 748, 755]}
+        verdicts = ci_timing.assess_week(samples, reference, {})
+        self.assertEqual(verdicts.assessments["w:suite:e2e:ms_per_test"].status, perf_signal.OK)
+        self.assertNotIn("w:suite:e2e:tests", verdicts.assessments)
+
+
+class ReportFlowTests(unittest.TestCase):
+    """The weekly report end to end, on planted weeks of master runs."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.reference = Path(tmp.name, "reference.json")
+        _reference(self.reference)
+        self.gh = WeekCI()
+
+    def _report(self, week: int) -> str:
+        return report.report_ci(self.gh, f"https://github.com/o/r/actions/runs/{week}", "https://github.com", REPO,
+                                now=NOW + timedelta(days=7 * week), reference_path=self.reference)
+
+    def _sticky(self) -> str:
+        (issue,) = self.gh.issues.values()
+        return next(body for body in self.gh.bodies(issue["number"]) if body.startswith("<!-- ci-report -->"))
+
+    def _notices(self) -> list[str]:
+        (issue,) = self.gh.issues.values()
+        return [body for body in self.gh.bodies(issue["number"]) if body.startswith("**CI report:")]
+
+    def _week(self, week: int, **kwargs: Any) -> str:
+        self.gh.week(NOW + timedelta(days=7 * week), first_id=100 + 10 * week, **kwargs)
+        return self._report(week)
+
+    def test_a_planted_slowdown_is_suspected_then_notified_once_then_persistent(self):
+        self._week(0, work=300)
+        self.assertIn("| e2e-gate.yml | 3 | 5.9 |", self._sticky())
+        self.assertNotIn("suspected", self._sticky())
+        self._week(1, work=450)
+        self.assertIn("suspected (regressed)", self._sticky())
+        self.assertEqual(self._notices(), [])
+        self._week(2, work=450)
+        self.assertIn("confirmed (regressed)", self._sticky())
+        (notice,) = self._notices()
+        self.assertIn("confirmed slowdown | e2e-gate.yml:work", notice)
+        self._week(3, work=450)
+        self.assertIn("persistent (regressed)", self._sticky())
+        self.assertEqual(len(self._notices()), 1)
+
+    def test_a_repeated_report_after_a_failed_edit_posts_no_second_notice(self):
+        self._week(0, work=300)
+        self._week(1, work=450)
+        before = self._sticky()
+        self._week(2, work=450)
+        self.assertEqual(len(self._notices()), 1)
+        # The notice landed but the standing comment kept last week's state.
+        (comment_id,) = [cid for cid, c in self.gh.comments.items() if c["body"] == self._sticky()]
+        self.gh.comments[comment_id]["body"] = before
+        self._week(2, work=450)
+        self.assertEqual(len(self._notices()), 1)
+
+    def test_a_slower_runner_is_infrastructure_and_never_notifies(self):
+        self._week(0, work=300)
+        for week in (1, 2, 3):
+            self._week(week, work=450, setup=15, install=45)
+            self.assertNotIn("(regressed)", self._sticky())
+        self.assertEqual(self._notices(), [])
+
+    def test_a_week_without_measurements_is_missing_not_a_pass(self):
+        self._week(0, work=300)
+        self._week(1, work=450)
+        self.gh.runs = {workflow: [] for workflow in report.CI_WORKFLOWS}
+        self._report(2)
+        body = self._sticky()
+        self.assertIn("unverified (missing)", body)
+        self.assertIn("Not measured this week", body)
+        self.assertIn("| e2e-gate.yml | 0 | missing |", body)
+        self.assertEqual(self._notices(), [])
+        # The suspicion was kept, not cleared: the next bad week confirms it.
+        self._week(3, work=450)
+        self.assertEqual(len(self._notices()), 1)
+
+    def test_test_jobs_without_a_record_are_reported_missing(self):
+        self._week(0, work=300, records=False)
+        self.assertIn("6 test jobs without a timing record", self._sticky())
+
+    def test_the_state_keeps_a_bounded_history(self):
+        for week in range(ci_timing.HISTORY + 3):
+            self._week(week, work=300)
+        state = report.ci_state(self._sticky())
+        assert state is not None
+        self.assertEqual(len(state["perf"]["h"]["e2e-gate.yml:work"]), ci_timing.HISTORY)
+
+    def test_record_reads_stay_inside_the_budget(self):
+        self._week(0, work=300)
+        reads = sum(1 for call in self.gh.calls if call == ("GET", "annotations"))
+        self.assertLessEqual(reads, ci_timing.RECORD_READS * len(report.CI_WORKFLOWS))
+        self.assertEqual(reads, 6)
+
+
+class ReviewAttemptTests(unittest.TestCase):
+    def test_review_attempts_read_from_the_jobs_list_match_the_review_report(self):
+        run = {"id": 5, "run_attempt": 2, "conclusion": "success", "head_sha": "a", "created_at": _stamp(NOW),
+               "pull_requests": [{"number": 7}]}
+        gate1 = _job(1, review_gate.GATE_JOB, NOW, [(review_gate.DEFER_STEP, 1)], conclusion="failure",
+                     failed_step=review_gate.DEFER_STEP)
+        held = dict(_job(2, "E2E (1/2)", NOW, []), conclusion="skipped")
+        gate2 = _job(3, review_gate.GATE_JOB, NOW + timedelta(minutes=3), [("Decide", 1)], attempt=2)
+        tests = _job(4, "E2E (1/2)", NOW + timedelta(minutes=4), [("Run E2E selection shard", 120)], attempt=2)
+        attempts = ci_timing.review_attempts("e2e-gate.yml", run, [gate1, held, gate2, tests])
+        self.assertEqual([a.gate for a in attempts], ["deferred", "ran"])
+        summary = review_gate.summarize_attempts(attempts)
+        self.assertEqual(summary["deferred"], 1)
+        self.assertEqual(summary["median_resume_wait_minutes"], 3.0)
+
+
+class WorkflowTests(unittest.TestCase):
+    def test_the_weekly_report_may_read_check_run_annotations(self):
+        text = (ROOT / ".github" / "workflows" / "scheduled-report.yml").read_text()
+        job = text.split("  ci-report:", 1)[1]
+        self.assertIn("checks: read", job)
+
+
+if __name__ == "__main__":
+    unittest.main()

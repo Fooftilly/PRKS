@@ -1,0 +1,102 @@
+# Performance monitoring
+
+PRKS watches two kinds of performance:
+
+- **CI performance**: how long the gate workflows take and how many runner-minutes they use. The weekly CI report reads it from runs that already happened. It runs no test again.
+- **Application performance**: how fast PRKS answers on synthetic libraries of known size. The benchmark suite measures it on disposable PostgreSQL databases (see "Application benchmarks").
+
+All findings are advisory. No check is required and no threshold blocks a pull request. A blocking check needs the maintainer's approval and evidence that the check is reliable.
+
+## Shared rules
+
+`scripts/ci/perf_signal.py` judges every metric the same way.
+
+- A metric is a set of samples. The report uses the median and the median absolute deviation (MAD). It never compares single runs.
+- The report compares the current median with an **accepted reference**, not with last week. A slow creep cannot become the new normal.
+- The noise band is `max(15 %, 3 × 1.4826 × MAD / median)` of the reference. A change inside the band is noise.
+- A **control metric**, measured in the same runs, tells a slow runner from slow code. In CI the control is the setup and install time of the same jobs. In the benchmarks it is a fixed CPU and SQL calibration loop. When the control rose as much as the metric, the verdict is `infrastructure`, not `regressed`.
+- When both sides have at least 10 samples, the 90th percentile is judged too.
+- Four reports in a row that never improve and rise 10 % or more in total are `drifting`.
+- A missing, short (fewer than 3 samples), failed or reference-less measurement is `missing`, `insufficient` or `no-baseline`. It is never a pass.
+
+### Finding lifecycle
+
+| Stage | When | Notification |
+| --- | --- | --- |
+| suspected | First report with `regressed` or `drifting` | None |
+| confirmed | Second report in a row | One new issue comment |
+| persistent | Third and later reports | None |
+| unverified | A suspected or confirmed metric was not measured, or the runner was slow | None; the count is kept |
+| resolved | A measured report inside the band | None |
+
+A same-runner A/B (`perf_signal.same_runner_ab`) can also confirm a regression. It alternates baseline and candidate runs on one machine. It needs a ratio outside the band and more than half of the candidate samples above the baseline median.
+
+## CI performance
+
+The Monday CI report (`scripts/ci/scheduled_report.py ci`, issue "CI cost and failure report", label `ci-report`) has a "CI timing" section. `scripts/ci/ci_timing.py` builds it from data the report already reads.
+
+### What it shows
+
+- **Execution kind** of each sampled run: `full`, `affected`, `smoke`, `docs-only`, `deferred`, `cancelled`, `failed`, `incomplete`, `skipped`, `nightly-unit`, `other`. The median wall time and runner-minutes of `full` runs. Runs with re-runs.
+- **Phases** of master full runs: queue (job created to started), setup, install, work, teardown. Step names decide the phase (`ci_timing.phase_of`).
+- **Shard imbalance**: the slowest matrix shard over the median shard, per matrix family.
+- **Suites**: test counts, seconds, milliseconds per test, slowest modules and tests.
+- **Largest runner-minute contributors**, per workflow and phase.
+- **Review-aware CI**: deferred attempts, avoided runs, estimated savings, gate overhead and resume wait, from `review_gate.summarize_attempts` over the pull request runs the report read.
+- **Packaged E2E**: smoke, full and docs-only pull request runs, and master full packaged runs that failed (possible smoke escapes).
+- **Master (nightly) validation cost**, coverage included.
+- **Findings**, **missing measurements** and **recommendations**.
+
+### Equivalent configurations only
+
+Only master runs that ran the full gate and passed are compared with the reference. Pull request runs run a plan (docs-only, affected, smoke). They are counted by kind but never judged. The scheduled nightly unit repetition is its own kind.
+
+Test counts grow with the code. The report judges milliseconds per test, not suite seconds, so new tests are not a regression.
+
+### Timing records
+
+Each test job writes one notice annotation, titled `PRKS timing record`, at its end (`scripts/ci/timing_record.py`). It holds the test count, seconds and the 10 slowest modules and tests. Writers:
+
+- `scripts/ci/unit_workers.py` (suite `unit`);
+- `tests/e2e/run.py` (suite `e2e`, also in the packaged gate);
+- `scripts/ci/timed_unittest.py`, which `scripts/test-postgres` uses (suite `pg`).
+
+Records are written on master runs only, so pull request checks stay clean. The report reads them from the check-run annotations of the newest 5 master full runs per workflow, at most 60 reads per workflow. This needs no artifact download and no log download. A test job without a record is listed as missing.
+
+### Reference baseline
+
+The accepted reference is `scripts/ci/ci_perf_reference.json`. It records the window, the runs, the commit SHAs, the configuration and, per metric, `n`, median, MAD and (from 10 samples) p90.
+
+Build a candidate:
+
+```bash
+GITHUB_TOKEN=... GITHUB_REPOSITORY=Fooftilly/PRKS \
+  python scripts/ci/ci_timing.py reference --since 2026-12-08 --note "after #1721 and #1723" \
+  > scripts/ci/ci_perf_reference.json
+```
+
+Accept a new reference in a pull request, only when:
+
+- a change to what master runs do has merged (new jobs, new coverage, new shards), and
+- at least 3 master full runs of each changed workflow ran after it.
+
+Never accept a reference to hide a regression. The pull request names the change that justifies it. Rolling weekly medians (12 weeks) stay in the report's hidden state block, beside the fixed reference.
+
+### Budget
+
+The report job has a 20-minute limit. The timing section adds at most 60 annotation reads per workflow. It reuses the job lists the report already reads. It downloads no artifact.
+
+## Investigating a regression
+
+1. Open the CI report. Read the finding row: metric, current and reference medians, change, band.
+2. Check "Missing or unreliable measurements". An `unverified` finding has no new evidence.
+3. Compare the phases. A rise in `work` with flat `setup` and `install` points at the code or the tests.
+4. Find the first slow run in the rolling history. List the commits merged between it and the last fast run.
+5. Confirm with a same-runner A/B before a fix. For CI, dispatch the workflow on the baseline and candidate SHAs in alternation. For the application, use the benchmark A/B mode.
+6. Record the result on the owning issue (#740 for E2E cost, #765 for application performance, #651 for CI policy).
+
+## Maintenance
+
+- A new gate workflow goes in `scheduled_report.CI_WORKFLOWS`. Its test jobs go in `ci_timing.TEST_JOBS` and write a timing record.
+- A new step must keep its phase. Check `ci_timing.phase_of` when a step name starts a new pattern.
+- `tests/test_ci_timing.py` and `tests/test_perf_signal.py` plant regressions, slow runners, missing weeks and repeated reports. Keep them passing.

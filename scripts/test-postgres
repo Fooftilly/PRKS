@@ -198,9 +198,9 @@ elif [[ -n "${PRKS_PG_SHARD:-}" ]]; then
     echo "test-postgres: PostgreSQL helper shard is empty" >&2
     exit 2
   fi
-  "$PY" -m unittest -v "${modules[@]}"
+  "$PY" -m scripts.ci.timed_unittest -v "${modules[@]}"
 elif [[ $# -gt 0 ]]; then
-  "$PY" -m unittest -v "$@"
+  "$PY" -m scripts.ci.timed_unittest -v "$@"
 else
-  "$PY" -m unittest discover -v -s tests/pg -t .
+  "$PY" -m scripts.ci.timed_unittest discover -v -s tests/pg -t .
 fi

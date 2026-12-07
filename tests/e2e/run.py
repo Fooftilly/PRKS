@@ -2612,6 +2612,7 @@ def _main(argv=None) -> int:
     timings = merge_timing_sources(baseline_timings, local_timings)
     # Drop prior-run diagnostics so this run cannot inherit kind/stage.
     clear_failure_diagnostics(REPO / FAILURE_DIAGNOSTICS_PATH)
+    run_started = time.perf_counter()
     if jobs == 1:
         ok, observed, failed_ids, phase_timings = run_serial(
             test_ids, args.fail_fast, enable_watchdog=True
@@ -2689,6 +2690,14 @@ def _main(argv=None) -> int:
     _print_slowest(
         slowest_report_timings(local_timings, observed, targeted=targeted)
     )
+    if not active_benchmark_modes:
+        from scripts.ci import timing_record
+
+        timing_record.emit(
+            "e2e", tests=len(observed), seconds=time.perf_counter() - run_started,
+            modules=timing_record.by_module(observed), cases=observed,
+            shard=None if shard is None else "%d/%d" % (shard[0] + 1, shard[1]),
+        )
 
     # Persist unresolved failures from actual completions only — never treat
     # the pre-run selection as executed (fail-fast / cancelled / crashed).
