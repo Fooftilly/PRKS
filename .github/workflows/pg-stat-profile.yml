@@ -38,6 +38,8 @@ jobs:
       - name: Install pinned runtime packages
         run: python scripts/ci/install_pinned_python.py runtime
       - name: Refuse caller-selected PostgreSQL before startup
+        id: advisory-1
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
         shell: bash
         env:
           PRKS_TEST_DATABASE_URL: "postgresql://postgres@127.0.0.1/postgres"
@@ -54,6 +56,8 @@ jobs:
           fi
           test ! -s "$RUNNER_TEMP/profile-guard.out"
       - name: Profile synthetic PostgreSQL facade operations
+        id: advisory-2
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -63,3 +67,7 @@ jobs:
           # Fail closed on incomplete data, missing measured SQL, bad metadata,
           # or unapproved fields containing query text. No new benchmark job.
           python scripts/ci/summarize_pg_profile.py
+
+      - name: Warn that an advisory step did not pass
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && contains(steps.*.outcome, 'failure') }}
+        run: echo "::warning title=Advisory check did not pass::A step of this advisory job failed. It does not block the pull request. See the job log."

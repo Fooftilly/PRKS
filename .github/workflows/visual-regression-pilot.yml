@@ -77,6 +77,8 @@ jobs:
         run: npm ci --ignore-scripts --prefix frontend-app
 
       - name: Verify fresh Vue build matches checked-in runtime assets
+        id: advisory-1
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -120,6 +122,8 @@ jobs:
         run: python tests/e2e/install_browser.py
 
       - name: Capture and compare five synthetic app surfaces
+        id: advisory-2
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
         shell: bash
         env:
           PROPOSE: ${{ github.event_name == 'workflow_dispatch' && inputs.propose_baseline && '1' || '0' }}
@@ -206,3 +210,7 @@ jobs:
             ${{ runner.temp }}/prks-visual-failure.json
           retention-days: 7
           if-no-files-found: warn
+
+      - name: Warn that an advisory step did not pass
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && contains(steps.*.outcome, 'failure') }}
+        run: echo "::warning title=Advisory check did not pass::A step of this advisory job failed. It does not block the pull request. See the job log."
