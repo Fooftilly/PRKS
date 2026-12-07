@@ -50,7 +50,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.ci.scheduled_report import Client, GitHubClient  # noqa: E402
-from scripts.ci.sonar_coverage_source import has_coverage  # noqa: E402
+from scripts.ci.sonar_coverage_source import covered_run  # noqa: E402
 
 BRANCH = "master"
 DISPATCHER = "github-actions[bot]"
@@ -84,9 +84,11 @@ AFTER = {"sonarcloud.yml": "test-gate.yml"}
 # The run a workflow in AFTER reads keeps its artifacts 3 days: an older pass
 # runs again when that workflow needs a run.
 PRODUCER_DAYS = {"test-gate.yml": 2}
-# Whether a passed producer run still holds every artifact its reader needs.
+# Whether a passed producer run of a commit still holds every artifact its reader needs.
 # Its coverage steps may fail without failing the run.
-PRODUCER_KEEPS: dict[str, Callable[[Client, int], bool]] = {"test-gate.yml": has_coverage}
+PRODUCER_KEEPS: dict[str, Callable[[Client, str], bool]] = {
+    "test-gate.yml": lambda client, sha: covered_run(client, sha) is not None,
+}
 # master-ci.yml's schedule is in this zone, so its Monday is this zone's.
 WEEKLY_ZONE = "Europe/Podgorica"
 WEEKLY = (
@@ -241,13 +243,13 @@ def annotate(message: str) -> None:
 
 
 def _lacks_artifacts(client: Client, producer: str, head: str) -> bool:
-    """Whether the producer's pass on ``head`` lost an artifact its reader needs; True when unreadable."""
+    """Whether ``head`` has a producer pass but none that keeps every artifact its reader needs; True when unreadable."""
     try:
         runs = dispatched_runs(client, producer)
         previous = runs[0] if runs else None
         if previous is None or decide(previous, head)[0] != "done":
             return False
-        return not PRODUCER_KEEPS[producer](client, int(previous["id"]))
+        return not PRODUCER_KEEPS[producer](client, head)
     except Exception as error:  # noqa: BLE001 - one workflow's failure must not stop the others
         print(f"{producer}: the artifacts of its pass could not be read ({error}); it runs again", flush=True)
         return True
@@ -339,11 +341,11 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
             return True
         return decide(runs[0] if runs else None, tested)[0] != "done"
 
-    def _keeps(producer: str, run: dict[str, Any]) -> bool:
+    def _keeps(producer: str, sha: str) -> bool:
         try:
-            return PRODUCER_KEEPS[producer](client, int(run["id"]))
+            return PRODUCER_KEEPS[producer](client, sha)
         except Exception as error:  # noqa: BLE001 - the reader then reports what it could not find
-            print(f"{producer}: the artifacts of {run.get('html_url')} could not be read ({error})", flush=True)
+            print(f"{producer}: the artifacts of its runs of {sha[:8]} could not be read ({error})", flush=True)
             return True
 
     def release_held() -> None:
@@ -377,10 +379,10 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
                 print(message, flush=True)
                 messages.append(message)
             elif (first in pending and first in PRODUCER_KEEPS and _needs_run(workflow, tested)
-                  and not _keeps(first, pending[first])):
+                  and not _keeps(first, tested)):
                 passed = False
-                message = (f"{workflow}: not started, because {first} passed at "
-                           f"{pending[first].get('html_url')} without every artifact {workflow} reads")
+                message = (f"{workflow}: not started, because no passed {first} run of {tested[:8]} keeps every "
+                           f"artifact {workflow} reads ({pending[first].get('html_url')} lacks one)")
                 annotate(message)
                 print(message, flush=True)
                 messages.append(message)

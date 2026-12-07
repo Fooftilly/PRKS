@@ -60,6 +60,22 @@ def has_coverage(client: Client, run_id: int) -> bool:
     return ARTIFACTS <= kept
 
 
+def _passed(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [run for run in runs if run.get("status") == "completed" and run.get("conclusion") == "success"]
+
+
+def _first_covered(client: Client, passed: list[dict[str, Any]]) -> int | None:
+    for run in passed:
+        if has_coverage(client, int(run["id"])):
+            return int(run["id"])
+    return None
+
+
+def covered_run(client: Client, sha: str) -> int | None:
+    """The newest passed Test Gate master run of ``sha`` whose coverage is kept, without waiting."""
+    return _first_covered(client, _passed(runs_of(client, sha)))
+
+
 def find(client: Client, sha: str, *, sleep: Callable[[float], None] = time.sleep,
          wait_seconds: float = WAIT_SECONDS, expired_wait_seconds: float = EXPIRED_WAIT_SECONDS) -> int:
     """The newest passed Test Gate master run of ``sha`` whose coverage is kept; waits while one may still pass."""
@@ -68,10 +84,10 @@ def find(client: Client, sha: str, *, sleep: Callable[[float], None] = time.slee
     waited = 0.0
     while True:
         runs = runs_of(client, sha)
-        passed = [run for run in runs if run.get("status") == "completed" and run.get("conclusion") == "success"]
-        for run in passed:
-            if has_coverage(client, int(run["id"])):
-                return int(run["id"])
+        passed = _passed(runs)
+        covered = _first_covered(client, passed)
+        if covered is not None:
+            return covered
         if passed and waited >= expired_wait_seconds and all(run.get("status") == "completed" for run in runs):
             raise NoCoverage(f"the coverage of {WORKFLOW} run {passed[0].get('id')} on {sha[:12]} is gone; "
                              "master CI runs the Test Gate again when SonarCloud needs it")

@@ -349,9 +349,25 @@ class RunAllTests(unittest.TestCase):
             passed, messages = master_ci.run_all(gh, ("test-gate.yml", "sonarcloud.yml"), sleep=_no_sleep)
         self.assertFalse(passed)
         self.assertEqual([path for path, _ in gh.dispatched], ["actions/workflows/test-gate.yml/dispatches"])
-        self.assertIn("::error title=Master CI workflow::sonarcloud.yml: not started, because test-gate.yml "
-                      "passed at https://example.test/runs/1001 without every artifact sonarcloud.yml reads",
-                      out.getvalue())
+        self.assertIn("::error title=Master CI workflow::sonarcloud.yml: not started, because no passed "
+                      "test-gate.yml run of aaaaaaaa keeps every artifact sonarcloud.yml reads "
+                      "(https://example.test/runs/1001 lacks one)", out.getvalue())
+
+    def test_an_incomplete_refresh_lets_sonarcloud_read_an_earlier_complete_pass_of_the_commit(self):
+        class Dropping(Several):
+            def request(self, method, path, body=None):
+                answer = super().request(method, path, body)
+                if method == "POST" and "/test-gate.yml/" in path:
+                    self.missing[self.next_id] = {sorted(ARTIFACTS)[0]}
+                return answer
+
+        old = dict(_run(1, HEAD), created_at="2024-01-01T00:00:00Z")
+        gh = Dropping({"test-gate.yml": [old], "sonarcloud.yml": [_run(2, HEAD, conclusion="failure")]})
+        passed, messages = master_ci.run_all(gh, ("test-gate.yml", "sonarcloud.yml"), sleep=_no_sleep,
+                                             now=datetime(2024, 1, 3, 1, tzinfo=UTC))
+        self.assertTrue(passed, messages)
+        self.assertEqual([path for path, _ in gh.dispatched],
+                         ["actions/workflows/test-gate.yml/dispatches", "actions/workflows/sonarcloud.yml/dispatches"])
 
     def test_a_test_gate_retry_without_coverage_does_not_fail_a_night_whose_scan_already_passed(self):
         class Dropping(Several):
