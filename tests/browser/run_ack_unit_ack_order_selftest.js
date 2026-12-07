@@ -1119,6 +1119,9 @@ async function aMergeFencesBeforeItsUnitStarts() {
     await storeRead(a, 'work', 'W-T', { id: 'W-T', title: 'Target' });
     await storeRead(a, 'person', 'P-S', { id: 'P-S', name: 'Source' });
     await storeRead(a, 'work', 'W-C', { id: 'W-C', title: 'Credits P-S' });
+    await storeListRead(a, 'recent:index', [{ id: 'W-S', title: 'Source' }]);
+    assert.deepEqual(await a.offline.peekList('recent:index', 'recent'), [{ id: 'W-S', title: 'Source' }],
+        'the cache-only list read serves a held list');
     let open = () => {};
     const gate = new Promise(resolve => { open = resolve; });
     const unhook = hookCache(a.cache, 'readClock', async () => { await gate; });
@@ -1129,6 +1132,7 @@ async function aMergeFencesBeforeItsUnitStarts() {
     assert.equal(await a.offline.peekEntity('work', 'W-T'), null, 'nor the target');
     assert.equal(await a.offline.peekEntity('person', 'P-S'), null, 'nor the merged-away Person');
     assert.equal(await a.offline.peekEntity('work', 'W-C'), null, 'nor a Work that may credit it');
+    assert.equal(await a.offline.peekList('recent:index', 'recent'), null, 'nor a list that shows a Work');
     open();
     unhook();
     await works;
