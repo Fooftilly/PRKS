@@ -308,7 +308,6 @@ jobs:
   vue:
     permissions:
       contents: read
-      id-token: write
     name: Vue typecheck, test, and build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -353,6 +352,8 @@ jobs:
 
       - name: Vitest
         if: steps.docs-scope.outputs.docs_only != 'true'
+        env:
+          MERGIFY_TOKEN: ${{ secrets.MERGIFY_TOKEN }}
         run: npm test --prefix frontend-app
 
       - name: Production build matches committed assets
