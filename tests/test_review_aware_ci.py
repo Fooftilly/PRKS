@@ -21,6 +21,7 @@ from scripts.ci import review_gate as rg
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
 RESUME = WORKFLOWS / "review-aware-ci-resume.yml"
+SIGNAL = ".github/workflows/review-thread-signal.yml"
 REPO = "Fooftilly/PRKS"
 NOW = dt.datetime(2026, 12, 7, 12, 0, tzinfo=dt.timezone.utc)
 HEAD = "a" * 40
@@ -53,7 +54,10 @@ def _threads_page(nodes, *, total=None, cursor=None, errors=None):
                 "pullRequest": {
                     "reviewThreads": {
                         "totalCount": len(nodes) if total is None else total,
-                        "pageInfo": {"hasNextPage": cursor is not None, "endCursor": cursor},
+                        "pageInfo": {
+                            "hasNextPage": cursor is not None,
+                            "endCursor": cursor,
+                        },
                         "nodes": [{"isResolved": r, "isOutdated": o} for r, o in nodes],
                     }
                 }
@@ -102,7 +106,12 @@ def _step(name, conclusion):
 
 
 def _job(name, conclusion, steps=()):
-    return {"name": name, "status": "completed", "conclusion": conclusion, "steps": list(steps)}
+    return {
+        "name": name,
+        "status": "completed",
+        "conclusion": conclusion,
+        "steps": list(steps),
+    }
 
 
 def _deferred_jobs():
@@ -129,7 +138,17 @@ def _deferred_jobs():
 
 
 class FakeGitHub(rg.GitHub):
-    def __init__(self, *, runs=None, jobs=None, threads=None, pr=None, pr_now=None, fresh=None, post=201):
+    def __init__(
+        self,
+        *,
+        runs=None,
+        jobs=None,
+        threads=None,
+        pr=None,
+        pr_now=None,
+        fresh=None,
+        post=201,
+    ):
         super().__init__("token", REPO)
         self.runs = runs or {}
         self.jobs = jobs or {}
@@ -194,7 +213,9 @@ class DecisionTests(unittest.TestCase):
         decision = self.decide()
         self.assertTrue(decision.defer)
         self.assertTrue(decision.would_defer)
-        self.assertIn("2 of 3 review threads are unresolved (1 outdated)", decision.reason)
+        self.assertIn(
+            "2 of 3 review threads are unresolved (1 outdated)", decision.reason
+        )
 
     def test_an_outdated_unresolved_thread_still_defers(self):
         self.assertTrue(self.decide(threads=rg.Threads(1, 1, 1)).defer)
@@ -249,12 +270,16 @@ class ThreadPageTests(unittest.TestCase):
         self.assertEqual(threads, rg.Threads(3, 2, 1))
 
     def test_no_threads(self):
-        self.assertEqual(rg.count_threads(lambda cursor: _threads_page([])), rg.Threads(0, 0, 0))
+        self.assertEqual(
+            rg.count_threads(lambda cursor: _threads_page([])), rg.Threads(0, 0, 0)
+        )
 
     def test_refuses_doubtful_answers(self):
         missing_pr = {"data": {"repository": {"pullRequest": None}}}
         bad_flag = _threads_page([(True, False)])
-        bad_flag["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"][0]["isResolved"] = None
+        bad_flag["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"][0][
+            "isResolved"
+        ] = None
         cases = {
             "errors": _threads_page([], errors=[{"message": "rate limited"}]),
             "no data": {"data": None},
@@ -269,18 +294,27 @@ class ThreadPageTests(unittest.TestCase):
 
     def test_refuses_a_next_page_without_cursor(self):
         page = _threads_page([(True, False)], total=2, cursor="x")
-        page["data"]["repository"]["pullRequest"]["reviewThreads"]["pageInfo"]["endCursor"] = None
+        page["data"]["repository"]["pullRequest"]["reviewThreads"]["pageInfo"][
+            "endCursor"
+        ] = None
         with self.assertRaises(rg.ReviewLookupError):
             rg.count_threads(lambda cursor: page)
 
     def test_refuses_threads_that_change_while_read(self):
-        pages = {None: _threads_page([(True, False)], total=2, cursor="c"), "c": _threads_page([(True, False)], total=3)}
+        pages = {
+            None: _threads_page([(True, False)], total=2, cursor="c"),
+            "c": _threads_page([(True, False)], total=3),
+        }
         with self.assertRaises(rg.ReviewLookupError):
             rg.count_threads(lambda cursor: pages[cursor])
 
     def test_stops_after_the_page_limit(self):
         with self.assertRaises(rg.ReviewLookupError):
-            rg.count_threads(lambda cursor: _threads_page([(True, False)], total=10**6, cursor="again"))
+            rg.count_threads(
+                lambda cursor: _threads_page(
+                    [(True, False)], total=10**6, cursor="again"
+                )
+            )
 
 
 class Response(io.BytesIO):
@@ -304,9 +338,11 @@ class DecideCommandTests(unittest.TestCase):
                 "GITHUB_OUTPUT": str(output),
                 "GITHUB_STEP_SUMMARY": str(summary),
             }
-            with mock.patch.dict(os.environ, env, clear=True), mock.patch(
-                "urllib.request.urlopen", opener
-            ), mock.patch("sys.stdout", io.StringIO()):
+            with (
+                mock.patch.dict(os.environ, env, clear=True),
+                mock.patch("urllib.request.urlopen", opener),
+                mock.patch("sys.stdout", io.StringIO()),
+            ):
                 self.assertEqual(rg.main(["decide", "--pr", "7"]), 0)
             lines = output.read_text().splitlines()
             return dict(line.split("=", 1) for line in lines), summary.read_text()
@@ -320,7 +356,9 @@ class DecideCommandTests(unittest.TestCase):
 
     def test_http_and_network_failures_run_the_tests(self):
         def http_error(request, timeout):
-            raise urllib.error.HTTPError(request.full_url, 502, "bad", email.message.Message(), None)
+            raise urllib.error.HTTPError(
+                request.full_url, 502, "bad", email.message.Message(), None
+            )
 
         def offline(request, timeout):
             raise urllib.error.URLError("down")
@@ -360,7 +398,9 @@ class DecideCommandTests(unittest.TestCase):
             seen.append(json.loads(request.data))
             cursor = seen[-1]["variables"]["after"]
             if cursor is None:
-                return Response(200, _threads_page([(True, False)], total=2, cursor="n"))
+                return Response(
+                    200, _threads_page([(True, False)], total=2, cursor="n")
+                )
             return Response(200, _threads_page([(False, True)], total=2))
 
         outputs, _ = self.run_decide(opener)
@@ -376,14 +416,19 @@ class _Raw(io.BytesIO):
 
 class RunProofTests(unittest.TestCase):
     def test_a_deferred_run_is_resumable(self):
-        self.assertEqual(rg.deferral_state(_run(), _deferred_jobs(), NOW)[0], "deferred")
+        self.assertEqual(
+            rg.deferral_state(_run(), _deferred_jobs(), NOW)[0], "deferred"
+        )
 
     def test_runs_that_were_not_deferred_are_left_alone(self):
         jobs = _deferred_jobs()
         jobs[0]["steps"][-1]["conclusion"] = "skipped"
         jobs[0]["conclusion"] = "success"
         cases = {
-            "in progress": (_run(status="in_progress", conclusion=None), _deferred_jobs()),
+            "in progress": (
+                _run(status="in_progress", conclusion=None),
+                _deferred_jobs(),
+            ),
             "passed": (_run(conclusion="success"), _deferred_jobs()),
             "cancelled": (_run(conclusion="cancelled"), _deferred_jobs()),
             "no deferral": (_run(), jobs),
@@ -400,45 +445,98 @@ class RunProofTests(unittest.TestCase):
 
     def test_a_real_failure_beside_a_deferral_is_never_retried(self):
         jobs = _deferred_jobs()
-        jobs[1] = _job("PostgreSQL docs-only scope", "failure", [_step("Classify", "failure")])
-        self.assertEqual(rg.deferral_state(_run(), jobs, NOW), ("stuck", "job 'PostgreSQL docs-only scope' failed as well"))
+        jobs[1] = _job(
+            "PostgreSQL docs-only scope", "failure", [_step("Classify", "failure")]
+        )
+        self.assertEqual(
+            rg.deferral_state(_run(), jobs, NOW),
+            ("stuck", "job 'PostgreSQL docs-only scope' failed as well"),
+        )
         jobs = _deferred_jobs()
         jobs[2]["steps"].append(_step("Run tests", "failure"))
         self.assertEqual(rg.deferral_state(_run(), jobs, NOW)[0], "stuck")
 
     def test_attempt_and_age_limits(self):
-        self.assertEqual(rg.deferral_state(_run(run_attempt=rg.MAX_ATTEMPTS), _deferred_jobs(), NOW)[0], "stuck")
+        self.assertEqual(
+            rg.deferral_state(_run(run_attempt=rg.MAX_ATTEMPTS), _deferred_jobs(), NOW)[
+                0
+            ],
+            "stuck",
+        )
         old = (NOW - rg.MAX_RUN_AGE).strftime("%Y-%m-%dT%H:%M:%SZ")
-        self.assertEqual(rg.deferral_state(_run(created_at=old), _deferred_jobs(), NOW)[0], "stuck")
-        self.assertEqual(rg.deferral_state(_run(created_at=None), _deferred_jobs(), NOW)[0], "stuck")
-        self.assertEqual(rg.deferral_state(_run(run_attempt="2"), _deferred_jobs(), NOW)[0], "stuck")
+        self.assertEqual(
+            rg.deferral_state(_run(created_at=old), _deferred_jobs(), NOW)[0], "stuck"
+        )
+        self.assertEqual(
+            rg.deferral_state(_run(created_at=None), _deferred_jobs(), NOW)[0], "stuck"
+        )
+        self.assertEqual(
+            rg.deferral_state(_run(run_attempt="2"), _deferred_jobs(), NOW)[0], "stuck"
+        )
 
     def test_the_run_must_be_this_pull_requests_current_head(self):
         cases = {
             "other repository": (_run(repository={"full_name": "x/y"}), _pr()),
-            "ungated workflow": (_run(path=".github/workflows/static-analysis.yml"), _pr()),
+            "ungated workflow": (
+                _run(path=".github/workflows/static-analysis.yml"),
+                _pr(),
+            ),
             "push run": (_run(event="push"), _pr()),
             "older head": (_run(head_sha="b" * 40), _pr()),
             "closed": (_run(), _pr(state="closed")),
-            "other base": (_run(), _pr(base={"ref": "release", "repo": {"full_name": REPO}})),
-            "other pull request": (_run(pull_requests=[{"number": 8, "head": {"sha": HEAD}, "base": {"ref": "master"}}]), _pr()),
-            "fork branch mismatch": (_run(pull_requests=[], head_branch="other"), _pr()),
+            "other base": (
+                _run(),
+                _pr(base={"ref": "release", "repo": {"full_name": REPO}}),
+            ),
+            "other pull request": (
+                _run(
+                    pull_requests=[
+                        {"number": 8, "head": {"sha": HEAD}, "base": {"ref": "master"}}
+                    ]
+                ),
+                _pr(),
+            ),
+            "fork branch mismatch": (
+                _run(pull_requests=[], head_branch="other"),
+                _pr(),
+            ),
             "no head": (_run(), _pr(head={})),
         }
         for name, (run, pr) in cases.items():
             with self.subTest(name=name):
                 self.assertIsNotNone(rg.run_belongs_to(run, pr, REPO))
-        fork = _pr(head={"sha": HEAD, "ref": "feature", "repo": {"full_name": "fork/PRKS"}})
-        self.assertIsNone(
-            rg.run_belongs_to(_run(pull_requests=[], head_repository={"full_name": "fork/PRKS"}), fork, REPO)
+        fork = _pr(
+            head={"sha": HEAD, "ref": "feature", "repo": {"full_name": "fork/PRKS"}}
         )
-        self.assertIsNone(rg.run_belongs_to(_run(path=".github/workflows/e2e-gate.yml@refs/pull/7/merge"), _pr(), REPO))
+        self.assertIsNone(
+            rg.run_belongs_to(
+                _run(pull_requests=[], head_repository={"full_name": "fork/PRKS"}),
+                fork,
+                REPO,
+            )
+        )
+        self.assertIsNone(
+            rg.run_belongs_to(
+                _run(path=".github/workflows/e2e-gate.yml@refs/pull/7/merge"),
+                _pr(),
+                REPO,
+            )
+        )
 
 
 class ResumeTests(unittest.TestCase):
     def client(self, **changes):
         args = {
-            "runs": {"test-gate.yml": [_run()], "e2e-gate.yml": [_run(id=102, path=".github/workflows/e2e-gate.yml", conclusion="success")]},
+            "runs": {
+                "test-gate.yml": [_run()],
+                "e2e-gate.yml": [
+                    _run(
+                        id=102,
+                        path=".github/workflows/e2e-gate.yml",
+                        conclusion="success",
+                    )
+                ],
+            },
             "jobs": {101: _deferred_jobs()},
             "threads": rg.Threads(2, 0, 0),
         }
@@ -446,13 +544,67 @@ class ResumeTests(unittest.TestCase):
         return FakeGitHub(**args)
 
     def resume(self, client, mode="enforce", dry_run=False):
-        return rg.resume_pull_request(client, client.pr, mode=mode, dry_run=dry_run, now=NOW)
+        return rg.resume_pull_request(
+            client, client.pr, mode=mode, dry_run=dry_run, now=NOW
+        )
 
     def test_resolved_threads_resume_the_deferred_run_once(self):
         client = self.client()
         outcomes = self.resume(client)
         self.assertEqual([(o.run_id, o.action) for o in outcomes], [(101, "resumed")])
         self.assertEqual(client.posts(), ["actions/runs/101/rerun-failed-jobs"])
+
+    def test_a_wait_resumes_once_the_threads_are_resolved(self):
+        client = self.client()
+        answers = [rg.Threads(2, 1, 0), rg.Threads(2, 1, 0), rg.Threads(2, 0, 0)]
+
+        def threads(number: int) -> rg.Threads:
+            client.calls.append(("GRAPHQL", "reviewThreads"))
+            return answers.pop(0)
+
+        client.threads = threads
+        sleeps = []
+        outcomes = rg.resume_pull_request(
+            client,
+            client.pr,
+            mode="enforce",
+            dry_run=False,
+            now=NOW,
+            wait_seconds=60,
+            sleep=sleeps.append,
+        )
+        self.assertEqual([o.action for o in outcomes], ["resumed"])
+        self.assertEqual(sleeps, [rg.POLL_SECONDS, rg.POLL_SECONDS])
+
+    def test_a_wait_ends_at_its_limit(self):
+        client = self.client(threads=rg.Threads(2, 1, 0))
+        sleeps = []
+        outcomes = rg.resume_pull_request(
+            client,
+            client.pr,
+            mode="enforce",
+            dry_run=False,
+            now=NOW,
+            wait_seconds=50,
+            sleep=sleeps.append,
+        )
+        self.assertEqual([o.action for o in outcomes], ["waiting"])
+        self.assertEqual(sum(sleeps), 60)
+        self.assertEqual(client.posts(), [])
+
+    def test_no_deferred_run_means_no_wait(self):
+        client = self.client(runs={"test-gate.yml": [_run(conclusion="success")]})
+        sleeps = []
+        rg.resume_pull_request(
+            client,
+            client.pr,
+            mode="enforce",
+            dry_run=False,
+            now=NOW,
+            wait_seconds=120,
+            sleep=sleeps.append,
+        )
+        self.assertEqual(sleeps, [])
 
     def test_open_threads_keep_waiting(self):
         client = self.client(threads=rg.Threads(2, 1, 0))
@@ -466,25 +618,40 @@ class ResumeTests(unittest.TestCase):
 
     def test_dry_run_resumes_nothing(self):
         client = self.client()
-        self.assertEqual([o.action for o in self.resume(client, dry_run=True)], ["would-resume"])
+        self.assertEqual(
+            [o.action for o in self.resume(client, dry_run=True)], ["would-resume"]
+        )
         self.assertEqual(client.posts(), [])
 
     def test_off_and_observe_resume_without_a_lookup(self):
         for mode in ("off", "observe"):
             with self.subTest(mode=mode):
                 client = self.client(threads=AssertionError("no lookup"))
-                self.assertEqual([o.action for o in self.resume(client, mode=mode)], ["resumed"])
+                self.assertEqual(
+                    [o.action for o in self.resume(client, mode=mode)], ["resumed"]
+                )
                 self.assertNotIn("GRAPHQL", [method for method, _ in client.calls])
 
     def test_no_deferred_run_needs_no_lookup(self):
-        client = self.client(runs={"test-gate.yml": [_run(conclusion="success")]}, threads=AssertionError("no lookup"))
+        client = self.client(
+            runs={"test-gate.yml": [_run(conclusion="success")]},
+            threads=AssertionError("no lookup"),
+        )
         self.assertEqual(self.resume(client), [])
 
     def test_the_run_is_checked_again_just_before_the_rerun(self):
         cases = {
             "re-run by another actor": {"fresh": _run(run_attempt=2)},
             "running again": {"fresh": _run(status="in_progress", conclusion=None)},
-            "head moved": {"pr_now": _pr(head={"sha": "c" * 40, "ref": "feature", "repo": {"full_name": REPO}})},
+            "head moved": {
+                "pr_now": _pr(
+                    head={
+                        "sha": "c" * 40,
+                        "ref": "feature",
+                        "repo": {"full_name": REPO},
+                    }
+                )
+            },
             "closed meanwhile": {"pr_now": _pr(state="closed")},
             "passed meanwhile": {"fresh": _run(conclusion="success")},
             "another run": {"fresh": _run(created_at="2026-12-07T11:00:00Z")},
@@ -498,10 +665,15 @@ class ResumeTests(unittest.TestCase):
 
     def test_a_refused_rerun_is_reported(self):
         client = self.client(post=403)
-        self.assertEqual([(o.action, o.detail) for o in self.resume(client)], [("error", "re-run answered 403")])
+        self.assertEqual(
+            [(o.action, o.detail) for o in self.resume(client)],
+            [("error", "re-run answered 403")],
+        )
 
     def test_stuck_runs_are_reported_and_left_alone(self):
-        client = self.client(runs={"test-gate.yml": [_run(run_attempt=rg.MAX_ATTEMPTS)]})
+        client = self.client(
+            runs={"test-gate.yml": [_run(run_attempt=rg.MAX_ATTEMPTS)]}
+        )
         self.assertEqual([o.action for o in self.resume(client)], ["stuck"])
         self.assertEqual(client.posts(), [])
 
@@ -511,7 +683,14 @@ class ResumeTests(unittest.TestCase):
         self.assertEqual(self.resume(client), [])
 
     def test_summary_lists_each_outcome(self):
-        text = rg.outcome_summary("enforce", [rg.Outcome(7, ".github/workflows/test-gate.yml", 101, "resumed", "attempt 2")])
+        text = rg.outcome_summary(
+            "enforce",
+            [
+                rg.Outcome(
+                    7, ".github/workflows/test-gate.yml", 101, "resumed", "attempt 2"
+                )
+            ],
+        )
         self.assertIn("| #7 | test-gate.yml | 101 | resumed | attempt 2 |", text)
         self.assertIn("No deferred run was found.", rg.outcome_summary("observe", []))
 
@@ -521,9 +700,23 @@ class ApiSurfaceTests(unittest.TestCase):
         source = (ROOT / "scripts/ci/review_gate.py").read_text(encoding="utf-8")
         self.assertEqual(len(re.findall(r'_send\(\s*"POST"', source)), 2)
         self.assertIn("/actions/runs/%d/rerun-failed-jobs", source)
-        for word in ("resolveReviewThread", "merge", "approve", "/reviews", "/labels", "/comments", "cancel", "addPullRequestReview"):
+        for word in (
+            "resolveReviewThread",
+            "merge",
+            "approve",
+            "/reviews",
+            "/labels",
+            "/comments",
+            "cancel",
+            "addPullRequestReview",
+        ):
             with self.subTest(word=word):
-                self.assertNotIn(word, re.sub(r"(?m)^\s*#.*$|\"\"\"[\s\S]*?\"\"\"", "", source).replace("merge_commit", ""))
+                self.assertNotIn(
+                    word,
+                    re.sub(r"(?m)^\s*#.*$|\"\"\"[\s\S]*?\"\"\"", "", source).replace(
+                        "merge_commit", ""
+                    ),
+                )
 
     def test_the_graphql_query_only_reads(self):
         self.assertTrue(rg.THREADS_QUERY.lstrip().startswith("query("))
@@ -553,8 +746,19 @@ class AttemptSummaryTests(unittest.TestCase):
         later = NOW + dt.timedelta(minutes=30)
         attempts = [
             self.attempt(),
-            self.attempt(run_id=2, head_sha="b" * 40, created=later, started=later, finished=later, gate="ran", minutes=40, conclusion="success"),
-            self.attempt(run_id=3, head_sha="c" * 40, pr=8, gate="deferred", conclusion="failure"),
+            self.attempt(
+                run_id=2,
+                head_sha="b" * 40,
+                created=later,
+                started=later,
+                finished=later,
+                gate="ran",
+                minutes=40,
+                conclusion="success",
+            ),
+            self.attempt(
+                run_id=3, head_sha="c" * 40, pr=8, gate="deferred", conclusion="failure"
+            ),
             self.attempt(
                 run_id=3,
                 head_sha="c" * 40,
@@ -583,7 +787,13 @@ class AttemptSummaryTests(unittest.TestCase):
 
     def test_classifies_gate_jobs(self):
         self.assertEqual(rg.classify_attempt(_deferred_jobs()), "deferred")
-        observed = [_job(rg.GATE_JOB, "success", [_step(rg.OBSERVE_STEP, "success"), _step(rg.DEFER_STEP, "skipped")])]
+        observed = [
+            _job(
+                rg.GATE_JOB,
+                "success",
+                [_step(rg.OBSERVE_STEP, "success"), _step(rg.DEFER_STEP, "skipped")],
+            )
+        ]
         self.assertEqual(rg.classify_attempt(observed), "would-defer")
         self.assertEqual(rg.classify_attempt([_job(rg.GATE_JOB, "skipped")]), "off")
         self.assertEqual(rg.classify_attempt([]), "no-gate")
@@ -601,20 +811,27 @@ class WorkflowTests(unittest.TestCase):
         others = [
             path.name
             for path in WORKFLOWS.glob("*.yml")
-            if "review-gate:" in path.read_text(encoding="utf-8") and path.name not in self.flows
+            if "review-gate:" in path.read_text(encoding="utf-8")
+            and path.name not in self.flows
         ]
         self.assertEqual(others, [])
 
     def test_the_gate_job_reads_only_and_never_runs_pull_request_code(self):
         job = next(iter(self.flows.values()))["jobs"]["review-gate"]
         self.assertEqual(job["name"], rg.GATE_JOB)
-        self.assertEqual(job["permissions"], {"contents": "read", "pull-requests": "read"})
+        self.assertEqual(
+            job["permissions"], {"contents": "read", "pull-requests": "read"}
+        )
         self.assertIn("github.event_name == 'pull_request'", job["if"])
         self.assertIn("vars.%s == 'enforce'" % rg.MODE_VARIABLE, job["if"])
         checkout = job["steps"][0]
-        self.assertEqual(checkout["with"]["ref"], "${{ github.event.pull_request.base.sha }}")
+        self.assertEqual(
+            checkout["with"]["ref"], "${{ github.event.pull_request.base.sha }}"
+        )
         self.assertIs(checkout["with"]["persist-credentials"], False)
-        self.assertEqual(checkout["with"]["sparse-checkout"], "scripts/ci/review_gate.py")
+        self.assertEqual(
+            checkout["with"]["sparse-checkout"], "scripts/ci/review_gate.py"
+        )
         decide = job["steps"][1]
         self.assertIn("python3 -I scripts/ci/review_gate.py decide", decide["run"])
         self.assertNotIn("set -e", decide["run"])
@@ -633,7 +850,9 @@ class WorkflowTests(unittest.TestCase):
                     self.assertNotIn("review-gate", job["if"])
                     first = job["steps"][0]
                     self.assertEqual(first["name"], rg.DEFER_STEP)
-                    self.assertEqual(first["if"], "needs.review-gate.outputs.defer == 'true'")
+                    self.assertEqual(
+                        first["if"], "needs.review-gate.outputs.defer == 'true'"
+                    )
                     self.assertIn("exit 1", first["run"])
 
     def test_expensive_jobs_wait_and_cheap_jobs_run(self):
@@ -650,10 +869,14 @@ class WorkflowTests(unittest.TestCase):
                     self.assertIn("review-gate", needs)
                     condition = job["if"]
                     self.assertIn("!cancelled()", condition)
-                    self.assertIn("needs.review-gate.outputs.defer != 'true'", condition)
+                    self.assertIn(
+                        "needs.review-gate.outputs.defer != 'true'", condition
+                    )
                     for need in needs:
                         if need != "review-gate":
-                            self.assertRegex(condition, r"needs\.%s\.result [!=]= 'success'" % need)
+                            self.assertRegex(
+                                condition, r"needs\.%s\.result [!=]= 'success'" % need
+                            )
 
     def test_steps_after_a_deferral_do_not_run(self):
         unit = self.flows["test-gate.yml"]["jobs"]["unit-api-contract"]
@@ -661,7 +884,9 @@ class WorkflowTests(unittest.TestCase):
             condition = str(step.get("if", ""))
             if re.search(r"always\(\)|failure\(\)|!cancelled\(\)", condition):
                 with self.subTest(step=step["name"]):
-                    self.assertIn("needs.review-gate.outputs.defer != 'true'", condition)
+                    self.assertIn(
+                        "needs.review-gate.outputs.defer != 'true'", condition
+                    )
 
     def test_reruns_never_cancel_a_newer_head(self):
         # The classic gate shares one group per pull request; the resume only
@@ -673,7 +898,8 @@ class WorkflowTests(unittest.TestCase):
                 group = flow["concurrency"]["group"]
                 self.assertTrue(
                     "github.run_attempt > 1 && github.run_id || 'first'" in group
-                    or "format('rerun-{0}-', github.event.pull_request.head.sha" in group
+                    or "format('rerun-{0}-', github.event.pull_request.head.sha"
+                    in group
                 )
 
 
@@ -686,14 +912,68 @@ class ResumeWorkflowTests(unittest.TestCase):
     def test_triggers(self):
         on = self.flow["on"]
         self.assertEqual(on["schedule"], [{"cron": "*/15 * * * *"}])
-        self.assertEqual(on["workflow_run"]["workflows"], ["Review event signal"])
+        self.assertEqual(
+            on["workflow_run"]["workflows"],
+            [
+                "Review event signal",
+                "Review thread signal",
+                "PRKS Test Gate",
+                "PRKS Full E2E Gate",
+                "Deployment validation",
+                "E2E Classic Production Distribution Gate",
+            ],
+        )
+        names = {
+            _load(ROOT / path)["name"]
+            for path in (
+                *rg.GATED_WORKFLOWS,
+                ".github/workflows/review-event-signal.yml",
+                SIGNAL,
+            )
+        }
+        self.assertEqual(names, set(on["workflow_run"]["workflows"]))
+        condition = " ".join(self.flow["jobs"]["resume"]["if"].split())
+        # A gated run starts a check only when it failed; a thread reply only when it was a reply.
+        self.assertIn(
+            "(github.event.workflow_run.event == 'pull_request' && "
+            "github.event.workflow_run.conclusion == 'failure')",
+            condition,
+        )
+        self.assertIn(
+            "(github.event.workflow_run.event == 'pull_request_review_comment' && "
+            "github.event.workflow_run.conclusion == 'success')",
+            condition,
+        )
         self.assertEqual(set(on["workflow_dispatch"]["inputs"]), {"pr", "dry_run"})
         self.assertNotIn("pull_request_target", on)
+
+    def test_only_a_thread_reply_waits_for_the_resolve(self):
+        run = self.flow["jobs"]["resume"]["steps"][1]["run"]
+        self.assertIn(
+            'if [[ "$SIGNAL_EVENT" == "pull_request_review_comment" ]]; then', run
+        )
+        self.assertIn("args+=(--wait 120)", run)
+        self.assertLessEqual(120, rg.MAX_WAIT_SECONDS)
+
+    def test_the_thread_signal_holds_nothing(self):
+        flow = _load(ROOT / SIGNAL)
+        self.assertEqual(
+            flow["on"], {"pull_request_review_comment": {"types": ["created"]}}
+        )
+        self.assertEqual(flow["permissions"], {})
+        job = flow["jobs"]["signal"]
+        self.assertIn("github.event.comment.in_reply_to_id", job["if"])
+        self.assertIn("vars.%s == 'enforce'" % rg.MODE_VARIABLE, job["if"])
+        self.assertNotIn("permissions", job)
+        self.assertEqual([set(step) for step in job["steps"]], [{"name", "run"}])
 
     def test_least_privilege_and_default_branch_code_only(self):
         self.assertEqual(self.flow["permissions"], {})
         job = self.flow["jobs"]["resume"]
-        self.assertEqual(job["permissions"], {"actions": "write", "contents": "read", "pull-requests": "read"})
+        self.assertEqual(
+            job["permissions"],
+            {"actions": "write", "contents": "read", "pull-requests": "read"},
+        )
         self.assertIn("github.ref == 'refs/heads/master'", job["if"])
         checkout = job["steps"][0]
         self.assertNotIn("ref", checkout["with"])
@@ -701,12 +981,19 @@ class ResumeWorkflowTests(unittest.TestCase):
         self.assertNotIn("secrets.", self.text)
         self.assertIn('[[ ! "$pr" =~ ^[1-9][0-9]*$ ]]', job["steps"][1]["run"])
 
-    def test_runs_queue_instead_of_cancelling(self):
+    def test_runs_queue_per_pull_request_instead_of_cancelling(self):
         self.assertIs(self.flow["concurrency"]["cancel-in-progress"], False)
+        self.assertEqual(self.flow["concurrency"]["queue"], "max")
+        self.assertEqual(
+            self.flow["concurrency"]["group"],
+            "review-aware-ci-resume-${{ github.event.workflow_run.pull_requests[0].number || inputs.pr || 'all' }}",
+        )
 
     def test_the_mode_switch_is_one_variable(self):
-        for path in [RESUME, *(ROOT / p for p in rg.GATED_WORKFLOWS)]:
-            names = set(re.findall(r"vars\.([A-Z_]+)", path.read_text(encoding="utf-8")))
+        for path in [RESUME, ROOT / SIGNAL, *(ROOT / p for p in rg.GATED_WORKFLOWS)]:
+            names = set(
+                re.findall(r"vars\.([A-Z_]+)", path.read_text(encoding="utf-8"))
+            )
             with self.subTest(path=path.name):
                 self.assertEqual(names, {rg.MODE_VARIABLE})
 

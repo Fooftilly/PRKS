@@ -16,6 +16,7 @@ import json
 import os
 import statistics
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -38,6 +39,8 @@ DEFAULT_BRANCH = "master"
 MAX_RUN_AGE = dt.timedelta(days=29)
 MAX_ATTEMPTS = 6
 MAX_THREAD_PAGES = 50
+POLL_SECONDS = 20
+MAX_WAIT_SECONDS = 180
 PASSING_JOB_CONCLUSIONS = ("success", "skipped", "neutral")
 
 THREADS_QUERY = """
@@ -387,7 +390,14 @@ def resume_pull_request(
     mode: str,
     dry_run: bool,
     now: dt.datetime,
+    wait_seconds: float = 0,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> list[Outcome]:
+    """Re-run the deferred runs of one pull request whose threads are resolved.
+
+    ``wait_seconds`` keeps reading the threads for a while: a reply in a
+    thread usually comes just before the thread is resolved.
+    """
     number = pr.get("number")
     if type(number) is not int:
         return []
@@ -418,6 +428,11 @@ def resume_pull_request(
     if mode == "enforce":
         try:
             threads = client.threads(number)
+            waited = 0.0
+            while threads.unresolved and waited < wait_seconds:
+                sleep(POLL_SECONDS)
+                waited += POLL_SECONDS
+                threads = client.threads(number)
         except ReviewLookupError as exc:
             for run in deferred:
                 outcomes.append(
@@ -607,9 +622,12 @@ def command_resume(args: argparse.Namespace) -> int:
     except ReviewLookupError as exc:
         print("::error title=Review-aware CI resume::%s" % _output_value(str(exc)))
         return 1
+    wait = min(max(args.wait, 0), MAX_WAIT_SECONDS) if args.pr else 0
     for pr in prs:
         outcomes.extend(
-            resume_pull_request(client, pr, mode=mode, dry_run=args.dry_run, now=now)
+            resume_pull_request(
+                client, pr, mode=mode, dry_run=args.dry_run, now=now, wait_seconds=wait
+            )
         )
     text = outcome_summary(mode, outcomes)
     _append("GITHUB_STEP_SUMMARY", text)
@@ -788,6 +806,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     resume.add_argument("--pr", type=int)
     resume.add_argument("--dry-run", action="store_true")
+    resume.add_argument(
+        "--wait",
+        type=int,
+        default=0,
+        help="Seconds to keep reading the threads of --pr (at most %d)."
+        % MAX_WAIT_SECONDS,
+    )
     resume.set_defaults(handler=command_resume)
     report = sub.add_parser("report", help="Measure deferrals since a time.")
     report.add_argument("--since", required=True)

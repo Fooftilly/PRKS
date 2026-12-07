@@ -49,11 +49,13 @@ The ruleset needs no change. Do not make **Review-aware CI** a required check: i
 
 ## Resume
 
-[`review-aware-ci-resume.yml`](../.github/workflows/review-aware-ci-resume.yml) runs default-branch code with `actions: write`, `contents: read` and `pull-requests: read`. It never checks out pull request code. GitHub has no workflow event for a resolved thread, so it runs:
+[`review-aware-ci-resume.yml`](../.github/workflows/review-aware-ci-resume.yml) runs default-branch code with `actions: write`, `contents: read` and `pull-requests: read`. It never checks out pull request code. GitHub has no workflow event for a resolved thread, so it checks one pull request when:
 
-- every 15 minutes, for every open pull request;
-- after each "Review event signal" run, for that pull request;
-- by hand, for one pull request or for all, with an optional dry run.
+- a reply is posted in a review thread ([`review-thread-signal.yml`](../.github/workflows/review-thread-signal.yml), which holds no token scope). A reply usually comes just before the resolve, so this check keeps reading the threads for up to 2 minutes;
+- a review is submitted ("Review event signal");
+- a gated run of the pull request fails, which covers a thread resolved while the deferred run was still finishing.
+
+It also checks every open pull request on a 15-minute schedule, and by hand (one pull request or all, with an optional dry run). The schedule is a backstop only: from 2026-12-04 to 2026-12-07 GitHub started the two hourly schedules of this repository 8 times each instead of 72. A thread resolved without a reply or review waits for the next event on the pull request, the late schedule or a manual run.
 
 For each open pull request to `master`, it reads the newest run of each gated workflow for the current head. It re-runs the failed jobs of a run only when all of these hold:
 
