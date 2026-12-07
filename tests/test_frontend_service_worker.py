@@ -282,7 +282,7 @@ class FrontendServiceWorkerTests(unittest.TestCase):
         cases = [(header, size) for header in _range_headers(3000) for size in (0, 1, 10, 4096)]
         script = (
             "const sw = require(process.argv[1]);"
-            "const cases = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+            "const cases = JSON.parse(require('fs').readFileSync(0).toString('utf8'));"
             "process.stdout.write(JSON.stringify(cases.map(([h, n]) => sw.byteRangeAnswer(h, n))));"
         )
         proc = subprocess.run([node, "-e", script, _SW], input=json.dumps(cases), capture_output=True,
