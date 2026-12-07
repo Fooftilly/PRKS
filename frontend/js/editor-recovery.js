@@ -909,18 +909,17 @@ var prksEditorRecovery = (function(exports) {
 			removed: complete
 		};
 	}
-	async function stillMergeable(env, stored) {
-		const locked = env.holdsPageLock ? await env.holdsPageLock(stored.pageInstanceId) : null;
-		if (locked !== null) return !locked;
-		return mergeable(env, stored);
-	}
 	async function mergeEmergencyEntries(env) {
 		const keys = readEmergencyKeys(env.storage, env.names);
-		const verdicts = await Promise.all(keys.map((stored) => mergeable(env, stored)));
 		const reports = [];
+		const first = keys[0];
+		if (!(first && env.holdsPageLock ? await env.holdsPageLock(first.pageInstanceId) !== null : false)) {
+			for (const stored of keys) if (await mergeable(env, stored)) reports.push(await mergeKey(env, stored, stored.payload));
+			return reports;
+		}
+		const verdicts = await Promise.all(keys.map((stored) => mergeable(env, stored)));
 		for (const [i, stored] of keys.entries()) {
-			if (!verdicts[i]) continue;
-			if (reports.length > 0 && !await stillMergeable(env, stored)) continue;
+			if (!verdicts[i] || await env.holdsPageLock(stored.pageInstanceId)) continue;
 			reports.push(await mergeKey(env, stored, stored.payload));
 		}
 		return reports;

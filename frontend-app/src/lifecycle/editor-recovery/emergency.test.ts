@@ -125,6 +125,7 @@ describe('mergeEmergencyEntries', () => {
     const merged = mergeEmergencyEntries({
       storage, names: TEST_NAMES, store, pageInstanceId: 'p-me',
       isPageAlive: (id) => { asked.push(id); return unanswered },
+      holdsPageLock: async () => false,
     })
     await Promise.resolve()
     expect(asked.sort()).toEqual(['p-a', 'p-b', 'p-c'])
@@ -173,6 +174,26 @@ describe('mergeEmergencyEntries', () => {
     })
     expect(applied).toEqual(['p-a'])
     expect(storage.map.has(emergencyKeyOf(TEST_NAMES, 'p-b'))).toBe(true)
+  })
+
+  it('without Web Locks, asks each page only right before its own merge', async () => {
+    const storage = memoryStorage()
+    for (const page of ['p-a', 'p-b', 'p-c']) writeEmergency(storage, emergencyKeyOf(TEST_NAMES, page), payload(page))
+    const { store, applied } = fakeStore()
+    let open = 0
+    let most = 0
+    await mergeEmergencyEntries({
+      storage, names: TEST_NAMES, store, pageInstanceId: 'p-me',
+      isPageAlive: async (id) => {
+        most = Math.max(most, ++open)
+        await Promise.resolve()
+        open--
+        return id === 'p-a'
+      },
+      holdsPageLock: async () => null,
+    })
+    expect(most).toBe(1)
+    expect(applied.sort()).toEqual(['p-b', 'p-c'])
   })
 
   it('on a re-scan, merges only a definite dead page that had settled its claim', async () => {
