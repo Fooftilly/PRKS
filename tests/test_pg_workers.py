@@ -24,15 +24,14 @@ PACKAGE = "pgw_fixture"
 
 MODULES = {
     "test_a": """
-        import os, tempfile, unittest
+        import unittest
         from tests import interaction_evidence
 
         interaction_evidence.expect(__name__, [{"n": 1}])
 
         class A(unittest.TestCase):
-            def test_temp_is_the_workers_own(self):
-                self.assertTrue(tempfile.gettempdir().startswith(os.environ["TMPDIR"]))
-                self.assertIn("pgw", os.environ["TMPDIR"])
+            def test_runs(self):
+                pass
 
             def test_records_evidence(self):
                 with interaction_evidence.case(__name__, n=1):
@@ -136,6 +135,13 @@ class PostgresWorkersTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertRegex(err, rf"worker \d stopped during {PACKAGE}.test_crashes")
         self.assertIn(f"{PACKAGE}.test_crashes did not finish", err)
+
+    def test_a_module_that_finished_before_a_crash_keeps_its_result(self) -> None:
+        passed, out, err = self.run_modules("test_b", "test_crashes", count=1)
+        self.assertFalse(passed)
+        self.assertIn(f"PostgreSQL module {PACKAGE}.test_b took ", out)
+        self.assertIn("worker 1 stopped during " + f"{PACKAGE}.test_crashes", err)
+        self.assertNotIn(f"{PACKAGE}.test_b did not finish", err)
 
     def test_a_test_that_runs_in_two_modules_fails_the_run(self) -> None:
         passed, _out, err = self.run_modules("test_b", "test_reuses_a", count=1)

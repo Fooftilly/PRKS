@@ -2,10 +2,10 @@
 
 ``scripts/test-postgres`` hands one CI shard's modules to :func:`run`. Each
 worker is a fresh interpreter with its own harness (run id, owner role,
-migrated template, databases), its own ``TMPDIR`` and its own interaction
-evidence file. Idle workers take the next module, slowest first by
-``pg_module_seconds.json``, so a whole module, with its class and module
-fixtures, always runs in one process.
+migrated template, databases) and its own interaction evidence file. Idle
+workers take the next module, slowest first by ``pg_module_seconds.json``, so
+a whole module, with its class and module fixtures, always runs in one
+process.
 
 The run passes only when every worker exits cleanly after it dropped its
 databases and role, every module reported once, each module ran exactly the
@@ -16,20 +16,18 @@ from __future__ import annotations
 import io
 import multiprocessing
 import os
-import queue
-import shutil
 import sys
-import tempfile
 import time
 import traceback
 import unittest
+from collections import deque
+from multiprocessing.connection import Connection, wait
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
 from scripts.ci.pg_test_shards import load_seconds
 
 MAX_WORKERS = 8
-_POLL_SECONDS = 1.0
 
 
 def workers() -> int:
@@ -103,25 +101,27 @@ def _cleanup() -> Optional[str]:
     return current.run_id
 
 
-def _worker(index: int, tasks: Any, results: Any, temp: str, evidence: Optional[str]) -> None:
-    os.environ["TMPDIR"] = temp
-    tempfile.tempdir = None
+def _worker(conn: Connection, evidence: Optional[str]) -> None:
+    """Ask for modules until the parent says stop, then drop this worker's databases.
+
+    ``Connection.send`` writes before it returns, so the parent holds every
+    result a worker sent even when the next module kills the worker.
+    """
     if evidence:
         os.environ["PRKS_INTERACTION_EVIDENCE"] = evidence
     while True:
-        name = tasks.get()
+        conn.send(("ready",))
+        name = conn.recv()
         if name is None:
             break
-        results.put(("start", index, name))
-        results.put(("done", index, _run_module(name)))
+        conn.send(("done", _run_module(name)))
     try:
         run_id = _cleanup()
     except Exception:
-        results.put(("cleanup", index, None, traceback.format_exc()))
+        conn.send(("cleanup", None, traceback.format_exc()))
     else:
-        results.put(("cleanup", index, run_id, None))
-    results.close()
-    results.join_thread()
+        conn.send(("cleanup", run_id, None))
+    conn.close()
 
 
 def _leftovers(run_ids: list[str]) -> list[str]:
@@ -152,13 +152,15 @@ class _Run:
         self.running: dict[int, str] = {}
         self.cleaned: dict[int, Optional[str]] = {}
 
-    def receive(self, message: tuple[Any, ...]) -> None:
-        kind, index = message[0], message[1]
-        if kind == "start":
-            self.running[index] = message[2]
-            print(f"PostgreSQL module {message[2]} started in worker {index}", flush=True)
-        elif kind == "done":
-            part = message[2]
+    def assign(self, index: int, name: Optional[str]) -> None:
+        if name is not None:
+            self.running[index] = name
+            print(f"PostgreSQL module {name} started in worker {index}", flush=True)
+
+    def receive(self, index: int, message: tuple[Any, ...]) -> None:
+        kind = message[0]
+        if kind == "done":
+            part = message[1]
             name = part["module"]
             self.running.pop(index, None)
             sys.stdout.write(part["text"])
@@ -167,10 +169,16 @@ class _Run:
                 self.problems.append(f"{name} reported twice")
             self.parts[name] = part
         elif kind == "cleanup":
-            self.cleaned[index] = message[2]
-            if message[3] is not None:
-                sys.stdout.write(message[3])
+            self.cleaned[index] = message[1]
+            if message[2] is not None:
+                sys.stdout.write(message[2])
                 self.problems.append(f"worker {index} did not drop its databases")
+
+    def stopped(self, index: int) -> None:
+        """The worker's connection closed: it exited, cleanly or not."""
+        if index not in self.cleaned:
+            self.problems.append(f"worker {index} stopped during {self.running.get(index, 'no module')}")
+            self.cleaned[index] = None
 
     def check(self) -> None:
         seen: dict[str, str] = {}
@@ -206,46 +214,39 @@ def run(modules: list[str], count: int) -> bool:
     """Run ``modules`` in ``count`` workers; True when every check passes."""
     started = time.perf_counter()
     context = multiprocessing.get_context("spawn")
-    tasks = context.Queue()
-    results = context.Queue()
-    for name in order(modules, load_seconds()):
-        tasks.put(name)
-    for _ in range(count):
-        tasks.put(None)
+    pending = deque(order(modules, load_seconds()))
     evidence = os.environ.get("PRKS_INTERACTION_EVIDENCE") or None
-    temp = tempfile.mkdtemp(prefix="pgw")
     state = _Run(modules)
     processes = []
+    connections: dict[int, Connection] = {}
     print(f"Running {len(modules)} PostgreSQL test modules in {count} workers...", flush=True)
     try:
         for index in range(1, count + 1):
-            path = os.path.join(temp, str(index))
-            os.mkdir(path)
-            process = context.Process(
-                target=_worker, name=f"pg-worker-{index}",
-                args=(index, tasks, results, path, f"{evidence}.{index}" if evidence else None))
+            parent, child = context.Pipe()
+            process = context.Process(target=_worker, name=f"pg-worker-{index}",
+                                      args=(child, f"{evidence}.{index}" if evidence else None))
             process.start()
+            child.close()
             processes.append(process)
-        while len(state.cleaned) < count:
-            try:
-                state.receive(results.get(timeout=_POLL_SECONDS))
-                continue
-            except queue.Empty:
-                pass
-            dead = [index for index, process in enumerate(processes, 1)
-                    if not process.is_alive() and index not in state.cleaned]
-            if dead:
-                # A message sent just before exit can still be on its way.
-                while True:
-                    try:
-                        state.receive(results.get(timeout=_POLL_SECONDS))
-                    except queue.Empty:
-                        break
-                for index in dead:
-                    if index not in state.cleaned:
-                        module = state.running.get(index, "no module")
-                        state.problems.append(f"worker {index} stopped during {module}")
-                        state.cleaned[index] = None
+            connections[index] = parent
+        while connections:
+            ready = wait(list(connections.values()))
+            for index, conn in list(connections.items()):
+                if conn not in ready:
+                    continue
+                try:
+                    message = conn.recv()
+                except EOFError:
+                    del connections[index]
+                    conn.close()
+                    state.stopped(index)
+                    continue
+                if message[0] == "ready":
+                    name = pending.popleft() if pending else None
+                    state.assign(index, name)
+                    conn.send(name)
+                else:
+                    state.receive(index, message)
         for index, process in enumerate(processes, 1):
             process.join()
             if process.exitcode != 0:
@@ -257,7 +258,6 @@ def run(modules: list[str], count: int) -> bool:
                 process.join()
         if evidence:
             _merge_evidence(evidence, count)
-        shutil.rmtree(temp, ignore_errors=True)
     state.check()
     left = _leftovers([run_id for run_id in state.cleaned.values() if run_id])
     if left:
