@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { ProjectLink, ProjectQuestion, ProjectSummary } from '../../api/projects'
 import {
   evidenceGroups,
-  fullOrder,
+  changedFields,
+  rebasedDraft,
   linkTargetHref,
   matchesProject,
   movedOrder,
@@ -36,6 +37,7 @@ function link(id: string, extra: Partial<ProjectLink> = {}): ProjectLink {
     target: { type: 'work', id: 'W-1', label: 'Minima Moralia', kind: null, project_id: null, project_title: null },
     locator: '',
     note: '',
+    revision: 0,
     created_at: '',
     updated_at: '',
     ...extra,
@@ -83,11 +85,19 @@ describe('Research Project view helpers', () => {
     ).toBe('#/projects/RP%202')
   })
 
-  it('moves one sibling and keeps every other question in place', () => {
+  it('moves one sibling', () => {
     expect(movedOrder(['A', 'B', 'C'], 'C', -1)).toEqual(['A', 'C', 'B'])
     expect(movedOrder(['A', 'B'], 'A', -1)).toBeNull()
-    const project = { questions: [question('A', 1), question('X', 2), question('B', 3)] }
-    expect(fullOrder(project, ['B', 'A'])).toEqual(['B', 'X', 'A'])
+  })
+
+  it('keeps only the researcher\'s own changes when a draft moves onto the current copy', () => {
+    const opened = { statement: 'Old', notes: 'Mine', state: 'open' }
+    const draft = { statement: 'New', notes: 'Mine', state: 'open' }
+    const current = { statement: 'Old', notes: 'Theirs', state: 'resolved' }
+    expect(changedFields(draft, opened)).toEqual({ statement: 'New' })
+    const rebased = rebasedDraft(draft, opened, current)
+    expect(rebased).toEqual({ statement: 'New', notes: 'Theirs', state: 'resolved' })
+    expect(changedFields(rebased, current)).toEqual({ statement: 'New' })
   })
 
   it('filters by title and purpose and leaves empty counts out', () => {

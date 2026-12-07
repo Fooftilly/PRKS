@@ -21,19 +21,20 @@ import {
 import type { ProjectIntents } from './intents'
 import type { ProjectDraftGuard } from './leave'
 import { isRevisionConflict, ProjectOfflineRefusal, projectActionMessage, projectWrite, type ProjectReadMarks } from './records'
-import { fullOrder, movedOrder } from './view'
+import { movedOrder } from './view'
 
 /** `null` when the write landed; otherwise what the editor shows. */
 export type EditOutcome = EditStatus | null
 
 export interface ProjectEditing {
-  /** `baseRevision` is the revision the editor opened on. */
+  /** `fields` are the changed fields only; `baseRevision` is the revision the editor opened on. */
   saveProject(fields: ProjectFields, baseRevision: number): Promise<EditOutcome>
   addQuestion(kind: QuestionKind, parent: ProjectQuestion | null): Promise<EditOutcome>
-  /** `question` is the copy the editor opened on: its revision is the base. */
+  /** `question` is the copy the editor opened on: its revision is the base. `fields` are the changed ones. */
   saveQuestion(question: ProjectQuestion, fields: QuestionFields): Promise<EditOutcome>
   moveQuestion(siblings: readonly string[], questionId: string, step: -1 | 1): Promise<EditOutcome>
   deleteQuestion(question: ProjectQuestion): Promise<EditOutcome>
+  /** `link` is the copy the editor opened on: its revision is the base. `fields` are the changed ones. */
   saveLink(link: ProjectLink, fields: LinkFields): Promise<EditOutcome>
   removeLink(link: ProjectLink): Promise<EditOutcome>
   /** Guards leaving the Project while `changed` answers true. */
@@ -70,7 +71,7 @@ export function projectEditing(
   let lastMoveSettledAt = -1
   const editors = new Map<string, object>()
 
-  async function run(write: () => Promise<ProjectDetail>, fallback = t('projects.error.save')): Promise<EditOutcome> {
+  async function run(write: () => Promise<unknown>, fallback = t('projects.error.save')): Promise<EditOutcome> {
     try {
       await projectWrite(write)
       return null
@@ -120,12 +121,15 @@ export function projectEditing(
       if (reads.landed() <= lastMoveSettledAt) return { kind: 'error', message: () => t('projects.detail.refreshError') }
       const project = current()
       const next = movedOrder(siblings, questionId, step)
-      if (!next) return null
+      const moved = project.questions.find((q) => q.id === questionId)
+      if (!next || !moved) return null
       moving = true
       try {
         return await run(async () => {
           try {
-            return await reorderQuestions(project.id, fullOrder(project, next), project.questions.map((q) => q.id))
+            // The page lists top-level questions and open problems apart.
+            const parentId = moved.parent_question_id
+            return await reorderQuestions(project.id, { parentId, kind: parentId ? null : moved.kind }, next, siblings)
           } finally {
             lastMoveSettledAt = reads.started()
           }
@@ -146,7 +150,7 @@ export function projectEditing(
     },
 
     saveLink(link, fields) {
-      return run(() => updateLink(current().id, link.id, fields))
+      return run(() => updateLink(current().id, link.id, fields, link.revision))
     },
 
     removeLink(link) {

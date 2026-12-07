@@ -179,13 +179,21 @@ export function movedOrder(siblings: readonly string[], id: string, step: -1 | 1
   return next
 }
 
-/** Every question id in display order, as `PUT …/questions/order` wants it. */
-export function fullOrder(project: Pick<ProjectDetail, 'questions'>, siblings: readonly string[]): string[] {
-  const moved = new Set(siblings)
-  const rest = [...project.questions].sort(byOrder).map((q) => q.id)
-  const slots = rest.map((id) => moved.has(id))
-  let next = 0
-  return rest.map((id, index) => (slots[index] ? siblings[next++] : id))
+type Fields = Record<string, unknown>
+
+/** The fields of `draft` that differ from the copy the editor opened on. */
+export function changedFields<T extends Fields>(draft: T, opened: T): Partial<T> {
+  const changed: Partial<T> = {}
+  for (const key of Object.keys(opened) as (keyof T)[]) if (draft[key] !== opened[key]) changed[key] = draft[key]
+  return changed
+}
+
+/**
+ * A draft moved onto the current copy after a conflict. Fields the researcher did not change take the
+ * current value, so the next Save sends only the researcher's own changes.
+ */
+export function rebasedDraft<T extends Fields>(draft: T, opened: T, current: T): T {
+  return { ...current, ...changedFields(draft, opened) }
 }
 
 let editorSeq = 0

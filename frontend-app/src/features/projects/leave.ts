@@ -71,6 +71,12 @@ export function trackProjectDraft(owner: ProjectDraftOwner | null | undefined, c
   }
 }
 
+/** Drops every tracked editor of `owner`: its Project is gone, so no draft can still be saved. */
+export function releaseProjectDrafts(owner: ProjectDraftOwner | null | undefined): void {
+  if (!owner || typeof owner !== 'object' || !drafts.delete(owner)) return
+  syncOwner(owner)
+}
+
 /** `prksTabLeave` probe: a dirty editor asks before it is discarded. */
 export async function assessProjectDraftLeave(ctx: unknown): Promise<LeaveAssessResult> {
   if (!ctx || typeof ctx !== 'object' || !ownerDirty(ctx as ProjectDraftOwner)) return null

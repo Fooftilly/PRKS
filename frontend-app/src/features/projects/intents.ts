@@ -3,7 +3,7 @@ import { newRequestId } from '../../api/request-id'
 import { createProject, deleteProject } from '../../api/projects'
 import { projectHref } from './view'
 import { ProjectOfflineRefusal, projectActionMessage, projectWrite } from './records'
-import { trackProjectDraft, type ProjectDraftGuard } from './leave'
+import { releaseProjectDrafts, trackProjectDraft, type ProjectDraftGuard } from './leave'
 
 /** Owning TabContext fields Project intents need. Not a second route model. */
 export interface ProjectIntentOwner {
@@ -84,7 +84,9 @@ export function browserProjectIntents(owner: ProjectIntentOwner | null, generati
         if (still()) await alert(t('projects.error.delete'), err, t('projects.error.delete'))
         return
       }
-      if (still()) navigate('#/projects', true)
+      if (!still()) return
+      releaseProjectDrafts(owner)
+      navigate('#/projects', true)
     },
 
     async confirm(title, message, confirmLabel) {

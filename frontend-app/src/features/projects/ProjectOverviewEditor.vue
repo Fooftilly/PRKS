@@ -7,7 +7,7 @@ import type { EditStatus } from '../../components/edit-status'
 import { t } from '../../i18n'
 import { PROJECT_STATES, type ProjectDetail, type ProjectState } from '../../api/projects'
 import { projectEditingKey } from './editing'
-import { projectEditorDomId, projectStateLabel } from './view'
+import { changedFields, projectEditorDomId, projectStateLabel, rebasedDraft } from './view'
 
 const props = defineProps<{
   project: ProjectDetail
@@ -22,15 +22,32 @@ const uid = projectEditorDomId('overview')
 const busy = ref(false)
 const status = ref<EditStatus | null>(null)
 const titleInput = ref<HTMLInputElement | null>(null)
-let baseRevision = props.project.revision
-const opened = {
-  title: props.project.title,
-  purpose: props.project.purpose,
-  scope: props.project.scope,
-  description: props.project.description,
-  state: props.project.state as ProjectState,
+function fieldsOf(project: ProjectDetail) {
+  return {
+    title: project.title,
+    purpose: project.purpose,
+    scope: project.scope,
+    description: project.description,
+    state: project.state as ProjectState,
+  }
 }
+let baseRevision = props.project.revision
+let opened = fieldsOf(props.project)
 const draft = ref({ ...opened })
+
+function rebase(): void {
+  const current = fieldsOf(props.project)
+  draft.value = rebasedDraft(draft.value, opened, current)
+  opened = current
+  baseRevision = props.project.revision
+}
+// The refresh after a conflict can reach this prop after Save returns.
+watch(
+  () => props.project.revision,
+  () => {
+    if (status.value?.kind === 'conflict') rebase()
+  },
+)
 
 const draftGuard = editing?.trackDraft(
   () => !busy.value && (Object.keys(opened) as (keyof typeof opened)[]).some((key) => draft.value[key] !== opened[key]),
@@ -43,14 +60,18 @@ onMounted(() => void nextTick(() => titleInput.value?.focus()))
 async function save(): Promise<void> {
   const title = draft.value.title.trim()
   if (!editing || busy.value || !title) return
+  const changes = changedFields({ ...draft.value, title }, opened)
+  if (Object.keys(changes).length === 0) {
+    emit('done')
+    return
+  }
   busy.value = true
   try {
-    status.value = await editing.saveProject({ ...draft.value, title }, baseRevision)
+    status.value = await editing.saveProject(changes, baseRevision)
   } finally {
     busy.value = false
   }
-  // The draft stays; the next Save is a deliberate overwrite of the copy now shown.
-  if (status.value?.kind === 'conflict') baseRevision = props.project.revision
+  if (status.value?.kind === 'conflict') rebase()
   if (!status.value) emit('done')
 }
 </script>

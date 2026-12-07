@@ -5,10 +5,18 @@ import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksField from '../../components/PrksField.vue'
 import type { EditStatus } from '../../components/edit-status'
 import { t } from '../../i18n'
-import { QUESTION_STATES, type QuestionState } from '../../api/projects'
+import { QUESTION_STATES, type ProjectQuestion, type QuestionState } from '../../api/projects'
 import { projectEditingKey, type EditOutcome } from './editing'
 import ProjectLinkItem from './ProjectLinkItem.vue'
-import { evidenceGroups, projectEditorDomId, questionKindLabel, questionStateLabel, type QuestionNode } from './view'
+import {
+  changedFields,
+  evidenceGroups,
+  projectEditorDomId,
+  questionKindLabel,
+  questionStateLabel,
+  rebasedDraft,
+  type QuestionNode,
+} from './view'
 
 defineOptions({ name: 'ProjectQuestionNode' })
 
@@ -28,9 +36,11 @@ const index = computed(() => props.siblings.indexOf(question.value.id))
 const groups = computed(() => evidenceGroups(props.node.links))
 const childIds = computed(() => props.node.children.map((child) => child.question.id))
 
-function blankDraft() {
-  const q = props.node.question
+function fieldsOf(q: ProjectQuestion) {
   return { statement: q.statement, state: q.state as QuestionState, notes: q.notes, resolution: q.resolution }
+}
+function blankDraft() {
+  return fieldsOf(props.node.question)
 }
 function blankEditor() {
   return {
@@ -60,6 +70,18 @@ watch([draft, open, busy], () => draftGuard?.sync(), { deep: true })
 onMounted(() => draftGuard?.sync())
 onBeforeUnmount(() => draftGuard?.release())
 
+function rebase(): void {
+  draft.value = rebasedDraft(draft.value, fieldsOf(base.value), fieldsOf(props.node.question))
+  base.value = props.node.question
+}
+// The refresh after a conflict can reach this prop after Save returns.
+watch(
+  () => props.node.question.revision,
+  () => {
+    if (open.value && status.value?.kind === 'conflict') rebase()
+  },
+)
+
 function groupLabel(role: string): string {
   if (role === 'supports') return t('projects.question.supporting')
   if (role === 'contrary') return t('projects.question.contrary')
@@ -88,16 +110,14 @@ function startEdit(): void {
 async function save(): Promise<void> {
   const statement = draft.value.statement.trim()
   if (!statement) return
-  const saved = await act((ops) =>
-    ops.saveQuestion(base.value, {
-      statement,
-      state: draft.value.state,
-      notes: draft.value.notes,
-      resolution: draft.value.resolution,
-    }),
-  )
+  const changes = changedFields({ ...draft.value, statement }, fieldsOf(base.value))
+  if (Object.keys(changes).length === 0) {
+    open.value = false
+    return
+  }
+  const saved = await act((ops) => ops.saveQuestion(base.value, changes))
   if (saved) open.value = false
-  else if (status.value?.kind === 'conflict') base.value = props.node.question
+  else if (status.value?.kind === 'conflict') rebase()
 }
 </script>
 
