@@ -158,7 +158,7 @@ _TEST_GATE_REVIEW_RUNS = {
     _TEST_GATE_REVIEW_DEFER_STEP: (
         "|",
         'echo "::error title=Tests deferred::Unresolved review threads hold these tests. '
-        'They run within about 15 minutes after the last thread is resolved."\n'
+        'They run after the last thread is resolved, or when you re-run the failed jobs."\n'
         "exit 1",
     ),
 }
@@ -2085,8 +2085,8 @@ class RepoGateLiveTests(unittest.TestCase):
         for old, new in (
             ("python3 -I scripts/ci/review_gate.py decide", "pip install x && python3 -I scripts/ci/review_gate.py decide"),
             ('echo "::notice title=Review-aware CI observation::$REASON"', "pip install x"),
-            ("They run within about 15 minutes after the last thread is resolved.\"\n          exit 1",
-             "They run within about 15 minutes after the last thread is resolved.\"\n          exit 0"),
+            ("They run after the last thread is resolved, or when you re-run the failed jobs.\"\n          exit 1",
+             "They run after the last thread is resolved, or when you re-run the failed jobs.\"\n          exit 0"),
         ):
             with self.subTest(old=old):
                 self.assertIn(old, workflow)
@@ -2099,7 +2099,7 @@ class RepoGateLiveTests(unittest.TestCase):
                     "      - name: Defer expensive tests\n"
                     "        run: |\n"
                     '          echo "::error title=Tests deferred::Unresolved review threads hold these tests. '
-                    'They run within about 15 minutes after the last thread is resolved."\n'
+                    'They run after the last thread is resolved, or when you re-run the failed jobs."\n'
                     "          exit 1\n\n"
                     "      - name: Classify docs-only scope for PostgreSQL jobs (fail closed)\n",
                 )

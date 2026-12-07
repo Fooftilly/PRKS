@@ -89,7 +89,7 @@ The switch is the repository variable `PRKS_REVIEW_AWARE_CI` (Settings, Secrets 
 2. Set `observe`. Gate jobs record what would wait; every test runs. Compare one week with `report`.
 3. Set `enforce`.
 
-Rollback: set the variable to `off` (or delete it), then run "Review-aware CI resume" by hand once with no pull request number. With the switch off, that run re-runs every deferred run, and each re-run runs its tests. Setting `observe` has the same effect on held runs.
+Rollback: set the variable to `off` (or delete it), then run "Review-aware CI resume" by hand once with no pull request number. With the switch off, that run re-runs every deferred run that is under the attempt and age limits, and each re-run runs its tests. A run at either limit stays held: re-run its failed jobs by hand. Setting `observe` has the same effect on held runs.
 
 ## Measurement
 
@@ -98,10 +98,10 @@ Rollback: set the variable to `off` (or delete it), then run "Review-aware CI re
 - `deferred` and `would_defer`: attempts held, or held in observation mode;
 - `held_runner_minutes`: job minutes of those attempts;
 - `superseded_observed_runs` and `potential_saved_runner_minutes`: observed attempts whose pull request got a newer head, and their job minutes without the gate job. Checks that keep running are in this number, so it is an upper bound;
-- `superseded_deferred_runs` and `estimated_saved_runner_minutes`: runs whose every attempt deferred and whose pull request got a newer head, so their tests never ran. A run counts once, however often it deferred. A deferred attempt does not show the cost of the tests it skipped. The estimate is the median job minutes of passing ungated attempts of the same workflow, less the minutes the run's deferred attempts used. It is `null` when a workflow has no such attempt in the window;
+- `superseded_deferred_runs` and `estimated_saved_runner_minutes`: runs whose every attempt deferred and whose pull request got a newer head, so their tests never ran. A run counts once, however often it deferred. A deferred attempt does not show the cost of the tests it skipped. The estimate is the median job minutes of passing ungated attempts of the same workflow that ran every job the deferral held, less the minutes the run's deferred attempts used. It is `null` when a workflow has no such attempt in the window;
 - `gate_overhead_minutes`: job minutes of the gate jobs;
 - `deferred_again_after_resume`: re-runs that were held again;
 - `median_resume_wait_minutes`: time from a deferred attempt to the start of its re-run;
 - `median_time_to_green_minutes`: time from the first attempt to a passing run.
 
-The weekly CI report counts a run that failed only at deferral steps as `deferred`, never as failed or flaky.
+The weekly CI report counts a run that failed only at deferral steps as `deferred`, never as failed or flaky. It reads the jobs of at most 60 failed pull request runs per gated workflow for this. A run past that limit, or whose jobs could not be read, is `unread`: neither a failure nor a flake.

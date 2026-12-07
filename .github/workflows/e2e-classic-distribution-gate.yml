@@ -93,7 +93,7 @@ jobs:
       - name: Defer expensive tests
         if: steps.decide.outputs.defer == 'true'
         run: |
-          echo "::error title=Tests deferred::Unresolved review threads hold these tests. They run within about 15 minutes after the last thread is resolved."
+          echo "::error title=Tests deferred::Unresolved review threads hold these tests. They run after the last thread is resolved, or when you re-run the failed jobs."
           exit 1
 
   docker-build-modes:
@@ -280,7 +280,9 @@ jobs:
     # job is skipped before it is expanded). Manual compare runs BOTH the
     # shards and the smoke job against one SHA.
     needs: packaged-plan
-    if: needs.packaged-plan.outputs.mode == 'full'
+    # Explicit status check: implicit success() also requires the skipped
+    # review gate, which would skip these shards whenever the gate is off.
+    if: ${{ !cancelled() && needs.packaged-plan.result == 'success' && needs.packaged-plan.outputs.mode == 'full' }}
     runs-on: ubuntu-latest
     # Every E2E server runs PRKS_AUTH=loopback-owner on its own disposable
     # database of this PostgreSQL 18 server (tests/e2e/postgres_identity.py).

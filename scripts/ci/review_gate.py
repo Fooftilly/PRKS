@@ -359,17 +359,25 @@ class Outcome:
     detail: str
 
 
-def latest_run(client: GitHub, workflow: str, head_sha: str) -> dict | None:
+def latest_run(client: GitHub, workflow: str, pr: dict) -> dict | None:
+    """The newest run of the workflow for this pull request's current head.
+
+    Another pull request can have the same head SHA, so its runs are left out.
+    """
     name = workflow.rsplit("/", 1)[-1]
     runs = client.get(
         "actions/workflows/%s/runs" % name,
         event="pull_request",
-        head_sha=head_sha,
-        per_page=10,
+        head_sha=(pr.get("head") or {}).get("sha") or "",
+        per_page=100,
     ).get("workflow_runs")
     if not isinstance(runs, list):
         raise ReviewLookupError("the run list is malformed")
-    runs = [r for r in runs if isinstance(r, dict)]
+    runs = [
+        r
+        for r in runs
+        if isinstance(r, dict) and run_belongs_to(r, pr, client.repo) is None
+    ]
     return max(
         runs, key=lambda r: (r.get("created_at") or "", r.get("id") or 0), default=None
     )
@@ -405,14 +413,8 @@ def resume_pull_request(
     deferred: list[dict] = []
     for workflow in GATED_WORKFLOWS:
         try:
-            run = latest_run(client, workflow, (pr.get("head") or {}).get("sha") or "")
+            run = latest_run(client, workflow, pr)
             if run is None or run.get("conclusion") != "failure":
-                continue
-            why = run_belongs_to(run, pr, client.repo)
-            if why is not None:
-                outcomes.append(
-                    Outcome(number, workflow, run.get("id"), "skipped", why)
-                )
                 continue
             state, detail = deferral_state(run, run_jobs(client, run["id"]), now)
         except ReviewLookupError as exc:
@@ -489,7 +491,12 @@ def _resume(client: GitHub, pr: dict, run: dict, *, dry_run: bool) -> Outcome:
         why = "the run changed"
     if why is not None:
         return Outcome(number, workflow, run["id"], "skipped", why)
-    status = client.rerun_failed_jobs(run["id"])
+    try:
+        status = client.rerun_failed_jobs(run["id"])
+    except ReviewLookupError as exc:
+        # GitHub may have accepted the re-run before the connection failed,
+        # so it is not repeated: the next sweep reads the run again.
+        return Outcome(number, workflow, run["id"], "error", "re-run: %s" % exc)
     if status == 201:
         return Outcome(
             number,
@@ -655,6 +662,13 @@ class Attempt:
     gate: str
     minutes: float
     gate_minutes: float
+    executed: frozenset[str] = frozenset()
+    skipped: frozenset[str] = frozenset()
+
+
+def job_family(name: str) -> str:
+    """A job's name without its matrix suffix: a skipped matrix job is not expanded."""
+    return name.split(" (", 1)[0]
 
 
 def classify_attempt(jobs: list[dict]) -> str:
@@ -699,14 +713,23 @@ def summarize_attempts(attempts: list[Attempt]) -> dict[str, Any]:
         for tries in runs.values()
         if all(a.gate == "deferred" for a in tries) and superseded(tries[0])
     ]
-    full: dict[str, list[float]] = {}
-    for a in attempts:
-        if a.gate == "ran" and a.conclusion == "success":
-            full.setdefault(a.workflow, []).append(a.minutes)
+    passing = [a for a in attempts if a.gate == "ran" and a.conclusion == "success"]
+
+    def baseline(tries: list[Attempt]) -> float | None:
+        # Comparable runs executed every job the deferral held, so a run whose
+        # scope skipped those jobs is not a baseline.
+        held_jobs = tries[0].skipped - {job_family(GATE_JOB)}
+        found = [
+            a.minutes
+            for a in passing
+            if a.workflow == tries[0].workflow and held_jobs <= a.executed
+        ]
+        return statistics.median(found) if found else None
+
     estimates = [
-        max(0.0, statistics.median(full[tries[0].workflow]) - sum(a.minutes for a in tries))
+        max(0.0, full - sum(a.minutes for a in tries))
         for tries in avoided
-        if tries[0].workflow in full
+        if (full := baseline(tries)) is not None
     ]
     resumed = {}
     for a in attempts:
@@ -805,6 +828,16 @@ def command_report(args: argparse.Namespace) -> int:
                             gate=classify_attempt(own),
                             minutes=sum(job_minutes(j) for j in own),
                             gate_minutes=sum(job_minutes(j) for j in gate),
+                            executed=frozenset(
+                                job_family(str(j.get("name")))
+                                for j in own
+                                if j.get("conclusion") not in (None, "skipped")
+                            ),
+                            skipped=frozenset(
+                                job_family(str(j.get("name")))
+                                for j in own
+                                if j.get("conclusion") == "skipped"
+                            ),
                         )
                     )
             if len(runs) < 100:

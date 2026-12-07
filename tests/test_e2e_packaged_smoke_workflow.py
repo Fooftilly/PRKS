@@ -47,7 +47,8 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
         )
         self.assertIn("needs: packaged-plan", full)
         # A smoke plan has no matrix: the shard job must be skipped, never expanded.
-        self.assertRegex(full, r"(?m)^    if: needs\.packaged-plan\.outputs\.mode == 'full'$")
+        self.assertRegex(full, r"(?m)^    if: \$\{\{ !cancelled\(\) && needs\.packaged-plan\.result == 'success' "
+            r"&& needs\.packaged-plan\.outputs\.mode == 'full' \}\}$")
         self.assertIn("matrix: ${{ fromJSON(needs.packaged-plan.outputs.matrix) }}", full)
         self.assertIn("PRKS_E2E_SHARD_INDEX: ${{ matrix.shard }}", full)
         self.assertIn("PRKS_E2E_SHARD_TOTAL: ${{ matrix.total }}", full)

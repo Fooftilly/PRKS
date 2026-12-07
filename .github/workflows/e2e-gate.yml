@@ -89,7 +89,7 @@ jobs:
       - name: Defer expensive tests
         if: steps.decide.outputs.defer == 'true'
         run: |
-          echo "::error title=Tests deferred::Unresolved review threads hold these tests. They run within about 15 minutes after the last thread is resolved."
+          echo "::error title=Tests deferred::Unresolved review threads hold these tests. They run after the last thread is resolved, or when you re-run the failed jobs."
           exit 1
 
   e2e-plan:
@@ -500,7 +500,7 @@ jobs:
       - name: Defer expensive tests
         if: needs.review-gate.outputs.defer == 'true'
         run: |
-          echo "::error title=Tests deferred::Unresolved review threads hold these tests. They run within about 15 minutes after the last thread is resolved."
+          echo "::error title=Tests deferred::Unresolved review threads hold these tests. They run after the last thread is resolved, or when you re-run the failed jobs."
           exit 1
 
       - name: Checkout repository

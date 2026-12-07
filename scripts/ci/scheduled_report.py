@@ -529,14 +529,16 @@ CI_DAYS = 7
 CI_SAMPLE = 60
 # Failed runs per workflow whose jobs are read to find infrastructure failures.
 CI_FAILED_READ = 60
+# Pull request runs per workflow whose jobs are read to find review deferrals.
+CI_DEFERRAL_READ = 60
 # GitHub returns at most this many runs for one filtered run search.
 RUN_CAP = 1000
 BRANCH = "master"
 # Runs of master itself. A pull request (a fork's ``master`` branch included)
 # is never one.
 MASTER_EVENTS = frozenset({"push", "schedule", "workflow_dispatch"})
-CI_CLASSES = ("passed", "superseded", "deferred", "cancelled", "infrastructure", "flaky", "regression", "failed",
-              "other")
+CI_CLASSES = ("passed", "superseded", "deferred", "unread", "cancelled", "infrastructure", "flaky", "regression",
+              "failed", "other")
 # Keep equal to DEFER_STEP and GATED_WORKFLOWS in scripts/ci/review_gate.py.
 DEFER_STEP = "Defer expensive tests"
 DEFERRING = frozenset({"test-gate.yml", "e2e-gate.yml", "e2e-classic-distribution-gate.yml",
@@ -847,22 +849,31 @@ def _passed_later(workflow: str, run: dict[str, Any], runs: list[dict[str, Any]]
                and run_scope(workflow, other, jobs) == scope for other in runs)
 
 
+Deferral = Callable[[dict[str, Any], int], bool | None]
+
+
 def classify_run(client: Client, workflow: str, repo: str, run: dict[str, Any], runs: list[dict[str, Any]],
-                 jobs: Jobs | None, scope_jobs: Jobs | None = None) -> str:
+                 jobs: Jobs | None, scope_jobs: Jobs | None = None, deferral: Deferral | None = None) -> str:
     """One completed run's class. ``jobs`` is None when the failed-run read budget is spent.
 
-    ``scope_jobs`` reads the jobs that tell a classic run's scope and whether
-    a pull request run only deferred; it is read only for those runs, so the
-    job reads stay bounded.
+    ``scope_jobs`` reads the jobs that tell a classic run's scope; it is read
+    only for the classic gate, so the job reads stay bounded. ``deferral``
+    tells whether an attempt of a pull request run of a gated workflow only
+    deferred its tests, or None when its jobs could not be read: such a run is
+    ``unread``, never a failure or a flake.
     """
     conclusion = run.get("conclusion")
     attempt = int(run.get("run_attempt") or 1)
-    deferring = scope_jobs if run.get("event") == "pull_request" and workflow in DEFERRING else None
+    deferring = deferral if run.get("event") == "pull_request" and workflow in DEFERRING else None
     if conclusion == "success":
         for previous in range(attempt - 1, 0, -1):
             earlier = client.request("GET", f"actions/runs/{run['id']}/attempts/{previous}") or {}
-            if earlier.get("conclusion") in _FAILED and not (
-                    deferring is not None and deferred_attempt(deferring(run), previous)):
+            if earlier.get("conclusion") not in _FAILED:
+                continue
+            only_deferred = deferring(run, previous) if deferring is not None else False
+            if only_deferred is None:
+                return "unread"
+            if not only_deferred:
                 return "flaky"
         return "passed"
     if conclusion == "cancelled":
@@ -870,8 +881,12 @@ def classify_run(client: Client, workflow: str, repo: str, run: dict[str, Any], 
     if conclusion not in _FAILED:
         # skipped, neutral, stale, action_required: neither a pass nor a failure.
         return "other"
-    if conclusion == "failure" and deferring is not None and deferred_attempt(deferring(run), attempt):
-        return "deferred"
+    if conclusion == "failure" and deferring is not None:
+        only_deferred = deferring(run, attempt)
+        if only_deferred is None:
+            return "unread"
+        if only_deferred:
+            return "deferred"
     aggregators = AGGREGATORS.get(workflow, frozenset())
     if conclusion == "startup_failure" or (jobs is not None and infrastructure_failure(jobs(run), attempt, aggregators)):
         return "infrastructure"
@@ -903,12 +918,24 @@ def workflow_cost(client: Client, workflow: str, repo: str, since: datetime) -> 
     completed = sorted((run for run in runs if run.get("status") == "completed"),
                        key=lambda run: str(run.get("created_at", "")), reverse=True)
     jobs = _Jobs(client)
+    deferral_read: set[int] = set()
+
+    def deferral(run: dict[str, Any], attempt: int) -> bool | None:
+        if int(run["id"]) not in deferral_read:
+            if len(deferral_read) >= CI_DEFERRAL_READ:
+                return None
+            deferral_read.add(int(run["id"]))
+        try:
+            return deferred_attempt(jobs(run), attempt)
+        except ApiError:
+            return None
+
     classes: dict[int, str] = {}
     failed_read = 0
     for run in completed:
         budget = jobs if failed_read < CI_FAILED_READ else None
-        classes[int(run["id"])] = classify_run(client, workflow, repo, run, runs, budget, jobs)
-        if run.get("conclusion") in _FAILED and classes[int(run["id"])] != "deferred":
+        classes[int(run["id"])] = classify_run(client, workflow, repo, run, runs, budget, jobs, deferral)
+        if run.get("conclusion") in _FAILED and classes[int(run["id"])] not in ("deferred", "unread"):
             failed_read += 1
     counts = {name: 0 for name in CI_CLASSES}
     for name in classes.values():

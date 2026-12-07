@@ -190,7 +190,10 @@ class FakeGitHub(rg.GitHub):
 
     def rerun_failed_jobs(self, run_id):
         self.calls.append(("POST", "actions/runs/%d/rerun-failed-jobs" % run_id))
-        return self.post
+        answer = self.post.pop(0) if isinstance(self.post, list) else self.post
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
     def posts(self):
         return [path for method, path in self.calls if method == "POST"]
@@ -677,6 +680,30 @@ class ResumeTests(unittest.TestCase):
         self.assertEqual([o.action for o in self.resume(client)], ["stuck"])
         self.assertEqual(client.posts(), [])
 
+    def test_another_pull_requests_run_of_the_same_sha_is_ignored(self):
+        other = _run(
+            id=103,
+            created_at="2026-12-07T11:00:00Z",
+            conclusion="success",
+            head_branch="copy",
+            pull_requests=[
+                {"number": 8, "head": {"sha": HEAD}, "base": {"ref": "master"}}
+            ],
+        )
+        client = self.client(runs={"test-gate.yml": [_run(), other]})
+        self.assertEqual([o.action for o in self.resume(client)], ["resumed"])
+
+    def test_a_lost_rerun_answer_does_not_stop_the_sweep(self):
+        second = _run(id=102, path=".github/workflows/e2e-gate.yml")
+        client = self.client(
+            runs={"test-gate.yml": [_run()], "e2e-gate.yml": [second]},
+            jobs={101: _deferred_jobs(), 102: _deferred_jobs()},
+            post=[rg.ReviewLookupError("GitHub did not answer (reset)"), 201],
+        )
+        outcomes = self.resume(client)
+        self.assertEqual([o.action for o in outcomes], ["error", "resumed"])
+        self.assertEqual(len(client.posts()), 2)
+
     def test_only_the_newest_run_of_the_head_counts(self):
         newer = _run(id=103, created_at="2026-12-07T11:00:00Z", conclusion="success")
         client = self.client(runs={"test-gate.yml": [_run(), newer]})
@@ -823,6 +850,36 @@ class AttemptSummaryTests(unittest.TestCase):
         self.assertEqual(twice["superseded_deferred_runs"], 1)
         self.assertEqual(twice["estimated_saved_runner_minutes"], 40 - 2 * 2)
 
+    def test_a_run_that_skipped_the_held_jobs_is_no_baseline(self):
+        later = NOW + dt.timedelta(minutes=60)
+        newer = {"run_id": 9, "head_sha": "b" * 40, "created": later, "gate": "off"}
+        held = {"skipped": frozenset({"Docker deployment", "Compose deployment"})}
+        tested = {
+            "run_id": 5,
+            "head_sha": "c" * 40,
+            "pr": 8,
+            "gate": "ran",
+            "conclusion": "success",
+        }
+        scope_only = rg.summarize_attempts(
+            [
+                self.attempt(**held),
+                self.attempt(**tested, minutes=1.0, executed=frozenset({"Scope"})),
+                self.attempt(**newer),
+            ]
+        )
+        self.assertIsNone(scope_only["estimated_saved_runner_minutes"])
+        both = frozenset({"Scope", "Docker deployment", "Compose deployment"})
+        full = rg.summarize_attempts(
+            [
+                self.attempt(**held),
+                self.attempt(**tested, minutes=30.0, executed=both),
+                self.attempt(**newer),
+            ]
+        )
+        self.assertEqual(full["estimated_saved_runner_minutes"], 30 - 2)
+        self.assertEqual(rg.job_family("E2E (${{ matrix.shard }}/8)"), "E2E")
+
     def test_each_held_rerun_counts_once(self):
         attempts = [self.attempt(attempt=n) for n in range(1, 7)]
         self.assertEqual(rg.summarize_attempts(attempts)["deferred_again_after_resume"], 5)
@@ -839,6 +896,18 @@ class AttemptSummaryTests(unittest.TestCase):
         self.assertEqual(rg.classify_attempt(observed), "would-defer")
         self.assertEqual(rg.classify_attempt([_job(rg.GATE_JOB, "skipped")]), "off")
         self.assertEqual(rg.classify_attempt([]), "no-gate")
+
+
+def _ancestors(jobs: dict, name: str) -> set[str]:
+    found: set[str] = set()
+    todo = [name]
+    while todo:
+        needs = jobs[todo.pop()].get("needs", [])
+        for need in [needs] if isinstance(needs, str) else needs:
+            if need not in found:
+                found.add(need)
+                todo.append(need)
+    return found
 
 
 class WorkflowTests(unittest.TestCase):
@@ -880,6 +949,7 @@ class WorkflowTests(unittest.TestCase):
         names = [step["name"] for step in job["steps"]]
         self.assertEqual(names[-2:], [rg.OBSERVE_STEP, rg.DEFER_STEP])
         self.assertEqual(job["steps"][-1]["if"], "steps.decide.outputs.defer == 'true'")
+        self.assertIs(job["steps"][-1].get("continue-on-error", False), False)
         self.assertIn("exit 1", job["steps"][-1]["run"])
 
     def test_the_weekly_report_knows_the_deferral(self):
@@ -891,6 +961,18 @@ class WorkflowTests(unittest.TestCase):
             {path.rsplit("/", 1)[-1] for path in rg.GATED_WORKFLOWS},
         )
 
+    def test_jobs_after_the_gate_never_use_implicit_success(self):
+        # A skipped review gate (switch off, or a dispatch) would skip every
+        # job whose condition implies success() of all its ancestors.
+        status = re.compile(r"always\(\)|cancelled\(\)|failure\(\)|success\(\)")
+        for name, flow in self.flows.items():
+            jobs = flow["jobs"]
+
+            for job_name, job in jobs.items():
+                if "review-gate" in _ancestors(jobs, job_name):
+                    with self.subTest(workflow=name, job=job_name):
+                        self.assertRegex(str(job.get("if", "")), status)
+
     def test_required_jobs_fail_while_deferred_and_are_never_skipped_for_it(self):
         for name, flow in self.flows.items():
             for job_name in REQUIRED_JOBS[name]:
@@ -901,6 +983,8 @@ class WorkflowTests(unittest.TestCase):
                     self.assertNotIn("review-gate", job["if"])
                     first = job["steps"][0]
                     self.assertEqual(first["name"], rg.DEFER_STEP)
+                    self.assertIs(first.get("continue-on-error", False), False)
+                    self.assertIs(job.get("continue-on-error", False), False)
                     self.assertEqual(
                         first["if"], "needs.review-gate.outputs.defer == 'true'"
                     )

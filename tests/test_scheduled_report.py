@@ -541,7 +541,7 @@ class CIReportTests(unittest.TestCase):
         self.assertEqual(round(cost.measured_minutes["superseded"]), 35)
         gh.runs = {name: list(gh.runs["static-analysis.yml"]) for name in report.CI_WORKFLOWS}
         _ci(gh)
-        self.assertIn("| static-analysis.yml | 5 | 1 | 3 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |", _sticky(gh))
+        self.assertIn("| static-analysis.yml | 5 | 1 | 3 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |", _sticky(gh))
         self.assertIn('"regressions":[]', _sticky(gh))
 
     def test_supersession_follows_each_workflows_concurrency_group(self):
@@ -648,6 +648,19 @@ class CIReportTests(unittest.TestCase):
         self.assertEqual(self._cost(gh, "e2e-gate.yml").counts, self._counts(passed=1, deferred=1, flaky=1))
         with mock.patch.object(report, "CI_FAILED_READ", 0):
             self.assertEqual(self._cost(gh, "e2e-gate.yml").counts, self._counts(passed=1, deferred=1, flaky=1))
+        # Without the jobs, a run that may have only deferred is neither a failure nor a flake.
+        with mock.patch.object(report, "CI_DEFERRAL_READ", 0):
+            self.assertEqual(self._cost(gh, "e2e-gate.yml").counts, self._counts(unread=3))
+        paged = report._paged
+
+        def refuse_jobs(client: Any, path: str, key: str) -> Any:
+            if path.startswith("actions/runs/2/jobs"):
+                raise report.ApiError(403, "GET", path)
+            return paged(client, path, key)
+
+        with mock.patch.object(report, "_paged", side_effect=refuse_jobs), \
+                mock.patch.object(report, "CI_SAMPLE", 1):
+            self.assertEqual(self._cost(gh, "e2e-gate.yml").counts, self._counts(passed=1, unread=1, flaky=1))
         mixed = deferral + [_job(3, "failure", step="Decide E2E gate mode", name="E2E plan")]
         self.assertFalse(report.deferred_attempt(mixed, 1))
         self.assertFalse(report.deferred_attempt([], 1))
