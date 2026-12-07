@@ -29,7 +29,7 @@ from backend.domain.identity.library_scope import LibraryScope, library_command,
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.request_outcomes import RequestKey
 from backend.domain.objects.content_url import is_current_version
-from backend.domain.works import projection, queries
+from backend.domain.works import new_work, projection, queries
 from backend.runtime.log_safety import safe_error_type, safe_log_id
 from backend.storage.objects import StorageBackend, Writer
 
@@ -315,26 +315,7 @@ def asset_object(db: Database, ctx: RequestContext, asset_id: str, version: Opti
 
 # -- writes -----------------------------------------------------------------------
 
-#: The fields of a new Work and their defaults (SQLite's ``add_work`` arguments).
-NEW_WORK_DEFAULTS: dict[str, Any] = {
-    "title": "", "status": "Not Started", "abstract": "", "text_content": "", "published_date": "",
-    "stored_key": "", "author_text": "", "year": "", "publisher": "", "location": "", "edition": "",
-    "journal": "", "volume": "", "issue": "", "pages": "", "isbn": "", "doi": "", "doc_type": "article",
-    "source_kind": "", "source_url": "", "source_mime": "", "thumb_url": "", "provider": "",
-    "provider_id": "", "urldate": "", "thumb_page": None, "private_notes": "",
-}
-
 _HASH_CHUNK = 1024 * 1024
-
-
-def new_work_fields(**fields: Any) -> dict[str, Any]:
-    """``fields`` over :data:`NEW_WORK_DEFAULTS`; an unknown name or a missing title is ``TypeError``."""
-    unknown = sorted(set(fields) - set(NEW_WORK_DEFAULTS))
-    if unknown:
-        raise TypeError("unknown Work fields: " + ", ".join(unknown))
-    if "title" not in fields:
-        raise TypeError("a new Work needs a title")
-    return {**NEW_WORK_DEFAULTS, **fields}
 
 
 def _command(db: Database, ctx: RequestContext, fn: Callable[[LibraryScope], T], *,
@@ -384,7 +365,7 @@ def create(db: Database, ctx: RequestContext, objects: StorageBackend,
            filing: Optional[Filing] = None, key: Optional[RequestKey] = None) -> str:
     """Create a Work; its id.
 
-    ``fields`` are :func:`new_work_fields`. The source is decided by SQLite's
+    ``fields`` are :func:`~backend.domain.works.new_work.new_work_fields`. The source is decided by SQLite's
     rules (``canonical_new_source``): a contradictory or unsupported source
     raises ``ValueError``. Then:
 
@@ -426,6 +407,7 @@ def create(db: Database, ctx: RequestContext, objects: StorageBackend,
     kind, url, provider, provider_id = canonical_new_source(
         fields["source_kind"], fields["source_url"], fields["provider"], fields["provider_id"],
         upload[0] if upload is not None else stored_key)
+    new_work.check_new(fields, url)
     managed: Optional[commands.ManagedFile] = None
     if upload is not None:
         if kind == "video":
@@ -433,7 +415,7 @@ def create(db: Database, ctx: RequestContext, objects: StorageBackend,
         managed = ingest.store_pdf(objects, *upload).managed_file()
     asset = _new_asset(objects, kind, stored_key, url, provider, provider_id, fields["source_mime"],
                        fields["thumb_url"], fields["thumb_page"], managed)
-    new = _new_work_record(fields, url, asset)
+    new = new_work.record(fields, asset=asset, url=url)
     adopting = objects if asset is not None and isinstance(asset.source, commands.ManagedFile) else None
     uncategorized_id = generate("F")
 
@@ -455,34 +437,6 @@ def create(db: Database, ctx: RequestContext, objects: StorageBackend,
     return str(answer["id"])
 
 
-def _new_work_record(fields: dict[str, Any], url: Optional[str], asset: Any) -> Any:
-    """The ``commands.NewWork`` of :func:`new_work_fields` ``fields`` with its decided source."""
-    from backend.domain.entity_ids import generate
-    from backend.domain.works import commands
-    from backend.domain.works.rules import normalize_doc_type
-
-    bibliographic = {name: fields[name] for name in (
-        "year", "published_date", "edition", "publisher", "location", "journal", "volume",
-        "issue", "pages", "isbn", "doi")}
-    bibliographic["doc_type"] = normalize_doc_type(fields["doc_type"])
-    bibliographic["urldate"] = (fields["urldate"] or "").strip() or None
-    stream = isinstance(asset.source, commands.Stream) if asset is not None else False
-    return commands.NewWork(
-        work_id=generate("W"),
-        manifestation_id=generate("MF"),
-        title=fields["title"],
-        status=fields["status"],
-        abstract=fields["abstract"],
-        author_text=fields["author_text"],
-        bibliographic=bibliographic,
-        citation_url=None if stream else (url or "").strip() or None,
-        asset_id=generate("AS") if asset is not None else None,
-        asset=asset,
-        research_note=fields["text_content"],
-        private_note=(fields["private_notes"] or "").strip() or None,
-    )
-
-
 @dataclass(frozen=True)
 class NewWorksWithoutFiles:
     """Works checked by :func:`prepare_without_files`, for :func:`insert_without_files`."""
@@ -494,7 +448,7 @@ class NewWorksWithoutFiles:
 def prepare_without_files(works: List[dict[str, Any]]) -> NewWorksWithoutFiles:
     """Check Works that name no file or stream, before any transaction.
 
-    ``works`` are :func:`new_work_fields` with no ``stored_key`` and a
+    ``works`` are :func:`~backend.domain.works.new_work.new_work_fields` with no ``stored_key`` and a
     ``source_kind`` of ``"pdf"`` (a ``source_url`` is the citation URL).
     """
     from backend.domain.entity_ids import generate
@@ -506,7 +460,7 @@ def prepare_without_files(works: List[dict[str, Any]]) -> NewWorksWithoutFiles:
             raise ValueError("a Work created without a file names no file or stream")
         _kind, url, _provider, _provider_id = canonical_new_source(
             fields["source_kind"], fields["source_url"], fields["provider"], fields["provider_id"], "")
-        records.append(_new_work_record(fields, url, None))
+        records.append(new_work.record(fields, url=url))
     return NewWorksWithoutFiles(tuple(records), generate("F"))
 
 

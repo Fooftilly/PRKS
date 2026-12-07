@@ -257,24 +257,6 @@ var prksEditorRecovery = (function(exports) {
 		return typeof r.v === "number" && r.v >= 1 && r.v <= 1 && typeof r.draftId === "string" && isDraftKind(r.kind) && typeof r.generation === "number" && !!r.owner && typeof r.owner.pageInstanceId === "string";
 	}
 	// src/lifecycle/editor-recovery/store.ts
-	/**
-	* IndexedDB store for editor recovery drafts (`prks-editor-recovery-v1`).
-	*
-	* Two object stores written together: `drafts` (small metadata, enumerated
-	* with getAll + filter) and `bodies` (`{draftId, generation, body}`). Every
-	* write puts both in one readwrite transaction and resolves only from
-	* `oncomplete`; an abort rejects, so metadata and body never diverge and a
-	* write is never reported before it committed.
-	*
-	* Write transactions request `{durability: 'relaxed'}` where supported and fall
-	* back to a plain readwrite transaction. That covers reload, tab close and a
-	* browser-process crash. It is not a promise against OS crash or power loss;
-	* the semantic operation queue stays the strict durability boundary.
-	*
-	* Every decision that depends on stored state (owner, generation, exact body)
-	* is made inside the same transaction that writes or deletes, so concurrent
-	* pages are serialized by IndexedDB itself. Nothing here deletes by age.
-	*/
 	var RecoveryStoreError = class extends Error {
 		code;
 		constructor(code, message) {
@@ -290,8 +272,9 @@ var prksEditorRecovery = (function(exports) {
 			return false;
 		}
 	}
-	function errorFromTransaction(tx) {
-		if ((tx.error && tx.error.name) === "QuotaExceededError") return new RecoveryStoreError("quota", "Recovery storage is full.");
+	/** A request can fail with the quota error before the transaction records one. */
+	function errorFromTransaction(tx, cause) {
+		if ([tx.error?.name, cause?.name].includes("QuotaExceededError")) return new RecoveryStoreError("quota", "Recovery storage is full.");
 		return new RecoveryStoreError("aborted", "The recovery write was rolled back.");
 	}
 	function clonePipeline(pipeline) {
@@ -332,6 +315,7 @@ var prksEditorRecovery = (function(exports) {
 		const now = options.now || Date.now;
 		const durability = options.durability || "auto";
 		const compare = { fingerprint: options.fingerprint };
+		const idb = options.idb ?? globalThis.window?.idb ?? null;
 		let dbPromise = null;
 		let handle = null;
 		let lastMode = null;
@@ -343,7 +327,7 @@ var prksEditorRecovery = (function(exports) {
 			if (retired) return Promise.reject(retiredError());
 			if (dbPromise) return dbPromise;
 			const opening = new Promise((resolve, reject) => {
-				if (!factory) {
+				if (!factory || !idb) {
 					reject(new RecoveryStoreError("unavailable", "IndexedDB is not available."));
 					return;
 				}
@@ -376,7 +360,7 @@ var prksEditorRecovery = (function(exports) {
 						if (handle === db) handle = null;
 						dbPromise = null;
 					};
-					resolve(db);
+					resolve(idb.wrap(db));
 				};
 				req.onerror = () => reject(new RecoveryStoreError("unavailable", "Could not open recovery storage."));
 				req.onblocked = () => reject(new RecoveryStoreError("blocked", "Recovery storage is blocked by another tab."));
@@ -399,97 +383,62 @@ var prksEditorRecovery = (function(exports) {
 			return tx;
 		}
 		/**
-		* Runs `fn` in one transaction over both stores and resolves from
-		* `oncomplete` with the value `fn` reported. Rejects on abort or error.
+		* Runs `fn` in one transaction over both stores and resolves with its value
+		* only after the transaction committed. `fn` awaits only this transaction's
+		* requests, or IndexedDB commits early.
 		*/
-		function run(mode, fn) {
-			return openDb().then((db) => new Promise((resolve, reject) => {
-				if (retired) {
-					reject(retiredError());
-					return;
-				}
-				let tx;
+		async function run(mode, fn) {
+			const db = await openDb();
+			if (retired) throw retiredError();
+			let tx;
+			try {
+				tx = begin(db, mode);
+			} catch {
+				throw new RecoveryStoreError("unavailable", "Could not start a recovery transaction.");
+			}
+			let value;
+			try {
+				value = await fn(tx);
+			} catch (cause) {
 				try {
-					tx = begin(db, mode);
-				} catch {
-					reject(new RecoveryStoreError("unavailable", "Could not start a recovery transaction."));
-					return;
-				}
-				let value;
-				let reported = false;
-				let settled = false;
-				tx.oncomplete = () => {
-					if (settled) return;
-					settled = true;
-					if (!reported) reject(new RecoveryStoreError("aborted", "The recovery transaction ended without a result."));
-					else resolve(value);
-				};
-				tx.onabort = () => {
-					if (settled) return;
-					settled = true;
-					reject(errorFromTransaction(tx));
-				};
-				try {
-					fn(tx, (v) => {
-						value = v;
-						reported = true;
-					});
-				} catch {
-					settled = true;
-					try {
-						tx.abort();
-					} catch {}
-					reject(new RecoveryStoreError("aborted", "The recovery transaction failed."));
-				}
-			}));
+					tx.abort();
+				} catch {}
+				await tx.done.catch(() => {});
+				throw errorFromTransaction(tx, cause);
+			}
+			try {
+				await tx.done;
+			} catch (cause) {
+				throw errorFromTransaction(tx, cause);
+			}
+			return value;
 		}
-		/** Reads the metadata and body rows of one draft, then calls `next` inside the same transaction. */
-		function readBoth(tx, draftId, next) {
-			let record;
-			let body;
-			let pending = 2;
-			const step = () => {
-				pending -= 1;
-				if (pending === 0) next(record, body);
-			};
-			const r1 = tx.objectStore(DRAFTS_STORE).get(draftId);
-			r1.onsuccess = () => {
-				record = r1.result;
-				step();
-			};
-			const r2 = tx.objectStore(BODIES_STORE).get(draftId);
-			r2.onsuccess = () => {
-				body = r2.result;
-				step();
-			};
+		function readRecord(tx, draftId) {
+			return tx.objectStore(DRAFTS_STORE).get(draftId);
 		}
-		function readRecord(tx, draftId, next) {
-			const r = tx.objectStore(DRAFTS_STORE).get(draftId);
-			r.onsuccess = () => next(r.result);
+		function readBoth(tx, draftId) {
+			return Promise.all([readRecord(tx, draftId), tx.objectStore(BODIES_STORE).get(draftId)]);
 		}
-		function putPair(tx, record, body) {
-			tx.objectStore(DRAFTS_STORE).put(record);
-			tx.objectStore(BODIES_STORE).put({
+		async function putPair(tx, record, body) {
+			await Promise.all([tx.objectStore(DRAFTS_STORE).put(record), tx.objectStore(BODIES_STORE).put({
 				draftId: record.draftId,
 				generation: record.generation,
 				body
-			});
+			})]);
 		}
-		function deletePair(tx, draftId) {
-			tx.objectStore(DRAFTS_STORE).delete(draftId);
-			tx.objectStore(BODIES_STORE).delete(draftId);
+		async function deletePair(tx, draftId) {
+			await Promise.all([tx.objectStore(DRAFTS_STORE).delete(draftId), tx.objectStore(BODIES_STORE).delete(draftId)]);
 		}
 		/** Deletes a record, or leaves a tombstone for the emergency key that may still list it. */
-		function retire(tx, record) {
+		async function retire(tx, record) {
 			if (!record.emergencySource) return deletePair(tx, record.draftId);
-			tx.objectStore(BODIES_STORE).delete(record.draftId);
-			tx.objectStore(DRAFTS_STORE).put(tombstoneRecord(record.draftId, {
+			await Promise.all([tx.objectStore(BODIES_STORE).delete(record.draftId), tx.objectStore(DRAFTS_STORE).put(tombstoneRecord(record.draftId, {
 				kind: record.kind,
 				entityType: record.entityType,
 				entityId: record.entityId,
 				generation: record.generation,
 				pageInstanceId: record.emergencySource
-			}, record.generation));
+			}, record.generation))]);
 		}
 		function newRecord(draftId, lineage, generation, bodyLength) {
 			const at = now();
@@ -511,121 +460,103 @@ var prksEditorRecovery = (function(exports) {
 			};
 		}
 		function writeGeneration(input) {
-			return run("readwrite", (tx, done) => {
-				readRecord(tx, input.draftId, (record) => {
-					if (!record) {
-						if (!input.create) {
-							done("missing");
-							return;
-						}
-						const created = newRecord(input.draftId, input.create, input.generation, input.body.length);
-						if (input.pipeline !== void 0) created.pipeline = clonePipeline(input.pipeline);
-						putPair(tx, created, input.body);
-						done("ok");
-						return;
-					}
-					if (!isSupportedRecord(record)) return done("unsupported");
-					if (record.owner.pageInstanceId !== input.pageInstanceId) return done("not-owner");
-					if (record.generation >= input.generation) return done("stale");
-					putPair(tx, {
-						...record,
-						v: 1,
-						owner: {
-							...record.owner,
-							paneId: input.paneId ?? record.owner.paneId
-						},
-						generation: input.generation,
-						bodyLength: input.body.length,
-						base: input.base ? { ...input.base } : record.base,
-						pipeline: input.pipeline !== void 0 ? clonePipeline(input.pipeline) : record.pipeline,
-						status: "active",
-						updatedAt: now()
-					}, input.body);
-					done("ok");
-				});
+			return run("readwrite", async (tx) => {
+				const record = await readRecord(tx, input.draftId);
+				if (!record) {
+					if (!input.create) return "missing";
+					const created = newRecord(input.draftId, input.create, input.generation, input.body.length);
+					if (input.pipeline !== void 0) created.pipeline = clonePipeline(input.pipeline);
+					await putPair(tx, created, input.body);
+					return "ok";
+				}
+				if (!isSupportedRecord(record)) return "unsupported";
+				if (record.owner.pageInstanceId !== input.pageInstanceId) return "not-owner";
+				if (record.generation >= input.generation) return "stale";
+				await putPair(tx, {
+					...record,
+					v: 1,
+					owner: {
+						...record.owner,
+						paneId: input.paneId ?? record.owner.paneId
+					},
+					generation: input.generation,
+					bodyLength: input.body.length,
+					base: input.base ? { ...input.base } : record.base,
+					pipeline: input.pipeline !== void 0 ? clonePipeline(input.pipeline) : record.pipeline,
+					status: "active",
+					updatedAt: now()
+				}, input.body);
+				return "ok";
 			});
 		}
 		function updateLineage(input) {
-			return run("readwrite", (tx, done) => {
-				readRecord(tx, input.draftId, (record) => {
-					if (!record || record.status === "discarded") return done("missing");
-					if (!isSupportedRecord(record)) return done("unsupported");
-					if (record.owner.pageInstanceId !== input.pageInstanceId) return done("not-owner");
-					const next = {
-						...record,
-						base: input.base ? { ...input.base } : record.base,
-						pipeline: input.pipeline !== void 0 ? clonePipeline(input.pipeline) : record.pipeline,
-						updatedAt: now()
-					};
-					tx.objectStore(DRAFTS_STORE).put(next);
-					done("ok");
+			return run("readwrite", async (tx) => {
+				const record = await readRecord(tx, input.draftId);
+				if (!record || record.status === "discarded") return "missing";
+				if (!isSupportedRecord(record)) return "unsupported";
+				if (record.owner.pageInstanceId !== input.pageInstanceId) return "not-owner";
+				await tx.objectStore(DRAFTS_STORE).put({
+					...record,
+					base: input.base ? { ...input.base } : record.base,
+					pipeline: input.pipeline !== void 0 ? clonePipeline(input.pipeline) : record.pipeline,
+					updatedAt: now()
 				});
+				return "ok";
 			});
 		}
 		function adopt(draftId, expectedPageInstanceId, owner, expectedGeneration) {
-			return run("readwrite", (tx, done) => {
-				readRecord(tx, draftId, (record) => {
-					if (!record) return done({ outcome: "missing" });
-					if (!isSupportedRecord(record)) return done({ outcome: "unsupported" });
-					if (record.status === "discarded") return done({ outcome: "missing" });
-					if (record.owner.pageInstanceId !== expectedPageInstanceId) return done({ outcome: "conflict" });
-					if (expectedGeneration !== void 0 && record.generation !== expectedGeneration) return done({ outcome: "conflict" });
-					const next = {
-						...record,
-						owner: { ...owner },
-						updatedAt: now()
-					};
-					tx.objectStore(DRAFTS_STORE).put(next);
-					done({
-						outcome: "ok",
-						record: next
-					});
-				});
+			return run("readwrite", async (tx) => {
+				const record = await readRecord(tx, draftId);
+				if (!record) return { outcome: "missing" };
+				if (!isSupportedRecord(record)) return { outcome: "unsupported" };
+				if (record.status === "discarded") return { outcome: "missing" };
+				if (record.owner.pageInstanceId !== expectedPageInstanceId) return { outcome: "conflict" };
+				if (expectedGeneration !== void 0 && record.generation !== expectedGeneration) return { outcome: "conflict" };
+				const next = {
+					...record,
+					owner: { ...owner },
+					updatedAt: now()
+				};
+				await tx.objectStore(DRAFTS_STORE).put(next);
+				return {
+					outcome: "ok",
+					record: next
+				};
 			});
 		}
 		function get(draftId) {
-			return run("readonly", (tx, done) => {
-				readRecord(tx, draftId, (record) => done(record || null));
-			});
+			return run("readonly", async (tx) => await readRecord(tx, draftId) || null);
 		}
 		function getBody(draftId) {
-			return run("readonly", (tx, done) => {
-				const r = tx.objectStore(BODIES_STORE).get(draftId);
-				r.onsuccess = () => done(r.result || null);
-			});
+			return run("readonly", async (tx) => await tx.objectStore("bodies").get(draftId) || null);
 		}
 		function listAll() {
-			return run("readonly", (tx, done) => {
-				const r = tx.objectStore(DRAFTS_STORE).getAll();
-				r.onsuccess = () => done(r.result || []);
-			});
+			return run("readonly", async (tx) => await tx.objectStore("drafts").getAll() || []);
 		}
 		function listByEntity(kind, entityId) {
 			const key = entityKeyOf(kind, entityId);
 			return listAll().then((rows) => rows.filter((row) => row && row.entityKey === key && row.status !== "discarded"));
 		}
 		function deleteIfAcknowledged(draftId, generation, body, expectedPageInstanceId) {
-			return run("readwrite", (tx, done) => {
-				readBoth(tx, draftId, (record, row) => {
-					if (!record) return done("missing");
-					if (!isSupportedRecord(record)) return done("unsupported");
-					if (expectedPageInstanceId !== void 0 && record.owner.pageInstanceId !== expectedPageInstanceId) return done("kept");
-					if (record.generation !== generation || !row || row.generation !== generation) return done("kept");
-					if (!sameBody(row.body, body, compare)) return done("kept");
-					retire(tx, record);
-					done("deleted");
-				});
+			return run("readwrite", async (tx) => {
+				const [record, row] = await readBoth(tx, draftId);
+				if (!record) return "missing";
+				if (!isSupportedRecord(record)) return "unsupported";
+				if (expectedPageInstanceId !== void 0 && record.owner.pageInstanceId !== expectedPageInstanceId) return "kept";
+				if (record.generation !== generation || !row || row.generation !== generation) return "kept";
+				if (!sameBody(row.body, body, compare)) return "kept";
+				await retire(tx, record);
+				return "deleted";
 			});
 		}
 		function deleteIfEqual(draftId, body) {
-			return run("readwrite", (tx, done) => {
-				readBoth(tx, draftId, (record, row) => {
-					if (!record) return done("missing");
-					if (!isSupportedRecord(record)) return done("unsupported");
-					if (!row || row.generation !== record.generation || !sameBody(row.body, body, compare)) return done("kept");
-					retire(tx, record);
-					done("deleted");
-				});
+			return run("readwrite", async (tx) => {
+				const [record, row] = await readBoth(tx, draftId);
+				if (!record) return "missing";
+				if (!isSupportedRecord(record)) return "unsupported";
+				if (!row || row.generation !== record.generation || !sameBody(row.body, body, compare)) return "kept";
+				await retire(tx, record);
+				return "deleted";
 			});
 		}
 		function tombstoneRecord(draftId, tombstone, storedGeneration) {
@@ -646,134 +577,125 @@ var prksEditorRecovery = (function(exports) {
 			};
 		}
 		function discard(draftId, tombstone, expected) {
-			return run("readwrite", (tx, done) => {
-				readRecord(tx, draftId, (record) => {
-					if (record && !isSupportedRecord(record)) return done("unsupported");
-					if (expected) {
-						if (!record || record.status === "discarded") return done("missing");
-						if (record.owner.pageInstanceId !== expected.pageInstanceId || record.generation !== expected.generation || record.status !== expected.status) return done("kept");
-					}
-					if (!tombstone) {
-						if (!record) return done("missing");
-						retire(tx, record);
-						return done("deleted");
-					}
-					tx.objectStore(BODIES_STORE).delete(draftId);
-					const stone = tombstoneRecord(draftId, tombstone, record ? record.generation : 0);
-					const source = record ? record.emergencySource ?? (record.status === "discarded" ? record.owner.pageInstanceId : void 0) : void 0;
-					if (source && source !== tombstone.pageInstanceId) stone.emergencySource = source;
-					tx.objectStore(DRAFTS_STORE).put(stone);
-					done(record ? "deleted" : "missing");
-				});
+			return run("readwrite", async (tx) => {
+				const record = await readRecord(tx, draftId);
+				if (record && !isSupportedRecord(record)) return "unsupported";
+				if (expected) {
+					if (!record || record.status === "discarded") return "missing";
+					if (record.owner.pageInstanceId !== expected.pageInstanceId || record.generation !== expected.generation || record.status !== expected.status) return "kept";
+				}
+				if (!tombstone) {
+					if (!record) return "missing";
+					await retire(tx, record);
+					return "deleted";
+				}
+				const stone = tombstoneRecord(draftId, tombstone, record ? record.generation : 0);
+				const source = record ? record.emergencySource ?? (record.status === "discarded" ? record.owner.pageInstanceId : void 0) : void 0;
+				if (source && source !== tombstone.pageInstanceId) stone.emergencySource = source;
+				await Promise.all([tx.objectStore(BODIES_STORE).delete(draftId), tx.objectStore(DRAFTS_STORE).put(stone)]);
+				return record ? "deleted" : "missing";
 			});
 		}
 		function clearTombstone(draftId, pageInstanceId) {
-			return run("readwrite", (tx, done) => {
-				readRecord(tx, draftId, (record) => {
-					if (!record) return done("missing");
-					if (!isSupportedRecord(record)) return done("unsupported");
-					const next = {
-						...record,
-						owner: { ...record.owner }
-					};
-					if (record.emergencySource === pageInstanceId) delete next.emergencySource;
-					else if (record.status === "discarded" && record.owner.pageInstanceId === pageInstanceId) {
-						if (!record.emergencySource) {
-							deletePair(tx, draftId);
-							return done("deleted");
-						}
-						next.owner.pageInstanceId = record.emergencySource;
-						delete next.emergencySource;
-					} else return done("kept");
-					tx.objectStore(DRAFTS_STORE).put(next);
-					done("kept");
-				});
+			return run("readwrite", async (tx) => {
+				const record = await readRecord(tx, draftId);
+				if (!record) return "missing";
+				if (!isSupportedRecord(record)) return "unsupported";
+				const next = {
+					...record,
+					owner: { ...record.owner }
+				};
+				if (record.emergencySource === pageInstanceId) delete next.emergencySource;
+				else if (record.status === "discarded" && record.owner.pageInstanceId === pageInstanceId) {
+					if (!record.emergencySource) {
+						await deletePair(tx, draftId);
+						return "deleted";
+					}
+					next.owner.pageInstanceId = record.emergencySource;
+					delete next.emergencySource;
+				} else return "kept";
+				await tx.objectStore(DRAFTS_STORE).put(next);
+				return "kept";
 			});
 		}
 		function tombstoneIfAbsent(draftId, tombstone) {
-			return run("readwrite", (tx, done) => {
-				readRecord(tx, draftId, (record) => {
-					if (record) return done("kept");
-					tx.objectStore(DRAFTS_STORE).put(tombstoneRecord(draftId, tombstone, 0));
-					done("suppressed");
-				});
+			return run("readwrite", async (tx) => {
+				if (await readRecord(tx, draftId)) return "kept";
+				await tx.objectStore(DRAFTS_STORE).put(tombstoneRecord(draftId, tombstone, 0));
+				return "suppressed";
 			});
 		}
 		function applyEmergencyEntry(payload, entry) {
-			return run("readwrite", (tx, done) => {
-				readRecord(tx, entry.draftId, (record) => {
-					if (record && !isSupportedRecord(record)) return done("deferred");
-					if (record && record.status === "discarded") return done("suppressed");
-					if (!record) {
-						if (entry.committedGeneration === 0 && entry.lineage && entry.body !== null) {
-							const lineage = {
-								kind: entry.kind,
-								entityType: entry.entityType,
-								entityId: entry.entityId,
-								owner: {
-									...entry.lineage.owner,
-									claimedAt: entry.lineage.createdAt
-								},
-								base: entry.lineage.base
-							};
-							const created = newRecord(entry.draftId, lineage, entry.generation, entry.body.length);
-							created.createdAt = entry.lineage.createdAt;
-							created.pipeline = clonePipeline(entry.lineage.pipeline ?? null);
-							created.emergencySource = payload.pageInstanceId;
-							putPair(tx, created, entry.body);
-							return done("created");
-						}
-						return done("dropped");
-					}
-					if (record.owner.pageInstanceId === payload.pageInstanceId) {
-						if (record.generation >= entry.generation) return done("noop");
-						if (entry.body === null) {
-							tx.objectStore(DRAFTS_STORE).put({
-								...record,
-								status: "tail-missing",
-								updatedAt: now()
-							});
-							return done("tail-missing");
-						}
-						putPair(tx, {
-							...record,
-							generation: entry.generation,
-							bodyLength: entry.body.length,
-							status: "active",
-							updatedAt: now(),
-							...entry.lineage ? {
-								base: { ...entry.lineage.base },
-								owner: {
-									...record.owner,
-									paneId: entry.lineage.owner.paneId
-								}
-							} : {},
-							...entry.lineage && entry.lineage.pipeline !== void 0 ? { pipeline: clonePipeline(entry.lineage.pipeline) } : {}
-						}, entry.body);
-						return done("written");
-					}
-					if (entry.body === null) return done("dropped");
-					const forkId = forkedDraftId(entry.draftId, entry.generation);
-					readRecord(tx, forkId, (existing) => {
-						if (existing) return done("noop");
+			return run("readwrite", async (tx) => {
+				const record = await readRecord(tx, entry.draftId);
+				if (record && !isSupportedRecord(record)) return "deferred";
+				if (record && record.status === "discarded") return "suppressed";
+				if (!record) {
+					if (entry.committedGeneration === 0 && entry.lineage && entry.body !== null) {
 						const lineage = {
 							kind: entry.kind,
 							entityType: entry.entityType,
 							entityId: entry.entityId,
 							owner: {
-								runtimeId: payload.runtimeId,
-								pageInstanceId: payload.pageInstanceId,
-								paneId: entry.lineage ? entry.lineage.owner.paneId : record.owner.paneId,
-								claimedAt: payload.at
+								...entry.lineage.owner,
+								claimedAt: entry.lineage.createdAt
 							},
-							base: entry.lineage ? entry.lineage.base : record.base
+							base: entry.lineage.base
 						};
-						const forked = newRecord(forkId, lineage, entry.generation, entry.body.length);
-						forked.emergencySource = payload.pageInstanceId;
-						putPair(tx, forked, entry.body);
-						done("forked");
-					});
-				});
+						const created = newRecord(entry.draftId, lineage, entry.generation, entry.body.length);
+						created.createdAt = entry.lineage.createdAt;
+						created.pipeline = clonePipeline(entry.lineage.pipeline ?? null);
+						created.emergencySource = payload.pageInstanceId;
+						await putPair(tx, created, entry.body);
+						return "created";
+					}
+					return "dropped";
+				}
+				if (record.owner.pageInstanceId === payload.pageInstanceId) {
+					if (record.generation >= entry.generation) return "noop";
+					if (entry.body === null) {
+						await tx.objectStore(DRAFTS_STORE).put({
+							...record,
+							status: "tail-missing",
+							updatedAt: now()
+						});
+						return "tail-missing";
+					}
+					await putPair(tx, {
+						...record,
+						generation: entry.generation,
+						bodyLength: entry.body.length,
+						status: "active",
+						updatedAt: now(),
+						...entry.lineage ? {
+							base: { ...entry.lineage.base },
+							owner: {
+								...record.owner,
+								paneId: entry.lineage.owner.paneId
+							}
+						} : {},
+						...entry.lineage && entry.lineage.pipeline !== void 0 ? { pipeline: clonePipeline(entry.lineage.pipeline) } : {}
+					}, entry.body);
+					return "written";
+				}
+				if (entry.body === null) return "dropped";
+				const forkId = forkedDraftId(entry.draftId, entry.generation);
+				if (await readRecord(tx, forkId)) return "noop";
+				const forked = newRecord(forkId, {
+					kind: entry.kind,
+					entityType: entry.entityType,
+					entityId: entry.entityId,
+					owner: {
+						runtimeId: payload.runtimeId,
+						pageInstanceId: payload.pageInstanceId,
+						paneId: entry.lineage ? entry.lineage.owner.paneId : record.owner.paneId,
+						claimedAt: payload.at
+					},
+					base: entry.lineage ? entry.lineage.base : record.base
+				}, entry.generation, entry.body.length);
+				forked.emergencySource = payload.pageInstanceId;
+				await putPair(tx, forked, entry.body);
+				return "forked";
 			});
 		}
 		return {

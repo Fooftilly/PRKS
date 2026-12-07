@@ -54,23 +54,23 @@ def stored_key(database: Database, ctx: RequestContext, file_path: Any) -> str:
 def add_work(database: Database, ctx: RequestContext, storage: Optional[StorageConfig], title: str,
              **fields: Any) -> str:
     """A new Work's id: a stored object or another Asset's bytes (``file_path``), a stream, or no file."""
-    from backend.domain.works import work_commands
+    from backend.domain.works import new_work, work_commands
 
     if "file_path" in fields:
         fields["stored_key"] = stored_key(database, ctx, fields.pop("file_path"))
     return work_commands.create(database, ctx, objects(storage),
-                                work_commands.new_work_fields(title=title, **fields))
+                                new_work.new_work_fields(title=title, **fields))
 
 
 def add_work_with_pdf(database: Database, ctx: RequestContext, storage: Optional[StorageConfig],
                       file_name: str, write: Callable[[Any], None], **fields: Any) -> str:
     """A new Work's id, from an uploaded PDF as ``POST /api/works`` with ``file_b64`` creates it."""
-    from backend.domain.works import work_commands
+    from backend.domain.works import new_work, work_commands
 
     if "file_path" in fields or "stored_key" in fields:
         raise TypeError("the uploaded PDF is the Work's file")
     return work_commands.create(database, ctx, objects(storage),
-                                work_commands.new_work_fields(**fields), (file_name, write))
+                                new_work.new_work_fields(**fields), (file_name, write))
 
 
 def summaries(database: Database, ctx: RequestContext, storage: Optional[StorageConfig],
