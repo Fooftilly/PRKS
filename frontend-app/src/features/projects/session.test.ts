@@ -1,0 +1,178 @@
+import { nextTick } from 'vue'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { resetPrksQueryClientForTests } from '../../query/client'
+import { resetRouteSurfaceForTests } from '../../route-surface/lifecycle'
+import { presentProjectDetail, presentProjectsIndex, registerProjectsBridge } from './session'
+
+afterEach(() => {
+  resetRouteSurfaceForTests()
+  resetPrksQueryClientForTests()
+  document.body.innerHTML = ''
+  vi.unstubAllGlobals()
+  delete window.prksVuePresentRoute
+  delete window.prksVueDismissRoute
+  delete window.prksReadProjectTitle
+  delete window.prksPromptTextDialog
+  delete window.prksConfirmDestructive
+  delete window.prksAlertDialog
+  delete window.prksNavigate
+  delete window.prksOfflineGuardMutation
+})
+
+async function flush(): Promise<void> {
+  for (let i = 0; i < 6; i += 1) {
+    await nextTick()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+}
+
+function host(): HTMLElement {
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  return el
+}
+
+function owner(routeName: string) {
+  return {
+    tabId: 'tab-1',
+    isCurrent: (generation: number) => generation === 1,
+    lastResolvedRoute: { name: routeName },
+  }
+}
+
+const NOW = '2026-12-07T00:00:00Z'
+
+function detail(revision = 0, title = 'Late style') {
+  return {
+    id: 'RP-1',
+    title,
+    purpose: 'Adorno on Beethoven',
+    description: '',
+    scope: '',
+    state: 'active',
+    revision,
+    created_at: NOW,
+    updated_at: NOW,
+    questions: [
+      {
+        id: 'RQ-1', parent_question_id: null, kind: 'question', statement: 'What is late style?', notes: '',
+        state: 'open', resolution: '', order_index: 1, revision: 0, created_at: NOW, updated_at: NOW,
+      },
+      {
+        id: 'RQ-2', parent_question_id: null, kind: 'open_problem', statement: 'No study of the sketches', notes: '',
+        state: 'open', resolution: '', order_index: 2, revision: 0, created_at: NOW, updated_at: NOW,
+      },
+    ],
+    links: [
+      {
+        id: 'RL-1', question_id: 'RQ-2', role: 'contrary', locator: 'p. 12', note: 'Reads the sketches.',
+        target: { type: 'work', id: 'W-1', label: 'Beethoven', kind: null, project_id: null, project_title: null },
+        created_at: NOW, updated_at: NOW,
+      },
+    ],
+  }
+}
+
+type Reply = { status: number; body: unknown }
+
+function fakeServer(routes: Record<string, (init: RequestInit) => Reply>) {
+  const requests: { key: string; init: RequestInit }[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init: RequestInit = {}) => {
+      const key = `${init.method ?? 'GET'} ${new URL(url, location.origin).pathname}`
+      requests.push({ key, init })
+      const route = routes[key]
+      const reply = route ? route(init) : { status: 404, body: { error: 'Not found.' } }
+      return new Response(JSON.stringify(reply.body), { status: reply.status })
+    }),
+  )
+  return requests
+}
+
+describe('Research Projects session', () => {
+  it('lists Projects with their counts and creates one with a keyed request', async () => {
+    const requests = fakeServer({
+      'GET /api/projects': () => ({
+        status: 200,
+        body: [{
+          id: 'RP-1', title: 'Late style', purpose: '', state: 'paused', revision: 0, question_count: 3,
+          open_question_count: 2, open_problem_count: 0, link_count: 1, created_at: NOW, updated_at: NOW,
+        }],
+      }),
+      'POST /api/projects': () => ({ status: 201, body: { ...detail(), id: 'RP-2', title: 'New one' } }),
+    })
+    window.prksPromptTextDialog = vi.fn(async () => '  New one ')
+    window.prksNavigate = vi.fn()
+    const el = host()
+    presentProjectsIndex({ owner: owner('projects'), host: el, generation: 1 })
+    await flush()
+    const row = el.querySelector('[data-prks-role="project-row"]')
+    expect(row?.textContent).toContain('Late style')
+    expect(row?.textContent).toContain('Paused')
+    expect(row?.textContent).toContain('3 questions')
+    expect(row?.textContent).toContain('2 open')
+    ;(el.querySelector('#prks-project-new') as HTMLButtonElement).click()
+    await flush()
+    const create = requests.find((request) => request.key === 'POST /api/projects')
+    expect(JSON.parse(String(create?.init.body))).toEqual({ title: 'New one' })
+    expect(new Headers(create?.init.headers).get('PRKS-Request-Key')).toBeTruthy()
+    expect(window.prksNavigate).toHaveBeenCalledWith('#/projects/RP-2', { tabId: 'tab-1' })
+  })
+
+  it('sends nothing when the offline runtime refuses the write', async () => {
+    const requests = fakeServer({ 'GET /api/projects': () => ({ status: 200, body: [] }) })
+    window.prksPromptTextDialog = vi.fn(async () => 'Offline idea')
+    window.prksOfflineGuardMutation = vi.fn(() => true)
+    window.prksAlertDialog = vi.fn(async () => {})
+    const el = host()
+    presentProjectsIndex({ owner: owner('projects'), host: el, generation: 1 })
+    await flush()
+    expect(el.textContent).toContain('No Research Projects yet.')
+    ;(el.querySelector('#prks-project-new') as HTMLButtonElement).click()
+    await flush()
+    expect(requests.some((request) => request.init.method === 'POST')).toBe(false)
+    expect(window.prksAlertDialog).not.toHaveBeenCalled()
+  })
+
+  it('paints questions, open problems and their evidence, and reports an edit conflict', async () => {
+    fakeServer({
+      'GET /api/projects/RP-1': () => ({ status: 200, body: detail(4) }),
+      'PATCH /api/projects/RP-1': () => ({
+        status: 409,
+        body: { error: 'This Project changed in another place.', code: 'revision_conflict' },
+      }),
+    })
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    expect(el.querySelector('.prks-page-title')?.textContent).toContain('Late style')
+    expect(el.querySelector('[data-prks-project-question="RQ-1"]')?.textContent).toContain('What is late style?')
+    const problem = el.querySelector('[data-prks-project-question="RQ-2"]')
+    expect(problem?.textContent).toContain('Your claim')
+    const contrary = problem?.querySelector('[data-prks-evidence="contrary"]')
+    expect(contrary?.textContent).toContain('Beethoven')
+    expect(contrary?.textContent).toContain('p. 12')
+    expect(contrary?.textContent).toContain('Reads the sketches.')
+    expect(contrary?.querySelector('a')?.getAttribute('href')).toBe('#/works/W-1')
+
+    ;(el.querySelector('#prks-project-overview-edit') as HTMLButtonElement).click()
+    await flush()
+    const title = el.querySelector('#prks-project-title') as HTMLInputElement
+    title.value = 'Later style'
+    title.dispatchEvent(new Event('input'))
+    ;(el.querySelector('#prks-project-overview-form') as HTMLFormElement).dispatchEvent(new Event('submit'))
+    await flush()
+    expect(el.querySelector('[data-prks-edit-status="conflict"]')).not.toBeNull()
+  })
+
+  it('shows not found for a missing Project and publishes the title read', async () => {
+    fakeServer({ 'GET /api/projects/RP-9': () => ({ status: 404, body: { error: 'Research Project not found.' } }) })
+    registerProjectsBridge(window)
+    await expect(window.prksReadProjectTitle?.('RP-9')).resolves.toBeNull()
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-9', generation: 1 })
+    await flush()
+    expect(el.textContent).toContain('Research Project not found.')
+  })
+})

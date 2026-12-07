@@ -16,6 +16,8 @@ function routeName(route: PrksRouteInstance): PrksRouteInstance['name'] {
     case 'recent':
     case 'saved-views':
     case 'saved-view-detail':
+    case 'projects':
+    case 'project-detail':
     case 'types':
     case 'type-detail':
     case 'playlists':

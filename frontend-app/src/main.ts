@@ -12,6 +12,7 @@ import { registerPublishersBridge } from './features/publishers/session'
 import { registerProcessingQueueBridge } from './features/processing-queue/session'
 import { registerResearchGraphBridge } from './features/research-graph/session'
 import { registerSavedViewsBridge } from './features/saved-views/session'
+import { registerProjectsBridge } from './features/projects/session'
 import { registerSearchBridge } from './features/search/session'
 import { registerArgumentsBridge } from './features/arguments/session'
 import { registerPeopleBridge } from './features/people/session'
@@ -63,6 +64,7 @@ registerProcessingQueueBridge(window)
 registerResearchGraphBridge(window)
 registerSearchBridge(window)
 registerSavedViewsBridge(window)
+registerProjectsBridge(window)
 registerPositionsBridge(window)
 registerArgumentsBridge(window)
 registerPlaylistsBridge(window)

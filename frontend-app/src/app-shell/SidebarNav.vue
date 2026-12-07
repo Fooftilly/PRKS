@@ -6,6 +6,7 @@ import {
   LIBRARY_LINKS,
   ORGANIZE_LINKS,
   PEOPLE_INDEX,
+  PROJECTS_LINK,
   PROCESSING_LINK,
   RESEARCH_LINKS,
   allNavTargets,
@@ -144,6 +145,19 @@ function toggleSidebar(forceOpen?: boolean): void {
       >
         <ShellIcon class="nav-link__icon" :name="link.icon" size="nav" />
         <span class="nav-link__label">{{ navLinkLabel(link) }}</span>
+      </a>
+    </li>
+
+    <li class="sidebar-nav-section-break">
+      <a
+        :href="PROJECTS_LINK.href"
+        class="nav-link"
+        :class="{ active: isCurrent(PROJECTS_LINK.href) }"
+        :aria-current="currentAttr(PROJECTS_LINK.href)"
+        :title="navLinkLabel(PROJECTS_LINK)"
+      >
+        <ShellIcon class="nav-link__icon" :name="PROJECTS_LINK.icon" size="nav" />
+        <span class="nav-link__label">{{ navLinkLabel(PROJECTS_LINK) }}</span>
       </a>
     </li>
 

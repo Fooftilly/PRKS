@@ -1,0 +1,123 @@
+import { t } from '../../i18n'
+import { computed, toValue, type MaybeRefOrGetter } from 'vue'
+import { MutationObserver, useQuery, type QueryClient } from '@tanstack/vue-query'
+import { isAbortError, PrksApiError, serverExplanation } from '../../api/http'
+import { getProject, listProjects, PROJECT_REVISION_CONFLICT, type ProjectDetail } from '../../api/projects'
+import { prksQueryClient, type PrksQueryMeta } from '../../query/client'
+import { prksQueryKeys } from '../../query/keys'
+
+const DETAIL_FRESH_MS = 2_000
+
+export const PROJECTS_READ_META: PrksQueryMeta = { clientErrorSource: 'projects.fetch' }
+
+/** The offline runtime refused a write and already told the user. Nothing was sent. */
+export class ProjectOfflineRefusal extends Error {
+  readonly prksOfflineRefused = true
+
+  constructor() {
+    super(t('projects.error.offline'))
+    this.name = 'ProjectOfflineRefusal'
+  }
+}
+
+export function isRevisionConflict(err: unknown): boolean {
+  return err instanceof PrksApiError && err.status === 409 && err.code === PROJECT_REVISION_CONFLICT
+}
+
+/** The server's explanation when it sent one, otherwise `fallback`. */
+export function projectActionMessage(err: unknown, fallback: string): string {
+  if (err instanceof ProjectOfflineRefusal) return err.message
+  return serverExplanation(err) || fallback
+}
+
+/**
+ * Send one Research Project write. Writes are online-only mutations without
+ * retry. Every sent write invalidates the whole Projects domain, failed or
+ * not, because a lost reply cannot prove the server did not commit.
+ */
+export async function projectWrite<T>(run: () => Promise<T>, queryClient: QueryClient = prksQueryClient()): Promise<T> {
+  if (window.prksOfflineGuardMutation?.(t('projects.error.offline')) === true) throw new ProjectOfflineRefusal()
+  const mutation = new MutationObserver(queryClient, { mutationFn: run })
+  try {
+    return await mutation.mutate()
+  } finally {
+    mutation.reset()
+    await queryClient.invalidateQueries({ queryKey: prksQueryKeys.projects.all() })
+  }
+}
+
+function readState<T>(query: {
+  data: { value: T | undefined }
+  isError: { value: boolean }
+  error: { value: unknown }
+}) {
+  const loaded = computed(() => query.data.value !== undefined)
+  const failed = computed(() => query.isError.value && !isAbortError(query.error.value))
+  return {
+    loaded,
+    loading: computed(() => !loaded.value && !failed.value),
+    loadFailed: computed(() => failed.value && !loaded.value),
+    refreshFailed: computed(() => failed.value && loaded.value),
+  }
+}
+
+/** The Projects list. Each mount refetches; the cached list paints at once. */
+export function useProjectsList(queryClient: QueryClient = prksQueryClient()) {
+  const query = useQuery(
+    {
+      queryKey: prksQueryKeys.projects.list(),
+      queryFn: ({ signal }) => listProjects(signal),
+      refetchOnMount: 'always',
+      meta: PROJECTS_READ_META,
+    },
+    queryClient,
+  )
+  return {
+    projects: computed(() => query.data.value ?? []),
+    ...readState(query),
+    retry: () => void query.refetch(),
+  }
+}
+
+/** One Project. `project` is `null` when the server has none with that id. */
+export function useProjectDetail(projectId: MaybeRefOrGetter<string>, queryClient: QueryClient = prksQueryClient()) {
+  const query = useQuery(
+    {
+      queryKey: computed(() => prksQueryKeys.projects.detail(toValue(projectId))),
+      queryFn: ({ signal }) => getProject(toValue(projectId), signal),
+      // The coordinator reads the same Project for the tab title just before mount.
+      staleTime: DETAIL_FRESH_MS,
+      refetchOnMount: true,
+      meta: PROJECTS_READ_META,
+    },
+    queryClient,
+  )
+  return {
+    project: computed<ProjectDetail | null | undefined>(() => query.data.value),
+    ...readState(query),
+    retry: () => void query.refetch(),
+  }
+}
+
+/**
+ * The title of one Project for the coordinator's tab title, or `null` when
+ * the server has none. The detail page reuses this read.
+ */
+export async function readProjectTitle(
+  projectId: string,
+  signal?: AbortSignal,
+  queryClient: QueryClient = prksQueryClient(),
+): Promise<string | null> {
+  const project = await queryClient.fetchQuery({
+    queryKey: prksQueryKeys.projects.detail(projectId),
+    queryFn: () => getProject(projectId, signal),
+    staleTime: 0,
+    meta: PROJECTS_READ_META,
+  })
+  return project ? project.title : null
+}
+
+/** Paint a write's answer at once; the invalidation that follows confirms it. */
+export function showProject(detail: ProjectDetail, queryClient: QueryClient = prksQueryClient()): void {
+  queryClient.setQueryData(prksQueryKeys.projects.detail(detail.id), detail)
+}

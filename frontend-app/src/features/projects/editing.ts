@@ -1,0 +1,122 @@
+import { t } from '../../i18n'
+import type { InjectionKey } from 'vue'
+import type { EditStatus } from '../../components/edit-status'
+import { newRequestId } from '../../api/request-id'
+import {
+  createQuestion,
+  deleteLink,
+  deleteQuestion,
+  reorderQuestions,
+  updateLink,
+  updateProject,
+  updateQuestion,
+  type LinkFields,
+  type ProjectDetail,
+  type ProjectFields,
+  type ProjectLink,
+  type ProjectQuestion,
+  type QuestionFields,
+  type QuestionKind,
+} from '../../api/projects'
+import type { ProjectIntents } from './intents'
+import { isRevisionConflict, ProjectOfflineRefusal, projectActionMessage, projectWrite, showProject } from './records'
+import { fullOrder, movedOrder } from './view'
+
+/** `null` when the write landed; otherwise what the editor shows. */
+export type EditOutcome = EditStatus | null
+
+export interface ProjectEditing {
+  saveProject(fields: ProjectFields): Promise<EditOutcome>
+  addQuestion(kind: QuestionKind, parent: ProjectQuestion | null): Promise<EditOutcome>
+  saveQuestion(question: ProjectQuestion, fields: QuestionFields): Promise<EditOutcome>
+  moveQuestion(siblings: readonly string[], questionId: string, step: -1 | 1): Promise<EditOutcome>
+  deleteQuestion(question: ProjectQuestion): Promise<EditOutcome>
+  saveLink(link: ProjectLink, fields: LinkFields): Promise<EditOutcome>
+  removeLink(link: ProjectLink): Promise<EditOutcome>
+}
+
+export const projectEditingKey: InjectionKey<ProjectEditing> = Symbol('prks-project-editing')
+
+function refused(err: unknown, fallback: string): EditStatus {
+  if (isRevisionConflict(err)) return { kind: 'conflict', message: () => t('projects.error.conflict') }
+  if (err instanceof ProjectOfflineRefusal) return { kind: 'error', message: err.message }
+  return { kind: 'error', message: projectActionMessage(err, fallback) }
+}
+
+/**
+ * Project edits for one painted Project. Each write paints the server's
+ * answer at once. `current` is the latest copy read, so an edit sends the
+ * revision the user saw.
+ */
+export function projectEditing(current: () => ProjectDetail, intents: ProjectIntents): ProjectEditing {
+  async function run(write: () => Promise<ProjectDetail>, fallback = t('projects.error.save')): Promise<EditOutcome> {
+    try {
+      showProject(await projectWrite(write))
+      return null
+    } catch (err) {
+      return refused(err, fallback)
+    }
+  }
+
+  return {
+    saveProject(fields) {
+      const project = current()
+      return run(() => updateProject(project.id, fields, project.revision))
+    },
+
+    async addQuestion(kind, parent) {
+      const project = current()
+      const statement = await window.prksPromptTextDialog?.({
+        title: parent
+          ? t('projects.question.addSubquestion')
+          : kind === 'open_problem'
+            ? t('projects.detail.addOpenProblem')
+            : t('projects.detail.addQuestion'),
+        message: parent
+          ? t('projects.question.subquestionPrompt')
+          : kind === 'open_problem'
+            ? t('projects.question.openProblemPrompt')
+            : t('projects.question.statementPrompt'),
+        okLabel: t('projects.index.create'),
+      })
+      if (!statement || !statement.trim()) return null
+      const key = newRequestId()
+      return run(() =>
+        createQuestion(
+          project.id,
+          { statement: statement.trim(), kind, parent_question_id: parent ? parent.id : null },
+          key,
+        ),
+      )
+    },
+
+    saveQuestion(question, fields) {
+      return run(() => updateQuestion(current().id, question.id, fields, question.revision))
+    },
+
+    moveQuestion(siblings, questionId, step) {
+      const project = current()
+      const next = movedOrder(siblings, questionId, step)
+      if (!next) return Promise.resolve(null)
+      return run(() => reorderQuestions(project.id, fullOrder(project, next)))
+    },
+
+    async deleteQuestion(question) {
+      const confirmed = await intents.confirm(
+        t('projects.question.deleteConfirm.title'),
+        t('projects.question.deleteConfirm.message'),
+        t('common.action.delete'),
+      )
+      if (!confirmed) return null
+      return run(() => deleteQuestion(current().id, question.id), t('projects.error.delete'))
+    },
+
+    saveLink(link, fields) {
+      return run(() => updateLink(current().id, link.id, fields))
+    },
+
+    removeLink(link) {
+      return run(() => deleteLink(current().id, link.id), t('projects.error.delete'))
+    },
+  }
+}

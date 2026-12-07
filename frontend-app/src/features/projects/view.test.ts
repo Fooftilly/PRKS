@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest'
+import type { ProjectLink, ProjectQuestion, ProjectSummary } from '../../api/projects'
+import {
+  evidenceGroups,
+  fullOrder,
+  linkTargetHref,
+  matchesProject,
+  movedOrder,
+  projectLinkGroups,
+  projectSummaryMeta,
+  questionForest,
+} from './view'
+
+function question(id: string, order: number, extra: Partial<ProjectQuestion> = {}): ProjectQuestion {
+  return {
+    id,
+    parent_question_id: null,
+    kind: 'question',
+    statement: id,
+    notes: '',
+    state: 'open',
+    resolution: '',
+    order_index: order,
+    revision: 0,
+    created_at: '',
+    updated_at: '',
+    ...extra,
+  }
+}
+
+function link(id: string, extra: Partial<ProjectLink> = {}): ProjectLink {
+  return {
+    id,
+    question_id: null,
+    role: 'related',
+    target: { type: 'work', id: 'W-1', label: 'Minima Moralia', kind: null, project_id: null, project_title: null },
+    locator: '',
+    note: '',
+    created_at: '',
+    updated_at: '',
+    ...extra,
+  }
+}
+
+describe('Research Project view helpers', () => {
+  it('nests subquestions under their parent and splits root kinds', () => {
+    const forest = questionForest({
+      questions: [
+        question('RQ-B', 2),
+        question('RQ-A', 1),
+        question('RQ-A2', 4, { parent_question_id: 'RQ-A' }),
+        question('RQ-A1', 3, { parent_question_id: 'RQ-A', kind: 'open_problem' }),
+        question('RQ-P', 5, { kind: 'open_problem' }),
+      ],
+      links: [link('RL-1', { question_id: 'RQ-P', role: 'supports' }), link('RL-2')],
+    })
+    expect(forest.questions.map((node) => node.question.id)).toEqual(['RQ-A', 'RQ-B'])
+    expect(forest.questions[0].children.map((node) => node.question.id)).toEqual(['RQ-A1', 'RQ-A2'])
+    expect(forest.openProblems.map((node) => node.question.id)).toEqual(['RQ-P'])
+    expect(forest.openProblems[0].links.map((entry) => entry.id)).toEqual(['RL-1'])
+  })
+
+  it('groups evidence by role and Project links by target type', () => {
+    const links = [
+      link('RL-1', { question_id: 'RQ-1', role: 'contrary' }),
+      link('RL-2', { question_id: 'RQ-1', role: 'supports' }),
+    ]
+    expect(evidenceGroups(links).map((group) => group.role)).toEqual(['supports', 'contrary'])
+    const person = link('RL-3', {
+      target: { type: 'person', id: 'P-1', label: 'Adorno', kind: null, project_id: null, project_title: null },
+    })
+    expect(projectLinkGroups([...links, person, link('RL-4')]).map((group) => group.type)).toEqual(['work', 'person'])
+  })
+
+  it('opens a linked question in its own Project', () => {
+    expect(linkTargetHref(link('RL-1'))).toBe('#/works/W-1')
+    expect(
+      linkTargetHref(
+        link('RL-2', {
+          target: { type: 'question', id: 'RQ-9', label: 'Q', kind: 'question', project_id: 'RP 2', project_title: 'Other' },
+        }),
+      ),
+    ).toBe('#/projects/RP%202')
+  })
+
+  it('moves one sibling and keeps every other question in place', () => {
+    expect(movedOrder(['A', 'B', 'C'], 'C', -1)).toEqual(['A', 'C', 'B'])
+    expect(movedOrder(['A', 'B'], 'A', -1)).toBeNull()
+    const project = { questions: [question('A', 1), question('X', 2), question('B', 3)] }
+    expect(fullOrder(project, ['B', 'A'])).toEqual(['B', 'X', 'A'])
+  })
+
+  it('filters by title and purpose and leaves empty counts out', () => {
+    const summary: ProjectSummary = {
+      id: 'RP-1',
+      title: 'Late style',
+      purpose: 'Adorno on Beethoven',
+      state: 'active',
+      revision: 0,
+      question_count: 2,
+      open_question_count: 0,
+      open_problem_count: 1,
+      link_count: 0,
+      created_at: '',
+      updated_at: '',
+    }
+    expect(matchesProject(summary, '  beethoven ')).toBe(true)
+    expect(matchesProject(summary, 'Kant')).toBe(false)
+    expect(projectSummaryMeta(summary)).toEqual(['Active', '2 questions', '1 open problem'])
+  })
+})

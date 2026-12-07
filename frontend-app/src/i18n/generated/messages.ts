@@ -1119,6 +1119,7 @@ export interface MessageParams {
   'palette.command.progressNotStarted': never
   'palette.command.progressPaused': never
   'palette.command.progressPlanned': never
+  'palette.command.projects': never
   'palette.command.publishers': never
   'palette.command.recent': never
   'palette.command.researchGraph': never
@@ -1598,6 +1599,99 @@ export interface MessageParams {
   'progress.empty': never
   'progress.files': { count: number }
   'progress.pageTitle': { status: string | number }
+  'projects.detail.addOpenProblem': never
+  'projects.detail.addQuestion': never
+  'projects.detail.back': never
+  'projects.detail.deleteConfirm.message': never
+  'projects.detail.deleteConfirm.title': never
+  'projects.detail.deleteProject': never
+  'projects.detail.description': never
+  'projects.detail.kicker': never
+  'projects.detail.links': never
+  'projects.detail.loadError': never
+  'projects.detail.loading': never
+  'projects.detail.noLinks': never
+  'projects.detail.noOpenProblems': never
+  'projects.detail.noPurpose': never
+  'projects.detail.noQuestions': never
+  'projects.detail.notFound': never
+  'projects.detail.openProblemHelp': never
+  'projects.detail.openProblems': never
+  'projects.detail.overview': never
+  'projects.detail.purpose': never
+  'projects.detail.questions': never
+  'projects.detail.refreshError': never
+  'projects.detail.scope': never
+  'projects.detail.scopeHelp': never
+  'projects.detail.state': never
+  'projects.detail.title': never
+  'projects.error.conflict': never
+  'projects.error.create': never
+  'projects.error.delete': never
+  'projects.error.load': never
+  'projects.error.offline': never
+  'projects.error.refresh': never
+  'projects.error.save': never
+  'projects.index.create': never
+  'projects.index.empty': never
+  'projects.index.emptyHint': never
+  'projects.index.links': { count: number }
+  'projects.index.loading': never
+  'projects.index.new': never
+  'projects.index.noMatch': { query: string | number }
+  'projects.index.openProblems': { count: number }
+  'projects.index.openQuestions': { count: number }
+  'projects.index.questions': { count: number }
+  'projects.index.search': never
+  'projects.index.title': never
+  'projects.index.titlePrompt': never
+  'projects.index.tryAgain': never
+  'projects.link.inProject': { project: string | number }
+  'projects.link.locator': never
+  'projects.link.locatorHelp': never
+  'projects.link.note': never
+  'projects.link.noteHelp': never
+  'projects.link.remove': never
+  'projects.link.role': never
+  'projects.question.addSubquestion': never
+  'projects.question.answers': never
+  'projects.question.claim': never
+  'projects.question.contrary': never
+  'projects.question.deleteConfirm.message': never
+  'projects.question.deleteConfirm.title': never
+  'projects.question.moveDown': never
+  'projects.question.moveUp': never
+  'projects.question.noEvidence': never
+  'projects.question.notes': never
+  'projects.question.openProblemPrompt': never
+  'projects.question.related': never
+  'projects.question.resolution': never
+  'projects.question.resolutionHelp': never
+  'projects.question.state': never
+  'projects.question.statement': never
+  'projects.question.statementPrompt': never
+  'projects.question.subquestionPrompt': never
+  'projects.question.supporting': never
+  'projects.questionKind.openProblem': never
+  'projects.questionKind.question': never
+  'projects.questionState.deferred': never
+  'projects.questionState.open': never
+  'projects.questionState.partlyAnswered': never
+  'projects.questionState.resolved': never
+  'projects.role.answer': never
+  'projects.role.contrary': never
+  'projects.role.related': never
+  'projects.role.supports': never
+  'projects.state.active': never
+  'projects.state.archived': never
+  'projects.state.completed': never
+  'projects.state.paused': never
+  'projects.target.argument': never
+  'projects.target.concept': never
+  'projects.target.person': never
+  'projects.target.position': never
+  'projects.target.question': never
+  'projects.target.work': never
   'publishers.add': never
   'publishers.aliasCount': { count: number }
   'publishers.aliasHelp': never
@@ -1644,6 +1738,8 @@ export interface MessageParams {
   'routes.positions.title': never
   'routes.processingFiles.title': never
   'routes.progress.title': never
+  'routes.projectDetail.title': never
+  'routes.projects.title': never
   'routes.publishers.title': never
   'routes.recent.back': never
   'routes.recent.title': never
@@ -2077,6 +2173,7 @@ export interface MessageParams {
   'shell.nav.processing': never
   'shell.nav.processingCount': { count: number }
   'shell.nav.progress': never
+  'shell.nav.projects': never
   'shell.nav.publishers': never
   'shell.nav.recent': never
   'shell.nav.research': never

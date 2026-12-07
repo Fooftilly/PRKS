@@ -344,6 +344,10 @@ FEATURES = {
             "tests.e2e.test_search_saved_views_route_surface",
         ),
     },
+    "projects": {
+        "description": "Research Projects index/detail Vue surface (connection-required)",
+        "selectors": ("tests.e2e.test_projects_route_surface",),
+    },
     "publishers": {
         "description": "Publishers vocabulary Vue route surface",
         "selectors": ("tests.e2e.test_publishers_route_surface",),
@@ -750,6 +754,24 @@ AFFECTED_RULES = (
         ),
         "features": ("browse",),
         "note": "Vue Search + Saved View detail (#302 R2) → browse. Shared route-surface stays unmapped (CI full).",
+    },
+    {
+        "name": "projects",
+        "paths": (
+            "backend/api/projects.py",
+            "backend/api_contract/projects.py",
+            "backend/domain/projects/**",
+            "frontend-app/src/api/projects.ts",
+            "frontend-app/src/features/projects/**",
+        ),
+        "exclude_paths": (
+            "frontend-app/**/*.stories.ts",
+            "frontend-app/**/*.stories.tsx",
+            "frontend-app/**/*.stories.vue",
+            "frontend-app/**/*.stories.js",
+        ),
+        "features": ("projects",),
+        "note": "Research Projects (#315) → projects. Shared route-surface stays unmapped (CI full).",
     },
     {
         "name": "types-vue",

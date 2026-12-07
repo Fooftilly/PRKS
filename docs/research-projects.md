@@ -76,6 +76,20 @@ record.
   SERIALIZABLE, because the Work and Person merges read links as a set
   (`docs/postgresql-architecture.md` §7.1).
 
+## Interface
+
+- `#/projects` lists Projects with their state and counts. `#/projects/<id>`
+  shows one Project. The sidebar item sits above People.
+- The Vue feature is `frontend-app/src/features/projects/`. It reads through
+  TanStack Query (`prksQueryKeys.projects`) and writes through the typed client
+  in `frontend-app/src/api/projects.ts`. Each sent write invalidates the whole
+  Projects domain.
+- Creates send a fresh `PRKS-Request-Key` per user action. Edits send the
+  revision the user saw. A `revision_conflict` shows the conflict status and the
+  page reloads the Project.
+- The coordinator gates both routes offline and reads the Project title for the
+  tab through `prksReadProjectTitle`.
+
 ## Local-first status
 
 Projects are connection-required. No durable sync family writes them yet

@@ -788,6 +788,8 @@ interface PrksVueGlobals {
   prksOpenSavedViewModal?: (options?: import('./src/features/saved-views/editor').SavedViewOpening) => void
   /** Saved View records for classic callers (coordinator, modal, palette). Owned by frontend-app. */
   prksSavedViewRecords?: import('./src/features/saved-views/records').SavedViewRecords
+  /** A Research Project's title for the coordinator's tab title; `null` when there is none. Owned by frontend-app. */
+  prksReadProjectTitle?: (projectId: string, signal?: AbortSignal) => Promise<string | null>
   /** Installed by the Vue Workspaces dialog (`features/workspaces/WorkspacesForm.vue`) for the palette. */
   prksOpenWorkspacesDialog?: () => void
   /** Installed by the Vue merge dialog (`features/work-merge/WorkMergeForm.vue`) for Work detail and the Processing duplicate warning. */
