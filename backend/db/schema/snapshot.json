@@ -75,6 +75,7 @@
     "150_objects.sql",
     "160_processing.sql",
     "170_backup.sql",
+    "180_research_projects.sql",
     "200_derived_search.sql",
     "800_library_isolation.sql"
   ],
@@ -4030,6 +4031,367 @@
       "force_row_security": true,
       "indexes": {
         "request_outcomes_pkey": "CREATE UNIQUE INDEX request_outcomes_pkey ON prks.request_outcomes USING btree (library_id, request_key)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "prks.research_project_links": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "project_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "question_id",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "role",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "work_id",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "person_id",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "concept_id",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "position_id",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "argument_id",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "linked_question_id",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "default": "''::text",
+          "name": "locator",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "''::text",
+          "name": "note",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "0",
+          "name": "revision",
+          "not_null": true,
+          "type": "bigint"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "research_project_links_argument_fkey": "FOREIGN KEY (library_id, argument_id) REFERENCES prks.arguments(library_id, id) ON DELETE CASCADE",
+        "research_project_links_concept_fkey": "FOREIGN KEY (library_id, concept_id) REFERENCES prks.concepts(library_id, id) ON DELETE CASCADE",
+        "research_project_links_created_at_not_null": "NOT NULL created_at",
+        "research_project_links_id_check": "CHECK (id ~ '^RL-[0-9A-F]{32}$'::text)",
+        "research_project_links_id_not_null": "NOT NULL id",
+        "research_project_links_library_id_not_null": "NOT NULL library_id",
+        "research_project_links_linked_question_fkey": "FOREIGN KEY (library_id, linked_question_id) REFERENCES prks.research_questions(library_id, id) ON DELETE CASCADE",
+        "research_project_links_locator_check": "CHECK (char_length(locator) <= 100 AND locator = btrim(locator) AND locator !~ '[\\x01-\\x1f\\x7f\\x85\\xA0\\x1680\\x2000-\\x200A\\x2028\\x2029\\x202F\\x205F\\x3000]|  '::text)",
+        "research_project_links_locator_not_null": "NOT NULL locator",
+        "research_project_links_locator_work_check": "CHECK (locator = ''::text OR work_id IS NOT NULL)",
+        "research_project_links_note_check": "CHECK (char_length(note) <= 20000 AND note !~ '[\\x01-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]'::text)",
+        "research_project_links_note_not_null": "NOT NULL note",
+        "research_project_links_person_fkey": "FOREIGN KEY (library_id, person_id) REFERENCES prks.persons(library_id, id) ON DELETE CASCADE",
+        "research_project_links_pkey": "PRIMARY KEY (id)",
+        "research_project_links_position_fkey": "FOREIGN KEY (library_id, position_id) REFERENCES prks.positions(library_id, id) ON DELETE CASCADE",
+        "research_project_links_project_fkey": "FOREIGN KEY (library_id, project_id) REFERENCES prks.research_projects(library_id, id) ON DELETE CASCADE",
+        "research_project_links_project_id_not_null": "NOT NULL project_id",
+        "research_project_links_project_role_check": "CHECK (question_id IS NOT NULL OR role = 'related'::text)",
+        "research_project_links_question_fkey": "FOREIGN KEY (library_id, project_id, question_id) REFERENCES prks.research_questions(library_id, project_id, id) ON DELETE CASCADE",
+        "research_project_links_revision_check": "CHECK (revision >= 0)",
+        "research_project_links_revision_not_null": "NOT NULL revision",
+        "research_project_links_role_check": "CHECK (role = ANY (ARRAY['related'::text, 'supports'::text, 'contrary'::text, 'answer'::text]))",
+        "research_project_links_role_not_null": "NOT NULL role",
+        "research_project_links_self_check": "CHECK (linked_question_id <> question_id)",
+        "research_project_links_target_check": "CHECK (num_nonnulls(work_id, person_id, concept_id, position_id, argument_id, linked_question_id) = 1)",
+        "research_project_links_target_key": "UNIQUE NULLS NOT DISTINCT (project_id, question_id, role, work_id, person_id, concept_id, position_id, argument_id, linked_question_id, locator)",
+        "research_project_links_updated_at_not_null": "NOT NULL updated_at",
+        "research_project_links_work_fkey": "FOREIGN KEY (library_id, work_id) REFERENCES prks.works(library_id, id) ON DELETE CASCADE"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "research_project_links_argument": "CREATE INDEX research_project_links_argument ON prks.research_project_links USING btree (library_id, argument_id) WHERE (argument_id IS NOT NULL)",
+        "research_project_links_concept": "CREATE INDEX research_project_links_concept ON prks.research_project_links USING btree (library_id, concept_id) WHERE (concept_id IS NOT NULL)",
+        "research_project_links_linked_question": "CREATE INDEX research_project_links_linked_question ON prks.research_project_links USING btree (library_id, linked_question_id) WHERE (linked_question_id IS NOT NULL)",
+        "research_project_links_person": "CREATE INDEX research_project_links_person ON prks.research_project_links USING btree (library_id, person_id) WHERE (person_id IS NOT NULL)",
+        "research_project_links_pkey": "CREATE UNIQUE INDEX research_project_links_pkey ON prks.research_project_links USING btree (id)",
+        "research_project_links_position": "CREATE INDEX research_project_links_position ON prks.research_project_links USING btree (library_id, position_id) WHERE (position_id IS NOT NULL)",
+        "research_project_links_project": "CREATE INDEX research_project_links_project ON prks.research_project_links USING btree (library_id, project_id)",
+        "research_project_links_question": "CREATE INDEX research_project_links_question ON prks.research_project_links USING btree (library_id, question_id) WHERE (question_id IS NOT NULL)",
+        "research_project_links_target_key": "CREATE UNIQUE INDEX research_project_links_target_key ON prks.research_project_links USING btree (project_id, question_id, role, work_id, person_id, concept_id, position_id, argument_id, linked_question_id, locator) NULLS NOT DISTINCT",
+        "research_project_links_work": "CREATE INDEX research_project_links_work ON prks.research_project_links USING btree (library_id, work_id) WHERE (work_id IS NOT NULL)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "prks.research_projects": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "title",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "''::text",
+          "name": "purpose",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "''::text",
+          "name": "description",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "''::text",
+          "name": "scope",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "'active'::text",
+          "name": "state",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "0",
+          "name": "revision",
+          "not_null": true,
+          "type": "bigint"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "research_projects_created_at_not_null": "NOT NULL created_at",
+        "research_projects_description_check": "CHECK (char_length(description) <= 100000 AND description !~ '[\\x01-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]'::text)",
+        "research_projects_description_not_null": "NOT NULL description",
+        "research_projects_id_check": "CHECK (id ~ '^RP-[0-9A-F]{32}$'::text)",
+        "research_projects_id_not_null": "NOT NULL id",
+        "research_projects_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id)",
+        "research_projects_library_id_id_key": "UNIQUE (library_id, id)",
+        "research_projects_library_id_not_null": "NOT NULL library_id",
+        "research_projects_pkey": "PRIMARY KEY (id)",
+        "research_projects_purpose_check": "CHECK (char_length(purpose) <= 4000 AND purpose !~ '[\\x01-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]'::text)",
+        "research_projects_purpose_not_null": "NOT NULL purpose",
+        "research_projects_revision_check": "CHECK (revision >= 0)",
+        "research_projects_revision_not_null": "NOT NULL revision",
+        "research_projects_scope_check": "CHECK (char_length(scope) <= 20000 AND scope !~ '[\\x01-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]'::text)",
+        "research_projects_scope_not_null": "NOT NULL scope",
+        "research_projects_state_check": "CHECK (state = ANY (ARRAY['active'::text, 'paused'::text, 'completed'::text, 'archived'::text]))",
+        "research_projects_state_not_null": "NOT NULL state",
+        "research_projects_title_check": "CHECK (char_length(title) >= 1 AND char_length(title) <= 240 AND title = btrim(title) AND title !~ '[\\x01-\\x1f\\x7f\\x85\\xA0\\x1680\\x2000-\\x200A\\x2028\\x2029\\x202F\\x205F\\x3000]|  '::text)",
+        "research_projects_title_not_null": "NOT NULL title",
+        "research_projects_updated_at_not_null": "NOT NULL updated_at"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "research_projects_library_id_id_key": "CREATE UNIQUE INDEX research_projects_library_id_id_key ON prks.research_projects USING btree (library_id, id)",
+        "research_projects_pkey": "CREATE UNIQUE INDEX research_projects_pkey ON prks.research_projects USING btree (id)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "prks.research_questions": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "project_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "parent_question_id",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "kind",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "statement",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "''::text",
+          "name": "notes",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "'open'::text",
+          "name": "state",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "''::text",
+          "name": "resolution",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "order_index",
+          "not_null": true,
+          "type": "integer"
+        },
+        {
+          "default": "0",
+          "name": "revision",
+          "not_null": true,
+          "type": "bigint"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "research_questions_created_at_not_null": "NOT NULL created_at",
+        "research_questions_id_check": "CHECK (id ~ '^RQ-[0-9A-F]{32}$'::text)",
+        "research_questions_id_not_null": "NOT NULL id",
+        "research_questions_kind_check": "CHECK (kind = ANY (ARRAY['question'::text, 'open_problem'::text]))",
+        "research_questions_kind_not_null": "NOT NULL kind",
+        "research_questions_library_id_id_key": "UNIQUE (library_id, id)",
+        "research_questions_library_id_not_null": "NOT NULL library_id",
+        "research_questions_notes_check": "CHECK (char_length(notes) <= 100000 AND notes !~ '[\\x01-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]'::text)",
+        "research_questions_notes_not_null": "NOT NULL notes",
+        "research_questions_order_index_check": "CHECK (order_index >= 0)",
+        "research_questions_order_index_not_null": "NOT NULL order_index",
+        "research_questions_parent_check": "CHECK (parent_question_id <> id)",
+        "research_questions_parent_fkey": "FOREIGN KEY (library_id, project_id, parent_question_id) REFERENCES prks.research_questions(library_id, project_id, id) ON DELETE CASCADE",
+        "research_questions_pkey": "PRIMARY KEY (id)",
+        "research_questions_project_fkey": "FOREIGN KEY (library_id, project_id) REFERENCES prks.research_projects(library_id, id) ON DELETE CASCADE",
+        "research_questions_project_id_key": "UNIQUE (library_id, project_id, id)",
+        "research_questions_project_id_not_null": "NOT NULL project_id",
+        "research_questions_resolution_check": "CHECK (char_length(resolution) <= 100000 AND resolution !~ '[\\x01-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]'::text)",
+        "research_questions_resolution_not_null": "NOT NULL resolution",
+        "research_questions_revision_check": "CHECK (revision >= 0)",
+        "research_questions_revision_not_null": "NOT NULL revision",
+        "research_questions_state_check": "CHECK (state = ANY (ARRAY['open'::text, 'partly_answered'::text, 'resolved'::text, 'deferred'::text]))",
+        "research_questions_state_not_null": "NOT NULL state",
+        "research_questions_statement_check": "CHECK (char_length(statement) >= 1 AND char_length(statement) <= 2000 AND statement = btrim(statement) AND statement !~ '[\\x01-\\x1f\\x7f\\x85\\xA0\\x1680\\x2000-\\x200A\\x2028\\x2029\\x202F\\x205F\\x3000]|  '::text)",
+        "research_questions_statement_not_null": "NOT NULL statement",
+        "research_questions_updated_at_not_null": "NOT NULL updated_at"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "research_questions_library_id_id_key": "CREATE UNIQUE INDEX research_questions_library_id_id_key ON prks.research_questions USING btree (library_id, id)",
+        "research_questions_parent": "CREATE INDEX research_questions_parent ON prks.research_questions USING btree (library_id, project_id, parent_question_id) WHERE (parent_question_id IS NOT NULL)",
+        "research_questions_pkey": "CREATE UNIQUE INDEX research_questions_pkey ON prks.research_questions USING btree (id)",
+        "research_questions_project": "CREATE INDEX research_questions_project ON prks.research_questions USING btree (library_id, project_id, order_index)",
+        "research_questions_project_id_key": "CREATE UNIQUE INDEX research_questions_project_id_key ON prks.research_questions USING btree (library_id, project_id, id)"
       },
       "policies": {
         "library_isolation": [

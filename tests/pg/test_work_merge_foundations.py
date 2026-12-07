@@ -563,7 +563,7 @@ class RegistryTests(MergeTestCase):
         # docs/postgresql-architecture.md §7.1, less the tables still deferred.
         self.assertEqual({r.table for r in merge.RELATIONSHIPS if r.peer},
                          {"manifestations", "work_notes", "work_tags", "folder_files", "playlist_items", "roles",
-                          "argument_sources", "processing_items"})
+                          "argument_sources", "processing_items", "research_project_links"})
 
 
 class IsolationTests(MergeTestCase):
