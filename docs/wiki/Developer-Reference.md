@@ -97,14 +97,33 @@ using synthetic local PR merge histories.
 
 `.github/workflows/sonarcloud.yml` is CI-based analysis (Automatic Analysis is
 off). Same-repository PRs get the scan alone, about a minute: findings, no
-coverage. Coverage is measured on `master` only: the nightly "Master CI after
-merges" run (`master-ci.yml`) dispatches the workflow when something merged.
-Three coverage jobs then rerun the unchanged Test Gate commands: `python
-run_tests.py` and the four `scripts/test-postgres` shards under coverage.py,
-and the full Vitest suite with V8 coverage. coverage.py starts in every Python
-process through a `.pth` hook (`scripts/ci/sonar_coverage_hook.py`) configured
-by `scripts/ci/sonar-coverage.ini`; there is deliberately no root `.coveragerc`.
-The scan job combines the data and is the only job that sees `SONAR_TOKEN`.
+coverage. Coverage is measured on `master` only, and each test runs once a
+night. The nightly "Master CI after merges" run (`master-ci.yml`) dispatches
+the Test Gate when something merged. On that run only, the unit job and the
+four `scripts/test-postgres` shards measure coverage with coverage.py while
+they run the unchanged commands, and upload it. Pull request runs never
+measure. After that run passed, master CI dispatches SonarCloud. Its Vitest
+job runs the full suite with V8 coverage. The scan job finds the passed Test
+Gate run of exactly its commit (`scripts/ci/sonar_coverage_source.py`), and
+refuses to scan when a job of that run uploaded no coverage. When master moves
+while the Test Gate runs, SonarCloud waits for the next night. When it moves
+just before the SonarCloud dispatch, master CI cancels the new run and the next
+night scans the new head. Coverage is kept
+3 days: when SonarCloud needs a run and the Test Gate pass of the commit is
+older than 2 days, or lacks a coverage artifact because a coverage step failed,
+master CI runs the Test Gate again first. SonarCloud does not start when no
+passed Test Gate run of the commit keeps every coverage artifact; master CI
+names the run that lacks one. A release gate
+does the same in its Test Gate job. Its scan waits up to 45 minutes for a
+passed Test Gate run of the commit with all coverage. When a passed run lost
+its coverage and no run of the commit is still going, the scan stops after
+10 minutes. coverage.py
+starts in every Python process through a `.pth` hook
+(`scripts/ci/sonar_coverage_hook.py`) configured by
+`scripts/ci/sonar-coverage.ini`; there is deliberately no root `.coveragerc`.
+A failed coverage set-up or upload does not fail the Test Gate: the tests
+still run, and the scan reports the missing coverage. The scan job combines
+the data and is the only job that sees `SONAR_TOKEN`.
 Fork and Dependabot PRs get no token and skip the scan. It is not a required
 check.
 
