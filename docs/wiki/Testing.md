@@ -22,6 +22,8 @@ python run_tests.py
 
 Runs the Python/API/structural/Node suite without Chromium.
 
+The suite runs in one worker process per CPU, at most four. Each worker has its own `PRKS_STORAGE` directory. The workers take the slowest modules first, by `scripts/ci/unit_module_seconds.json`. `PRKS_UNIT_WORKERS=1` runs the suite in one process. Refresh the measures from several unit job logs: `cat job*.log | python scripts/ci/unit_workers.py --refresh`.
+
 ```bash
 python run_tests.py --e2e
 ```
