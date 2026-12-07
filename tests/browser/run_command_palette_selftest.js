@@ -1172,6 +1172,34 @@ Promise.resolve()
                     });
             })
             .then(function () {
+                const records = root.prksProjectRecords;
+                records.list = function () {
+                    return Promise.reject(Object.assign(new Error('unavailable'), {
+                        known: [{ id: 'RP-NEW-1', title: 'Made offline' }],
+                    }));
+                };
+                root.prksOpenCommandPalette();
+                root.prksCommandPaletteSetQuery('made off');
+                return new Promise(function (r) { setTimeout(r, 0); })
+                    .then(function () {
+                        const found = root.prksCommandPaletteGetResults().filter(function (r) { return r.entity === 'project'; });
+                        assertEq('an unavailable Project list still finds a Project made here',
+                            found.map(function (r) { return r.hash; }).join(), '#/projects/RP-NEW-1');
+                        assertEq('an unavailable Project list is not an empty one',
+                            root.prksCommandPaletteView().status, root.prksI18n.t('palette.status.fetchFailed'));
+                        records.list = function () { return Promise.resolve([]); };
+                        root.prksCloseCommandPalette();
+                        root.prksOpenCommandPalette();
+                        root.prksCommandPaletteSetQuery('made off');
+                        return new Promise(function (r) { setTimeout(r, 0); });
+                    })
+                    .then(function () {
+                        assert('an empty Project list reports no failure',
+                            root.prksCommandPaletteView().status !== root.prksI18n.t('palette.status.fetchFailed'));
+                        root.prksCloseCommandPalette();
+                    });
+            })
+            .then(function () {
                 root.prksOpenCommandPalette();
                 root.prksCommandPaletteSetQuery('PRIVATE_SAVED_QUERY_X9Q7');
                 return new Promise(function (r) { setTimeout(r, 0); });

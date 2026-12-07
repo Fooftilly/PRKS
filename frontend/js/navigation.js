@@ -572,10 +572,11 @@
     }
 
     /**
-     * A record was renamed while its page stays open: every tab on its route
-     * and, when Main shows it, the document take the new title.
+     * A read gave a record's title while its tabs stay open: every tab on its
+     * route and, when Main shows it, the document take `title`. `gone` names
+     * a record that is not there: `title` is then the message its page shows.
      */
-    function prksRetitleRecordRoute(hash, title) {
+    function prksRetitleRecordRoute(hash, title, gone) {
         const text = String(title == null ? '' : title).trim();
         const route = prksParseRoute(hash);
         if (!text || !route) return;
@@ -583,10 +584,63 @@
         if (typeof root.prksWorkspaceRetitleRecord === 'function') root.prksWorkspaceRetitleRecord(canonical, text);
         if (!prksMainTitleArgs || typeof document === 'undefined') return;
         const shown = prksMainTitleArgs[0];
-        const options = prksMainTitleArgs[1] || {};
-        if (!shown || (shown.canonicalHash || shown.hash) !== canonical || options.notFound) return;
-        prksMainTitleArgs = [shown, Object.assign({}, options, { entityTitle: text })];
-        document.title = prksDocumentTitleText(shown, prksMainTitleArgs[1]);
+        if (!shown || (shown.canonicalHash || shown.hash) !== canonical) return;
+        const options = Object.assign({}, prksMainTitleArgs[1]);
+        delete options.notFound;
+        delete options.notFoundTitle;
+        delete options.entityTitle;
+        if (gone) {
+            options.notFound = true;
+            options.notFoundTitle = text;
+        } else {
+            options.entityTitle = text;
+        }
+        prksMainTitleArgs = [shown, options];
+        document.title = prksDocumentTitleText(shown, options);
+    }
+
+    const prksProjectTitleReads = Object.create(null);
+
+    /** Reads the title of each Research Project a tab shows, parked tabs too, and names its tabs by it. */
+    function prksRefreshProjectTitles() {
+        if (typeof root.prksReadProjectTitle !== 'function' || typeof root.prksWorkspaceSnapshot !== 'function') return;
+        const tabs = (root.prksWorkspaceSnapshot() || {}).tabs || [];
+        const asked = Object.create(null);
+        tabs.forEach(function (tab) {
+            const route = prksParseRoute(tab.route);
+            if (!route || route.name !== 'project-detail') return;
+            const hash = route.canonicalHash || route.hash;
+            if (asked[hash]) return;
+            asked[hash] = true;
+            const read = (prksProjectTitleReads[hash] || 0) + 1;
+            prksProjectTitleReads[hash] = read;
+            let pending = null;
+            try {
+                pending = root.prksReadProjectTitle(route.params.projectId);
+            } catch (_e) {
+                return;
+            }
+            if (!pending || typeof pending.then !== 'function') return;
+            pending.then(
+                function (title) {
+                    if (prksProjectTitleReads[hash] !== read) return;
+                    if (title === null) prksRetitleRecordRoute(hash, T('projects.detail.notFound'), true);
+                    else prksRetitleRecordRoute(hash, title, false);
+                },
+                // No answer: the tabs keep the title they have.
+                function () {}
+            );
+        });
+    }
+
+    let prksProjectTitlesWatched = false;
+
+    /** Follows Research Project changes for the life of the workspace. A parked tab has no page that could. */
+    function prksWatchProjectTitles() {
+        const records = root.prksProjectRecords;
+        if (prksProjectTitlesWatched || !records || typeof records.onChange !== 'function') return;
+        prksProjectTitlesWatched = true;
+        records.onChange(prksRefreshProjectTitles);
     }
 
     /** The route's own title for `hash`, in the active language. */
@@ -793,6 +847,8 @@
         prksRouteTabIcon: prksRouteTabIcon,
         prksRouteSupportsTile: prksRouteSupportsTile,
         prksRetitleRecordRoute: prksRetitleRecordRoute,
+        prksRefreshProjectTitles: prksRefreshProjectTitles,
+        prksWatchProjectTitles: prksWatchProjectTitles,
         prksPublishMainShell: prksPublishMainShell,
         prksPublishRouteSidebar: prksPublishRouteSidebar,
         prksIsRouteGenCurrent: prksIsRouteGenCurrent,

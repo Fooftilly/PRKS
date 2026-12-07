@@ -7,7 +7,13 @@ import { assessProjectDraftLeave } from './leave'
 import ProjectReferencesSection from './ProjectReferencesSection.vue'
 import { projectEditing } from './editing'
 import type { ProjectIntents } from './intents'
-import { projectRecords, refreshProjects, refreshProjectOperations } from './records'
+import {
+  ProjectCatalogUnavailable,
+  projectRecords,
+  readProjectTitle,
+  refreshProjects,
+  refreshProjectOperations,
+} from './records'
 import { NOW, detail, fakeServer, flush, host, owner, type Reply } from './test-support/page'
 import { fakeQueue, installProjectState, type QueuedOperation } from './test-support/queue'
 import type { ProjectDetail } from '../../api/projects'
@@ -693,25 +699,74 @@ describe('Research Projects session', () => {
     expect(el.querySelector('.prks-page-title')?.textContent).toContain('Read later')
   })
 
-  it('names the open tabs again when the title changes, here or in another place', async () => {
-    const retitle = vi.fn()
-    window.prksRetitleRecordRoute = retitle
+  it('tells its listeners when a Project takes another title, here or in another place', async () => {
     let served = detail(4)
+    const heard = vi.fn()
+    const stop = projectRecords().onChange(heard)
+    const title = () => readProjectTitle('RP-1')
     const { queue, el } = await openDetail(() => served)
-    retitle.mockClear()
-    await editOverview(el, 'Later style')
-    expect(retitle).toHaveBeenLastCalledWith('#/projects/RP-1', 'Later style')
 
+    heard.mockClear()
+    await editOverview(el, 'Later style')
+    expect(heard).toHaveBeenCalled()
+    await expect(title()).resolves.toBe('Later style')
+
+    heard.mockClear()
     served = detail(6, 'Renamed elsewhere')
     queue.acknowledge(queue.last('SET_PROJECT_FIELDS'), { project_id: 'RP-1', server_revision: 5 })
     await flush()
-    expect(retitle).toHaveBeenLastCalledWith('#/projects/RP-1', 'Renamed elsewhere')
+    expect(heard).toHaveBeenCalled()
+    await expect(title()).resolves.toBe('Renamed elsewhere')
 
+    heard.mockClear()
     fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 404, body: { error: 'Research Project not found.' } }) })
     await refreshProjects()
     await flush()
-    expect(retitle).toHaveBeenLastCalledWith('#/projects/RP-1', 'Research Project not found.')
-    delete window.prksRetitleRecordRoute
+    expect(heard).toHaveBeenCalled()
+    await expect(title()).resolves.toBeNull()
+
+    // A read that gives the title it gave before names no change.
+    heard.mockClear()
+    await refreshProjects()
+    await flush()
+    expect(heard).not.toHaveBeenCalled()
+    stop()
+  })
+
+  it('tells its listeners when a Project that could not be read loads on Try again', async () => {
+    let served: Reply = { status: 500, body: { error: 'Unavailable.' } }
+    fakeServer({ 'GET /api/projects/RP-1': () => served })
+    fakeQueue()
+    const heard = vi.fn()
+    const stop = projectRecords().onChange(heard)
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    expect(heard).not.toHaveBeenCalled()
+
+    served = { status: 200, body: detail(4) }
+    ;(el.querySelector('[data-prks-project-detail-view] button') as HTMLButtonElement).click()
+    await flush()
+    expect(el.querySelector('.prks-page-title')?.textContent).toContain('Late style')
+    expect(heard).toHaveBeenCalled()
+    await expect(readProjectTitle('RP-1')).resolves.toBe('Late style')
+    stop()
+  })
+
+  it('reports a Project list it cannot read, with the Projects made on this device', async () => {
+    let served: Reply = { status: 503, body: {} }
+    fakeServer({ 'GET /api/projects': () => served })
+    fakeQueue()
+    await (window.prksSync?.store as unknown as { createProject(fields: object): Promise<unknown> }).createProject({
+      title: 'Made offline',
+    })
+    const records = projectRecords()
+    const failure = await records.list().catch((err: unknown) => err)
+    expect(failure).toBeInstanceOf(ProjectCatalogUnavailable)
+    expect((failure as ProjectCatalogUnavailable).known.map((row) => row.title)).toEqual(['Made offline'])
+
+    served = { status: 200, body: [] }
+    expect((await records.list()).map((row) => row.title)).toEqual(['Made offline'])
   })
 
   it('gives the palette the list this device kept, with a Project made on this device', async () => {

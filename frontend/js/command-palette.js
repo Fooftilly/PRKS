@@ -1519,12 +1519,14 @@
                 publish();
                 return list;
             })
-            .catch(function () {
+            .catch(function (err) {
                 if (!state.open || session !== state.sessionGen) return;
                 state.fetchFailed = true;
-                assign([]);
+                // A catalog can name the records it still knows when the rest has no answer.
+                const known = err && Array.isArray(err.known) ? err.known : [];
+                assign(known);
                 publish();
-                return [];
+                return known;
             });
     }
 

@@ -31,14 +31,6 @@ const { project, loaded, loading, loadFailed, refreshFailed, retry } = useProjec
 // The page does not refetch on reconnect by itself: a copy read from this device's cache is replaced then.
 useConnected(retry)
 
-// The coordinator names the tab when the route opens. A rename or a delete elsewhere leaves this page mounted.
-watch(
-  () => (loaded.value && !project.value ? t('projects.detail.notFound') : project.value?.title),
-  (title) => {
-    if (title) window.prksRetitleRecordRoute?.(`#/projects/${encodeURIComponent(props.projectId)}`, title)
-  },
-)
-
 const rootEl = ref<HTMLElement | null>(null)
 const editingOverview = ref(false)
 const deleting = ref(false)

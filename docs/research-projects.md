@@ -113,15 +113,21 @@ links, never a record.
 - The command palette finds a Project by its title. It reads
   `window.prksProjectRecords`: the cached list with the pending operations
   applied, so a Project made offline is found before it syncs. The palette
-  reads again after each Project change.
+  reads again after each Project change. A list with no server answer and no
+  cached copy rejects with `ProjectCatalogUnavailable`: the palette reports
+  the failed read and still matches the Projects made on this device.
 - Global search (`/api/search`) covers Works only and feeds Saved Views. It
   does not list Projects.
 - A Saved View stores a Work search. A Project does not link to a Saved View:
   the link between a saved search and a Project belongs to the discovery
   trail (#59), with its include and dismiss decisions.
-- A rename names every open tab of the Project again, and the document when
-  Main shows it (`prksRetitleRecordRoute`). A Project deleted elsewhere
-  titles its open tabs "Research Project not found.".
+- The coordinator owns the tab titles (`prksWatchProjectTitles` in
+  `navigation.js`). After each Project change, and after a read that gives a
+  Project another title, it reads the title of every Project a tab shows,
+  parked tabs included, and names those tabs and the document when Main shows
+  the Project (`prksRetitleRecordRoute`). A Project that is gone titles its
+  tabs "Research Project not found."; a Project that loads after a failed
+  read takes its title. A read with no answer leaves the titles as they are.
 - Link and evidence buttons open the shared research picker
   (`prksOpenResearchPicker`) over Works, People, Concepts, Positions, Arguments
   and the Project's own questions. A Project-level link is `related`; an open
