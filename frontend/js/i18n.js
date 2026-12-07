@@ -3556,7 +3556,7 @@ var prksI18nRuntime = (function() {
 		}
 		return out;
 	}
-	// ../../PRKS/frontend-app/node_modules/i18next/dist/esm/i18next.js
+	// node_modules/i18next/dist/esm/i18next.js
 	var isString = (obj) => typeof obj === "string";
 	var defer = () => {
 		let res;
