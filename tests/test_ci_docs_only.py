@@ -654,7 +654,9 @@ class DocsOnlyWorkflowTests(unittest.TestCase):
         )[0]
         self.assertIn("name: Unit / API / contract tests", unit)
         self.assertIn("Classify documentation-only PR (fail closed)", unit)
-        self.assertNotIn("needs:", unit)
+        # Its only dependency is the review gate, and it never skips the job.
+        self.assertEqual(re.findall(r"(?m)^    needs: (.*)$", unit), ["review-gate"])
+        self.assertEqual(re.findall(r"(?m)^    if: (.*)$", unit), ["${{ !cancelled() }}"])
 
         def step(name: str) -> str:
             match = re.search(
@@ -731,6 +733,7 @@ class DocsOnlyWorkflowTests(unittest.TestCase):
         )
         expected_guard = (
             "!cancelled() && github.event_name != 'schedule' && "
+            "needs.review-gate.outputs.defer != 'true' && "
             "(needs.docs-only-plan.result != 'success' || "
             "needs.docs-only-plan.outputs.docs_only != 'true')"
         )
@@ -750,7 +753,7 @@ class DocsOnlyWorkflowTests(unittest.TestCase):
             with self.subTest(job_id=job_id):
                 block = job(job_id)
                 self.assertIn("name: " + required_name, block)
-                self.assertIn("needs: docs-only-plan", block)
+                self.assertIn("needs: [docs-only-plan, review-gate]", block)
                 guard = re.search(r"(?m)^    if: >-\n((?:      .*\n)+)", block)
                 assert guard is not None
                 self.assertEqual(
@@ -761,7 +764,7 @@ class DocsOnlyWorkflowTests(unittest.TestCase):
 
         required = job("postgres-helpers")
         self.assertIn("name: PostgreSQL helper tests", required)
-        self.assertIn("needs: [docs-only-plan, postgres-helpers-shards]", required)
+        self.assertIn("needs: [docs-only-plan, review-gate, postgres-helpers-shards]", required)
         self.assertIn(
             "if: ${{ always() && !cancelled() && github.event_name != 'schedule' }}",
             required,

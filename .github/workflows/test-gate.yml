@@ -25,6 +25,61 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  review-gate:
+    # Review-aware CI (docs/review-aware-ci.md). A deferral fails this job
+    # and every required gate of this workflow; it never skips one. Keep
+    # this job identical in every gated workflow.
+    name: Review-aware CI
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.base.ref == 'master' &&
+      (vars.PRKS_REVIEW_AWARE_CI == 'observe' || vars.PRKS_REVIEW_AWARE_CI == 'enforce')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      defer: ${{ steps.decide.outputs.defer }}
+    steps:
+      # A pull request must not change how its own tests are held.
+      - name: Checkout the base commit's policy
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: scripts/ci/review_gate.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Decide from the live review threads (any doubt runs the tests)
+        id: decide
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PRKS_REVIEW_AWARE_CI: ${{ vars.PRKS_REVIEW_AWARE_CI }}
+          PRKS_TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          if [[ -f scripts/ci/review_gate.py ]]; then
+            python3 -I scripts/ci/review_gate.py decide --pr "$PR_NUMBER" \
+              || echo "::warning title=Review-aware CI::The policy failed, so the tests run."
+          else
+            echo "The base commit has no review policy, so the tests run."
+          fi
+
+      - name: Record observed deferral
+        if: steps.decide.outputs.would_defer == 'true' && steps.decide.outputs.defer != 'true'
+        env:
+          REASON: ${{ steps.decide.outputs.reason }}
+        run: echo "::notice title=Review-aware CI observation::$REASON"
+
+      - name: Defer expensive tests
+        if: steps.decide.outputs.defer == 'true'
+        run: |
+          echo "::error title=Tests deferred::Unresolved review threads hold these tests. They run after the last thread is resolved, or when you re-run the failed jobs."
+          exit 1
+
   docs-only-plan:
     name: PostgreSQL docs-only scope
     runs-on: ubuntu-latest
@@ -43,9 +98,23 @@ jobs:
         uses: ./.github/actions/docs-scope
         with:
           scope: postgres
+      - name: Record a scope that skips expensive jobs
+        if: steps.docs-scope.outputs.docs_only == 'true'
+        run: echo "This change's scope skips the PostgreSQL helper shards."
+      # The unit job classifies after its deferral step, so a held run shows
+      # its unit scope only here.
+      - name: Classify documentation-only scope for the unit job (fail closed)
+        id: unit-scope
+        uses: ./.github/actions/docs-scope
+      - name: Record a documentation-only unit scope
+        if: steps.unit-scope.outputs.docs_only == 'true'
+        run: echo "This change's unit job validates documentation only."
 
 
   unit-api-contract:
+    # Never skip this required job: a skipped required job counts as passed.
+    needs: review-gate
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
     name: Unit / API / contract tests
@@ -54,6 +123,12 @@ jobs:
     timeout-minutes: ${{ github.event_name == 'schedule' && 45 || 20 }}
 
     steps:
+      - name: Defer expensive tests
+        if: needs.review-gate.outputs.defer == 'true'
+        run: |
+          echo "::error title=Tests deferred::Unresolved review threads hold these tests. They run after the last thread is resolved, or when you re-run the failed jobs."
+          exit 1
+
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -117,6 +192,7 @@ jobs:
       - name: Report OpenAPI breaking changes (advisory)
         if: >-
           !cancelled() &&
+          needs.review-gate.outputs.defer != 'true' &&
           github.event_name == 'pull_request' &&
           steps.docs-scope.outputs.docs_only != 'true'
         continue-on-error: true
@@ -130,6 +206,7 @@ jobs:
       # Non-blocking: third-party outages must not change the required Test Gate.
       - name: Report unit test results to Mergify
         if: >-
+          needs.review-gate.outputs.defer != 'true' &&
           steps.docs-scope.outputs.docs_only != 'true' &&
           (success() || failure()) && !cancelled() &&
           github.actor != 'dependabot[bot]' &&
@@ -148,9 +225,10 @@ jobs:
     # Independent disposable PostgreSQL per deterministic test-module slice.
     # Skipped only when every change is an added/modified Markdown file.
     # Missing/failed classifier always falls back to all database tests.
-    needs: docs-only-plan
+    needs: [docs-only-plan, review-gate]
     if: >-
       !cancelled() && github.event_name != 'schedule' &&
+      needs.review-gate.outputs.defer != 'true' &&
       (needs.docs-only-plan.result != 'success' ||
        needs.docs-only-plan.outputs.docs_only != 'true')
     permissions:
@@ -260,13 +338,19 @@ jobs:
     # skip every shard and still publish this required gate; all other changes
     # require the full shard group to succeed. A missing/failed plan fails closed.
     if: ${{ always() && !cancelled() && github.event_name != 'schedule' }}
-    needs: [docs-only-plan, postgres-helpers-shards]
+    needs: [docs-only-plan, review-gate, postgres-helpers-shards]
     permissions:
       contents: read
     name: PostgreSQL helper tests
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
+      - name: Defer expensive tests
+        if: needs.review-gate.outputs.defer == 'true'
+        run: |
+          echo "::error title=Tests deferred::Unresolved review threads hold these tests. They run after the last thread is resolved, or when you re-run the failed jobs."
+          exit 1
+
       - name: Require both PostgreSQL helper shards
         env:
           PLAN_RESULT: ${{ needs.docs-only-plan.result }}
