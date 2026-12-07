@@ -117,6 +117,29 @@ export function projectEditing(
       : project.questions.some((question) => question.id === record.id)
   }
 
+  /** Editor keys of a question, its subquestions and their links. */
+  function deletedWith(project: ProjectDetail, questionId: string): string[] {
+    const ids = new Set([questionId])
+    for (let grew = true; grew; ) {
+      grew = false
+      for (const q of project.questions) {
+        if (q.parent_question_id && ids.has(q.parent_question_id) && !ids.has(q.id)) {
+          ids.add(q.id)
+          grew = true
+        }
+      }
+    }
+    const links = project.links.filter((link) => link.question_id && ids.has(link.question_id))
+    return [...[...ids].map((id) => `question:${id}`), ...links.map((link) => `link:${link.id}`)]
+  }
+
+  function forget(key: string): void {
+    const tracked = editors.get(key)
+    if (!tracked) return
+    editors.delete(key)
+    tracked.guard.release()
+  }
+
   async function run(write: () => Promise<unknown>, fallback = t('projects.error.save')): Promise<EditOutcome> {
     try {
       await projectWrite(write)
@@ -192,7 +215,11 @@ export function projectEditing(
         t('common.action.delete'),
       )
       if (!confirmed) return null
-      return run(() => deleteQuestion(current().id, question.id), t('projects.error.delete'))
+      const removed = deletedWith(current(), question.id)
+      const outcome = await run(() => deleteQuestion(current().id, question.id), t('projects.error.delete'))
+      // The researcher confirmed losing the subquestions and links, so their drafts are not stranded.
+      if (!outcome) for (const key of removed) forget(key)
+      return outcome
     },
 
     saveLink(link, fields) {
@@ -229,12 +256,7 @@ export function projectEditing(
       return stranded
     },
 
-    discardStranded(key) {
-      const tracked = editors.get(key)
-      if (!tracked) return
-      editors.delete(key)
-      tracked.guard.release()
-    },
+    discardStranded: forget,
 
     close() {
       scope.stop()

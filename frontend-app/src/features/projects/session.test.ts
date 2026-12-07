@@ -1111,6 +1111,36 @@ describe('Research Projects session', () => {
     await expect(assessProjectDraftLeave(tab)).resolves.toMatchObject({ status: 'rejected-unsaved-edit' })
   })
 
+  it('does not keep drafts under a question this page deleted', async () => {
+    let served = detail(4)
+    fakeServer({
+      'GET /api/projects/RP-1': () => ({ status: 200, body: served }),
+      'DELETE /api/projects/RP-1/questions/RQ-2': () => {
+        served = { ...detail(5), questions: detail(5).questions.filter((q) => q.id !== 'RQ-2'), links: [] }
+        return { status: 200, body: served }
+      },
+    })
+    window.prksConfirmDestructive = vi.fn(async () => true)
+    window.prksConfirmUnsavedRouteLeave = vi.fn(async () => false)
+    const tab = owner('project-detail')
+    const el = host()
+    presentProjectDetail({ owner: tab, host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    const link = () => el.querySelector('[data-prks-project-link="RL-1"]') as HTMLElement
+    ;([...link().querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Edit') as HTMLButtonElement).click()
+    await flush()
+    const note = link().querySelector('textarea') as HTMLTextAreaElement
+    note.value = 'Under the deleted problem.'
+    note.dispatchEvent(new Event('input'))
+
+    ;(el.querySelector('[data-prks-project-question="RQ-2"] [data-prks-role="project-question-delete"]') as HTMLButtonElement).click()
+    await flush()
+
+    expect(el.querySelector('[data-prks-project-question="RQ-2"]')).toBeNull()
+    expect(el.querySelector('[data-prks-project-stranded]')).toBeNull()
+    await expect(assessProjectDraftLeave(tab)).resolves.toBeNull()
+  })
+
   it('does not keep the draft of a link this editor removed', async () => {
     let served = detail(4)
     fakeServer({
