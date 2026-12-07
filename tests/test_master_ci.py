@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts.ci import master_ci
+from scripts.ci.sonar_coverage_source import ARTIFACTS
 
 ROOT = Path(__file__).resolve().parents[1]
 HEAD = "a" * 40
@@ -223,10 +224,15 @@ class Several(FakeActions):
         self.conclusions = conclusions or {}
         self.next_id = 1000
         self.events: list[str] = []
+        self.missing: dict[int, set[str]] = {}
 
     def request(self, method, path, body=None):
         if path == "branches/master":
             return {"commit": {"sha": self.head}}
+        if path.startswith("actions/runs/") and "/artifacts?" in path:
+            run_id = int(path.split("/")[2])
+            return {"artifacts": [{"name": name, "expired": False}
+                                  for name in sorted(ARTIFACTS - self.missing.get(run_id, set()))]}
         if path.startswith("actions/runs/"):
             self.polls += 1
             self.events.append("poll")
@@ -378,6 +384,23 @@ class RunAllTests(unittest.TestCase):
                                                                "actions/workflows/test-gate.yml/dispatches"])
         self.assertIn("sonarcloud.yml: could not start: HTTP 503", messages)
         self.assertTrue(any(m.startswith("e2e-gate.yml: success") for m in messages), messages)
+
+    def test_a_recent_test_gate_pass_without_all_its_coverage_runs_again_when_sonarcloud_needs_it(self):
+        for workflows in (("test-gate.yml", "sonarcloud.yml"), ("test-gate.yml",)):
+            with self.subTest(workflows=workflows):
+                recent_pass = dict(_run(1, HEAD), created_at="2026-12-04T00:00:00Z")
+                gh = Several({"test-gate.yml": [recent_pass], "sonarcloud.yml": [_run(2, HEAD, conclusion="failure")]})
+                gh.missing[1] = {"sonar-coverage-pg-4"}
+                with contextlib.redirect_stdout(io.StringIO()):
+                    passed, messages = master_ci.run_all(gh, workflows, sleep=_no_sleep,
+                                                         now=datetime(2026, 12, 4, 1, tzinfo=UTC))
+                self.assertTrue(passed, messages)
+                self.assertEqual([path for path, _ in gh.dispatched][0], "actions/workflows/test-gate.yml/dispatches")
+                gh = Several({"test-gate.yml": [dict(recent_pass)],
+                              "sonarcloud.yml": [_run(2, HEAD, conclusion="failure")]})
+                with contextlib.redirect_stdout(io.StringIO()):
+                    master_ci.run_all(gh, workflows, sleep=_no_sleep, now=datetime(2026, 12, 4, 1, tzinfo=UTC))
+                self.assertNotIn("actions/workflows/test-gate.yml/dispatches", [path for path, _ in gh.dispatched])
 
     def test_one_failure_fails_the_night_and_names_its_workflow(self):
         gh = Several({name: [_run(i, OLD)] for i, name in enumerate(master_ci.WORKFLOWS)},

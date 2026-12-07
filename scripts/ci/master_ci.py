@@ -50,6 +50,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.ci.scheduled_report import Client, GitHubClient  # noqa: E402
+from scripts.ci.sonar_coverage_source import has_coverage  # noqa: E402
 
 BRANCH = "master"
 DISPATCHER = "github-actions[bot]"
@@ -83,6 +84,9 @@ AFTER = {"sonarcloud.yml": "test-gate.yml"}
 # The run a workflow in AFTER reads keeps its artifacts 3 days: an older pass
 # runs again when that workflow needs a run.
 PRODUCER_DAYS = {"test-gate.yml": 2}
+# Whether a passed producer run still holds every artifact its reader needs.
+# Its coverage steps may fail without failing the run.
+PRODUCER_KEEPS: dict[str, Callable[[Client, int], bool]] = {"test-gate.yml": has_coverage}
 # master-ci.yml's schedule is in this zone, so its Monday is this zone's.
 WEEKLY_ZONE = "Europe/Podgorica"
 WEEKLY = (
@@ -236,6 +240,19 @@ def annotate(message: str) -> None:
     print(f"::error title={ANNOTATION_TITLE}::{data}", flush=True)
 
 
+def _lacks_artifacts(client: Client, producer: str, head: str) -> bool:
+    """Whether the producer's pass on ``head`` lost an artifact its reader needs; True when unreadable."""
+    try:
+        runs = dispatched_runs(client, producer)
+        previous = runs[0] if runs else None
+        if previous is None or decide(previous, head)[0] != "done":
+            return False
+        return not PRODUCER_KEEPS[producer](client, int(previous["id"]))
+    except Exception as error:  # noqa: BLE001 - one workflow's failure must not stop the others
+        print(f"{producer}: the artifacts of its pass could not be read ({error}); it runs again", flush=True)
+        return True
+
+
 def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: bool = False,
             sleep: Callable[[float], None] = time.sleep, now: datetime | None = None) -> tuple[bool, list[str]]:
     """Bring every workflow up to date with master's head, then wait for all. Returns (passed, messages).
@@ -276,7 +293,7 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
                       f"a pass older than {PRODUCER_DAYS[first]} days runs again", flush=True)
                 needed = True
             if needed:
-                fresh[first] = PRODUCER_DAYS[first]
+                fresh[first] = 0 if _lacks_artifacts(client, first, head) else PRODUCER_DAYS[first]
 
     def launch(workflow: str) -> None:
         nonlocal passed
