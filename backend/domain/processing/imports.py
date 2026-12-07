@@ -15,6 +15,8 @@ object stay as they were and the error is not stored.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -46,7 +48,7 @@ ORDER BY tag_id COLLATE "C"
 _MARK_IMPORTED_SQL: LiteralString = """
 UPDATE prks.processing_items
 SET status = 'imported', imported_at = now(), imported_work_id = %(work_id)s, object_locator = NULL,
-    revision = revision + 1, updated_at = now()
+    imported_choice = %(choice)s, revision = revision + 1, updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(item_id)s
 """
 _DRAFT_TEXT: tuple[str, ...] = (
@@ -80,6 +82,13 @@ class Chosen:
     folder_id: Optional[str] = None  # "": "Uncategorized"; None: the draft's target
     person_ids: Sequence[str] = ()
     tag_ids: Sequence[str] = ()
+
+    def digest(self) -> Optional[str]:
+        """What an import records of a form's choice; None without a revision (a queue import)."""
+        if self.revision is None:
+            return None
+        chosen = [self.revision, self.folder_id, sorted(self.person_ids), sorted(self.tag_ids)]
+        return hashlib.sha256(json.dumps(chosen, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -118,7 +127,8 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
     Person whose staged role is gone refuses with ``PERSON_NOT_FOUND``, a
     chosen Tag whose staged link is gone with ``TAG_NOT_FOUND``. A
     chosen revision refuses ``REVISION_CONFLICT`` when the draft changed
-    since, also for an item imported from another revision.
+    since, and for an item that another import (with other choices, or the
+    queue's) made.
 
     Lock order: the item ``FOR UPDATE``, the target Folder ``FOR KEY SHARE``
     (or "Uncategorized"), then the Work create's, the roles', the Tag links'
@@ -142,6 +152,9 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
     if chosen.revision is not None and locked["revision"] != chosen.revision + imported:
         raise items.Refused(items.REVISION_CONFLICT, items.item(scope, item_id))
     if imported:
+        # Another import of the same revision (the queue's, or another form's) is not this form's.
+        if chosen.revision is not None and locked["imported_choice"] != chosen.digest():
+            raise items.Refused(items.REVISION_CONFLICT, items.item(scope, item_id))
         return Imported(item_id, str(locked["imported_work_id"]), False)
     row = scope.execute(_ITEM_SQL, {"item_id": item_id}).fetchone()
     draft = scope.execute(_DRAFT_SQL, {"item_id": item_id}).fetchone()
@@ -173,5 +186,5 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
         links.edit(scope, links.WORK, work_id, str(tag["tag_id"]), True)
     folders.file_new_work(scope, work_id, filed)
     scope.execute(items.DROP_DRAFT_SQL, {"item_id": item_id})
-    scope.execute(_MARK_IMPORTED_SQL, {"item_id": item_id, "work_id": work_id})
+    scope.execute(_MARK_IMPORTED_SQL, {"item_id": item_id, "work_id": work_id, "choice": chosen.digest()})
     return Imported(item_id, work_id, True)

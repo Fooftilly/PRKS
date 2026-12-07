@@ -14,6 +14,7 @@ import {
   processingRefusal,
   uploadProcessingItem,
   type ProcessingDraftFill,
+  type ProcessingImportChoice,
   type ProcessingItem,
 } from './processing-items'
 
@@ -33,6 +34,40 @@ export interface PdfUploadKeys {
   markDrafted: (drafted: PdfDrafted) => void
 }
 
+interface UploadRecord {
+  opening: string
+  file: File
+  key: string
+  drafted: PdfDrafted | null
+}
+
+/**
+ * The upload keys of one form: one key and draft receipt per opening and
+ * PDF. A press's keys write only to the record they were made for, so a late
+ * answer to an earlier opening never changes a later opening's key.
+ */
+export function pdfUploadKeys(newKey: () => string): (opening: string, file: File) => PdfUploadKeys {
+  let latest: UploadRecord | null = null
+  return (opening, file) => {
+    if (!latest || latest.opening !== opening || latest.file !== file) {
+      latest = { opening, file, key: newKey(), drafted: null }
+    }
+    const record = latest
+    return {
+      current: () => record.key,
+      renew: () => {
+        record.key = newKey()
+        record.drafted = null
+        return record.key
+      },
+      drafted: () => record.drafted,
+      markDrafted: (drafted) => {
+        record.drafted = drafted
+      },
+    }
+  }
+}
+
 /** The queue imported the PDF from another draft than this press's: the Work lacks these details. */
 export class PdfCreatedWithOtherDetails extends Error {
   constructor(readonly workId: string) {
@@ -45,18 +80,37 @@ function importedWork(item: ProcessingItem | null): string | null {
   return item && item.status === 'imported' && item.imported_work_id ? item.imported_work_id : null
 }
 
-/**
- * The Work of an imported item, when it was imported from the draft this
- * press confirmed: an import advances the revision once. Anything else was
- * another tab's import, or an earlier press's with fields changed since.
- */
-function ours(item: ProcessingItem, keys: PdfUploadKeys, draft: ProcessingDraftFill): string {
-  const workId = importedWork(item) ?? ''
-  const drafted = keys.drafted()
-  if (!drafted || drafted.draft !== JSON.stringify(draft) || item.revision !== drafted.revision + 1) {
-    throw new PdfCreatedWithOtherDetails(workId)
+function choice(revision: number, draft: ProcessingDraftFill): ProcessingImportChoice {
+  return {
+    revision,
+    targetFolderId: draft.target_folder_id,
+    personIds: draft.roles.map((role) => role.person_id),
+    tagIds: draft.tags.map((tag) => tag.id),
   }
-  return workId
+}
+
+/** An import that refused a revision this press wrote: the Work another import made, if any. */
+function importedByAnother(error: unknown): never {
+  const now = refusedItem(error, 'REVISION_CONFLICT')
+  if (importedWork(now)) throw new PdfCreatedWithOtherDetails(importedWork(now) ?? '')
+  throw error
+}
+
+/**
+ * The Work of an imported item, when this press's confirmed draft and
+ * choices made it. The server answers only the import that recorded them;
+ * another tab's, the queue's, or one from fields changed since refuses.
+ */
+async function ours(item: ProcessingItem, keys: PdfUploadKeys, draft: ProcessingDraftFill): Promise<string> {
+  const drafted = keys.drafted()
+  if (!drafted || drafted.draft !== JSON.stringify(draft)) {
+    throw new PdfCreatedWithOtherDetails(importedWork(item) ?? '')
+  }
+  try {
+    return (await importProcessingItem(item.id, choice(drafted.revision, draft))).workId
+  } catch (error) {
+    return importedByAnother(error)
+  }
 }
 
 async function upload(file: File, keys: PdfUploadKeys): Promise<ProcessingItem> {
@@ -106,18 +160,12 @@ export async function createWorkFromPdf(file: File, keys: PdfUploadKeys, draft: 
       if (typeof written === 'string') return written
       try {
         // The form's draft, Folder, People and Tags: a change to any of them meanwhile refuses.
-        return (await importProcessingItem(item.id, {
-          revision: written,
-          targetFolderId: draft.target_folder_id,
-          personIds: draft.roles.map((role) => role.person_id),
-          tagIds: draft.tags.map((tag) => tag.id),
-        })).workId
+        return (await importProcessingItem(item.id, choice(written, draft))).workId
       } catch (error) {
         const now = refusedItem(error, 'REVISION_CONFLICT')
-        if (importedWork(now)) throw new PdfCreatedWithOtherDetails(importedWork(now) ?? '')
         // Another tab edited the draft after this write: write the form's draft again, once.
-        if (now?.status !== 'ready' || rewrites > 0) throw error
-        item = now
+        if (now?.status !== 'ready' || rewrites > 0) importedByAnother(error)
+        item = now as ProcessingItem
       }
     }
   } catch (error) {

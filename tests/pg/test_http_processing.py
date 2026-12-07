@@ -420,6 +420,29 @@ class ImportAndDeleteTests(ProcessingHttpTestCase):
                          done["work_id"])
         self.refused(self.send("POST", f"{path}/import", {"revision": mine}), 409, "REVISION_CONFLICT")
 
+    def test_a_form_import_replays_only_its_own_choice(self) -> None:
+        folder = self.ok(self.send("POST", "/api/folders", {"title": "Chosen"}))["id"]
+        item = self.upload()
+        path = f"/api/processing-items/{item['id']}"
+        mine = self.ok(self.send("PATCH", path, {"revision": item["revision"], "target_folder_id": folder}))["revision"]
+        # The chosen Folder goes without a new draft revision; the queue imports the item.
+        self.ok(self.send("DELETE", f"/api/folders/{folder}"))
+        queued = self.ok(self.send("POST", f"{path}/import", {}), 201)
+        refused = self.refused(self.send("POST", f"{path}/import", {"revision": mine, "target_folder_id": folder}),
+                               409, "REVISION_CONFLICT")
+        self.assertEqual((refused["item"]["status"], refused["item"]["imported_work_id"]),
+                         ("imported", queued["work_id"]))
+
+        other = self.upload()
+        other_path = f"/api/processing-items/{other['id']}"
+        done = self.ok(self.send("POST", f"{other_path}/import", {"revision": other["revision"],
+                                                                  "target_folder_id": ""}), 201)
+        again = self.ok(self.send("POST", f"{other_path}/import", {"revision": other["revision"],
+                                                                   "target_folder_id": ""}))
+        self.assertEqual((again["work_id"], again["created"]), (done["work_id"], False))
+        self.refused(self.send("POST", f"{other_path}/import", {"revision": other["revision"]}), 409,
+                     "REVISION_CONFLICT")
+
     def test_delete_is_idempotent_and_refuses_import(self) -> None:
         item = self.upload()
         path = f"/api/processing-items/{item['id']}"

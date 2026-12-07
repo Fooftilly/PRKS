@@ -336,7 +336,7 @@ class FrontendWorkCreateTests(unittest.TestCase):
         # The create goes through the typed src/api service, never raw transport.
         self.assertNotIn("prksRequest", save)
         self.assertNotIn("prksRequest", _read(_NEW_FILE_FORM))
-        self.assertIn("import { createWorkFromPdf, type PdfDrafted, type PdfUploadKeys } from '../../api/works-create'", _read(_NEW_FILE_FORM))
+        self.assertIn("import { createWorkFromPdf, pdfUploadKeys } from '../../api/works-create'", _read(_NEW_FILE_FORM))
         self.assertNotIn("Could not reach PRKS. Nothing was saved", save)
         people = _nf("NewFilePeople.vue")
         quick = people.split("function quickCreate(): void {", 1)[1].split("\n}\n", 1)[0]

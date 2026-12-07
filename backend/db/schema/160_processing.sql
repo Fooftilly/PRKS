@@ -31,6 +31,9 @@ CREATE TABLE prks.processing_items (
   updated_at        timestamptz NOT NULL DEFAULT now(),
   imported_at       timestamptz,
   imported_work_id  text,
+  -- What a form's import chose (``imports.Chosen``), so only a replay of that
+  -- form's import answers its Work.
+  imported_choice   text CHECK (imported_choice ~ '^[0-9a-f]{64}$'),
   deleted_at        timestamptz,
   CONSTRAINT processing_items_library_id_id_key UNIQUE (library_id, id),
   -- The draft's key: a draft exists only while its item is `ready`.

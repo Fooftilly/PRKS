@@ -102,7 +102,7 @@ WHERE library_id = %(library_id)s AND id = %(item_id)s
 FOR NO KEY UPDATE
 """
 _LOCK_FOR_STATUS_SQL: LiteralString = """
-SELECT id, status, revision, object_locator, imported_work_id FROM prks.processing_items
+SELECT id, status, revision, object_locator, imported_work_id, imported_choice FROM prks.processing_items
 WHERE library_id = %(library_id)s AND id = %(item_id)s
 FOR UPDATE
 """

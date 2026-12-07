@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createWorkFromPdf, type PdfDrafted, type PdfUploadKeys } from '../../../api/works-create'
+import { createWorkFromPdf, pdfUploadKeys, type PdfDrafted, type PdfUploadKeys } from '../../../api/works-create'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -97,13 +97,22 @@ function queueItem(id: string, status: 'ready' | 'imported' | 'deleted', revisio
   }
 }
 
+/** What a form's import records of its choices, as the server keeps it; null for a queue import. */
+function choiceOf(body: Record<string, unknown> | null | undefined): string | null {
+  if (typeof body?.revision !== 'number') return null
+  const sorted = (ids: unknown) => [...((ids as string[] | undefined) ?? [])].sort()
+  return JSON.stringify([body.revision, body.target_folder_id ?? null, sorted(body.person_ids), sorted(body.tag_ids)])
+}
+
 /**
  * Files for Processing as the server answers it: an upload key names one
  * item, a draft write needs its revision, an import answers the same Work
  * again. `override` answers a call first (null: the queue answers).
  */
 function fakeQueue(r: Pick<Recorder, 'requests'>, override: Answer = () => null) {
-  const items = new Map<string, { id: string; revision: number; status: 'ready' | 'imported' | 'deleted'; work: string | null }>()
+  const items = new Map<string, {
+    id: string; revision: number; status: 'ready' | 'imported' | 'deleted'; work: string | null; choice?: string | null
+  }>()
   let next = 1
   vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
     const method = init.method ?? 'GET'
@@ -137,12 +146,14 @@ function fakeQueue(r: Pick<Recorder, 'requests'>, override: Answer = () => null)
       return Promise.resolve(json(200, queueItem(held.id, 'ready', held.revision)))
     }
     const imported = held.status === 'imported'
-    if (typeof body?.revision === 'number' && body.revision + Number(imported) !== held.revision) {
+    if (typeof body?.revision === 'number' && (body.revision + Number(imported) !== held.revision ||
+        (imported && (held.choice ?? null) !== choiceOf(body)))) {
       return Promise.resolve(json(409, { error: 'REVISION_CONFLICT', code: 'REVISION_CONFLICT', item: queueItem(held.id, held.status, held.revision, held.work) }))
     }
     if (!imported) {
       held.status = 'imported'
       held.revision += 1
+      held.choice = choiceOf(body)
     }
     held.work ??= `W-${held.id}`
     return Promise.resolve(json(imported ? 200 : 201, { item_id: held.id, work_id: held.work, created: !imported }))
@@ -573,14 +584,36 @@ describe('saveNewFile', () => {
       const held = items.get('key-1')
       if (!url.endsWith('/import') || !lose || !held) return null
       lose = false
-      Object.assign(held, { status: 'imported', work: 'W-DONE', revision: held.revision + 1 })
+      Object.assign(held, { status: 'imported', work: 'W-DONE', revision: held.revision + 1,
+        choice: choiceOf(r.requests.at(-1)?.body) })
       return Promise.reject(new Error('lost'))
     })
     await saveNewFile(r.deps)
     expect(r.status.at(-1)).toBe(PDF_UNCONFIRMED())
     await saveNewFile(r.deps)
-    expect(r.requests.map((req) => req.method)).toEqual(['POST', 'PATCH', 'POST', 'POST'])
+    // The upload answers the imported item; the import replay proves it was this press's.
+    expect(r.requests.map((req) => req.method)).toEqual(['POST', 'PATCH', 'POST', 'POST', 'POST'])
     expect(r.opened).toEqual(['W-DONE'])
+  })
+
+  it('never takes a Work the queue imported after this submit wrote its draft as its own', async () => {
+    for (const lostFirst of [false, true]) {
+      let marked = 0
+      const r = recorder({ markCreated: () => (marked += 1) })
+      let imports = 0
+      const items = fakeQueue(r, (method, url) => {
+        const held = items.get('key-1')
+        if (method !== 'POST' || !url.endsWith('/import') || !held || imports++ > 0) return null
+        // The queue's own import, which records no form choice, lands first.
+        Object.assign(held, { status: 'imported', work: 'W-QUEUE', revision: held.revision + 1, choice: null })
+        return lostFirst ? Promise.reject(new Error('lost')) : null
+      })
+      await saveNewFile(r.deps)
+      if (lostFirst) await saveNewFile(r.deps)
+      expect(r.status.at(-1)).toBe(PDF_CREATED_WITH_OTHER_DETAILS())
+      expect(r.opened).toEqual([])
+      expect(marked).toBeGreaterThan(0)
+    }
   })
 
   it('never takes the Work of an earlier press as its own once the fields changed', async () => {
@@ -591,7 +624,8 @@ describe('saveNewFile', () => {
       const held = items.get('key-1')
       if (!url.endsWith('/import') || !lose || !held) return null
       lose = false
-      Object.assign(held, { status: 'imported', work: 'W-DONE', revision: held.revision + 1 })
+      Object.assign(held, { status: 'imported', work: 'W-DONE', revision: held.revision + 1,
+        choice: choiceOf(r.requests.at(-1)?.body) })
       return Promise.reject(new Error('lost'))
     })
     await saveNewFile(r.deps)
@@ -636,6 +670,25 @@ describe('saveNewFile', () => {
       expect(r.requests.filter((req) => req.url === '/api/processing-items').map((req) => req.key)).toEqual(['key-1', 'key-2'])
       expect(r.opened).toEqual(['W-PI-1'])
     }
+  })
+})
+
+describe('pdfUploadKeys', () => {
+  it('keeps each opening its own key and draft receipt', () => {
+    let next = 0
+    const keysFor = pdfUploadKeys(() => `key-${++next}`)
+    const pdf = new File(['%PDF-1.7'], 'a.pdf')
+    const first = keysFor('1', pdf)
+    expect(first.current()).toBe('key-1')
+    const other = new File(['%PDF-1.7'], 'b.pdf')
+    const second = keysFor('2', other)
+    expect(second.current()).toBe('key-2')
+    second.markDrafted({ draft: '{}', revision: 2 })
+    // A late answer to the discarded opening renews only its own key.
+    expect(first.renew()).toBe('key-3')
+    expect(second.current()).toBe('key-2')
+    expect(second.drafted()).toEqual({ draft: '{}', revision: 2 })
+    expect(keysFor('2', other).current()).toBe('key-2')
   })
 })
 
