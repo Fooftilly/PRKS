@@ -11,6 +11,7 @@ import signal
 import subprocess  # nosec B404 - fixed git fixture commands, shell=False
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -371,12 +372,14 @@ class PlantedDefectTests(unittest.TestCase):
                 mutation_testing._run_defect(_DEFECT, 60, root, "", root)
             self.assertEqual(path.read_text(encoding="utf-8"), _SOURCE)
 
-    def _run_planted(self, defects, modules):
+    def _run_planted(self, defects, modules, workers=1, during=None):
         """run_planted over ``defects`` in a scratch repo; ``modules`` maps (module, mutated) to an outcome."""
-        def module(name, timeout, cache, tree):
+        def module(name, timeout, scratch, tree):
             self.assertNotEqual(tree, root)
             self.assertEqual((root / "m.py").read_text(encoding="utf-8"), _SOURCE, "the checkout is never mutated")
             mutated = (tree / "m.py").read_text(encoding="utf-8") != _SOURCE
+            if during is not None:
+                during(name, mutated, tree, scratch)
             return modules[(name, mutated)], 2.0, ""
 
         with tempfile.TemporaryDirectory() as folder:
@@ -389,7 +392,7 @@ class PlantedDefectTests(unittest.TestCase):
                     mock.patch.object(mutation_testing, "_run_module", module), \
                     mock.patch.dict(os.environ, env), mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}), \
                     redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
-                code = mutation_testing.run_planted("all", write_json=True)
+                code = mutation_testing.run_planted("all", write_json=True, workers=workers)
             key, _, value = output.read_text(encoding="utf-8").rstrip("\n").partition("=")
             self.assertEqual(key, f"result-{PLANTED}")
             return code, json.loads(value), err.getvalue()
@@ -404,6 +407,27 @@ class PlantedDefectTests(unittest.TestCase):
         self.assertEqual(result["stats"]["killed_error"], 1)
         self.assertEqual(result["stats"]["survived"], 1)
         self.assertEqual(result["survivors_by_function"], [["x-other", 1]])
+
+    def test_parallel_defects_each_change_only_their_own_tree(self):
+        other = Defect("x-other", "m.py", "return 0\n", "return 1\n", "tests.pg.test_x")
+        both_running = threading.Barrier(2, timeout=30)
+        seen = []
+
+        def during(name, mutated, tree, scratch):
+            if mutated:
+                both_running.wait()
+                seen.append((tree, scratch, (tree / "m.py").read_text(encoding="utf-8")))
+                both_running.wait()
+
+        code, result, _ = self._run_planted([_DEFECT, other], {
+            ("tests.pg.test_x", False): "passed", ("tests.pg.test_x", True): "failure",
+        }, workers=2, during=during)
+        self.assertEqual(code, 0)
+        self.assertEqual(result["stats"]["killed_assertion"], 2)
+        self.assertEqual(len({tree for tree, _, _ in seen}), 2)
+        self.assertEqual(len({scratch for _, scratch, _ in seen}), 2)
+        self.assertEqual(sorted(text for _, _, text in seen), sorted([
+            _SOURCE.replace("if ok:", "if False:"), _SOURCE.replace("return 0", "return 1")]))
 
     def test_a_stale_defect_or_a_failing_baseline_fails_the_run(self):
         stale = Defect("x-stale", "m.py", "no such text", "", "tests.pg.test_x")
@@ -448,7 +472,7 @@ class PlantedDefectTests(unittest.TestCase):
                 "from scripts.ci.planted_defects import Defect\n"
                 f"m.ROOT = Path({str(root)!r})\n"
                 "m.DEFECTS = (Defect('x-slow', 'm.py', 'if ok:\\n', 'if False:\\n', 'test_slow'),)\n"
-                "sys.exit(m.run_planted('all'))\n"
+                "sys.exit(m.run_planted('all', workers=2))\n"
             )
             env = {**os.environ, "PRKS_TEST_DATABASE_URL": "postgresql://unused", "TMPDIR": folder}
             env.pop("GITHUB_OUTPUT", None)
