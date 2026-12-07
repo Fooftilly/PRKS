@@ -20,6 +20,9 @@ VUE_HEAVY_STEPS = (
     "Production build matches committed assets",
     "Storybook build when frontend tooling changes",
 )
+# Non-blocking upload after Vitest; its guard spans several lines.
+REPORT_STEP = "Report Vitest results to Mergify"
+VUE_STEPS = (*VUE_HEAVY_STEPS, REPORT_STEP)
 
 
 def _step_items(job: str) -> list[tuple[str | None, str]]:
@@ -104,10 +107,14 @@ class DocsOnlyVueGateTests(unittest.TestCase):
         expected = [
             "Checkout repository",
             "Classify documentation-only PR (fail closed)",
-            *VUE_HEAVY_STEPS,
+            *VUE_STEPS,
         ]
         # Count EVERY YAML step, including unnamed runs/uses.
         self.assertEqual([name for name, _body in _step_items(job)], expected)
+        report = _named_step(job, REPORT_STEP)
+        self.assertIn("steps.docs-scope.outputs.docs_only != 'true' &&", report)
+        self.assertIn("continue-on-error: true", report)
+        self.assertIn("timeout-minutes: 2", report)
 
     def test_guard_must_be_yaml_field_not_comment_or_shell_string(self):
         job = STATIC.read_text(encoding="utf-8").split("\n  vue:\n", 1)[1]
@@ -136,10 +143,10 @@ class DocsOnlyVueGateTests(unittest.TestCase):
         ):
             with self.subTest(extra=extra):
                 items = _step_items(job + extra)
-                self.assertEqual(len(items), len(VUE_HEAVY_STEPS) + 3)
+                self.assertEqual(len(items), len(VUE_STEPS) + 3)
                 self.assertNotEqual(
                     [name for name, _body in items],
-                    ["Checkout repository", "Classify documentation-only PR (fail closed)", *VUE_HEAVY_STEPS],
+                    ["Checkout repository", "Classify documentation-only PR (fail closed)", *VUE_STEPS],
                 )
 
     def test_bare_dash_named_steps_are_not_misclassified(self):
