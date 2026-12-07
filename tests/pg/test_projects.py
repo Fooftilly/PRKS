@@ -17,6 +17,7 @@ from backend.domain.people import person_commands
 from backend.domain.people import merge as person_merge
 from backend.domain.people.merge import MergeRefused as PersonMergeRefused
 from backend.domain.projects import commands as project_commands
+from backend.domain.projects import links as project_links
 from backend.domain.projects import rules
 from backend.domain.request_outcomes import RequestKeyReused
 from backend.domain.research import concept_commands, position_commands
@@ -338,6 +339,59 @@ class LinkTests(ProjectTestCase):
         self.link(pid, "work", work)
         self.ok("DELETE", f"/api/projects/{pid}")
         self.assertEqual((self.count("research_project_links"), self.count("works")), (0, 1))
+
+
+    def race_add(self, note: str) -> tuple[str, str, int, Any]:
+        """Add a Work link with ``note`` from a snapshot taken before an equal link with "Mine." commits.
+
+        Answers the Project, the Work, the racing add's attempts and its outcome.
+        """
+        pid = self.project()["id"]
+        work = self.work("Raced")
+        snapshot_taken, added = threading.Event(), threading.Event()
+        attempts: list[int] = []
+        outcome: list[Any] = []
+        lock = project_links.projects.lock
+
+        def paused(*args: Any, **kwargs: Any) -> Any:
+            if threading.current_thread() is thread:
+                attempts.append(len(attempts))
+                if len(attempts) == 1:
+                    snapshot_taken.set()
+                    added.wait(30)
+            return lock(*args, **kwargs)
+
+        def add() -> None:
+            try:
+                outcome.append(project_commands.add_link(
+                    self.db, self.ctx, pid, {"target": {"type": "work", "id": work}, "note": note}))
+            except BaseException as error:  # noqa: BLE001 - reported by the test thread
+                outcome.append(error)
+
+        with mock.patch.object(project_links.projects, "lock", paused):
+            thread = threading.Thread(target=contextvars.copy_context().run, args=(add,))
+            thread.start()
+            try:
+                self.assertTrue(snapshot_taken.wait(30), outcome)
+                project_commands.add_link(self.db, self.ctx, pid, {"target": {"type": "work", "id": work},
+                                                                    "note": "Mine."})
+            finally:
+                added.set()
+                thread.join(60)
+        (result,) = outcome
+        return pid, work, len(attempts), result
+
+    def test_an_add_that_races_the_same_link_reads_the_stored_one(self) -> None:
+        _, work, attempts, (created, detail) = self.race_add("Mine.")
+        self.assertEqual(attempts, 2, "the racing add must fail with 40001 and be retried")
+        self.assertFalse(created)
+        self.assertEqual([(l["target"]["id"], l["note"]) for l in detail["links"]], [(work, "Mine.")])
+
+    def test_an_add_that_races_the_same_link_with_another_note_is_refused(self) -> None:
+        _, _, attempts, refused = self.race_add("Theirs.")
+        self.assertEqual(attempts, 2, "the racing add must fail with 40001 and be retried")
+        self.assertIsInstance(refused, rules.ProjectError)
+        self.assertEqual(refused.code, "duplicate_link")
 
 
 class MergeTests(ProjectTestCase):
