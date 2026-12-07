@@ -8051,11 +8051,16 @@ class WorkspaceTilingTests(_BrowserE2E):
         tree = _build_three_leaf_tree(page, server)
         held = []
 
+        # The opening catch-up holds the materialization gate, and a flush
+        # that cannot take it exports nothing.
         page.wait_for_function(
             """(id) => {
                 const ctx = window.prksGetTabContext(id);
                 const pdf = ctx && ctx.getResource('pdf');
-                return !!(pdf && typeof pdf._flushAnnotationsImpl === 'function');
+                return !!(pdf && typeof pdf._flushAnnotationsImpl === 'function' &&
+                    !pdf._annotationMaterializing && !pdf._annotationMaterializationHandoff &&
+                    !pdf._annotationCatchUpBlocksMutation && !pdf._annotationMaterializationGate &&
+                    !pdf._annotationStaleSnapshotRetryScheduled && !(pdf._annotationCatchUpsWaiting > 0));
             }""",
             arg=tree["d_id"],
             timeout=20000,
