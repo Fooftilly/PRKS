@@ -1598,6 +1598,36 @@ describe('Research Projects session', () => {
     expect(requests.some((request) => request.init.method === 'POST')).toBe(false)
   })
 
+  it('reads references again on reconnect and drops a read sent before the disconnect', async () => {
+    const answers: ((value: Response) => void)[] = []
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answers.push(resolve) })))
+    let tell: (state: string) => void = () => {}
+    window.prksOfflineRuntimeSubscribe = (listener) => {
+      tell = listener
+      return () => {}
+    }
+    const row = (title: string) => new Response(JSON.stringify([{
+      link_id: 'RL-1', role: 'related', question_id: null, question_statement: null,
+      question_kind: null, project_id: 'RP-1', project_title: title, project_state: 'active',
+    }]), { status: 200 })
+    const wrapper = mount(ProjectReferencesSection, { props: { targetType: 'work', targetId: 'W-1' } })
+    await flush()
+    expect(answers).toHaveLength(1)
+    tell('offline')
+    await flush()
+    tell('online')
+    await flush()
+    expect(answers).toHaveLength(2)
+    answers[1](row('After the reconnect'))
+    await flush()
+    answers[0](row('Before the disconnect'))
+    await flush()
+    const rows = wrapper.findAll('[data-prks-role="project-reference"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].text()).toContain('After the reconnect')
+    wrapper.unmount()
+  })
+
   it('neither opens the picker nor links once a read finds the Project gone', async () => {
     const requests = fakeServer({})
     let release: (works: { id: string; title: string }[]) => void = () => {}

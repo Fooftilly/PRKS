@@ -23,19 +23,27 @@ const props = defineProps<{
 }>()
 
 // Projects need a connection: offline the section neither asks nor shows.
-// Re-enabling a fresh query sends no request, so a reconnect reads again.
-const online = useConnected(() => void query.refetch())
+// A reconnect reads again: re-enabling a fresh query sends nothing, and a read
+// sent before the disconnect is cancelled so its answer cannot paint.
+const online = useConnected(() => void readAgain())
+const client = prksQueryClient()
+const queryKey = computed(() => prksQueryKeys.projects.references(`${props.targetType}:${props.targetId}`))
+
+async function readAgain(): Promise<void> {
+  await client.cancelQueries({ queryKey: queryKey.value, exact: true })
+  await query.refetch()
+}
 
 watchLinkTargets()
 
 const query = useQuery(
   {
-    queryKey: computed(() => prksQueryKeys.projects.references(`${props.targetType}:${props.targetId}`)),
+    queryKey,
     queryFn: ({ signal }) => listProjectReferences(props.targetType, props.targetId, signal),
     enabled: computed(() => online.value && !!props.targetId),
     retry: false,
   },
-  prksQueryClient(),
+  client,
 )
 
 // A cached copy stays hidden offline or after a failed read: a write may have removed its links.
