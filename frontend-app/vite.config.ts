@@ -9,8 +9,8 @@ import { defineConfig } from 'vitest/config'
 // Storybook sets STORYBOOK=true before loading this file. The catalog must
 // not inject CSS into the production bundle path. Avoid @types/node: this
 // file is in the Vue tsconfig, and Node types are not a frontend dependency.
-const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env
-const storybook = env?.STORYBOOK === 'true'
+const storybook =
+  (globalThis as { process?: { env?: { STORYBOOK?: string } } }).process?.env?.STORYBOOK === 'true'
 
 // PRKS's Content-Security-Policy refuses inline <style> elements (style-src
 // has no 'unsafe-inline'), so the bundled CSS is applied as a constructable
@@ -65,10 +65,5 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['src/i18n/test-setup.ts'],
     include: ['src/**/*.test.ts', 'css-inject.integration.test.mjs', 'openapi-types.integration.test.mjs'],
-    reporters: [
-      'default',
-      ...(env?.GITHUB_ACTIONS === 'true' ? ['github-actions'] : []),
-      '@mergifyio/vitest',
-    ],
   },
 })

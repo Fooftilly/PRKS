@@ -352,9 +352,29 @@ jobs:
 
       - name: Vitest
         if: steps.docs-scope.outputs.docs_only != 'true'
-        env:
-          MERGIFY_TOKEN: ${{ secrets.MERGIFY_TOKEN }}
-        run: npm test --prefix frontend-app
+        id: vitest
+        # Naming reporters replaces Vitest's defaults, so both stay listed.
+        run: >-
+          npm test --prefix frontend-app --
+          --reporter=default --reporter=github-actions --reporter=junit
+          --outputFile.junit="$RUNNER_TEMP/vitest-junit.xml"
+
+      # Upload test-level outcomes only. Non-blocking: Vitest's exit status
+      # stays the job's verdict, whatever Mergify quarantines.
+      - name: Report Vitest results to Mergify
+        if: >-
+          steps.docs-scope.outputs.docs_only != 'true' &&
+          (success() || failure()) && !cancelled() &&
+          github.actor != 'dependabot[bot]' &&
+          (github.event_name != 'pull_request' ||
+           github.event.pull_request.head.repo.full_name == github.repository)
+        continue-on-error: true
+        uses: Mergifyio/gha-mergify-ci@9ecacaa15f192c2ff89b105e4caeaf48f459858d # v38
+        with:
+          action: junit-process
+          token: ${{ secrets.MERGIFY_TOKEN }}
+          report_path: ${{ runner.temp }}/vitest-junit.xml
+          test_step_outcome: ${{ steps.vitest.outcome }}
 
       - name: Production build matches committed assets
         if: steps.docs-scope.outputs.docs_only != 'true'
