@@ -346,6 +346,25 @@
     const REFERENCE_CHANGES = Object.freeze(['SET_PROJECT_FIELDS', 'DELETE_PROJECT', 'SET_PROJECT_QUESTION_FIELDS',
         'DELETE_PROJECT_QUESTION', 'CREATE_PROJECT_LINK', 'SET_PROJECT_LINK_FIELDS', 'DELETE_PROJECT_LINK']);
 
+    /* Operations that remove a record a Project link names: the server cascades or moves the links. */
+    const LINK_TARGET_REMOVALS = Object.freeze(['DELETE_WORK', 'DELETE_PERSON', 'DELETE_CONCEPT', 'DELETE_POSITION',
+        'DELETE_ARGUMENT', 'MERGE_WORKS']);
+    /* Field operations that change the label or kind a Project link shows for its record. */
+    const LINK_LABEL_FIELDS = Object.freeze({
+        SET_WORK_METADATA_FIELD: ['title'],
+        SET_PERSON_METADATA_FIELD: ['first_name', 'last_name'],
+        SET_POSITION_FIELD: ['name'],
+        SET_ARGUMENT_FIELD: ['name', 'kind'],
+    });
+
+    /** Whether an operation of another family changes what a Project shows of a linked record. */
+    function changesLinkTargets(op) {
+        const name = op && op.operation;
+        if (LINK_TARGET_REMOVALS.indexOf(name) !== -1 || name === 'SET_CONCEPT_IDENTITY') return true;
+        const fields = Object.prototype.hasOwnProperty.call(LINK_LABEL_FIELDS, name) ? LINK_LABEL_FIELDS[name] : null;
+        return !!fields && fields.indexOf(op.payload && op.payload.field) !== -1;
+    }
+
     function isRevision(value) {
         return Number.isSafeInteger(value) && value >= 0;
     }
@@ -368,6 +387,12 @@
     function isNewer(record, ack) {
         return reconcileCore.decideAck({ ackRevision: ack.server_revision, heldRevision: record.revision }) ===
             'superseded';
+    }
+
+    /* A copy that is more than this edit behind lacks what other writers saved. */
+    function follows(record, ack) {
+        const step = ack.server_revision - record.revision;
+        return step === 0 || (step === 1 && ack.changed === true);
     }
 
     /**
@@ -401,7 +426,8 @@
             case 'SET_PROJECT_QUESTION_FIELDS':
             case 'SET_PROJECT_LINK_FIELDS':
                 if (!record) return keep;
-                return isNewer(record, answer) ? Object.assign({ superseded: true }, keep) : write();
+                if (isNewer(record, answer)) return Object.assign({ superseded: true }, keep);
+                return follows(record, answer) ? write() : unproven();
             case 'DELETE_PROJECT_QUESTION':
             case 'DELETE_PROJECT_LINK':
                 return record ? write() : keep;
@@ -453,8 +479,9 @@
         if (at === -1) return keep;
         if (op.operation === 'SET_PROJECT_FIELDS') {
             if (isNewer(rows[at], answer)) return keep;
-            return withRow(Object.assign({}, rows[at], summaryFields(op.payload && op.payload.fields),
+            const renamed = withRow(Object.assign({}, rows[at], summaryFields(op.payload && op.payload.fields),
                 { revision: answer.server_revision }));
+            return follows(rows[at], answer) ? renamed : { action: DROP, value: renamed.value };
         }
         const plan = detailPlan || { action: KEEP, value: null, before: null };
         if (plan.action === WRITE && plan.before && plan.value) {
@@ -555,6 +582,7 @@
         prksEffectiveProjectReferences: effectiveReferences,
         prksProjectSummaryOf: summaryOf,
         prksProjectOperations: projectOperations,
+        prksChangesProjectLinkTargets: changesLinkTargets,
         prksIsProjectDetailShape: isDetail,
         prksPlanProjectAcknowledgement: planAcknowledged,
         prksPlanProjectIndexAcknowledgement: planIndexAcknowledged,

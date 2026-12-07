@@ -2955,7 +2955,7 @@ live copies and then reads again.
 
 | Operation | Rule |
 | --- | --- |
-| An edit | The record's own `revision` orders it. A copy with a newer revision keeps its fields. |
+| An edit | The record's own `revision` orders it. A copy with a newer revision keeps its fields. A copy at the acknowledged revision, or one revision behind an answer with `changed: true`, takes the fields. Any other copy missed a write of another device and is dropped. |
 | A delete | It always applies. An id is never used again. |
 | A create or a move | It applies to a copy read before the operation was queued. A copy that already shows it is kept. Any other copy is dropped. |
 | `CREATE_PROJECT` with no cached detail | The detail is made from the payload. Its read order is the operation's. |
@@ -2963,6 +2963,13 @@ live copies and then reads again.
 
 The reconcile marks the references domain changed when the operation adds,
 removes or moves a link, or deletes a question or Project.
+
+A Project detail holds the label and kind of each linked record. An
+acknowledged delete, merge or label change of such a record
+(`prksChangesProjectLinkTargets`) marks the `projects` domain changed in the
+same ACK unit. A Work or Person merge that the page learns of marks it too.
+The sweep drops every cached `project` and `project-index` entry that was
+read before the change.
 
 `CREATE_PROJECT_LINK` can answer with another `stored_link_id`. Before the
 operation is marked acknowledged, the reconcile calls

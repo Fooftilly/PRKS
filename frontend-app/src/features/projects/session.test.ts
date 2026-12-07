@@ -9,9 +9,11 @@ import ProjectReferencesSection from './ProjectReferencesSection.vue'
 import { projectEditing } from './editing'
 import type { ProjectIntents } from './intents'
 import { refreshProjects, refreshProjectOperations } from './records'
-import { fakeQueue, type QueuedOperation } from './test-support/queue'
+import { fakeQueue, installProjectState, type QueuedOperation } from './test-support/queue'
 import type { ProjectDetail } from '../../api/projects'
 import { presentProjectDetail, presentProjectsIndex, registerProjectsBridge } from './session'
+
+installProjectState()
 
 afterEach(() => {
   resetRouteSurfaceForTests()
