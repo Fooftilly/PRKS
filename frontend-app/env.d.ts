@@ -402,7 +402,7 @@ interface PrksClassicGlobals {
   }
   __prksFolderLibraryBrandHomeReset?: boolean
   prksSync?: {
-    subscribe?: (listener: () => void) => () => void
+    subscribe?: (listener: (event?: unknown) => void) => () => void
     store?: { listOperations?: () => Promise<unknown> }
   }
   prksRefusedChange?: (op: unknown) => { what: string; why: string }

@@ -46,6 +46,30 @@ export async function projectWrite<T>(run: () => Promise<T>, queryClient: QueryC
   }
 }
 
+/** Deletions of a record a Project link can name: the server cascades the links away. */
+const LINKED_DELETES = new Set(['DELETE_WORK', 'DELETE_PERSON', 'DELETE_CONCEPT', 'DELETE_POSITION', 'DELETE_ARGUMENT'])
+
+let watchedClient: QueryClient | null = null
+
+function isLinkedDelete(event: unknown): boolean {
+  if (!event || typeof event !== 'object') return false
+  const { acknowledged, operation } = event as { acknowledged?: unknown; operation?: unknown }
+  return acknowledged === true && typeof operation === 'string' && LINKED_DELETES.has(operation)
+}
+
+/**
+ * Refresh every Projects read once this tab's sync acknowledges a linked
+ * record's deletion. Subscribes once per QueryClient.
+ */
+export function watchLinkedDeletes(queryClient: QueryClient = prksQueryClient()): void {
+  const sync = window.prksSync
+  if (watchedClient === queryClient || typeof sync?.subscribe !== 'function') return
+  watchedClient = queryClient
+  sync.subscribe((event) => {
+    if (isLinkedDelete(event)) void queryClient.invalidateQueries({ queryKey: prksQueryKeys.projects.all() })
+  })
+}
+
 function readState<T>(query: {
   data: { value: T | undefined }
   isError: { value: boolean }
@@ -63,6 +87,7 @@ function readState<T>(query: {
 
 /** The Projects list. Each mount refetches; the cached list paints at once. */
 export function useProjectsList(queryClient: QueryClient = prksQueryClient()) {
+  watchLinkedDeletes(queryClient)
   const query = useQuery(
     {
       queryKey: prksQueryKeys.projects.list(),
@@ -81,6 +106,7 @@ export function useProjectsList(queryClient: QueryClient = prksQueryClient()) {
 
 /** One Project. `project` is `null` when the server has none with that id. */
 export function useProjectDetail(projectId: MaybeRefOrGetter<string>, queryClient: QueryClient = prksQueryClient()) {
+  watchLinkedDeletes(queryClient)
   const query = useQuery(
     {
       queryKey: computed(() => prksQueryKeys.projects.detail(toValue(projectId))),
