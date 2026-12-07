@@ -322,6 +322,68 @@ describe('Research Projects session', () => {
     expect(moves).toBe(1)
   })
 
+  it('keeps the move hold when a read sent before the move answers after it settles', async () => {
+    const third = {
+      id: 'RQ-3', parent_question_id: null, kind: 'question', statement: 'Who heard it late?', notes: '',
+      state: 'open', resolution: '', order_index: 3, revision: 0, created_at: NOW, updated_at: NOW,
+    }
+    const base = detail(1)
+    const served = { ...base, questions: [...base.questions, third] }
+    const slowReads: (() => void)[] = []
+    let reads: 'ok' | 'slow' | 'fail' = 'ok'
+    let moves = 0
+    const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit = {}) => {
+        const key = `${init.method ?? 'GET'} ${new URL(url, location.origin).pathname}`
+        if (key === 'GET /api/projects/RP-1') {
+          if (reads === 'fail') return reply(500, { error: 'Down.' })
+          if (reads === 'slow') await new Promise<void>((resolve) => { slowReads.push(resolve) })
+          return reply(200, served)
+        }
+        if (key === 'PUT /api/projects/RP-1/questions/order') {
+          moves += 1
+          reads = 'fail'
+          return reply(500, { error: 'Lost.' })
+        }
+        return reply(404, { error: 'Not found.' })
+      }),
+    )
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    reads = 'slow'
+    void prksQueryClient().refetchQueries({ queryKey: prksQueryKeys.projects.all() })
+    await flush()
+    const moveDown = () =>
+      (el.querySelector('[data-prks-project-question="RQ-1"] [aria-label="Move down"]') as HTMLButtonElement).click()
+
+    // The slow read answers after the move settles and before the write's invalidation can cancel it.
+    const client = prksQueryClient()
+    const invalidate = client.invalidateQueries.bind(client)
+    vi.spyOn(client, 'invalidateQueries').mockImplementationOnce(async (...args) => {
+      slowReads[0]()
+      for (let i = 0; i < 3; i += 1) await flush()
+      return invalidate(...args)
+    })
+
+    moveDown()
+    for (let i = 0; i < 6; i += 1) await flush()
+    expect(moves).toBe(1)
+    expect(el.querySelector('[data-prks-project-refresh-error]')).not.toBeNull()
+    moveDown()
+    await flush()
+    expect(moves).toBe(1)
+
+    reads = 'ok'
+    await prksQueryClient().refetchQueries({ queryKey: prksQueryKeys.projects.all() })
+    await flush()
+    moveDown()
+    await flush()
+    expect(moves).toBe(2)
+  })
+
   it('does not count a read sent before a move that lands after the move settles', async () => {
     const base = detail(1)
     let moves = 0
