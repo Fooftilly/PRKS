@@ -161,6 +161,26 @@ def delete_question(scope: LibraryScope, question_id: str, payload: dict[str, An
 # -- links --------------------------------------------------------------------------
 
 
+def _merged_work(scope: LibraryScope, result: dict[str, Any], new: dict[str, Any],
+                 operation: str) -> Optional[Result]:
+    if new["target_type"] != "work":
+        return None
+    merged = lifecycle.guard(scope, new["target_id"], operation)
+    if merged is None:
+        return None
+    status, refusal = merged
+    return status, {**result, **refusal}
+
+
+def merged_link_target(scope: LibraryScope, link_id: str, payload: dict[str, Any],
+                       operation: str) -> Optional[Result]:
+    """The ``WORK_MERGED`` refusal of a link to a merged-away Work, whatever the operation waits for."""
+    # The Project first, the order the HTTP add takes the two. It can be one a dependency still creates.
+    _held(scope, payload["project_id"])
+    return _merged_work(scope, {"link_id": link_id, "project_id": payload["project_id"]},
+                        links.parse(payload), operation)
+
+
 def create_link(scope: LibraryScope, link_id: str, payload: dict[str, Any], operation: str) -> Result:
     """``stored_link_id`` is the link that now holds this identity: another id when the Project had it."""
     project_id = payload["project_id"]
@@ -168,12 +188,9 @@ def create_link(scope: LibraryScope, link_id: str, payload: dict[str, Any], oper
     new = links.parse(payload)
     if not _held(scope, project_id):
         return _missing(result, "PROJECT_NOT_FOUND")
-    if new["target_type"] == "work":
-        # After the Project lock, the order the HTTP add takes the two.
-        merged = lifecycle.guard(scope, new["target_id"], operation)
-        if merged is not None:
-            status, refusal = merged
-            return status, {**result, **refusal}
+    merged = _merged_work(scope, result, new, operation)
+    if merged is not None:
+        return merged
     try:
         created, stored_id = links.store(scope, project_id, link_id, new)
     except ProjectError as exc:

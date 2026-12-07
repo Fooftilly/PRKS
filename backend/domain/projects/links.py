@@ -258,10 +258,6 @@ def held(scope: LibraryScope, project_id: str, link_id: str) -> Optional[dict[st
     return None if found is None else dict(found)
 
 
-def differs(current: dict[str, Any], changes: dict[str, str]) -> bool:
-    return any(current[name] != value for name, value in changes.items())
-
-
 def write(scope: LibraryScope, project_id: str, current: dict[str, Any], changes: dict[str, str]) -> bool:
     """Apply ``changes`` to the link held as ``current``; True when it changed. The caller holds the Project."""
     before = {"role": current["role"], "locator": current["locator"], "note": current["note"]}
