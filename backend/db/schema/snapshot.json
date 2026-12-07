@@ -4113,6 +4113,12 @@
           "type": "text"
         },
         {
+          "default": "0",
+          "name": "revision",
+          "not_null": true,
+          "type": "bigint"
+        },
+        {
           "default": "now()",
           "name": "created_at",
           "not_null": true,
@@ -4133,7 +4139,7 @@
         "research_project_links_id_not_null": "NOT NULL id",
         "research_project_links_library_id_not_null": "NOT NULL library_id",
         "research_project_links_linked_question_fkey": "FOREIGN KEY (library_id, linked_question_id) REFERENCES prks.research_questions(library_id, id) ON DELETE CASCADE",
-        "research_project_links_locator_check": "CHECK (char_length(locator) <= 100 AND locator = btrim(locator) AND locator !~ '[\\x01-\\x1f\\x7f]|  '::text)",
+        "research_project_links_locator_check": "CHECK (char_length(locator) <= 100 AND locator = btrim(locator) AND locator !~ '[\\x01-\\x1f\\x7f\\x85\\xA0\\x1680\\x2000-\\x200A\\x2028\\x2029\\x202F\\x205F\\x3000]|  '::text)",
         "research_project_links_locator_not_null": "NOT NULL locator",
         "research_project_links_locator_work_check": "CHECK (locator = ''::text OR work_id IS NOT NULL)",
         "research_project_links_note_check": "CHECK (char_length(note) <= 20000 AND note !~ '[\\x01-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]'::text)",
@@ -4145,6 +4151,8 @@
         "research_project_links_project_id_not_null": "NOT NULL project_id",
         "research_project_links_project_role_check": "CHECK (question_id IS NOT NULL OR role = 'related'::text)",
         "research_project_links_question_fkey": "FOREIGN KEY (library_id, project_id, question_id) REFERENCES prks.research_questions(library_id, project_id, id) ON DELETE CASCADE",
+        "research_project_links_revision_check": "CHECK (revision >= 0)",
+        "research_project_links_revision_not_null": "NOT NULL revision",
         "research_project_links_role_check": "CHECK (role = ANY (ARRAY['related'::text, 'supports'::text, 'contrary'::text, 'answer'::text]))",
         "research_project_links_role_not_null": "NOT NULL role",
         "research_project_links_self_check": "CHECK (linked_question_id <> question_id)",

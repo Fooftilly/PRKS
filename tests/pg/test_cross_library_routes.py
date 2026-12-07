@@ -427,13 +427,10 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "PATCH /api/projects/{project_id}": Case(path={"project_id": "@project"},
                                              body={"base_revision": 0, "title": "Edited"}),
     "DELETE /api/projects/{project_id}": Case(path={"project_id": "@project"}),
-    "PUT /api/projects/{project_id}/questions/order": Case(
-        path={"project_id": "@question.project"},
-        body={"question_ids": ["@question.sibling", "@question"], "base_question_ids": ["@question", "@question.sibling"]}),
     "DELETE /api/projects/{project_id}/questions/{question_id}": Case(
         path={"project_id": "@question.project", "question_id": "@question"}),
     "PATCH /api/projects/{project_id}/links/{link_id}": Case(
-        path={"project_id": "@link.project", "link_id": "@link"}, body={"note": "Edited"}),
+        path={"project_id": "@link.project", "link_id": "@link"}, body={"base_revision": 0, "note": "Edited"}),
     "DELETE /api/projects/{project_id}/links/{link_id}": Case(
         path={"project_id": "@link.project", "link_id": "@link"}),
     **_state("citation-styles", "style_id", "style", ""),
@@ -476,6 +473,12 @@ CASES.update({
         "roles": [{"person_id": "@person", "person_name": "@person.name", "role_type": "Author", "order_index": 0}],
         "tags": [{"id": "@tag", "name": "@tag.name", "color": None, "created_at": None}]}),
         Case(path={"item_id": "@item"}, body={"revision": 0, "tags": [{"tag_id": "@tag"}]})),
+    "PUT /api/projects/{project_id}/questions/order": (
+        Case(path={"project_id": "@question.project"},
+             body={"question_ids": ["@question.sibling", "@question"],
+                   "base_question_ids": ["@question", "@question.sibling"]}),
+        Case(path={"project_id": "@question.project"},
+             body={"parent_question_id": "@question", "question_ids": [], "base_question_ids": []})),
     "POST /api/projects/{project_id}/questions": (
         Case(path={"project_id": "@project"}, body={"statement": "Xlib question"}, ok=(201,)),
         Case(path={"project_id": "@question.project"},
@@ -604,7 +607,8 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "path.project_id": (404, "not_found"),
     },
     "PUT /api/projects/{project_id}/questions/order": {
-        "body.base_question_ids": (409, "order_changed"),
+        "body.base_question_ids": (400, "invalid_order"),
+        "body.parent_question_id": (400, "parent_not_found"),
         "body.question_ids": (400, "invalid_order"),
         "path.project_id": (404, "not_found"),
     },
@@ -943,9 +947,8 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
         """A question with a sibling, in a new Research Project."""
         made["project"] = self.make(side, "project")["id"]
         path = f"/api/projects/{made['project']}/questions"
-        self.ok(side, "POST", path, {"statement": made["name"]})
-        questions = self.ok(side, "POST", path, {"statement": f"{made['name']} sibling"})["questions"]
-        made["id"], made["sibling"] = (one["id"] for one in sorted(questions, key=lambda q: q["order_index"]))
+        made["id"] = self.ok(side, "POST", path, {"statement": made["name"]})["id"]
+        made["sibling"] = self.ok(side, "POST", path, {"statement": f"{made['name']} sibling"})["id"]
 
     def _make_link(self, side: str, made: dict[str, Any]) -> None:
         """A Person linked to a new Research Project, with a note."""
@@ -1109,6 +1112,7 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
         # A's own rows are listed: the reads are real.
         res = self.send(A, "GET", "/api/search?q=Xlib")
         self.assertIn(worlds[A].value("@pdfwork"), res.text)
+        self.assertIn(worlds[A].value("@link.project"), self.send(A, "GET", "/api/projects").text)
 
 
 class RegistryTests(unittest.TestCase):

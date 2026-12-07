@@ -161,6 +161,7 @@ function parseLink(payload: unknown): ProjectLink {
     target: parseTarget(r.target),
     locator: text(r.locator),
     note: text(r.note),
+    revision: count(r.revision),
     created_at: text(r.created_at),
     updated_at: text(r.updated_at),
   }
@@ -259,11 +260,11 @@ export async function createQuestion(
   projectId: string,
   fields: QuestionFields & { statement: string },
   requestKey: string,
-): Promise<ProjectDetail> {
+): Promise<ProjectQuestion> {
   const payload = await prksApiRequest(projectPath(projectId, '/questions'), {
     method: 'POST', body: json(fields), headers: keyed(requestKey),
   })
-  return parseProjectDetail(payload)
+  return parseQuestion(payload)
 }
 
 export async function updateQuestion(
@@ -278,14 +279,24 @@ export async function updateQuestion(
   return parseProjectDetail(payload)
 }
 
-/** `baseQuestionIds` is the order the page showed; the server refuses `order_changed` when it moved since. */
+/**
+ * Orders the questions under `list.parentId` (null: the top level), only those of `list.kind` when given.
+ * `baseQuestionIds` is that list as the page showed it; the server refuses `order_changed` when it changed since.
+ */
 export async function reorderQuestions(
   projectId: string,
+  list: { parentId: string | null; kind: QuestionKind | null },
   questionIds: readonly string[],
   baseQuestionIds: readonly string[],
 ): Promise<ProjectDetail> {
   const payload = await prksApiRequest(projectPath(projectId, '/questions/order'), {
-    method: 'PUT', body: json({ question_ids: questionIds, base_question_ids: baseQuestionIds }),
+    method: 'PUT',
+    body: json({
+      parent_question_id: list.parentId,
+      kind: list.kind,
+      question_ids: questionIds,
+      base_question_ids: baseQuestionIds,
+    }),
   })
   return parseProjectDetail(payload)
 }
@@ -302,9 +313,14 @@ export async function addLink(projectId: string, input: LinkInput): Promise<Proj
   return parseProjectDetail(payload)
 }
 
-export async function updateLink(projectId: string, linkId: string, fields: LinkFields): Promise<ProjectDetail> {
+export async function updateLink(
+  projectId: string,
+  linkId: string,
+  fields: LinkFields,
+  baseRevision: number,
+): Promise<ProjectDetail> {
   const payload = await prksApiRequest(projectPath(projectId, `/links/${encodeURIComponent(linkId)}`), {
-    method: 'PATCH', body: json(fields),
+    method: 'PATCH', body: json({ base_revision: baseRevision, ...fields }),
   })
   return parseProjectDetail(payload)
 }

@@ -9,8 +9,9 @@
 -- never a record they name.
 --
 -- Projects, questions and links are connection-required: no sync family
--- writes them yet, so they own no `entity_revisions` scope. A Project and a
--- question carry their own `revision`, which an edit names as its base.
+-- writes them yet, so they own no `entity_revisions` scope. A Project, a
+-- question and a link carry their own `revision`, which an edit names as its
+-- base. A merge that changes a link advances its revision.
 --
 -- Text bounds are in characters. A one-line field (`title`, `statement`,
 -- `locator`) is stored canonical: trimmed, with single U+0020 spaces and no
@@ -89,9 +90,10 @@ CREATE TABLE prks.research_project_links (
   argument_id        text,
   linked_question_id text,
   locator            text NOT NULL DEFAULT '' CHECK (char_length(locator) <= 100 AND locator = btrim(locator)
-                                                     AND locator !~ '[\x01-\x1f\x7f]|  '),
+                                                     AND locator !~ '[\x01-\x1f\x7f\x85\xA0\x1680\x2000-\x200A\x2028\x2029\x202F\x205F\x3000]|  '),
   note               text NOT NULL DEFAULT '' CHECK (char_length(note) <= 20000
                                                      AND note !~ '[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]'),
+  revision           bigint NOT NULL DEFAULT 0 CHECK (revision >= 0),
   created_at         timestamptz NOT NULL DEFAULT now(),
   updated_at         timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT research_project_links_target_check

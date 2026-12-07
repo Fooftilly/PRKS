@@ -1315,7 +1315,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Order a Research Project's questions */
+        /** Order the questions under one parent */
         put: operations["reorderProjectQuestions"];
         post?: never;
         delete?: never;
@@ -4017,8 +4017,10 @@ export interface components {
              */
             type: string;
         };
-        /** @description ``PATCH /api/projects/{id}/links/{link_id}``. */
+        /** @description ``PATCH /api/projects/{id}/links/{link_id}``: the fields sent change. */
         LinkUpdateRequest: {
+            /** Base Revision */
+            base_revision: number;
             /** Locator */
             locator?: string;
             /** Note */
@@ -5842,7 +5844,7 @@ export interface components {
             /** Status */
             status: string;
         };
-        /** @description ``GET /api/projects/{id}`` and the answer of every write to the Project. */
+        /** @description ``GET /api/projects/{id}``, and the answer of every write to the Project except a question create. */
         ProjectDetail: {
             /** Created At */
             created_at: string;
@@ -5891,6 +5893,11 @@ export interface components {
             note: string;
             /** Question Id */
             question_id: string | null;
+            /**
+             * Revision
+             * @description Advanced by every change of this record's own fields; an edit sends it back as `base_revision`. A Work or Person merge that changes the link advances it too.
+             */
+            revision: number;
             /**
              * Role
              * @enum {string}
@@ -6078,14 +6085,29 @@ export interface components {
             /** Statement */
             statement: string;
         };
-        /** @description ``PUT /api/projects/{id}/questions/order``: every question id of the Project, once each. */
+        /** @description ``PUT /api/projects/{id}/questions/order``: a new order for the questions under one parent. */
         QuestionOrderRequest: {
             /**
              * Base Question Ids
-             * @description The order the client showed when it asked for the change. Another order is order_changed.
+             * @description The questions under that parent as the client showed them. When the current list is another one, the answer is `order_changed`.
              */
             base_question_ids: string[];
-            /** Question Ids */
+            /**
+             * Kind
+             * @description `question` or `open_problem`: only the questions of that kind under the parent. Null: all of them.
+             * @default null
+             */
+            kind?: string | null;
+            /**
+             * Parent Question Id
+             * @description The parent, or null for the top level.
+             * @default null
+             */
+            parent_question_id?: string | null;
+            /**
+             * Question Ids
+             * @description The questions under that parent, in the new order.
+             */
             question_ids: string[];
         };
         /** @description ``PATCH /api/projects/{id}/questions/{question_id}``. ``parent_question_id`` null moves it to the top level. */
@@ -12602,7 +12624,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description An equal link already exists (`duplicate_link`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description Stale `base_revision` (`revision_conflict`), or an equal link already exists (`duplicate_link`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -12636,22 +12658,22 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The same request key and body again: the recorded detail; nothing changed. */
+            /** @description The same request key and body again: the recorded question; nothing changed. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectDetail"];
+                    "application/json": components["schemas"]["ProjectQuestion"];
                 };
             };
-            /** @description The Research Project's detail after the change. */
+            /** @description The new question. Read the Project for its place in the tree. */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectDetail"];
+                    "application/json": components["schemas"]["ProjectQuestion"];
                 };
             };
             /** @description Domain refusal: a field's type, bound or allowed value. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
@@ -12817,7 +12839,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectDetail"];
                 };
             };
-            /** @description The order does not name every question once. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description The new order does not name each question of the base order once (`invalid_order`), or the parent is not in this Project (`parent_not_found`). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -12837,7 +12859,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description The order changed in another place: it is neither the base order nor the new one. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description The questions under the parent changed in another place: they are neither the base order nor the new one (`order_changed`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;

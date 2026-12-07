@@ -5434,6 +5434,13 @@
             });
         }
 
+        /** Calls `fn` after each merge another page of this scope committed. Merges this page sent are not told.
+         * @param {() => void} fn
+         */
+        function onMergedElsewhere(fn) {
+            if (mergeChannel) mergeChannel.subscribe(function (pair) { if (isMergeRepair(pair)) fn(); });
+        }
+
         function mergeRepairs() {
             if (Object.prototype.hasOwnProperty.call(options, 'mergeRepairs')) return options.mergeRepairs;
             return root.prksMergeRepairs || null;
@@ -6098,6 +6105,7 @@
             reconcileMergedWork: result => { announceMerge(result); return reconcileMergedWork(result); },
             settleMergedWork,
             settleMergedPerson,
+            onMergedElsewhere,
             beginMerge,
             abandonMerge,
             commitMerge,
@@ -6365,6 +6373,7 @@
         prksOfflineReconcileMergedWork: production.reconcileMergedWork,
         prksOfflineSettleMergedWork: production.settleMergedWork,
         prksOfflineSettleMergedPerson: production.settleMergedPerson,
+        prksOfflineOnMergedElsewhere: production.onMergedElsewhere,
         prksOfflineBeginMerge: production.beginMerge,
         prksOfflineAbandonMerge: production.abandonMerge,
         prksOfflineCommitMerge: production.commitMerge,

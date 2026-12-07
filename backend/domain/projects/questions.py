@@ -4,7 +4,10 @@ A question belongs to one Project and may have a parent in the same Project
 (a subquestion). The parent chain is acyclic: a move checks it under the
 Project lock. Deleting a question deletes its subquestions and the links of
 each. ``order_index`` orders a Project's questions as one list; a client
-draws the tree from it and ``parent_question_id``.
+draws the tree from it and ``parent_question_id``. A reorder changes the
+order of the questions under one parent and keeps the places they hold in
+the list. A reorder may name a kind: then the list holds only the questions
+of that kind under the parent.
 
 A question's ``revision`` starts at 0 and advances by one on every change of
 its fields. An edit names the revision it opened on; any other is
@@ -25,7 +28,7 @@ CYCLE = ("parent_cycle", "A question cannot be placed under itself or one of its
 TOO_MANY = ("too_many_questions", "This Research Project has the maximum number of questions.", 409)
 CHANGED_ELSEWHERE = ("revision_conflict",
                      "This question changed in another tab or on another device after you started editing.", 409)
-BAD_ORDER = ("invalid_order", "The order must list every question of the Research Project once.", 400)
+BAD_ORDER = ("invalid_order", "The new order must name each question of the base order once.", 400)
 ORDER_CHANGED = ("order_changed", "The order of the questions changed in another place.", 409)
 
 _COLUMNS: LiteralString = """
@@ -42,6 +45,13 @@ _ONE_SQL: LiteralString = (
     "SELECT " + _COLUMNS + " FROM prks.research_questions q"
     " WHERE q.library_id = %(library_id)s AND q.project_id = %(project_id)s AND q.id = %(question_id)s"
 )
+_SIBLINGS_SQL: LiteralString = """
+SELECT id, order_index FROM prks.research_questions
+WHERE library_id = %(library_id)s AND project_id = %(project_id)s
+  AND parent_question_id IS NOT DISTINCT FROM %(parent_question_id)s
+  AND (%(kind)s::text IS NULL OR kind = %(kind)s::text)
+ORDER BY order_index, id COLLATE "C"
+"""
 _PARENTS_SQL: LiteralString = """
 SELECT id, parent_question_id FROM prks.research_questions
 WHERE library_id = %(library_id)s AND project_id = %(project_id)s
@@ -64,10 +74,10 @@ SET parent_question_id = %(parent_question_id)s, kind = %(kind)s, statement = %(
 WHERE library_id = %(library_id)s AND project_id = %(project_id)s AND id = %(question_id)s
 """
 _ORDER_SQL: LiteralString = """
-UPDATE prks.research_questions q SET order_index = o.ordinality - 1
-FROM unnest(%(ids)s::text[]) WITH ORDINALITY AS o(id, ordinality)
+UPDATE prks.research_questions q SET order_index = o.order_index
+FROM unnest(%(ids)s::text[], %(places)s::integer[]) AS o(id, order_index)
 WHERE q.library_id = %(library_id)s AND q.project_id = %(project_id)s AND q.id = o.id
-  AND q.order_index <> o.ordinality - 1
+  AND q.order_index <> o.order_index
 """
 _DELETE_SQL: LiteralString = """
 DELETE FROM prks.research_questions
@@ -111,7 +121,11 @@ def _check_parent(parents: dict[str, Optional[str]], question_id: Optional[str],
 
 
 def create(scope: LibraryScope, project_id: str, question_id: str, fields: dict[str, Any]) -> dict[str, Any]:
-    """A new question at the end of the Project's list; the Project's detail."""
+    """A new question at the end of the Project's list; the new question.
+
+    The request ledger keeps this answer for a replay, so it holds the
+    question only, never the Project.
+    """
     values = {name: rules.question_field(name, fields[name]) for name in rules.QUESTION_FIELDS if name in fields}
     if "statement" not in values:
         raise ProjectError("invalid_statement", "Statement is required.")
@@ -124,7 +138,9 @@ def create(scope: LibraryScope, project_id: str, question_id: str, fields: dict[
     _check_parent(_parents(scope, project_id), None, values["parent_question_id"])
     scope.execute(_INSERT_SQL, {"project_id": project_id, "question_id": question_id,
                                 "order_index": int(counts["next_index"]), **values})
-    return projects.detail_or_refuse(scope, project_id)
+    created = one(scope, project_id, question_id)
+    assert created is not None
+    return created
 
 
 def update(scope: LibraryScope, project_id: str, question_id: str, base_revision: Any,
@@ -150,21 +166,32 @@ def update(scope: LibraryScope, project_id: str, question_id: str, base_revision
     return projects.detail_or_refuse(scope, project_id)
 
 
-def reorder(scope: LibraryScope, project_id: str, question_ids: Any, base_question_ids: Any) -> dict[str, Any]:
-    """Put the Project's questions in the order given, which names each exactly once.
+def reorder(scope: LibraryScope, project_id: str, parent_id: Any, kind: Any, question_ids: Any,
+            base_question_ids: Any) -> dict[str, Any]:
+    """Put the questions under ``parent_id`` (None: the top level), of ``kind`` when given, in the order given.
 
-    ``base_question_ids`` is the order the client showed. Another current
-    order is ``order_changed``, unless it already is the order given.
+    ``base_question_ids`` is that list as the client showed it, and the new
+    order names each of its questions once. When the current list is another
+    one, the answer is ``order_changed``, unless it already is the new order.
     """
-    if not _is_id_list(question_ids) or not _is_id_list(base_question_ids):
+    if parent_id is not None and not isinstance(parent_id, str):
+        raise projects.refuse(BAD_ORDER)
+    if kind is not None:
+        kind = rules.question_field("kind", kind)
+    if (not _is_id_list(question_ids) or not _is_id_list(base_question_ids)
+            or len(set(question_ids)) != len(question_ids) or sorted(question_ids) != sorted(base_question_ids)):
         raise projects.refuse(BAD_ORDER)
     projects.lock(scope, project_id)
-    current = list(_parents(scope, project_id))
-    if len(set(question_ids)) != len(question_ids) or set(question_ids) != set(current):
-        raise projects.refuse(BAD_ORDER)
-    if current != question_ids and current != base_question_ids:
-        raise projects.refuse(ORDER_CHANGED)
-    scope.execute(_ORDER_SQL, {"project_id": project_id, "ids": question_ids})
+    if parent_id is not None and one(scope, project_id, parent_id) is None:
+        raise projects.refuse(PARENT_NOT_FOUND)
+    siblings = scope.execute(_SIBLINGS_SQL, {"project_id": project_id, "parent_question_id": parent_id,
+                                             "kind": kind}).fetchall()
+    current = [str(row["id"]) for row in siblings]
+    if current != question_ids:
+        if current != base_question_ids:
+            raise projects.refuse(ORDER_CHANGED)
+        places = [int(row["order_index"]) for row in siblings]
+        scope.execute(_ORDER_SQL, {"project_id": project_id, "ids": question_ids, "places": places})
     return projects.detail_or_refuse(scope, project_id)
 
 

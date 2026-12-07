@@ -134,7 +134,7 @@ class EveryTableRoundTripTests(RestoreTestCase):
                                           test_key("POST /api/projects"))["id"]
         question = project_commands.create_question(lib.database, current_context(), project, {"statement": "Why?"},
                                                     test_key("POST /api/projects/{project_id}/questions"))
-        parent_id = question["questions"][0]["id"]
+        parent_id = question["id"]
         project_commands.create_question(lib.database, current_context(), project,
                                          {"statement": "How?", "parent_question_id": parent_id},
                                          test_key("POST /api/projects/{project_id}/questions"))
@@ -155,7 +155,7 @@ class EveryTableRoundTripTests(RestoreTestCase):
         processing.edit(self.db, self.actor.context, item["id"], 0, {
             "title": "Queued", "roles": [{"person_id": ada, "role_type": "Author"}], "tags": [{"id": tag}]})
         self.ledger_row(self.actor, first)
-        return {"first": first, "second": second, "tag": tag, "ada": ada}
+        return {"first": first, "second": second, "tag": tag, "ada": ada, "project": project}
 
     def columns(self, table: str) -> list[str]:
         schema, name = table.split(".")
@@ -191,6 +191,9 @@ class EveryTableRoundTripTests(RestoreTestCase):
         self.sql("DELETE FROM prks.library_settings")
         self.sql("DELETE FROM prks.citation_styles")
         self.sql("DELETE FROM prks.sync_operations")
+        project_commands.delete(self.db, self.ctx, ids["project"])
+        for table in ("research_projects", "research_questions", "research_project_links"):
+            self.assertEqual(self.snapshot()[f"prks.{table}"], [], table)
         self.assertNotEqual(self.snapshot(), before)
         # Lose every archived object, so the restore must write each one back from the archive.
         for key in result.manifest["objects"]:

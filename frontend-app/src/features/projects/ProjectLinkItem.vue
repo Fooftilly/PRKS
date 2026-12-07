@@ -5,9 +5,9 @@ import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksField from '../../components/PrksField.vue'
 import type { EditStatus } from '../../components/edit-status'
 import { t } from '../../i18n'
-import { LINK_ROLES, type LinkRole, type ProjectLink } from '../../api/projects'
+import { LINK_ROLES, type LinkFields, type LinkRole, type ProjectLink } from '../../api/projects'
 import { projectEditingKey } from './editing'
-import { linkRoleLabel, linkTargetHref, projectEditorDomId, targetTypeLabel } from './view'
+import { changedFields, linkRoleLabel, linkTargetHref, projectEditorDomId, rebasedDraft, targetTypeLabel } from './view'
 
 const props = defineProps<{
   link: ProjectLink
@@ -16,32 +16,42 @@ const props = defineProps<{
 }>()
 
 const editing = inject(projectEditingKey)
+function fieldsOf(link: ProjectLink) {
+  return { role: link.role as LinkRole, locator: link.locator, note: link.note }
+}
 function blankEditor() {
-  const draft = { role: props.link.role as LinkRole, locator: props.link.locator, note: props.link.note }
   return {
     open: false,
     busy: false,
     /** A pending Remove leaves the draft dirty; only a pending Save does not. */
     saving: false,
     status: null as EditStatus | null,
-    draft,
-    opened: { ...draft },
+    draft: fieldsOf(props.link),
+    /** The link as the editor opened on it; its revision is the save's base. */
+    base: props.link,
   }
 }
 const editor = editing ? editing.editorState(`link:${props.link.id}`, blankEditor) : reactive(blankEditor())
-const { open, busy, saving, status, draft, opened } = toRefs(editor)
+const { open, busy, saving, status, draft, base } = toRefs(editor)
 
 const draftGuard = editing?.trackDraft(
-  () =>
-    open.value &&
-    !saving.value &&
-    (draft.value.role !== opened.value.role ||
-      draft.value.locator !== opened.value.locator ||
-      draft.value.note !== opened.value.note),
+  () => open.value && !saving.value && Object.keys(changedFields(draft.value, fieldsOf(base.value))).length > 0,
 )
 watch([draft, open, saving], () => draftGuard?.sync(), { deep: true })
 onMounted(() => draftGuard?.sync())
 onBeforeUnmount(() => draftGuard?.release())
+
+function rebase(): void {
+  draft.value = rebasedDraft(draft.value, fieldsOf(base.value), fieldsOf(props.link))
+  base.value = props.link
+}
+// The refresh after a conflict can reach this prop after Save returns.
+watch(
+  () => props.link.revision,
+  () => {
+    if (open.value && status.value?.kind === 'conflict') rebase()
+  },
+)
 
 const href = computed(() => linkTargetHref(props.link))
 const formId = projectEditorDomId('link')
@@ -55,27 +65,34 @@ const kindLine = computed(() => {
 })
 
 function startEdit(): void {
-  draft.value = { role: props.link.role, locator: props.link.locator, note: props.link.note }
-  opened.value = { ...draft.value }
+  base.value = props.link
+  draft.value = fieldsOf(props.link)
   status.value = null
   open.value = true
 }
 
 async function save(): Promise<void> {
   if (!editing || busy.value) return
+  const opened = fieldsOf(base.value)
+  const fields: LinkFields = {}
+  if (props.onQuestion && draft.value.role !== opened.role) fields.role = draft.value.role
+  if (props.link.target.type === 'work' && draft.value.locator.trim() !== opened.locator) {
+    fields.locator = draft.value.locator.trim()
+  }
+  if (draft.value.note !== opened.note) fields.note = draft.value.note
+  if (Object.keys(fields).length === 0) {
+    open.value = false
+    return
+  }
   busy.value = true
   saving.value = true
-  const fields = {
-    ...(props.onQuestion ? { role: draft.value.role } : {}),
-    ...(props.link.target.type === 'work' ? { locator: draft.value.locator.trim() } : {}),
-    note: draft.value.note,
-  }
   try {
-    status.value = await editing.saveLink(props.link, fields)
+    status.value = await editing.saveLink(base.value, fields)
   } finally {
     busy.value = false
     saving.value = false
   }
+  if (status.value?.kind === 'conflict') rebase()
   if (!status.value) open.value = false
 }
 

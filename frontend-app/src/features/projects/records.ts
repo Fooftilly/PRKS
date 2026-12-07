@@ -59,6 +59,17 @@ const LINK_LABEL_FIELDS: Readonly<Record<string, readonly string[]>> = {
 }
 
 let watchedClient: QueryClient | null = null
+let mergeWatchedClient: QueryClient | null = null
+
+/**
+ * Read every Project again after a change elsewhere, such as a Work or Person
+ * merge. Invalidation does not cancel a read that has no observer, and such a
+ * read landing late would mark its old answer fresh.
+ */
+export async function refreshProjects(queryClient: QueryClient = prksQueryClient()): Promise<void> {
+  await queryClient.cancelQueries({ queryKey: prksQueryKeys.projects.all() })
+  await queryClient.invalidateQueries({ queryKey: prksQueryKeys.projects.all() })
+}
 
 /** An ACK carries the server's reply as `acknowledged`; another tab's ACK arrives as `relayed`. */
 export function changesLinkTargets(event: unknown): boolean {
@@ -77,15 +88,22 @@ export function changesLinkTargets(event: unknown): boolean {
 
 /**
  * Refresh every Projects read once sync acknowledges a change to a record a
- * link names, in this tab or another. Subscribes once per QueryClient.
+ * link names, in this tab or another, and after a merge another tab made.
+ * Subscribes once per QueryClient.
  */
 export function watchLinkTargets(queryClient: QueryClient = prksQueryClient()): void {
   const sync = window.prksSync
-  if (watchedClient === queryClient || typeof sync?.subscribe !== 'function') return
-  watchedClient = queryClient
-  sync.subscribe((event) => {
-    if (changesLinkTargets(event)) void queryClient.invalidateQueries({ queryKey: prksQueryKeys.projects.all() })
-  })
+  if (watchedClient !== queryClient && typeof sync?.subscribe === 'function') {
+    watchedClient = queryClient
+    sync.subscribe((event) => {
+      if (changesLinkTargets(event)) void queryClient.invalidateQueries({ queryKey: prksQueryKeys.projects.all() })
+    })
+  }
+  const onMerged = window.prksOfflineOnMergedElsewhere
+  if (mergeWatchedClient !== queryClient && typeof onMerged === 'function') {
+    mergeWatchedClient = queryClient
+    onMerged(() => void refreshProjects(queryClient))
+  }
 }
 
 function readState<T>(query: {

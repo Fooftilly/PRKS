@@ -1142,6 +1142,21 @@ async function commitElsewhereFencesAnUnlistedRead() {
     assert.equal(await servedOffline(world.page(), 'work', 'W'), false, 'and a later page serves nothing stale');
 }
 
+/* Online views of other pages, such as Research Projects, learn of a merge. */
+async function otherPagesHearACommittedMerge() {
+    const world = attemptWorld();
+    const sender = world.page();
+    const observer = world.page();
+    const heard = [];
+    sender.onMergedElsewhere(() => heard.push('sender'));
+    observer.onMergedElsewhere(() => heard.push('observer'));
+    const attempt = { person_id: 'S', target_person_id: 'T', attempt_id: 'told' };
+    assert.equal(await sender.beginMerge(attempt), true);
+    assert.equal(await sender.commitMerge(attempt), true);
+    for (let i = 0; i < 20; i += 1) await later();
+    assert.deepEqual(heard, ['observer'], 'only the other page hears the merge');
+}
+
 /* A close that fails while the page stays online is tried again: no
  * reconnect would resolve the attempt otherwise. */
 async function failedCloseIsRetriedOnline() {
@@ -1486,6 +1501,7 @@ async function main() {
     await attemptResolvedElsewhereFencesLateReads();
     await commitElsewhereFencesAnUnlistedRead();
     await failedCloseIsRetriedOnline();
+    await otherPagesHearACommittedMerge();
     await mergedWorkRepairSurvivesRestart();
     await mergeRepairDiscoveryGatesTheCache();
     await mergeRepairRecordIsRetried();

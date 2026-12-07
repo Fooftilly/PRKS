@@ -147,9 +147,11 @@ describe('Person merge dialog', () => {
     expect(summary).toContain('“Immanuel Kant” keeps its birth date “1724-04-22”; “1724” is dropped.')
     expect(confirm().disabled).toBe(false)
     answers.push({ status: 200, body: MERGED })
+    const cancel = vi.spyOn(prksQueryClient(), 'cancelQueries')
     const invalidate = vi.spyOn(prksQueryClient(), 'invalidateQueries')
     confirm().click()
     await flush()
+    expect(cancel).toHaveBeenCalledWith({ queryKey: prksQueryKeys.projects.all() })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: prksQueryKeys.projects.all() })
     const [, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit]
     expect(JSON.parse(String(init.body))).toEqual({ target_person_id: TARGET.id, plan_token: 'a'.repeat(64) })

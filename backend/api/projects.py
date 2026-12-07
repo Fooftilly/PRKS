@@ -28,6 +28,7 @@ from backend.api_contract.projects import (
     ProjectCreateRequest,
     ProjectDeleted,
     ProjectDetail,
+    ProjectQuestion,
     ProjectReference,
     ProjectSummary,
     ProjectUpdateRequest,
@@ -160,8 +161,8 @@ def reorder_questions(req: Request) -> Response:
     if fields is None:
         return refused  # type: ignore[return-value]
     try:
-        item = commands.reorder_questions(*req.actor, _param(req, "project_id"), fields["question_ids"],
-                                          fields["base_question_ids"])
+        item = commands.reorder_questions(*req.actor, _param(req, "project_id"), fields.get("parent_question_id"),
+                                          fields.get("kind"), fields["question_ids"], fields["base_question_ids"])
     except ProjectError as e:
         return _refused(req, e)
     return json_response(req, 200, item)
@@ -193,11 +194,11 @@ def add_link(req: Request) -> Response:
 def update_link(req: Request) -> Response:
     from backend.domain.projects import commands
 
-    fields, refused = _fields(req, LinkUpdateRequest)
+    base, fields, refused = _with_base(req, LinkUpdateRequest)
     if fields is None:
         return refused  # type: ignore[return-value]
     try:
-        item = commands.update_link(*req.actor, _param(req, "project_id"), _param(req, "link_id"), fields)
+        item = commands.update_link(*req.actor, _param(req, "project_id"), _param(req, "link_id"), base, fields)
     except ProjectError as e:
         return _refused(req, e)
     return json_response(req, 200, item)
@@ -251,13 +252,18 @@ ROUTES = (
         description="Deletes its questions and links, never a Work, Person or research record they name.")),
     route("POST", _ID + "/questions", create_question, outcome=Outcome.KEYED, contract=Operation(
         "createProjectQuestion", "Add a question or open problem", _TAG,
-        {201: _DETAIL, 200: _REPLAYED, 400: _REFUSED, 404: _NOT_FOUND,
+        {201: ok(ProjectQuestion, "The new question. Read the Project for its place in the tree."),
+         200: ok(ProjectQuestion, "The same request key and body again: the recorded question; nothing changed."),
+         400: _REFUSED, 404: _NOT_FOUND,
          409: error("Parent cycle, or the Project has the maximum number of questions.")},
         request=body(QuestionCreateRequest))),
     route("PUT", _ID + "/questions/order", reorder_questions, outcome=Outcome.IDEMPOTENT, contract=Operation(
-        "reorderProjectQuestions", "Order a Research Project's questions", _TAG,
-        {200: _DETAIL, 400: error("The order does not name every question once."), 404: _NOT_FOUND,
-         409: error("The order changed in another place: it is neither the base order nor the new one.")},
+        "reorderProjectQuestions", "Order the questions under one parent", _TAG,
+        {200: _DETAIL, 400: error("The new order does not name each question of the base order once "
+                                  "(`invalid_order`), or the parent is not in this Project (`parent_not_found`)."),
+         404: _NOT_FOUND,
+         409: error("The questions under the parent changed in another place: they are neither the base order "
+                    "nor the new one (`order_changed`).")},
         request=body(QuestionOrderRequest))),
     route("PATCH", _QUESTION, update_question, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "updateProjectQuestion", "Edit a question, its state or its parent", _TAG,
@@ -277,7 +283,8 @@ ROUTES = (
     route("PATCH", _LINK, update_link, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "updateProjectLink", "Edit a link's role, locator or note", _TAG,
         {200: _DETAIL, 400: _REFUSED, 404: _NOT_FOUND,
-         409: error("An equal link already exists (`duplicate_link`).")},
+         409: error("Stale `base_revision` (`revision_conflict`), or an equal link already exists "
+                    "(`duplicate_link`).")},
         request=body(LinkUpdateRequest))),
     route("DELETE", _LINK, delete_link, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deleteProjectLink", "Remove a link", _TAG,
