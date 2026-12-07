@@ -13,8 +13,8 @@
  *   window; a holder answers `taken`; two simultaneous claimants keep the
  *   lower `pageInstanceId`;
  * - with neither, the candidate is used `unverified`.
- * A loser mints a new candidate and claims again. Liveness questions about
- * other pages use held locks where available and channel pings otherwise.
+ * A loser mints a new candidate and claims again. A page reads as alive
+ * while it holds its page lock or answers a channel ping.
  *
  * A missed ping never proves a page is gone. What does: a page lock no
  * longer held, or the page's own record of its final `pagehide` in
@@ -86,6 +86,8 @@ export interface PageIdentity {
    * BroadcastChannel answer is never proof: a frozen or busy page misses it.
    */
   isPageGone(pageInstanceId: string): Promise<boolean>
+  /** A snapshot of which pages hold their page lock; null when Web Locks cannot be read. */
+  pageLocks(): Promise<((pageInstanceId: string) => boolean) | null>
   isRuntimeAlive(runtimeId: string): Promise<boolean | null>
   /**
    * Positive evidence that a page was an earlier load of this tab and has
@@ -441,13 +443,20 @@ export function createPageIdentity(env: IdentityEnv): PageIdentity {
     async isPageAlive(id) {
       if (id === pageInstanceId) return true
       const held = await heldLockNames()
-      if (held) return held.has(names.pageLockPrefix + id)
-      return ask({ t: 'page?', page: id, q: queryId() })
+      if (held && held.has(names.pageLockPrefix + id)) return true
+      // A page that is still starting has written its key but may not hold its lock yet.
+      const answered = await ask({ t: 'page?', page: id, q: queryId() })
+      return held && answered === null ? false : answered
     },
     async isPageGone(id) {
       if (id === pageInstanceId) return false
       const held = await heldLockNames()
       return held ? !held.has(names.pageLockPrefix + id) : false
+    },
+    async pageLocks() {
+      const held = await heldLockNames()
+      if (!held) return null
+      return (id) => id === pageInstanceId || held.has(names.pageLockPrefix + id)
     },
     async isRuntimeAlive(id) {
       if (settled && settled.runtimeId === id) return true

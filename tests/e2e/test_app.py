@@ -8082,9 +8082,18 @@ class WorkspaceTilingTests(_BrowserE2E):
         )
         page.route("**/api/works/**", hold_pdf_save)
         try:
-            page.evaluate(
+            # A materialization pass that finds the gate taken exports nothing,
+            # and a catch-up can take it at any time. Check and flush in one
+            # task: the pass takes the gate before its first await.
+            page.wait_for_function(
                 """(id) => {
                     const pdf = window.prksGetTabContext(id).getResource('pdf');
+                    if (pdf._annotationMaterializing || pdf._annotationMaterializationHandoff ||
+                        pdf._annotationMaterializationGate || pdf._annotationDurableWriteChain ||
+                        pdf._annotationCatchUpBlocksMutation || pdf._annotationCatchUpsWaiting > 0 ||
+                        pdf.syncState.inFlight) {
+                        return false;
+                    }
                     pdf.viewer.saveCopy = async function () {
                         return new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55]).buffer;
                     };
@@ -8096,8 +8105,10 @@ class WorkspaceTilingTests(_BrowserE2E):
                         held.claim = Number.isSafeInteger(held.coherent) ? held.coherent : 0;
                     }
                     window.__prksSurvivingPdfPromise = pdf.flushAnnotations();
+                    return !pdf.annotationMutationDurable || pdf._annotationMaterializing === true;
                 }""",
                 arg=tree["d_id"],
+                timeout=20000,
             )
             deadline = time.time() + 12
             while time.time() < deadline and not held:
