@@ -41,6 +41,7 @@ from typing import Any, LiteralString, Optional
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.people import groups, lifecycle, persons, roles
 from backend.domain.projects import links as project_links
+from backend.domain.projects.links import SourceLink
 from backend.domain.people.role_rules import credit_promotable_as_alias, parse_person_aliases
 from backend.domain.works import revisions
 
@@ -96,8 +97,8 @@ class PersonMergePlan:
     aliases_added: tuple[str, ...]
     # (item, role type, whether the target holds that role there already)
     drafts: tuple[tuple[str, str, bool], ...]
-    # Research Project links to the source, re-pointed to the target.
-    project_links: tuple[str, ...] = ()
+    # Research Project links to the source, re-pointed to the target or collapsed into its equal link.
+    project_links: tuple[SourceLink, ...] = ()
 
     @property
     def credit_fills(self) -> tuple[tuple[Credit, str], ...]:
@@ -239,7 +240,7 @@ def plan(scope: LibraryScope, source_id: str, target_id: str) -> PersonMergePlan
         groups_shared=tuple(sorted(source_groups & target_groups)),
         filled=tuple(filled), dropped=tuple(dropped), aliases=aliases, aliases_added=added,
         drafts=drafts,
-        project_links=project_links.source_links(scope, "person_id", source_id),
+        project_links=project_links.source_links(scope, "person_id", source_id, target_id),
     )
 
 
@@ -260,7 +261,7 @@ def _plan_facts(plan: PersonMergePlan) -> dict[str, Any]:
         "credits_shared": [[credit(a), credit(b)] for a, b in plan.credits_shared],
         "groups_added": list(plan.groups_added), "groups_shared": list(plan.groups_shared),
         "drafts": [list(d) for d in plan.drafts],
-        "project_links": list(plan.project_links),
+        "project_links": [list(item) for item in plan.project_links],
     }
 
 

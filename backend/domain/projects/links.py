@@ -12,6 +12,10 @@ Work.
 locator); adding it again answers the stored link, so an add is idempotent.
 An add that matches a stored link but carries another note is refused.
 
+**Revision.** A link's ``revision`` advances on every change: an edit, and a
+merge that re-points it or joins a note into it. An edit names the revision
+it opened on; any other is ``revision_conflict`` (409).
+
 **Concurrency.** An add holds the Project (``projects.lock``) and runs
 SERIALIZABLE: a Work or Person merge reads the links of the record it
 merges away as a set (``works/merge.py`` ``PEER_WRITERS``).
@@ -38,6 +42,9 @@ PROJECT_ROLE = ("invalid_role", "A link of the Research Project itself is always
 LOCATOR_NOT_WORK = ("invalid_locator", "Only a link to a Work has a locator.", 400)
 SELF_LINK = ("invalid_target", "A question cannot link to itself.", 400)
 DUPLICATE = ("duplicate_link", "This Research Project already has that link.", 409)
+CHANGED_ELSEWHERE = ("revision_conflict",
+                     "This link changed in another tab, on another device or by a merge after you started editing.",
+                     409)
 NOTE_SEPARATOR = "\n\n---\n\n"
 
 _TARGET_SELECT: LiteralString = """
@@ -64,7 +71,7 @@ LEFT JOIN prks.research_questions tq ON tq.library_id = l.library_id AND tq.id =
 LEFT JOIN prks.research_projects tp ON tp.library_id = tq.library_id AND tp.id = tq.project_id
 """
 _COLUMNS: LiteralString = """
-l.id, l.question_id, l.role, l.locator, l.note,
+l.id, l.question_id, l.role, l.locator, l.note, l.revision,
 to_char(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS created_at,
 to_char(l.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS updated_at,
 """ + _TARGET_SELECT
@@ -75,7 +82,7 @@ _OF_PROJECT_SQL: LiteralString = (
 )
 _ONE_SQL: LiteralString = """
 SELECT id, question_id, role, work_id, person_id, concept_id, position_id, argument_id, linked_question_id,
-       locator, note
+       locator, note, revision
 FROM prks.research_project_links
 WHERE library_id = %(library_id)s AND project_id = %(project_id)s AND id = %(link_id)s
 FOR UPDATE
@@ -116,7 +123,8 @@ WHERE library_id = %(library_id)s AND project_id = %(project_id)s
   AND linked_question_id IS NOT DISTINCT FROM %(linked_question_id)s AND locator = %(locator)s
 """
 _UPDATE_SQL: LiteralString = """
-UPDATE prks.research_project_links SET role = %(role)s, locator = %(locator)s, note = %(note)s, updated_at = now()
+UPDATE prks.research_project_links
+SET role = %(role)s, locator = %(locator)s, note = %(note)s, revision = revision + 1, updated_at = now()
 WHERE library_id = %(library_id)s AND project_id = %(project_id)s AND id = %(link_id)s
 """
 _DELETE_SQL: LiteralString = """
@@ -146,7 +154,7 @@ def _wire(row: dict[str, Any]) -> dict[str, Any]:
         target["project_id"] = row["target_project_id"]
         target["project_title"] = row["target_project_title"]
     return {"id": row["id"], "question_id": row["question_id"], "role": row["role"], "target": target,
-            "locator": row["locator"], "note": row["note"],
+            "locator": row["locator"], "note": row["note"], "revision": row["revision"],
             "created_at": row["created_at"], "updated_at": row["updated_at"]}
 
 
@@ -200,8 +208,10 @@ def add(scope: LibraryScope, project_id: str, link_id: str, body: dict[str, Any]
     return created, projects.detail_or_refuse(scope, project_id)
 
 
-def update(scope: LibraryScope, project_id: str, link_id: str, body: dict[str, Any]) -> dict[str, Any]:
-    """Change a link's role, locator or note; the Project's detail."""
+def update(scope: LibraryScope, project_id: str, link_id: str, base_revision: Any,
+           body: dict[str, Any]) -> dict[str, Any]:
+    """Change the role, locator or note sent, on the revision the editor opened; the Project's detail."""
+    base = rules.base_revision(base_revision)
     names = [name for name in rules.LINK_FIELDS if name in body]
     if not names:
         raise ProjectError("nothing_to_update", "Nothing to update.")
@@ -211,6 +221,8 @@ def update(scope: LibraryScope, project_id: str, link_id: str, body: dict[str, A
         current = scope.execute(_ONE_SQL, {"project_id": project_id, "link_id": link_id}).fetchone()
     if current is None:
         raise projects.refuse(NOT_FOUND)
+    if base != int(current["revision"]):
+        raise projects.refuse(CHANGED_ELSEWHERE)
     after = {"role": current["role"], "locator": current["locator"], "note": current["note"]}
     if "role" in body:
         after["role"] = rules.choice(body["role"], field="role", allowed=rules.LINK_ROLES)
@@ -257,8 +269,16 @@ def references(scope: LibraryScope, target_type: str, target_id: str) -> list[di
 # -- merges -------------------------------------------------------------------------
 
 _SOURCE_LINKS_SQL: dict[str, LiteralString] = {
-    column: "SELECT id FROM prks.research_project_links WHERE library_id = %(library_id)s AND "
-            + column + " = %(source)s ORDER BY id COLLATE \"C\""
+    column: """
+SELECT s.id, s.revision, t.id AS twin_id, t.revision AS twin_revision
+FROM prks.research_project_links s
+LEFT JOIN prks.research_project_links t
+  ON t.library_id = s.library_id AND t.project_id = s.project_id
+ AND t.question_id IS NOT DISTINCT FROM s.question_id AND t.role = s.role AND t.locator = s.locator
+ AND t.""" + column + """ = %(target)s
+WHERE s.library_id = %(library_id)s AND s.""" + column + """ = %(source)s
+ORDER BY s.id COLLATE "C"
+"""
     for column in ("work_id", "person_id")
 }
 _TWINS_SQL: dict[str, LiteralString] = {
@@ -274,22 +294,33 @@ WHERE s.library_id = %(library_id)s AND s.""" + column + """ = %(source)s
     for column in ("work_id", "person_id")
 }
 _MERGE_NOTE_SQL: LiteralString = """
-UPDATE prks.research_project_links SET note = %(note)s, updated_at = now()
+UPDATE prks.research_project_links SET note = %(note)s, revision = revision + 1, updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(link_id)s
 """
 _DROP_SQL: LiteralString = """
 DELETE FROM prks.research_project_links WHERE library_id = %(library_id)s AND id = ANY(%(ids)s)
 """
 _REPOINT_SQL: dict[str, LiteralString] = {
-    column: "UPDATE prks.research_project_links SET " + column + " = %(target)s, updated_at = now()"
+    column: "UPDATE prks.research_project_links SET " + column + " = %(target)s, revision = revision + 1,"
+            " updated_at = now()"
             " WHERE library_id = %(library_id)s AND " + column + " = %(source)s"
     for column in ("work_id", "person_id")
 }
 
 
-def source_links(scope: LibraryScope, column: str, source_id: str) -> tuple[str, ...]:
-    """The ids of the links to a record a merge will move (part of the merge plan)."""
-    return tuple(str(r["id"]) for r in scope.execute(_SOURCE_LINKS_SQL[column], {"source": source_id}))
+SourceLink = tuple[str, int, Optional[str], Optional[int]]
+
+
+def source_links(scope: LibraryScope, column: str, source_id: str, target_id: str) -> tuple[SourceLink, ...]:
+    """The links a merge will move, part of the merge plan.
+
+    Each is ``(link id, revision, twin id, twin revision)``. The twin is the
+    target's equal link, which the source link collapses into. The revisions
+    make the plan's token change when an edit changes what the merge does.
+    """
+    rows = scope.execute(_SOURCE_LINKS_SQL[column], {"source": source_id, "target": target_id})
+    return tuple((str(r["id"]), int(r["revision"]), r["twin_id"],
+                  None if r["twin_revision"] is None else int(r["twin_revision"])) for r in rows)
 
 
 def _joined(twin: Any) -> Optional[str]:

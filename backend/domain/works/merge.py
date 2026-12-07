@@ -63,10 +63,13 @@ import hashlib
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, LiteralString, Optional
+from typing import TYPE_CHECKING, Any, LiteralString, Optional
 
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.works import commands, lifecycle, lifecycle_rules, revisions
+
+if TYPE_CHECKING:
+    from backend.domain.projects.links import SourceLink
 
 
 class Disposition(enum.Enum):
@@ -294,8 +297,8 @@ class MergePlan:
     duplicate_decisions: tuple[tuple[str, str], ...]
     # Processing items whose import made the source, re-pointed to the target.
     imported_items: tuple[str, ...]
-    # Research Project links to the source, re-pointed to the target.
-    project_links: tuple[str, ...] = field(default=())
+    # Research Project links to the source, re-pointed to the target or collapsed into its equal link.
+    project_links: tuple[SourceLink, ...] = field(default=())
     blocked: tuple[str, ...] = field(default=())
 
     @property
@@ -487,7 +490,7 @@ def prepare(scope: LibraryScope, source_id: str, target_id: str) -> MergePlan:
         duplicate_decisions=tuple((str(row["low_id"]), str(row["high_id"]))
                                   for row in scope.execute(_DECISIONS, {"work_id": source_id})),
         imported_items=tuple(str(row["id"]) for row in scope.execute(_IMPORTED_ITEMS, {"work_id": source_id})),
-        project_links=project_links.source_links(scope, "work_id", source_id),
+        project_links=project_links.source_links(scope, "work_id", source_id, target_id),
         blocked=blocked,
     )
 
@@ -526,7 +529,7 @@ def _plan_facts(plan: MergePlan) -> dict[str, Any]:
         "author_text": [plan.author_text.source, plan.author_text.target],
         "duplicate_decisions": [list(item) for item in plan.duplicate_decisions],
         "imported_items": list(plan.imported_items),
-        "project_links": list(plan.project_links),
+        "project_links": [list(item) for item in plan.project_links],
         "blocked": list(plan.blocked),
     }
 

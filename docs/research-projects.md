@@ -43,9 +43,12 @@ the question waits. An `answer` link names where the answer is.
 A question can have a parent in the same Project (a subquestion). The parent
 chain is acyclic. Deleting a question deletes its subquestions and their
 links. `order_index` orders the Project's questions as one list. A reorder
-names the new order and the order the client showed (`base_question_ids`).
-When the current order is neither, the server refuses with `order_changed`
-(409), so a stale view never undoes a move made elsewhere.
+changes the order of the questions under one parent (`parent_question_id`,
+null for the top level). It names the new order and that list as the client
+showed it (`base_question_ids`). When the current list is neither, the
+server refuses with `order_changed` (409), so a stale view never undoes a
+move or a change of parent made elsewhere. The reordered questions keep the
+places they hold in the Project's list.
 
 ### Links
 
@@ -72,14 +75,19 @@ one. When the moved link has a note the kept link does not have, the kept
 link gets it: appended to its own note, or as its note when it has none. An
 equal note is not repeated. A merge whose
 joined note would pass the note limit is refused
-(`MERGE_LINK_NOTE_TOO_LONG`). Deleting a Project deletes its questions and
+(`MERGE_LINK_NOTE_TOO_LONG`). The merge preview's token covers the revision
+of each moved link and of the kept link it collapses into, so an edit of
+either after the preview refuses the merge (`MERGE_PLAN_CHANGED`). Deleting a Project deletes its questions and
 links, never a record.
 
 ## Concurrency and outcomes
 
-- Creates (Project, question) are keyed requests (`PRKS-Request-Key`).
-- A Project edit and a question edit send `base_revision`. A stale revision
-  is `409 revision_conflict`.
+- Creates (Project, question) are keyed requests (`PRKS-Request-Key`). A
+  question create answers the new question only, because the request ledger
+  keeps the answer for a replay. The client reads the Project again.
+- A Project, question or link edit sends `base_revision` and the fields that
+  changed. A stale revision is `409 revision_conflict`. A merge that changes
+  a link advances its revision.
 - Every structural write holds the Project row first. A link add runs
   SERIALIZABLE, because the Work and Person merges read links as a set
   (`docs/postgresql-architecture.md` §7.1).
