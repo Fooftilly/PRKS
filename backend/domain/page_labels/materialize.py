@@ -163,7 +163,7 @@ def _read(storage: StorageBackend, key: StorageKey, sha256: str) -> tuple[int, l
             return found[0], list(found[1])
     with readable_path(storage, key) as path:
         found = pdf_page_labels.read(path)
-    if len(found[1]) <= MAX_CACHED_RULES:
+    if len(found[1]) <= MAX_CACHED_RULES and all(len(rule[2]) <= rules.MAX_PREFIX_CHARS for rule in found[1]):
         with _READS_LOCK:
             _READS[sha256] = found
             _READS.move_to_end(sha256)

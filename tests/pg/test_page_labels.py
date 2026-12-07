@@ -179,6 +179,15 @@ class ReadTests(PageLabelTestCase):
             self.assertEqual(self.read_labels(work_id)["ranges"], [rule(0, "roman_lower")])
             self.assertEqual(reads.call_count, 2)
 
+    def test_a_document_with_a_prefix_too_long_to_store_is_read_each_time(self) -> None:
+        from backend.pdf import pdf_page_labels
+
+        work_id = self.add(pdf(3, native((0, "D", "x" * (rules.MAX_PREFIX_CHARS + 1), 1)), text=uuid.uuid4().hex))
+        with mock.patch.object(pdf_page_labels, "read", wraps=pdf_page_labels.read) as reads:
+            self.read_labels(work_id)
+            self.read_labels(work_id)
+        self.assertEqual(reads.call_count, 2)
+
     def test_a_store_failure_is_not_reported_as_a_file_without_labels(self) -> None:
         from backend.storage.objects import StorageObjectError
 
