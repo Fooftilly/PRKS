@@ -1614,16 +1614,16 @@ describe('Research Projects session', () => {
     expect(requests.some((request) => request.init.method === 'POST')).toBe(false)
   })
 
-  it('lists the Projects that reference a record, and stays hidden offline', async () => {
-    fakeServer({
-      'GET /api/projects/references': () => ({
-        status: 200,
-        body: [{
-          link_id: 'RL-1', role: 'contrary', question_id: 'RQ-2', question_statement: 'No study of the sketches',
-          question_kind: 'open_problem', project_id: 'RP-1', project_title: 'Late style', project_state: 'active',
-        }],
-      }),
-    })
+  it('lists the Projects that reference a record, and stays hidden offline or after a failed read', async () => {
+    const reference: Reply = {
+      status: 200,
+      body: [{
+        link_id: 'RL-1', role: 'contrary', question_id: 'RQ-2', question_statement: 'No study of the sketches',
+        question_kind: 'open_problem', project_id: 'RP-1', project_title: 'Late style', project_state: 'active',
+      }],
+    }
+    let served = reference
+    fakeServer({ 'GET /api/projects/references': () => served })
     let tell: (state: string) => void = () => {}
     window.prksOfflineRuntimeSubscribe = (listener) => {
       tell = listener
@@ -1639,6 +1639,15 @@ describe('Research Projects session', () => {
     await flush()
     expect(wrapper.find('[data-prks-project-references]').exists()).toBe(false)
     tell('online')
+    await flush()
+    expect(wrapper.find('[data-prks-role="project-reference"]').exists()).toBe(true)
+
+    served = { status: 503, body: { error: 'Unavailable.' } }
+    await refreshProjects()
+    await flush()
+    expect(wrapper.find('[data-prks-project-references]').exists()).toBe(false)
+    served = reference
+    await refreshProjects()
     await flush()
     expect(wrapper.find('[data-prks-role="project-reference"]').exists()).toBe(true)
     wrapper.unmount()
