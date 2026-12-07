@@ -30,7 +30,7 @@
     // frontend/js/note-save.js, or
     // frontend/js/i18n.js) retires old
     // shell/static caches.
-    const DEPENDENCY_REVISION = 'b41f92a7de5e';
+    const DEPENDENCY_REVISION = '37959e74d25c';
     const SHELL_CACHE = 'prks-shell-' + DEPENDENCY_REVISION;
     const STATIC_CACHE = 'prks-static-' + DEPENDENCY_REVISION;
     // Managed PDFs are cached per signed-in scope and Library epoch,

@@ -15,9 +15,12 @@ object stay as they were and the error is not stored.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, LiteralString
+from typing import Any, LiteralString, Optional
 
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.processing import items
@@ -33,7 +36,7 @@ SELECT original_filename, object_locator, sha256, byte_size FROM prks.processing
 WHERE library_id = %(library_id)s AND id = %(item_id)s
 """
 _ROLES_SQL: LiteralString = """
-SELECT person_id, role_type, order_index FROM prks.processing_item_roles
+SELECT person_id, role_type, order_index, credit_name FROM prks.processing_item_roles
 WHERE library_id = %(library_id)s AND item_id = %(item_id)s
 ORDER BY order_index, seq
 """
@@ -45,7 +48,7 @@ ORDER BY tag_id COLLATE "C"
 _MARK_IMPORTED_SQL: LiteralString = """
 UPDATE prks.processing_items
 SET status = 'imported', imported_at = now(), imported_work_id = %(work_id)s, object_locator = NULL,
-    revision = revision + 1, updated_at = now()
+    imported_choice = %(choice)s, revision = revision + 1, updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(item_id)s
 """
 _DRAFT_TEXT: tuple[str, ...] = (
@@ -68,6 +71,24 @@ class NewIds:
         from backend.domain.entity_ids import generate
 
         return cls(generate("W"), generate("MF"), generate("AS"), generate("F"))
+
+
+@dataclass(frozen=True)
+class Chosen:
+    """What a form chose for its import. A Folder or Person gone since, or a
+    draft written since ``revision``, refuses the import."""
+
+    revision: Optional[int] = None
+    folder_id: Optional[str] = None  # "": "Uncategorized"; None: the draft's target
+    person_ids: Sequence[str] = ()
+    tag_ids: Sequence[str] = ()
+
+    def digest(self) -> Optional[str]:
+        """What an import records of a form's choice; None without a revision (a queue import)."""
+        if self.revision is None:
+            return None
+        chosen = [self.revision, self.folder_id, sorted(self.person_ids), sorted(self.tag_ids)]
+        return hashlib.sha256(json.dumps(chosen, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -97,8 +118,17 @@ def _new_work(ids: NewIds, row: dict[str, Any], draft: dict[str, Any]) -> Any:
         asset_id=ids.asset_id, fallback_title=os.path.splitext(filename)[0])
 
 
-def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids: NewIds) -> Imported:
+def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids: NewIds,
+                chosen: Chosen = Chosen()) -> Imported:
     """Import the item, or answer for an import already done (§11.5 steps 1-5).
+
+    A chosen Folder files the Work, and refuses with ``FOLDER_NOT_FOUND``
+    when it is gone; without one, the draft's target is used. A chosen
+    Person whose staged role is gone refuses with ``PERSON_NOT_FOUND``, a
+    chosen Tag whose staged link is gone with ``TAG_NOT_FOUND``. A
+    chosen revision refuses ``REVISION_CONFLICT`` when the draft changed
+    since, and for an item that another import (with other choices, or the
+    queue's) made.
 
     Lock order: the item ``FOR UPDATE``, the target Folder ``FOR KEY SHARE``
     (or "Uncategorized"), then the Work create's, the roles', the Tag links'
@@ -113,31 +143,48 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
     locked = items.lock_for_status(scope, item_id)
     if locked is None:
         raise items.Refused(items.NOT_FOUND)
-    if locked["status"] == items.IMPORTED:
-        if locked["imported_work_id"] is None:
-            raise items.Refused(items.WORK_DELETED, items.item(scope, item_id))
-        return Imported(item_id, str(locked["imported_work_id"]), False)
+    imported = locked["status"] == items.IMPORTED
+    if imported and locked["imported_work_id"] is None:
+        raise items.Refused(items.WORK_DELETED, items.item(scope, item_id))
     if locked["status"] == items.DELETED:
         raise items.Refused(items.ITEM_DELETED, items.item(scope, item_id))
+    # The import itself advanced the revision once.
+    if chosen.revision is not None and locked["revision"] != chosen.revision + imported:
+        raise items.Refused(items.REVISION_CONFLICT, items.item(scope, item_id))
+    if imported:
+        # Another import of the same revision (the queue's, or another form's) is not this form's.
+        if chosen.revision is not None and locked["imported_choice"] != chosen.digest():
+            raise items.Refused(items.REVISION_CONFLICT, items.item(scope, item_id))
+        return Imported(item_id, str(locked["imported_work_id"]), False)
     row = scope.execute(_ITEM_SQL, {"item_id": item_id}).fetchone()
     draft = scope.execute(_DRAFT_SQL, {"item_id": item_id}).fetchone()
     if row is None or draft is None:  # pragma: no cover - a ready item has both, under the lock
         raise RuntimeError("a ready item has no draft")
-    target = draft["target_folder_id"]
-    # A Folder deleted since the draft named it leaves the Work in "Uncategorized".
-    folder_id = target if target and folders.share(scope, target) else folders.ensure_uncategorized(
+    folder_id = chosen.folder_id
+    if folder_id and not folders.share(scope, folder_id):
+        raise items.Refused(items.FOLDER_NOT_FOUND, items.item(scope, item_id))
+    target = draft["target_folder_id"] if folder_id is None else folder_id
+    # Without a chosen Folder, one deleted since the draft named it leaves the Work in "Uncategorized".
+    filed = target if target and (folder_id or folders.share(scope, target)) else folders.ensure_uncategorized(
         scope, ids.folder_id)
+    staged = scope.execute(_ROLES_SQL, {"item_id": item_id}).fetchall()
+    staged_tags = scope.execute(_TAGS_SQL, {"item_id": item_id}).fetchall()
+    # Deleting a Person or Tag deletes what is staged for it, without a new draft revision.
+    if not set(chosen.person_ids) <= {str(role["person_id"]) for role in staged}:
+        raise items.Refused(items.PERSON_NOT_FOUND, items.item(scope, item_id))
+    if not set(chosen.tag_ids) <= {str(tag["tag_id"]) for tag in staged_tags}:
+        raise items.Refused(items.TAG_NOT_FOUND, items.item(scope, item_id))
     work_id = commands.create_work(scope, _new_work(ids, dict(row), dict(draft)), objects=storage)
     if work_id is None:  # pragma: no cover - only an ``if_absent`` create returns None
         raise RuntimeError("the Work create returned no id")
-    staged = scope.execute(_ROLES_SQL, {"item_id": item_id}).fetchall()
     roles.insert_initial_roles(scope, work_id, [
-        roles.InitialRole(str(role["person_id"]), str(role["role_type"]), int(role["order_index"]))
+        roles.InitialRole(str(role["person_id"]), str(role["role_type"]), int(role["order_index"]),
+                          str(role["credit_name"]))
         for role in staged
     ], skip_invalid=True)
-    for tag in scope.execute(_TAGS_SQL, {"item_id": item_id}).fetchall():
+    for tag in staged_tags:
         links.edit(scope, links.WORK, work_id, str(tag["tag_id"]), True)
-    folders.file_new_work(scope, work_id, folder_id)
+    folders.file_new_work(scope, work_id, filed)
     scope.execute(items.DROP_DRAFT_SQL, {"item_id": item_id})
-    scope.execute(_MARK_IMPORTED_SQL, {"item_id": item_id, "work_id": work_id})
+    scope.execute(_MARK_IMPORTED_SQL, {"item_id": item_id, "work_id": work_id, "choice": chosen.digest()})
     return Imported(item_id, work_id, True)

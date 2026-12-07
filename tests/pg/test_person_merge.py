@@ -61,17 +61,18 @@ class PersonMergeTestCase(PeopleSyncTestCase):
     def revision(self, scope_type: str, scope_id: str) -> int:
         return self.revisions(scope_type).get(scope_id, 0)
 
-    def draft(self, *credits: tuple[str, str]) -> str:
-        """A ready Processing item whose draft credits ``(person, role)`` in order."""
+    def draft(self, *credits: tuple[str, str] | tuple[str, str, str]) -> str:
+        """A ready Processing item whose draft credits ``(person, role[, printed name])`` in order."""
         item_id = "PI-" + uuid.uuid4().hex.upper()
         library = self.actor.library_id
         self.sql("INSERT INTO prks.processing_items (library_id, id, original_filename, object_locator, sha256,"
                  " byte_size, upload_key) VALUES (%s, %s, 'a.pdf', %s, %s, 1, %s)",
                  (library, item_id, item_id + ".pdf", "0" * 64, item_id))
         self.sql("INSERT INTO prks.processing_item_drafts (library_id, item_id) VALUES (%s, %s)", (library, item_id))
-        for index, (person_id, role_type) in enumerate(credits):
-            self.sql("INSERT INTO prks.processing_item_roles (library_id, item_id, person_id, role_type, order_index)"
-                     " VALUES (%s, %s, %s, %s, %s)", (library, item_id, person_id, role_type, index))
+        for index, (person_id, role_type, *name) in enumerate(credits):
+            self.sql("INSERT INTO prks.processing_item_roles (library_id, item_id, person_id, role_type, order_index,"
+                     " credit_name) VALUES (%s, %s, %s, %s, %s, %s)",
+                     (library, item_id, person_id, role_type, index, name[0] if name else ""))
         return item_id
 
 
@@ -154,6 +155,15 @@ class MergeTests(PersonMergeTestCase):
             "SELECT person_id FROM prks.processing_item_roles WHERE item_id = %s", (alone,))], [target])
         self.assertEqual({row["id"]: row["revision"] for row in self.sql(
             "SELECT id, revision FROM prks.processing_items")}, {both: 1, alone: 1})
+
+    def test_a_shared_draft_credit_keeps_the_source_printed_name(self) -> None:
+        source, target = self.person("Ann", "Lee"), self.person("Ann", "Leigh")
+        empty = self.draft((target, "Author"), (source, "Author", "A. Writer"))
+        named = self.draft((target, "Author", "Leigh, A."), (source, "Author", "A. Writer"))
+        self.merge(source, target)
+        self.assertEqual({row["item_id"]: (row["person_id"], row["credit_name"]) for row in self.sql(
+            "SELECT item_id, person_id, credit_name FROM prks.processing_item_roles")},
+            {empty: (target, "A. Writer"), named: (target, "Leigh, A.")})
 
     def test_a_version_credit_is_shared_only_with_the_same_version(self) -> None:
         source, target = self.person("Ann", "Lee"), self.person("Ann", "Leigh")

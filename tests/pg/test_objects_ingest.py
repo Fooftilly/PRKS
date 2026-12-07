@@ -25,7 +25,6 @@ from typing import Any, Optional
 from unittest import mock
 
 from backend.pdf import pdf_linearize
-from backend.domain.identity.authorization import AccessRefused
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import ingest, lifecycle
 from backend.domain.objects.ingest import IngestedPdf
@@ -35,8 +34,6 @@ from backend.domain.entity_ids import generate
 from tests import acting_context as facade_context
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey, WriteSink
 from tests.pg.test_objects_lifecycle import ObjectsTestCase
-from backend.domain.works import work_commands
-from tests import works_fixtures
 
 RAW = b"%PDF-1.7\n% the bytes as uploaded\n%%EOF\n"
 LINEARIZED = b"%PDF-1.7\n%\x80\x80\x80\x80\n/Linearized 1\n% qpdf output\n%%EOF\n"
@@ -254,43 +251,6 @@ class IsolationTests(IngestTestCase):
         with self.assertRaises(ObjectMissing):
             self.adopt(source_only, other.context)
         self.assertEqual(self.count("assets"), 1)
-
-    def test_a_reader_cannot_upload_and_writes_nothing(self) -> None:
-        with facade_context.acting_as(self.reader_context()):
-            with self.assertRaises(AccessRefused):
-                works_fixtures.add_work_with_pdf(self.db, self.ctx, self.storage, "paper.pdf", writer(RAW), title="Refused")
-        self.assertEqual((self.keys(), self.count("works")), (set(), 0))
-
-
-class FacadeTests(IngestTestCase):
-    def test_an_upload_creates_the_work_in_one_command(self) -> None:
-        work_id = works_fixtures.add_work_with_pdf(self.db, self.ctx, self.storage, "Paper One.pdf", writer(RAW), title="Uploaded",
-                                                  year="2024")
-        work = work_commands.detail(self.db, self.ctx, work_id)
-        assert work is not None
-        self.assertEqual((work["title"], work["year"]), ("Uploaded", "2024"))
-        asset = self.asset(work_id)
-        self.assertEqual(work["file_path"], works_fixtures.content_url(work["primary_asset_id"], LINEARIZED))
-        self.assertEqual((self.read(asset["storage_locator"]), self.read(asset["source_locator"])),
-                         (LINEARIZED, RAW))
-
-    def test_an_upload_refused_before_storing_writes_nothing(self) -> None:
-        with self.assertRaises(ValueError):
-            works_fixtures.add_work_with_pdf(self.db, self.ctx, self.storage, "clip.pdf", writer(RAW), title="Video",
-                                            source_kind="video", source_url="https://youtu.be/dQw4w9WgXcQ")
-        with self.assertRaises(TypeError):
-            works_fixtures.add_work_with_pdf(self.db, self.ctx, self.storage, "paper.pdf", writer(RAW), file_path="/api/pdfs/x.pdf")
-        with self.assertRaises(TypeError):
-            works_fixtures.add_work_with_pdf(self.db, self.ctx, self.storage, "paper.pdf", writer(RAW), title="T", colour="red")
-        self.assertEqual(self.keys(), set())
-
-    def test_a_create_refused_after_storing_leaves_only_orphans(self) -> None:
-        with mock.patch.object(commands, "create_work", side_effect=RuntimeError("refused")):
-            with self.assertRaises(RuntimeError):
-                works_fixtures.add_work_with_pdf(self.db, self.ctx, self.storage, "paper.pdf", writer(RAW), title="Lost")
-        self.assertEqual(len(self.keys()), 2)
-        self.assertEqual((self.count("works"), self.claims()), (0, {}))
-        self.assertEqual(self.sweep(), 2)
 
 
 class InterleavingTests(IngestTestCase):

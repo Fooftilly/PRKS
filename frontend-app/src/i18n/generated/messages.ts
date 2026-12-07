@@ -351,17 +351,19 @@ export interface MessageParams {
   'createForms.newFile.error.badPdfRead': never
   'createForms.newFile.error.badYoutubeUrl': never
   'createForms.newFile.error.choosePdf': never
+  'createForms.newFile.error.createdWithOtherDetails': never
   'createForms.newFile.error.emptyPdf': never
   'createForms.newFile.error.enrichmentNotAdded': never
   'createForms.newFile.error.notPdf': never
   'createForms.newFile.error.nothingSaved': never
+  'createForms.newFile.error.pdfKept': never
   'createForms.newFile.error.pdfNeedsConnection': never
+  'createForms.newFile.error.pdfUnconfirmed': never
   'createForms.newFile.error.peopleStillSaving': never
+  'createForms.newFile.error.personGone': never
   'createForms.newFile.error.personNotAdded': never
-  'createForms.newFile.error.personNotOnServer': never
   'createForms.newFile.error.personNotPicked': never
-  'createForms.newFile.error.serverFailed': never
-  'createForms.newFile.error.unconfirmedSave': never
+  'createForms.newFile.error.tagsStillSaving': never
   'createForms.newFile.folder': never
   'createForms.newFile.folderGone': never
   'createForms.newFile.folderNotPicked': never
@@ -382,8 +384,6 @@ export interface MessageParams {
   'createForms.newFile.publicationHint': never
   'createForms.newFile.publishedDate': never
   'createForms.newFile.publisher': never
-  'createForms.newFile.readAborted': never
-  'createForms.newFile.readError': never
   'createForms.newFile.save': never
   'createForms.newFile.saveTitle': never
   'createForms.newFile.sourceUrl': never
@@ -391,8 +391,6 @@ export interface MessageParams {
   'createForms.newFile.sourceUrlPlaceholder': never
   'createForms.newFile.status': never
   'createForms.newFile.statusGroup': never
-  'createForms.newFile.tagsFailed': { count: number }
-  'createForms.newFile.tagsNotAttached': never
   'createForms.newFile.thumbPage': never
   'createForms.newFile.title': never
   'createForms.newFile.titlePlaceholder': never

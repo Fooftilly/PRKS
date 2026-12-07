@@ -14,7 +14,6 @@ and its references are pending until the reindex ran. These replace the matching
 
 from __future__ import annotations
 
-import base64
 import json
 import uuid
 from typing import Any
@@ -24,7 +23,6 @@ from backend.api import works as works_api
 from tests.pg.server_api_fixtures import ServerApiTestCase
 
 VIDEO = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
-PDF = base64.b64encode(b"%PDF-1.4\n%%EOF\n").decode()
 
 
 def operation(name: str, work_id: str, payload: dict[str, Any], base_revision: int = 0) -> dict[str, Any]:
@@ -159,6 +157,10 @@ class RoleApiTests(ServerApiTestCase):
 
 
 class VideoSourceTests(ServerApiTestCase):
+    def managed_pdf(self) -> str:
+        """The content URL of a new Work's managed PDF, for a create that adopts it."""
+        return self.ok(self.get(f"/api/works/{self.create_pdf_work('Source', '')['id']}"))["file_path"]
+
     def work(self, work_id: str) -> dict[str, Any]:
         return self.ok(self.get(f"/api/works/{work_id}"))
 
@@ -184,7 +186,7 @@ class VideoSourceTests(ServerApiTestCase):
     def test_a_file_backed_work_is_never_enriched(self) -> None:
         seen: list[str] = []
         with mock.patch.object(works_api, "fetch_youtube_oembed", seen.append):
-            created = self.create_work("Paper", file_b64=PDF, file_name="paper.pdf", source_url=VIDEO)
+            created = self.create_work("Paper", file_path=self.managed_pdf(), source_url=VIDEO)
         self.assertEqual(seen, [], "no video enrichment for a file-backed Work")
         row = self.work(created["id"])
         self.assertEqual((row["title"], row["provider_id"]), ("Paper", None))
@@ -193,7 +195,7 @@ class VideoSourceTests(ServerApiTestCase):
         for sent, stored in (("PDF", "pdf"), ("Pdf", "pdf"), ("VIDEO", "video")):
             with self.subTest(sent=sent):
                 extra = ({"source_url": "https://youtu.be/dQw4w9WgXcQ"} if stored == "video"
-                         else {"file_b64": PDF, "file_name": "c.pdf"})
+                         else {"file_path": self.managed_pdf()})
                 created = self.create_work("Cased", source_kind=sent, **extra)
                 self.assertEqual(self.work(created["id"])["source_kind"], stored)
         before = self.titles()
@@ -229,7 +231,7 @@ class VideoSourceTests(ServerApiTestCase):
         self.assertEqual(self.work(work_id)["year"], "2024.5")
 
     def test_the_source_url_of_a_pdf_work_is_writable_and_of_a_video_refused(self) -> None:
-        paper = self.create_work("Paper", file_b64=PDF, file_name="paper.pdf")["id"]
+        paper = self.create_pdf_work("Paper", "")["id"]
         self.ok(self.send("PATCH", f"/api/works/{paper}", {"source_url": "https://example.org/paper"}))
         self.assertEqual(self.work(paper)["source_url"], "https://example.org/paper")
         with mock.patch.object(works_api, "fetch_youtube_oembed", lambda _url: None):
