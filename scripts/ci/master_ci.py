@@ -80,6 +80,9 @@ REFRESH_DAYS = {"static-analysis.yml": 5}
 # SonarCloud reads the coverage that the Test Gate's master run measured on
 # the same commit, so it starts only after that run passed.
 AFTER = {"sonarcloud.yml": "test-gate.yml"}
+# The run a workflow in AFTER reads keeps its artifacts 3 days: an older pass
+# runs again when that workflow needs a run.
+PRODUCER_DAYS = {"test-gate.yml": 2}
 # master-ci.yml's schedule is in this zone, so its Monday is this zone's.
 WEEKLY_ZONE = "Europe/Podgorica"
 WEEKLY = (
@@ -203,15 +206,20 @@ def _time(value: Any) -> datetime | None:
 
 
 def begin(client: Client, workflow: str, head: str, *, dry_run: bool = False,
-          sleep: Callable[[float], None] = time.sleep, now: datetime | None = None) -> tuple[dict[str, Any] | None, str]:
-    """Bring ``workflow`` toward master's ``head``: the run to wait for (None: nothing to wait for) and why."""
+          sleep: Callable[[float], None] = time.sleep, now: datetime | None = None,
+          fresh_days: int | None = None) -> tuple[dict[str, Any] | None, str]:
+    """Bring ``workflow`` toward master's ``head``: the run to wait for (None: nothing to wait for) and why.
+
+    ``fresh_days`` replaces the workflow's ``REFRESH_DAYS``.
+    """
     runs = dispatched_runs(client, workflow)
     previous = runs[0] if runs else None
     action, reason = decide(previous, head)
-    if action == "done" and previous and workflow in REFRESH_DAYS:
+    days = fresh_days if fresh_days is not None else REFRESH_DAYS.get(workflow)
+    if action == "done" and previous and days is not None:
         started = _time(previous.get("created_at"))
-        if started and (now or datetime.now(UTC)) - started > timedelta(days=REFRESH_DAYS[workflow]):
-            action, reason = "start", f"refreshing a pass older than {REFRESH_DAYS[workflow]} days"
+        if started and (now or datetime.now(UTC)) - started > timedelta(days=days):
+            action, reason = "start", f"refreshing a pass older than {days} days"
     if dry_run or action == "done":
         return None, f"{workflow}: {'would ' + action if dry_run else 'skipped'} ({reason})"
     run = previous if action == "wait" and previous else start(
@@ -255,11 +263,18 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
 
     held: list[str] = []
     failed_to_start: set[str] = set()
+    fresh: dict[str, int] = {}
+    for later, first in AFTER.items():
+        if later in workflows and first in workflows and first in PRODUCER_DAYS and not dry_run:
+            runs = dispatched_runs(client, later)
+            if decide(runs[0] if runs else None, head)[0] != "done":
+                fresh[first] = PRODUCER_DAYS[first]
 
     def launch(workflow: str) -> None:
         nonlocal passed
         try:
-            run, message = begin(client, workflow, head, dry_run=dry_run, sleep=sleep, now=now)
+            run, message = begin(client, workflow, head, dry_run=dry_run, sleep=sleep, now=now,
+                                 fresh_days=fresh.get(workflow))
         except Exception as error:  # noqa: BLE001 - one workflow's failure must not stop the others
             passed = False
             message, run = f"{workflow}: could not start: {error}", None
@@ -284,6 +299,23 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
                 passed = False
                 message = f"{workflow}: not started, because {first} did not pass"
                 annotate(message)
+                print(message, flush=True)
+                messages.append(message)
+                continue
+            # A dispatch runs on master's current head, which must be the commit the first run tested.
+            tested = str(pending[first].get("head_sha")) if first in pending else head
+            try:
+                moved = master_head(client)
+            except Exception as error:  # noqa: BLE001 - one workflow's failure must not stop the others
+                passed = False
+                message = f"{workflow}: not started, because master's head could not be read: {error}"
+                annotate(message)
+                print(message, flush=True)
+                messages.append(message)
+                continue
+            if moved != tested:
+                message = (f"{workflow}: not started, because master moved from {tested[:8]} to {moved[:8]} "
+                           f"after {first} tested it; the next night tests the new head")
                 print(message, flush=True)
                 messages.append(message)
             else:

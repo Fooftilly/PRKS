@@ -18,11 +18,15 @@ def _run(run_id: int, status: str = "completed", conclusion: str | None = "succe
 
 
 class Fake:
-    def __init__(self, *pages: list[dict[str, Any]]) -> None:
+    def __init__(self, *pages: list[dict[str, Any]], gone: frozenset[int] = frozenset()) -> None:
         self.pages = list(pages)
+        self.gone = gone
         self.paths: list[str] = []
 
     def request(self, method: str, path: str, body: Any = None) -> Any:
+        if path.startswith("actions/runs/"):
+            run_id = int(path.split("/")[2])
+            return {"artifacts": [{"name": name, "expired": run_id in self.gone} for name in source.ARTIFACTS]}
         self.paths.append(path)
         return {"workflow_runs": self.pages.pop(0) if len(self.pages) > 1 else self.pages[0]}
 
@@ -50,6 +54,15 @@ class FindTests(unittest.TestCase):
         with self.assertRaisesRegex(source.NoCoverage, "2 completed/failure"):
             source.find(fake, SHA, sleep=lambda _: None, wait_seconds=90)
         self.assertEqual(len(fake.paths), 4)
+
+    def test_a_passed_run_whose_coverage_expired_is_refused_at_once(self):
+        fake = Fake([_run(3), _run(2)], gone=frozenset({3}))
+        self.assertEqual(source.find(fake, SHA, sleep=lambda _: None), 2)
+        fake = Fake([_run(2)], gone=frozenset({2}))
+        slept: list[float] = []
+        with self.assertRaisesRegex(source.NoCoverage, "coverage of test-gate.yml run 2 .* is gone"):
+            source.find(fake, SHA, sleep=slept.append)
+        self.assertEqual(slept, [])
 
     def test_a_malformed_commit_is_refused(self):
         with self.assertRaises(source.NoCoverage):

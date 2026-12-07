@@ -31,6 +31,7 @@ if str(ROOT) not in sys.path:
 from scripts.ci.scheduled_report import Client, GitHubClient  # noqa: E402
 
 WORKFLOW = "test-gate.yml"
+ARTIFACTS = frozenset({"sonar-coverage-unit", *(f"sonar-coverage-pg-{shard}" for shard in range(1, 5))})
 POLL_SECONDS = 30
 # The Test Gate's master run takes about 10 minutes.
 WAIT_SECONDS = 45 * 60
@@ -49,17 +50,28 @@ def runs_of(client: Client, sha: str) -> list[dict[str, Any]]:
     return [run for run in (page or {}).get("workflow_runs", []) if run.get("head_sha") == sha]
 
 
+def has_coverage(client: Client, run_id: int) -> bool:
+    """Whether every coverage artifact of the run is still kept."""
+    page = client.request("GET", f"actions/runs/{run_id}/artifacts?per_page=100")
+    kept = {artifact.get("name") for artifact in (page or {}).get("artifacts", []) if not artifact.get("expired")}
+    return ARTIFACTS <= kept
+
+
 def find(client: Client, sha: str, *, sleep: Callable[[float], None] = time.sleep,
          wait_seconds: float = WAIT_SECONDS) -> int:
-    """The newest passed Test Gate master run of ``sha``; waits while one may still pass."""
+    """The newest passed Test Gate master run of ``sha`` whose coverage is kept; waits while one may still pass."""
     if not _SHA.match(sha):
         raise NoCoverage(f"not a commit: {sha!r}")
     waited = 0.0
     while True:
         runs = runs_of(client, sha)
-        for run in runs:
-            if run.get("status") == "completed" and run.get("conclusion") == "success":
+        passed = [run for run in runs if run.get("status") == "completed" and run.get("conclusion") == "success"]
+        for run in passed:
+            if has_coverage(client, int(run["id"])):
                 return int(run["id"])
+        if passed and all(run.get("status") == "completed" for run in runs):
+            raise NoCoverage(f"the coverage of {WORKFLOW} run {passed[0].get('id')} on {sha[:12]} is gone; "
+                             "master CI runs the Test Gate again when SonarCloud needs it")
         if waited >= wait_seconds:
             seen = ", ".join(f"{run.get('id')} {run.get('status')}/{run.get('conclusion')}" for run in runs)
             raise NoCoverage(f"no passed {WORKFLOW} run on master tested {sha[:12]} ({seen or 'no run'})")

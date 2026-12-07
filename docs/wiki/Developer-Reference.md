@@ -105,7 +105,10 @@ they run the unchanged commands, and upload it. Pull request runs never
 measure. After that run passed, master CI dispatches SonarCloud. Its Vitest
 job runs the full suite with V8 coverage. The scan job finds the passed Test
 Gate run of exactly its commit (`scripts/ci/sonar_coverage_source.py`), and
-refuses to scan when a job of that run uploaded no coverage. coverage.py
+refuses to scan when a job of that run uploaded no coverage. When master moves
+while the Test Gate runs, SonarCloud waits for the next night. Coverage is kept
+3 days: when SonarCloud needs a run and the Test Gate pass of the commit is
+older than 2 days, master CI runs the Test Gate again first. coverage.py
 starts in every Python process through a `.pth` hook
 (`scripts/ci/sonar_coverage_hook.py`) configured by
 `scripts/ci/sonar-coverage.ini`; there is deliberately no root `.coveragerc`.
