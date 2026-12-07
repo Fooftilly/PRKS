@@ -30,6 +30,9 @@ SECONDS = Path(__file__).with_name("unit_module_seconds.json")
 TIMED = re.compile(r"^(?:\ufeff?\S+Z )?Unit module ([\w.]+) took ([0-9]+\.[0-9]+) s$")
 MAX_WORKERS = 4
 
+# The id of the test that stands for a module discovery could not import.
+_FAILED_IMPORT = "unittest.loader._FailedTest."
+
 _children: list[unittest.TestSuite | unittest.TestCase] = []
 _opened: set[str] = set()
 
@@ -61,15 +64,20 @@ def _first_id(suite: unittest.TestSuite) -> Optional[str]:
 
 def labels(suite: unittest.TestSuite) -> list[Optional[str]]:
     """The module of each top-level child; None for a child without tests."""
-    found = []
+    found: list[Optional[str]] = []
     for child in suite:
         first = _first_id(child) if isinstance(child, unittest.TestSuite) else child.id()
-        found.append(None if first is None else first.rsplit(".", 2)[0])
+        if first is None:
+            found.append(None)
+        elif first.startswith(_FAILED_IMPORT):
+            found.append(first[len(_FAILED_IMPORT):])
+        else:
+            found.append(first.rsplit(".", 2)[0])
     return found
 
 
-def load_seconds(path: Path = SECONDS) -> dict[str, float]:
-    seconds = json.loads(path.read_text(encoding="utf-8"))
+def load_seconds(path: Optional[Path] = None) -> dict[str, float]:
+    seconds = json.loads((path or SECONDS).read_text(encoding="utf-8"))
     if not isinstance(seconds, dict) or not all(
             isinstance(value, (int, float)) and value > 0 for value in seconds.values()):
         raise ValueError("Invalid unit module seconds")
@@ -98,8 +106,10 @@ def _start(project_dir: str, storage: str, environment: dict[str, str], expected
     _children[:] = list(suite)
 
 
-def _run(index: int) -> dict[str, Any]:
+def _run(index: int, name: str) -> dict[str, Any]:
     from tests.junit_reporting import JUnitTextTestResult
+
+    print(f"Unit module {name} started", flush=True)
 
     stream = io.StringIO()
     result = JUnitTextTestResult(unittest.runner._WritelnDecorator(stream), True, 2)  # type: ignore[attr-defined]
@@ -165,9 +175,13 @@ def run(project_dir: str, count: int) -> Outcome:
         with concurrent.futures.ProcessPoolExecutor(
                 count, mp_context=multiprocessing.get_context("spawn"),
                 initializer=_start, initargs=(project_dir, storage, environment, names)) as pool:
-            futures = {pool.submit(_run, index): index for index in pending}
+            futures = {pool.submit(_run, index, str(names[index])): index for index in pending}
             for future in concurrent.futures.as_completed(futures):
-                part = future.result()
+                try:
+                    part = future.result()
+                except BaseException:
+                    print(f"Unit module {names[futures[future]]} did not finish", flush=True)
+                    raise
                 sys.stdout.write(part["text"])
                 print(f"Unit module {names[futures[future]]} took {part['seconds']:.3f} s")
                 sys.stdout.flush()

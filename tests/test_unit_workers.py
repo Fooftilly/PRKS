@@ -97,6 +97,8 @@ class UnitWorkersTests(unittest.TestCase):
         self.assertIn("Ran 6 tests in ", text)
         self.assertIn("FAILED (failures=1, errors=1, skipped=1)", text)
         self.assertIn("Unit module test_slow took ", text)
+        self.assertIn("Unit module test_breaks_on_import took ", text)
+        self.assertEqual(unit_workers.load_seconds(), {"test_fails": 1.0, "test_slow": 9.0})
         self.assertEqual(outcome.opened, {"README.md"})
         report = self.root / "unit.xml"
         write_junit_report(outcome, report)
