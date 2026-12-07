@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import http.client
 import io
 import json
 import os
@@ -135,8 +136,8 @@ class RetryTests(unittest.TestCase):
     def _error(self, code: int) -> urllib.error.HTTPError:
         return urllib.error.HTTPError("https://storage", code, "x", Message(), None)
 
-    def test_a_server_error_is_tried_again_with_a_growing_wait(self):
-        answers: list[Any] = [self._error(503), urllib.error.URLError("reset"), b"zip"]
+    def test_a_dropped_or_cut_off_download_is_tried_again_with_a_growing_wait(self):
+        answers: list[Any] = [TimeoutError("read"), http.client.IncompleteRead(b""), b"zip"]
 
         def once(*_: Any) -> bytes:
             answer = answers.pop(0)
@@ -253,6 +254,14 @@ class MainWithMapTests(unittest.TestCase):
         self.assertIsNone(report["shadow"])
         self.assertEqual(report["unavailable"], "the coverage map could not be downloaded "
                                                 "(HTTP 503: Egress is over the account limit.)")
+
+    def test_a_map_cut_off_mid_download_is_reported_not_failed(self):
+        def cut() -> bytes:
+            raise http.client.IncompleteRead(b"")
+
+        with tempfile.TemporaryDirectory() as raw:
+            report, _ = self._main(raw, ["tests.e2e.test_a.A.test_x"], cut)
+        self.assertEqual(report["unavailable"], "the coverage map could not be downloaded (IncompleteRead)")
 
     def test_plan_only_writes_the_gate_plan_and_needs_no_token(self):
         with tempfile.TemporaryDirectory() as raw, \

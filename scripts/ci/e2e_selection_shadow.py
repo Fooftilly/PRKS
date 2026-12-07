@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import http.client
 import io
 import json
 import os
@@ -67,7 +68,7 @@ def _download_with_retries(token: str, api_url: str, repo: str, artifact_id: int
         except urllib.error.HTTPError as error:
             if error.code < 500 or attempt == DOWNLOAD_ATTEMPTS:
                 raise
-        except urllib.error.URLError:
+        except (OSError, http.client.HTTPException):
             if attempt == DOWNLOAD_ATTEMPTS:
                 raise
         time.sleep(DOWNLOAD_RETRY_SECONDS * attempt)
@@ -97,7 +98,7 @@ def _download(token: str, api_url: str, repo: str, artifact_id: int) -> bytes:
     return data
 
 
-def _reason(error: OSError) -> str:
+def _reason(error: OSError | http.client.HTTPException) -> str:
     if isinstance(error, urllib.error.HTTPError):
         return f"HTTP {error.code}: {error.reason}"
     return type(error).__name__
@@ -247,7 +248,7 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 maps = [read_map(_download_with_retries(token, api_url, repo, a["id"]), a["name"])
                         for a in artifacts]
-            except OSError as error:
+            except (OSError, http.client.HTTPException) as error:
                 why = f"the coverage map could not be downloaded ({_reason(error)})"
             else:
                 map_url = str(run.get("html_url"))
