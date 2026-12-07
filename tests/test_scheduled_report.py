@@ -672,11 +672,13 @@ class CIReportTests(unittest.TestCase):
                 mock.patch.object(report, "CI_SAMPLE", 1):
             cost = self._cost(gh, "e2e-gate.yml")
         self.assertEqual(cost.counts, self._counts(unread=1, deferred=1, flaky=1))
-        self.assertEqual((cost.measured_runs, cost.weekly_minutes), (0, 0.0))
+        self.assertEqual((cost.measured_runs, cost.weekly_minutes), (0, None))
+        self.assertIn("| e2e-gate.yml | 0 | 0 | unknown |", "\n".join(report._cost_tables([cost])))
         with mock.patch.object(report, "_paged", side_effect=refuse_sampled), \
                 mock.patch.object(report, "CI_SAMPLE", 3):
             cost = self._cost(gh, "e2e-gate.yml")
         self.assertEqual(cost.measured_runs, 2)
+        assert cost.weekly_minutes is not None
         self.assertAlmostEqual(cost.weekly_minutes, sum(cost.measured_minutes.values()) * 3 / 2)
         mixed = deferral + [_job(3, "failure", step="Decide E2E gate mode", name="E2E plan")]
         self.assertFalse(report.deferred_attempt(mixed, 1))
@@ -774,6 +776,7 @@ class CIReportTests(unittest.TestCase):
             cost = self._cost(gh)
         self.assertEqual(cost.measured_runs, 2)
         self.assertEqual(round(cost.measured_minutes["passed"]), 11 + 31)  # runs 1 and 3
+        assert cost.weekly_minutes is not None
         self.assertEqual(round(cost.weekly_minutes), 84)
         self.assertEqual(round(report.job_minutes(gh.run_jobs[2])), 21)
 

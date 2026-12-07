@@ -903,7 +903,8 @@ class WorkflowCost:
     counts: dict[str, int]
     measured_runs: int
     measured_minutes: dict[str, float]
-    weekly_minutes: float
+    # None: runs completed, but no sampled run's jobs could be read.
+    weekly_minutes: float | None
     regressing: bool
     # The run search hit GitHub's result cap: the week's totals are incomplete.
     capped: bool = False
@@ -953,7 +954,8 @@ def workflow_cost(client: Client, workflow: str, repo: str, since: datetime) -> 
         minutes[classes[int(run["id"])]] += spent
         measured_runs += 1
     measured = sum(minutes.values())
-    weekly = measured * len(completed) / measured_runs if measured_runs else 0.0
+    weekly = (measured * len(completed) / measured_runs if measured_runs
+              else None if completed else 0.0)
     # The newest comparable master run of each scope decides: a nightly unit
     # pass never clears a full gate's failure.
     newest: dict[str, str] = {}
@@ -1113,7 +1115,7 @@ def _cost_tables(costs: list[WorkflowCost]) -> list[str]:
         superseded = cost.measured_minutes["superseded"]
         not_passed = sum(cost.measured_minutes[name] for name in ("infrastructure", "flaky", "regression", "failed"))
         lines.append(f"| {_workflow_cell(cost)} | {cost.measured_runs} | {_minutes(total)} | "
-                     f"{_minutes(cost.weekly_minutes)} | {_share(superseded, total)} | {_share(not_passed, total)} |")
+                     f"{'unknown' if cost.weekly_minutes is None else _minutes(cost.weekly_minutes)} | {_share(superseded, total)} | {_share(not_passed, total)} |")
     return lines
 
 
