@@ -31,6 +31,8 @@ const index = computed(() => props.siblings.indexOf(question.value.id))
 const groups = computed(() => evidenceGroups(props.node.links))
 const childIds = computed(() => props.node.children.map((child) => child.question.id))
 const draft = ref(blankDraft())
+/** The question as the editor opened on it; its revision is the save's base. */
+let base = props.node.question
 
 function blankDraft() {
   const q = props.node.question
@@ -56,6 +58,7 @@ async function act(run: (ops: NonNullable<typeof editing>) => Promise<EditOutcom
 }
 
 function startEdit(): void {
+  base = props.node.question
   draft.value = blankDraft()
   status.value = null
   open.value = true
@@ -65,7 +68,7 @@ async function save(): Promise<void> {
   const statement = draft.value.statement.trim()
   if (!statement) return
   const saved = await act((ops) =>
-    ops.saveQuestion(question.value, {
+    ops.saveQuestion(base, {
       statement,
       state: draft.value.state,
       notes: draft.value.notes,
@@ -73,6 +76,7 @@ async function save(): Promise<void> {
     }),
   )
   if (saved) open.value = false
+  else if (status.value?.kind === 'conflict') base = props.node.question
 }
 </script>
 
@@ -177,7 +181,7 @@ async function save(): Promise<void> {
           :id="`${formId}-notes`"
           v-model="draft.notes"
           class="prks-textarea prks-textarea--short"
-          maxlength="20000"
+          maxlength="100000"
           :aria-labelledby="labelledBy"
           :aria-describedby="describedBy"
         ></textarea>
@@ -192,7 +196,7 @@ async function save(): Promise<void> {
           :id="`${formId}-resolution`"
           v-model="draft.resolution"
           class="prks-textarea prks-textarea--short"
-          maxlength="20000"
+          maxlength="100000"
           :aria-labelledby="labelledBy"
           :aria-describedby="describedBy"
         ></textarea>

@@ -1,6 +1,7 @@
 import { nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { resetPrksQueryClientForTests } from '../../query/client'
+import { prksQueryClient, resetPrksQueryClientForTests } from '../../query/client'
+import { prksQueryKeys } from '../../query/keys'
 import { resetRouteSurfaceForTests } from '../../route-surface/lifecycle'
 import { presentProjectDetail, presentProjectsIndex, registerProjectsBridge } from './session'
 
@@ -164,6 +165,56 @@ describe('Research Projects session', () => {
     ;(el.querySelector('#prks-project-overview-form') as HTMLFormElement).dispatchEvent(new Event('submit'))
     await flush()
     expect(el.querySelector('[data-prks-edit-status="conflict"]')).not.toBeNull()
+  })
+
+  it('saves on the revision the editor opened on, then on the copy a conflict showed', async () => {
+    let served = detail(4)
+    const requests = fakeServer({
+      'GET /api/projects/RP-1': () => ({ status: 200, body: served }),
+      'PATCH /api/projects/RP-1': (init) => {
+        const sent = JSON.parse(String(init.body)) as { base_revision: number; title: string }
+        if (sent.base_revision !== served.revision) {
+          return { status: 409, body: { error: 'Changed.', code: 'revision_conflict' } }
+        }
+        served = { ...detail(served.revision + 1, sent.title) }
+        return { status: 200, body: served }
+      },
+    })
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    ;(el.querySelector('#prks-project-overview-edit') as HTMLButtonElement).click()
+    await flush()
+    served = detail(5, 'Saved in another pane')
+    await prksQueryClient().invalidateQueries({ queryKey: prksQueryKeys.projects.all() })
+    await flush()
+    const title = el.querySelector('#prks-project-title') as HTMLInputElement
+    title.value = 'Mine'
+    title.dispatchEvent(new Event('input'))
+    const form = el.querySelector('#prks-project-overview-form') as HTMLFormElement
+    form.dispatchEvent(new Event('submit'))
+    await flush()
+    expect(el.querySelector('[data-prks-edit-status="conflict"]')).not.toBeNull()
+    form.dispatchEvent(new Event('submit'))
+    await flush()
+    const bases = requests
+      .filter((request) => request.key === 'PATCH /api/projects/RP-1')
+      .map((request) => (JSON.parse(String(request.init.body)) as { base_revision: number }).base_revision)
+    expect(bases).toEqual([4, 5])
+    expect(el.querySelector('.prks-page-title')?.textContent).toContain('Mine')
+  })
+
+  it('ends one pane\'s title wait without ending the shared read', async () => {
+    let answer: (value: Response) => void = () => {}
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answer = resolve })))
+    registerProjectsBridge(window)
+    const leaving = new AbortController()
+    const first = window.prksReadProjectTitle?.('RP-1', leaving.signal)
+    const second = window.prksReadProjectTitle?.('RP-1', new AbortController().signal)
+    leaving.abort()
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' })
+    answer(new Response(JSON.stringify(detail(0, 'Shared')), { status: 200 }))
+    await expect(second).resolves.toBe('Shared')
   })
 
   it('shows not found for a missing Project and publishes the title read', async () => {

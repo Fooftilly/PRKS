@@ -99,25 +99,34 @@ export function useProjectDetail(projectId: MaybeRefOrGetter<string>, queryClien
   }
 }
 
+function abortError(): DOMException {
+  return new DOMException('Research Project read aborted.', 'AbortError')
+}
+
 /**
  * The title of one Project for the coordinator's tab title, or `null` when
  * the server has none. The detail page reuses this read.
+ *
+ * Two panes can share the request, so `signal` ends only this caller's wait.
  */
-export async function readProjectTitle(
+export function readProjectTitle(
   projectId: string,
   signal?: AbortSignal,
   queryClient: QueryClient = prksQueryClient(),
 ): Promise<string | null> {
-  const project = await queryClient.fetchQuery({
-    queryKey: prksQueryKeys.projects.detail(projectId),
-    queryFn: () => getProject(projectId, signal),
-    staleTime: 0,
-    meta: PROJECTS_READ_META,
+  if (signal?.aborted) return Promise.reject(abortError())
+  const read = queryClient
+    .fetchQuery({
+      queryKey: prksQueryKeys.projects.detail(projectId),
+      queryFn: ({ signal: requestSignal }) => getProject(projectId, requestSignal),
+      staleTime: 0,
+      meta: PROJECTS_READ_META,
+    })
+    .then((project) => (project ? project.title : null))
+  if (!signal) return read
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(abortError())
+    signal.addEventListener('abort', onAbort, { once: true })
+    read.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort))
   })
-  return project ? project.title : null
-}
-
-/** Paint a write's answer at once; the invalidation that follows confirms it. */
-export function showProject(detail: ProjectDetail, queryClient: QueryClient = prksQueryClient()): void {
-  queryClient.setQueryData(prksQueryKeys.projects.detail(detail.id), detail)
 }

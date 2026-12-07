@@ -2119,7 +2119,7 @@ var prksI18nEnglish = (function() {
 				"delete": "Could not delete.",
 				"load": "Could not load Research Projects.",
 				"refresh": "Could not refresh Research Projects. The list shows the last copy read.",
-				"conflict": "This Project changed in another place. The page now shows the latest copy. Make your change again."
+				"conflict": "This Project changed in another place. Save again to replace that change with yours, or cancel to see it."
 			}
 		},
 		"./locales/en/publishers.json": {
