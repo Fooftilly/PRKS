@@ -2916,8 +2916,9 @@ A Work merge moves the links of the Work merged away onto the Work kept and
 advances each link's revision. A link edit made before the merge is then
 `REVISION_CONFLICT`. A link create that names a Work merged away is
 `WORK_MERGED` (409) with `target_work_id`, never a link to the Work kept.
-The handler decides this after the Project lock, the order the HTTP add
-takes the two locks.
+The protocol decides this before it checks the dependencies of the
+operation, and after the Project lock, the order the HTTP add takes the two
+locks.
 
 The other refusals are the domain's own codes in upper case:
 `PARENT_NOT_FOUND`, `PARENT_CYCLE`, `TOO_MANY_QUESTIONS`, `TOO_MANY_LINKS`,

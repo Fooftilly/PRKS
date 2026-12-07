@@ -273,6 +273,8 @@ def _claim_and_apply(scope: LibraryScope, ctx: RequestContext, op: dict[str, Any
             merged = lifecycle.guard(scope, work_id, op["operation"])
             if merged is not None:
                 break
+    if merged is None and op["operation"] == "CREATE_PROJECT_LINK":
+        merged = project.merged_link_target(scope, op)
     if merged is None and not _dependencies_satisfied(scope, ctx, op):
         raise _NotLedgered(400, {"code": "UNSATISFIED_DEPENDENCY"})
     if merged is not None:
