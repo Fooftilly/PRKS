@@ -1141,6 +1141,38 @@ describe('Research Projects session', () => {
     await expect(assessProjectDraftLeave(tab)).resolves.toBeNull()
   })
 
+  it('keeps the draft of a subquestion that another place moved out before this page deleted its parent', async () => {
+    const base = detail(4)
+    const child = { ...base.questions[0], id: 'RQ-3', parent_question_id: 'RQ-2', statement: 'Which sketches?', order_index: 3 }
+    let served = { ...base, questions: [...base.questions, child] }
+    fakeServer({
+      'GET /api/projects/RP-1': () => ({ status: 200, body: served }),
+      'DELETE /api/projects/RP-1/questions/RQ-2': () => {
+        served = { ...detail(6), questions: [base.questions[0], { ...child, parent_question_id: null }], links: [] }
+        return { status: 200, body: served }
+      },
+    })
+    window.prksConfirmDestructive = vi.fn(async () => true)
+    window.prksConfirmUnsavedRouteLeave = vi.fn(async () => false)
+    const tab = owner('project-detail')
+    const el = host()
+    presentProjectDetail({ owner: tab, host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    const node = () => el.querySelector('[data-prks-project-question="RQ-3"]') as HTMLElement
+    ;(node().querySelector('[data-prks-role="project-question-edit"]') as HTMLButtonElement).click()
+    await flush()
+    const notes = node().querySelector('textarea') as HTMLTextAreaElement
+    notes.value = 'Moved before the delete.'
+    notes.dispatchEvent(new Event('input'))
+
+    ;(el.querySelector('[data-prks-project-question="RQ-2"] [data-prks-role="project-question-delete"]') as HTMLButtonElement).click()
+    await flush()
+
+    expect(el.querySelector('[data-prks-project-question="RQ-2"]')).toBeNull()
+    expect((node().querySelector('textarea') as HTMLTextAreaElement).value).toBe('Moved before the delete.')
+    await expect(assessProjectDraftLeave(tab)).resolves.toMatchObject({ status: 'rejected-unsaved-edit' })
+  })
+
   it('does not keep the draft of a link this editor removed', async () => {
     let served = detail(4)
     fakeServer({

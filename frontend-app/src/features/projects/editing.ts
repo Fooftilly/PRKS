@@ -133,6 +133,11 @@ export function projectEditing(
     return [...[...ids].map((id) => `question:${id}`), ...links.map((link) => `link:${link.id}`)]
   }
 
+  function editedRecordIn(project: ProjectDetail, key: string): boolean {
+    const id = key.slice(key.indexOf(':') + 1)
+    return key.startsWith('link:') ? project.links.some((link) => link.id === id) : project.questions.some((q) => q.id === id)
+  }
+
   function forget(key: string): void {
     const tracked = editors.get(key)
     if (!tracked) return
@@ -215,10 +220,14 @@ export function projectEditing(
         t('common.action.delete'),
       )
       if (!confirmed) return null
-      const removed = deletedWith(current(), question.id)
-      const outcome = await run(() => deleteQuestion(current().id, question.id), t('projects.error.delete'))
+      const confirmedLoss = deletedWith(current(), question.id)
+      let after = null as ProjectDetail | null
+      const outcome = await run(async () => {
+        after = await deleteQuestion(current().id, question.id)
+      }, t('projects.error.delete'))
       // The researcher confirmed losing the subquestions and links, so their drafts are not stranded.
-      if (!outcome) for (const key of removed) forget(key)
+      // A subquestion moved away in another place survives, so only records the answer lacks are dropped.
+      if (!outcome && after) for (const key of confirmedLoss) if (!editedRecordIn(after, key)) forget(key)
       return outcome
     },
 
