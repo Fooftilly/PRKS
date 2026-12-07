@@ -7,7 +7,7 @@ import type { EditStatus } from '../../components/edit-status'
 import { t } from '../../i18n'
 import { PROJECT_STATES, type ProjectDetail, type ProjectState } from '../../api/projects'
 import { projectEditingKey } from './editing'
-import { projectStateLabel } from './view'
+import { projectEditorDomId, projectStateLabel } from './view'
 
 const props = defineProps<{
   project: ProjectDetail
@@ -18,6 +18,7 @@ const emit = defineEmits<{
 }>()
 
 const editing = inject(projectEditingKey)
+const uid = projectEditorDomId('overview')
 const busy = ref(false)
 const status = ref<EditStatus | null>(null)
 const titleInput = ref<HTMLInputElement | null>(null)
@@ -55,10 +56,11 @@ async function save(): Promise<void> {
 </script>
 
 <template>
-  <form id="prks-project-overview-form" class="prks-project-form" @submit.prevent="save">
-    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('projects.detail.title')" for-id="prks-project-title">
+  <form class="prks-project-form" data-project-editor="overview" @submit.prevent="save">
+    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('projects.detail.title')" :for-id="`${uid}-title`">
       <input
-        id="prks-project-title"
+        :id="`${uid}-title`"
+        data-field="title"
         ref="titleInput"
         v-model="draft.title"
         :readonly="busy"
@@ -71,9 +73,10 @@ async function save(): Promise<void> {
         :aria-describedby="describedBy"
       >
     </PrksField>
-    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('projects.detail.state')" for-id="prks-project-state">
+    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('projects.detail.state')" :for-id="`${uid}-state`">
       <select
-        id="prks-project-state"
+        :id="`${uid}-state`"
+        data-field="state"
         v-model="draft.state"
         :disabled="busy"
         class="prks-select"
@@ -83,9 +86,10 @@ async function save(): Promise<void> {
         <option v-for="state in PROJECT_STATES" :key="state" :value="state">{{ projectStateLabel(state) }}</option>
       </select>
     </PrksField>
-    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('projects.detail.purpose')" for-id="prks-project-purpose">
+    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('projects.detail.purpose')" :for-id="`${uid}-purpose`">
       <textarea
-        id="prks-project-purpose"
+        :id="`${uid}-purpose`"
+        data-field="purpose"
         v-model="draft.purpose"
         :readonly="busy"
         class="prks-textarea prks-textarea--short"
@@ -97,11 +101,12 @@ async function save(): Promise<void> {
     <PrksField
       v-slot="{ labelledBy, describedBy }"
       :label="t('projects.detail.scope')"
-      for-id="prks-project-scope"
+      :for-id="`${uid}-scope`"
       :help="t('projects.detail.scopeHelp')"
     >
       <textarea
-        id="prks-project-scope"
+        :id="`${uid}-scope`"
+        data-field="scope"
         v-model="draft.scope"
         :readonly="busy"
         class="prks-textarea prks-textarea--short"
@@ -113,10 +118,11 @@ async function save(): Promise<void> {
     <PrksField
       v-slot="{ labelledBy, describedBy }"
       :label="t('projects.detail.description')"
-      for-id="prks-project-description"
+      :for-id="`${uid}-description`"
     >
       <textarea
-        id="prks-project-description"
+        :id="`${uid}-description`"
+        data-field="description"
         v-model="draft.description"
         :readonly="busy"
         class="prks-textarea"

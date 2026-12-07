@@ -7,7 +7,7 @@ import type { EditStatus } from '../../components/edit-status'
 import { t } from '../../i18n'
 import { LINK_ROLES, type LinkRole, type ProjectLink } from '../../api/projects'
 import { projectEditingKey } from './editing'
-import { linkRoleLabel, linkTargetHref, targetTypeLabel } from './view'
+import { linkRoleLabel, linkTargetHref, projectEditorDomId, targetTypeLabel } from './view'
 
 const props = defineProps<{
   link: ProjectLink
@@ -34,7 +34,7 @@ watch([draft, open, saving], () => draftGuard?.sync(), { deep: true })
 onBeforeUnmount(() => draftGuard?.release())
 
 const href = computed(() => linkTargetHref(props.link))
-const formId = computed(() => `prks-project-link-${props.link.id}`)
+const formId = projectEditorDomId('link')
 const kindLine = computed(() => {
   const parts = [targetTypeLabel(props.link.target.type)]
   if (props.link.target.type === 'question' && props.link.target.project_title) {
