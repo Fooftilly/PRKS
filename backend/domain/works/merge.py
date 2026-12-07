@@ -148,6 +148,9 @@ RELATIONSHIPS: tuple[Relationship, ...] = (
     # An import's provenance: the Work a Processing item became (§11.5).
     Relationship("processing_items", "processing_items_imported_work_fkey", "works", Disposition.MOVED,
                  OnSourceDelete.SET_NULL, "L-PR-1", peer=True),
+    # Equal links collapse into the target's, keeping both notes.
+    Relationship("research_project_links", "research_project_links_work_fkey", "works", Disposition.UNION,
+                 OnSourceDelete.CASCADE, "#315", peer=True),
 )
 
 
@@ -193,8 +196,9 @@ PEER_WRITERS: frozenset[str] = frozenset({
     "SET_ARGUMENT_SOURCES",     # argument_sources
     "MERGE_WORKS",              # every peer table, onto the target
 })
-# A Processing import (processing_items.imported_work_id) is no sync
-# operation; its transaction is SERIALIZABLE (``processing.commands``).
+# A Processing import (processing_items.imported_work_id) and a Research
+# Project link add are no sync operations; their transactions are SERIALIZABLE
+# (``processing.commands``, ``projects.commands.add_link``).
 
 
 class MergeRefused(Exception):
@@ -290,6 +294,8 @@ class MergePlan:
     duplicate_decisions: tuple[tuple[str, str], ...]
     # Processing items whose import made the source, re-pointed to the target.
     imported_items: tuple[str, ...]
+    # Research Project links to the source, re-pointed to the target.
+    project_links: tuple[str, ...] = field(default=())
     blocked: tuple[str, ...] = field(default=())
 
     @property
@@ -434,6 +440,7 @@ def prepare(scope: LibraryScope, source_id: str, target_id: str) -> MergePlan:
                        for (person, role), sides in roles.items()
                        if set(sides) == {False, True} and sides[False] != sides[True])
 
+    from backend.domain.projects import links as project_links
     from backend.domain.research import arguments
 
     citing = tuple(str(row["argument_id"]) for row in scope.execute(_CITING, pair))
@@ -480,6 +487,7 @@ def prepare(scope: LibraryScope, source_id: str, target_id: str) -> MergePlan:
         duplicate_decisions=tuple((str(row["low_id"]), str(row["high_id"]))
                                   for row in scope.execute(_DECISIONS, {"work_id": source_id})),
         imported_items=tuple(str(row["id"]) for row in scope.execute(_IMPORTED_ITEMS, {"work_id": source_id})),
+        project_links=project_links.source_links(scope, "work_id", source_id),
         blocked=blocked,
     )
 
@@ -518,6 +526,7 @@ def _plan_facts(plan: MergePlan) -> dict[str, Any]:
         "author_text": [plan.author_text.source, plan.author_text.target],
         "duplicate_decisions": [list(item) for item in plan.duplicate_decisions],
         "imported_items": list(plan.imported_items),
+        "project_links": list(plan.project_links),
         "blocked": list(plan.blocked),
     }
 
@@ -758,6 +767,7 @@ def _write(scope: LibraryScope, plan: MergePlan, outcome: Outcome) -> None:
     """
     from backend.domain.organization import folders, links, playlists
     from backend.domain.people import roles
+    from backend.domain.projects import links as project_links
     from backend.domain.research import arguments, reindex
     from backend.domain.search import refresh as search_refresh
     from backend.domain.works import metadata, notes
@@ -800,6 +810,8 @@ def _write(scope: LibraryScope, plan: MergePlan, outcome: Outcome) -> None:
         arguments.advance_sources(scope, sorted(plan.citing_arguments))
     if plan.imported_items:
         scope.execute(_MOVE_IMPORTS, pair)
+    if plan.project_links:
+        project_links.move_work(scope, source, target)
     if plan.duplicate_decisions:
         scope.execute(_DROP_DECISIONS, pair)
     folders.release_work(scope, source)

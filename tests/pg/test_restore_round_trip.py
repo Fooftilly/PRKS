@@ -21,6 +21,7 @@ from backend.domain.identity.library_scope import Capability, Isolation, library
 from backend.domain.maintenance import tables
 from backend.domain.objects import portraits, remote_images
 from backend.domain.processing import commands as processing
+from backend.domain.projects import commands as project_commands
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, NAMESPACE_PORTRAITS, NAMESPACES, StorageKey
 from tests.pg.test_annotations import HIGHLIGHT
 from tests.pg.test_objects_portraits import image
@@ -128,6 +129,18 @@ class EveryTableRoundTripTests(RestoreTestCase):
         base = argument_commands.create(lib.database, current_context(), name="Base", kind="argument", sources=[{"work_id": first, "manifestation_id": revision, "pages": "1"}], targets=[{"type": "position", "id": claim, "verdict_id": "supports"}])["id"]
         argument_commands.create(lib.database, current_context(), name="Reply", kind="argument", targets=[{"type": "argument", "id": base, "verdict_id": "opposes"}])
         annotation_commands.save(lib.database, current_context(), first, json.dumps([HIGHLIGHT]), base_set_revision=0)
+        # Research Projects: a question under a question, and a link to a Work.
+        project = project_commands.create(lib.database, current_context(), {"title": "Inquiry"},
+                                          test_key("POST /api/projects"))["id"]
+        question = project_commands.create_question(lib.database, current_context(), project, {"statement": "Why?"},
+                                                    test_key("POST /api/projects/{project_id}/questions"))
+        parent_id = question["questions"][0]["id"]
+        project_commands.create_question(lib.database, current_context(), project,
+                                         {"statement": "How?", "parent_question_id": parent_id},
+                                         test_key("POST /api/projects/{project_id}/questions"))
+        project_commands.add_link(lib.database, current_context(), project,
+                                  {"target": {"type": "work", "id": first}, "question_id": parent_id,
+                                   "role": "answer", "locator": "p. 2"})
         self.sql("INSERT INTO prks.asset_page_labels (library_id, asset_id, native_sha256, page_count, "
                  "native_ranges, custom_ranges, revision) "
                  "SELECT library_id, id, ingest_sha256, 12, %s::jsonb, %s::jsonb, 3 FROM prks.assets "
