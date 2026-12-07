@@ -14,6 +14,7 @@ import {
   ENRICHMENT_NOT_ADDED,
   NOTHING_SAVED,
   PDF_CREATED_WITH_OTHER_DETAILS,
+  PDF_KEPT,
   PDF_UNCONFIRMED,
   PEOPLE_STILL_SAVING,
   PERSON_GONE,
@@ -463,8 +464,17 @@ describe('saveNewFile', () => {
     const refused = recorder({ markCreated: () => (marked += 1) })
     fakeQueue(refused, (method) => (method === 'PATCH' ? Promise.resolve(json(400, { error: 'VALIDATION_ERROR', code: 'VALIDATION_ERROR', message: 'Invalid status_draft value.' })) : null))
     await saveNewFile(refused.deps)
-    expect(refused.status.at(-1)).toBe('Invalid status_draft value. Nothing was saved.')
+    expect(refused.status.at(-1)).toBe(`Invalid status_draft value. ${PDF_KEPT()}`)
     expect(refused.opened).toEqual([])
+    expect(marked).toBe(0)
+
+    // A refused upload stored nothing.
+    const tooBig = recorder({ markCreated: () => (marked += 1) })
+    fakeQueue(tooBig, (method, url) => (method === 'POST' && url === '/api/processing-items'
+      ? Promise.resolve(json(413, { error: 'PAYLOAD_TOO_LARGE', code: 'PAYLOAD_TOO_LARGE', message: 'The PDF is too large.' }))
+      : null))
+    await saveNewFile(tooBig.deps)
+    expect(tooBig.status.at(-1)).toBe('The PDF is too large. Nothing was saved.')
     expect(marked).toBe(0)
 
     // The import may have committed: cached Work lists must read again.
@@ -681,7 +691,7 @@ describe('saveNewFile', () => {
     await saveNewFile(twice.deps)
     expect(twice.requests.filter((req) => req.url.endsWith('/import'))).toHaveLength(2)
     expect(twice.opened).toEqual([])
-    expect(twice.status.at(-1)).toContain('Nothing was saved.')
+    expect(twice.status.at(-1)).toContain(PDF_KEPT())
   })
 
   it('uploads again under a fresh key when the queue no longer holds the PDF or its Work', async () => {

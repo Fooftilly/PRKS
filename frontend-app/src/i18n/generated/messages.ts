@@ -356,6 +356,7 @@ export interface MessageParams {
   'createForms.newFile.error.enrichmentNotAdded': never
   'createForms.newFile.error.notPdf': never
   'createForms.newFile.error.nothingSaved': never
+  'createForms.newFile.error.pdfKept': never
   'createForms.newFile.error.pdfNeedsConnection': never
   'createForms.newFile.error.pdfUnconfirmed': never
   'createForms.newFile.error.peopleStillSaving': never

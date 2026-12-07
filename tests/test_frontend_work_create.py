@@ -331,8 +331,9 @@ class FrontendWorkCreateTests(unittest.TestCase):
         save = _nf("save.ts")
         self.assertIn("Nothing was saved.", save)
         # A lost answer or a server error asks for another press, which resumes the same upload.
-        self.assertIn("refused ? deps.failureText(", save)
-        self.assertIn(": PDF_UNCONFIRMED()", save)
+        self.assertIn(": deps.failureText(reason)", save)
+        self.assertIn("pdfKeptAfter(error) ?", save)
+        self.assertIn("deps.setStatus(PDF_UNCONFIRMED())", save)
         # The create goes through the typed src/api service, never raw transport.
         self.assertNotIn("prksRequest", save)
         self.assertNotIn("prksRequest", _read(_NEW_FILE_FORM))

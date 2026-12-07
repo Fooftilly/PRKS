@@ -640,6 +640,7 @@ var prksI18nRuntime = (function() {
 					"badYoutubeUrl": "Enter a valid YouTube URL.",
 					"badDate": "Use dd/mm/yyyy.",
 					"nothingSaved": "Nothing was saved.",
+					"pdfKept": "The PDF stays in Files for Processing. Press Create File again, or import it from there.",
 					"personNotPicked": "Pick this person from the list or quick-create them, or clear the field.",
 					"personNotAdded": "That person could not be added, so the file was not created. Try adding them again, then create.",
 					"enrichmentNotAdded": "A tag or playlist could not be created, so the file was not created. Nothing was saved.",

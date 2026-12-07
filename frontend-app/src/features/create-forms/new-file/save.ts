@@ -2,7 +2,7 @@ import { t } from '../../../i18n'
 import type { DurableWorkFields, RoleLink, VideoMeta } from './runtime'
 import { FOLDER_GONE, FOLDER_NOT_PICKED } from './folder'
 import { PrksApiError } from '../../../api/http'
-import { PdfCreatedWithOtherDetails, type PdfUploadKeys } from '../../../api/works-create'
+import { PdfCreatedWithOtherDetails, pdfKeptAfter, type PdfUploadKeys } from '../../../api/works-create'
 import { processingErrorMessage, type ProcessingDraftFill } from '../../../api/processing-items'
 
 export type SourceKind = 'pdf' | 'video'
@@ -43,6 +43,7 @@ export const PDF_UNCONFIRMED = (): string => t('createForms.newFile.error.pdfUnc
 export const TAGS_STILL_SAVING = (): string => t('createForms.newFile.error.tagsStillSaving')
 export const PDF_NEEDS_CONNECTION = (): string => t('createForms.newFile.error.pdfNeedsConnection')
 export const PERSON_GONE = (): string => t('createForms.newFile.error.personGone')
+export const PDF_KEPT = (): string => t('createForms.newFile.error.pdfKept')
 export const PDF_CREATED_WITH_OTHER_DETAILS = (): string => t('createForms.newFile.error.createdWithOtherDetails')
 
 export interface NewFileDraft {
@@ -359,7 +360,12 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     // Each step repeats safely under this opening's upload key, so Create
     // pressed again finishes the same Work: a refusal says why, anything
     // else asks for that press.
-    deps.setStatus(refused ? deps.failureText(processingErrorMessage(error, t('createForms.newFile.createFailed'))) : PDF_UNCONFIRMED())
+    if (refused) {
+      const reason = processingErrorMessage(error, t('createForms.newFile.createFailed'))
+      deps.setStatus(pdfKeptAfter(error) ? `${/[.!?]$/.test(reason) ? reason : `${reason}.`} ${PDF_KEPT()}` : deps.failureText(reason))
+    } else {
+      deps.setStatus(PDF_UNCONFIRMED())
+    }
     const code = refused && error instanceof PrksApiError ? error.code : null
     if (code === 'FOLDER_NOT_FOUND') {
       deps.setFieldError('folder', FOLDER_GONE())

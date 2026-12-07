@@ -68,6 +68,13 @@ export function pdfUploadKeys(newKey: () => string): (opening: string, file: Fil
   }
 }
 
+const keptUploads = new WeakSet<PrksApiError>()
+
+/** The refusal came after the upload, so the PDF stays in Files for Processing. */
+export function pdfKeptAfter(error: unknown): boolean {
+  return error instanceof PrksApiError && keptUploads.has(error)
+}
+
 /** The queue imported the PDF from another draft than this press's: the Work lacks these details. */
 export class PdfCreatedWithOtherDetails extends Error {
   constructor(readonly workId: string) {
@@ -152,8 +159,10 @@ async function fill(item: ProcessingItem, keys: PdfUploadKeys, draft: Processing
  * uploaded, writes the draft again and gets the Work the first import made.
  */
 export async function createWorkFromPdf(file: File, keys: PdfUploadKeys, draft: ProcessingDraftFill): Promise<string> {
+  let uploaded = false
   try {
     let item = await upload(file, keys)
+    uploaded = true
     if (importedWork(item)) return await ours(item, keys, draft)
     for (let rewrites = 0; ; rewrites += 1) {
       const written = await fill(item, keys, draft)
@@ -170,6 +179,7 @@ export async function createWorkFromPdf(file: File, keys: PdfUploadKeys, draft: 
     }
   } catch (error) {
     noteFinalPrksTransportFailure(error)
+    if (uploaded && error instanceof PrksApiError) keptUploads.add(error)
     throw error
   }
 }
