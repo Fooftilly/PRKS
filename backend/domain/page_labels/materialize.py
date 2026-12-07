@@ -36,6 +36,7 @@ bytes survive; a kept source is never touched.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import shutil
@@ -147,21 +148,31 @@ def document_replaced(scope: LibraryScope, asset_id: str, *, kept: Optional[Nati
 
 
 # Labels are a function of the bytes, and each read costs a PDF child process:
-# every Work open asks for the native labels until a row holds them.
+# every Work open asks for the native labels until a row holds them. Reads
+# are keyed by the hash of the bytes parsed, never by the catalogue's.
 _READS: OrderedDict[str, tuple[int, list[PdfRule]]] = OrderedDict()
 _READS_LOCK = threading.Lock()
 MAX_CACHED_READS = 256
 MAX_CACHED_RULES = 1024
 
 
-def _read(storage: StorageBackend, key: StorageKey, sha256: str) -> tuple[int, list[PdfRule]]:
-    """``pdf_page_labels.read`` of the object at ``key``, whose bytes hash to ``sha256``."""
-    with _READS_LOCK:
-        found = _READS.get(sha256)
-        if found is not None:
-            _READS.move_to_end(sha256)
-            return found[0], list(found[1])
+def _sha256(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(IO_CHUNK_SIZE), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _read(storage: StorageBackend, key: StorageKey) -> tuple[int, list[PdfRule]]:
+    """``pdf_page_labels.read`` of the object at ``key``."""
     with readable_path(storage, key) as path:
+        sha256 = _sha256(path)
+        with _READS_LOCK:
+            found = _READS.get(sha256)
+            if found is not None:
+                _READS.move_to_end(sha256)
+                return found[0], list(found[1])
         found = pdf_page_labels.read(path)
     if len(found[1]) <= MAX_CACHED_RULES and all(len(rule[2]) <= rules.MAX_PREFIX_CHARS for rule in found[1]):
         with _READS_LOCK:
@@ -172,15 +183,15 @@ def _read(storage: StorageBackend, key: StorageKey, sha256: str) -> tuple[int, l
     return found[0], list(found[1])
 
 
-def read_upload(storage: StorageBackend, key: StorageKey, sha256: str) -> Native:
-    """``(page_count, ranges)`` of the uploaded PDF at ``key``, whose bytes hash to ``sha256``."""
-    page_count, found = _read(storage, key, sha256)
+def read_upload(storage: StorageBackend, key: StorageKey) -> Native:
+    """``(page_count, ranges)`` of the uploaded PDF at ``key``."""
+    page_count, found = _read(storage, key)
     return page_count, rules.from_pdf_rules(found, page_count)
 
 
 def read_native(storage: StorageBackend, asset: store.Asset) -> Native:
     """``(page_count, ranges)`` of the Asset's pristine bytes."""
-    return read_upload(storage, StorageKey(NAMESPACE_ASSET_OBJECTS, asset.pristine_locator), asset.pristine_sha256)
+    return read_upload(storage, StorageKey(NAMESPACE_ASSET_OBJECTS, asset.pristine_locator))
 
 
 def _store_native(scope: LibraryScope, asset: store.Asset, labels: Optional[store.Labels],
@@ -204,8 +215,7 @@ def refresh_native(scope: LibraryScope, seen: store.Asset, page_count: int, nati
 
 def _upload_rules(storage: StorageBackend, asset: store.Asset) -> list[PdfRule]:
     """The upload's own labels: what the working bytes hold while the user has set no mapping."""
-    page_count, found = _read(storage, StorageKey(NAMESPACE_ASSET_OBJECTS, asset.pristine_locator),
-                              asset.pristine_sha256)
+    page_count, found = _read(storage, StorageKey(NAMESPACE_ASSET_OBJECTS, asset.pristine_locator))
     return rules.in_force(found, page_count)
 
 
@@ -278,7 +288,7 @@ def _one_pass(command: Command, storage: StorageBackend, asset_id: str) -> Optio
     custom = labels.custom
     wanted = _upload_rules(storage, asset) if custom is None else rules.to_pdf_rules(rules.pdf_form(custom))
     working = StorageKey(NAMESPACE_ASSET_OBJECTS, asset.storage_locator)
-    page_count, found = _read(storage, working, asset.content_sha256)
+    page_count, found = _read(storage, working)
     if custom is None:
         held = rules.in_force(found, page_count) == wanted
     else:

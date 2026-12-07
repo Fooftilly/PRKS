@@ -93,11 +93,6 @@ class Asset:
         """
         return self.source_locator or self.storage_locator
 
-    @property
-    def pristine_sha256(self) -> str:
-        """The hash of the bytes at :attr:`pristine_locator`."""
-        return self.ingest_sha256 if self.source_locator else self.content_sha256
-
 
 @dataclass(frozen=True)
 class Labels:

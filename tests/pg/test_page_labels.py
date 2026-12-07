@@ -188,6 +188,21 @@ class ReadTests(PageLabelTestCase):
             self.read_labels(work_id)
         self.assertEqual(reads.call_count, 2)
 
+    def test_a_read_answers_for_the_bytes_stored_now(self) -> None:
+        from backend.storage.objects import ObjectNotFound
+
+        work_id = self.add(pdf(3, native((0, "r", "", 1)), text=uuid.uuid4().hex))
+        self.assertEqual(self.read_labels(work_id)["page_count"], 3)
+        key = StorageKey(NAMESPACE_ASSET_OBJECTS, self.asset(work_id)["storage_locator"])
+        with self.objects.local_path(key) as path:
+            os.chmod(path, 0o600)
+            with open(path, "wb") as handle:
+                handle.write(pdf(5, native((0, "A", "", 1)), text=uuid.uuid4().hex))
+            self.assertEqual(self.read_labels(work_id)["page_count"], 5)
+            os.remove(path)
+        with self.assertRaises(ObjectNotFound):
+            self.read_labels(work_id)
+
     def test_a_store_failure_is_not_reported_as_a_file_without_labels(self) -> None:
         from backend.storage.objects import StorageObjectError
 

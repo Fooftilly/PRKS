@@ -158,7 +158,7 @@ def replace_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work
 def _page_labels(storage: StorageBackend, written: ingest.IngestedPdf) -> Optional[page_labels.Native]:
     """The upload's page count and page labels; None when it cannot be read as a PDF."""
     try:
-        return page_labels.read_upload(storage, written.source.key, written.source.sha256)
+        return page_labels.read_upload(storage, written.source.key)
     except PageLabelsUnreadable:
         return None
 
