@@ -117,19 +117,32 @@ async function aRenameKeepsAWorkThatMovedAway() {
     assert.equal((await a.cache.getEntity('playlist', 'L')).value.title, 'New');
 }
 
-/* A Work read after the detail names another playlist, but a membership state
- * cached later names this one: the Work moved back. The rename MUST drop it. */
-async function aRenameDropsAMovedWorkWhoseMembershipNamesThePlaylist() {
-    readOrder.install();
-    const world = browser();
-    const [a, b] = [world.tab(), world.tab()];
-    await storeRead(a, 'playlist-state', 'L', playlistState(0, 0));
-    await storeRead(a, 'playlist', 'L', playlist('Old', ['W']));
-    await storeRead(b, 'work', 'W', work('W', 'L2'));
-    await storeRead(b, 'work-playlist-state', 'W', { work_id: 'W', playlist_id: 'L', revision: 3 });
-    const op = readOrder.operation({ payload: { field: 'title', value: 'New' } });
-    assert.equal(await a.offline.reconcilePlaylistField(renameAck, op), true);
-    assert.equal(await a.cache.getEntity('work', 'W'), null, 'the Work its membership contradicts goes');
+/* A Work read after the detail names another playlist. A membership state
+ * that disagrees with it and was stored after the Work's read means the Work
+ * moved since: the rename MUST drop it. A state stored before the Work's read
+ * MUST NOT veto it. */
+async function aRenameOrdersTheMembershipAgainstTheMovedWork() {
+    const cases = [
+        { name: 'a later state naming this playlist', state: 'L', stateFirst: false, kept: false },
+        { name: 'a later state naming a third playlist', state: 'L3', stateFirst: false, kept: false },
+        { name: 'a later state agreeing with the Work', state: 'L2', stateFirst: false, kept: true },
+        { name: 'an earlier state naming this playlist', state: 'L', stateFirst: true, kept: true },
+    ];
+    for (const c of cases) {
+        readOrder.install();
+        const world = browser();
+        const [a, b] = [world.tab(), world.tab()];
+        await storeRead(a, 'playlist-state', 'L', playlistState(0, 0));
+        await storeRead(a, 'playlist', 'L', playlist('Old', ['W']));
+        const membership = { work_id: 'W', playlist_id: c.state, revision: 3 };
+        if (c.stateFirst) await storeRead(b, 'work-playlist-state', 'W', membership);
+        await storeRead(b, 'work', 'W', work('W', 'L2'));
+        if (!c.stateFirst) await storeRead(b, 'work-playlist-state', 'W', membership);
+        const op = readOrder.operation({ payload: { field: 'title', value: 'New' } });
+        assert.equal(await a.offline.reconcilePlaylistField(renameAck, op), true, c.name);
+        const held = await a.cache.getEntity('work', 'W');
+        assert.equal(held ? held.value.playlist_id : null, c.kept ? 'L2' : null, c.name);
+    }
 }
 
 /* A Work read before the detail may have moved into this playlist since. The
@@ -259,7 +272,7 @@ async function main() {
     await aSupersededReorderDropsAnOlderDetail();
     await aRenameKeepsAWorkThatMovedAway();
     await aRenameDropsAWorkReadBeforeTheDetail();
-    await aRenameDropsAMovedWorkWhoseMembershipNamesThePlaylist();
+    await aRenameOrdersTheMembershipAgainstTheMovedWork();
     await aDeletionWithoutADetailClearsEveryMember();
     await aSupersededMetadataAckGivesRecentTheNewerValue();
     await aDelayedAckKeepsALaterWorkRead();
