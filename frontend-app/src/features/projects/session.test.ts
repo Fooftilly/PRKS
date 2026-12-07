@@ -247,7 +247,7 @@ describe('Research Projects session', () => {
     expect(moves()).toBe(1)
 
     readFails = false
-    await prksQueryClient().invalidateQueries({ queryKey: prksQueryKeys.projects.all() })
+    ;(el.querySelector('[data-prks-role="project-refresh-retry"]') as HTMLButtonElement).click()
     await flush()
     expect(el.querySelector('[data-prks-project-refresh-error]')).toBeNull()
     ;(el.querySelector('[data-prks-project-question="RQ-1"] [aria-label="Move up"]') as HTMLButtonElement).click()
