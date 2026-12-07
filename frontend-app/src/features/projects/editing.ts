@@ -46,6 +46,8 @@ export interface ProjectEditing {
    * its leave guard, so a draft outlives a merge or delete that removes the record.
    */
   recordEditor<T extends { open: boolean; busy: boolean }>(record: EditedRecord, spec: RecordEditorSpec<T>): T
+  /** Whether the record's editor is open; it stays readable while no instance is mounted. */
+  isOpen(record: EditedRecord): boolean
   /** Dirty drafts whose record is no longer in the Project. */
   strandedDrafts(): StrandedDraft[]
   /** Drops a stranded draft and its leave guard. */
@@ -259,6 +261,10 @@ export function projectEditing(
       editors.set(key, { record, state, dirty, describe: () => spec.describe(state), guard })
       scope.run(() => watch(dirty, () => guard.sync()))
       return state
+    },
+
+    isOpen(record) {
+      return editors.get(`${record.kind}:${record.id}`)?.state.open ?? false
     },
 
     strandedDrafts() {

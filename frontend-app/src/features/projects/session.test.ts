@@ -253,6 +253,52 @@ describe('Research Projects session', () => {
     expect(listeners).toEqual([])
   })
 
+  it('closes an overview editor whose save finished while the page was offline', async () => {
+    let served = detail(4)
+    let answer: () => void = () => {}
+    fakeServer({
+      'GET /api/projects/RP-1': () => ({ status: 200, body: served }),
+      'PATCH /api/projects/RP-1': () => ({ status: 200, body: served }),
+    })
+    const realFetch = window.fetch
+    vi.stubGlobal('fetch', vi.fn((url: string, init: RequestInit = {}) => (init.method === 'PATCH'
+      ? new Promise<Response>((resolve) => {
+        answer = () => {
+          served = detail(5, 'Later style')
+          void realFetch(url, init).then(resolve)
+        }
+      })
+      : realFetch(url, init))))
+    let state = 'online'
+    const listeners: ((next: string) => void)[] = []
+    window.prksOfflineRuntimeState = () => state
+    window.prksOfflineRuntimeSubscribe = (listener) => {
+      listeners.push(listener)
+      return () => listeners.splice(listeners.indexOf(listener), 1)
+    }
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    ;(el.querySelector('#prks-project-overview-edit') as HTMLButtonElement).click()
+    await flush()
+    const title = el.querySelector('[data-project-editor=overview] [data-field=title]') as HTMLInputElement
+    title.value = 'Later style'
+    title.dispatchEvent(new Event('input'))
+    ;(el.querySelector('[data-project-editor=overview]') as HTMLFormElement).dispatchEvent(new Event('submit'))
+    await flush()
+
+    state = 'offline'
+    listeners.forEach((listener) => listener(state))
+    await flush()
+    answer()
+    await flush()
+    state = 'online'
+    listeners.forEach((listener) => listener(state))
+    await flush()
+    expect(el.querySelector('[data-project-editor=overview]')).toBeNull()
+    expect(el.querySelector('.prks-page-title')?.textContent).toContain('Later style')
+  })
+
   it('does not present a detail request without a Project id', async () => {
     fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: detail(4) }) })
     registerProjectsBridge(window)

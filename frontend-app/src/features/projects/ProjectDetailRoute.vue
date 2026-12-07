@@ -38,6 +38,13 @@ const addStatus = ref<EditStatus | null>(null)
 const editing = projectEditing(() => project.value as ProjectDetail, reads, props.intents)
 provide(projectEditingKey, editing)
 onBeforeUnmount(() => editing.close())
+// A save can finish while the editor is unmounted offline, so its `done` event never arrives.
+watch(
+  () => editing.isOpen({ kind: 'project', id: props.projectId }),
+  (open, was) => {
+    if (was && !open) editingOverview.value = false
+  },
+)
 
 const forest = computed(() => (project.value ? questionForest(project.value) : { questions: [], openProblems: [] }))
 const questionIds = computed(() => forest.value.questions.map((node) => node.question.id))
