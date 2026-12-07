@@ -1371,8 +1371,8 @@ class FrontendFoldersOfflineTests(unittest.TestCase):
         self.assertNotIn("prksOfflineBrowseFetch(", body)
         self.assertNotIn("prksOfflineWorksBrowseFetch(", body)
         self.assertIn("prksPeekCachedBrowseList", body)
-        self.assertIn("recent:index", body)
-        self.assertIn("works-browse:index", body)
+        self.assertIn("prksPeekCachedBrowseList('recent')", body)
+        self.assertIn("prksPeekCachedBrowseList('works-browse')", body)
 
     def test_work_folder_card_does_not_fetch_the_catalog_offline(self):
         folders = _read(os.path.join(_FRONTEND, "js", "components", "folders.js"))
