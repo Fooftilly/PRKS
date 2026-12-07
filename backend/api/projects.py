@@ -3,7 +3,8 @@
 ``/api/projects`` (the catalog, create), ``/api/projects/{id}`` (detail,
 edit, delete), its questions and links, and
 ``/api/projects/references?type=&id=`` (the Projects that refer to one
-record). Every write answers the Project's whole detail. The wire shapes are
+record) and ``/api/projects/graph`` (the Projects layer of the Research
+Graph). Every write answers the Project's whole detail. The wire shapes are
 ``backend/api_contract/projects.py``; a ``ProjectError`` is its own status
 with the common envelope. Creates are keyed; edits name the revision they
 opened on; link adds are idempotent by the link's identity.
@@ -28,6 +29,7 @@ from backend.api_contract.projects import (
     ProjectCreateRequest,
     ProjectDeleted,
     ProjectDetail,
+    ProjectGraphLayer,
     ProjectQuestion,
     ProjectReference,
     ProjectSummary,
@@ -36,7 +38,9 @@ from backend.api_contract.projects import (
     QuestionOrderRequest,
     QuestionUpdateRequest,
 )
+from backend.api_contract.research import GraphTooLarge
 from backend.domain.projects.rules import TARGET_TYPES, ProjectError
+from backend.domain.research.research_graph import GraphTooLargeError
 from backend.web.http import Request, Response, json_response
 from backend.web.routing import Outcome, route
 
@@ -82,6 +86,18 @@ def references(req: Request) -> Response:
             message="type and id are required.", code="invalid_request"))
     found = commands.references(*req.actor, target_type, target_id)
     return json_response(req, 200, dump_response(ProjectReference, found))
+
+
+def graph_layer(req: Request) -> Response:
+    from backend.domain.projects import commands
+
+    try:
+        found = commands.graph_layer(*req.actor)
+    except GraphTooLargeError as e:
+        return json_response(req, e.http_status, {
+            "error": str(e), "code": e.code,
+            "node_count": e.extra.get("node_count", 0), "edge_count": e.extra.get("edge_count", 0)})
+    return json_response(req, 200, found)
 
 
 def create(req: Request) -> Response:
@@ -239,6 +255,10 @@ ROUTES = (
          400: error("`type` is missing or not a link target type, or `id` is missing or empty.")},
         params=(Param("type", required=True, schema={"type": "string", "enum": list(TARGET_TYPES)}),
                 Param("id", required=True)))),
+    route("GET", "/api/projects/graph", graph_layer, contract=Operation(
+        "getProjectGraphLayer", "The Research Projects layer of the Research Graph", _TAG,
+        {200: ok(ProjectGraphLayer, "Every Project, the records its links name, and one edge per pair."),
+         413: ok(GraphTooLarge, "Past the node or edge bound (graph_too_large), with the counts.")})),
     route("GET", _ID, detail, contract=Operation(
         "getProject", "Read one Research Project", _TAG,
         {200: ok(ProjectDetail, "The Research Project with its questions and links."), 404: _NOT_FOUND})),

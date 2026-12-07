@@ -7338,6 +7338,51 @@
         ]
       }
     },
+    "/api/projects/graph": {
+      "get": {
+        "operationId": "getProjectGraphLayer",
+        "summary": "The Research Projects layer of the Research Graph",
+        "tags": [
+          "projects"
+        ],
+        "responses": {
+          "200": {
+            "description": "Every Project, the records its links name, and one edge per pair.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectGraphLayer"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "413": {
+            "description": "Past the node or edge bound (graph_too_large), with the counts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphTooLarge"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/projects/references": {
       "get": {
         "operationId": "listProjectReferences",
@@ -23830,6 +23875,174 @@
           "updated_at",
           "questions",
           "links"
+        ],
+        "type": "object"
+      },
+      "ProjectGraphEdge": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "``project_link:<source>><target>``.",
+            "title": "Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "project_link",
+            "title": "Type",
+            "type": "string"
+          },
+          "source": {
+            "description": "The Project's node.",
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "description": "The linked record's node.",
+            "title": "Target",
+            "type": "string"
+          },
+          "roles": {
+            "description": "The distinct roles of the Project's links to the record.",
+            "items": {
+              "enum": [
+                "related",
+                "supports",
+                "contrary",
+                "answer"
+              ],
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "count": {
+            "description": "The number of those links.",
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "source",
+          "target",
+          "roles",
+          "count"
+        ],
+        "type": "object"
+      },
+      "ProjectGraphLayer": {
+        "additionalProperties": false,
+        "description": "``GET /api/projects/graph``: every Project, the records its links name, and one edge per pair.",
+        "properties": {
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectGraphNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectGraphEdge"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ProjectGraphMeta"
+          }
+        },
+        "required": [
+          "nodes",
+          "edges",
+          "meta"
+        ],
+        "type": "object"
+      },
+      "ProjectGraphMeta": {
+        "additionalProperties": false,
+        "properties": {
+          "node_count": {
+            "title": "Node Count",
+            "type": "integer"
+          },
+          "edge_count": {
+            "title": "Edge Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "node_count",
+          "edge_count"
+        ],
+        "type": "object"
+      },
+      "ProjectGraphNode": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "``<type>:<record id>``.",
+            "title": "Id",
+            "type": "string"
+          },
+          "record_id": {
+            "title": "Record Id",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "project",
+              "work",
+              "person",
+              "concept",
+              "position",
+              "argument"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "route": {
+            "description": "The record's app route, ``#/<plural>/<id>``.",
+            "title": "Route",
+            "type": "string"
+          },
+          "state": {
+            "description": "A Project's state.",
+            "enum": [
+              "active",
+              "paused",
+              "completed",
+              "archived"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "kind": {
+            "description": "An Argument's kind.",
+            "enum": [
+              "argument",
+              "stance"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "doc_type": {
+            "description": "A Work's document type, when it has one.",
+            "title": "Doc Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "record_id",
+          "type",
+          "label",
+          "route"
         ],
         "type": "object"
       },
