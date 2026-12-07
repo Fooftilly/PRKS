@@ -9,7 +9,6 @@ a ported ``tests/test_server_api.py`` case reads like the route it checks.
 
 from __future__ import annotations
 
-import base64
 import http.client
 import json
 import os
@@ -27,7 +26,6 @@ from backend.storage.objects import LocalFilesystemStorage
 from tests.narrowing import require
 from tests.pg.http_fixtures import HttpAuthTestCase, Response
 from tests.pg.jobs_fixtures import LEASE
-from tests.pg.test_search_text import pdf_bytes
 
 
 class ServerApiTestCase(HttpAuthTestCase):
@@ -101,9 +99,6 @@ class ServerApiTestCase(HttpAuthTestCase):
 
     def create_work(self, title: str, **fields: Any) -> dict[str, Any]:
         return self.ok(self.send("POST", "/api/works", {"title": title, **fields}))
-
-    def upload_fields(self, text: str, name: str) -> dict[str, str]:
-        return {"file_b64": base64.b64encode(pdf_bytes(text)).decode("ascii"), "file_name": name}
 
     def stored_name(self, file_path: str) -> str:
         """The storage key a Work's content URL reads (#1427); fails for any other spelling."""

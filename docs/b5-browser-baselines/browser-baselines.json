@@ -716,7 +716,7 @@
   },
   "schema": "prks-b5-browser-baselines/v3",
   "seed": {
-    "procedure": "POST synthetic folders/works/persons/concepts/positions; tiny PyMuPDF bytes via file_b64",
+    "procedure": "POST synthetic folders/works/persons/concepts/positions; tiny PyMuPDF bytes via Files for Processing",
     "script": "scripts/b5_browser_baselines.py"
   },
   "serverDiagnostics": {
