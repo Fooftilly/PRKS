@@ -133,6 +133,27 @@ describe('mergeEmergencyEntries', () => {
     expect(applied.sort()).toEqual(['p-a', 'p-b', 'p-c'])
   })
 
+  it('skips a page that took its lock while an earlier key was merging', async () => {
+    const storage = memoryStorage()
+    for (const page of ['p-a', 'p-b']) writeEmergency(storage, emergencyKeyOf(TEST_NAMES, page), payload(page))
+    const locked = new Set<string>()
+    const applied: string[] = []
+    const store: Pick<RecoveryStore, 'applyEmergencyEntry'> = {
+      applyEmergencyEntry: async (p) => {
+        applied.push(p.pageInstanceId)
+        locked.add('p-b')
+        return 'written'
+      },
+    }
+    await mergeEmergencyEntries({
+      storage, names: TEST_NAMES, store, pageInstanceId: 'p-me',
+      isPageAlive: async () => false,
+      holdsPageLock: async (id) => locked.has(id),
+    })
+    expect(applied).toEqual(['p-a'])
+    expect(storage.map.has(emergencyKeyOf(TEST_NAMES, 'p-b'))).toBe(true)
+  })
+
   it('on a re-scan, merges only a definite dead page that had settled its claim', async () => {
     const storage = memoryStorage()
     for (const page of ['p-unknown', 'p-dead', 'p-unsettled']) writeEmergency(storage, emergencyKeyOf(TEST_NAMES, page), payload(page))

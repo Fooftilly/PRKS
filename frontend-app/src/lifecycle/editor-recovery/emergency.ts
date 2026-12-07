@@ -169,6 +169,8 @@ export interface MergeEnv {
   /** This page; its own key is never merged. */
   pageInstanceId: string
   isPageAlive(pageInstanceId: string): Promise<boolean | null>
+  /** Cheap re-check, right before a merge, for a page that took its lock after its liveness check. */
+  holdsPageLock?(pageInstanceId: string): Promise<boolean>
   /**
    * Startup (false): a page whose liveness cannot be established (null) is
    * treated as dead, since such a key is almost always a previous load's.
@@ -260,7 +262,9 @@ export async function mergeEmergencyEntries(env: MergeEnv): Promise<MergeReport[
   const verdicts = await Promise.all(keys.map((stored) => mergeable(env, stored)))
   const reports: MergeReport[] = []
   for (const [i, stored] of keys.entries()) {
-    if (verdicts[i]) reports.push(await mergeKey(env, stored, stored.payload as EmergencyPayload))
+    if (!verdicts[i]) continue
+    if (env.holdsPageLock && (await env.holdsPageLock(stored.pageInstanceId))) continue
+    reports.push(await mergeKey(env, stored, stored.payload as EmergencyPayload))
   }
   return reports
 }
