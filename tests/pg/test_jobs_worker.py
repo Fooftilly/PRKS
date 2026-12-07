@@ -122,7 +122,9 @@ class WakeupTests(WorkerTestCase):
         failing = self.enqueue_instance(kind="test.fail", max_attempts=1)
         worker = self.start_worker()
         wait_until(lambda: self.state(failing) == "failed", "the failing job")  # type: ignore[arg-type]
+        # The worker counts an outcome after it commits the job's state.
         wait_until(lambda: worker.stats.snapshot()["succeeded"] == 3, "three successes")
+        wait_until(lambda: worker.stats.snapshot()["failed"] == 1, "the failure to be counted")
         stats = worker.stats.snapshot()
         self.assertEqual((stats["claimed"], stats["failed"], stats["lost"]), (4, 1, 0))
 
