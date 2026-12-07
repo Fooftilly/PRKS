@@ -9,6 +9,7 @@ free of them, and the report compares master runs only.
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 from collections.abc import Iterable, Mapping
@@ -27,24 +28,30 @@ def _top(seconds: Mapping[str, float] | None, limit: int = TOP) -> list[list[Any
 
 
 def record(suite: str, *, tests: int, seconds: float, modules: Mapping[str, float] | None = None,
-           cases: Mapping[str, float] | None = None, shard: str | None = None) -> dict[str, Any]:
+           cases: Mapping[str, float] | None = None, shard: str | None = None,
+           config: Iterable[str] = ()) -> dict[str, Any]:
     found: dict[str, Any] = {"schema": SCHEMA, "suite": suite, "tests": int(tests), "seconds": round(float(seconds), 2),
                              "modules": _top(modules), "cases": _top(cases)}
     if shard:
         found["shard"] = shard
+    if config:
+        found["config"] = sorted(str(item)[:40] for item in config)
     return found
 
 
 def enabled(environ: Mapping[str, str] = os.environ) -> bool:
-    return environ.get("GITHUB_ACTIONS") == "true" and environ.get("GITHUB_EVENT_NAME") != "pull_request"
+    return (environ.get("GITHUB_ACTIONS") == "true" and environ.get("GITHUB_EVENT_NAME") != "pull_request"
+            and environ.get("GITHUB_REF") == "refs/heads/master")
 
 
 def emit(suite: str, *, tests: int, seconds: float, modules: Mapping[str, float] | None = None,
-         cases: Mapping[str, float] | None = None, shard: str | None = None,
+         cases: Mapping[str, float] | None = None, shard: str | None = None, config: Iterable[str] = (),
          stream: TextIO | None = None, environ: Mapping[str, str] = os.environ) -> None:
+    """Write the record; ``config`` names non-default run options, which keep the run out of comparisons."""
     if not enabled(environ):
         return
-    text = json.dumps(record(suite, tests=tests, seconds=seconds, modules=modules, cases=cases, shard=shard),
+    text = json.dumps(record(suite, tests=tests, seconds=seconds, modules=modules, cases=cases, shard=shard,
+                             config=config),
                       separators=(",", ":"), sort_keys=True)
     # Workflow command data escapes: a record holds no newline, but a test name could.
     text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
@@ -77,12 +84,15 @@ def parse(annotations: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
             if data.get("schema") != SCHEMA or not isinstance(data.get("suite"), str):
                 continue
             tests, seconds = int(data["tests"]), float(data["seconds"])
-            if tests < 0 or seconds < 0:
+            if tests < 0 or seconds < 0 or not math.isfinite(seconds):
                 continue
             rows = {key: [(str(name), float(value)) for name, value in data.get(key) or []]
                     for key in ("modules", "cases")}
-        except (ValueError, TypeError, KeyError, AttributeError):
+            if not all(math.isfinite(value) for row in rows.values() for _, value in row):
+                continue
+            config = [str(item)[:40] for item in data.get("config") or []]
+        except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
             continue
         found.append({"suite": data["suite"][:40], "tests": tests, "seconds": seconds,
-                      "shard": str(data.get("shard") or "")[:10], **rows})
+                      "shard": str(data.get("shard") or "")[:10], "config": config, **rows})
     return found

@@ -156,7 +156,7 @@ class KindTests(unittest.TestCase):
 
 
 class TimingRecordTests(unittest.TestCase):
-    ENV = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch"}
+    ENV = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/master"}
 
     def test_a_record_round_trips_through_an_annotation(self):
         out = io.StringIO()
@@ -170,8 +170,10 @@ class TimingRecordTests(unittest.TestCase):
         self.assertEqual((parsed["suite"], parsed["tests"], parsed["seconds"], parsed["shard"]), ("pg", 12, 3.46, "2/4"))
         self.assertEqual(parsed["cases"], [("tests.pg.test_a.C.test_%\n", 1.5)])
 
-    def test_pull_requests_and_local_runs_write_nothing(self):
-        for environ in ({}, {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "pull_request"}):
+    def test_pull_requests_branches_and_local_runs_write_nothing(self):
+        for environ in ({}, {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "pull_request"},
+                        {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch",
+                         "GITHUB_REF": "refs/heads/feature"}):
             out = io.StringIO()
             timing_record.emit("unit", tests=1, seconds=1, stream=out, environ=environ)
             self.assertEqual(out.getvalue(), "")
@@ -183,6 +185,19 @@ class TimingRecordTests(unittest.TestCase):
                 {"title": timing_record.TITLE, "message": json.dumps({**json.loads(good["message"]), "tests": -1})},
                 good]
         self.assertEqual(len(timing_record.parse(rows)), 1)
+
+    def test_non_finite_numbers_are_left_out(self):
+        for tests, seconds in (("1e309", 1), (1, "Infinity"), (1, "NaN")):
+            message = '{"schema":"%s","suite":"e2e","tests":%s,"seconds":%s}' % (timing_record.SCHEMA, tests, seconds)
+            with self.subTest(tests=tests, seconds=seconds):
+                self.assertEqual(timing_record.parse([{"title": timing_record.TITLE, "message": message}]), [])
+
+    def test_a_record_names_non_default_options(self):
+        out = io.StringIO()
+        timing_record.emit("e2e", tests=1, seconds=1, config=("profile",), stream=out, environ=self.ENV)
+        message = out.getvalue().split("::", 2)[2].strip()
+        (parsed,) = timing_record.parse([{"title": timing_record.TITLE, "message": message}])
+        self.assertEqual(parsed["config"], ["profile"])
 
     def test_modules_come_from_test_ids(self):
         self.assertEqual(timing_record.by_module({"tests.e2e.test_a.C.test_x": 1, "tests.e2e.test_a.C.test_y": 2,
@@ -200,14 +215,14 @@ class TimingRecordTests(unittest.TestCase):
             run = lambda *args: subprocess.run(  # noqa: E731
                 [sys.executable, "-m", "scripts.ci.timed_unittest", *args], cwd=ROOT, capture_output=True,
                 text=True, env={"PYTHONPATH": f"{ROOT}:{tmp}", "GITHUB_ACTIONS": "true",
-                                "GITHUB_EVENT_NAME": "schedule", "PATH": "/usr/bin:/bin"}).returncode
+                                "GITHUB_EVENT_NAME": "schedule", "GITHUB_REF": "refs/heads/master", "PATH": "/usr/bin:/bin"}).returncode
             self.assertEqual(run("test_pass"), 0)
             self.assertEqual(run("test_fail"), 1)
             self.assertEqual(run("discover", "-s", tmp, "-p", "nothing_*.py"), 5)
             out = subprocess.run([sys.executable, "-m", "scripts.ci.timed_unittest", "-v", "test_pass"], cwd=ROOT,
                                  capture_output=True, text=True,
                                  env={"PYTHONPATH": f"{ROOT}:{tmp}", "GITHUB_ACTIONS": "true",
-                                      "GITHUB_EVENT_NAME": "schedule", "PATH": "/usr/bin:/bin"})
+                                      "GITHUB_EVENT_NAME": "schedule", "GITHUB_REF": "refs/heads/master", "PATH": "/usr/bin:/bin"})
             self.assertIn("test_ok (test_pass.T.test_ok) ... ok", out.stderr)
             self.assertIn('"suite":"pg"', out.stdout)
             self.assertIn('"tests":1', out.stdout)
@@ -216,6 +231,52 @@ class TimingRecordTests(unittest.TestCase):
         script = (ROOT / "scripts" / "test-postgres").read_text()
         self.assertNotIn("-m unittest", script)
         self.assertEqual(script.count("-m scripts.ci.timed_unittest"), 3)
+
+
+def _timed(run_id: int, *, attempt: int = 1, shards: tuple[float, ...] = (1.0, 1.0), config: tuple[str, ...] = (),
+           records: bool = True, setup: float = 10) -> ci_timing.RunTiming:
+    run = dict(_master(run_id, 24), run_attempt=attempt)
+    jobs = [dict(job, run_attempt=attempt) for job in _e2e_jobs(run_id, NOW, work=300, shards=shards, setup=setup)]
+    timed = ci_timing.run_timing("e2e-gate.yml", run, jobs, kind="full", master=True)
+    message = json.dumps(timing_record.record("e2e", tests=400, seconds=300, config=config))
+    found = timing_record.parse([{"title": timing_record.TITLE, "message": message}] * len(shards)) if records else []
+    return ci_timing.with_records(timed, found)
+
+
+class ComparableTests(unittest.TestCase):
+    def test_only_first_attempts_with_the_usual_shards_and_options_compare(self):
+        usual = [_timed(1), _timed(2), _timed(3)]
+        rerun = _timed(4, attempt=2)
+        wider = _timed(5, shards=(1.0, 1.0, 1.0))
+        profiled = _timed(6, config=("profile",))
+        chosen = ci_timing.comparable([*usual, rerun, wider, profiled])
+        self.assertEqual([timed.run_id for timed in chosen], [1, 2, 3])
+
+    def test_a_suite_is_judged_by_the_control_of_its_own_runs(self):
+        runs = [_timed(1, setup=100), _timed(2, setup=100), _timed(3, setup=300, records=False),
+                _timed(4, setup=300, records=False)]
+        samples = ci_timing.collect(runs)
+        self.assertEqual(samples["e2e-gate.yml:suite:e2e:control"], [runs[0].control, runs[1].control])
+        self.assertLess(runs[0].control, runs[2].control)
+        self.assertEqual(len(samples["e2e-gate.yml:control"]), 4)
+
+    def test_a_short_or_noisy_week_leaves_a_gap_in_the_drift_history(self):
+        stat = perf_signal.Stat(1, 101.0, 0.0)
+        state = ci_timing.next_state({"m:work": [100.0]}, {"m:work": stat},
+                                     {}, {"m:work": perf_signal.Assessment(perf_signal.INSUFFICIENT)})
+        self.assertEqual(state["h"]["m:work"], [100.0, None])
+        history, _ = ci_timing.read_state(state)
+        self.assertEqual(history["m:work"], [100.0, None])
+
+
+class EscapeTests(unittest.TestCase):
+    def test_only_a_failed_full_packaged_run_is_an_escape(self):
+        def timed(run_id: int, scope: str) -> ci_timing.RunTiming:
+            run = dict(_master(run_id, 24), conclusion="failure")
+            return ci_timing.run_timing(report.CLASSIC, run, [], kind="failed", master=True, scope=scope)
+
+        master = [timed(1, "full"), timed(2, "smoke")]
+        self.assertEqual(report.smoke_escapes(report.CLASSIC, master, {1: "regression", 2: "regression"}), (1,))
 
 
 class ReferenceTests(unittest.TestCase):
@@ -328,12 +389,42 @@ class ReportFlowTests(unittest.TestCase):
         self._report(2)
         body = self._sticky()
         self.assertIn("unverified (missing)", body)
-        self.assertIn("Not measured this week", body)
+        self.assertIn("No verdict this week", body)
         self.assertIn("| e2e-gate.yml | 0 | missing |", body)
         self.assertEqual(self._notices(), [])
         # The suspicion was kept, not cleared: the next bad week confirms it.
         self._week(3, work=450)
         self.assertEqual(len(self._notices()), 1)
+
+    def test_a_second_report_for_the_same_week_advances_nothing(self):
+        self._week(0, work=300)
+        self._week(1, work=450)
+        self.assertIn("suspected (regressed)", self._sticky())
+        self._week(1, work=450)
+        self.assertIn("suspected (regressed)", self._sticky())
+        self.assertEqual(self._notices(), [])
+        self._week(2, work=450)
+        self.assertIn("confirmed (regressed)", self._sticky())
+        self._week(2, work=450)
+        self.assertEqual(len(self._notices()), 1)
+
+    def test_a_run_with_a_missing_shard_record_is_not_judged_by_its_suite(self):
+        self._week(0, work=300)
+        self.gh.week(NOW + timedelta(days=7), first_id=110, work=300)
+        for run_id in (110, 111, 112):
+            self.gh.annotations[run_id * 10 + 2] = []
+        self._report(1)
+        body = self._sticky()
+        self.assertIn("3 test jobs without a timing record", body)
+        state = report.ci_state(body)
+        assert state is not None
+        self.assertEqual(state["perf"]["h"]["e2e-gate.yml:suite:e2e:ms_per_test"][-1], None)
+
+    def test_the_reference_note_is_shown(self):
+        data = json.loads(self.reference.read_text())
+        self.reference.write_text(json.dumps(dict(data, note="provisional")))
+        self._week(0, work=300)
+        self.assertIn("(provisional)", self._sticky())
 
     def test_test_jobs_without_a_record_are_reported_missing(self):
         self._week(0, work=300, records=False)

@@ -1000,11 +1000,16 @@ def workflow_cost(client: Client, workflow: str, repo: str, since: datetime) -> 
             if run.get("event") == "pull_request" and jobs.read(run):
                 review += ci_timing.review_attempts(workflow, run, jobs(run))
                 review_runs += 1
-    escapes = tuple(timed.run_id for timed in timing.master
-                    if workflow == CLASSIC and timed.kind == "failed"
-                    and classes.get(timed.run_id) in ("regression", "failed"))
+    escapes = smoke_escapes(workflow, timing.master, classes)
     return WorkflowCost(workflow, counts, measured_runs, minutes, weekly, regressing, capped, timing, review,
                         review_runs, escapes)
+
+
+def smoke_escapes(workflow: str, master: list[ci_timing.RunTiming], classes: dict[int, str]) -> tuple[int, ...]:
+    """Master packaged runs that ran every packaged test and failed: what the PR smoke set may have missed."""
+    return tuple(timed.run_id for timed in master
+                 if workflow == CLASSIC and timed.kind == "failed" and timed.scope == "full"
+                 and classes.get(timed.run_id) in ("regression", "failed"))
 
 
 def _run_timing(workflow: str, repo: str, run: dict[str, Any], jobs: Jobs) -> ci_timing.RunTiming | None:
@@ -1014,7 +1019,7 @@ def _run_timing(workflow: str, repo: str, run: dict[str, Any], jobs: Jobs) -> ci
     except ApiError:
         return None
     kind = ci_timing.execution_kind(workflow, run, listed, scope)
-    return ci_timing.run_timing(workflow, run, listed, kind=kind, master=on_master(run, repo))
+    return ci_timing.run_timing(workflow, run, listed, kind=kind, master=on_master(run, repo), scope=scope)
 
 
 def _records(client: Client, timed: ci_timing.RunTiming, listed: list[dict[str, Any]],
@@ -1063,7 +1068,9 @@ def master_week(client: Client, workflow: str, repo: str, completed: list[dict[s
         if timed.run_id not in chosen:
             continue
         records, missing, spent = _records(client, timed, jobs({"id": timed.run_id}), budget)
-        timing.master[index] = ci_timing.with_records(timed, records)
+        # A partial set would judge a suite by the shards that happened to be read.
+        if not missing and not spent:
+            timing.master[index] = ci_timing.with_records(timed, records)
         timing.missing_records += missing
         if spent:
             timing.notes.append("timing record read budget spent")
@@ -1243,13 +1250,20 @@ class PerfPart:
 
 
 def perf_part(costs: list[WorkflowCost], previous: dict[str, Any] | None,
-              reference: dict[str, perf_signal.Stat], reference_meta: dict[str, Any]) -> PerfPart:
-    """Judge the week's master full runs against the accepted reference; a regression notifies once, confirmed."""
+              reference: dict[str, perf_signal.Stat], reference_meta: dict[str, Any], period: str = "") -> PerfPart:
+    """Judge the week's master full runs against the accepted reference; a regression notifies once, confirmed.
+
+    ``period`` names the report's week: a second report for the same week
+    starts from the state before that week, and notifies nothing the first one did.
+    """
     weeks = [cost.timing for cost in costs if cost.timing is not None]
-    history, counts = ci_timing.read_state((previous or {}).get("perf"))
+    stored = (previous or {}).get("perf")
+    history, before = ci_timing.read_state(stored, period)
+    _, published = ci_timing.read_state(stored)
     samples = ci_timing.collect(timed for week in weeks for timed in ci_timing.comparable(week.master))
     verdicts = ci_timing.assess_week(samples, reference, history)
-    counts, findings = perf_signal.advance(counts, verdicts.assessments)
+    counts, findings = perf_signal.advance(before, verdicts.assessments)
+    repeat = bool(period) and (stored or {}).get("p") == period
     attempts = [attempt for cost in costs for attempt in cost.review]
     review = review_gate.summarize_attempts(attempts) if attempts else None
     runs = {cost.workflow: sum(cost.counts.values()) for cost in costs}
@@ -1257,17 +1271,19 @@ def perf_part(costs: list[WorkflowCost], previous: dict[str, Any] | None,
     lines = ci_timing.render(weeks, verdicts, findings, reference, reference_meta, runs, review,
                              sum(cost.review_runs for cost in costs), escapes)
     unmeasured = sorted(metric for metric, verdict in verdicts.assessments.items()
-                        if verdict.status in (perf_signal.MISSING, perf_signal.INSUFFICIENT))
+                        if verdict.status in (perf_signal.MISSING, perf_signal.INSUFFICIENT, perf_signal.NO_BASELINE))
     if unmeasured:
-        lines += ["", f"Not measured this week ({len(unmeasured)} metrics): "
+        lines += ["", f"No verdict this week: missing, too few samples or no reference ({len(unmeasured)} metrics): "
                   + ", ".join(f"`{metric}`" for metric in unmeasured[:12])
                   + (" …" if len(unmeasured) > 12 else "") + "."]
     notices = [(f"perf:{finding.metric}",
                 f"| confirmed slowdown | {finding.metric} | "
                 f"{'-' if finding.assessment.ratio is None else f'{finding.assessment.ratio - 1:+.0%}'} | "
                 f"band {'-' if finding.assessment.band is None else f'±{finding.assessment.band:.0%}'} |")
-               for finding in perf_signal.notices(findings)]
-    return PerfPart(lines, ci_timing.next_state(history, verdicts.current, counts), notices)
+               for finding in perf_signal.notices(findings)
+               if not (repeat and published.get(finding.metric, 0) >= perf_signal.CONFIRM_AFTER)]
+    return PerfPart(lines, ci_timing.next_state(history, verdicts.current, counts, verdicts.assessments,
+                                                period=period, before=before), notices)
 
 
 def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: dict[str, Any] | None,
@@ -1436,7 +1452,8 @@ def report_ci(client: ArtifactClient, run_url: str, server: str, repo: str, *, d
     sticky = next((c for c in ours if str(c.get("body", "")).startswith(_CI_MARKER)), None)
     previous = ci_state(sticky["body"]) if sticky else None
     reference, reference_meta = ci_timing.load_reference(reference_path)
-    perf = perf_part(costs, previous, reference, reference_meta)
+    week = (now or datetime.now(UTC)).isocalendar()
+    perf = perf_part(costs, previous, reference, reference_meta, f"{week.year}-W{week.week:02d}")
     body, notices = ci_comment(costs, reads, previous, run_url, since, key, perf)
     notice = ""
     posted = False

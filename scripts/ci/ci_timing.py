@@ -200,10 +200,11 @@ class RunTiming:
     control: float = 0.0
     jobs: int = 0
     records: tuple[dict[str, Any], ...] = ()
+    scope: str = ""
 
 
 def run_timing(workflow: str, run: Mapping[str, Any], jobs: Sequence[Mapping[str, Any]], *,
-               kind: str, master: bool) -> RunTiming:
+               kind: str, master: bool, scope: str = "") -> RunTiming:
     attempt = int(run.get("run_attempt") or 1)
     own = attempt_jobs(jobs, attempt)
     every = [job for number in range(1, attempt + 1) for job in attempt_jobs(jobs, number)]
@@ -220,11 +221,22 @@ def run_timing(workflow: str, run: Mapping[str, Any], jobs: Sequence[Mapping[str
                 for number in range(2, attempt + 1) for job in attempt_jobs(jobs, number) if ran(job))
     return RunTiming(workflow, int(run["id"]), str(run.get("head_sha") or ""), master, kind,
                      str(run.get("created_at") or ""), wall, runner, phases, shard_spread(own), attempt, rerun,
-                     control=phases["setup"] + phases["install"], jobs=sum(1 for job in own if ran(job)))
+                     control=phases["setup"] + phases["install"], jobs=sum(1 for job in own if ran(job)), scope=scope)
 
 
 def with_records(timing: RunTiming, records: Sequence[dict[str, Any]]) -> RunTiming:
+    """Attach the run's records; only a complete set, read from every test job, is attached."""
     return RunTiming(**{**timing.__dict__, "records": tuple(records)})
+
+
+def experimental(timing: RunTiming) -> bool:
+    """A run with non-default test options (an E2E profile or pilot), which its records name."""
+    return any(record.get("config") for record in timing.records)
+
+
+def shard_widths(timing: RunTiming) -> tuple[tuple[str, int], ...]:
+    """Each matrix family and its shard count: a manual dispatch may choose another width."""
+    return tuple(sorted((name, int(spread["shards"])) for name, spread in timing.shards.items()))
 
 
 # --- metrics ---------------------------------------------------------------
@@ -255,6 +267,8 @@ def run_metrics(timing: RunTiming) -> dict[str, float]:
             found[f"{key}:shards:{name}"] = float(spread["ratio"])
     for suite, totals in suite_totals(timing.records).items():
         found[f"{key}:suite:{suite}:tests"] = totals["tests"]
+        # The control of the runs that have records: a suite is judged against those runs only.
+        found[f"{key}:suite:{suite}:control"] = timing.control
         if totals["tests"]:
             found[f"{key}:suite:{suite}:ms_per_test"] = 1000 * totals["seconds"] / totals["tests"]
     return found
@@ -269,8 +283,19 @@ def collect(timings: Iterable[RunTiming]) -> dict[str, list[float]]:
 
 
 def comparable(timings: Iterable[RunTiming]) -> list[RunTiming]:
-    """Master runs that ran the full gate and passed: the only runs compared with the reference."""
-    return [timing for timing in timings if timing.master and timing.kind == "full"]
+    """Master runs that ran the full gate in one attempt with default options and passed.
+
+    A re-run of failed jobs measures only those jobs, and a manual dispatch may
+    choose another shard width or a pilot option: neither is the reference's configuration.
+    Each workflow's usual shard widths are the most common among its candidate runs.
+    """
+    candidates = [timing for timing in timings if timing.master and timing.kind == "full"
+                  and timing.attempts == 1 and not experimental(timing)]
+    usual: dict[str, tuple[tuple[str, int], ...]] = {}
+    for workflow in {timing.workflow for timing in candidates}:
+        widths = [shard_widths(timing) for timing in candidates if timing.workflow == workflow]
+        usual[workflow] = max(sorted(set(widths)), key=widths.count)
+    return [timing for timing in candidates if shard_widths(timing) == usual[timing.workflow]]
 
 
 def judged(metric: str) -> bool:
@@ -287,7 +312,7 @@ class Verdicts:
 
 
 def assess_week(samples: Mapping[str, Sequence[float]], reference: Mapping[str, perf_signal.Stat],
-                history: Mapping[str, Sequence[float]], expected: Iterable[str] = ()) -> Verdicts:
+                history: Mapping[str, Sequence[float | None]], expected: Iterable[str] = ()) -> Verdicts:
     """Each judged metric's verdict. ``expected`` are metrics that must be present: absent is missing."""
     current = {metric: stat for metric, values in samples.items() if (stat := perf_signal.Stat.of(values))}
     assessments: dict[str, perf_signal.Assessment] = {}
@@ -297,7 +322,11 @@ def assess_week(samples: Mapping[str, Sequence[float]], reference: Mapping[str, 
         workflow, _, name = metric.partition(":")
         control = None
         if name in CONTROLLED or name.endswith(":ms_per_test"):
-            now, ref = current.get(f"{workflow}:control"), reference.get(f"{workflow}:control")
+            key = f"{workflow}:control"
+            suite = f"{metric.rsplit(':', 1)[0]}:control"
+            if name.endswith(":ms_per_test") and suite in current and suite in reference:
+                key = suite
+            now, ref = current.get(key), reference.get(key)
             if now and ref and ref.median > 0:
                 control = now.median / ref.median
         assessments[metric] = perf_signal.assess(current.get(metric), reference.get(metric),
@@ -341,10 +370,20 @@ def build_reference(timings: Iterable[RunTiming], *, since: str, until: str, not
     }
 
 
-def read_state(data: Any) -> tuple[dict[str, list[float]], dict[str, int]]:
-    """History and finding counts from the report's state block; anything malformed starts over."""
+#: Verdicts whose measurement may train drift: enough samples on a runner like the reference's.
+_ELIGIBLE = frozenset({perf_signal.OK, perf_signal.IMPROVED, perf_signal.REGRESSED, perf_signal.DRIFTING})
+
+
+def read_state(data: Any, period: str = "") -> tuple[dict[str, list[float | None]], dict[str, int]]:
+    """History and finding counts from the report's state block; anything malformed starts over.
+
+    A report for the period the state already holds starts from the state before
+    that period, so publishing one week twice advances nothing twice.
+    """
     try:
-        history = {str(metric): [float(value) for value in values][-HISTORY:]
+        if period and (data or {}).get("p") == period:
+            data = (data or {}).get("b") or {}
+        history = {str(metric): [None if value is None else float(value) for value in values][-HISTORY:]
                    for metric, values in (data or {}).get("h", {}).items()}
         counts = {str(metric): int(value) for metric, value in (data or {}).get("c", {}).items() if int(value) > 0}
     except (ValueError, TypeError, AttributeError):
@@ -352,13 +391,23 @@ def read_state(data: Any) -> tuple[dict[str, list[float]], dict[str, int]]:
     return history, counts
 
 
-def next_state(history: Mapping[str, Sequence[float]], current: Mapping[str, perf_signal.Stat],
-               counts: Mapping[str, int]) -> dict[str, Any]:
-    merged = {metric: list(values) for metric, values in history.items()}
-    for metric, stat in current.items():
-        merged.setdefault(metric, []).append(round(stat.median, 3))
-    return {"h": {metric: values[-HISTORY:] for metric, values in sorted(merged.items())},
-            "c": dict(sorted(counts.items()))}
+def next_state(history: Mapping[str, Sequence[float | None]], current: Mapping[str, perf_signal.Stat],
+               counts: Mapping[str, int], assessments: Mapping[str, perf_signal.Assessment] | None = None,
+               *, period: str = "", before: Mapping[str, int] | None = None) -> dict[str, Any]:
+    """The state for the next report. A metric whose week was not eligible gets a gap, never a point."""
+    merged: dict[str, list[float | None]] = {metric: list(values) for metric, values in history.items()}
+    for metric in sorted(set(current) | set(assessments or {})):
+        verdict = (assessments or {}).get(metric)
+        usable = metric in current and (verdict is None or verdict.status in _ELIGIBLE)
+        merged.setdefault(metric, []).append(round(current[metric].median, 3) if usable else None)
+    trimmed = {metric: values[-HISTORY:] for metric, values in sorted(merged.items())
+               if any(value is not None for value in values[-HISTORY:])}
+    state: dict[str, Any] = {"h": trimmed, "c": dict(sorted(counts.items()))}
+    if period:
+        state["p"] = period
+        state["b"] = {"h": {metric: list(values) for metric, values in sorted(history.items())},
+                      "c": dict(sorted((before or {}).items()))}
+    return state
 
 
 # --- review-aware CI -------------------------------------------------------
@@ -588,9 +637,10 @@ def recommendations(weeks: Sequence[WeekTiming], findings: Sequence[perf_signal.
 def render(weeks: Sequence[WeekTiming], verdicts: Verdicts, findings: Sequence[perf_signal.Finding],
            reference: Mapping[str, perf_signal.Stat], reference_meta: Mapping[str, Any], runs: Mapping[str, int],
            review: Mapping[str, Any] | None, review_runs: int, escapes: Sequence[str]) -> list[str]:
-    accepted = reference_meta.get("accepted") or reference_meta.get("note") or "none"
+    accepted = reference_meta.get("accepted") or "never"
+    note = f" ({_cell(reference_meta['note'])})" if reference_meta.get("note") else ""
     lines = ["", "#### CI timing", "",
-             f"Reference baseline: `scripts/ci/ci_perf_reference.json`, accepted {accepted}. "
+             f"Reference baseline: `scripts/ci/ci_perf_reference.json`, accepted {accepted}{note}. "
              "Only master full-gate runs that passed are compared with it.", "",
              *kind_rows(weeks), "", *phase_rows(weeks), "", *suite_rows(weeks, reference), ""]
     lines += contributor_rows(weeks, runs)

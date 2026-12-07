@@ -98,8 +98,10 @@ class Stat:
         n, median, mad = int(data["n"]), float(data["median"]), float(data["mad"])
         if n < 1 or median < 0 or mad < 0 or not (math.isfinite(median) and math.isfinite(mad)):
             raise ValueError("a reference statistic needs n >= 1 and finite, non-negative values")
-        p90 = data.get("p90")
-        return cls(n, median, mad, None if p90 is None else float(p90))
+        p90 = None if data.get("p90") is None else float(data["p90"])
+        if p90 is not None and (p90 < 0 or not math.isfinite(p90)):
+            raise ValueError("a reference p90 must be finite and non-negative")
+        return cls(n, median, mad, p90)
 
 
 @dataclass(frozen=True)
@@ -120,7 +122,7 @@ def noise_band(reference: Stat, policy: Policy = DEFAULT_POLICY) -> float:
     return max(policy.floor, policy.k * spread)
 
 
-def assess(current: Stat | None, reference: Stat | None, history: Sequence[float] = (), *,
+def assess(current: Stat | None, reference: Stat | None, history: Sequence[float | None] = (), *,
            control: float | None = None, policy: Policy = DEFAULT_POLICY) -> Assessment:
     """One metric's verdict against its accepted reference.
 
@@ -135,6 +137,8 @@ def assess(current: Stat | None, reference: Stat | None, history: Sequence[float
         return Assessment(INSUFFICIENT, note=f"{current.n} of {policy.min_samples} samples")
     if reference is None or reference.median <= 0:
         return Assessment(NO_BASELINE, note="no accepted reference")
+    if reference.n < policy.min_samples:
+        return Assessment(INSUFFICIENT, note=f"reference has {reference.n} of {policy.min_samples} samples")
     band = noise_band(reference, policy)
     ratio = current.median / reference.median
     worse = ratio - 1 if policy.higher_is_worse else 1 - ratio
@@ -142,23 +146,26 @@ def assess(current: Stat | None, reference: Stat | None, history: Sequence[float
         if control is not None and control - 1 > policy.floor and ratio <= control * (1 + policy.floor):
             return Assessment(INFRASTRUCTURE, ratio, band, f"control metric also x{control:.2f}")
         return Assessment(REGRESSED, ratio, band)
-    if worse < -band:
-        return Assessment(IMPROVED, ratio, band)
     if (current.p90 is not None and reference.p90 is not None and reference.p90 > 0
             and current.n >= policy.tail_samples and reference.n >= policy.tail_samples):
         tail = current.p90 / reference.p90
         if (tail - 1 if policy.higher_is_worse else 1 - tail) > 2 * band:
             return Assessment(REGRESSED, ratio, band, f"p90 x{tail:.2f}")
+    if worse < -band:
+        return Assessment(IMPROVED, ratio, band)
     if drifting([*history, current.median], policy):
         return Assessment(DRIFTING, ratio, band, f"rose over {policy.drift_points} reports")
     return Assessment(OK, ratio, band)
 
 
-def drifting(points: Sequence[float], policy: Policy = DEFAULT_POLICY) -> bool:
-    """The last ``drift_points`` values never improved and together worsened past the floor."""
-    if len(points) < policy.drift_points:
+def drifting(points: Sequence[float | None], policy: Policy = DEFAULT_POLICY) -> bool:
+    """The last ``drift_points`` values never improved and together worsened past the floor.
+
+    A gap (None: a report without a usable measurement) breaks the run of points.
+    """
+    if len(points) < policy.drift_points or any(value is None for value in points[-policy.drift_points:]):
         return False
-    tail = [float(value) for value in points[-policy.drift_points:]]
+    tail = [float(value) for value in points[-policy.drift_points:] if value is not None]
     if tail[0] <= 0:
         return False
     steps = zip(tail, tail[1:])

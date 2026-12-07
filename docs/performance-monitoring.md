@@ -3,7 +3,7 @@
 PRKS watches two kinds of performance:
 
 - **CI performance**: how long the gate workflows take and how many runner-minutes they use. The weekly CI report reads it from runs that already happened. It runs no test again.
-- **Application performance**: how fast PRKS answers on synthetic libraries of known size. The benchmark suite measures it on disposable PostgreSQL databases (see "Application benchmarks").
+- **Application performance**: how fast PRKS answers on synthetic libraries of known size. A benchmark suite on disposable PostgreSQL databases measures it. That suite is planned in a separate pull request; until it merges, the CI report covers CI performance only.
 
 All findings are advisory. No check is required and no threshold blocks a pull request. A blocking check needs the maintainer's approval and evidence that the check is reliable.
 
@@ -15,9 +15,9 @@ All findings are advisory. No check is required and no threshold blocks a pull r
 - The report compares the current median with an **accepted reference**, not with last week. A slow creep cannot become the new normal.
 - The noise band is `max(15 %, 3 × 1.4826 × MAD / median)` of the reference. A change inside the band is noise.
 - A **control metric**, measured in the same runs, tells a slow runner from slow code. In CI the control is the setup and install time of the same jobs. In the benchmarks it is a fixed CPU and SQL calibration loop. When the control rose as much as the metric, the verdict is `infrastructure`, not `regressed`.
-- When both sides have at least 10 samples, the 90th percentile is judged too.
-- Four reports in a row that never improve and rise 10 % or more in total are `drifting`.
-- A missing, short (fewer than 3 samples), failed or reference-less measurement is `missing`, `insufficient` or `no-baseline`. It is never a pass.
+- When both sides have at least 10 samples, the 90th percentile is judged too. A slower tail is `regressed` even when the median improved.
+- Four reports in a row that never improve and rise 10 % or more in total are `drifting`. Only a week with enough samples on a normal runner is a point; any other week is a gap, and a gap breaks the run.
+- A missing, short (fewer than 3 samples on either side, the reference included), failed or reference-less measurement is `missing`, `insufficient` or `no-baseline`. It is never a pass. The report lists these metrics under "No verdict this week".
 
 ### Finding lifecycle
 
@@ -28,6 +28,8 @@ All findings are advisory. No check is required and no threshold blocks a pull r
 | persistent | Third and later reports | None |
 | unverified | A suspected or confirmed metric was not measured, or the runner was slow | None; the count is kept |
 | resolved | A measured report inside the band | None |
+
+The state block records the report's ISO week. A second report for the same week (a manual dispatch) starts from the state before that week. It advances no finding again and sends no notice the first report sent.
 
 A same-runner A/B (`perf_signal.same_runner_ab`) can also confirm a regression. It alternates baseline and candidate runs on one machine. It needs a ratio outside the band and more than half of the candidate samples above the baseline median.
 
@@ -49,7 +51,7 @@ The Monday CI report (`scripts/ci/scheduled_report.py ci`, issue "CI cost and fa
 
 ### Equivalent configurations only
 
-Only master runs that ran the full gate and passed are compared with the reference. Pull request runs run a plan (docs-only, affected, smoke). They are counted by kind but never judged. The scheduled nightly unit repetition is its own kind.
+Only master runs that ran the full gate in one attempt and passed are compared with the reference. A re-run of failed jobs measures only those jobs, so it is left out. A run whose timing records name non-default options (an E2E profile or pilot), or whose shard width differs from the workflow's usual width, is left out too. Pull request runs run a plan (docs-only, affected, smoke). They are counted by kind but never judged. The scheduled nightly unit repetition is its own kind.
 
 Test counts grow with the code. The report judges milliseconds per test, not suite seconds, so new tests are not a regression.
 
@@ -61,7 +63,7 @@ Each test job writes one notice annotation, titled `PRKS timing record`, at its 
 - `tests/e2e/run.py` (suite `e2e`, also in the packaged gate);
 - `scripts/ci/timed_unittest.py`, which `scripts/test-postgres` uses (suite `pg`).
 
-Records are written on master runs only, so pull request checks stay clean. The report reads them from the check-run annotations of the newest 5 master full runs per workflow, at most 60 reads per workflow. This needs no artifact download and no log download. A test job without a record is listed as missing.
+Records are written on master runs only (`GITHUB_REF` is `refs/heads/master` and the event is not `pull_request`), so pull request and branch checks stay clean. An E2E run in a benchmark mode writes its record with a `config` list, which keeps the run out of comparisons. The report reads them from the check-run annotations of the newest 5 master full runs per workflow, at most 60 reads per workflow. This needs no artifact download and no log download. A test job without a record is listed as missing. A run whose records are not all read gives no suite measurement: a suite is never judged on some of its shards. Each suite's control is the setup and install time of the runs that gave records.
 
 ### Reference baseline
 
@@ -92,7 +94,7 @@ The report job has a 20-minute limit. The timing section adds at most 60 annotat
 2. Check "Missing or unreliable measurements". An `unverified` finding has no new evidence.
 3. Compare the phases. A rise in `work` with flat `setup` and `install` points at the code or the tests.
 4. Find the first slow run in the rolling history. List the commits merged between it and the last fast run.
-5. Confirm with a same-runner A/B before a fix. For CI, dispatch the workflow on the baseline and candidate SHAs in alternation. For the application, use the benchmark A/B mode.
+5. Confirm with a same-runner A/B before a fix. For CI, dispatch the workflow on the baseline and candidate SHAs in alternation. For the application, use the benchmark A/B mode once the benchmark suite has merged.
 6. Record the result on the owning issue (#740 for E2E cost, #765 for application performance, #651 for CI policy).
 
 ## Maintenance

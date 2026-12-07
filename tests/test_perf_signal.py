@@ -26,12 +26,32 @@ class StatTests(unittest.TestCase):
         assert REFERENCE is not None
         self.assertEqual(ps.Stat.from_json(REFERENCE.to_json()), REFERENCE)
         for bad in ({"n": 0, "median": 1, "mad": 0}, {"n": 3, "median": -1, "mad": 0},
-                    {"n": 3, "median": float("nan"), "mad": 0}):
+                    {"n": 3, "median": float("nan"), "mad": 0}, {"n": 12, "median": 1, "mad": 0, "p90": 1e309},
+                    {"n": 12, "median": 1, "mad": 0, "p90": -1}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 ps.Stat.from_json(bad)
 
 
 class AssessTests(unittest.TestCase):
+    def test_a_short_reference_gives_no_verdict(self):
+        for samples in ([100], [100, 100]):
+            short = ps.Stat.of(samples)
+            for current in ([100, 100, 100], [140, 140, 140]):
+                with self.subTest(reference=samples, current=current):
+                    self.assertEqual(ps.assess(ps.Stat.of(current), short).status, ps.INSUFFICIENT)
+
+    def test_a_slower_tail_wins_over_a_faster_median(self):
+        reference = ps.Stat.of([100] * 9 + [105] * 3)
+        verdict = ps.assess(ps.Stat.of([70] * 9 + [200] * 3), reference)
+        self.assertEqual(verdict.status, ps.REGRESSED)
+        self.assertIn("p90", verdict.note)
+        self.assertEqual(ps.assess(ps.Stat.of([70] * 12), reference).status, ps.IMPROVED)
+
+    def test_a_gap_breaks_a_drift(self):
+        self.assertTrue(ps.drifting([100, 104, 108, 112]))
+        self.assertFalse(ps.drifting([100, None, 108, 112]))
+        self.assertFalse(ps.drifting([100, 104, 108, None]))
+
     def test_a_planted_regression_is_found(self):
         verdict = ps.assess(ps.Stat.of([130, 131, 129]), REFERENCE)
         self.assertEqual(verdict.status, ps.REGRESSED)

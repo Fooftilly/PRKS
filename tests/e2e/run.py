@@ -2690,14 +2690,14 @@ def _main(argv=None) -> int:
     _print_slowest(
         slowest_report_timings(local_timings, observed, targeted=targeted)
     )
-    if not active_benchmark_modes:
-        from scripts.ci import timing_record
+    from scripts.ci import timing_record
 
-        timing_record.emit(
-            "e2e", tests=len(observed), seconds=time.perf_counter() - run_started,
-            modules=timing_record.by_module(observed), cases=observed,
-            shard=None if shard is None else "%d/%d" % (shard[0] + 1, shard[1]),
-        )
+    timing_record.emit(
+        "e2e", tests=len(observed), seconds=time.perf_counter() - run_started,
+        modules=timing_record.by_module(observed), cases=observed,
+        shard=None if shard is None else "%d/%d" % (shard[0] + 1, shard[1]),
+        config=active_benchmark_modes,
+    )
 
     # Persist unresolved failures from actual completions only — never treat
     # the pre-run selection as executed (fail-fast / cancelled / crashed).
