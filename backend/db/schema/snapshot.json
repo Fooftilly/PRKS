@@ -3664,6 +3664,11 @@
           "type": "text"
         },
         {
+          "name": "imported_choice",
+          "not_null": false,
+          "type": "text"
+        },
+        {
           "name": "deleted_at",
           "not_null": false,
           "type": "timestamp with time zone"
@@ -3675,6 +3680,7 @@
         "processing_items_created_at_not_null": "NOT NULL created_at",
         "processing_items_id_check": "CHECK (id ~ '^PI-[0-9A-F]{32}$'::text)",
         "processing_items_id_not_null": "NOT NULL id",
+        "processing_items_imported_choice_check": "CHECK (imported_choice ~ '^[0-9a-f]{64}$'::text)",
         "processing_items_imported_work_fkey": "FOREIGN KEY (library_id, imported_work_id) REFERENCES prks.works(library_id, id) ON DELETE SET NULL (imported_work_id)",
         "processing_items_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id)",
         "processing_items_library_id_id_key": "UNIQUE (library_id, id)",

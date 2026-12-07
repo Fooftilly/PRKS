@@ -154,7 +154,7 @@ async function fill(item: ProcessingItem, keys: PdfUploadKeys, draft: Processing
 export async function createWorkFromPdf(file: File, keys: PdfUploadKeys, draft: ProcessingDraftFill): Promise<string> {
   try {
     let item = await upload(file, keys)
-    if (importedWork(item)) return ours(item, keys, draft)
+    if (importedWork(item)) return await ours(item, keys, draft)
     for (let rewrites = 0; ; rewrites += 1) {
       const written = await fill(item, keys, draft)
       if (typeof written === 'string') return written

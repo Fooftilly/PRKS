@@ -596,6 +596,29 @@ describe('saveNewFile', () => {
     expect(r.opened).toEqual(['W-DONE'])
   })
 
+  it('reports a lost connection while replaying the import of an imported item', async () => {
+    const noted: unknown[] = []
+    vi.stubGlobal('prksOfflineNoteRequestFailure', () => noted.push('offline'))
+    const r = recorder()
+    let imports = 0
+    const items = fakeQueue(r, (_method, url) => {
+      const held = items.get('key-1')
+      if (!url.endsWith('/import') || !held) return null
+      imports += 1
+      if (imports === 1) {
+        Object.assign(held, { status: 'imported', work: 'W-DONE', revision: held.revision + 1,
+          choice: choiceOf(r.requests.at(-1)?.body) })
+      }
+      return Promise.reject(new TypeError('Failed to fetch'))
+    })
+    await saveNewFile(r.deps)
+    noted.length = 0
+    await saveNewFile(r.deps)
+    expect(r.requests.map((req) => req.method)).toEqual(['POST', 'PATCH', 'POST', 'POST', 'POST'])
+    expect(noted).toEqual(['offline'])
+    expect(r.status.at(-1)).toBe(PDF_UNCONFIRMED())
+  })
+
   it('never takes a Work the queue imported after this submit wrote its draft as its own', async () => {
     for (const lostFirst of [false, true]) {
       let marked = 0
