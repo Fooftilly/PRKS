@@ -86,7 +86,7 @@ export function projectEditing(current: () => ProjectDetail, intents: ProjectInt
             : t('projects.question.statementPrompt'),
         okLabel: t('projects.index.create'),
       })
-      if (!statement || !statement.trim()) return null
+      if (!statement || !statement.trim() || !intents.owned()) return null
       const key = newRequestId()
       return run(() =>
         createQuestion(
@@ -119,11 +119,12 @@ export function projectEditing(current: () => ProjectDetail, intents: ProjectInt
     },
 
     async linkRecord(question, role) {
+      const projectId = current().id
       const catalogs = await loadPickerCatalogs()
+      if (!intents.owned()) return null
       const items = projectPickerItems(catalogs, current(), question ? question.id : null)
       const picked = await pickRecord(pickerTitle(role), items)
-      if (!picked) return null
-      const projectId = current().id
+      if (!picked || !intents.owned()) return null
       return run(() =>
         addLink(projectId, { target: picked, question_id: question ? question.id : null, role }),
       )

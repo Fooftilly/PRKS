@@ -232,11 +232,13 @@ describe('Research Projects session', () => {
   })
   it('links a picked record as supporting evidence and shows the answer', async () => {
     let added: unknown = null
+    let served = detail()
     const requests = fakeServer({
-      'GET /api/projects/RP-1': () => ({ status: 200, body: detail() }),
+      'GET /api/projects/RP-1': () => ({ status: 200, body: served }),
       'POST /api/projects/RP-1/links': (init) => {
         added = JSON.parse(String(init.body))
         const next = detail()
+        served = next
         next.links.push({
           id: 'RL-2', question_id: 'RQ-2', role: 'supports', locator: '', note: '',
           target: { type: 'work', id: 'W-2', label: 'Doktor Faustus', kind: null, project_id: null, project_title: null },
@@ -271,6 +273,41 @@ describe('Research Projects session', () => {
     await flush()
     expect(requests.some((request) => request.init.method === 'POST')).toBe(false)
     expect(button.disabled).toBe(false)
+  })
+
+  it('neither opens the picker nor links once the owner has moved on', async () => {
+    const requests = fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: detail() }) })
+    let release: (works: { id: string; title: string }[]) => void = () => {}
+    window.fetchWorks = vi.fn(() => new Promise<{ id: string; title: string }[]>((resolve) => { release = resolve }))
+    window.prksOpenResearchPicker = vi.fn()
+    let current = true
+    const moving = { ...owner('project-detail'), isCurrent: () => current }
+    const el = host()
+    presentProjectDetail({ owner: moving, host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    ;(el.querySelector('#prks-project-link-record') as HTMLButtonElement).click()
+    await flush()
+    current = false
+    release([{ id: 'W-2', title: 'Doktor Faustus' }])
+    await flush()
+    expect(window.prksOpenResearchPicker).not.toHaveBeenCalled()
+    expect(requests.some((request) => request.init.method === 'POST')).toBe(false)
+  })
+
+  it('creates no question when the owner moved on while the prompt was open', async () => {
+    const requests = fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: detail() }) })
+    let current = true
+    window.prksPromptTextDialog = vi.fn(async () => {
+      current = false
+      return 'Late question'
+    })
+    const el = host()
+    presentProjectDetail({ owner: { ...owner('project-detail'), isCurrent: () => current }, host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    ;(el.querySelector('#prks-project-add-question') as HTMLButtonElement).click()
+    await flush()
+    expect(window.prksPromptTextDialog).toHaveBeenCalled()
+    expect(requests.some((request) => request.init.method === 'POST')).toBe(false)
   })
 
   it('lists the Projects that reference a record, and stays hidden offline', async () => {
