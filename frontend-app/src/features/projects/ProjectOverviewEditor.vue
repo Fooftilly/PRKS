@@ -8,7 +8,15 @@ import { t } from '../../i18n'
 import { PROJECT_STATES, type ProjectDetail, type ProjectState } from '../../api/projects'
 import { projectEditingKey } from './editing'
 import ProjectSavedElsewhere from './ProjectSavedElsewhere.vue'
-import { changedFields, clashedFields, elsewhereNoteId, projectEditorDomId, projectStateLabel, rebasedDraft } from './view'
+import {
+  changedFields,
+  clashedFields,
+  elsewhereNoteId,
+  projectEditorDomId,
+  projectStateLabel,
+  rebasedDraft,
+  resumedDraft,
+} from './view'
 
 const props = defineProps<{
   project: ProjectDetail
@@ -54,9 +62,20 @@ function describe(state: ReturnType<typeof blankEditor>) {
   ]
   return { title: state.opened.title, fields: fields.filter((field) => field.value.trim()) }
 }
-const editor = editing
-  ? editing.recordEditor({ kind: 'project', id: props.project.id }, { create: blankEditor, dirty, describe })
-  : reactive(blankEditor())
+type Editor = ReturnType<typeof blankEditor>
+const spec = {
+  create: blankEditor,
+  dirty,
+  describe,
+  changes: (state: Editor) => changedFields(state.draft, state.opened),
+  baseRevision: (state: Editor) => state.baseRevision,
+  resume(state: Editor, changes: Record<string, string>) {
+    Object.assign(state, blankEditor())
+    state.draft = resumedDraft(state.draft, changes)
+    state.open = true
+  },
+}
+const editor = editing ? editing.recordEditor({ kind: 'project', id: props.project.id }, spec) : reactive(blankEditor())
 const { busy, status, draft, elsewhere } = toRefs(editor)
 if (!editor.open) {
   Object.assign(editor, blankEditor())

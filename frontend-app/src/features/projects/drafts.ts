@@ -1,0 +1,206 @@
+import { shallowRef, type ShallowRef } from 'vue'
+import { isAdoptable } from '../../lifecycle/editor-recovery/lineage'
+import type { EditorRecoveryRuntime } from '../../lifecycle/editor-recovery/runtime'
+import { isEarlierLibrary, type DraftRecord } from '../../lifecycle/editor-recovery/schema'
+import type { DraftWriter } from '../../lifecycle/editor-recovery/writer'
+
+const KIND = 'project-record'
+
+export interface DraftSubject {
+  /** `project` is the overview editor of the Project itself. */
+  kind: 'project' | 'link' | 'question'
+  id: string
+}
+
+/** What an open editor holds that is not saved. */
+export interface DraftText {
+  record: DraftSubject
+  /** The record's name when the editor opened. */
+  title: string
+  /** The typed text, for reading and copying. */
+  fields: { label: string; value: string }[]
+  /** The changed fields by name, for opening the editor again. */
+  changes: Record<string, string>
+}
+
+/** A draft an earlier page of this browser left behind. */
+export interface RecoveredDraft extends DraftText {
+  draftId: string
+  updatedAt: number
+  /** Typed against an earlier Library: read and copy only. */
+  reviewOnly: boolean
+  source: DraftRecord
+}
+
+export interface ProjectDrafts {
+  /** The drafts of this Project that no live page holds. */
+  readonly recovered: ShallowRef<readonly RecoveredDraft[]>
+  /** Keeps `text` for the editor `key`; null lets its draft go. */
+  hold(key: string, text: DraftText | null, baseRevision: number | null): void
+  /** Reads the drafts earlier pages left. */
+  load(): Promise<void>
+  /** Makes a recovered draft the editor `key`'s own. False when another page took it first. */
+  take(key: string, draft: RecoveredDraft): Promise<boolean>
+  discard(draft: RecoveredDraft): Promise<void>
+  /** Lets every draft of this page go: the researcher saved, cancelled or confirmed leaving. */
+  close(): void
+}
+
+function pageRuntime(): EditorRecoveryRuntime | null {
+  try {
+    return window.prksEditorRecovery?.runtime?.() ?? null
+  } catch {
+    return null
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+/** The draft a stored body describes, or null for a body this build cannot read. */
+export function parseDraftText(body: string): DraftText | null {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(body)
+  } catch {
+    return null
+  }
+  if (!isRecord(parsed) || !isRecord(parsed.record) || !isRecord(parsed.changes)) return null
+  const { kind, id } = parsed.record
+  if ((kind !== 'project' && kind !== 'link' && kind !== 'question') || typeof id !== 'string' || !id) return null
+  const changes: Record<string, string> = {}
+  for (const [name, value] of Object.entries(parsed.changes)) {
+    if (typeof value === 'string') changes[name] = value
+  }
+  const fields = (Array.isArray(parsed.fields) ? parsed.fields : []).flatMap((field) =>
+    isRecord(field) && typeof field.label === 'string' && typeof field.value === 'string'
+      ? [{ label: field.label, value: field.value }]
+      : [],
+  )
+  return { record: { kind, id }, title: typeof parsed.title === 'string' ? parsed.title : '', fields, changes }
+}
+
+/**
+ * Unsaved editor text of one Project page, kept in the browser's editor
+ * recovery storage. A Save puts the change in the durable queue, so the draft
+ * goes when its editor closes. A reload or a crash closes nothing: the next
+ * page of this browser lists what it left.
+ */
+export function projectDrafts(projectId: string, paneId: string): ProjectDrafts {
+  const recovered = shallowRef<readonly RecoveredDraft[]>([])
+  const held = new Map<string, { writer: DraftWriter; generation: number }>()
+  let closed = false
+
+  function letGo(writer: DraftWriter): void {
+    void writer
+      .discard()
+      .then(() => writer.release())
+      .catch(() => undefined)
+  }
+
+  return {
+    recovered,
+
+    hold(key, text, baseRevision) {
+      if (closed) return
+      const known = held.get(key)
+      if (!text) {
+        if (known) {
+          held.delete(key)
+          letGo(known.writer)
+        }
+        return
+      }
+      const runtime = pageRuntime()
+      if (!runtime) return
+      let entry = known
+      if (!entry) {
+        try {
+          const writer = runtime.writers.openWriter({
+            kind: KIND,
+            entityType: 'project',
+            entityId: projectId,
+            paneId,
+            base: { revision: baseRevision, length: null, fingerprint: null, source: baseRevision === null ? 'unknown' : 'server' },
+          })
+          entry = { writer, generation: 0 }
+        } catch {
+          return
+        }
+        held.set(key, entry)
+        void runtime.start().catch(() => undefined)
+      }
+      entry.generation += 1
+      entry.writer.edit(entry.generation, JSON.stringify(text, null, 1))
+    },
+
+    async load() {
+      const runtime = pageRuntime()
+      if (!runtime || closed) return
+      try {
+        await runtime.start()
+        await runtime.scanEmergency()
+        const found: RecoveredDraft[] = []
+        for (const record of await runtime.store.listByEntity(KIND, projectId)) {
+          if (record.status !== 'active' || !isAdoptable(await runtime.classify(record))) continue
+          const row = await runtime.store.getBody(record.draftId)
+          const text = row && row.generation === record.generation ? parseDraftText(row.body) : null
+          if (!text) continue
+          found.push({
+            ...text,
+            draftId: record.draftId,
+            updatedAt: record.updatedAt,
+            reviewOnly: isEarlierLibrary(record.base, runtime.epoch),
+            source: record,
+          })
+        }
+        if (!closed) recovered.value = found.sort((a, b) => a.updatedAt - b.updatedAt)
+      } catch {
+        // Recovery storage is not available: the page works without it.
+      }
+    },
+
+    async take(key, draft) {
+      const runtime = pageRuntime()
+      if (!runtime || closed || draft.reviewOnly) return false
+      let writer: DraftWriter | null = null
+      try {
+        writer = await runtime.writers.adopt(draft.source, { paneId })
+      } catch {
+        writer = null
+      }
+      recovered.value = recovered.value.filter((other) => other.draftId !== draft.draftId)
+      if (!writer) return false
+      const before = held.get(key)
+      if (before) letGo(before.writer)
+      held.set(key, { writer, generation: Math.max(draft.source.generation, writer.committedGeneration()) })
+      return true
+    },
+
+    async discard(draft) {
+      const runtime = pageRuntime()
+      recovered.value = recovered.value.filter((other) => other.draftId !== draft.draftId)
+      if (!runtime) return
+      try {
+        await runtime.discardReviewed({
+          draftId: draft.draftId,
+          pageInstanceId: draft.source.owner.pageInstanceId,
+          generation: draft.source.generation,
+          status: draft.source.status,
+          kind: KIND,
+          entityType: 'project',
+          entityId: projectId,
+        })
+      } catch {
+        // Another page changed it meanwhile: the next load lists what is left.
+      }
+    },
+
+    close() {
+      closed = true
+      for (const entry of held.values()) letGo(entry.writer)
+      held.clear()
+    },
+  }
+}

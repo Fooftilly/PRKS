@@ -128,8 +128,14 @@ API clients; both paths name the same `revision`, so each conflicts with a
 stale edit on the other. A move (`MOVE_PROJECT_QUESTION`) puts one question
 after another of its list and needs no base.
 
-An unsaved editor draft is tab state. It survives a pane change, not a
-reload.
+An open editor keeps its unsaved text in the browser's editor recovery
+storage (kind `project-record`, `features/projects/drafts.ts`). The draft
+goes when the editor saves, cancels or the researcher confirms leaving. After
+a reload, a closed tab or a crash, the Project page lists the text under
+"Unsaved text from an earlier session": Continue editing opens the form on
+the current values with the text typed in, Copy text and Discard are always
+offered. A draft whose values the Project already holds is dropped. Text
+typed before a Library restore is shown for copying only.
 
 ## Backup and restore
 

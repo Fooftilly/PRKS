@@ -109,8 +109,24 @@ export const CLAIM_WAIT_MS = 250
 export const RETRY_FIRST_MS = 2000
 export const RETRY_MAX_MS = 30000
 
-export type DraftKind = 'work-research-note' | 'work-private-note' | 'folder-private-note'
-export type DraftEntityType = 'work' | 'folder'
+/**
+ * `project-record` is one open Research Project editor: its body is JSON,
+ * the fields the form changed (`features/projects/drafts.ts`).
+ */
+export type DraftKind = 'work-research-note' | 'work-private-note' | 'folder-private-note' | 'project-record'
+export type DraftEntityType = 'work' | 'folder' | 'project'
+
+const ENTITY_TYPE_OF: Readonly<Record<DraftKind, DraftEntityType>> = {
+  'work-research-note': 'work',
+  'work-private-note': 'work',
+  'folder-private-note': 'folder',
+  'project-record': 'project',
+}
+
+/** The entity type a record of `kind` names. */
+export function entityTypeOf(kind: DraftKind): DraftEntityType {
+  return ENTITY_TYPE_OF[kind]
+}
 /**
  * `discarded`: a tombstone with no body, kept only while a stale emergency key
  * that this page could not clear still lists the lineage. Never a candidate.
@@ -289,7 +305,7 @@ export function mintId(prefix: 'r' | 'p' | 'd', random: RandomSource = globalThi
   return prefix + '-' + hex
 }
 
-const KINDS: readonly DraftKind[] = ['work-research-note', 'work-private-note', 'folder-private-note']
+const KINDS = Object.keys(ENTITY_TYPE_OF) as DraftKind[]
 
 export function isDraftKind(value: unknown): value is DraftKind {
   return typeof value === 'string' && (KINDS as readonly string[]).includes(value)

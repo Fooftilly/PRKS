@@ -17,6 +17,7 @@ import {
   linkTargetHref,
   projectEditorDomId,
   rebasedDraft,
+  resumedDraft,
   targetTypeLabel,
 } from './view'
 
@@ -51,9 +52,20 @@ function describe(state: ReturnType<typeof blankEditor>) {
   if (state.base.target.type === 'work') fields.unshift({ label: t('projects.link.locator'), value: state.draft.locator })
   return { title: linkLabel(state.base), fields: fields.filter((field) => field.value.trim()) }
 }
-const editor = editing
-  ? editing.recordEditor({ kind: 'link', id: props.link.id }, { create: blankEditor, dirty, describe })
-  : reactive(blankEditor())
+type Editor = ReturnType<typeof blankEditor>
+const spec = {
+  create: blankEditor,
+  dirty,
+  describe,
+  changes: (state: Editor) => changedFields(state.draft, fieldsOf(state.base)),
+  baseRevision: (state: Editor) => state.base.revision,
+  resume(state: Editor, changes: Record<string, string>) {
+    Object.assign(state, blankEditor())
+    state.draft = resumedDraft(state.draft, changes)
+    state.open = true
+  },
+}
+const editor = editing ? editing.recordEditor({ kind: 'link', id: props.link.id }, spec) : reactive(blankEditor())
 const { open, busy, saving, status, draft, base, elsewhere } = toRefs(editor)
 
 function rebase(): void {

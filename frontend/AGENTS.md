@@ -129,7 +129,7 @@ Use the transactional backend bulk mutation wherever one exists; never substitut
 
 ### Leave guards and drafts
 
-- Person profile, Work metadata and Research Project editor drafts are TabContext runtime state, never persisted. Focusing another pane never prompts. Anything that replaces, unmounts, parks or destroys a context with a dirty draft preflights through `prksTabLeave` (`frontend/js/tab-leave.js`). Rejection is an atomic no-op. Batch operations preflight all affected contexts first; concurrent attempts on one owner are serialized; `prksRenderTabRoute` does not ask again after approval.
+- Person profile and Work metadata editor drafts are TabContext runtime state, never persisted. Research Project editor drafts are page state that `features/projects/drafts.ts` also writes to editor recovery storage (kind `project-record`). Focusing another pane never prompts. Anything that replaces, unmounts, parks or destroys a context with a dirty draft preflights through `prksTabLeave` (`frontend/js/tab-leave.js`). Rejection is an atomic no-op. Batch operations preflight all affected contexts first; concurrent attempts on one owner are serialized; `prksRenderTabRoute` does not ask again after approval.
 - Person and Person Group editor state lives on the owning TabContext (`ctx.ui.personGroupIndex`, `personGroupEditing` / `personGroupMembersEditing`, which are mutually exclusive), never in a `window` singleton or module map. People-library search is the Vue index's local state plus sessionStorage `prks-people-library-filter`.
 
 ### Persistence

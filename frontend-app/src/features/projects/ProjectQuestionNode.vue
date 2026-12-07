@@ -18,6 +18,7 @@ import {
   questionKindLabel,
   questionStateLabel,
   rebasedDraft,
+  resumedDraft,
   type QuestionNode,
 } from './view'
 
@@ -70,9 +71,20 @@ function describe(state: ReturnType<typeof blankEditor>) {
   ]
   return { title: state.base.statement, fields: fields.filter((field) => field.value.trim()) }
 }
-const editor = editing
-  ? editing.recordEditor({ kind: 'question', id: props.node.question.id }, { create: blankEditor, dirty, describe })
-  : reactive(blankEditor())
+type Editor = ReturnType<typeof blankEditor>
+const spec = {
+  create: blankEditor,
+  dirty,
+  describe,
+  changes: (state: Editor) => changedFields(state.draft, fieldsOf(state.base)),
+  baseRevision: (state: Editor) => state.base.revision,
+  resume(state: Editor, changes: Record<string, string>) {
+    Object.assign(state, blankEditor())
+    state.draft = resumedDraft(state.draft, changes)
+    state.open = true
+  },
+}
+const editor = editing ? editing.recordEditor({ kind: 'question', id: props.node.question.id }, spec) : reactive(blankEditor())
 const { open, busy, status, draft, base, elsewhere } = toRefs(editor)
 
 function rebase(): void {

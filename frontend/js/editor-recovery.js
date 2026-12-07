@@ -193,6 +193,16 @@ var prksEditorRecovery = (function(exports) {
 	var CLAIM_WAIT_MS = 250;
 	var RETRY_FIRST_MS = 2e3;
 	var RETRY_MAX_MS = 3e4;
+	var ENTITY_TYPE_OF = {
+		"work-research-note": "work",
+		"work-private-note": "work",
+		"folder-private-note": "folder",
+		"project-record": "project"
+	};
+	/** The entity type a record of `kind` names. */
+	function entityTypeOf(kind) {
+		return ENTITY_TYPE_OF[kind];
+	}
 	var UNKNOWN_BASE = Object.freeze({
 		revision: null,
 		length: null,
@@ -242,11 +252,7 @@ var prksEditorRecovery = (function(exports) {
 		for (let i = 0; i < bytes.length; i++) hex += bytes[i].toString(16).padStart(2, "0");
 		return prefix + "-" + hex;
 	}
-	var KINDS = [
-		"work-research-note",
-		"work-private-note",
-		"folder-private-note"
-	];
+	var KINDS = Object.keys(ENTITY_TYPE_OF);
 	function isDraftKind(value) {
 		return typeof value === "string" && KINDS.includes(value);
 	}
@@ -1044,7 +1050,7 @@ var prksEditorRecovery = (function(exports) {
 	function hasIntactShape(row) {
 		if (!isSupportedRecord(row)) return false;
 		const r = row;
-		const entityType = row.kind === "folder-private-note" ? "folder" : "work";
+		const entityType = entityTypeOf(row.kind);
 		return (r.status === "active" || r.status === "tail-missing" || r.status === "discarded") && r.entityType === entityType && typeof r.entityId === "string" && r.entityId !== "" && r.entityKey === entityKeyOf(row.kind, r.entityId) && Number.isInteger(r.generation) && finiteAtLeastZero(r.generation) && isIntactOwner(r.owner) && isIntactBase(r.base) && isIntactPipeline(r.pipeline) && finiteAtLeastZero(r.bodyLength) && finiteAtLeastZero(r.createdAt) && finiteAtLeastZero(r.updatedAt) && (r.emergencySource === void 0 || typeof r.emergencySource === "string");
 	}
 	/**
@@ -3531,6 +3537,7 @@ var prksEditorRecovery = (function(exports) {
 	exports.diagnostics = diagnostics;
 	exports.emergencyKeyOf = emergencyKeyOf;
 	exports.entityKeyOf = entityKeyOf;
+	exports.entityTypeOf = entityTypeOf;
 	exports.fingerprintText = fingerprintText;
 	exports.forkedDraftId = forkedDraftId;
 	exports.isAdoptable = isAdoptable;

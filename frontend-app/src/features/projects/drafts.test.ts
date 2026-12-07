@@ -1,0 +1,189 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { IDLE_WRITE_MS } from '../../lifecycle/editor-recovery/schema'
+import { TEST_NAMES, createFakeBrowser } from '../../lifecycle/editor-recovery/test-support/fake-env'
+import { createFakeIdb, settle } from '../../lifecycle/editor-recovery/test-support/fake-idb'
+import { resetPrksQueryClientForTests } from '../../query/client'
+import { dismissRouteSurface, resetRouteSurfaceForTests } from '../../route-surface/lifecycle'
+import { memoryStorage, startRecoveryPage, type RecoveryPage } from '../work/test-support/work-note-harness'
+import { parseDraftText } from './drafts'
+import { presentProjectDetail } from './session'
+import { detail, fakeServer, flush, host, owner } from './test-support/page'
+import { fakeQueue } from './test-support/queue'
+
+const browser = createFakeBrowser()
+let idb = createFakeIdb()
+let session = browser.sessionStorageWith({ [TEST_NAMES.runtimeSessionKey]: 'r-' + 'a'.repeat(32) })
+let local = memoryStorage()
+let page: RecoveryPage | null = null
+let pages = 0
+
+function startPage(): void {
+  page = startRecoveryPage({ browser, name: 'page-' + ++pages, idb, session, local, withoutLocks: false })
+}
+
+/**
+ * The page went without leaving its routes: a reload, a closed tab or a crash.
+ * Its views are not unmounted, as a real unload unmounts none.
+ */
+function endPage(): void {
+  page!.window.dispatchEvent(new Event('pagehide'))
+  page!.rt.dispose()
+  page!.locks.releaseAll()
+  document.body.innerHTML = ''
+  resetPrksQueryClientForTests()
+}
+
+async function stored(): Promise<{ record: unknown; changes: unknown }[]> {
+  // A writer waits for a pause in the typing before it writes.
+  await new Promise((resolve) => setTimeout(resolve, IDLE_WRITE_MS + 50))
+  await settle()
+  const records = (await page!.rt.store.listByEntity('project-record', 'RP-1')).filter((r) => r.status === 'active')
+  const bodies = await Promise.all(records.map((r) => page!.rt.store.getBody(r.draftId)))
+  return bodies.flatMap((row) => {
+    const text = row ? parseDraftText(row.body) : null
+    return text ? [{ record: text.record, changes: text.changes }] : []
+  })
+}
+
+beforeEach(() => {
+  idb = createFakeIdb()
+  session = browser.sessionStorageWith({ [TEST_NAMES.runtimeSessionKey]: 'r-' + 'a'.repeat(32) })
+  local = memoryStorage()
+  startPage()
+})
+
+afterEach(() => {
+  page!.rt.dispose()
+  page!.locks.releaseAll()
+  resetRouteSurfaceForTests()
+  resetPrksQueryClientForTests()
+  document.body.innerHTML = ''
+  vi.unstubAllGlobals()
+  delete window.prksSync
+  delete window.prksConfirmDestructive
+  delete (window as unknown as Record<string, unknown>).prksEditorRecovery
+})
+
+async function openDetail(served: () => unknown = () => detail(4)) {
+  fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: served() }) })
+  const queue = fakeQueue()
+  const tab = { ...owner('project-detail'), tabId: 'tab-' + pages }
+  const el = host()
+  presentProjectDetail({ owner: tab, host: el, projectId: 'RP-1', generation: 1 })
+  await flush()
+  return { queue, el, tab }
+}
+
+/** The recovered draft, once the page has asked which earlier pages are gone. */
+async function recoveredDraft(el: HTMLElement): Promise<Element> {
+  for (let i = 0; i < 100; i += 1) {
+    const draft = el.querySelector('[data-prks-recovered-draft]')
+    if (draft) return draft
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await flush()
+  }
+  throw new Error('no recovered draft was listed')
+}
+
+function type(input: Element | null, value: string): void {
+  const field = input as HTMLInputElement | HTMLTextAreaElement
+  field.value = value
+  field.dispatchEvent(new Event('input'))
+}
+
+async function typePurpose(el: HTMLElement, text: string): Promise<void> {
+  ;(el.querySelector('#prks-project-overview-edit') as HTMLButtonElement).click()
+  await flush()
+  type(el.querySelector('[data-project-editor=overview] [data-field=purpose]'), text)
+  await flush()
+  await settle()
+}
+
+function submit(el: HTMLElement, editor: string): void {
+  ;(el.querySelector(`[data-project-editor=${editor}]`) as HTMLFormElement).dispatchEvent(new Event('submit'))
+}
+
+describe('Research Project editor drafts', () => {
+  it('keeps typed text across a page that went, and opens the editor on it again', async () => {
+    const first = await openDetail()
+    await typePurpose(first.el, 'Read the sketches first')
+    expect(await stored()).toEqual([{ record: { kind: 'project', id: 'RP-1' }, changes: { purpose: 'Read the sketches first' } }])
+    endPage()
+
+    startPage()
+    const { el, queue } = await openDetail()
+    const draft = await recoveredDraft(el)
+    expect(draft.textContent).toContain('Read the sketches first')
+    expect(el.querySelector('[data-project-editor=overview]')).toBeNull()
+
+    ;(draft.querySelector('[data-prks-role=project-recovered-resume]') as HTMLButtonElement).click()
+    await flush()
+    await settle()
+    await flush()
+    const purpose = el.querySelector('[data-project-editor=overview] [data-field=purpose]') as HTMLTextAreaElement
+    expect(purpose.value).toBe('Read the sketches first')
+    expect(el.querySelector('[data-prks-recovered-draft]')).toBeNull()
+
+    submit(el, 'overview')
+    await flush()
+    await settle()
+    expect(queue.last('SET_PROJECT_FIELDS')).toMatchObject({
+      base_revision: 4, payload: { fields: { purpose: 'Read the sketches first' } },
+    })
+    expect(await stored()).toEqual([])
+  })
+
+  it('lets the draft go when the editor saves or the page is left', async () => {
+    const { el, queue, tab } = await openDetail()
+    await typePurpose(el, 'Saved text')
+    submit(el, 'overview')
+    await flush()
+    await settle()
+    expect(queue.last('SET_PROJECT_FIELDS')).toBeTruthy()
+    expect(await stored()).toEqual([])
+
+    await typePurpose(el, 'Left text')
+    expect(await stored()).toHaveLength(1)
+    dismissRouteSurface(tab)
+    await flush()
+    await settle()
+    expect(await stored()).toEqual([])
+  })
+
+  it('drops a draft whose text the Project already holds', async () => {
+    const first = await openDetail()
+    await typePurpose(first.el, 'Reached the queue')
+    endPage()
+
+    startPage()
+    const base = detail(5)
+    const { el } = await openDetail(() => ({ ...base, purpose: 'Reached the queue' }))
+    await vi.waitFor(async () => expect(await page!.rt.store.listByEntity('project-record', 'RP-1')).toEqual([]))
+    expect(el.querySelector('[data-prks-recovered-draft]')).toBeNull()
+  })
+
+  it('offers copy and discard only for a draft whose question is gone', async () => {
+    const first = await openDetail()
+    const question = first.el.querySelector('[data-prks-project-question]') as HTMLElement
+    ;(question.querySelector('[data-prks-role=project-question-edit]') as HTMLButtonElement).click()
+    await flush()
+    type(question.querySelector('textarea[id$="-notes"]'), 'Compare op. 111')
+    await flush()
+    await settle()
+    expect(await stored()).toEqual([{ record: { kind: 'question', id: 'RQ-1' }, changes: { notes: 'Compare op. 111' } }])
+    endPage()
+
+    startPage()
+    window.prksConfirmDestructive = vi.fn(async () => true)
+    const base = detail(5)
+    const { el } = await openDetail(() => ({ ...base, questions: base.questions.slice(1) }))
+    const draft = await recoveredDraft(el)
+    expect(draft.textContent).toContain('Compare op. 111')
+    expect(draft.querySelector('[data-prks-role=project-recovered-resume]')).toBeNull()
+    ;(draft.querySelector('[data-prks-role=project-recovered-discard]') as HTMLButtonElement).click()
+    await flush()
+    await settle()
+    expect(el.querySelector('[data-prks-recovered-draft]')).toBeNull()
+    expect(await stored()).toEqual([])
+  })
+})

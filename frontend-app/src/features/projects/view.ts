@@ -193,6 +193,13 @@ export function changedFields<T extends Fields>(draft: T, opened: T): Partial<T>
   return changed
 }
 
+/** `current` with the recovered `changes` typed in; a name the form does not hold is left out. */
+export function resumedDraft<T extends Fields>(current: T, changes: Readonly<Record<string, string>>): T {
+  const draft: Record<string, unknown> = { ...current }
+  for (const key of Object.keys(current)) if (typeof changes[key] === 'string') draft[key] = changes[key]
+  return draft as T
+}
+
 /**
  * A draft moved onto the copy saved in another place. Fields the researcher did not change take the
  * current value, so the next Save sends only the researcher's own changes.

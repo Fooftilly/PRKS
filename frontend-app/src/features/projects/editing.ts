@@ -11,6 +11,7 @@ import type {
   QuestionFields,
   QuestionKind,
 } from '../../api/projects'
+import { projectDrafts, type RecoveredDraft } from './drafts'
 import type { ProjectIntents } from './intents'
 import type { ProjectDraftGuard } from './leave'
 import { projectActionMessage, projectWrite, type ProjectStore } from './records'
@@ -48,6 +49,13 @@ export interface ProjectEditing {
   strandedDrafts(): StrandedDraft[]
   /** Drops a stranded draft and its leave guard. */
   discardStranded(key: string): void
+  /** Unsaved text an earlier page of this browser left for this Project. */
+  recoveredDrafts(): readonly RecoveredDraft[]
+  /** Whether `draft` can open its editor again: its record is here and no editor of it is open. */
+  canResume(draft: RecoveredDraft): boolean
+  /** Opens the record's editor on the recovered text. */
+  resumeDraft(draft: RecoveredDraft): Promise<void>
+  discardRecovered(draft: RecoveredDraft): Promise<void>
   /** Releases every leave guard; the page is gone. */
   close(): void
 }
@@ -64,6 +72,12 @@ export interface RecordEditorSpec<T> {
   dirty(state: T): boolean
   /** What a stranded draft shows: the record's name and the draft's text fields. */
   describe(state: T): { title: string; fields: { label: string; value: string }[] }
+  /** The fields the draft changed, by name. */
+  changes(state: T): Record<string, string>
+  /** The revision the editor opened on. */
+  baseRevision(state: T): number
+  /** Opens the editor on the current record with `changes` typed in. */
+  resume(state: T, changes: Record<string, string>): void
 }
 
 export interface StrandedDraft extends EditedRecord {
@@ -77,6 +91,7 @@ interface Tracked {
   state: { open: boolean; busy: boolean }
   dirty(): boolean
   describe(): { title: string; fields: { label: string; value: string }[] }
+  resume(changes: Record<string, string>): void
   guard: ProjectDraftGuard
 }
 
@@ -88,9 +103,13 @@ export const projectEditingKey: InjectionKey<ProjectEditing> = Symbol('prks-proj
  * name the revision they opened on, so the server refuses an edit of a field
  * that changed elsewhere meanwhile, and the page lists the refusal.
  */
-export function projectEditing(current: () => ProjectDetail, intents: ProjectIntents): ProjectEditing {
+export function projectEditing(projectId: string, current: () => ProjectDetail, intents: ProjectIntents): ProjectEditing {
   let moving = false
   const editors = shallowReactive(new Map<string, Tracked>())
+  const drafts = projectDrafts(projectId, intents.paneId)
+  /** Recovered text waiting for its editor to mount. */
+  const resuming = shallowReactive(new Map<string, Record<string, string>>())
+  void drafts.load()
   // Editors register from their own setup; their guard watchers must outlive that component.
   const scope = effectScope(true)
 
@@ -124,11 +143,35 @@ export function projectEditing(current: () => ProjectDetail, intents: ProjectInt
     return key.startsWith('link:') ? project.links.some((link) => link.id === id) : project.questions.some((q) => q.id === id)
   }
 
+  /** Whether the Project already holds every value the draft changed: a Save reached the queue before its page went. */
+  function alreadySaved(draft: RecoveredDraft): boolean {
+    const project: ProjectDetail | null = current()
+    if (!project) return false
+    const { kind, id } = draft.record
+    const record: object | undefined =
+      kind === 'project'
+        ? project.id === id
+          ? project
+          : undefined
+        : kind === 'link'
+          ? project.links.find((link) => link.id === id)
+          : project.questions.find((question) => question.id === id)
+    if (!record) return false
+    const names = Object.keys(draft.changes)
+    return names.length > 0 && names.every((name) => (record as Record<string, unknown>)[name] === draft.changes[name])
+  }
+  scope.run(() =>
+    watch([() => drafts.recovered.value, current], ([recovered]) => {
+      for (const draft of recovered) if (alreadySaved(draft)) void drafts.discard(draft)
+    }),
+  )
+
   function forget(key: string): void {
     const tracked = editors.get(key)
     if (!tracked) return
     editors.delete(key)
     tracked.guard.release()
+    drafts.hold(key, null, null)
   }
 
   async function run(
@@ -286,13 +329,43 @@ export function projectEditing(current: () => ProjectDetail, intents: ProjectInt
       const state = reactive(spec.create()) as T
       const dirty = () => spec.dirty(state)
       const guard = intents.trackDraft(dirty)
-      editors.set(key, { record, state, dirty, describe: () => spec.describe(state), guard })
-      scope.run(() => watch(dirty, () => guard.sync()))
+      const resume = (changes: Record<string, string>) => spec.resume(state, changes)
+      editors.set(key, { record, state, dirty, describe: () => spec.describe(state), resume, guard })
+      const waiting = resuming.get(key)
+      if (waiting) {
+        resuming.delete(key)
+        resume(waiting)
+      }
+      // A pending Save keeps its draft: the text goes only when the editor closes.
+      const typed = () => {
+        if (!state.open) return null
+        const changes = spec.changes(state)
+        return Object.keys(changes).length ? JSON.stringify(changes) : null
+      }
+      scope.run(() => {
+        watch(dirty, () => guard.sync())
+        watch(
+          typed,
+          (now) => {
+            if (now === null) {
+              drafts.hold(key, null, null)
+              return
+            }
+            const changes = spec.changes(state)
+            const typedValues = new Set(Object.values(changes))
+            const { title, fields } = spec.describe(state)
+            // The draft lists the text the researcher changed, not every field of the form.
+            drafts.hold(key, { record, title, fields: fields.filter((field) => typedValues.has(field.value)), changes }, spec.baseRevision(state))
+          },
+          { immediate: true },
+        )
+      })
       return state
     },
 
     isOpen(record) {
-      return editors.get(`${record.kind}:${record.id}`)?.state.open ?? false
+      const key = `${record.kind}:${record.id}`
+      return resuming.has(key) || (editors.get(key)?.state.open ?? false)
     },
 
     strandedDrafts() {
@@ -307,7 +380,31 @@ export function projectEditing(current: () => ProjectDetail, intents: ProjectInt
 
     discardStranded: forget,
 
+    recoveredDrafts() {
+      return drafts.recovered.value
+    },
+
+    canResume(draft) {
+      const key = `${draft.record.kind}:${draft.record.id}`
+      return !draft.reviewOnly && present(draft.record) && !resuming.has(key) && !editors.get(key)?.state.open
+    },
+
+    async resumeDraft(draft) {
+      const key = `${draft.record.kind}:${draft.record.id}`
+      if (!this.canResume(draft) || !(await drafts.take(key, draft))) return
+      // A read during the adoption may have removed the record or opened its editor.
+      const tracked = editors.get(key)
+      if (!present(draft.record) || tracked?.state.open) return
+      if (tracked) tracked.resume(draft.changes)
+      else resuming.set(key, draft.changes)
+    },
+
+    discardRecovered(draft) {
+      return drafts.discard(draft)
+    },
+
     close() {
+      drafts.close()
       scope.stop()
       for (const tracked of editors.values()) tracked.guard.release()
       editors.clear()
