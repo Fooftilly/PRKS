@@ -48,8 +48,8 @@ function dirty(state: ReturnType<typeof blankEditor>): boolean {
   return state.open && !state.saving && Object.keys(changedFields(state.draft, fieldsOf(state.base))).length > 0
 }
 function describe(state: ReturnType<typeof blankEditor>) {
-  const fields = [{ label: t('projects.link.note'), value: state.draft.note }]
-  if (state.base.target.type === 'work') fields.unshift({ label: t('projects.link.locator'), value: state.draft.locator })
+  const fields = [{ name: 'note', label: t('projects.link.note'), value: state.draft.note }]
+  if (state.base.target.type === 'work') fields.unshift({ name: 'locator', label: t('projects.link.locator'), value: state.draft.locator })
   return { title: linkLabel(state.base), fields: fields.filter((field) => field.value.trim()) }
 }
 type Editor = ReturnType<typeof blankEditor>

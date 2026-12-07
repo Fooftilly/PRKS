@@ -63,11 +63,12 @@ function dirty(state: ReturnType<typeof blankEditor>): boolean {
 function describe(state: ReturnType<typeof blankEditor>) {
   const fields = [
     {
+      name: 'statement',
       label: state.base.kind === 'open_problem' ? t('projects.question.claim') : t('projects.question.statement'),
       value: state.draft.statement,
     },
-    { label: t('projects.question.notes'), value: state.draft.notes },
-    { label: t('projects.question.resolution'), value: state.draft.resolution },
+    { name: 'notes', label: t('projects.question.notes'), value: state.draft.notes },
+    { name: 'resolution', label: t('projects.question.resolution'), value: state.draft.resolution },
   ]
   return { title: state.base.statement, fields: fields.filter((field) => field.value.trim()) }
 }

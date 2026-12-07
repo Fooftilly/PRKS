@@ -55,10 +55,10 @@ function dirty(state: ReturnType<typeof blankEditor>): boolean {
 }
 function describe(state: ReturnType<typeof blankEditor>) {
   const fields = [
-    { label: t('projects.detail.title'), value: state.draft.title },
-    { label: t('projects.detail.purpose'), value: state.draft.purpose },
-    { label: t('projects.detail.scope'), value: state.draft.scope },
-    { label: t('projects.detail.description'), value: state.draft.description },
+    { name: 'title', label: t('projects.detail.title'), value: state.draft.title },
+    { name: 'purpose', label: t('projects.detail.purpose'), value: state.draft.purpose },
+    { name: 'scope', label: t('projects.detail.scope'), value: state.draft.scope },
+    { name: 'description', label: t('projects.detail.description'), value: state.draft.description },
   ]
   return { title: state.opened.title, fields: fields.filter((field) => field.value.trim()) }
 }

@@ -71,7 +71,7 @@ export interface RecordEditorSpec<T> {
   /** Whether a leave would lose the draft. */
   dirty(state: T): boolean
   /** What a stranded draft shows: the record's name and the draft's text fields. */
-  describe(state: T): { title: string; fields: { label: string; value: string }[] }
+  describe(state: T): { title: string; fields: { name: string; label: string; value: string }[] }
   /** The fields the draft changed, by name. */
   changes(state: T): Record<string, string>
   /** The revision the editor opened on. */
@@ -79,6 +79,8 @@ export interface RecordEditorSpec<T> {
   /** Opens the editor on the current record with `changes` typed in. */
   resume(state: T, changes: Record<string, string>): void
 }
+
+const ONE_LINE_FIELDS: ReadonlySet<string> = new Set(['title', 'statement', 'locator'])
 
 export interface StrandedDraft extends EditedRecord {
   key: string
@@ -143,6 +145,11 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
     return key.startsWith('link:') ? project.links.some((link) => link.id === id) : project.questions.some((q) => q.id === id)
   }
 
+  /** A one-line field is stored as words: trimmed, with single spaces. */
+  function storedReading(name: string, typed: string): string {
+    return ONE_LINE_FIELDS.has(name) ? typed.replace(/\s+/g, ' ').trim() : typed
+  }
+
   /** Whether the Project already holds every value the draft changed: a Save reached the queue before its page went. */
   function alreadySaved(draft: RecoveredDraft): boolean {
     const project: ProjectDetail | null = current()
@@ -158,7 +165,10 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
           : project.questions.find((question) => question.id === id)
     if (!record) return false
     const names = Object.keys(draft.changes)
-    return names.length > 0 && names.every((name) => (record as Record<string, unknown>)[name] === draft.changes[name])
+    return (
+      names.length > 0 &&
+      names.every((name) => (record as Record<string, unknown>)[name] === storedReading(name, draft.changes[name]))
+    )
   }
   scope.run(() =>
     watch([() => drafts.recovered.value, current], ([recovered]) => {
@@ -352,10 +362,10 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
               return
             }
             const changes = spec.changes(state)
-            const typedValues = new Set(Object.values(changes))
             const { title, fields } = spec.describe(state)
             // The draft lists the text the researcher changed, not every field of the form.
-            drafts.hold(key, { record, title, fields: fields.filter((field) => typedValues.has(field.value)), changes }, spec.baseRevision(state))
+            const changed = fields.filter((field) => field.name in changes).map(({ label, value }) => ({ label, value }))
+            drafts.hold(key, { record, title, fields: changed, changes }, spec.baseRevision(state))
           },
           { immediate: true },
         )

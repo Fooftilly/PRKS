@@ -172,6 +172,11 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
       }
       recovered.value = recovered.value.filter((other) => other.draftId !== draft.draftId)
       if (!writer) return false
+      if (closed) {
+        // The text stays stored for the next page that opens this Project.
+        void writer.release().catch(() => undefined)
+        return false
+      }
       const before = held.get(key)
       if (before) letGo(before.writer)
       held.set(key, { writer, generation: Math.max(draft.source.generation, writer.committedGeneration()) })

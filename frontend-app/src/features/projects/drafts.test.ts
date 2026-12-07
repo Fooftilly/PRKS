@@ -5,7 +5,7 @@ import { createFakeIdb, settle } from '../../lifecycle/editor-recovery/test-supp
 import { resetPrksQueryClientForTests } from '../../query/client'
 import { dismissRouteSurface, resetRouteSurfaceForTests } from '../../route-surface/lifecycle'
 import { memoryStorage, startRecoveryPage, type RecoveryPage } from '../work/test-support/work-note-harness'
-import { parseDraftText } from './drafts'
+import { parseDraftText, projectDrafts } from './drafts'
 import { presentProjectDetail } from './session'
 import { detail, fakeServer, flush, host, owner } from './test-support/page'
 import { fakeQueue } from './test-support/queue'
@@ -160,6 +160,56 @@ describe('Research Project editor drafts', () => {
     const { el } = await openDetail(() => ({ ...base, purpose: 'Reached the queue' }))
     await vi.waitFor(async () => expect(await page!.rt.store.listByEntity('project-record', 'RP-1')).toEqual([]))
     expect(el.querySelector('[data-prks-recovered-draft]')).toBeNull()
+  })
+
+  it('drops a draft whose title the Project holds as words', async () => {
+    const first = await openDetail()
+    ;(first.el.querySelector('#prks-project-overview-edit') as HTMLButtonElement).click()
+    await flush()
+    type(first.el.querySelector('[data-project-editor=overview] [data-field=title]'), '  Late   style ')
+    await flush()
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    startPage()
+    const { el } = await openDetail(() => detail(5, 'Late style'))
+    await vi.waitFor(async () => expect(await page!.rt.store.listByEntity('project-record', 'RP-1')).toEqual([]))
+    expect(el.querySelector('[data-prks-recovered-draft]')).toBeNull()
+  })
+
+  it('lists a changed field by its name, not by a value another field shares', async () => {
+    const { el } = await openDetail(() => ({ ...detail(4), scope: 'Same words' }))
+    await typePurpose(el, 'Same words')
+    await new Promise((resolve) => setTimeout(resolve, IDLE_WRITE_MS + 50))
+    await settle()
+    const [record] = await page!.rt.store.listByEntity('project-record', 'RP-1')
+    const text = parseDraftText((await page!.rt.store.getBody(record.draftId))!.body)
+    expect(text?.fields.map((field) => field.value)).toEqual(['Same words'])
+  })
+
+  it('keeps a draft stored when its page closes while Continue editing is still opening it', async () => {
+    const first = await openDetail()
+    await typePurpose(first.el, 'Still wanted')
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    startPage()
+    const closing = projectDrafts('RP-1', 'pane-closing')
+    await vi.waitFor(async () => {
+      await closing.load()
+      expect(closing.recovered.value).toHaveLength(1)
+    })
+    const taking = closing.take('project:RP-1', closing.recovered.value[0])
+    closing.close()
+    expect(await taking).toBe(false)
+    await settle()
+
+    const next = projectDrafts('RP-1', 'pane-next')
+    await vi.waitFor(async () => {
+      await next.load()
+      expect(next.recovered.value.map((draft) => draft.changes)).toEqual([{ purpose: 'Still wanted' }])
+    })
+    next.close()
   })
 
   it('offers copy and discard only for a draft whose question is gone', async () => {
