@@ -110,8 +110,8 @@ corpus.forEach(function (input) {
     const viaModel = model.parseRoute(input);
     const viaNav = nav.prksParseRoute(input);
     const label = JSON.stringify(input === undefined ? '<undefined>' : input);
-    if (viaModel && POST_PORT_ROUTES.has(viaModel.name)) {
-        const expected = POST_PORT_EXPECTED[input];
+    const expected = POST_PORT_EXPECTED[input];
+    if (expected || (viaModel && POST_PORT_ROUTES.has(viaModel.name))) {
         record('post-port route ' + label, want.name === 'unknown' && (!expected || sameRecord(viaModel, expected)),
             'got=' + JSON.stringify(viaModel));
         record('navigation alias ' + label, sameRecord(viaNav, viaModel));

@@ -254,15 +254,32 @@ describe('Research Projects session', () => {
     expect(el.querySelector('[data-prks-project-link="RL-1"]')).not.toBeNull()
     const reads = () => requests.filter((request) => request.key === 'GET /api/projects/RP-1').length
     const before = reads()
-    hear({ operation: 'DELETE_WORK', acknowledged: false })
-    hear({ operation: 'DELETE_TAG', acknowledged: true })
+    hear({ held: null })
+    hear({ refused: { operation: 'DELETE_WORK' } })
+    hear({ operation: 'DELETE_TAG', acknowledged: { server_revision: 2 } })
     await flush()
     expect(reads()).toBe(before)
     served = { ...detail(4), links: [] }
-    hear({ operation: 'DELETE_WORK', acknowledged: true })
+    hear({ acknowledged: { server_revision: 3 }, operation: 'DELETE_WORK', op: {} })
     await flush()
     expect(reads()).toBe(before + 1)
+    hear({ relayed: { acknowledged: { server_revision: 4 }, operation: 'DELETE_PERSON', op: {} } })
+    await flush()
+    expect(reads()).toBe(before + 2)
     expect(el.querySelector('[data-prks-project-link="RL-1"]')).toBeNull()
+  })
+
+  it('keeps a title wait alive when another pane cancels the shared read', async () => {
+    const answers: ((value: Response) => void)[] = []
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answers.push(resolve) })))
+    registerProjectsBridge(window)
+    const title = window.prksReadProjectTitle?.('RP-1', new AbortController().signal)
+    await flush()
+    await prksQueryClient().cancelQueries({ queryKey: prksQueryKeys.projects.detail('RP-1') })
+    await flush()
+    expect(answers).toHaveLength(2)
+    answers[1](new Response(JSON.stringify(detail(0, 'Kept')), { status: 200 }))
+    await expect(title).resolves.toBe('Kept')
   })
 
   it('ends one pane\'s title wait without ending the shared read', async () => {

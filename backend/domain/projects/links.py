@@ -223,6 +223,10 @@ def update(scope: LibraryScope, project_id: str, link_id: str, body: dict[str, A
     if after["locator"] and current["work_id"] is None:
         raise projects.refuse(LOCATOR_NOT_WORK)
     if (after["role"], after["locator"]) != (current["role"], current["locator"]):
+        # A Work or Person merge holds its records FOR UPDATE while it repoints links onto the target key.
+        for target_type, column in rules.TARGET_COLUMNS.items():
+            if current[column] is not None:
+                scope.execute(_EXISTS_SQL[target_type], {"target_id": current[column]})
         twin = scope.execute(_FIND_SQL, {
             "project_id": project_id, "question_id": current["question_id"], "role": after["role"],
             "locator": after["locator"],

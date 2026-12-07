@@ -40,21 +40,34 @@ function guardKey(owner: ProjectDraftOwner): string {
   return PROJECT_DRAFT_FEATURE + ':' + String(owner.tabId ?? '')
 }
 
-/**
- * Tracks one editor of `owner`; `changed` answers whether its draft is dirty
- * now. The returned release forgets it.
- */
-export function trackProjectDraft(owner: ProjectDraftOwner | null | undefined, changed: Changed): () => void {
-  if (!owner || typeof owner !== 'object') return () => undefined
+/** One tracked editor. `sync` after its draft, open or busy state changes; `release` on unmount. */
+export interface ProjectDraftGuard {
+  sync(): void
+  release(): void
+}
+
+function syncOwner(owner: ProjectDraftOwner): void {
+  const still = () => ownerDirty(owner)
+  pageLeaveGuard().sync(guardKey(owner), still(), still)
+}
+
+/** Tracks one editor of `owner`; `changed` answers whether its draft is dirty now. */
+export function trackProjectDraft(owner: ProjectDraftOwner | null | undefined, changed: Changed): ProjectDraftGuard {
+  if (!owner || typeof owner !== 'object') return { sync: () => undefined, release: () => undefined }
   let set = drafts.get(owner)
   if (!set) drafts.set(owner, (set = new Set()))
   set.add(changed)
-  pageLeaveGuard().hold(guardKey(owner), () => ownerDirty(owner))
-  return () => {
-    const current = drafts.get(owner)
-    if (!current || !current.delete(changed) || current.size) return
-    drafts.delete(owner)
-    pageLeaveGuard().release(guardKey(owner))
+  syncOwner(owner)
+  return {
+    sync: () => {
+      if (drafts.get(owner)?.has(changed)) syncOwner(owner)
+    },
+    release: () => {
+      const current = drafts.get(owner)
+      if (!current || !current.delete(changed)) return
+      if (!current.size) drafts.delete(owner)
+      syncOwner(owner)
+    },
   }
 }
 

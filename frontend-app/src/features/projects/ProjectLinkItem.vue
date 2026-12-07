@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, ref } from 'vue'
+import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -18,17 +18,20 @@ const props = defineProps<{
 const editing = inject(projectEditingKey)
 const open = ref(false)
 const busy = ref(false)
+/** A pending Remove leaves the draft dirty; only a pending Save does not. */
+const saving = ref(false)
 const status = ref<EditStatus | null>(null)
 const draft = ref({ role: props.link.role as LinkRole, locator: props.link.locator, note: props.link.note })
 let opened = { ...draft.value }
 
-const releaseDraft = editing?.trackDraft(
+const draftGuard = editing?.trackDraft(
   () =>
     open.value &&
-    !busy.value &&
+    !saving.value &&
     (draft.value.role !== opened.role || draft.value.locator !== opened.locator || draft.value.note !== opened.note),
 )
-onBeforeUnmount(() => releaseDraft?.())
+watch([draft, open, saving], () => draftGuard?.sync(), { deep: true })
+onBeforeUnmount(() => draftGuard?.release())
 
 const href = computed(() => linkTargetHref(props.link))
 const formId = computed(() => `prks-project-link-${props.link.id}`)
@@ -51,13 +54,18 @@ function startEdit(): void {
 async function save(): Promise<void> {
   if (!editing || busy.value) return
   busy.value = true
+  saving.value = true
   const fields = {
     ...(props.onQuestion ? { role: draft.value.role } : {}),
     ...(props.link.target.type === 'work' ? { locator: draft.value.locator.trim() } : {}),
     note: draft.value.note,
   }
-  status.value = await editing.saveLink(props.link, fields)
-  busy.value = false
+  try {
+    status.value = await editing.saveLink(props.link, fields)
+  } finally {
+    busy.value = false
+    saving.value = false
+  }
   if (!status.value) open.value = false
 }
 

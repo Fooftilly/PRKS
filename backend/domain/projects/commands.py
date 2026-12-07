@@ -5,7 +5,7 @@ snapshot (``READ_LIBRARY``); a write is one
 :func:`~backend.domain.identity.library_scope.library_command` transaction
 needing ``EDIT_LIBRARY``, fenced by maintenance and the epoch. A create is
 keyed (``request_outcomes.keyed``): the same request key answers the first
-create. Writes that add a link run SERIALIZABLE (see ``links``). Refusals are
+create. Writes that add or rekey a link run SERIALIZABLE (see ``links``). Refusals are
 :class:`~backend.domain.projects.rules.ProjectError` and ``AccessRefused``.
 """
 
@@ -109,7 +109,7 @@ def add_link(db: Database, ctx: RequestContext, project_id: Optional[str],
 def update_link(db: Database, ctx: RequestContext, project_id: Optional[str], link_id: Optional[str],
                 body: dict[str, Any]) -> dict[str, Any]:
     pid, lid = _id(project_id), _id(link_id)
-    return _command(db, ctx, lambda scope: links.update(scope, pid, lid, body))
+    return _command(db, ctx, lambda scope: links.update(scope, pid, lid, body), serializable=True)
 
 
 def delete_link(db: Database, ctx: RequestContext, project_id: Optional[str],

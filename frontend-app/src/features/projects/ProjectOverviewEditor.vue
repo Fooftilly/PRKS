@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { inject, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -31,10 +31,11 @@ const opened = {
 }
 const draft = ref({ ...opened })
 
-const releaseDraft = editing?.trackDraft(
+const draftGuard = editing?.trackDraft(
   () => !busy.value && (Object.keys(opened) as (keyof typeof opened)[]).some((key) => draft.value[key] !== opened[key]),
 )
-onBeforeUnmount(() => releaseDraft?.())
+watch([draft, busy], () => draftGuard?.sync(), { deep: true })
+onBeforeUnmount(() => draftGuard?.release())
 
 onMounted(() => void nextTick(() => titleInput.value?.focus()))
 

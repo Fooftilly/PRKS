@@ -3,7 +3,7 @@ import { newRequestId } from '../../api/request-id'
 import { createProject, deleteProject } from '../../api/projects'
 import { projectHref } from './view'
 import { ProjectOfflineRefusal, projectActionMessage, projectWrite } from './records'
-import { trackProjectDraft } from './leave'
+import { trackProjectDraft, type ProjectDraftGuard } from './leave'
 
 /** Owning TabContext fields Project intents need. Not a second route model. */
 export interface ProjectIntentOwner {
@@ -25,8 +25,8 @@ export interface ProjectIntents {
   alert(title: string, err: unknown, fallback: string): Promise<void>
   /** Whether this owner still shows the Project: a dialog that outlives it must not write. */
   owned(): boolean
-  /** Guards leaving this owner while `changed` answers true. Returns its release. */
-  trackDraft(changed: () => boolean): () => void
+  /** Guards leaving this owner while `changed` answers true. */
+  trackDraft(changed: () => boolean): ProjectDraftGuard
 }
 
 function owns(owner: ProjectIntentOwner | null | undefined, generation: number, routeName: string): boolean {
