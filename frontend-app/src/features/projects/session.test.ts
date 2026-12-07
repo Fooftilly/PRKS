@@ -8,7 +8,7 @@ import { assessProjectDraftLeave } from './leave'
 import ProjectReferencesSection from './ProjectReferencesSection.vue'
 import { projectEditing } from './editing'
 import type { ProjectIntents } from './intents'
-import { changesLinkTargets, refreshProjects } from './records'
+import { changesLinkTargets, projectWrite, refreshProjects } from './records'
 import type { ProjectDetail } from '../../api/projects'
 import { presentProjectDetail, presentProjectsIndex, registerProjectsBridge } from './session'
 
@@ -365,6 +365,59 @@ describe('Research Projects session', () => {
     ])
     expect(question()).toMatchObject({ statement: 'What is lateness?', notes: 'Theirs.', revision: 2 })
     expect(link()).toMatchObject({ note: 'My reading.', locator: 'p. 40', revision: 2 })
+  })
+
+  it('shows the note saved in another place on a link both edited', async () => {
+    let served = detail(4)
+    const link = () => served.links[0]
+    fakeServer({
+      'GET /api/projects/RP-1': () => ({ status: 200, body: served }),
+      'PATCH /api/projects/RP-1/links/RL-1': () => ({ status: 409, body: { error: 'Changed.', code: 'revision_conflict' } }),
+    })
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    const item = () => el.querySelector('[data-prks-project-link="RL-1"]') as HTMLElement
+    ;([...item().querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Edit') as HTMLButtonElement).click()
+    await flush()
+    served = { ...served, links: [{ ...link(), note: 'Their reading.', revision: 1 }] }
+    const note = item().querySelector('textarea') as HTMLTextAreaElement
+    note.value = 'My reading.'
+    note.dispatchEvent(new Event('input'))
+    item().querySelector('form')!.dispatchEvent(new Event('submit'))
+    await flush()
+
+    expect((item().querySelector('textarea') as HTMLTextAreaElement).value).toBe('My reading.')
+    expect(item().querySelector('[data-prks-elsewhere="note"]')?.textContent).toContain('Their reading.')
+  })
+
+  it('does not let a title read sent before a write paint the old copy', async () => {
+    let served = detail(4)
+    const held: (() => void)[] = []
+    let hold = true
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit = {}) => {
+      const body = served
+      if (hold) {
+        await new Promise<void>((resolve) => held.push(resolve))
+        if (init.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+      }
+      return new Response(JSON.stringify(body), { status: 200 })
+    }))
+    registerProjectsBridge(window)
+    const title = window.prksReadProjectTitle?.('RP-1')
+    await flush()
+
+    hold = false
+    await projectWrite(async () => {
+      served = detail(5, 'Renamed')
+    })
+    held.shift()!()
+    await expect(title).resolves.toBe('Renamed')
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+
+    expect(el.querySelector('.prks-page-title')?.textContent).toContain('Renamed')
   })
 
   it('refuses another move until a refresh paints the last one', async () => {
