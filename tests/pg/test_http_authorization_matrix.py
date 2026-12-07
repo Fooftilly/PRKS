@@ -113,6 +113,8 @@ ROWS: tuple[Row, ...] = (
     Row("arguments", EDIT, "POST", "/api/arguments", {"name": "Matrix argument {unique}", "kind": "argument"}),
     Row("saved_views", EDIT, "POST", "/api/saved-views",
         {"name": "Matrix view {unique}", "search": {"mode": "all", "q": "matrix", "tag": "", "author": "", "publisher": ""}}),
+    Row("projects", READ, "GET", "/api/projects"),
+    Row("projects", EDIT, "POST", "/api/projects", {"title": "Matrix project {unique}"}),
     Row("publishers", READ, "GET", "/api/publishers"),
     Row("publishers", EDIT, "POST", "/api/publishers", {"name": "Matrix press {unique}"}),
     Row("processing", READ, "GET", "/api/processing-items"),
