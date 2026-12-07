@@ -7,19 +7,21 @@ and merge. ``test_restore_round_trip`` carries them through a backup.
 
 from __future__ import annotations
 
+import contextvars
 import threading
 from typing import Any, Callable, Optional
+from unittest import mock
 
 from backend.domain.identity.authorization import AccessRefused
 from backend.domain.people import person_commands
+from backend.domain.people import merge as person_merge
 from backend.domain.people.merge import MergeRefused as PersonMergeRefused
-from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.projects import commands as project_commands
-from backend.domain.projects import links as project_links
 from backend.domain.projects import rules
 from backend.domain.request_outcomes import RequestKeyReused
 from backend.domain.research import concept_commands, position_commands
 from backend.domain.works import work_commands
+from backend.domain.works import merge as work_merge
 from backend.domain.works.merge import MergeRefused as WorkMergeRefused
 from tests import acting_context as facade_context
 from tests import people_fixtures, works_fixtures
@@ -356,56 +358,71 @@ class MergeTests(ProjectTestCase):
         self.assertEqual([l["target"]["id"] for l in self.ok("GET", f"/api/projects/{pid}")["links"]], [target])
 
 
-    def rekey_during_merge(self, target_type: str, source: str, target: str, table: str,
-                           move: Callable[[LibraryScope, str, str], None]) -> list[dict[str, Any]]:
-        """Rekeys a target link into a twin of a source link after the merge took its snapshot."""
+    def rekey_during_merge(self, target_type: str, source: str, target: str, merge_module: Any, step: str,
+                           confirm_merge: Callable[[], Callable[[], Any]]) -> str:
+        """Rekeys a target link into a twin of a source link after the merge command took its snapshot."""
         pid = self.project()["id"]
         q = self.question(pid, "Q")
         self.link(pid, target_type, source, question_id=q["id"], role="supports", note="From the copy.")
         detail = self.link(pid, target_type, target, question_id=q["id"], role="contrary", note="From the edition.")
         edited_id = next(l["id"] for l in detail["links"] if l["target"]["id"] == target)
+        run_merge = confirm_merge()
         snapshot_taken, edited = threading.Event(), threading.Event()
         attempts: list[int] = []
+        merge_step = getattr(merge_module, step)
 
-        def run(scope: LibraryScope) -> None:
+        def paused(*args: Any, **kwargs: Any) -> Any:
             attempts.append(len(attempts))
             if len(attempts) == 1:
                 snapshot_taken.set()
                 edited.wait(30)
-            scope.execute(f"SELECT id FROM prks.{table} WHERE library_id = %(library_id)s"
-                          " AND id IN (%(source)s, %(target)s) ORDER BY id FOR UPDATE",
-                          {"source": source, "target": target})
-            move(scope, source, target)
+            return merge_step(*args, **kwargs)
 
         failure: list[BaseException] = []
 
         def merge() -> None:
             try:
-                self.run_command(run, serializable=True)
+                run_merge()
             except BaseException as error:  # noqa: BLE001 - reported by the test thread
                 failure.append(error)
 
-        thread = threading.Thread(target=merge)
-        thread.start()
-        try:
-            self.assertTrue(snapshot_taken.wait(30))
-            project_commands.update_link(self.db, self.ctx, pid, edited_id, {"role": "supports"})
-        finally:
-            edited.set()
-            thread.join(60)
-        self.assertEqual(failure, [])
+        with mock.patch.object(merge_module, step, paused):
+            thread = threading.Thread(target=contextvars.copy_context().run, args=(merge,))
+            thread.start()
+            try:
+                self.assertTrue(snapshot_taken.wait(30), failure)
+                project_commands.update_link(self.db, self.ctx, pid, edited_id, {"role": "supports"})
+            finally:
+                edited.set()
+                thread.join(60)
         self.assertEqual(len(attempts), 2, "the first attempt must fail with 40001 and be retried")
-        return self.ok("GET", f"/api/projects/{pid}")["links"]
+        self.assertEqual(failure, [])
+        return pid
 
     def test_a_work_merge_retries_when_a_link_edit_makes_a_twin_after_its_snapshot(self) -> None:
         source, target = self.work("Source"), self.work("Target")
-        links = self.rekey_during_merge("work", source, target, "works", project_links.move_work)
+
+        def merge() -> Any:
+            preview = work_commands.merge_preview(self.db, self.ctx, source, target)
+            return lambda: work_commands.merge_works(
+                self.db, self.ctx, source, target, preview["plan_token"], {name: "target" for name in preview["choices"]},
+                test_key("POST /api/works/{work_id}/merge"))
+
+        pid = self.rekey_during_merge("work", source, target, work_merge, "merge", merge)
+        links = self.ok("GET", f"/api/projects/{pid}")["links"]
         self.assertEqual([(l["target"]["id"], l["role"], l["note"]) for l in links],
                          [(target, "supports", "From the edition.\n\n---\n\nFrom the copy.")])
 
     def test_a_person_merge_retries_when_a_link_edit_makes_a_twin_after_its_snapshot(self) -> None:
         source, target = self.person("A.", "Smith"), self.person("Adam", "Smith")
-        links = self.rekey_during_merge("person", source, target, "persons", project_links.move_person)
+
+        def merge() -> Any:
+            preview = person_commands.merge_preview(self.db, self.ctx, source, target)
+            return lambda: person_commands.merge_persons(
+                self.db, self.ctx, source, target, preview["plan_token"], test_key("POST /api/persons/{person_id}/merge"))
+
+        pid = self.rekey_during_merge("person", source, target, person_merge, "apply", merge)
+        links = self.ok("GET", f"/api/projects/{pid}")["links"]
         self.assertEqual([(l["target"]["id"], l["role"], l["note"]) for l in links],
                          [(target, "supports", "From the edition.\n\n---\n\nFrom the copy.")])
 
