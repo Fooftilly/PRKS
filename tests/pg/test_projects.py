@@ -7,12 +7,15 @@ and merge. ``test_restore_round_trip`` carries them through a backup.
 
 from __future__ import annotations
 
-from typing import Any, Optional
+import threading
+from typing import Any, Callable, Optional
 
 from backend.domain.identity.authorization import AccessRefused
 from backend.domain.people import person_commands
 from backend.domain.people.merge import MergeRefused as PersonMergeRefused
+from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.projects import commands as project_commands
+from backend.domain.projects import links as project_links
 from backend.domain.projects import rules
 from backend.domain.request_outcomes import RequestKeyReused
 from backend.domain.research import concept_commands, position_commands
@@ -351,6 +354,60 @@ class MergeTests(ProjectTestCase):
         person_commands.merge_persons(self.db, self.ctx, source, target, preview["plan_token"],
                                       test_key("POST /api/persons/{person_id}/merge"))
         self.assertEqual([l["target"]["id"] for l in self.ok("GET", f"/api/projects/{pid}")["links"]], [target])
+
+
+    def rekey_during_merge(self, target_type: str, source: str, target: str, table: str,
+                           move: Callable[[LibraryScope, str, str], None]) -> list[dict[str, Any]]:
+        """Rekeys a target link into a twin of a source link after the merge took its snapshot."""
+        pid = self.project()["id"]
+        q = self.question(pid, "Q")
+        self.link(pid, target_type, source, question_id=q["id"], role="supports", note="From the copy.")
+        detail = self.link(pid, target_type, target, question_id=q["id"], role="contrary", note="From the edition.")
+        edited_id = next(l["id"] for l in detail["links"] if l["target"]["id"] == target)
+        snapshot_taken, edited = threading.Event(), threading.Event()
+        attempts: list[int] = []
+
+        def run(scope: LibraryScope) -> None:
+            attempts.append(len(attempts))
+            if len(attempts) == 1:
+                snapshot_taken.set()
+                edited.wait(30)
+            scope.execute(f"SELECT id FROM prks.{table} WHERE library_id = %(library_id)s"
+                          " AND id IN (%(source)s, %(target)s) ORDER BY id FOR UPDATE",
+                          {"source": source, "target": target})
+            move(scope, source, target)
+
+        failure: list[BaseException] = []
+
+        def merge() -> None:
+            try:
+                self.run_command(run, serializable=True)
+            except BaseException as error:  # noqa: BLE001 - reported by the test thread
+                failure.append(error)
+
+        thread = threading.Thread(target=merge)
+        thread.start()
+        try:
+            self.assertTrue(snapshot_taken.wait(30))
+            project_commands.update_link(self.db, self.ctx, pid, edited_id, {"role": "supports"})
+        finally:
+            edited.set()
+            thread.join(60)
+        self.assertEqual(failure, [])
+        self.assertEqual(len(attempts), 2, "the first attempt must fail with 40001 and be retried")
+        return self.ok("GET", f"/api/projects/{pid}")["links"]
+
+    def test_a_work_merge_retries_when_a_link_edit_makes_a_twin_after_its_snapshot(self) -> None:
+        source, target = self.work("Source"), self.work("Target")
+        links = self.rekey_during_merge("work", source, target, "works", project_links.move_work)
+        self.assertEqual([(l["target"]["id"], l["role"], l["note"]) for l in links],
+                         [(target, "supports", "From the edition.\n\n---\n\nFrom the copy.")])
+
+    def test_a_person_merge_retries_when_a_link_edit_makes_a_twin_after_its_snapshot(self) -> None:
+        source, target = self.person("A.", "Smith"), self.person("Adam", "Smith")
+        links = self.rekey_during_merge("person", source, target, "persons", project_links.move_person)
+        self.assertEqual([(l["target"]["id"], l["role"], l["note"]) for l in links],
+                         [(target, "supports", "From the edition.\n\n---\n\nFrom the copy.")])
 
 
 class IsolationTests(ProjectTestCase):
