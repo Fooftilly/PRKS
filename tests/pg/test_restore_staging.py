@@ -46,7 +46,9 @@ from backend.storage.objects import LocalFilesystemStorage, StorageKey
 from tests.pg.facade_context import provision_actor
 from tests.pg.harness import fixture_rows
 from tests.pg.test_backup_export import BackupTestCase
+from tests.request_keys import test_key
 from backend.domain.organization import tag_commands
+from backend.domain.projects import commands as project_commands
 from backend.domain.works import work_commands
 
 
@@ -425,6 +427,25 @@ class StagingTests(StagingTestCase):
             self.stage(out)
         self.assertEqual(caught.exception.reason, "foreign_key")
         self.assertIn("prks.work_tags", caught.exception.message)
+
+    def test_a_question_hierarchy_cycle_is_refused(self) -> None:
+        project = project_commands.create(self.db, self.ctx, {"title": "Inquiry"}, test_key("POST /api/projects"))["id"]
+        route = "POST /api/projects/{project_id}/questions"
+        first = project_commands.create_question(self.db, self.ctx, project, {"statement": "Why?"}, test_key(route))
+        project_commands.create_question(self.db, self.ctx, project,
+                                         {"statement": "How?", "parent_question_id": first["id"]}, test_key(route))
+        result = self.backup()
+        self.stage(result.path)
+        text = source_text(result.path, "db/research_questions.csv")
+        child = next(row for row in csv.DictReader(io.StringIO(text)) if row["parent_question_id"])["id"]
+        root = f"{first['id']},{project},,"
+        self.assertEqual(text.count(root), 1)
+        text = text.replace(root, f"{first['id']},{project},{child},")
+        out = rewrite(result.path, self.path("cycle.zip"), change={"db/research_questions.csv": text.encode()})
+        with self.assertRaises(ArchiveRefused) as caught:
+            self.stage(out)
+        self.assertEqual(caught.exception.reason, "hierarchy_cycle")
+        self.assertIn("prks.research_questions", caught.exception.message)
 
     def test_ids_still_held_by_another_library_are_refused(self) -> None:
         self.create(self.put())
