@@ -7,7 +7,7 @@ import { t } from '../../i18n'
 import { listProjectReferences, type LinkTargetType, type ProjectReference } from '../../api/projects'
 import { prksQueryClient } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
-import { watchLinkedDeletes } from './records'
+import { watchLinkTargets } from './records'
 import { linkRoleLabel, projectHref, projectStateLabel, questionKindLabel } from './view'
 
 /**
@@ -33,7 +33,7 @@ onBeforeUnmount(() => {
   stopConnectivity = null
 })
 
-watchLinkedDeletes()
+watchLinkTargets()
 
 const query = useQuery(
   {

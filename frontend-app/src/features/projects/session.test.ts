@@ -6,6 +6,7 @@ import { dismissRouteSurface, resetRouteSurfaceForTests } from '../../route-surf
 import { mount } from '@vue/test-utils'
 import { assessProjectDraftLeave } from './leave'
 import ProjectReferencesSection from './ProjectReferencesSection.vue'
+import { changesLinkTargets } from './records'
 import { presentProjectDetail, presentProjectsIndex, registerProjectsBridge } from './session'
 
 afterEach(() => {
@@ -356,8 +357,16 @@ describe('Research Projects session', () => {
     expect(shown.indexOf('RQ-3')).toBeLessThan(shown.indexOf('RQ-1'))
   })
 
-  it('keeps an open link draft when a refresh moves the link to another role group', async () => {
-    let served = detail(1)
+  it.each([
+    ['a new', []],
+    ['an existing', ['RL-2']],
+  ])('keeps an open link draft when a refresh moves the link into %s role group', async (_group, others) => {
+    const base = detail(1)
+    const supporting = others.map((id) => ({
+      ...base.links[0], id, role: 'supports', locator: '', note: '',
+      target: { ...base.links[0].target, id: `W-${id}`, label: `Support ${id}` },
+    }))
+    let served = { ...base, links: [...supporting, ...base.links] }
     fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: served }) })
     const tab = owner('project-detail')
     const el = host()
@@ -375,8 +384,27 @@ describe('Research Projects session', () => {
     await flush()
 
     expect(link().closest('[data-prks-evidence]')?.getAttribute('data-prks-evidence')).toBe('supports')
+    expect(link().closest('[data-prks-evidence]')?.querySelectorAll('[data-prks-project-link]')).toHaveLength(others.length + 1)
     expect((link().querySelector('textarea') as HTMLTextAreaElement).value).toBe('My unsaved reading.')
     await expect(assessProjectDraftLeave(tab)).resolves.toMatchObject({ status: 'rejected-unsaved-edit' })
+  })
+
+  it('does not add a question once the owner left the Project during the prompt', async () => {
+    const requests = fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: detail(1) }) })
+    let answer: (statement: string) => void = () => {}
+    window.prksPromptTextDialog = vi.fn(() => new Promise<string>((resolve) => { answer = resolve }))
+    const tab = owner('project-detail')
+    const el = host()
+    presentProjectDetail({ owner: tab, host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    ;(el.querySelector('[data-prks-project-question="RQ-1"] [data-prks-role="project-question-add-sub"]') as HTMLButtonElement).click()
+    await flush()
+
+    tab.lastResolvedRoute = { name: 'projects' }
+    answer('Too late')
+    await flush()
+
+    expect(requests.some((r) => r.key.startsWith('POST'))).toBe(false)
   })
 
   it('gives each pane its own editor control ids', async () => {
@@ -454,6 +482,43 @@ describe('Research Projects session', () => {
     await flush()
     expect(reads()).toBe(before + 2)
     expect(el.querySelector('[data-prks-project-link="RL-1"]')).toBeNull()
+  })
+
+  it('reads the Project again once a rename of a linked record is acknowledged', async () => {
+    let served = detail(4)
+    const requests = fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: served }) })
+    let hear: (event?: unknown) => void = () => {}
+    window.prksSync = { subscribe: vi.fn((listener) => { hear = listener; return () => {} }) }
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    const reads = () => requests.filter((request) => request.key === 'GET /api/projects/RP-1').length
+    const before = reads()
+    const field = (operation: string, name: string) => ({
+      acknowledged: { server_revision: 5 }, operation, op: { operation, payload: { field: name, value: 'x' } },
+    })
+    hear(field('SET_WORK_METADATA_FIELD', 'publisher'))
+    hear(field('SET_PERSON_METADATA_FIELD', 'birth_year'))
+    await flush()
+    expect(reads()).toBe(before)
+
+    served = { ...served, links: served.links.map((l) => ({ ...l, target: { ...l.target, label: 'Beethoven, Op. 111' } })) }
+    hear({ relayed: field('SET_WORK_METADATA_FIELD', 'title') })
+    await flush()
+    expect(reads()).toBe(before + 1)
+    expect(el.querySelector('[data-prks-project-link="RL-1"]')?.textContent).toContain('Beethoven, Op. 111')
+  })
+
+  it.each([
+    ['SET_PERSON_METADATA_FIELD', 'last_name'],
+    ['SET_POSITION_FIELD', 'name'],
+    ['SET_ARGUMENT_FIELD', 'kind'],
+    ['SET_CONCEPT_IDENTITY', undefined],
+    ['MERGE_WORKS', undefined],
+  ])('counts %s %s as a change to link targets', (operation, name) => {
+    const op = { operation, payload: name ? { field: name } : {} }
+    expect(changesLinkTargets({ acknowledged: {}, operation, op })).toBe(true)
+    expect(changesLinkTargets({ refused: op })).toBe(false)
   })
 
   it('keeps a title wait alive when another pane cancels the shared read', async () => {

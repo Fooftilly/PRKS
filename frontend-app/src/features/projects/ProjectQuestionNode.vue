@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, reactive, toRefs, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -19,9 +19,6 @@ const props = defineProps<{
 }>()
 
 const editing = inject(projectEditingKey)
-const open = ref(false)
-const busy = ref(false)
-const status = ref<EditStatus | null>(null)
 
 const question = computed(() => props.node.question)
 const isProblem = computed(() => question.value.kind === 'open_problem')
@@ -30,39 +27,38 @@ const headingId = `${formId}-h`
 const index = computed(() => props.siblings.indexOf(question.value.id))
 const groups = computed(() => evidenceGroups(props.node.links))
 const childIds = computed(() => props.node.children.map((child) => child.question.id))
-const draft = ref(blankDraft())
-/** The question as the editor opened on it; its revision is the save's base. */
-let base = props.node.question
-type Parked = { draft: typeof draft.value; base: typeof base; status: EditStatus | null }
-const parkKey = `question:${props.node.question.id}`
-const restored = editing?.unpark(parkKey) as Parked | undefined
-if (restored) {
-  draft.value = restored.draft
-  base = restored.base
-  status.value = restored.status
-  open.value = true
-}
 
 function blankDraft() {
   const q = props.node.question
   return { statement: q.statement, state: q.state as QuestionState, notes: q.notes, resolution: q.resolution }
 }
+function blankEditor() {
+  return {
+    open: false,
+    busy: false,
+    status: null as EditStatus | null,
+    draft: blankDraft(),
+    /** The question as the editor opened on it; its revision is the save's base. */
+    base: props.node.question,
+  }
+}
+const editor = editing
+  ? editing.editorState(`question:${props.node.question.id}`, blankEditor)
+  : reactive(blankEditor())
+const { open, busy, status, draft, base } = toRefs(editor)
 
 const draftGuard = editing?.trackDraft(
   () =>
     open.value &&
     !busy.value &&
-    (draft.value.statement !== base.statement ||
-      draft.value.state !== base.state ||
-      draft.value.notes !== base.notes ||
-      draft.value.resolution !== base.resolution),
+    (draft.value.statement !== base.value.statement ||
+      draft.value.state !== base.value.state ||
+      draft.value.notes !== base.value.notes ||
+      draft.value.resolution !== base.value.resolution),
 )
 watch([draft, open, busy], () => draftGuard?.sync(), { deep: true })
 onMounted(() => draftGuard?.sync())
-onBeforeUnmount(() => {
-  if (open.value && !busy.value) editing?.park(parkKey, { draft: draft.value, base, status: status.value } satisfies Parked)
-  draftGuard?.release()
-})
+onBeforeUnmount(() => draftGuard?.release())
 
 function groupLabel(role: string): string {
   if (role === 'supports') return t('projects.question.supporting')
@@ -83,7 +79,7 @@ async function act(run: (ops: NonNullable<typeof editing>) => Promise<EditOutcom
 }
 
 function startEdit(): void {
-  base = props.node.question
+  base.value = props.node.question
   draft.value = blankDraft()
   status.value = null
   open.value = true
@@ -93,7 +89,7 @@ async function save(): Promise<void> {
   const statement = draft.value.statement.trim()
   if (!statement) return
   const saved = await act((ops) =>
-    ops.saveQuestion(base, {
+    ops.saveQuestion(base.value, {
       statement,
       state: draft.value.state,
       notes: draft.value.notes,
@@ -101,7 +97,7 @@ async function save(): Promise<void> {
     }),
   )
   if (saved) open.value = false
-  else if (status.value?.kind === 'conflict') base = props.node.question
+  else if (status.value?.kind === 'conflict') base.value = props.node.question
 }
 </script>
 
