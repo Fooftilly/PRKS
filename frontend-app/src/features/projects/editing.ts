@@ -3,6 +3,7 @@ import { effectScope, reactive, shallowReactive, watch, type InjectionKey } from
 import type { EditStatus } from '../../components/edit-status'
 import { newRequestId } from '../../api/request-id'
 import {
+  addLink,
   createQuestion,
   deleteLink,
   deleteQuestion,
@@ -11,6 +12,7 @@ import {
   updateProject,
   updateQuestion,
   type LinkFields,
+  type LinkRole,
   type ProjectDetail,
   type ProjectFields,
   type ProjectLink,
@@ -21,6 +23,7 @@ import {
 import type { ProjectIntents } from './intents'
 import type { ProjectDraftGuard } from './leave'
 import { isRevisionConflict, ProjectOfflineRefusal, projectActionMessage, projectWrite, type ProjectReadMarks } from './records'
+import { loadPickerCatalogs, pickerTitle, pickRecord, projectPickerItems } from './picker'
 import { movedOrder } from './view'
 
 /** `null` when the write landed; otherwise what the editor shows. */
@@ -34,6 +37,8 @@ export interface ProjectEditing {
   saveQuestion(question: ProjectQuestion, fields: QuestionFields): Promise<EditOutcome>
   moveQuestion(siblings: readonly string[], questionId: string, step: -1 | 1): Promise<EditOutcome>
   deleteQuestion(question: ProjectQuestion): Promise<EditOutcome>
+  /** Opens the research picker and links the chosen record to the Project or `question`. */
+  linkRecord(question: ProjectQuestion | null, role: LinkRole): Promise<EditOutcome>
   /** `link` is the copy the editor opened on: its revision is the base. `fields` are the changed ones. */
   saveLink(link: ProjectLink, fields: LinkFields): Promise<EditOutcome>
   removeLink(link: ProjectLink): Promise<EditOutcome>
@@ -237,6 +242,25 @@ export function projectEditing(
         }
       }
       return outcome
+    },
+
+    async linkRecord(question, role) {
+      const projectId = current().id
+      // A read during an await may find the Project or the question gone.
+      const stillThere = (): ProjectDetail | null => {
+        const project: ProjectDetail | null = current()
+        if (!intents.owned() || project?.id !== projectId) return null
+        return question && !project.questions.some((q) => q.id === question.id) ? null : project
+      }
+      const catalogs = await loadPickerCatalogs()
+      const project = stillThere()
+      if (!project) return null
+      const items = projectPickerItems(catalogs, project, question ? question.id : null)
+      const picked = await pickRecord(pickerTitle(role), items)
+      if (!picked || !stillThere()) return null
+      return run(() =>
+        addLink(projectId, { target: picked, question_id: question ? question.id : null, role }),
+      )
     },
 
     saveLink(link, fields) {

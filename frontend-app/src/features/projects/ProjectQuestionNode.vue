@@ -309,6 +309,35 @@ async function save(): Promise<void> {
       </section>
     </div>
     <p v-else-if="isProblem" class="meta-row">{{ t('projects.question.noEvidence') }}</p>
+    <div v-if="!open" class="prks-project-question__link-actions">
+      <template v-if="isProblem">
+        <PrksButton
+          size="sm"
+          :disabled="busy"
+          data-prks-role="project-add-supporting"
+          @click="act((ops) => ops.linkRecord(question, 'supports'))"
+        >
+          {{ t('projects.link.addSupporting') }}
+        </PrksButton>
+        <PrksButton
+          size="sm"
+          :disabled="busy"
+          data-prks-role="project-add-contrary"
+          @click="act((ops) => ops.linkRecord(question, 'contrary'))"
+        >
+          {{ t('projects.link.addContrary') }}
+        </PrksButton>
+      </template>
+      <PrksButton
+        v-else
+        size="sm"
+        :disabled="busy"
+        data-prks-role="project-question-link"
+        @click="act((ops) => ops.linkRecord(question, 'related'))"
+      >
+        {{ t('projects.link.linkRecord') }}
+      </PrksButton>
+    </div>
 
     <ol v-if="node.children.length" class="prks-project-questions prks-project-questions--nested">
       <ProjectQuestionNode

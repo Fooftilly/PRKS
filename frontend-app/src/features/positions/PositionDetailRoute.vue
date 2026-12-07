@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { computed, inject, ref, watch } from 'vue'
+import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksLinkButton from '../../components/PrksLinkButton.vue'
@@ -117,6 +118,7 @@ watch(
           </div>
           <p v-else class="meta-row">{{ t('positions.detail.noArguments') }}</p>
         </section>
+        <ProjectReferencesSection target-type="position" :target-id="position.id" />
       </div>
     </template>
   </div>
