@@ -25,7 +25,7 @@ from backend.domain.identity.library_scope import library_query
 from backend.domain.people import person_commands
 from backend.domain.people import role_commands
 from tests import people_fixtures
-from backend.domain.works import work_commands
+from backend.domain.works import new_work, work_commands
 from tests import works_fixtures
 from backend.web import etags
 
@@ -116,7 +116,7 @@ class IsolationTests(RoleTestCase):
         ann = person_commands.detail(self.db, self.ctx, self.ann)
         with facade_context.acting_as(self.other_actor().context):
             before = self.sql(_ROW_COUNTS)
-            fields = work_commands.new_work_fields(title="Crossing")
+            fields = new_work.new_work_fields(title="Crossing")
             with self.assertRaises(work_commands.FolderGone):
                 work_commands.create(self.db, self.ctx, works_fixtures.objects(self.storage), fields, filing=work_commands.Filing(folder))
             with self.assertRaises(MissingPersonError):
