@@ -278,9 +278,14 @@ export async function updateQuestion(
   return parseProjectDetail(payload)
 }
 
-export async function reorderQuestions(projectId: string, questionIds: readonly string[]): Promise<ProjectDetail> {
+/** `baseQuestionIds` is the order the page showed; the server refuses `order_changed` when it moved since. */
+export async function reorderQuestions(
+  projectId: string,
+  questionIds: readonly string[],
+  baseQuestionIds: readonly string[],
+): Promise<ProjectDetail> {
   const payload = await prksApiRequest(projectPath(projectId, '/questions/order'), {
-    method: 'PUT', body: json({ question_ids: questionIds }),
+    method: 'PUT', body: json({ question_ids: questionIds, base_question_ids: baseQuestionIds }),
   })
   return parseProjectDetail(payload)
 }

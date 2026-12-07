@@ -118,7 +118,7 @@ export function projectEditing(
       try {
         return await run(() => {
           lastMoveSentAt = Date.now()
-          return reorderQuestions(project.id, fullOrder(project, next))
+          return reorderQuestions(project.id, fullOrder(project, next), project.questions.map((q) => q.id))
         })
       } finally {
         moving = false
