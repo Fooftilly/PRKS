@@ -212,6 +212,7 @@ watch(project, refreshIcons, { flush: 'post' })
             heading-id="prks-project-links-h"
             :count="projectLinkCount"
             action-id="prks-project-link-record"
+            :action-busy="adding"
             :action-label="t('projects.link.linkRecord')"
             @action="linkToProject"
           />
