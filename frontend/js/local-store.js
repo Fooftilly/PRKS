@@ -4728,6 +4728,26 @@
             });
         }
 
+        /**
+         * A server read found no Project `projectId` while its creation waits
+         * for an answer. The read cannot tell "not created yet" from "created,
+         * then deleted in another place", so the creation records it and its
+         * answer puts no copy in the offline cache.
+         * @param {unknown} projectId
+         * @returns {Promise<boolean>} whether a waiting creation recorded it
+         */
+        function noteProjectReadAbsent(projectId) {
+            if (!isNonBlankString(projectId)) return Promise.resolve(false);
+            return runIntent(async (request, setResult) => {
+                const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                const creation = rows.find(r => r && r.operation === 'CREATE_PROJECT' && r.entity_id === projectId);
+                if (creation && /** @type {{ read_absent?: unknown }} */ (creation).read_absent !== true) {
+                    await request(STORE_OPERATIONS, s => s.put(Object.assign({}, creation, { read_absent: true })));
+                }
+                setResult(!!creation);
+            });
+        }
+
         /* ---- Concepts: construction, definition, identity, hierarchy, deletion ---- */
 
         /**
@@ -7278,7 +7298,7 @@
             savePositionFields: savePositionFields,
             deletePosition: deletePosition,
             createProject, createProjectQuestion, saveProjectRecord, moveProjectQuestion, createProjectLink,
-            deleteProjectRecord, renameProjectLink,
+            deleteProjectRecord, renameProjectLink, noteProjectReadAbsent,
             createArgument: createArgument,
             saveArgumentFields: saveArgumentFields,
             setArgumentSources: setArgumentSources,

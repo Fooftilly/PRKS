@@ -63,6 +63,8 @@ export interface ProjectStore {
     label: string,
   ): Promise<ProjectOperation | null>
   resolveConflict(opId: string, apply: boolean): Promise<unknown>
+  /** A server read found no such Project: a creation that waits for its answer records it. */
+  noteProjectReadAbsent?(projectId: string): Promise<boolean>
 }
 
 /** No copy of the record is on this device and the server did not answer. */
@@ -314,7 +316,13 @@ async function cachedRead<T>(
   const answer = await read(kind, id, path, { signal, preferCacheWhenOffline: true, validate, ...(domain ? { domain } : {}) })
   if (answer.source === 'unavailable') throw new ProjectUnavailable()
   if (answer.value === null) {
-    if (answer.source === 'server') void window.prksOfflineInvalidateEntity?.(kind, id)
+    if (answer.source === 'server') {
+      void window.prksOfflineInvalidateEntity?.(kind, id)
+      if (kind === 'project') {
+        const store = window.prksSync?.store as Partial<ProjectStore> | undefined
+        void store?.noteProjectReadAbsent?.(id).catch(() => undefined)
+      }
+    }
     return null
   }
   return parse(answer.value)
