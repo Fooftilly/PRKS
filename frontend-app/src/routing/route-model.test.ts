@@ -22,6 +22,7 @@ describe('route model', () => {
     expect(parseRoute('#/folders')).toMatchObject({ name: 'folders', canonicalHash: '#/folders', canonicalize: false })
     expect(parseRoute('#/recent').name).toBe('recent')
     expect(parseRoute('#/views').name).toBe('saved-views')
+    expect(parseRoute('#/projects').name).toBe('projects')
     expect(parseRoute('#/people/groups').name).toBe('people-groups')
     expect(parseRoute('#/processing-files').name).toBe('processing-files')
   })
@@ -34,6 +35,16 @@ describe('route model', () => {
     expect(route.canonicalHash).toBe('#/works/a%20b')
     expect(route.detail).toBe(true)
     expect(route.parentSection).toBe(ROUTE_META.work.sectionHash)
+  })
+
+  it('parses a Research Project detail', () => {
+    const route = parseRoute('#/projects/RP%201')
+    expect(route.name).toBe('project-detail')
+    if (route.name !== 'project-detail') return
+    expect(route.params.projectId).toBe('RP 1')
+    expect(route.canonicalHash).toBe('#/projects/RP%201')
+    expect(route.parentSection).toBe('#/projects')
+    expect(parseRoute('#/projects/a/b').name).toBe('unknown')
   })
 
   it('rejects malformed and unregistered hashes as unknown', () => {

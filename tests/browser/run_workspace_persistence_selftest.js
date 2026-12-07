@@ -1065,6 +1065,11 @@ async function run() {
             probed.push(url);
             return { status: 404 };
         },
+        prksReadProjectTitle: async function (id) {
+            probed.push('project:' + id);
+            if (id === 'RP-DOWN') throw new TypeError('Failed to fetch');
+            return id === 'RP-GONE' ? null : 'Late style';
+        },
     };
     vm.runInNewContext(apiSource.slice(probeBegin, probeEnd), probeContext);
     const probeMissing = function (routes) {
@@ -1080,6 +1085,14 @@ async function run() {
         (await probeMissing(['#/works/W-NEW', '#/works/W-GONE', '#/people/P-NEW', '#/folders/F-NEW', '#/concepts/C-OLD'])).join(','),
         '#/works/W-GONE,#/concepts/C-OLD'
     );
+    assertEq(
+        'a deleted Research Project is reported missing; an unreachable server keeps it',
+        (await probeMissing(['#/projects/RP-GONE', '#/projects/RP-DOWN', '#/people/P-GONE'])).join(','),
+        '#/projects/RP-GONE,#/people/P-GONE'
+    );
+    assert('a Research Project is read through the Projects service', probed.indexOf('project:RP-GONE') !== -1);
+    assert('a Research Project is not read through prksRequest', probed.every(function (url) { return url.indexOf('/api/projects/') === -1; }));
+    assertEq('a live Research Project is kept', (await probeMissing(['#/projects/RP-LIVE'])).length, 0);
     assert('unsynced creates are not probed', probed.every(function (url) { return !/W-NEW|P-NEW|F-NEW/.test(url); }));
     durableOps = null;
     assertEq('unreadable queue reports nothing missing', (await probeMissing(['#/people/P-X'])).length, 0);

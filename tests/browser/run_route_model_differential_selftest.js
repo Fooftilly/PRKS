@@ -24,6 +24,20 @@ const nav = require(path.join(rootDir, 'frontend/js/navigation.js'));
 let passed = 0;
 let failed = 0;
 
+// Routes added after the port. The oracle reads them as unknown, so each is
+// checked against its own expectation instead.
+const POST_PORT_ROUTES = new Set(['projects', 'project-detail']);
+const POST_PORT_EXPECTED = {
+    '#/projects': {
+        name: 'projects', hash: '#/projects', canonicalHash: '#/projects', params: {},
+        parentSection: '#/projects', detail: false, canonicalize: false,
+    },
+    '#/projects/RP-2': {
+        name: 'project-detail', hash: '#/projects/RP-2', canonicalHash: '#/projects/RP-2',
+        params: { projectId: 'RP-2' }, parentSection: '#/projects', detail: true, canonicalize: false,
+    },
+};
+
 function record(name, ok, detail) {
     if (ok) passed += 1;
     else failed += 1;
@@ -86,6 +100,9 @@ function generate(corpus) {
 const corpus = new Set();
 harvest(corpus);
 generate(corpus);
+Object.keys(POST_PORT_EXPECTED).forEach(function (input) {
+    corpus.add(input);
+});
 
 let routeDiffs = 0;
 corpus.forEach(function (input) {
@@ -93,6 +110,14 @@ corpus.forEach(function (input) {
     const viaModel = model.parseRoute(input);
     const viaNav = nav.prksParseRoute(input);
     const label = JSON.stringify(input === undefined ? '<undefined>' : input);
+    const expected = POST_PORT_EXPECTED[input];
+    if (expected || (viaModel && POST_PORT_ROUTES.has(viaModel.name))) {
+        record('post-port route ' + label, want.name === 'unknown' && (!expected || sameRecord(viaModel, expected)),
+            'got=' + JSON.stringify(viaModel));
+        record('navigation alias ' + label, sameRecord(viaNav, viaModel));
+        record('isRecognized ' + label, nav.prksIsRecognizedRoute(viaNav) === true);
+        return;
+    }
     if (!sameRecord(viaModel, want)) {
         routeDiffs += 1;
         record('parseRoute ' + label, false, 'got=' + JSON.stringify(viaModel) + ' want=' + JSON.stringify(want));
@@ -107,7 +132,13 @@ corpus.forEach(function (input) {
 });
 
 record('corpus is broad', corpus.size > 3000, 'size=' + corpus.size);
-record('registry', sameRecord(model.ROUTE_META, oracle.PRKS_ROUTE_META));
+const portedMeta = Object.fromEntries(
+    Object.entries(model.ROUTE_META).filter(function (entry) { return !POST_PORT_ROUTES.has(entry[0]); }),
+);
+record('registry', sameRecord(portedMeta, oracle.PRKS_ROUTE_META));
+record('post-port routes registered', Array.from(POST_PORT_ROUTES).every(function (name) {
+    return Object.hasOwn(model.ROUTE_META, name);
+}));
 record('navigation registry alias', nav.PRKS_ROUTE_META === model.ROUTE_META);
 record('home hash', nav.PRKS_HOME_HASH === oracle.PRKS_HOME_HASH);
 record('progress statuses', sameRecord(nav.PRKS_PROGRESS_STATUS_VALUES, oracle.PRKS_PROGRESS_STATUS_VALUES));

@@ -1,0 +1,229 @@
+<script setup lang="ts">
+import { computed, inject, reactive, toRefs, watch } from 'vue'
+import PrksButton from '../../components/PrksButton.vue'
+import PrksEditStatus from '../../components/PrksEditStatus.vue'
+import PrksField from '../../components/PrksField.vue'
+import type { EditStatus } from '../../components/edit-status'
+import { t } from '../../i18n'
+import { LINK_ROLES, type LinkFields, type LinkRole, type ProjectLink } from '../../api/projects'
+import { projectEditingKey } from './editing'
+import ProjectSavedElsewhere from './ProjectSavedElsewhere.vue'
+import {
+  changedFields,
+  clashedFields,
+  elsewhereNoteId,
+  linkLabel,
+  linkRoleLabel,
+  linkTargetHref,
+  projectEditorDomId,
+  rebasedDraft,
+  targetTypeLabel,
+} from './view'
+
+const props = defineProps<{
+  link: ProjectLink
+  /** A Project-level link has only the `related` role. */
+  onQuestion: boolean
+}>()
+
+const editing = inject(projectEditingKey)
+function fieldsOf(link: ProjectLink) {
+  return { role: link.role as LinkRole, locator: link.locator, note: link.note }
+}
+function blankEditor() {
+  return {
+    open: false,
+    busy: false,
+    /** A pending Remove leaves the draft dirty; only a pending Save does not. */
+    saving: false,
+    status: null as EditStatus | null,
+    draft: fieldsOf(props.link),
+    /** The link as the editor opened on it; its revision is the save's base. */
+    base: props.link,
+    elsewhere: {} as Partial<ReturnType<typeof fieldsOf>>,
+  }
+}
+function dirty(state: ReturnType<typeof blankEditor>): boolean {
+  return state.open && !state.saving && Object.keys(changedFields(state.draft, fieldsOf(state.base))).length > 0
+}
+function describe(state: ReturnType<typeof blankEditor>) {
+  const fields = [{ label: t('projects.link.note'), value: state.draft.note }]
+  if (state.base.target.type === 'work') fields.unshift({ label: t('projects.link.locator'), value: state.draft.locator })
+  return { title: linkLabel(state.base), fields: fields.filter((field) => field.value.trim()) }
+}
+const editor = editing
+  ? editing.recordEditor({ kind: 'link', id: props.link.id }, { create: blankEditor, dirty, describe })
+  : reactive(blankEditor())
+const { open, busy, saving, status, draft, base, elsewhere } = toRefs(editor)
+
+function rebase(): void {
+  const opened = fieldsOf(base.value)
+  const current = fieldsOf(props.link)
+  elsewhere.value = clashedFields(elsewhere.value, draft.value, opened, current)
+  draft.value = rebasedDraft(draft.value, opened, current)
+  base.value = props.link
+}
+// A conflict's refresh can land before or after Save returns, and can remount this link in another role group.
+watch(
+  [() => props.link.revision, () => status.value?.kind],
+  () => {
+    if (open.value && status.value?.kind === 'conflict' && base.value.revision !== props.link.revision) rebase()
+  },
+  { immediate: true },
+)
+
+const href = computed(() => linkTargetHref(props.link))
+const label = computed(() => linkLabel(props.link))
+const formId = projectEditorDomId('link')
+const kindLine = computed(() => {
+  const parts = [targetTypeLabel(props.link.target.type)]
+  if (props.link.target.type === 'question' && props.link.target.project_title) {
+    parts.push(t('projects.link.inProject', { project: props.link.target.project_title }))
+  }
+  if (props.link.locator) parts.push(props.link.locator)
+  return parts.join(' · ')
+})
+
+function startEdit(): void {
+  base.value = props.link
+  draft.value = fieldsOf(props.link)
+  elsewhere.value = {}
+  status.value = null
+  open.value = true
+}
+
+function cancel(): void {
+  open.value = false
+  status.value = null
+}
+
+async function save(): Promise<void> {
+  if (!editing || busy.value) return
+  const opened = fieldsOf(base.value)
+  const fields: LinkFields = {}
+  if (props.onQuestion && draft.value.role !== opened.role) fields.role = draft.value.role
+  if (props.link.target.type === 'work' && draft.value.locator.trim() !== opened.locator) {
+    fields.locator = draft.value.locator.trim()
+  }
+  if (draft.value.note !== opened.note) fields.note = draft.value.note
+  if (Object.keys(fields).length === 0) {
+    open.value = false
+    return
+  }
+  busy.value = true
+  saving.value = true
+  try {
+    status.value = await editing.saveLink(base.value, fields)
+  } finally {
+    busy.value = false
+    saving.value = false
+  }
+  if (!status.value) open.value = false
+}
+
+async function remove(): Promise<void> {
+  if (!editing || busy.value) return
+  busy.value = true
+  try {
+    status.value = await editing.removeLink(props.link)
+  } finally {
+    busy.value = false
+  }
+  if (!status.value) open.value = false
+}
+</script>
+
+<template>
+  <li class="prks-project-link" :data-prks-project-link="link.id">
+    <div class="prks-project-link__head">
+      <a v-if="href" class="prks-project-link__title" :href="href">{{ label }}</a>
+      <span v-else class="prks-project-link__title">{{ label }}</span>
+      <span class="prks-project-link__kind">{{ kindLine }}</span>
+      <span class="prks-project-link__actions">
+        <PrksButton v-if="!open" variant="ghost" size="sm" :disabled="busy" @click="startEdit">
+          {{ t('common.action.edit') }}
+        </PrksButton>
+        <PrksButton
+          variant="quiet-danger"
+          size="sm"
+          :disabled="busy"
+          :aria-label="t('projects.link.remove')"
+          data-prks-role="project-link-remove"
+          @click="remove"
+        >
+          {{ t('common.action.remove') }}
+        </PrksButton>
+      </span>
+    </div>
+    <p v-if="link.note && !open" class="prks-project-text prks-project-link__note">{{ link.note }}</p>
+    <form v-if="open" class="prks-project-form" @submit.prevent="save">
+      <PrksField
+        v-if="onQuestion"
+        v-slot="{ labelledBy, describedBy }"
+        :also-described-by="elsewhereNoteId(`${formId}-role`, elsewhere.role)"
+        :label="t('projects.link.role')"
+        :for-id="`${formId}-role`"
+      >
+        <select
+          :id="`${formId}-role`"
+          v-model="draft.role"
+          :disabled="busy"
+          class="prks-select"
+          :aria-labelledby="labelledBy"
+          :aria-describedby="describedBy"
+        >
+          <option v-for="role in LINK_ROLES" :key="role" :value="role">{{ linkRoleLabel(role) }}</option>
+        </select>
+      </PrksField>
+      <ProjectSavedElsewhere v-if="onQuestion" :for-id="`${formId}-role`" field="role" :value="elsewhere.role && linkRoleLabel(elsewhere.role)" />
+      <PrksField
+        v-if="link.target.type === 'work'"
+        v-slot="{ labelledBy, describedBy }"
+        :also-described-by="elsewhereNoteId(`${formId}-locator`, elsewhere.locator)"
+        :label="t('projects.link.locator')"
+        :for-id="`${formId}-locator`"
+        :help="t('projects.link.locatorHelp')"
+      >
+        <input
+          :id="`${formId}-locator`"
+          v-model="draft.locator"
+          :readonly="busy"
+          type="text"
+          class="prks-input"
+          maxlength="100"
+          autocomplete="off"
+          :aria-labelledby="labelledBy"
+          :aria-describedby="describedBy"
+        >
+      </PrksField>
+      <ProjectSavedElsewhere v-if="link.target.type === 'work'" :for-id="`${formId}-locator`" field="locator" :value="elsewhere.locator" />
+      <PrksField
+        v-slot="{ labelledBy, describedBy }"
+        :also-described-by="elsewhereNoteId(`${formId}-note`, elsewhere.note)"
+        :label="t('projects.link.note')"
+        :for-id="`${formId}-note`"
+        :help="t('projects.link.noteHelp')"
+      >
+        <textarea
+          :id="`${formId}-note`"
+          v-model="draft.note"
+          :readonly="busy"
+          class="prks-textarea prks-textarea--short"
+          maxlength="20000"
+          :aria-labelledby="labelledBy"
+          :aria-describedby="describedBy"
+        ></textarea>
+      </PrksField>
+      <ProjectSavedElsewhere :for-id="`${formId}-note`" field="note" :value="elsewhere.note" />
+      <div class="prks-project-form__actions">
+        <PrksButton type="submit" variant="primary" size="sm" :busy="busy" :busy-label="t('common.status.saving')">
+          {{ t('common.action.save') }}
+        </PrksButton>
+        <PrksButton variant="ghost" size="sm" :disabled="busy" @click="cancel">
+          {{ t('common.action.cancel') }}
+        </PrksButton>
+      </div>
+    </form>
+    <PrksEditStatus :status="status" />
+  </li>
+</template>

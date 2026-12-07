@@ -1381,6 +1381,7 @@ var prksI18nEnglish = (function() {
 				"playlists": "Playlists",
 				"tags": "Tags",
 				"publishers": "Publishers",
+				"projects": "Research Projects",
 				"people": "People",
 				"peopleGroups": "People Groups",
 				"concepts": "Concepts",
@@ -1794,7 +1795,8 @@ var prksI18nEnglish = (function() {
 				"linkNoteTooLong": "A Research Project link would get a note that is too long. Shorten one of the two notes, then merge again.",
 				"closed": "This merge was stopped before it ran. Nothing was merged. Try again.",
 				"failed": "PRKS could not complete the merge. Check your connection and try again."
-			}
+			},
+			openProject: "Open the Research Project"
 		},
 		"./locales/en/playlists.json": {
 			index: {
@@ -1996,6 +1998,152 @@ var prksI18nEnglish = (function() {
 			pageTitle: "Files · {{status}}",
 			empty: "No files with this progress status yet."
 		},
+		"./locales/en/projects.json": {
+			index: {
+				"title": "Research Projects",
+				"new": "New Project",
+				"create": "Create",
+				"titlePrompt": "Project title",
+				"search": "Search projects…",
+				"empty": "No Research Projects yet.",
+				"emptyHint": "A Project gathers your questions, open problems and the records that bear on them.",
+				"noMatch": "No Research Projects match “{{query}}”.",
+				"loading": "Loading Research Projects…",
+				"tryAgain": "Try again",
+				"questions_one": "{{count}} question",
+				"questions_other": "{{count}} questions",
+				"openQuestions_one": "{{count}} open",
+				"openQuestions_other": "{{count}} open",
+				"openProblems_one": "{{count}} open problem",
+				"openProblems_other": "{{count}} open problems",
+				"links_one": "{{count}} linked record",
+				"links_other": "{{count}} linked records"
+			},
+			state: {
+				"active": "Active",
+				"paused": "Paused",
+				"completed": "Completed",
+				"archived": "Archived"
+			},
+			questionState: {
+				"open": "Open",
+				"partlyAnswered": "Partly answered",
+				"resolved": "Resolved",
+				"deferred": "Deferred"
+			},
+			questionKind: {
+				"question": "Question",
+				"openProblem": "Open problem"
+			},
+			role: {
+				"related": "Related",
+				"supports": "Supports",
+				"contrary": "Contrary",
+				"answer": "Answer"
+			},
+			target: {
+				"work": "Work",
+				"person": "Person",
+				"concept": "Concept",
+				"position": "Position",
+				"argument": "Argument",
+				"question": "Question"
+			},
+			detail: {
+				"kicker": "Research Project",
+				"notFound": "Research Project not found.",
+				"back": "Back to Research Projects",
+				"loading": "Loading Research Project…",
+				"loadError": "Could not load this Research Project.",
+				"refreshError": "Could not refresh this Research Project. The page shows the last copy read.",
+				"overview": "Overview",
+				"purpose": "Purpose",
+				"scope": "Scope",
+				"description": "Description",
+				"state": "State",
+				"title": "Title",
+				"noPurpose": "No purpose yet.",
+				"scopeHelp": "Optional. What the Project covers and leaves out.",
+				"questions": "Questions",
+				"addQuestion": "Add question",
+				"noQuestions": "No questions yet.",
+				"openProblems": "Open problems",
+				"addOpenProblem": "Add open problem",
+				"noOpenProblems": "No open problems yet.",
+				"openProblemHelp": "An open problem is your own claim about a gap. Evidence records stay as they are; your reading of each one goes in its note.",
+				"links": "Linked records",
+				"noLinks": "No records linked to the Project yet.",
+				"deleteProject": "Delete Project",
+				"deleteConfirm": {
+					"title": "Delete this Research Project?",
+					"message": "This deletes the Project, its questions and its links. The linked records stay."
+				}
+			},
+			question: {
+				"statementPrompt": "Question",
+				"openProblemPrompt": "Open problem",
+				"subquestionPrompt": "Subquestion",
+				"addSubquestion": "Add subquestion",
+				"statement": "Statement",
+				"claim": "Your claim",
+				"notes": "Notes",
+				"resolution": "Resolution",
+				"resolutionHelp": "Your answer so far, in your own words.",
+				"state": "State",
+				"moveUp": "Move up",
+				"moveDown": "Move down",
+				"supporting": "Supporting",
+				"contrary": "Contrary",
+				"answers": "Answers",
+				"related": "Related",
+				"noEvidence": "No evidence linked yet.",
+				"deleteConfirm": {
+					"title": "Delete this question?",
+					"message": "This deletes the question, its subquestions and their links. The linked records stay."
+				}
+			},
+			link: {
+				"note": "Your note",
+				"noteHelp": "Your interpretation. The linked record does not change.",
+				"locator": "Locator",
+				"locatorHelp": "Page, section or other place in the Work.",
+				"role": "Role",
+				"remove": "Remove link",
+				"inProject": "in {{project}}"
+			},
+			edit: {
+				"savedElsewhere": "Saved in another place: {{value}}",
+				"clearedElsewhere": "Cleared in another place.",
+				"textRequired": "Type some text. Spaces only are not enough."
+			},
+			error: {
+				"offline": "Research Projects require a connection to PRKS.",
+				"create": "Could not create the Research Project.",
+				"save": "Could not save the change.",
+				"delete": "Could not delete.",
+				"load": "Could not load Research Projects.",
+				"refresh": "Could not refresh Research Projects. The list shows the last copy read.",
+				"conflict": "This Project changed in another place. Your changes are kept. Save again to apply them, or cancel to see the saved copy."
+			},
+			leave: {
+				"title": "Discard Research Project changes?",
+				"message": "Your unsaved changes to this Research Project will be discarded."
+			},
+			stranded: {
+				"title": "Unsaved changes to removed items",
+				"linkTitle": "Link to {{record}}",
+				"projectTitle": "Overview of {{project}}",
+				"linkGone": "This link was removed or merged into another link in another place. Your unsaved text is below. Copy it before you discard it.",
+				"questionGone": "This question was deleted in another place. Your unsaved text is below. Copy it before you discard it.",
+				"projectGone": "This Research Project was deleted in another place. Your unsaved text is below. Copy it before you discard it.",
+				"copy": "Copy text",
+				"discard": "Discard",
+				"discardConfirm": {
+					"title": "Discard this unsaved text?",
+					"message": "The text is not saved in any other place."
+				}
+			}
+		},
 		"./locales/en/publishers.json": {
 			title: "Publishers",
 			intro: "Canonical names and alternate spellings for search. Files still store whatever publisher string each book has; search matches a substring on that field, or treats exact matches as the same publisher when you define aliases (e.g. “OUP” and “Oxford University Press”). Click row to view files; use {{aliases}} to edit variants.",
@@ -2068,6 +2216,8 @@ var prksI18nEnglish = (function() {
 			positionDetail: { "title": "Position" },
 			"arguments": { "title": "Arguments & Stances" },
 			argumentDetail: { "title": "Argument" },
+			projects: { "title": "Research Projects" },
+			projectDetail: { "title": "Research Project" },
 			researchGraph: { "title": "Research Graph" },
 			progress: { "title": "Progress" },
 			processingFiles: { "title": "Files for Processing" },
@@ -2581,6 +2731,7 @@ var prksI18nEnglish = (function() {
 				"savedViews": "Saved Views",
 				"fileTypes": "File Types",
 				"playlists": "Playlists",
+				"projects": "Projects",
 				"people": "People",
 				"groups": "Groups",
 				"research": "Research",
@@ -3406,7 +3557,8 @@ var prksI18nEnglish = (function() {
 				"linkNoteTooLong": "A Research Project link would get a note that is too long. Shorten one of the two notes, then merge again.",
 				"closed": "This merge was stopped before it ran. Nothing was merged. Try again.",
 				"failed": "PRKS could not complete the merge. Check your connection and try again."
-			}
+			},
+			openProject: "Open the Research Project"
 		},
 		"./locales/en/workspaces.json": {
 			title: "Workspaces",

@@ -61,6 +61,8 @@ export const PROCESSING_LINK: NavLinkItem = {
   icon: 'inbox',
 }
 
+export const PROJECTS_LINK: NavLinkItem = { href: '#/projects', labelKey: 'shell.nav.projects', icon: 'telescope' }
+
 export const PEOPLE_INDEX: NavLinkItem = { href: '#/people', labelKey: 'shell.nav.people', icon: 'users' }
 
 export const GROUP_LINK: NavLinkItem = { href: '#/people/groups', labelKey: 'shell.nav.groups', icon: 'folders' }
@@ -86,6 +88,7 @@ export function progressLinks(): NavLinkItem[] {
 export function allNavTargets(): NavTarget[] {
   return [
     ...LIBRARY_LINKS,
+    PROJECTS_LINK,
     PEOPLE_INDEX,
     ...peopleRoleLinks(),
     GROUP_LINK,

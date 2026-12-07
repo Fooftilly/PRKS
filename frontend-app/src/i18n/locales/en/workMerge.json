@@ -67,5 +67,6 @@
     "linkNoteTooLong": "A Research Project link would get a note that is too long. Shorten one of the two notes, then merge again.",
     "closed": "This merge was stopped before it ran. Nothing was merged. Try again.",
     "failed": "PRKS could not complete the merge. Check your connection and try again."
-  }
+  },
+  "openProject": "Open the Research Project"
 }

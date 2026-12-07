@@ -3646,6 +3646,48 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 titleOpts = { entityTitle: view.name || 'Saved View' };
                 break;
             }
+            case 'projects': {
+                if (typeof prksOfflineRuntimeState === 'function' &&
+                    prksOfflineRuntimeState() !== 'online') {
+                    prksOfflineRenderUnavailable(contentDiv, prksI18n.t('projects.error.offline'));
+                    titleOpts = { notFound: true, notFoundTitle: prksI18n.t('projects.error.offline') };
+                    break;
+                }
+                // Vue reads and writes Research Projects through its records.
+                prksPresentVueRoute(ctx, contentDiv, 'projects', { generation: generation });
+                break;
+            }
+            case 'project-detail': {
+                if (typeof prksOfflineRuntimeState === 'function' &&
+                    prksOfflineRuntimeState() !== 'online') {
+                    prksOfflineRenderUnavailable(contentDiv, prksI18n.t('projects.error.offline'));
+                    titleOpts = { notFound: true, notFoundTitle: prksI18n.t('projects.error.offline') };
+                    break;
+                }
+                const projectId = route.params.projectId;
+                let projectTitle = null;
+                let projectReadFailed = false;
+                try {
+                    projectTitle = await window.prksReadProjectTitle(projectId, routeSignal);
+                } catch (err) {
+                    if (stale() || (typeof prksIsAbortError === 'function' && prksIsAbortError(err))) return;
+                    projectReadFailed = true;
+                }
+                if (stale()) return;
+                prksPresentVueRoute(ctx, contentDiv, 'project-detail', {
+                    projectId: projectId,
+                    generation: generation,
+                });
+                if (projectTitle) {
+                    titleOpts = { entityTitle: projectTitle };
+                } else {
+                    titleOpts = {
+                        notFound: true,
+                        notFoundTitle: prksI18n.t(projectReadFailed ? 'projects.detail.loadError' : 'projects.detail.notFound'),
+                    };
+                }
+                break;
+            }
             case 'progress': {
                 const status = route.params.status;
                 const offlineBrowse = await prksOfflineWorksBrowseFetch(routeSignal, { routeDisplay: true });

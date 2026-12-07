@@ -1,0 +1,97 @@
+"""Research Projects index and detail through the real workspace path.
+
+Owner isolation, keyed creates and conflict refusals are covered in the
+projects Vitest files and tests/pg/test_projects.py. This module keeps the
+browser boundary: sidebar navigation, dialogs, hash navigation and reload.
+"""
+from __future__ import annotations
+
+import os
+import unittest
+
+from tests.e2e.fixtures import seed_library
+from tests.e2e.harness import AppServer, open_app_page, require_chromium
+
+
+def load_tests(loader, standard_tests, pattern):
+    return standard_tests if os.environ.get("PRKS_E2E") == "1" else unittest.TestSuite()
+
+
+def setUpModule():
+    global _PW, _BROWSER
+    _PW, _BROWSER = require_chromium()
+
+
+def tearDownModule():
+    _BROWSER.close()
+    _PW.stop()
+
+
+MAIN = ".prks-tile--main"
+
+
+class ProjectsRouteSurfaceTests(unittest.TestCase):
+    def start(self):
+        server = AppServer(seed_fn=seed_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, collector = open_app_page(
+            _BROWSER, server.origin, service_workers="allow"
+        )
+        self.addCleanup(context.close)
+        self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
+        return server, page
+
+    def answer_prompt(self, page, text):
+        field = page.locator("#prks-modal-confirm .prks-modal-prompt__input")
+        field.wait_for(state="visible")
+        field.fill(text)
+        page.locator("#prks-modal-confirm-ok").click()
+
+    def test_create_edit_question_and_delete_round_trip(self):
+        server, page = self.start()
+
+        page.locator("#sidebar a.nav-link[href='#/projects']").click()
+        page.wait_for_selector(f"{MAIN} [data-prks-projects-index-view]", timeout=15000)
+        page.wait_for_selector(f"{MAIN} #prks-project-new-empty", timeout=15000)
+
+        page.locator(f"{MAIN} #prks-project-new").click()
+        self.answer_prompt(page, "Late style")
+        page.wait_for_function("() => /^#\\/projects\\/RP-[0-9A-F]{32}$/.test(location.hash)")
+        page.wait_for_selector(f"{MAIN} [data-prks-project-detail-view] .prks-page-title", timeout=15000)
+        self.assertIn(
+            "Late style",
+            page.locator(f"{MAIN} [data-prks-project-detail-view] .prks-page-title").inner_text(),
+        )
+
+        page.locator(f"{MAIN} #prks-project-overview-edit").click()
+        page.locator(f"{MAIN} [data-project-editor=overview] [data-field=purpose]").fill("Adorno on Beethoven")
+        page.locator(f"{MAIN} #prks-project-overview-save").click()
+        page.wait_for_selector(f"{MAIN} [data-prks-role='project-purpose']:has-text('Adorno on Beethoven')")
+
+        page.locator(f"{MAIN} #prks-project-add-question").click()
+        self.answer_prompt(page, "What is late style?")
+        question = page.locator(f"{MAIN} [data-prks-project-question]").first
+        question.wait_for(state="visible")
+        self.assertIn("What is late style?", question.inner_text())
+
+        page.locator(f"{MAIN} #prks-project-add-problem").click()
+        self.answer_prompt(page, "No study reads the sketches")
+        page.wait_for_selector(f"{MAIN} .prks-project-question:has-text('Your claim')")
+
+        page.reload()
+        page.wait_for_selector(f"{MAIN} [data-prks-project-detail-view] .prks-page-title", timeout=15000)
+        self.assertEqual(page.locator(f"{MAIN} [data-prks-project-question]").count(), 2)
+        self.assertIn(
+            "Adorno on Beethoven",
+            page.locator(f"{MAIN} [data-prks-role='project-purpose']").inner_text(),
+        )
+
+        page.locator(f"{MAIN} #prks-project-delete").click()
+        page.locator("#prks-modal-confirm-ok").click()
+        page.wait_for_function("() => location.hash === '#/projects'")
+        page.wait_for_selector(f"{MAIN} #prks-project-new-empty", timeout=15000)
+
+
+if __name__ == "__main__":
+    unittest.main()

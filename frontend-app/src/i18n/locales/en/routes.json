@@ -69,6 +69,12 @@
   "argumentDetail": {
     "title": "Argument"
   },
+  "projects": {
+    "title": "Research Projects"
+  },
+  "projectDetail": {
+    "title": "Research Project"
+  },
   "researchGraph": {
     "title": "Research Graph"
   },

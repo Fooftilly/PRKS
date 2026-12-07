@@ -1,7 +1,9 @@
 import { defineComponent, h, nextTick } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import PersonMergeForm from './PersonMergeForm.vue'
+import { prksQueryClient } from '../../query/client'
+import { prksQueryKeys } from '../../query/keys'
 import { dialogsClosed, provideDialogId, resetDialogsForTest } from '../../modal/dialogs'
 import { installCoordinator, removeCoordinator, type Send } from '../../api/coordinator.fixtures'
 
@@ -145,8 +147,16 @@ describe('Person merge dialog', () => {
     expect(summary).toContain('“Immanuel Kant” keeps its birth date “1724-04-22”; “1724” is dropped.')
     expect(confirm().disabled).toBe(false)
     answers.push({ status: 200, body: MERGED })
+    const cancel = vi.spyOn(prksQueryClient(), 'cancelQueries')
+    const invalidate = vi.spyOn(prksQueryClient(), 'invalidateQueries')
+    onTestFinished(() => {
+      cancel.mockRestore()
+      invalidate.mockRestore()
+    })
     confirm().click()
     await flush()
+    expect(cancel).toHaveBeenCalledWith({ queryKey: prksQueryKeys.projects.all() })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: prksQueryKeys.projects.all() })
     const [, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit]
     expect(JSON.parse(String(init.body))).toEqual({ target_person_id: TARGET.id, plan_token: 'a'.repeat(64) })
     const key = (init.headers as Record<string, string>)['PRKS-Request-Key']
@@ -176,6 +186,44 @@ describe('Person merge dialog', () => {
     await flush()
     const [, init] = fetchMock.mock.calls[3] as unknown as [string, RequestInit]
     expect(JSON.parse(String(init.body)).plan_token).toBe('b'.repeat(64))
+  })
+
+  it('does not open the refusing Research Project once the opening tab moved on', async () => {
+    let owned = true
+    await open({ tabId: 'tab-2', owns: () => owned })
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(TARGET.id)
+    answers.push({ status: 400, body: {
+      error: 'Too long.', code: 'MERGE_LINK_NOTE_TOO_LONG', person_id: SOURCE.id, target_person_id: TARGET.id,
+      project_id: 'RP-1', link_ids: ['RL-1'],
+    } })
+    confirm().click()
+    await flush()
+    owned = false
+    ;(document.querySelector('[data-prks-role="person-merge-open-project"]') as HTMLButtonElement).click()
+    expect(stubs().closeModals).toHaveBeenCalled()
+    expect(stubs().prksNavigate).not.toHaveBeenCalled()
+  })
+
+  it('opens the Research Project whose link notes refuse the merge', async () => {
+    await open({ tabId: 'tab-2', owns: () => true })
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(TARGET.id)
+    answers.push({ status: 400, body: {
+      error: 'Too long.', code: 'MERGE_LINK_NOTE_TOO_LONG', person_id: SOURCE.id, target_person_id: TARGET.id,
+      project_id: 'RP-1', link_ids: ['RL-1', 'RL-2'],
+    } })
+    confirm().click()
+    await flush()
+    expect(document.getElementById('person-merge-error')?.textContent).toContain('Research Project link')
+    const button = document.querySelector('[data-prks-role="person-merge-open-project"]') as HTMLButtonElement
+    button.click()
+    expect(stubs().closeModals).toHaveBeenCalled()
+    expect(stubs().prksNavigate).toHaveBeenCalledWith('#/projects/RP-1', { tabId: 'tab-2' })
+
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(TARGET.id)
+    expect(document.querySelector('[data-prks-role="person-merge-open-project"]')).toBeNull()
   })
 
   it('finishes a merge whose answer was lost when the retry is refused PERSON_MERGED', async () => {
