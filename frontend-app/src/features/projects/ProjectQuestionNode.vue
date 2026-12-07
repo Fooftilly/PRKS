@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -33,6 +33,15 @@ const childIds = computed(() => props.node.children.map((child) => child.questio
 const draft = ref(blankDraft())
 /** The question as the editor opened on it; its revision is the save's base. */
 let base = props.node.question
+type Parked = { draft: typeof draft.value; base: typeof base; status: EditStatus | null }
+const parkKey = `question:${props.node.question.id}`
+const restored = editing?.unpark(parkKey) as Parked | undefined
+if (restored) {
+  draft.value = restored.draft
+  base = restored.base
+  status.value = restored.status
+  open.value = true
+}
 
 function blankDraft() {
   const q = props.node.question
@@ -49,7 +58,11 @@ const draftGuard = editing?.trackDraft(
       draft.value.resolution !== base.resolution),
 )
 watch([draft, open, busy], () => draftGuard?.sync(), { deep: true })
-onBeforeUnmount(() => draftGuard?.release())
+onMounted(() => draftGuard?.sync())
+onBeforeUnmount(() => {
+  if (open.value && !busy.value) editing?.park(parkKey, { draft: draft.value, base, status: status.value } satisfies Parked)
+  draftGuard?.release()
+})
 
 function groupLabel(role: string): string {
   if (role === 'supports') return t('projects.question.supporting')
