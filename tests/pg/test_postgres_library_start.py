@@ -38,11 +38,8 @@ _CATALOGUES = ("prks_data.db", "prks_data_testing.db")
 
 class PostgresLibraryStartTests(RootPairingTestCase):
     def migrated(self) -> str:
-        name = self.harness.create_database("pglib", empty=True)
+        name = self.harness.create_database("pglib")
         self.addCleanup(self.harness.drop_database, name)
-        from backend.db.migrate import migrate
-
-        migrate(self.harness.conninfo(name))
         return name
 
     def environment(self, name: Optional[str], **extra: str) -> dict[str, str]:

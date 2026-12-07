@@ -50,6 +50,7 @@ from backend.sync import envelope as rules
 from backend.sync import protocol
 from backend.sync.families import Environment, Result
 from tests.pg.facade_context import provision_actor
+from tests.pg.harness import instance_scope
 from tests.pg.sync_ledger_cases import BY_OPERATION, CASES, REFUSALS, Builder, Case, Envelope, World, unique
 from tests.pg.test_tags import OrganizationTestCase
 from tests.pg.test_works_sync import SyncTestCase
@@ -112,15 +113,23 @@ class LedgerTestCase(SyncTestCase, OrganizationTestCase):  # pyright: ignore[rep
                          else f"{row['table_schema']}.{row['table_name']}" for row in rows)
 
     def library_state(self) -> State:
+        def read(tx: Any) -> tuple[list[dict[str, Any]], ...]:
+            instance_scope(tx)
+            return tuple(tx.execute(query).fetchall() for query in (
+                self._rows_sql,
+                "SELECT library_id, scope_type, scope_id, revision FROM prks.entity_revisions",
+                "SELECT op_id::text AS op_id, md5(x::text) AS h FROM prks.sync_operations x",
+                "SELECT id::text AS id, user_id, md5(x::text) AS h FROM prks.devices x",
+            ))
+
+        found, revision_rows, ledger_rows, device_rows = self.db.command(read)
         rows: Rows = {}
-        for row in self.sql(self._rows_sql):
+        for row in found:
             rows.setdefault(row["t"], Counter())[row["h"]] += 1
         revisions = {(row["library_id"], row["scope_type"], row["scope_id"]): int(row["revision"])
-                     for row in self.sql("SELECT library_id, scope_type, scope_id, revision FROM prks.entity_revisions")}
-        ledger = {row["op_id"]: row["h"] for row in self.sql(
-            "SELECT op_id::text AS op_id, md5(x::text) AS h FROM prks.sync_operations x")}
-        devices = {(row["id"], row["user_id"]): row["h"] for row in self.sql(
-            "SELECT id::text AS id, user_id, md5(x::text) AS h FROM prks.devices x")}
+                     for row in revision_rows}
+        ledger = {row["op_id"]: row["h"] for row in ledger_rows}
+        devices = {(row["id"], row["user_id"]): row["h"] for row in device_rows}
         return State(rows, revisions, ledger, devices)
 
     def effect(self, before: State, after: State) -> Effect:

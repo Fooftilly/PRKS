@@ -40,28 +40,22 @@ def _rows(conn: psycopg.Connection[Any], query: Any, params: Any = None) -> list
     return list(conn.execute(query, params).fetchall())
 
 
-def _columns(conn: psycopg.Connection[Any], relid: int) -> list[dict[str, Any]]:
+def _by_relation(
+    conn: psycopg.Connection[Any], query: str, relids: list[int]
+) -> dict[int, list[tuple[Any, ...]]]:
+    """Rows of ``query`` (first column the relation, ``= ANY(%s)``) grouped by relation, in query order."""
+    grouped: dict[int, list[tuple[Any, ...]]] = {}
+    for relid, *row in _rows(conn, query, (relids,)):
+        grouped.setdefault(relid, []).append(tuple(row))
+    return grouped
+
+
+def _columns(rows: list[tuple[Any, ...]]) -> list[dict[str, Any]]:
     columns = []
     for (
         name, type_, not_null, generated, identity, default, collation, storage, compression,
         statistics,
-    ) in _rows(
-        conn,
-        """
-        SELECT a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull,
-               a.attgenerated, a.attidentity, pg_get_expr(d.adbin, d.adrelid),
-               CASE WHEN a.attcollation <> t.typcollation THEN c.collname END,
-               NULLIF(a.attstorage, t.typstorage), NULLIF(a.attcompression, ''),
-               a.attstattarget
-          FROM pg_attribute a
-          JOIN pg_type t ON t.oid = a.atttypid
-          LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
-          LEFT JOIN pg_collation c ON c.oid = a.attcollation
-         WHERE a.attrelid = %s AND a.attnum > 0 AND NOT a.attisdropped
-         ORDER BY a.attnum
-        """,
-        (relid,),
-    ):
+    ) in rows:
         column: dict[str, Any] = {"name": name, "type": type_, "not_null": bool(not_null)}
         if generated:
             column["generated"] = default
@@ -81,47 +75,14 @@ def _columns(conn: psycopg.Connection[Any], relid: int) -> list[dict[str, Any]]:
     return columns
 
 
-def _table_properties(conn: psycopg.Connection[Any], relid: int) -> dict[str, Any]:
+def _table_properties(
+    row: tuple[Any, ...], parents: list[str], policies: dict[str, Any]
+) -> dict[str, Any]:
     """Table-level settings, each recorded only when it differs from the default."""
     (
         persistence, options, row_security, force_row_security, replica_identity,
         access_method, tablespace, partition_key, partition_bound,
-    ) = _rows(
-        conn,
-        """
-        SELECT c.relpersistence, c.reloptions, c.relrowsecurity, c.relforcerowsecurity,
-               c.relreplident, am.amname, ts.spcname,
-               CASE WHEN c.relkind = 'p' THEN pg_get_partkeydef(c.oid) END,
-               pg_get_expr(c.relpartbound, c.oid)
-          FROM pg_class c
-          LEFT JOIN pg_am am ON am.oid = c.relam
-          LEFT JOIN pg_tablespace ts ON ts.oid = c.reltablespace
-         WHERE c.oid = %s
-        """,
-        (relid,),
-    )[0]
-    parents = [
-        parent
-        for (parent,) in _rows(
-            conn,
-            "SELECT inhparent::regclass::text FROM pg_inherits WHERE inhrelid = %s "
-            "ORDER BY inhseqno",
-            (relid,),
-        )
-    ]
-    policies = {
-        name: definition
-        for name, *definition in _rows(
-            conn,
-            """
-            SELECT polname, polcmd, polpermissive,
-                   ARRAY(SELECT rolname FROM pg_roles WHERE oid = ANY(polroles) ORDER BY 1),
-                   pg_get_expr(polqual, polrelid), pg_get_expr(polwithcheck, polrelid)
-              FROM pg_policy WHERE polrelid = %s ORDER BY polname
-            """,
-            (relid,),
-        )
-    }
+    ) = row
     properties: dict[str, Any] = {}
     if persistence != "p":
         properties["persistence"] = persistence
@@ -149,9 +110,7 @@ def _table_properties(conn: psycopg.Connection[Any], relid: int) -> dict[str, An
 
 
 def _relations(conn: psycopg.Connection[Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-    tables: dict[str, Any] = {}
-    views: dict[str, Any] = {}
-    for relid, schema, name, kind in _rows(
+    relations = _rows(
         conn,
         """
         SELECT c.oid, n.nspname, c.relname, c.relkind
@@ -160,27 +119,115 @@ def _relations(conn: psycopg.Connection[Any]) -> tuple[dict[str, Any], dict[str,
          ORDER BY n.nspname, c.relname
         """,
         (list(OWNED_SCHEMAS),),
-    ):
+    )
+    view_ids = [relid for relid, _, _, kind in relations if kind in ("v", "m")]
+    sequence_ids = [relid for relid, _, _, kind in relations if kind == "S"]
+    table_ids = [relid for relid, _, _, kind in relations if kind in ("r", "p")]
+    view_rows = _by_relation(
+        conn, "SELECT oid, pg_get_viewdef(oid, true), reloptions FROM pg_class WHERE oid = ANY(%s)",
+        view_ids,
+    )
+    sequence_rows = _by_relation(
+        conn,
+        """
+        SELECT s.seqrelid, format_type(s.seqtypid, NULL), s.seqstart, s.seqincrement, s.seqmin,
+               s.seqmax, s.seqcache, s.seqcycle, c.relpersistence,
+               (SELECT d.refobjid::regclass::text || '.' || quote_ident(a.attname)
+                  FROM pg_depend d
+                  JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
+                 WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid
+                   AND d.refclassid = 'pg_class'::regclass AND d.deptype IN ('a', 'i'))
+          FROM pg_sequence s JOIN pg_class c ON c.oid = s.seqrelid
+         WHERE s.seqrelid = ANY(%s)
+        """,
+        sequence_ids,
+    )
+    constraints = _by_relation(
+        conn,
+        """
+        SELECT conrelid, conname, pg_get_constraintdef(oid, true)
+          FROM pg_constraint WHERE conrelid = ANY(%s) ORDER BY conrelid, conname
+        """,
+        table_ids,
+    )
+    indexes = _by_relation(
+        conn,
+        """
+        SELECT i.indrelid, ic.relname, pg_get_indexdef(i.indexrelid)
+          FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid
+         WHERE i.indrelid = ANY(%s) ORDER BY i.indrelid, ic.relname
+        """,
+        table_ids,
+    )
+    triggers = _by_relation(
+        conn,
+        """
+        SELECT tgrelid, tgname, pg_get_triggerdef(oid, true)
+          FROM pg_trigger WHERE tgrelid = ANY(%s) AND NOT tgisinternal ORDER BY tgrelid, tgname
+        """,
+        table_ids,
+    )
+    columns = _by_relation(
+        conn,
+        """
+        SELECT a.attrelid, a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull,
+               a.attgenerated, a.attidentity, pg_get_expr(d.adbin, d.adrelid),
+               CASE WHEN a.attcollation <> t.typcollation THEN c.collname END,
+               NULLIF(a.attstorage, t.typstorage), NULLIF(a.attcompression, ''),
+               a.attstattarget
+          FROM pg_attribute a
+          JOIN pg_type t ON t.oid = a.atttypid
+          LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+          LEFT JOIN pg_collation c ON c.oid = a.attcollation
+         WHERE a.attrelid = ANY(%s) AND a.attnum > 0 AND NOT a.attisdropped
+         ORDER BY a.attrelid, a.attnum
+        """,
+        table_ids,
+    )
+    properties = _by_relation(
+        conn,
+        """
+        SELECT c.oid, c.relpersistence, c.reloptions, c.relrowsecurity, c.relforcerowsecurity,
+               c.relreplident, am.amname, ts.spcname,
+               CASE WHEN c.relkind = 'p' THEN pg_get_partkeydef(c.oid) END,
+               pg_get_expr(c.relpartbound, c.oid)
+          FROM pg_class c
+          LEFT JOIN pg_am am ON am.oid = c.relam
+          LEFT JOIN pg_tablespace ts ON ts.oid = c.reltablespace
+         WHERE c.oid = ANY(%s)
+        """,
+        table_ids,
+    )
+    parents = _by_relation(
+        conn,
+        "SELECT inhrelid, inhparent::regclass::text FROM pg_inherits WHERE inhrelid = ANY(%s) "
+        "ORDER BY inhrelid, inhseqno",
+        table_ids,
+    )
+    policies = _by_relation(
+        conn,
+        """
+        SELECT polrelid, polname, polcmd, polpermissive,
+               ARRAY(SELECT rolname FROM pg_roles WHERE oid = ANY(polroles) ORDER BY 1),
+               pg_get_expr(polqual, polrelid), pg_get_expr(polwithcheck, polrelid)
+          FROM pg_policy WHERE polrelid = ANY(%s) ORDER BY polrelid, polname
+        """,
+        table_ids,
+    )
+    tables: dict[str, Any] = {}
+    views: dict[str, Any] = {}
+    for relid, schema, name, kind in relations:
         qualified = f"{schema}.{name}"
         if kind in ("v", "m"):
-            definition, options = _rows(
-                conn, "SELECT pg_get_viewdef(oid, true), reloptions FROM pg_class WHERE oid = %s", (relid,)
-            )[0]
+            definition, options = view_rows[relid][0]
             view: dict[str, Any] = {"kind": kind, "definition": definition}
             if options:
                 view["options"] = sorted(options)
             views[qualified] = view
             continue
         if kind == "S":
-            type_, start, increment, minimum, maximum, cache, cycle = _rows(
-                conn,
-                """
-                SELECT format_type(seqtypid, NULL), seqstart, seqincrement, seqmin, seqmax,
-                       seqcache, seqcycle
-                  FROM pg_sequence WHERE seqrelid = %s
-                """,
-                (relid,),
-            )[0]
+            (type_, start, increment, minimum, maximum, cache, cycle, persistence,
+             owned_by) = sequence_rows[relid][0]
             sequence: dict[str, Any] = {
                 "kind": "sequence",
                 "type": type_,
@@ -191,69 +238,27 @@ def _relations(conn: psycopg.Connection[Any]) -> tuple[dict[str, Any], dict[str,
                 "cache": cache,
                 "cycle": cycle,
             }
-            persistence, owned_by = _rows(
-                conn,
-                """
-                SELECT c.relpersistence,
-                       (SELECT d.refobjid::regclass::text || '.' || quote_ident(a.attname)
-                          FROM pg_depend d
-                          JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
-                         WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid
-                           AND d.refclassid = 'pg_class'::regclass AND d.deptype IN ('a', 'i'))
-                  FROM pg_class c WHERE c.oid = %s
-                """,
-                (relid,),
-            )[0]
             if persistence != "p":
                 sequence["persistence"] = persistence
             if owned_by is not None:
                 sequence["owned_by"] = owned_by
             tables[qualified] = sequence
             continue
-        constraints = {
-            conname: pg_def
-            for conname, pg_def in _rows(
-                conn,
-                """
-                SELECT conname, pg_get_constraintdef(oid, true)
-                  FROM pg_constraint WHERE conrelid = %s ORDER BY conname
-                """,
-                (relid,),
-            )
-        }
-        indexes = {
-            idxname: pg_def
-            for idxname, pg_def in _rows(
-                conn,
-                """
-                SELECT ic.relname, pg_get_indexdef(i.indexrelid)
-                  FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid
-                 WHERE i.indrelid = %s ORDER BY ic.relname
-                """,
-                (relid,),
-            )
-        }
-        triggers = {
-            tgname: pg_def
-            for tgname, pg_def in _rows(
-                conn,
-                """
-                SELECT tgname, pg_get_triggerdef(oid, true)
-                  FROM pg_trigger WHERE tgrelid = %s AND NOT tgisinternal ORDER BY tgname
-                """,
-                (relid,),
-            )
-        }
         table: dict[str, Any] = {
-            "columns": _columns(conn, relid),
-            "constraints": constraints,
-            "indexes": indexes,
+            "columns": _columns(columns.get(relid, [])),
+            "constraints": dict(constraints.get(relid, [])),
+            "indexes": dict(indexes.get(relid, [])),
         }
         if kind == "p":
             table["partitioned"] = True
-        if triggers:
-            table["triggers"] = triggers
-        table.update(_table_properties(conn, relid))
+        table_triggers = dict(triggers.get(relid, []))
+        if table_triggers:
+            table["triggers"] = table_triggers
+        table.update(_table_properties(
+            properties[relid][0],
+            [parent for (parent,) in parents.get(relid, [])],
+            {name: list(definition) for name, *definition in policies.get(relid, [])},
+        ))
         tables[qualified] = table
     return tables, views
 
