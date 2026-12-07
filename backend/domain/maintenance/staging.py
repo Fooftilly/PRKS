@@ -318,6 +318,26 @@ def _check_foreign_keys(conn: psycopg.Connection[Any], schema: str) -> None:
                                                     f"{fk.parent} rows ({fk.name}).")
 
 
+# Each table's (child, parent) columns of a hierarchy the domain keeps acyclic.
+_HIERARCHIES: tuple[tuple[str, str, str], ...] = (
+    ("concept_parents", "child_concept_id", "parent_concept_id"),
+    ("research_questions", "id", "parent_question_id"),
+)
+
+
+def _check_hierarchies(conn: psycopg.Connection[Any], schema: str) -> None:
+    for name, child, parent in _HIERARCHIES:
+        looped = _count(conn, sql.SQL(
+            "WITH RECURSIVE up(start, node) AS ("
+            " SELECT {child}, {parent} FROM {table} WHERE {parent} IS NOT NULL"
+            " UNION SELECT up.start, e.{parent} FROM up JOIN {table} e ON e.{child} = up.node"
+            " WHERE e.{parent} IS NOT NULL"
+            ") SELECT 1 FROM up WHERE start = node LIMIT 1").format(
+                table=sql.Identifier(schema, name), child=sql.Identifier(child), parent=sql.Identifier(parent)))
+        if looped:
+            raise StagingRefused("hierarchy_cycle", f"The backup's prks.{name} rows form a cycle.")
+
+
 _GLOBAL_KEYS_SQL: LiteralString = """
 SELECT array_agg(a.attname ORDER BY u.pos), i.indnullsnotdistinct, pg_get_expr(i.indpred, i.indrelid)
   FROM pg_index i
@@ -460,6 +480,7 @@ def stage(conn: psycopg.Connection[Any], archive: Archive, *, run_id: uuid.UUID,
         new_devices = _load_identities(conn, archive, schema, owner_user_id, renew)
         _check_foreign_library_ids(conn, schema, target_library_id)
         _check_foreign_keys(conn, schema)
+        _check_hierarchies(conn, schema)
     written = reused = 0
     if storage is not None:
         written, reused = _stage_objects(conn, archive, run_id, target_library_id, storage, renew)
