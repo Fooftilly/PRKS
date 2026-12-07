@@ -64,7 +64,12 @@ class FrontendCISelectionTests(unittest.TestCase):
 
     @staticmethod
     def _plan(
-        paths: list[str], *, manual_shards: str = "", force_full: bool = False
+        paths: list[str],
+        *,
+        manual_shards: str = "",
+        force_full: bool = False,
+        manual_jobs: str = "",
+        subset: str = "",
     ) -> dict:
         # The production workflow provides this flag only to its plan job.
         from tests.e2e import run as runner
@@ -76,6 +81,8 @@ class FrontendCISelectionTests(unittest.TestCase):
                 "PRKS_E2E_CI_FRONTEND_FULL": "1",
                 "PRKS_E2E_CI_FORCE_FULL": "1" if force_full else "",
                 "PRKS_E2E_CI_MANUAL_SHARDS": manual_shards,
+                "PRKS_E2E_CI_MANUAL_JOBS": manual_jobs,
+                "PRKS_E2E_CI_MANUAL_SHARD_SUBSET": subset,
                 "PRKS_E2E": "1",
             },
         ):
@@ -163,6 +170,66 @@ class FrontendCISelectionTests(unittest.TestCase):
         self.assertEqual(
             policy.apply_manual_full_ci_shards(valid, "", force_full=False),
             valid,
+        )
+
+    def test_manual_local_jobs_and_shard_subset_shape_the_matrix(self):
+        plan = self._plan(
+            ["docs/testing.md"], manual_jobs="3", subset="7,2", force_full=True
+        )
+        self.assertEqual(plan["local_jobs"], 3)
+        self.assertEqual(plan["benchmark_shards"], [2, 7])
+        self.assertEqual(
+            plan["matrix"]["include"],
+            [
+                {"shard": 2, "total": 8, "jobs": 3},
+                {"shard": 7, "total": 8, "jobs": 3},
+            ],
+        )
+        full = self._plan(["docs/testing.md"], manual_jobs="2", force_full=True)
+        self.assertNotIn("benchmark_shards", full)
+        self.assertEqual(full["matrix"]["include"], policy.ci_matrix_include(8, 2))
+
+    def test_manual_local_jobs_and_subset_reject_bad_inputs(self):
+        with self.assertRaisesRegex(AssertionError, "CI planning failed: 2"):
+            self._plan(["frontend/js/app.js"], manual_jobs="2")
+        with self.assertRaisesRegex(AssertionError, "CI planning failed: 2"):
+            self._plan(["frontend/js/app.js"], subset="1")
+        for jobs, subset in (
+            ("5", ""), ("0", ""), (" 2", ""),
+            ("", "9"), ("", "0"), ("", "1,1"), ("", "1, 2"), ("", "x"), ("", "1,"),
+        ):
+            with self.subTest(jobs=jobs, subset=subset):
+                with self.assertRaisesRegex(AssertionError, "CI planning failed: 2"):
+                    self._plan(
+                        ["docs/testing.md"],
+                        manual_jobs=jobs,
+                        subset=subset,
+                        force_full=True,
+                    )
+        with self.assertRaisesRegex(AssertionError, "CI planning failed: 2"):
+            self._plan(
+                ["docs/testing.md"], manual_shards="6", subset="7", force_full=True
+            )
+
+    def test_a_benchmark_subset_never_passes_the_gate(self):
+        passing = dict(
+            plan_run=True,
+            plan_mode="full",
+            plan_pointer=True,
+            plan_result="success",
+            e2e_result="success",
+            pointer_result="success",
+        )
+        self.assertTrue(policy.aggregate_ci_gate_outcome(**passing)[0])
+        ok, reason = policy.aggregate_ci_gate_outcome(
+            **passing, plan_benchmark_shards="2,7"
+        )
+        self.assertFalse(ok)
+        self.assertIn("not a gate result", reason)
+        source = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn(
+            "PLAN_BENCHMARK_SHARDS: ${{ needs.e2e-plan.outputs.benchmark_shards }}",
+            source,
         )
 
     def test_same_change_without_ci_flag_still_uses_affected_mode(self):

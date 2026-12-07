@@ -2270,6 +2270,7 @@ def _main(argv=None) -> int:
             plan_result=os.environ.get("PLAN_RESULT") or "",
             e2e_result=os.environ.get("E2E_RESULT") or "",
             pointer_result=os.environ.get("POINTER_RESULT") or "",
+            plan_benchmark_shards=(os.environ.get("PLAN_BENCHMARK_SHARDS") or "").strip(),
         )
         # Optional diagnostics for the Actions log (reason/features are data only).
         plan_reason = (os.environ.get("PLAN_REASON") or "").strip()
@@ -2344,6 +2345,8 @@ def _main(argv=None) -> int:
                     plan,
                     os.environ.get("PRKS_E2E_CI_MANUAL_SHARDS"),
                     force_full=explicit_force_full,
+                    local_jobs=os.environ.get("PRKS_E2E_CI_MANUAL_JOBS"),
+                    shard_subset=os.environ.get("PRKS_E2E_CI_MANUAL_SHARD_SUBSET"),
                 )
             except ValueError as exc:
                 print("ci-plan: %s" % exc, file=sys.stderr)
@@ -2352,6 +2355,7 @@ def _main(argv=None) -> int:
                 "include": ci_matrix_include(
                     int(plan.get("external_shards") or 0),
                     int(plan.get("local_jobs") or 1),
+                    only=plan.get("benchmark_shards"),
                 )
             }
             print(json.dumps(plan, sort_keys=True))

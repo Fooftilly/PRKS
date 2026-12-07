@@ -43,7 +43,8 @@ class E2ETimingArtifactWorkflowTests(unittest.TestCase):
             "        if: >-\n"
             "          github.event_name == 'workflow_dispatch' &&\n"
             "          !inputs.profile && !inputs.route_fastpath &&\n"
-            "          !inputs.module_affinity &&\n"
+            "          !inputs.module_affinity && !inputs.resource_metrics &&\n"
+            "          needs.e2e-plan.outputs.benchmark_shards == '' &&\n"
             "          needs.e2e-plan.outputs.mode == 'full' &&\n"
             "          steps.tests.outcome == 'success'\n",
             step,

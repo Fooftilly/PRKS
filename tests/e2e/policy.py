@@ -1467,31 +1467,72 @@ def ci_execution_shape(mode: str, test_count: int | None = None, features=None):
     }
 
 
-def ci_matrix_include(external_shards: int, local_jobs: int):
-    """GitHub Actions ``strategy.matrix.include`` rows for the E2E gate."""
+def ci_matrix_include(external_shards: int, local_jobs: int, only=None):
+    """GitHub Actions ``strategy.matrix.include`` rows for the E2E gate.
+
+    ``only`` keeps the listed 1-based shards of the same partition (manual
+    benchmark subsets); ``total`` stays the full width.
+    """
     if external_shards < 1:
         return []
     jobs = max(1, int(local_jobs or 1))
     return [
         {"shard": index, "total": external_shards, "jobs": jobs}
         for index in range(1, external_shards + 1)
+        if not only or index in only
     ]
 
 
-def apply_manual_full_ci_shards(
-    plan: dict, requested: str | None, *, force_full: bool
-) -> dict:
-    """Override only a manually forced complete CI plan for a 6/8-shard pilot.
+MANUAL_CI_SHARD_COUNTS = ("6", "8")
+MANUAL_CI_LOCAL_JOBS = ("1", "2", "3", "4")
 
-    The workflow passes this input *only* on workflow_dispatch. Ordinary
-    pull_request/master jobs use the standard planner width, and a malformed
+
+def _manual_shard_subset(raw: str, external_shards: int) -> list[int]:
+    picked = []
+    for part in raw.split(","):
+        if not part.isdigit():
+            raise ValueError(
+                "manual E2E shard subset must be comma-separated shard numbers"
+            )
+        index = int(part)
+        if index < 1 or index > external_shards or index in picked:
+            raise ValueError(
+                "manual E2E shard subset must name distinct shards in 1..%d"
+                % external_shards
+            )
+        picked.append(index)
+    return sorted(picked)
+
+
+def apply_manual_full_ci_shards(
+    plan: dict,
+    requested: str | None,
+    *,
+    force_full: bool,
+    local_jobs: str | None = None,
+    shard_subset: str | None = None,
+) -> dict:
+    """Apply manual benchmark inputs to a forced complete CI plan.
+
+    ``requested`` is the external width (6 or 8), ``local_jobs`` the
+    ``--jobs`` value inside each shard (1-4), and ``shard_subset`` the shards
+    to run. A subset plan carries ``benchmark_shards``, and the aggregate gate
+    refuses it, so a partial run can never pass as the gate.
+
+    The workflow passes these inputs *only* on workflow_dispatch. Ordinary
+    pull_request/master jobs use the standard planner shape, and a malformed
     or non-full requested plan fails closed rather than losing test coverage.
     No browser is started by this selection helper.
     """
-    if requested is None or requested == "":
+    requested = requested or ""
+    local_jobs = local_jobs or ""
+    shard_subset = shard_subset or ""
+    if not (requested or local_jobs or shard_subset):
         return dict(plan)
-    if requested not in ("6", "8"):
+    if requested and requested not in MANUAL_CI_SHARD_COUNTS:
         raise ValueError("manual E2E shard count must be 6 or 8")
+    if local_jobs and local_jobs not in MANUAL_CI_LOCAL_JOBS:
+        raise ValueError("manual E2E local jobs must be 1, 2, 3 or 4")
     if not force_full:
         raise ValueError(
             "manual E2E shard count requires an explicitly forced full CI plan"
@@ -1507,7 +1548,14 @@ def apply_manual_full_ci_shards(
             "manual E2E shard count requires a valid full plan with pointer capture"
         )
     updated = dict(plan)
-    updated["external_shards"] = int(requested)
+    if requested:
+        updated["external_shards"] = int(requested)
+    if local_jobs:
+        updated["local_jobs"] = int(local_jobs)
+    if shard_subset:
+        updated["benchmark_shards"] = _manual_shard_subset(
+            shard_subset, updated["external_shards"]
+        )
     return updated
 
 
@@ -1519,6 +1567,7 @@ def aggregate_ci_gate_outcome(
     plan_result,
     e2e_result,
     pointer_result,
+    plan_benchmark_shards="",
 ):
     """Pure aggregator decision for ``e2e-gate.yml`` ``e2e-result``.
 
@@ -1530,6 +1579,11 @@ def aggregate_ci_gate_outcome(
     """
     if plan_result != "success":
         return False, "E2E plan job failed"
+    if plan_benchmark_shards:
+        return False, (
+            "Manual benchmark ran shards %s only; a partial run is not a gate result"
+            % plan_benchmark_shards
+        )
     # Never turn a missing/invalid plan output into an accepted skip. This job
     # is a required check even when the matrix was not scheduled.
     if (
