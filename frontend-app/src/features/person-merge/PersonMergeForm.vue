@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { prksQueryClient } from '../../query/client'
+import { prksQueryKeys } from '../../query/keys'
 /**
  * Merge this Person into another (#807). ModalHost renders it as the body of
  * the `#person-merge-modal` ModalDialog; the Person profile's `Merge into…`
@@ -205,6 +207,8 @@ async function onMerge(): Promise<void> {
       error.value = mergeRefusalMessage(code)
     }
   } finally {
+    // A merge re-points Research Project links and can join their notes.
+    void prksQueryClient().invalidateQueries({ queryKey: prksQueryKeys.projects.all() })
     if (mine === opening) busy.value = false
   }
 }

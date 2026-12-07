@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { prksQueryClient } from '../../query/client'
+import { prksQueryKeys } from '../../query/keys'
 /**
  * Merge this file into another (#1596). ModalHost renders it as the body of
  * the `#work-merge-modal` ModalDialog; Work detail's `Merge into…` opens it
@@ -248,6 +250,8 @@ async function onMerge(): Promise<void> {
       }
     }
   } finally {
+    // A merge re-points Research Project links and can join their notes.
+    void prksQueryClient().invalidateQueries({ queryKey: prksQueryKeys.projects.all() })
     if (mine === opening) busy.value = false
   }
 }
