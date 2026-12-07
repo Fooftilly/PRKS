@@ -72,7 +72,7 @@ class ProjectsRouteSurfaceTests(unittest.TestCase):
         )
 
         page.locator(f"{MAIN} #prks-project-overview-edit").click()
-        page.locator(f"{MAIN} #prks-project-purpose").fill("Adorno on Beethoven")
+        page.locator(f"{MAIN} [data-project-editor=overview] [data-field=purpose]").fill("Adorno on Beethoven")
         page.locator(f"{MAIN} #prks-project-overview-save").click()
         page.wait_for_selector(f"{MAIN} [data-prks-role='project-purpose']:has-text('Adorno on Beethoven')")
 

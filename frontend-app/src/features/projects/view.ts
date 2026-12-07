@@ -187,3 +187,11 @@ export function fullOrder(project: Pick<ProjectDetail, 'questions'>, siblings: r
   let next = 0
   return rest.map((id, index) => (slots[index] ? siblings[next++] : id))
 }
+
+let editorSeq = 0
+
+/** A DOM id prefix unique in the document. Vue useId() restarts in each route-surface render root, so two panes would share ids. */
+export function projectEditorDomId(kind: string): string {
+  editorSeq += 1
+  return `prks-project-${kind}-${editorSeq}`
+}

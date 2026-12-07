@@ -166,10 +166,10 @@ describe('Research Projects session', () => {
 
     ;(el.querySelector('#prks-project-overview-edit') as HTMLButtonElement).click()
     await flush()
-    const title = el.querySelector('#prks-project-title') as HTMLInputElement
+    const title = el.querySelector('[data-project-editor=overview] [data-field=title]') as HTMLInputElement
     title.value = 'Later style'
     title.dispatchEvent(new Event('input'))
-    ;(el.querySelector('#prks-project-overview-form') as HTMLFormElement).dispatchEvent(new Event('submit'))
+    ;(el.querySelector('[data-project-editor=overview]') as HTMLFormElement).dispatchEvent(new Event('submit'))
     await flush()
     expect(el.querySelector('[data-prks-edit-status="conflict"]')).not.toBeNull()
   })
@@ -195,10 +195,10 @@ describe('Research Projects session', () => {
     served = detail(5, 'Saved in another pane')
     await prksQueryClient().invalidateQueries({ queryKey: prksQueryKeys.projects.all() })
     await flush()
-    const title = el.querySelector('#prks-project-title') as HTMLInputElement
+    const title = el.querySelector('[data-project-editor=overview] [data-field=title]') as HTMLInputElement
     title.value = 'Mine'
     title.dispatchEvent(new Event('input'))
-    const form = el.querySelector('#prks-project-overview-form') as HTMLFormElement
+    const form = el.querySelector('[data-project-editor=overview]') as HTMLFormElement
     form.dispatchEvent(new Event('submit'))
     await nextTick()
     expect(title.readOnly).toBe(true)
@@ -214,6 +214,28 @@ describe('Research Projects session', () => {
     expect(el.querySelector('.prks-page-title')?.textContent).toContain('Mine')
   })
 
+  it('gives each pane its own editor control ids', async () => {
+    fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: detail(4) }) })
+    const panes = [host(), host()]
+    panes.forEach((el, index) => {
+      presentProjectDetail({ owner: { ...owner('project-detail'), tabId: `tab-${index}` }, host: el, projectId: 'RP-1', generation: 1 })
+    })
+    await flush()
+    for (const el of panes) {
+      ;(el.querySelector('#prks-project-overview-edit') as HTMLButtonElement).click()
+      ;(el.querySelector('[data-prks-project-question="RQ-1"] [data-prks-role="project-question-edit"]') as HTMLButtonElement).click()
+    }
+    await flush()
+    for (const el of panes) {
+      const labels = el.querySelectorAll<HTMLLabelElement>('form label[for]')
+      expect(labels.length).toBeGreaterThan(5)
+      for (const label of labels) {
+        expect(document.querySelectorAll(`[id="${label.htmlFor}"]`)).toHaveLength(1)
+        expect(el.contains(document.getElementById(label.htmlFor))).toBe(true)
+      }
+    }
+  })
+
   it('asks before leaving a dirty Project editor and forgets it once closed', async () => {
     fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: detail(4) }) })
     const confirm = vi.fn(async () => false)
@@ -226,7 +248,7 @@ describe('Research Projects session', () => {
     await flush()
     await expect(assessProjectDraftLeave(tab)).resolves.toBeNull()
 
-    const title = el.querySelector('#prks-project-title') as HTMLInputElement
+    const title = el.querySelector('[data-project-editor=overview] [data-field=title]') as HTMLInputElement
     title.value = 'Unsaved'
     title.dispatchEvent(new Event('input'))
     const question = el.querySelector('[data-prks-project-question="RQ-1"]') as HTMLElement

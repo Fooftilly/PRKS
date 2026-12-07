@@ -8,7 +8,7 @@ import { t } from '../../i18n'
 import { QUESTION_STATES, type QuestionState } from '../../api/projects'
 import { projectEditingKey, type EditOutcome } from './editing'
 import ProjectLinkItem from './ProjectLinkItem.vue'
-import { evidenceGroups, questionKindLabel, questionStateLabel, type QuestionNode } from './view'
+import { evidenceGroups, projectEditorDomId, questionKindLabel, questionStateLabel, type QuestionNode } from './view'
 
 defineOptions({ name: 'ProjectQuestionNode' })
 
@@ -25,8 +25,8 @@ const status = ref<EditStatus | null>(null)
 
 const question = computed(() => props.node.question)
 const isProblem = computed(() => question.value.kind === 'open_problem')
-const formId = computed(() => `prks-project-question-${question.value.id}`)
-const headingId = computed(() => `${formId.value}-h`)
+const formId = projectEditorDomId('question')
+const headingId = `${formId}-h`
 const index = computed(() => props.siblings.indexOf(question.value.id))
 const groups = computed(() => evidenceGroups(props.node.links))
 const childIds = computed(() => props.node.children.map((child) => child.question.id))
