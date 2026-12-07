@@ -317,15 +317,24 @@ const PRKS_WORKSPACE_RECORD_ROUTES = {
     'concept-detail': ['conceptId', '/api/concepts/', 'CREATE_CONCEPT'],
     'position-detail': ['positionId', '/api/positions/', 'CREATE_POSITION'],
     'argument-detail': ['argumentId', '/api/arguments/', 'CREATE_ARGUMENT'],
-    /* Research Projects need a connection to be created, so no queued create can hide one. */
-    'project-detail': ['projectId', '/api/projects/', null],
 };
+
+/* Research Projects are read through their Vue records service. A Project needs a connection to be created, so no queued create can hide one. */
+async function prksWorkspaceProjectGone(id) {
+    if (!id || typeof prksReadProjectTitle !== 'function') return false;
+    try {
+        return (await prksReadProjectTitle(id)) === null;
+    } catch (_e) {
+        return false;
+    }
+}
 
 async function prksWorkspaceRouteRecordGone(hash, unsyncedCreates) {
     const route = typeof prksParseRoute === 'function' ? prksParseRoute(hash) : null;
+    if (route && route.name === 'project-detail') return prksWorkspaceProjectGone(route.params && route.params.projectId);
     const spec = route ? PRKS_WORKSPACE_RECORD_ROUTES[route.name] : null;
     const id = spec && route.params ? route.params[spec[0]] : '';
-    if (!id || (spec[2] && unsyncedCreates.has(spec[2] + ':' + id))) return false;
+    if (!id || unsyncedCreates.has(spec[2] + ':' + id)) return false;
     if (route.name === 'work' && typeof prksResolveWorkLifecycle === 'function') {
         try {
             const lifecycle = await prksResolveWorkLifecycle(id);
