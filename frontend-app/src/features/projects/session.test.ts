@@ -1701,10 +1701,13 @@ describe('Research Projects session', () => {
     await refreshProjects()
     await flush()
 
+    window.prksReportClientError = vi.fn()
     served = { status: 503, body: { error: 'Unavailable.' } }
     await refreshProjects()
     await flush()
     expect(wrapper.find('[data-prks-project-references]').exists()).toBe(false)
+    expect(window.prksReportClientError).toHaveBeenCalledWith({ kind: 'api_client_error', source: 'projects.fetch' })
+    delete window.prksReportClientError
     served = reference
     await refreshProjects()
     await flush()

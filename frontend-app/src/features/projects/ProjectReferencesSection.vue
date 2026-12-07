@@ -8,7 +8,7 @@ import { listProjectReferences, type LinkTargetType, type ProjectReference } fro
 import { prksQueryClient } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
 import { useConnected } from './connected'
-import { watchLinkTargets } from './records'
+import { PROJECTS_READ_META, watchLinkTargets } from './records'
 import { linkRoleLabel, projectHref, projectStateLabel, questionKindLabel } from './view'
 
 /**
@@ -42,6 +42,7 @@ const query = useQuery(
     queryFn: ({ signal }) => listProjectReferences(props.targetType, props.targetId, signal),
     enabled: computed(() => online.value && !!props.targetId),
     retry: false,
+    meta: PROJECTS_READ_META,
   },
   client,
 )
