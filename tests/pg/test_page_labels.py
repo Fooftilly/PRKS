@@ -708,6 +708,26 @@ class ReplacementTests(PageLabelTestCase):
             self.save(work_id, [rule(4)], 0)
         self.assertIsNone(self.row(work_id))
 
+    def test_a_replacement_settled_after_the_path_was_resolved_is_read_again(self) -> None:
+        work_id = self.add(pdf(6))
+        before = self.read_labels(work_id)
+        real = materialize._sha256
+        replaced: list[str] = []
+
+        def replaced_first(path: str) -> str:
+            if not replaced:
+                replaced.append(path)
+                self.replace(work_id, pdf(5, text="second edition"))
+                self.settle_all()
+                self.assertFalse(os.path.exists(path))
+            return real(path)
+
+        with mock.patch.object(materialize, "_sha256", replaced_first):
+            after = self.read_labels(work_id)
+        self.assertEqual(len(replaced), 1)
+        self.assertEqual(after["page_count"], 5)
+        self.assertNotEqual(after["document_version"], before["document_version"])
+
     def test_a_mapping_read_from_the_replaced_document_is_stale_at_the_same_revision(self) -> None:
         work_id = self.add(pdf(6))
         before = self.read_labels(work_id)

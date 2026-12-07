@@ -58,8 +58,10 @@ from backend.pdf import pdf_page_labels
 from backend.storage.objects import (
     IO_CHUNK_SIZE,
     NAMESPACE_ASSET_OBJECTS,
+    ObjectNotFound,
     StorageBackend,
     StorageKey,
+    StorageObjectError,
     WriteSink,
     readable_path,
 )
@@ -158,9 +160,15 @@ MAX_CACHED_RULES = 1024
 
 def _sha256(path: str) -> str:
     digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(IO_CHUNK_SIZE), b""):
-            digest.update(chunk)
+    try:
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(IO_CHUNK_SIZE), b""):
+                digest.update(chunk)
+    except FileNotFoundError as exc:
+        # A replacement can settle the old object after its path was resolved.
+        raise ObjectNotFound("key does not exist") from exc
+    except OSError as exc:
+        raise StorageObjectError(f"object could not be read: {exc.strerror}") from exc
     return digest.hexdigest()
 
 
