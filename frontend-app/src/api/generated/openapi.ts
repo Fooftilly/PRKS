@@ -1315,7 +1315,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Order the questions under one parent */
+        /** Order the questions of one list */
         put: operations["reorderProjectQuestions"];
         post?: never;
         delete?: never;
@@ -4950,6 +4950,18 @@ export interface components {
             code: string;
             /** Error */
             error: string;
+            /**
+             * Link Ids
+             * @description MERGE_LINK_NOTE_TOO_LONG: the two links whose notes would join, merged away first.
+             * @default null
+             */
+            link_ids?: string[] | null;
+            /**
+             * Project Id
+             * @description MERGE_LINK_NOTE_TOO_LONG: the Research Project with the notes to shorten.
+             * @default null
+             */
+            project_id?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -6085,11 +6097,15 @@ export interface components {
             /** Statement */
             statement: string;
         };
-        /** @description ``PUT /api/projects/{id}/questions/order``: a new order for the questions under one parent. */
+        /**
+         * @description ``PUT /api/projects/{id}/questions/order``: a new order for one list.
+         *
+         *     The list is the questions under one parent, or only those of one kind when ``kind`` is set.
+         */
         QuestionOrderRequest: {
             /**
              * Base Question Ids
-             * @description The questions under that parent as the client showed them. When the current list is another one, the answer is `order_changed`.
+             * @description The questions of the list as the client showed them. When the current list is another one, the answer is `order_changed`.
              */
             base_question_ids: string[];
             /**
@@ -6106,7 +6122,7 @@ export interface components {
             parent_question_id?: string | null;
             /**
              * Question Ids
-             * @description The questions under that parent, in the new order.
+             * @description The questions of the list, in the new order.
              */
             question_ids: string[];
         };
@@ -7435,6 +7451,18 @@ export interface components {
             code: string;
             /** Error */
             error: string;
+            /**
+             * Link Ids
+             * @description MERGE_LINK_NOTE_TOO_LONG: the two links whose notes would join, merged away first.
+             * @default null
+             */
+            link_ids?: string[] | null;
+            /**
+             * Project Id
+             * @description MERGE_LINK_NOTE_TOO_LONG: the Research Project with the notes to shorten.
+             * @default null
+             */
+            project_id?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -12839,7 +12867,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectDetail"];
                 };
             };
-            /** @description The new order does not name each question of the base order once (`invalid_order`), or the parent is not in this Project (`parent_not_found`). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description The new order does not name each question of the base order once (`invalid_order`), the kind is unknown (`invalid_kind`), or the parent is not in this Project (`parent_not_found`). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -12859,7 +12887,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description The questions under the parent changed in another place: they are neither the base order nor the new one (`order_changed`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description The list changed in another place: it is neither the base order nor the new one (`order_changed`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;

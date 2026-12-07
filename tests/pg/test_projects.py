@@ -17,6 +17,7 @@ from backend.domain.people import person_commands
 from backend.domain.people import merge as person_merge
 from backend.domain.people.merge import MergeRefused as PersonMergeRefused
 from backend.domain.projects import commands as project_commands
+from backend.domain.projects import links as project_links
 from backend.domain.projects import rules
 from backend.domain.request_outcomes import RequestKeyReused
 from backend.domain.research import concept_commands, position_commands
@@ -340,6 +341,59 @@ class LinkTests(ProjectTestCase):
         self.assertEqual((self.count("research_project_links"), self.count("works")), (0, 1))
 
 
+    def race_add(self, note: str) -> tuple[str, str, int, Any]:
+        """Add a Work link with ``note`` from a snapshot taken before an equal link with "Mine." commits.
+
+        Answers the Project, the Work, the racing add's attempts and its outcome.
+        """
+        pid = self.project()["id"]
+        work = self.work("Raced")
+        snapshot_taken, added = threading.Event(), threading.Event()
+        attempts: list[int] = []
+        outcome: list[Any] = []
+        lock = project_links.projects.lock
+
+        def paused(*args: Any, **kwargs: Any) -> Any:
+            if threading.current_thread() is thread:
+                attempts.append(len(attempts))
+                if len(attempts) == 1:
+                    snapshot_taken.set()
+                    added.wait(30)
+            return lock(*args, **kwargs)
+
+        def add() -> None:
+            try:
+                outcome.append(project_commands.add_link(
+                    self.db, self.ctx, pid, {"target": {"type": "work", "id": work}, "note": note}))
+            except BaseException as error:  # noqa: BLE001 - reported by the test thread
+                outcome.append(error)
+
+        with mock.patch.object(project_links.projects, "lock", paused):
+            thread = threading.Thread(target=contextvars.copy_context().run, args=(add,))
+            thread.start()
+            try:
+                self.assertTrue(snapshot_taken.wait(30), outcome)
+                project_commands.add_link(self.db, self.ctx, pid, {"target": {"type": "work", "id": work},
+                                                                    "note": "Mine."})
+            finally:
+                added.set()
+                thread.join(60)
+        (result,) = outcome
+        return pid, work, len(attempts), result
+
+    def test_an_add_that_races_the_same_link_reads_the_stored_one(self) -> None:
+        _, work, attempts, (created, detail) = self.race_add("Mine.")
+        self.assertEqual(attempts, 2, "the racing add must fail with 40001 and be retried")
+        self.assertFalse(created)
+        self.assertEqual([(l["target"]["id"], l["note"]) for l in detail["links"]], [(work, "Mine.")])
+
+    def test_an_add_that_races_the_same_link_with_another_note_is_refused(self) -> None:
+        _, _, attempts, refused = self.race_add("Theirs.")
+        self.assertEqual(attempts, 2, "the racing add must fail with 40001 and be retried")
+        self.assertIsInstance(refused, rules.ProjectError)
+        self.assertEqual(refused.code, "duplicate_link")
+
+
 class MergeTests(ProjectTestCase):
     def test_a_work_merge_moves_the_links_and_collapses_equal_ones(self) -> None:
         pid = self.project()["id"]
@@ -363,23 +417,29 @@ class MergeTests(ProjectTestCase):
         source, target = self.work("Source"), self.work("Target")
         self.link(pid, "work", source, note="s" * 10)
         self.link(pid, "work", target, note="t" * rules.LINK_NOTE_MAX)
+        ids = {l["target"]["id"]: l["id"] for l in self.ok("GET", f"/api/projects/{pid}")["links"]}
         preview = work_commands.merge_preview(self.db, self.ctx, source, target)
         with self.assertRaises(WorkMergeRefused) as refused:
             work_commands.merge_works(self.db, self.ctx, source, target, preview["plan_token"],
                                       {name: "target" for name in preview["choices"]},
                                       test_key("POST /api/works/{work_id}/merge"))
-        self.assertEqual(refused.exception.result["code"], "MERGE_LINK_NOTE_TOO_LONG")
+        self.assertEqual(refused.exception.result, {
+            "code": "MERGE_LINK_NOTE_TOO_LONG", "work_id": source, "target_work_id": target,
+            "project_id": pid, "link_ids": [ids[source], ids[target]]})
         notes = sorted((l["target"]["id"], len(l["note"])) for l in self.ok("GET", f"/api/projects/{pid}")["links"])
         self.assertEqual(notes, sorted([(source, 10), (target, rules.LINK_NOTE_MAX)]))
 
         people = self.person("A.", "Smith"), self.person("Adam", "Smith")
         self.link(pid, "person", people[0], note="a" * 10)
         self.link(pid, "person", people[1], note="b" * rules.LINK_NOTE_MAX)
+        ids = {l["target"]["id"]: l["id"] for l in self.ok("GET", f"/api/projects/{pid}")["links"]}
         preview = person_commands.merge_preview(self.db, self.ctx, *people)
         with self.assertRaises(PersonMergeRefused) as refused_person:
             person_commands.merge_persons(self.db, self.ctx, *people, preview["plan_token"],
                                           test_key("POST /api/persons/{person_id}/merge"))
-        self.assertEqual(refused_person.exception.result["code"], "MERGE_LINK_NOTE_TOO_LONG")
+        self.assertEqual(refused_person.exception.result, {
+            "code": "MERGE_LINK_NOTE_TOO_LONG", "person_id": people[0], "target_person_id": people[1],
+            "project_id": pid, "link_ids": [ids[people[0]], ids[people[1]]]})
 
     def test_a_link_added_after_the_preview_changes_the_plan(self) -> None:
         pid = self.project()["id"]
