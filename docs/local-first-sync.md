@@ -2966,6 +2966,7 @@ live copies and then reads again.
 | A delete | It always applies. An id is never used again. |
 | A create or a move | It applies to a copy read before the operation was queued. A copy that already shows it is kept. Any other copy is dropped. |
 | `CREATE_PROJECT` with no cached detail | The detail is made from the payload. Its read order is the operation's. |
+| `CREATE_PROJECT` after a read found no Project | A server read that finds no Project while its creation waits records `read_absent` on the queued creation (`noteProjectReadAbsent`). The read cannot tell "not created yet" from "created, then deleted elsewhere". The acknowledgement then asks the server once. Only a Project the server holds is made from the payload. Otherwise no detail is written and the list is dropped. |
 | A list row's counts | They move by what the cached detail took, in a list read before the operation was queued. A list that cannot state its counts is dropped. |
 
 The reconcile marks the references domain changed when the operation adds,

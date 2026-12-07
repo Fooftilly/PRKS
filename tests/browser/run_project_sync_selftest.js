@@ -319,6 +319,9 @@ function createDevice(server, seed) {
             if (device.whileSettling) await device.whileSettling(op);
             return true;
         };
+        globalThis.prksRequest = async path => ({
+            status: server.detail(decodeURIComponent(path.slice('/api/projects/'.length))) ? 200 : 404,
+        });
         globalThis.prksSync = runtime;
     }
     open();
@@ -342,6 +345,7 @@ function createDevice(server, seed) {
         async read(id) {
             const detail = server.detail(id);
             await device.hold('project:' + id, detail || null);
+            if (!detail) await store.noteProjectReadAbsent(id);
         },
         async hold(key, value) {
             if (value === null) cache.delete(key);
@@ -619,6 +623,41 @@ async function aTwinLinkKeepsTheStoredOne() {
     assert.deepEqual(await device.operations(), []);
     assert.deepEqual(server.detail(id).links.map(held => held.id), [theirs.entity_id],
         'a delete that waited for the creation removes the link the server kept');
+}
+
+/* The server applied the creation, its answer was lost, and the Project was
+ * deleted in another place. A read then found no Project: the late answer
+ * puts no copy back. */
+async function aCreationAnsweredAfterTheProjectWentLeavesNoCopy() {
+    const server = createServer(RECORDS);
+    const device = createDevice(server, 18);
+    const other = createDevice(server, 19);
+    await device.hold('project-index:all', []);
+    const id = (await device.store.createProject({ title: 'Short-lived' })).entity_id;
+    device.loseResponses(6);
+    await device.drain();
+    assert.equal(server.detail(id).title, 'Short-lived', 'the server applied the creation');
+    await other.read(id);
+    await other.store.deleteProjectRecord('project', id, id, 'Short-lived');
+    await other.drain();
+    await device.read(id);
+    device.loseResponses(0);
+    await device.drain();
+    assert.deepEqual(await device.operations(), []);
+    assert.equal(device.cached(id), null, 'the late answer does not cache the deleted Project');
+    assert.equal(device.cache.has('project-index:all'), false, 'the list is read again, not given the deleted Project');
+
+    /* The same read can come before the server applies the creation: the server then holds the Project. */
+    const early = createDevice(server, 21);
+    const there = (await early.store.createProject({ title: 'Read early' })).entity_id;
+    await early.read(there);
+    await early.drain();
+    assert.equal(early.cached(there).title, 'Read early', 'a creation whose Project the server holds caches it');
+
+    const kept = createDevice(server, 20);
+    const made = (await kept.store.createProject({ title: 'Stays' })).entity_id;
+    await kept.drain();
+    assert.equal(kept.cached(made).title, 'Stays', 'a creation with no such read caches its Project');
 }
 
 /* The store adopted the server's id, and the creation is not settled yet:
@@ -931,6 +970,7 @@ async function main() {
     await aDeleteWinsOverEditsQueuedBeforeIt();
     await aTwinLinkKeepsTheStoredOne();
     await aLinkChangedWhileItsCreationSettlesNamesTheStoredOne();
+    await aCreationAnsweredAfterTheProjectWentLeavesNoCopy();
     aLateAcknowledgementLeavesNewerRecordsAlone();
     await theListFollowsAcknowledgements();
     await referencesShowPendingLinks();
