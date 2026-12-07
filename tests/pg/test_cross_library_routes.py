@@ -428,7 +428,8 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
                                              body={"base_revision": 0, "title": "Edited"}),
     "DELETE /api/projects/{project_id}": Case(path={"project_id": "@project"}),
     "PUT /api/projects/{project_id}/questions/order": Case(
-        path={"project_id": "@question.project"}, body={"question_ids": ["@question.sibling", "@question"]}),
+        path={"project_id": "@question.project"},
+        body={"question_ids": ["@question.sibling", "@question"], "base_question_ids": ["@question", "@question.sibling"]}),
     "DELETE /api/projects/{project_id}/questions/{question_id}": Case(
         path={"project_id": "@question.project", "question_id": "@question"}),
     "PATCH /api/projects/{project_id}/links/{link_id}": Case(
@@ -603,6 +604,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "path.project_id": (404, "not_found"),
     },
     "PUT /api/projects/{project_id}/questions/order": {
+        "body.base_question_ids": (409, "order_changed"),
         "body.question_ids": (400, "invalid_order"),
         "path.project_id": (404, "not_found"),
     },

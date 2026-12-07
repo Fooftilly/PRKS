@@ -8095,7 +8095,14 @@
             }
           },
           "409": {
-            "$ref": "#/components/responses/EpochChanged"
+            "description": "The order changed in another place: it is neither the base order nor the new one. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -24256,10 +24263,19 @@
             },
             "title": "Question Ids",
             "type": "array"
+          },
+          "base_question_ids": {
+            "description": "The order the client showed when it asked for the change. Another order is order_changed.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Base Question Ids",
+            "type": "array"
           }
         },
         "required": [
-          "question_ids"
+          "question_ids",
+          "base_question_ids"
         ],
         "type": "object"
       },

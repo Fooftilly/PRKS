@@ -42,7 +42,10 @@ the question waits. An `answer` link names where the answer is.
 
 A question can have a parent in the same Project (a subquestion). The parent
 chain is acyclic. Deleting a question deletes its subquestions and their
-links. `order_index` orders the Project's questions as one list.
+links. `order_index` orders the Project's questions as one list. A reorder
+names the new order and the order the client showed (`base_question_ids`).
+When the current order is neither, the server refuses with `order_changed`
+(409), so a stale view never undoes a move made elsewhere.
 
 ### Links
 

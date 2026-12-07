@@ -145,13 +145,19 @@ class QuestionTests(ProjectTestCase):
         self.refused(409, "revision_conflict", "PATCH", f"/api/projects/{pid}/questions/{q1['id']}",
                      {"base_revision": 0, "state": "deferred"})
 
+        shown = [q["id"] for q in self.ok("GET", f"/api/projects/{pid}")["questions"]]
         order = [gap["id"], q1["id"], q11["id"]]
-        detail = self.ok("PUT", f"/api/projects/{pid}/questions/order", {"question_ids": order})
+        move = {"question_ids": order, "base_question_ids": shown}
+        detail = self.ok("PUT", f"/api/projects/{pid}/questions/order", move)
         self.assertEqual([q["id"] for q in detail["questions"]], order)
+        self.assertEqual([q["id"] for q in self.ok("PUT", f"/api/projects/{pid}/questions/order", move)["questions"]],
+                         order)
+        self.refused(409, "order_changed", "PUT", f"/api/projects/{pid}/questions/order",
+                     {"question_ids": [q1["id"], gap["id"], q11["id"]], "base_question_ids": shown})
         self.refused(400, "invalid_order", "PUT", f"/api/projects/{pid}/questions/order",
-                     {"question_ids": order[:2]})
+                     {"question_ids": order[:2], "base_question_ids": order})
         self.refused(400, "invalid_order", "PUT", f"/api/projects/{pid}/questions/order",
-                     {"question_ids": [*order, order[0]]})
+                     {"question_ids": [*order, order[0]], "base_question_ids": order})
 
         # Moving to the top level, and refusing a cycle.
         detail = self.ok("PATCH", f"/api/projects/{pid}/questions/{q11['id']}",
@@ -444,7 +450,7 @@ class IsolationTests(ProjectTestCase):
             self.assertEqual(self.call("DELETE", f"/api/projects/{pid}/questions/{qid}")[0], 404)
             self.assertEqual(self.call("PATCH", f"/api/projects/{pid}/questions/{qid}",
                                        {"base_revision": 0, "statement": "X"})[0], 404)
-            self.assertEqual(self.call("PUT", f"/api/projects/{pid}/questions/order", {"question_ids": [qid]})[0], 404)
+            self.assertEqual(self.call("PUT", f"/api/projects/{pid}/questions/order", {"question_ids": [qid], "base_question_ids": [qid]})[0], 404)
             self.assertEqual(self.call("POST", f"/api/projects/{pid}/links",
                                        {"target": {"type": "concept", "id": "C-" + "0" * 32}})[0], 404)
             self.assertEqual(self.call("PATCH", f"/api/projects/{pid}/links/{lid}", {"note": "X"})[0], 404)

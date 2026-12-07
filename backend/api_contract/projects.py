@@ -177,6 +177,8 @@ class QuestionOrderRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     question_ids: list[str]
+    base_question_ids: list[str] = Field(
+        description="The order the client showed when it asked for the change. Another order is order_changed.")
 
 
 class LinkTargetInput(BaseModel):
