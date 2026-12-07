@@ -7,9 +7,12 @@ import http.client
 import io
 import json
 import os
+import socket
 import tempfile
+import threading
 import unittest
 import urllib.error
+import urllib.request
 import zipfile
 from email.message import Message
 from pathlib import Path
@@ -160,6 +163,33 @@ class RetryTests(unittest.TestCase):
                 mock.patch.object(shadow.time, "sleep"), self.assertRaises(urllib.error.HTTPError):
             shadow._download_with_retries("tok", "https://api.example.test", "o/r", 7)
         self.assertEqual(once.call_count, shadow.DOWNLOAD_ATTEMPTS)
+
+
+    def _serve_once(self, reply: bytes) -> str:
+        server = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(server.close)
+
+        def answer() -> None:
+            connection, _ = server.accept()
+            with connection:
+                connection.recv(65536)
+                connection.sendall(reply)
+
+        thread = threading.Thread(target=answer, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+        return f"http://127.0.0.1:{server.getsockname()[1]}/zip"
+
+    def test_a_body_cut_short_of_its_length_raises_so_it_is_tried_again(self):
+        url = self._serve_once(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\n" + b"x" * 10)
+        with urllib.request.urlopen(url, timeout=5) as response, \
+                self.assertRaises(http.client.IncompleteRead):
+            shadow._read_body(response)
+
+    def test_a_whole_body_is_returned(self):
+        url = self._serve_once(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nzip")
+        with urllib.request.urlopen(url, timeout=5) as response:
+            self.assertEqual(shadow._read_body(response), b"zip")
 
 
 class SummaryTests(unittest.TestCase):

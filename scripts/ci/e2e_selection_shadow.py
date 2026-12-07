@@ -75,6 +75,16 @@ def _download_with_retries(token: str, api_url: str, repo: str, artifact_id: int
     raise AssertionError("unreachable")
 
 
+def _read_body(response: Any) -> bytes:
+    """At most ``MAX_ARTIFACT_BYTES + 1`` bytes of a body; a body cut short of its Content-Length raises."""
+    # A bounded HTTPResponse.read returns what arrived before the connection closed.
+    data = response.read(MAX_ARTIFACT_BYTES + 1)
+    length = response.headers.get("Content-Length")
+    if length is not None and length.isdigit() and len(data) < min(int(length), MAX_ARTIFACT_BYTES + 1):
+        raise http.client.IncompleteRead(data, int(length) - len(data))
+    return data
+
+
 def _download(token: str, api_url: str, repo: str, artifact_id: int) -> bytes:
     """An artifact's zip. GitHub redirects to signed storage, which must not get the token."""
     request = urllib.request.Request(
@@ -86,13 +96,13 @@ def _download(token: str, api_url: str, repo: str, artifact_id: int) -> bytes:
     try:
         # The URL is https (api_url is checked by GitHubClient).
         with opener.open(request, timeout=30) as response:  # nosec B310
-            data = response.read(MAX_ARTIFACT_BYTES + 1)
+            data = _read_body(response)
     except urllib.error.HTTPError as error:
         location = error.headers.get("Location") if error.code in (301, 302, 303, 307, 308) else None
         if not location or not location.startswith("https://"):
             raise
         with urllib.request.urlopen(location, timeout=60) as response:  # nosec B310 - https checked above
-            data = response.read(MAX_ARTIFACT_BYTES + 1)
+            data = _read_body(response)
     if len(data) > MAX_ARTIFACT_BYTES:
         raise RuntimeError(f"artifact {artifact_id} is larger than {MAX_ARTIFACT_BYTES} bytes")
     return data
