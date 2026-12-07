@@ -60,6 +60,7 @@ async function save(): Promise<void> {
         id="prks-project-title"
         ref="titleInput"
         v-model="draft.title"
+        :readonly="busy"
         type="text"
         class="prks-input"
         maxlength="240"
@@ -73,6 +74,7 @@ async function save(): Promise<void> {
       <select
         id="prks-project-state"
         v-model="draft.state"
+        :disabled="busy"
         class="prks-select"
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
@@ -84,6 +86,7 @@ async function save(): Promise<void> {
       <textarea
         id="prks-project-purpose"
         v-model="draft.purpose"
+        :readonly="busy"
         class="prks-textarea prks-textarea--short"
         maxlength="4000"
         :aria-labelledby="labelledBy"
@@ -99,6 +102,7 @@ async function save(): Promise<void> {
       <textarea
         id="prks-project-scope"
         v-model="draft.scope"
+        :readonly="busy"
         class="prks-textarea prks-textarea--short"
         maxlength="20000"
         :aria-labelledby="labelledBy"
@@ -113,6 +117,7 @@ async function save(): Promise<void> {
       <textarea
         id="prks-project-description"
         v-model="draft.description"
+        :readonly="busy"
         class="prks-textarea"
         maxlength="100000"
         :aria-labelledby="labelledBy"

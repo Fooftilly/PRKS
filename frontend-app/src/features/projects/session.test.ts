@@ -195,8 +195,11 @@ describe('Research Projects session', () => {
     title.dispatchEvent(new Event('input'))
     const form = el.querySelector('#prks-project-overview-form') as HTMLFormElement
     form.dispatchEvent(new Event('submit'))
+    await nextTick()
+    expect(title.readOnly).toBe(true)
     await flush()
     expect(el.querySelector('[data-prks-edit-status="conflict"]')).not.toBeNull()
+    expect(title.readOnly).toBe(false)
     form.dispatchEvent(new Event('submit'))
     await flush()
     const bases = requests
