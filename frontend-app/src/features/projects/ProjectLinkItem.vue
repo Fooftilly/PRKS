@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, reactive, toRefs, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -16,35 +16,32 @@ const props = defineProps<{
 }>()
 
 const editing = inject(projectEditingKey)
-const open = ref(false)
-const busy = ref(false)
-/** A pending Remove leaves the draft dirty; only a pending Save does not. */
-const saving = ref(false)
-const status = ref<EditStatus | null>(null)
-const draft = ref({ role: props.link.role as LinkRole, locator: props.link.locator, note: props.link.note })
-let opened = { ...draft.value }
-type Parked = { draft: typeof draft.value; opened: typeof opened; status: EditStatus | null }
-const parkKey = `link:${props.link.id}`
-const restored = editing?.unpark(parkKey) as Parked | undefined
-if (restored) {
-  draft.value = restored.draft
-  opened = restored.opened
-  status.value = restored.status
-  open.value = true
+function blankEditor() {
+  const draft = { role: props.link.role as LinkRole, locator: props.link.locator, note: props.link.note }
+  return {
+    open: false,
+    busy: false,
+    /** A pending Remove leaves the draft dirty; only a pending Save does not. */
+    saving: false,
+    status: null as EditStatus | null,
+    draft,
+    opened: { ...draft },
+  }
 }
+const editor = editing ? editing.editorState(`link:${props.link.id}`, blankEditor) : reactive(blankEditor())
+const { open, busy, saving, status, draft, opened } = toRefs(editor)
 
 const draftGuard = editing?.trackDraft(
   () =>
     open.value &&
     !saving.value &&
-    (draft.value.role !== opened.role || draft.value.locator !== opened.locator || draft.value.note !== opened.note),
+    (draft.value.role !== opened.value.role ||
+      draft.value.locator !== opened.value.locator ||
+      draft.value.note !== opened.value.note),
 )
 watch([draft, open, saving], () => draftGuard?.sync(), { deep: true })
 onMounted(() => draftGuard?.sync())
-onBeforeUnmount(() => {
-  if (open.value && !busy.value) editing?.park(parkKey, { draft: draft.value, opened, status: status.value } satisfies Parked)
-  draftGuard?.release()
-})
+onBeforeUnmount(() => draftGuard?.release())
 
 const href = computed(() => linkTargetHref(props.link))
 const formId = projectEditorDomId('link')
@@ -59,7 +56,7 @@ const kindLine = computed(() => {
 
 function startEdit(): void {
   draft.value = { role: props.link.role, locator: props.link.locator, note: props.link.note }
-  opened = { ...draft.value }
+  opened.value = { ...draft.value }
   status.value = null
   open.value = true
 }

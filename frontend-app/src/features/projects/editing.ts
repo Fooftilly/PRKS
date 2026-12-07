@@ -1,5 +1,5 @@
 import { t } from '../../i18n'
-import type { InjectionKey } from 'vue'
+import { reactive, type InjectionKey } from 'vue'
 import type { EditStatus } from '../../components/edit-status'
 import { newRequestId } from '../../api/request-id'
 import {
@@ -39,11 +39,11 @@ export interface ProjectEditing {
   /** Guards leaving the Project while `changed` answers true. */
   trackDraft(changed: () => boolean): ProjectDraftGuard
   /**
-   * Keeps an open editor's state while a refresh moves its record to another
-   * place on the page, which remounts the editor; `unpark` takes it back once.
+   * The state of one record's editor, shared by every instance with that key.
+   * A refresh that moves the record remounts its editor, and Vue can mount the
+   * new instance before it unmounts the old one.
    */
-  park(key: string, state: unknown): void
-  unpark(key: string): unknown
+  editorState<T extends object>(key: string, create: () => T): T
 }
 
 export const projectEditingKey: InjectionKey<ProjectEditing> = Symbol('prks-project-editing')
@@ -69,7 +69,7 @@ export function projectEditing(
   // already in flight, so such a read started after the settle.
   let moving = false
   let readsAtLastMove = -1
-  const parked = new Map<string, unknown>()
+  const editors = new Map<string, object>()
 
   async function run(write: () => Promise<ProjectDetail>, fallback = t('projects.error.save')): Promise<EditOutcome> {
     try {
@@ -101,7 +101,7 @@ export function projectEditing(
             : t('projects.question.statementPrompt'),
         okLabel: t('projects.index.create'),
       })
-      if (!statement || !statement.trim()) return null
+      if (!statement || !statement.trim() || !intents.owned()) return null
       const key = newRequestId()
       return run(() =>
         createQuestion(
@@ -158,14 +158,13 @@ export function projectEditing(
       return intents.trackDraft(changed)
     },
 
-    park(key, state) {
-      parked.set(key, state)
-    },
-
-    unpark(key) {
-      const state = parked.get(key)
-      parked.delete(key)
-      return state
+    editorState<T extends object>(key: string, create: () => T): T {
+      let state = editors.get(key)
+      if (!state) {
+        state = reactive(create())
+        editors.set(key, state)
+      }
+      return state as T
     },
   }
 }
