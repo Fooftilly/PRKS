@@ -92,6 +92,11 @@ function startEdit(): void {
   open.value = true
 }
 
+function cancel(): void {
+  open.value = false
+  status.value = null
+}
+
 async function save(): Promise<void> {
   if (!editing || busy.value) return
   const opened = fieldsOf(base.value)
@@ -214,7 +219,7 @@ async function remove(): Promise<void> {
         <PrksButton type="submit" variant="primary" size="sm" :busy="busy" :busy-label="t('common.status.saving')">
           {{ t('common.action.save') }}
         </PrksButton>
-        <PrksButton variant="ghost" size="sm" :disabled="busy" @click="open = false">
+        <PrksButton variant="ghost" size="sm" :disabled="busy" @click="cancel">
           {{ t('common.action.cancel') }}
         </PrksButton>
       </div>

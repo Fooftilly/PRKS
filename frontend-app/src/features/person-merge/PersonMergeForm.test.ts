@@ -188,6 +188,23 @@ describe('Person merge dialog', () => {
     expect(JSON.parse(String(init.body)).plan_token).toBe('b'.repeat(64))
   })
 
+  it('does not open the refusing Research Project once the opening tab moved on', async () => {
+    let owned = true
+    await open({ tabId: 'tab-2', owns: () => owned })
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(TARGET.id)
+    answers.push({ status: 400, body: {
+      error: 'Too long.', code: 'MERGE_LINK_NOTE_TOO_LONG', person_id: SOURCE.id, target_person_id: TARGET.id,
+      project_id: 'RP-1', link_ids: ['RL-1'],
+    } })
+    confirm().click()
+    await flush()
+    owned = false
+    ;(document.querySelector('[data-prks-role="person-merge-open-project"]') as HTMLButtonElement).click()
+    expect(stubs().closeModals).toHaveBeenCalled()
+    expect(stubs().prksNavigate).not.toHaveBeenCalled()
+  })
+
   it('opens the Research Project whose link notes refuse the merge', async () => {
     await open({ tabId: 'tab-2', owns: () => true })
     answers.push({ status: 200, body: previewPayload() })

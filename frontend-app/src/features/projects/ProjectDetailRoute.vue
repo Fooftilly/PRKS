@@ -12,6 +12,7 @@ import { t } from '../../i18n'
 import type { ProjectDetail, QuestionKind } from '../../api/projects'
 import { projectEditing, projectEditingKey } from './editing'
 import type { ProjectIntents } from './intents'
+import { useConnected } from './connected'
 import ProjectLinkItem from './ProjectLinkItem.vue'
 import ProjectOverviewEditor from './ProjectOverviewEditor.vue'
 import ProjectQuestionNode from './ProjectQuestionNode.vue'
@@ -25,6 +26,8 @@ const props = defineProps<{
 }>()
 
 const { project, reads, loaded, loading, loadFailed, refreshFailed, retry } = useProjectDetail(() => props.projectId)
+// Going offline hides the editors. Their drafts and leave guards stay with `editing`.
+const connected = useConnected(retry)
 
 const rootEl = ref<HTMLElement | null>(null)
 const editingOverview = ref(false)
@@ -88,7 +91,13 @@ watch(project, refreshIcons, { flush: 'post' })
 
 <template>
   <div ref="rootEl" data-prks-project-detail-view>
-    <PrksState v-if="loading" kind="loading" :message="t('projects.detail.loading')" />
+    <template v-if="!connected">
+      <div class="prks-page-header page-header">
+        <h2 class="prks-page-title">{{ t('projects.error.offline') }}</h2>
+      </div>
+      <PrksInlineMessage data-prks-role="offline-unavailable">{{ t('common.offline.itemUnavailable') }}</PrksInlineMessage>
+    </template>
+    <PrksState v-else-if="loading" kind="loading" :message="t('projects.detail.loading')" />
     <PrksState v-else-if="loadFailed" kind="error" :message="t('projects.detail.loadError')">
       <PrksButton variant="secondary" size="sm" @click="retry">{{ t('projects.index.tryAgain') }}</PrksButton>
     </PrksState>

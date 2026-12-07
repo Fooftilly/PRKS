@@ -214,6 +214,45 @@ describe('Research Projects session', () => {
     expect(listeners).toEqual([])
   })
 
+  it('hides an open Project offline and keeps its drafts guarded until the connection returns', async () => {
+    const requests = fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: detail(4) }) })
+    let state = 'online'
+    const listeners: ((next: string) => void)[] = []
+    window.prksOfflineRuntimeState = () => state
+    window.prksOfflineRuntimeSubscribe = (listener) => {
+      listeners.push(listener)
+      return () => listeners.splice(listeners.indexOf(listener), 1)
+    }
+    const tab = owner('project-detail')
+    const el = host()
+    presentProjectDetail({ owner: tab, host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    const node = () => el.querySelector('[data-prks-project-question="RQ-1"]') as HTMLElement | null
+    ;(node()!.querySelector('[data-prks-role="project-question-edit"]') as HTMLButtonElement).click()
+    await flush()
+    const notes = node()!.querySelector('form textarea') as HTMLTextAreaElement
+    notes.value = 'Unsaved.'
+    notes.dispatchEvent(new Event('input'))
+
+    state = 'offline'
+    listeners.forEach((listener) => listener(state))
+    await flush()
+    expect(el.querySelector('[data-prks-role="offline-unavailable"]')).not.toBeNull()
+    expect(node()).toBeNull()
+    await expect(assessProjectDraftLeave(tab)).resolves.toMatchObject({ status: 'rejected-unsaved-edit' })
+
+    const reads = () => requests.filter((request) => request.key === 'GET /api/projects/RP-1').length
+    const before = reads()
+    state = 'online'
+    listeners.forEach((listener) => listener(state))
+    await flush()
+    expect(reads()).toBe(before + 1)
+    expect(el.querySelector('[data-prks-role="offline-unavailable"]')).toBeNull()
+    expect((node()!.querySelector('form textarea') as HTMLTextAreaElement).value).toBe('Unsaved.')
+    dismissRouteSurface(tab)
+    expect(listeners).toEqual([])
+  })
+
   it('does not present a detail request without a Project id', async () => {
     fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: detail(4) }) })
     registerProjectsBridge(window)
@@ -455,6 +494,45 @@ describe('Research Projects session', () => {
     const described = item().querySelector('textarea')!.getAttribute('aria-describedby')!.split(' ')
     expect(described).toContain(shown.id)
     expect(described.length).toBe(2)
+  })
+
+  it('clears a question\'s and a link\'s save status when Cancel closes the editor', async () => {
+    fakeServer({
+      'GET /api/projects/RP-1': () => ({ status: 200, body: detail(4) }),
+      'PATCH /api/projects/RP-1/questions/RQ-1': () => ({ status: 409, body: { error: 'Changed.', code: 'revision_conflict' } }),
+      'PATCH /api/projects/RP-1/links/RL-1': () => ({ status: 409, body: { error: 'Changed.', code: 'revision_conflict' } }),
+    })
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    const node = el.querySelector('[data-prks-project-question="RQ-1"]') as HTMLElement
+    const link = el.querySelector('[data-prks-project-link="RL-1"]') as HTMLElement
+    const cancel = (within: HTMLElement) => [...within.querySelectorAll('form button')]
+      .find((b) => b.textContent?.trim() === 'Cancel') as HTMLButtonElement
+
+    ;(node.querySelector('[data-prks-role="project-question-edit"]') as HTMLButtonElement).click()
+    await flush()
+    const notes = node.querySelector('form textarea') as HTMLTextAreaElement
+    notes.value = 'Mine.'
+    notes.dispatchEvent(new Event('input'))
+    node.querySelector('form')!.dispatchEvent(new Event('submit'))
+    await flush()
+    expect(node.querySelector('[data-prks-edit-status="conflict"]')).not.toBeNull()
+    cancel(node).click()
+    await flush()
+    expect(node.querySelector('[data-prks-edit-status]')).toBeNull()
+
+    ;([...link.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Edit') as HTMLButtonElement).click()
+    await flush()
+    const note = link.querySelector('textarea') as HTMLTextAreaElement
+    note.value = 'My reading.'
+    note.dispatchEvent(new Event('input'))
+    link.querySelector('form')!.dispatchEvent(new Event('submit'))
+    await flush()
+    expect(link.querySelector('[data-prks-edit-status="conflict"]')).not.toBeNull()
+    cancel(link).click()
+    await flush()
+    expect(link.querySelector('[data-prks-edit-status]')).toBeNull()
   })
 
   it('saves on the refreshed revision after a conflict moves the link to another role', async () => {
@@ -779,6 +857,15 @@ describe('Research Projects session', () => {
     landed = 5
     await editing.moveQuestion(['RQ-1', 'RQ-2'], 'RQ-1', 1)
     expect(moves).toBe(2)
+  })
+
+  it('sends no question delete once a read during the confirm found the Project gone', async () => {
+    const requests = fakeServer({})
+    let project: ProjectDetail | null = detail(4) as ProjectDetail
+    const intents = { confirm: async () => { project = null; return true } } as unknown as ProjectIntents
+    const editing = projectEditing(() => project as ProjectDetail, { started: () => 0, landed: () => 0 }, intents)
+    await expect(editing.deleteQuestion((detail(4) as ProjectDetail).questions[0])).resolves.toBeNull()
+    expect(requests).toHaveLength(0)
   })
 
   it('sends the list it showed, so a move from a stale list is refused', async () => {
@@ -1367,15 +1454,23 @@ describe('Research Projects session', () => {
   })
 
   it('ends one pane\'s title wait without ending the shared read', async () => {
-    let answer: (value: Response) => void = () => {}
-    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answer = resolve })))
+    const reads: { signal: AbortSignal | null | undefined; answer: (value: Response) => void }[] = []
+    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((resolve) => {
+      reads.push({ signal: init?.signal, answer: resolve })
+    })))
     registerProjectsBridge(window)
     const leaving = new AbortController()
     const first = window.prksReadProjectTitle?.('RP-1', leaving.signal)
     const second = window.prksReadProjectTitle?.('RP-1', new AbortController().signal)
+    await flush()
+    expect(reads).toHaveLength(1)
+    const [shared] = reads
     leaving.abort()
     await expect(first).rejects.toMatchObject({ name: 'AbortError' })
-    answer(new Response(JSON.stringify(detail(0, 'Shared')), { status: 200 }))
+    await flush()
+    expect(shared.signal?.aborted).toBe(false)
+    expect(reads).toHaveLength(1)
+    shared.answer(new Response(JSON.stringify(detail(0, 'Shared')), { status: 200 }))
     await expect(second).resolves.toBe('Shared')
   })
 

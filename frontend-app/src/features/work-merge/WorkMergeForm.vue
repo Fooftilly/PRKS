@@ -78,7 +78,7 @@ const inherit = reactive<Record<string, boolean | undefined>>({})
 const error = ref('')
 const notice = ref('')
 /** The Research Project whose link notes refused the merge, while its error shows. */
-const blockingProject = ref<{ id: string, tabId?: string } | null>(null)
+const blockingProject = ref<{ id: string, owner: MergeOpener | null } | null>(null)
 watch(error, () => (blockingProject.value = null), { flush: 'sync' })
 const loading = ref(false)
 const busy = ref(false)
@@ -249,7 +249,7 @@ async function onMerge(): Promise<void> {
     } else {
       error.value = mergeRefusalMessage(code)
       if (code === 'MERGE_LINK_NOTE_TOO_LONG' && refused.project_id) {
-        blockingProject.value = { id: refused.project_id, ...(owner?.tabId ? { tabId: owner.tabId } : {}) }
+        blockingProject.value = { id: refused.project_id, owner }
       }
       if (code === 'MERGE_CHOICE_REQUIRED') {
         for (const name of mergeRefusal(failure).choices) decisions[name] = undefined
@@ -348,7 +348,9 @@ function openBlockingProject(): void {
   const project = blockingProject.value
   if (!project) return
   runtime().closeModals?.()
-  runtime().prksNavigate?.(projectHref(project.id), project.tabId ? { tabId: project.tabId } : {})
+  const { owner } = project
+  if (owner && !owner.owns()) return
+  runtime().prksNavigate?.(projectHref(project.id), owner?.tabId ? { tabId: owner.tabId } : {})
 }
 
 defineExpose({ openFor, prepare, loadPreview })

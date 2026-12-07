@@ -219,11 +219,13 @@ export function projectEditing(
         t('projects.question.deleteConfirm.message'),
         t('common.action.delete'),
       )
-      if (!confirmed) return null
-      const confirmedLoss = deletedWith(current(), question.id)
+      // A read during the dialog may have found the Project gone.
+      const project: ProjectDetail | null = current()
+      if (!confirmed || !project) return null
+      const confirmedLoss = deletedWith(project, question.id)
       let after = null as ProjectDetail | null
       const outcome = await run(async () => {
-        after = await deleteQuestion(current().id, question.id)
+        after = await deleteQuestion(project.id, question.id)
       }, t('projects.error.delete'))
       // The researcher confirmed losing these drafts. Their editors stay tracked: a failed refresh still paints the rows.
       if (!outcome && after) {
