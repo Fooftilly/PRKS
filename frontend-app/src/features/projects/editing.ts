@@ -45,7 +45,7 @@ export interface ProjectEditing {
    * new instance before it unmounts the old one. The page keeps the state and
    * its leave guard, so a draft outlives a merge or delete that removes the record.
    */
-  recordEditor<T extends { busy: boolean }>(record: EditedRecord, spec: RecordEditorSpec<T>): T
+  recordEditor<T extends { open: boolean; busy: boolean }>(record: EditedRecord, spec: RecordEditorSpec<T>): T
   /** Dirty drafts whose record is no longer in the Project. */
   strandedDrafts(): StrandedDraft[]
   /** Drops a stranded draft and its leave guard. */
@@ -76,7 +76,7 @@ export interface StrandedDraft extends EditedRecord {
 
 interface Tracked {
   record: EditedRecord
-  state: { busy: boolean }
+  state: { open: boolean; busy: boolean }
   dirty(): boolean
   describe(): { title: string; fields: { label: string; value: string }[] }
   guard: ProjectDraftGuard
@@ -225,9 +225,13 @@ export function projectEditing(
       const outcome = await run(async () => {
         after = await deleteQuestion(current().id, question.id)
       }, t('projects.error.delete'))
-      // The researcher confirmed losing the subquestions and links, so their drafts are not stranded.
-      // A subquestion moved away in another place survives, so only records the answer lacks are dropped.
-      if (!outcome && after) for (const key of confirmedLoss) if (!editedRecordIn(after, key)) forget(key)
+      // The researcher confirmed losing these drafts. Their editors stay tracked: a failed refresh still paints the rows.
+      if (!outcome && after) {
+        for (const key of confirmedLoss) {
+          const tracked = editors.get(key)
+          if (tracked && !editedRecordIn(after, key)) tracked.state.open = false
+        }
+      }
       return outcome
     },
 
@@ -243,7 +247,7 @@ export function projectEditing(
       return intents.trackDraft(changed)
     },
 
-    recordEditor<T extends { busy: boolean }>(record: EditedRecord, spec: RecordEditorSpec<T>): T {
+    recordEditor<T extends { open: boolean; busy: boolean }>(record: EditedRecord, spec: RecordEditorSpec<T>): T {
       const key = `${record.kind}:${record.id}`
       const known = editors.get(key)
       if (known) return known.state as T

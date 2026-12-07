@@ -1141,6 +1141,52 @@ describe('Research Projects session', () => {
     await expect(assessProjectDraftLeave(tab)).resolves.toBeNull()
   })
 
+  it('keeps guarding editors that a failed refresh still shows after this page deleted their question', async () => {
+    let served: Reply = { status: 200, body: detail(4) }
+    fakeServer({
+      'GET /api/projects/RP-1': () => served,
+      'DELETE /api/projects/RP-1/questions/RQ-2': () => {
+        const after = { ...detail(5), questions: detail(5).questions.filter((q) => q.id !== 'RQ-2'), links: [] }
+        served = { status: 500, body: { error: 'Internal error.' } }
+        return { status: 200, body: after }
+      },
+    })
+    window.prksConfirmDestructive = vi.fn(async () => true)
+    window.prksConfirmUnsavedRouteLeave = vi.fn(async () => false)
+    const tab = owner('project-detail')
+    const el = host()
+    presentProjectDetail({ owner: tab, host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    const link = () => el.querySelector('[data-prks-project-link="RL-1"]') as HTMLElement
+    const edit = () => ([...link().querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Edit') as HTMLButtonElement).click()
+    const type = (text: string) => {
+      const note = link().querySelector('textarea') as HTMLTextAreaElement
+      note.value = text
+      note.dispatchEvent(new Event('input'))
+    }
+    edit()
+    await flush()
+    type('Confirmed lost.')
+
+    ;(el.querySelector('[data-prks-project-question="RQ-2"] [data-prks-role="project-question-delete"]') as HTMLButtonElement).click()
+    await flush()
+
+    expect(el.querySelector('[data-prks-project-refresh-error]')).not.toBeNull()
+    expect(link().querySelector('textarea')).toBeNull()
+    await expect(assessProjectDraftLeave(tab)).resolves.toBeNull()
+
+    edit()
+    await flush()
+    type('Typed after the delete.')
+    await expect(assessProjectDraftLeave(tab)).resolves.toMatchObject({ status: 'rejected-unsaved-edit' })
+
+    served = { status: 200, body: { ...detail(5), questions: detail(5).questions.filter((q) => q.id !== 'RQ-2'), links: [] } }
+    ;(el.querySelector('[data-prks-role="project-refresh-retry"]') as HTMLButtonElement).click()
+    await flush()
+    expect(el.querySelector('[data-prks-stranded-draft="link:RL-1"]')?.textContent).toContain('Typed after the delete.')
+    await expect(assessProjectDraftLeave(tab)).resolves.toMatchObject({ status: 'rejected-unsaved-edit' })
+  })
+
   it('keeps the draft of a subquestion that another place moved out before this page deleted its parent', async () => {
     const base = detail(4)
     const child = { ...base.questions[0], id: 'RQ-3', parent_question_id: 'RQ-2', statement: 'Which sketches?', order_index: 3 }
