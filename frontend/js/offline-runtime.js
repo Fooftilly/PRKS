@@ -878,6 +878,27 @@
             }
         }
 
+        /** Read a disposable cached list value with no network. Null if missing.
+         * @param {string} listKey
+         * @param {string} domain
+         * @returns {Promise<unknown>}
+         */
+        async function peekList(listKey, domain) {
+            if (!store || typeof store.getList !== 'function') return null;
+            const repairing = checkMergeRepairs(true);
+            const known = repairing ? await repairing : true;
+            if (!known || ineligibleLists.has(listKey) || isDomainBlocked(domain)) return null;
+            const generation = currentDomainGeneration(domain);
+            try {
+                const snap = await store.getList(listKey);
+                if (!snap || ineligibleLists.has(listKey) || isDomainBlocked(domain) ||
+                    attemptHidesList(listKey, domain) || currentDomainGeneration(domain) !== generation) return null;
+                return snap.value;
+            } catch (_e) {
+                return null;
+            }
+        }
+
         /** The durable-queue watermark of the server read behind a cached envelope.
          * @param {{ readOrder?: PrksSyncOrder | null } | null | undefined} envelope
          */
@@ -6135,6 +6156,7 @@
             mergeEntity: mergeEntity,
             currentEntityGeneration: currentEntityGeneration,
             peekEntity: peekEntity,
+            peekList: peekList,
             invalidateEntity: invalidateEntity,
             invalidateList: invalidateList,
             markEntityChanged: markEntityChanged,
@@ -6262,6 +6284,13 @@
         return production.peekEntity(kind, id);
     }
     /**
+     * @param {string} listKey
+     * @param {string} domain
+     */
+    function prksOfflinePeekList(listKey, domain) {
+        return production.peekList(listKey, domain);
+    }
+    /**
      * @param {string} kind
      * @param {string} id
      * @param {unknown} value
@@ -6331,6 +6360,7 @@
         prksOfflineMergeEntity: prksOfflineMergeEntity,
         prksOfflineEntityGeneration: prksOfflineEntityGeneration,
         prksOfflinePeekEntity: prksOfflinePeekEntity,
+        prksOfflinePeekList: prksOfflinePeekList,
         prksOfflineReconcileWorkTag: production.reconcileWorkTag,
         prksOfflineReconcileFolderTag: production.reconcileFolderTag,
         prksOfflineReconcileWorkField: production.reconcileWorkField,
