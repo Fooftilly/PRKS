@@ -40,7 +40,7 @@ export interface ProjectDrafts {
   /** Reads the drafts earlier pages left. */
   load(): Promise<void>
   /** Makes a recovered draft the editor `key`'s own. False when another page took it first. */
-  take(key: string, draft: RecoveredDraft): Promise<boolean>
+  take(key: string, draft: RecoveredDraft, usable?: () => boolean): Promise<boolean>
   discard(draft: RecoveredDraft): Promise<void>
   /** Lets every draft of this page go: the researcher saved, cancelled or confirmed leaving. */
   close(): void
@@ -161,7 +161,7 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
       }
     },
 
-    async take(key, draft) {
+    async take(key, draft, usable = () => true) {
       const runtime = pageRuntime()
       if (!runtime || closed || draft.reviewOnly) return false
       let writer: DraftWriter | null = null
@@ -172,9 +172,10 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
       }
       recovered.value = recovered.value.filter((other) => other.draftId !== draft.draftId)
       if (!writer) return false
-      if (closed) {
-        // The text stays stored for the next page that opens this Project.
-        void writer.release().catch(() => undefined)
+      if (closed || !usable()) {
+        // The text stays stored: for the next page, or listed again on this one.
+        await writer.release().catch(() => undefined)
+        await this.load()
         return false
       }
       const before = held.get(key)
