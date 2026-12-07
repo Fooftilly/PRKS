@@ -605,14 +605,12 @@ def prepare_planted_workspace(root: Path, workspace: Path) -> None:
 def _run_module(module: str, timeout: float, scratch: Path, root: Path) -> tuple[str, float, str]:
     """Run one test module of the tree at ``root`` with fail-fast: ``(outcome, seconds, output)``.
 
-    ``scratch`` holds the run's bytecode cache and temporary files.
+    ``scratch`` holds the run's bytecode cache.
     """
     # A fresh, never-written bytecode cache: a mutant with the source's size and
     # mtime second must never run from the unmutated file's cached bytecode.
-    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPYCACHEPREFIX": str(scratch / "pycache"),
-           "TMPDIR": str(scratch / "tmp")}
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPYCACHEPREFIX": str(scratch / "pycache")}
     env.pop("PYTHONPATH", None)  # import the workspace copy only
-    (scratch / "tmp").mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
     try:
         ran = _in_own_group([sys.executable, "-m", "unittest", "-f", module], root, env, timeout)
