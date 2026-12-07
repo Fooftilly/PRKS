@@ -124,9 +124,11 @@ links, never a record.
 Projects, questions and links are durable local-first records
 (*Research Projects (3K)* in `docs/local-first-sync.md`). The browser sends
 ten sync operations and calls no write route. The HTTP write routes stay for
-API clients; both paths name the same `revision`, so each conflicts with a
-stale edit on the other. A move (`MOVE_PROJECT_QUESTION`) puts one question
-after another of its list and needs no base.
+API clients; both paths name the same `revision`. A stale HTTP edit
+conflicts. A stale sync edit conflicts only when a submitted field differs
+from the stored value; otherwise it acknowledges `changed: false`. A move
+(`MOVE_PROJECT_QUESTION`) puts one question after another of its list and
+needs no base.
 
 An unsaved editor draft is tab state. It survives a pane change, not a
 reload.
