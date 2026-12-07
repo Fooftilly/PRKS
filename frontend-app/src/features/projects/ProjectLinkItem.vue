@@ -102,6 +102,7 @@ async function remove(): Promise<void> {
         <select
           :id="`${formId}-role`"
           v-model="draft.role"
+          :disabled="busy"
           class="prks-select"
           :aria-labelledby="labelledBy"
           :aria-describedby="describedBy"
@@ -119,6 +120,7 @@ async function remove(): Promise<void> {
         <input
           :id="`${formId}-locator`"
           v-model="draft.locator"
+          :readonly="busy"
           type="text"
           class="prks-input"
           maxlength="100"
@@ -136,6 +138,7 @@ async function remove(): Promise<void> {
         <textarea
           :id="`${formId}-note`"
           v-model="draft.note"
+          :readonly="busy"
           class="prks-textarea prks-textarea--short"
           maxlength="20000"
           :aria-labelledby="labelledBy"

@@ -167,6 +167,7 @@ async function save(): Promise<void> {
         <input
           :id="`${formId}-statement`"
           v-model="draft.statement"
+          :readonly="busy"
           type="text"
           class="prks-input"
           maxlength="2000"
@@ -180,6 +181,7 @@ async function save(): Promise<void> {
         <select
           :id="`${formId}-state`"
           v-model="draft.state"
+          :disabled="busy"
           class="prks-select"
           :aria-labelledby="labelledBy"
           :aria-describedby="describedBy"
@@ -191,6 +193,7 @@ async function save(): Promise<void> {
         <textarea
           :id="`${formId}-notes`"
           v-model="draft.notes"
+          :readonly="busy"
           class="prks-textarea prks-textarea--short"
           maxlength="100000"
           :aria-labelledby="labelledBy"
@@ -206,6 +209,7 @@ async function save(): Promise<void> {
         <textarea
           :id="`${formId}-resolution`"
           v-model="draft.resolution"
+          :readonly="busy"
           class="prks-textarea prks-textarea--short"
           maxlength="100000"
           :aria-labelledby="labelledBy"
