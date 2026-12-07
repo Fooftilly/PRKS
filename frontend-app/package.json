@@ -44,6 +44,7 @@
   },
   "devDependencies": {
     "@atlaskit/pragmatic-drag-and-drop-unit-testing": "2.1.0",
+    "@mergifyio/vitest": "2026.12.6",
     "@storybook/addon-a11y": "10.6.8",
     "@storybook/vue3-vite": "10.6.8",
     "@stryker-mutator/core": "10.1.1",

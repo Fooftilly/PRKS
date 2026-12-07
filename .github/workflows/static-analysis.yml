@@ -308,6 +308,7 @@ jobs:
   vue:
     permissions:
       contents: read
+      id-token: write
     name: Vue typecheck, test, and build
     runs-on: ubuntu-latest
     timeout-minutes: 10

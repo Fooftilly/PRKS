@@ -238,6 +238,7 @@ jobs:
   e2e:
     permissions:
       contents: read
+      id-token: write
     name: E2E (${{ matrix.shard }}/${{ matrix.total }})
     needs: [e2e-plan, review-gate]
     if: >-
@@ -379,14 +380,12 @@ jobs:
       - name: Report E2E test results to Mergify
         if: >-
           (success() || failure()) && !cancelled() &&
-          github.actor != 'dependabot[bot]' &&
           (github.event_name != 'pull_request' ||
            github.event.pull_request.head.repo.full_name == github.repository)
         continue-on-error: true
-        uses: Mergifyio/gha-mergify-ci@2c07ded2622520933bc1f16ba49c9a626d6d90ac # v30
+        uses: Mergifyio/gha-mergify-ci@9ecacaa15f192c2ff89b105e4caeaf48f459858d # v38
         with:
           action: junit-process
-          token: ${{ secrets.MERGIFY_TOKEN }}
           report_path: 'test-reports/e2e/*.xml'
           job_name: E2E (${{ matrix.shard }}/${{ matrix.total }})
           test_step_outcome: ${{ steps.tests.outcome }}

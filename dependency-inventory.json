@@ -611,6 +611,18 @@
       "notes": "Advisory weekly StrykerJS mutation testing of ts- targets (scripts/ci/mutation_testing.py, #651 B2); never bundled in production."
     },
     {
+      "name": "@mergifyio/vitest",
+      "scope": "build",
+      "authoritative_source": "frontend-app/package.json -> devDependencies.@mergifyio/vitest",
+      "manifest": "frontend-app/package.json",
+      "lockfile": "frontend-app/package-lock.json",
+      "generated_assets": [],
+      "version_metadata": null,
+      "exact_installed_version_check": false,
+      "dependabot_monitored": true,
+      "notes": "Vitest reporter that sends results to Mergify Test Engine in CI; never bundled in production."
+    },
+    {
       "name": "knip",
       "scope": "build",
       "authoritative_source": "frontend-app/package.json -> devDependencies.knip",

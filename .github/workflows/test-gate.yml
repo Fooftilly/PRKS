@@ -117,6 +117,7 @@ jobs:
     if: ${{ !cancelled() }}
     permissions:
       contents: read
+      id-token: write
     name: Unit / API / contract tests
     runs-on: ubuntu-latest
     # Three full suites take longer than the single required PR/master run.
@@ -209,14 +210,12 @@ jobs:
           needs.review-gate.outputs.defer != 'true' &&
           steps.docs-scope.outputs.docs_only != 'true' &&
           (success() || failure()) && !cancelled() &&
-          github.actor != 'dependabot[bot]' &&
           (github.event_name != 'pull_request' ||
            github.event.pull_request.head.repo.full_name == github.repository)
         continue-on-error: true
-        uses: Mergifyio/gha-mergify-ci@2c07ded2622520933bc1f16ba49c9a626d6d90ac # v30
+        uses: Mergifyio/gha-mergify-ci@9ecacaa15f192c2ff89b105e4caeaf48f459858d # v38
         with:
           action: junit-process
-          token: ${{ secrets.MERGIFY_TOKEN }}
           # Single report on PR/dispatch; three reports on the scheduled run.
           report_path: 'test-reports/unit*.xml'
           test_step_outcome: ${{ steps.tests.outcome }}
