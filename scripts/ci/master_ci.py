@@ -13,6 +13,9 @@ last run of that workflow it started (a ``workflow_dispatch`` run on master by
 - it tested this commit and failed, timed out or was cancelled: start one
   again, so a flaky failure gets its retry and a real one keeps reporting.
 
+A workflow in ``AFTER`` starts only once the run it reads has passed:
+SonarCloud imports the coverage of the Test Gate run.
+
 The job then waits for every run it started or found and fails when any of
 them fails, so the scheduled "Master CI after merges" run fails too and
 ``scheduled-report.yml`` opens (or updates, or closes) the issue "Scheduled
@@ -47,6 +50,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.ci.scheduled_report import Client, GitHubClient  # noqa: E402
+from scripts.ci.sonar_coverage_source import covered_run  # noqa: E402
 
 BRANCH = "master"
 DISPATCHER = "github-actions[bot]"
@@ -74,6 +78,17 @@ WEEKLY_DAY = calendar.MONDAY
 # after 7 days: a quiet master still gets a run this often, so the weekly CI
 # report never reads a run older than its window.
 REFRESH_DAYS = {"static-analysis.yml": 5}
+# SonarCloud reads the coverage that the Test Gate's master run measured on
+# the same commit, so it starts only after that run passed.
+AFTER = {"sonarcloud.yml": "test-gate.yml"}
+# The run a workflow in AFTER reads keeps its artifacts 3 days: an older pass
+# runs again when that workflow needs a run.
+PRODUCER_DAYS = {"test-gate.yml": 2}
+# Whether a passed producer run of a commit still holds every artifact its reader needs.
+# Its coverage steps may fail without failing the run.
+PRODUCER_KEEPS: dict[str, Callable[[Client, str], bool]] = {
+    "test-gate.yml": lambda client, sha: covered_run(client, sha) is not None,
+}
 # master-ci.yml's schedule is in this zone, so its Monday is this zone's.
 WEEKLY_ZONE = "Europe/Podgorica"
 WEEKLY = (
@@ -197,15 +212,20 @@ def _time(value: Any) -> datetime | None:
 
 
 def begin(client: Client, workflow: str, head: str, *, dry_run: bool = False,
-          sleep: Callable[[float], None] = time.sleep, now: datetime | None = None) -> tuple[dict[str, Any] | None, str]:
-    """Bring ``workflow`` toward master's ``head``: the run to wait for (None: nothing to wait for) and why."""
+          sleep: Callable[[float], None] = time.sleep, now: datetime | None = None,
+          fresh_days: int | None = None) -> tuple[dict[str, Any] | None, str]:
+    """Bring ``workflow`` toward master's ``head``: the run to wait for (None: nothing to wait for) and why.
+
+    ``fresh_days`` replaces the workflow's ``REFRESH_DAYS``.
+    """
     runs = dispatched_runs(client, workflow)
     previous = runs[0] if runs else None
     action, reason = decide(previous, head)
-    if action == "done" and previous and workflow in REFRESH_DAYS:
+    days = fresh_days if fresh_days is not None else REFRESH_DAYS.get(workflow)
+    if action == "done" and previous and days is not None:
         started = _time(previous.get("created_at"))
-        if started and (now or datetime.now(UTC)) - started > timedelta(days=REFRESH_DAYS[workflow]):
-            action, reason = "start", f"refreshing a pass older than {REFRESH_DAYS[workflow]} days"
+        if started and (now or datetime.now(UTC)) - started > timedelta(days=days):
+            action, reason = "start", f"refreshing a pass older than {days} days"
     if dry_run or action == "done":
         return None, f"{workflow}: {'would ' + action if dry_run else 'skipped'} ({reason})"
     run = previous if action == "wait" and previous else start(
@@ -220,6 +240,31 @@ def annotate(message: str) -> None:
     """An error annotation on this job: the failure report reads which workflows failed from it."""
     data = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
     print(f"::error title={ANNOTATION_TITLE}::{data}", flush=True)
+
+
+def _lacks_artifacts(client: Client, producer: str, head: str) -> bool:
+    """Whether ``head`` has a producer pass but none that keeps every artifact its reader needs; True when unreadable."""
+    try:
+        runs = dispatched_runs(client, producer)
+        previous = runs[0] if runs else None
+        if previous is None or decide(previous, head)[0] != "done":
+            return False
+        return not PRODUCER_KEEPS[producer](client, head)
+    except Exception as error:  # noqa: BLE001 - one workflow's failure must not stop the others
+        print(f"{producer}: the artifacts of its pass could not be read ({error}); it runs again", flush=True)
+        return True
+
+
+def _withdraw(client: Client, workflow: str, run: dict[str, Any], tested: str, first: str) -> tuple[bool, str]:
+    """Cancel a run that started on a commit ``first`` did not test. Returns (cancelled, message)."""
+    ran_on = str(run.get("head_sha"))[:8]
+    try:
+        client.request("POST", f"actions/runs/{run['id']}/cancel")
+    except Exception as error:  # noqa: BLE001 - one workflow's failure must not stop the others
+        return False, (f"{workflow}: {run.get('html_url')} started on {ran_on}, which {first} did not test, "
+                       f"and could not be cancelled: {error}")
+    return True, (f"{workflow}: cancelled {run.get('html_url')}, because master moved from {tested[:8]} "
+                  f"to {ran_on} before its dispatch; the next night tests the new head")
 
 
 def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: bool = False,
@@ -247,13 +292,40 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
             passed = False
             annotate(finished[workflow])
 
-    for workflow in workflows:
+    held: list[str] = []
+    failed_to_start: set[str] = set()
+    fresh: dict[str, int] = {}
+    # A release gate runs each workflow in its own job, so the producer reads
+    # whether its reader needs a run even when that reader runs elsewhere.
+    for later, first in AFTER.items():
+        if first in workflows and first in PRODUCER_DAYS and not dry_run:
+            try:
+                runs = dispatched_runs(client, later)
+                needed = decide(runs[0] if runs else None, head)[0] != "done"
+            except Exception as error:  # noqa: BLE001 - one workflow's failure must not stop the others
+                print(f"{first}: the runs of {later} could not be read ({error}); "
+                      f"a pass older than {PRODUCER_DAYS[first]} days runs again", flush=True)
+                needed = True
+            if needed:
+                fresh[first] = 0 if _lacks_artifacts(client, first, head) else PRODUCER_DAYS[first]
+
+    def launch(workflow: str, tested: str | None = None) -> None:
+        nonlocal passed
         try:
-            run, message = begin(client, workflow, head, dry_run=dry_run, sleep=sleep, now=now)
+            run, message = begin(client, workflow, tested or head, dry_run=dry_run, sleep=sleep, now=now,
+                                 fresh_days=fresh.get(workflow))
         except Exception as error:  # noqa: BLE001 - one workflow's failure must not stop the others
             passed = False
             message, run = f"{workflow}: could not start: {error}", None
+            failed_to_start.add(workflow)
             annotate(message)
+        if run is not None and tested is not None and run.get("head_sha") != tested:
+            # The dispatch takes master's head when GitHub receives it, so it can move after the last read.
+            cancelled, message = _withdraw(client, workflow, run, tested, AFTER[workflow])
+            run = None
+            if not cancelled:
+                passed = False
+                annotate(message)
         print(message, flush=True)
         if run is None:
             messages.append(message)
@@ -261,7 +333,69 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
             pending[workflow] = run
             if run.get("status") == "completed":
                 finish(workflow, run)
-    while len(finished) < len(pending):
+
+    def _needs_run(workflow: str, tested: str) -> bool:
+        try:
+            runs = dispatched_runs(client, workflow)
+        except Exception:  # noqa: BLE001 - launch() then reports the read failure
+            return True
+        return decide(runs[0] if runs else None, tested)[0] != "done"
+
+    def _keeps(producer: str, sha: str) -> bool:
+        try:
+            return PRODUCER_KEEPS[producer](client, sha)
+        except Exception as error:  # noqa: BLE001 - the reader then reports what it could not find
+            print(f"{producer}: the artifacts of its runs of {sha[:8]} could not be read ({error})", flush=True)
+            return True
+
+    def release_held() -> None:
+        nonlocal passed
+        for workflow in list(held):
+            first = AFTER[workflow]
+            if first in pending and first not in finished:
+                continue
+            held.remove(workflow)
+            if first in failed_to_start or (first in finished and pending[first].get("conclusion") != "success"):
+                passed = False
+                message = f"{workflow}: not started, because {first} did not pass"
+                annotate(message)
+                print(message, flush=True)
+                messages.append(message)
+                continue
+            # A dispatch runs on master's current head, which must be the commit the first run tested.
+            tested = str(pending[first].get("head_sha")) if first in pending else head
+            try:
+                moved = master_head(client)
+            except Exception as error:  # noqa: BLE001 - one workflow's failure must not stop the others
+                passed = False
+                message = f"{workflow}: not started, because master's head could not be read: {error}"
+                annotate(message)
+                print(message, flush=True)
+                messages.append(message)
+                continue
+            if moved != tested:
+                message = (f"{workflow}: not started, because master moved from {tested[:8]} to {moved[:8]} "
+                           f"after {first} tested it; the next night tests the new head")
+                print(message, flush=True)
+                messages.append(message)
+            elif (first in pending and first in PRODUCER_KEEPS and _needs_run(workflow, tested)
+                  and not _keeps(first, tested)):
+                passed = False
+                message = (f"{workflow}: not started, because no passed {first} run of {tested[:8]} keeps every "
+                           f"artifact {workflow} reads ({pending[first].get('html_url')} lacks one)")
+                annotate(message)
+                print(message, flush=True)
+                messages.append(message)
+            else:
+                launch(workflow, tested)
+
+    for workflow in workflows:
+        if AFTER.get(workflow) in workflows and not dry_run:
+            held.append(workflow)
+        else:
+            launch(workflow)
+    release_held()
+    while held or len(finished) < len(pending):
         sleep(POLL_SECONDS)
         for workflow, run in pending.items():
             if workflow not in finished:
@@ -271,6 +405,7 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
                     pending[workflow] = dict(run, status="completed", conclusion=f"unknown ({error})")
                 if pending[workflow].get("status") == "completed":
                     finish(workflow, pending[workflow])
+        release_held()
     messages += [finished[workflow] for workflow in pending]
     return passed, messages
 

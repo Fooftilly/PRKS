@@ -19,7 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 _JS = """
 const store = require(process.argv[1] + '/frontend/js/local-store.js');
-const urls = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+const urls = JSON.parse(require('fs').readFileSync(0).toString('utf8'));
 process.stdout.write(JSON.stringify({
     accepted: urls.map(url => store.prksServerRuleRefusal('CREATE_PERSON', { image_url: url }) === null),
     networks: store.PRKS_LOCAL_PORTRAIT_NETWORKS,

@@ -66,6 +66,8 @@ jobs:
         run: python scripts/ci/install_pinned_python.py schemathesis
 
       - name: Scan only the published Publishers GET family
+        id: advisory-1
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
         env:
           PRKS_TESTING: "1"
           PRKS_SCHEMATHESIS_SUMMARY: ${{ runner.temp }}/prks-schemathesis-summary.json
@@ -95,3 +97,7 @@ jobs:
           path: ${{ runner.temp }}/prks-schemathesis-summary.json
           retention-days: 7
           if-no-files-found: warn
+
+      - name: Warn that an advisory step did not pass
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && contains(steps.*.outcome, 'failure') }}
+        run: echo "::warning title=Advisory check did not pass::A step of this advisory job failed. It does not block the pull request. See the job log."

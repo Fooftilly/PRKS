@@ -16,11 +16,12 @@ from collections.abc import Callable
 from contextlib import redirect_stdout
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from unittest import mock
 from typing import Any
+from unittest import mock
 
 from scripts.ci import scheduled_report as report
 from scripts.ci.scheduled_report import ApiError, MutationResult
+from tests.test_advisory_checks import same_for_every_event
 
 ROOT = Path(__file__).resolve().parents[1]
 BOT = {"login": "github-actions[bot]", "type": "Bot"}
@@ -1469,9 +1470,9 @@ class WorkflowWiringTests(unittest.TestCase):
     def test_a_dispatched_schemathesis_scan_runs_on_a_disposable_test_instance(self):
         for workflow in ("schemathesis-readonly-pilot.yml", "schemathesis-mutations.yml"):
             with self.subTest(workflow=workflow):
-                text = self._text(workflow)
+                text = same_for_every_event(self._text(workflow))
                 job = text.split("\njobs:\n", 1)[1]
-                # The same job serves every trigger: nothing differs for a dispatch.
+                # The same job serves every trigger: only a pull request's leniency differs.
                 self.assertNotIn("github.event_name", job)
                 self.assertIn("    services:\n      postgres:\n", job)
                 self.assertIn("PRKS_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres", job)

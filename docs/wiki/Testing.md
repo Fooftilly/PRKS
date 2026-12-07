@@ -390,6 +390,10 @@ durations are **not** HTTP latency and cannot be compared directly with PRKS's
 request-level p50/p95; run repeated like-for-like benchmarks before claiming
 a performance improvement. This is advisory and never runs in mandatory PR CI.
 
+## Advisory checks on pull requests
+
+An advisory job MUST NOT fail a pull request's check. On a pull request its scan and test steps run with `continue-on-error`, and the job's last step adds the warning annotation "Advisory check did not pass" when one of them failed. The job log and summary keep the details. Setup steps (checkout, installs) still fail the job. On master, on a schedule and on manual dispatch the same steps fail the job as before, so a scheduled-check issue opens and the weekly CI report reads the failure. `tests/test_advisory_checks.py` lists the lenient steps; a new advisory job MUST be added there. The E2E coverage map keeps its own rule: a test failure is a warning, and a run that did not finish fails.
+
 ## Advisory runtime-image SBOM pilot (#861)
 
 The manual/path-relevant GitHub Actions workflow [Runtime image SBOM and Grype pilot](https://github.com/Fooftilly/PRKS/blob/master/.github/workflows/runtime-sbom-pilot.yml) builds the repository Dockerfile as a disposable local image, then creates a **Syft SPDX JSON SBOM for the built runtime image**, not a source-only Python dependency listing. It runs a pinned Grype scanner against that *same* SBOM without treating unaudited vulnerabilities as build blockers. The workflow runs on explicit dispatch, weekly from master CI, and on path-relevant changes to its workflow, Dockerfile, entrypoint, runtime requirements, dependency inventory, dependency gate, triage summarizer and summarizer regression tests. Other backend/frontend changes do not trigger a new container build. It never touches a release: the release SBOM comes from the image that `release.yml` tested ([releases](https://github.com/Fooftilly/PRKS/blob/master/docs/releases.md)).
@@ -441,7 +445,7 @@ PRKS_E2E_AXE=1 python tests/e2e/run.py --jobs 1 --no-pointer-capture \
   tests.e2e.test_axe_a11y.AxeAccessibilityPilotTests.test_advisory_scans_five_real_fixture_surfaces_and_keyboard_focus
 ```
 
-The manual CI run uploads only a bounded JSON report (`synthetic-axe-advisory`, retained seven days) and a compact GitHub Actions summary. No page HTML, document titles, research text, browser screenshots, real user storage or URL queries belong in reports. A scan failure or missing page still fails this **opt-in** job; existing accessibility violations are recorded as *advisory debt*, not ignored or silently made required. Review affected selectors/rules and link established accessibility defects under #616/#745/#830/#425; measure runtime and reproducibility before considering a narrow blocking smoke or extending Firefox/WebKit.
+The manual CI run uploads only a bounded JSON report (`synthetic-axe-advisory`, retained seven days) and a compact GitHub Actions summary. No page HTML, document titles, research text, browser screenshots, real user storage or URL queries belong in reports. A scan failure or missing page still fails this **opt-in** job outside pull requests; existing accessibility violations are recorded as *advisory debt*, not ignored or silently made required. Review affected selectors/rules and link established accessibility defects under #616/#745/#830/#425; measure runtime and reproducibility before considering a narrow blocking smoke or extending Firefox/WebKit.
 
 
 ## Advisory local Playwright visual comparison (#857)
