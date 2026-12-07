@@ -660,3 +660,7 @@ class WorkMergeRefusal(BaseModel):
 
     error: str
     code: str
+    project_id: Optional[str] = Field(
+        default=None, description="MERGE_LINK_NOTE_TOO_LONG: the Research Project with the notes to shorten.")
+    link_ids: Optional[list[str]] = Field(
+        default=None, description="MERGE_LINK_NOTE_TOO_LONG: the two links whose notes would join, merged away first.")

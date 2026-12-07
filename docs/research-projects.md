@@ -1,0 +1,129 @@
+# Research Projects
+
+A Research Project records why you research: an inquiry, its questions and
+open problems, and the research records it uses. A Project is not a Folder.
+Folders organize library material; Projects organize inquiry.
+
+The model fits humanities, philosophy, history, literary studies, law and
+empirical work. It does not require a method. A Project does not need
+hypotheses, screening stages or variables, and it is not a task manager.
+
+## Model
+
+Schema: `backend/db/schema/180_research_projects.sql`.
+Domain: `backend/domain/projects/`. Routes: `backend/api/projects.py`.
+
+### Project
+
+| Field | Meaning |
+| --- | --- |
+| `title` | One line, 1 to 240 characters. Required. |
+| `purpose` | Why the inquiry exists. Optional. |
+| `description` | Longer Markdown text. Optional. |
+| `scope` | Boundaries of the inquiry: period, corpus, jurisdiction, population. Optional. |
+| `state` | `active`, `paused`, `completed` or `archived`. |
+
+A Project is Library-scoped. Every row has `library_id` and row-level
+security.
+
+### Questions and open problems
+
+A question has a `kind`:
+
+- `question`: a research question, for example "What does Aristotle mean by
+  voluntary action in NE III?".
+- `open_problem`: the researcher's claim that something is unresolved or
+  missing (a research gap). PRKS records the claim and its evidence. PRKS
+  never asserts that the gap exists. The UI labels it "Your claim".
+
+A question has one of four states: `open`, `partly_answered`, `resolved`,
+`deferred`. `resolution` holds the researcher's account of the answer, or why
+the question waits. An `answer` link names where the answer is.
+
+A question can have a parent in the same Project (a subquestion). The parent
+chain is acyclic. Deleting a question deletes its subquestions and their
+links. `order_index` orders the Project's questions as one list. A reorder
+changes the order of the questions under one parent (`parent_question_id`,
+null for the top level), or of those of one `kind` there. It names the new order and that list as the client
+showed it (`base_question_ids`). When the current list is neither, the
+server refuses with `order_changed` (409), so a stale view never undoes a
+move or a change of parent made elsewhere. The reordered questions keep the
+places they hold in the Project's list.
+
+### Links
+
+A link refers to exactly one record by id: a Work, a Person, a Concept, a
+Position, an Argument or Stance, or a question (in any Project). A link
+never holds a copy of the record. The detail read shows the record's current
+label.
+
+- A link without `question_id` is a Project-level association. Its role is
+  always `related`.
+- A question's link has a role: `related`, `supports` (supporting evidence),
+  `contrary` (contrary evidence) or `answer`.
+- `note` is the researcher's reading of the record. It stays separate from
+  the record, so an interpretation is never shown as a fact of the source.
+- `locator` is the pages or section of a linked Work.
+
+One Project holds one link per (question, role, record, locator). Adding the
+same link again with no note, or with the note it has, changes nothing. Adding
+it again with another note is refused (`duplicate_link`).
+
+When a record is deleted, its links are deleted. When a Work or Person is
+merged, its links move to the record that is kept. Equal links collapse into
+one. When the moved link has a note the kept link does not have, the kept
+link gets it: appended to its own note, or as its note when it has none. An
+equal note is not repeated. A merge whose
+joined note would pass the note limit is refused
+(`MERGE_LINK_NOTE_TOO_LONG`). The refusal names the Project (`project_id`)
+and the two links (`link_ids`) whose notes would join. The merge preview's token covers the revision
+of each moved link and of the kept link it collapses into, so an edit of
+either after the preview refuses the merge (`MERGE_PLAN_CHANGED`). Deleting a Project deletes its questions and
+links, never a record.
+
+## Concurrency and outcomes
+
+- Creates (Project, question) are keyed requests (`PRKS-Request-Key`). A
+  question create answers the new question only, because the request ledger
+  keeps the answer for a replay. The client reads the Project again.
+- A Project, question or link edit sends `base_revision` and the fields that
+  changed. A stale revision is `409 revision_conflict`. A merge that changes
+  a link advances its revision.
+- Every structural write holds the Project row first. A link add runs
+  SERIALIZABLE, because the Work and Person merges read links as a set
+  (`docs/postgresql-architecture.md` §7.1).
+
+## Local-first status
+
+Projects are connection-required. No durable sync family writes them yet
+(`docs/local-first-rollout-status.md`). Durable offline editing is planned
+work in #315.
+
+## Backup and restore
+
+The three tables are Library content (`backend/domain/maintenance/tables.py`).
+A backup carries them; a restore brings them back.
+
+## Boundaries
+
+These features build on Projects. They do not change the core model.
+
+- **Writing Projects (#51).** A Writing Project is an output. One Research
+  Project can have many outputs. A Writing Project can use questions, links
+  and records from one or more Research Projects by id. A Research Project
+  never needs a Writing Project.
+- **Structured Research Schemas (#316).** Comparison tables and schema
+  fields attach to a Project as optional dimensions in their own tables.
+  Templates preconfigure questions or dimensions; they never fork the model.
+- **Research Tasks (#142).** Tasks are actionable follow-ups. A task may link
+  to a Project or a question. Projects do not hold tasks, due dates or
+  priorities.
+- **Synthesis and passages (#50).** A passage or excerpt becomes a new link
+  target type when #50 defines it.
+- **Discovery and research trail (#59).** A saved search or discovery run
+  links to a Project in its own table, with its include and dismiss decisions.
+- **Snapshots (#57).** A research snapshot is an immutable record of a
+  Project at one time. It refers to record ids and stores frozen labels. It
+  is not a backup.
+- **Multi-user (#310).** Editing a Project needs `EDIT_LIBRARY`; reading needs
+  `READ_LIBRARY`. Per-Project permissions come with shared Libraries.

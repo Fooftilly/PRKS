@@ -550,6 +550,7 @@ _MERGE_MESSAGES = {
     "MERGE_PLAN_CHANGED": "The Works changed since the preview. Review the merge again.",
     "MERGE_CHOICE_REQUIRED": "Choose what to keep for every difference.",
     "MERGE_NOTE_TOO_LONG": "The joined notes are too long. Keep one of them.",
+    "MERGE_LINK_NOTE_TOO_LONG": "A Research Project link would get a note that is too long. Shorten one of the two notes first.",
 }
 
 
@@ -698,7 +699,8 @@ ROUTES = (
         "mergeWork", "Merge this Work into another", _TAG,
         {200: ok(WorkMerged, "Merged: the target owns everything this Work owned, and this id reads as the target."),
          400: error("Self-merge, a missing decision (MERGE_CHOICE_REQUIRED), notes too long to join "
-                    "(MERGE_NOTE_TOO_LONG) or a malformed body.", WorkMergeRefusal),
+                    "(MERGE_NOTE_TOO_LONG), Research Project link notes too long to join "
+                    "(MERGE_LINK_NOTE_TOO_LONG) or a malformed body.", WorkMergeRefusal),
          404: error("Either Work is not in this Library (ENTITY_NOT_FOUND).", WorkMergeRefusal),
          409: error("Merged away already (WORK_MERGED), changed since the preview (MERGE_PLAN_CHANGED, "
                     "with the new plan_token), or not possible yet (MERGE_BLOCKED).", WorkMergeRefusal)},

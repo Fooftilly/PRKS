@@ -47,6 +47,7 @@ from backend.api import ROUTES
 from backend.domain.identity.web_start import WebAuth
 from backend.domain.maintenance import jobs as backup_jobs
 from backend.domain.maintenance.format import BACKUP_EXTENSION
+from backend.domain.projects import rules as project_rules
 from backend.domain.research import argument_rules
 from backend.web.routing import Route, compile_pattern
 from tests.pg.http_fixtures import HttpAuthTestCase, Response
@@ -421,6 +422,17 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     **_state("saved-views", "view_id", "view", ""),
     "PATCH /api/saved-views/{view_id}": Case(path={"view_id": "@view"}, body={"base_revision": 0, "name": "Edited"}),
     "DELETE /api/saved-views/{view_id}": Case(path={"view_id": "@view"}),
+    "GET /api/projects/references": Case(query={"type": "person", "id": "@link.person"}, shows="@link.project"),
+    **_state("projects", "project_id", "project", ""),
+    "PATCH /api/projects/{project_id}": Case(path={"project_id": "@project"},
+                                             body={"base_revision": 0, "title": "Edited"}),
+    "DELETE /api/projects/{project_id}": Case(path={"project_id": "@project"}),
+    "DELETE /api/projects/{project_id}/questions/{question_id}": Case(
+        path={"project_id": "@question.project", "question_id": "@question"}),
+    "PATCH /api/projects/{project_id}/links/{link_id}": Case(
+        path={"project_id": "@link.project", "link_id": "@link"}, body={"base_revision": 0, "note": "Edited"}),
+    "DELETE /api/projects/{project_id}/links/{link_id}": Case(
+        path={"project_id": "@link.project", "link_id": "@link"}),
     **_state("citation-styles", "style_id", "style", ""),
     "DELETE /api/citation-styles/{style_id}": Case(path={"style_id": "@style"}),
     "POST /api/processing-items/import": Case(body={"item_ids": ["@item"]}),
@@ -465,6 +477,26 @@ CASES.update({
         "roles": [{"person_id": "@person", "person_name": "@person.name", "role_type": "Author", "order_index": 0}],
         "tags": [{"id": "@tag", "name": "@tag.name", "color": None, "created_at": None}]}),
         Case(path={"item_id": "@item"}, body={"revision": 0, "tags": [{"tag_id": "@tag"}]})),
+    "PUT /api/projects/{project_id}/questions/order": (
+        Case(path={"project_id": "@question.project"},
+             body={"question_ids": ["@question.sibling", "@question"],
+                   "base_question_ids": ["@question", "@question.sibling"]}),
+        Case(path={"project_id": "@question.project"},
+             body={"parent_question_id": "@question", "question_ids": [], "base_question_ids": []})),
+    "POST /api/projects/{project_id}/questions": (
+        Case(path={"project_id": "@project"}, body={"statement": "Xlib question"}, ok=(201,)),
+        Case(path={"project_id": "@question.project"},
+             body={"statement": "Xlib subquestion", "parent_question_id": "@question"}, ok=(201,))),
+    "PATCH /api/projects/{project_id}/questions/{question_id}": (
+        Case(path={"project_id": "@question.project", "question_id": "@question"},
+             body={"base_revision": 0, "statement": "Edited"}),
+        Case(path={"project_id": "@question.project", "question_id": "@question"},
+             body={"base_revision": 0, "parent_question_id": "@question.sibling"})),
+    "POST /api/projects/{project_id}/links": tuple(
+        Case(path={"project_id": "@project"}, body={"target": {"type": kind, "id": f"@{kind}"}}, ok=(201,))
+        for kind in project_rules.TARGET_TYPES
+    ) + (Case(path={"project_id": "@question.project"}, ok=(201,),
+              body={"target": {"type": "person", "id": "@person"}, "question_id": "@question", "role": "supports"}),),
     "GET /api/search": (
         Case(query={"q": "@work.name"}, shows="@work"),
         Case(query={"tag": "@tag.name"}, setup=_LINK_TAG, shows="@work"),
@@ -475,7 +507,7 @@ CASES.update({
 
 
 # What an id names depends on its item's ``type``, from this vocabulary.
-_TYPED = {"body.targets[].id": argument_rules.TARGET_TYPES}
+_TYPED = {"body.targets[].id": argument_rules.TARGET_TYPES, "body.target.id": project_rules.TARGET_TYPES}
 
 # Inputs that name no row of a Library: for every route, then by route.
 _REQUEST_KEY = ("a client-made request key: prks.request_outcomes is keyed by Library, "
@@ -497,6 +529,7 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "POST /api/sync/operations": {
         name: "an envelope field: tests/pg/test_cross_library_sync.py sends every operation's ids"
         for name in ("body.op_id", "body.device_id", "body.entity_id")},
+    "GET /api/projects/references": {"query.type": "the record type vocabulary"},
     "POST /api/client-errors": {"body.request_id": "the browser's own request id, stored nowhere"},
     "POST /api/request-outcomes/{request_key}/close": {"path.request_key": _REQUEST_KEY},
     "POST /api/works": {"body.provider_id": "the video provider's id of the video"},
@@ -547,6 +580,42 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     },
     "DELETE /api/positions/{position_id}": {"path.position_id": (404, "not_found")},
     "DELETE /api/processing-items/{item_id}": {"path.item_id": (404, "ENTITY_NOT_FOUND")},
+    "DELETE /api/projects/{project_id}": {"path.project_id": (404, "not_found")},
+    "DELETE /api/projects/{project_id}/links/{link_id}": {
+        "path.link_id": (200, None),
+        "path.project_id": (404, "not_found"),
+    },
+    "DELETE /api/projects/{project_id}/questions/{question_id}": {
+        "path.project_id": (404, "not_found"),
+        "path.question_id": (404, "question_not_found"),
+    },
+    "GET /api/projects/references": {"query.id": (200, None)},
+    "GET /api/projects/{project_id}": {"path.project_id": (404, "not_found")},
+    "PATCH /api/projects/{project_id}": {"path.project_id": (404, "not_found")},
+    "PATCH /api/projects/{project_id}/links/{link_id}": {
+        "path.link_id": (404, "link_not_found"),
+        "path.project_id": (404, "not_found"),
+    },
+    "PATCH /api/projects/{project_id}/questions/{question_id}": {
+        "body.parent_question_id": (400, "parent_not_found"),
+        "path.project_id": (404, "not_found"),
+        "path.question_id": (404, "question_not_found"),
+    },
+    "POST /api/projects/{project_id}/links": {
+        **{f"body.target.id({kind})": (404, "target_not_found") for kind in project_rules.TARGET_TYPES},
+        "body.question_id": (404, "question_not_found"),
+        "path.project_id": (404, "not_found"),
+    },
+    "POST /api/projects/{project_id}/questions": {
+        "body.parent_question_id": (400, "parent_not_found"),
+        "path.project_id": (404, "not_found"),
+    },
+    "PUT /api/projects/{project_id}/questions/order": {
+        "body.base_question_ids": (400, "invalid_order"),
+        "body.parent_question_id": (400, "parent_not_found"),
+        "body.question_ids": (400, "invalid_order"),
+        "path.project_id": (404, "not_found"),
+    },
     "DELETE /api/publishers/{publisher_id}": {"path.publisher_id": (200, "deleted")},
     "DELETE /api/publishers/{publisher_id}/aliases": {
         "path.publisher_id": (404, "alias not found"),
@@ -742,12 +811,13 @@ LISTS: dict[str, tuple[str, ...]] = {
     "/api/publishers": ("", "?used=1"), "/api/concepts": ("",), "/api/argument-verdicts": ("",),
     "/api/arguments": ("", "?kind=argument"), "/api/positions": ("",), "/api/research-graph": ("", "?people=1"),
     "/api/saved-views": ("",), "/api/search": ("?q=Xlib", "?q=Xlib&any=1"), "/api/citation-styles": ("",),
-    "/api/processing-items": ("", "?limit=500"),
+    "/api/processing-items": ("", "?limit=500"), "/api/projects": ("",),
 }
 # This test's servers run no job worker and no readiness probe: those routes answer so.
 _UNSERVED = {"/api/diagnostics/jobs": 404, "/readyz": 503}
 # Collection routes that need an identifier to answer at all; the sweep sends them B's.
-NOT_LISTS = {"/api/remote-images": "query.url", "/api/backups/download": "query.token"}
+NOT_LISTS = {"/api/remote-images": "query.url", "/api/backups/download": "query.token",
+             "/api/projects/references": "query.id"}
 
 # The other Library's world for the list check: one of each kind, linked as a user links them.
 _WORLD: tuple[tuple[str, str, Any], ...] = (
@@ -763,7 +833,7 @@ _WORLD: tuple[tuple[str, str, Any], ...] = (
                                                                          "manifestation_id": None}]}),
     ("PUT", "/api/arguments/@argument/targets", {"targets": [_POSITION_TARGET]}),
 )
-_WORLD_KINDS = ("video", "portrait", "view", "style", "item", "backup", "work")
+_WORLD_KINDS = ("video", "portrait", "view", "style", "item", "backup", "work", "link")
 
 
 # Kinds one POST makes: the route and the body for a name.
@@ -782,6 +852,7 @@ _MADE_BY_POST: dict[str, tuple[str, Callable[[str], dict[str, Any]]]] = {
     "view": ("/api/saved-views", lambda name: {"name": name, "search": {
         "mode": "all", "q": name, "tag": "", "author": "", "publisher": ""}}),
     "style": ("/api/citation-styles", lambda name: {"csl": _CSL.format(title=name)}),
+    "project": ("/api/projects", lambda name: {"title": name}),
 }
 
 
@@ -882,6 +953,21 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
             self.ok(side, "POST", f"/api/works/{made['id']}/annotations", {
                 "annotations_json": json.dumps([annotation]), "canonical_annotation_set_revision": 0})
             made["document"] = self.ok(side, "GET", f"/api/works/{made['id']}/page-labels")["document_version"]
+
+    def _make_question(self, side: str, made: dict[str, Any]) -> None:
+        """A question with a sibling, in a new Research Project."""
+        made["project"] = self.make(side, "project")["id"]
+        path = f"/api/projects/{made['project']}/questions"
+        made["id"] = self.ok(side, "POST", path, {"statement": made["name"]})["id"]
+        made["sibling"] = self.ok(side, "POST", path, {"statement": f"{made['name']} sibling"})["id"]
+
+    def _make_link(self, side: str, made: dict[str, Any]) -> None:
+        """A Person linked to a new Research Project, with a note."""
+        made["project"] = self.make(side, "project")["id"]
+        made["person"] = self.make(side, "person")["id"]
+        links = self.ok(side, "POST", f"/api/projects/{made['project']}/links", {
+            "target": {"type": "person", "id": made["person"]}, "note": f"{made['name']} note"})["links"]
+        made["id"] = links[0]["id"]
 
     def _make_video(self, side: str, made: dict[str, Any]) -> None:
         made["thumb"] = f"https://thumbs.invalid/{uuid.uuid4().hex}.jpg"
@@ -1037,6 +1123,7 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
         # A's own rows are listed: the reads are real.
         res = self.send(A, "GET", "/api/search?q=Xlib")
         self.assertIn(worlds[A].value("@pdfwork"), res.text)
+        self.assertIn(worlds[A].value("@link.project"), self.send(A, "GET", "/api/projects").text)
 
 
 class RegistryTests(unittest.TestCase):

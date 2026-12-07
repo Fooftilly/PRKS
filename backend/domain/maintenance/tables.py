@@ -100,6 +100,10 @@ BACKUP_CONTENT_TABLES: tuple[str, ...] = (
     "prks.annotations",
     # Page labels (145_page_labels.sql).
     "prks.asset_page_labels",
+    # Research Projects (180_research_projects.sql).
+    "prks.research_projects",
+    "prks.research_questions",
+    "prks.research_project_links",
     # Processing queue (160_processing.sql, §11.5): ordinary content rows.
     "prks.processing_items",
     "prks.processing_item_drafts",
