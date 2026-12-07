@@ -1,5 +1,5 @@
 import { t } from '../../i18n'
-import { reactive, type InjectionKey } from 'vue'
+import { effectScope, reactive, shallowReactive, watch, type InjectionKey } from 'vue'
 import type { EditStatus } from '../../components/edit-status'
 import { newRequestId } from '../../api/request-id'
 import {
@@ -40,11 +40,45 @@ export interface ProjectEditing {
   /** Guards leaving the Project while `changed` answers true. */
   trackDraft(changed: () => boolean): ProjectDraftGuard
   /**
-   * The state of one record's editor, shared by every instance with that key.
+   * The state of one record's editor, shared by every instance of that record.
    * A refresh that moves the record remounts its editor, and Vue can mount the
-   * new instance before it unmounts the old one.
+   * new instance before it unmounts the old one. The page keeps the state and
+   * its leave guard, so a draft outlives a merge or delete that removes the record.
    */
-  editorState<T extends object>(key: string, create: () => T): T
+  recordEditor<T extends { busy: boolean }>(record: EditedRecord, spec: RecordEditorSpec<T>): T
+  /** Dirty drafts whose record is no longer in the Project. */
+  strandedDrafts(): StrandedDraft[]
+  /** Drops a stranded draft and its leave guard. */
+  discardStranded(key: string): void
+  /** Releases every leave guard; the page is gone. */
+  close(): void
+}
+
+export interface EditedRecord {
+  kind: 'link' | 'question'
+  id: string
+}
+
+export interface RecordEditorSpec<T> {
+  create(): T
+  /** Whether a leave would lose the draft. */
+  dirty(state: T): boolean
+  /** What a stranded draft shows: the record's name and the draft's text fields. */
+  describe(state: T): { title: string; fields: { label: string; value: string }[] }
+}
+
+export interface StrandedDraft extends EditedRecord {
+  key: string
+  title: string
+  fields: { label: string; value: string }[]
+}
+
+interface Tracked {
+  record: EditedRecord
+  state: { busy: boolean }
+  dirty(): boolean
+  describe(): { title: string; fields: { label: string; value: string }[] }
+  guard: ProjectDraftGuard
 }
 
 export const projectEditingKey: InjectionKey<ProjectEditing> = Symbol('prks-project-editing')
@@ -69,7 +103,17 @@ export function projectEditing(
   // so the next one waits for a read that was sent after this one settled.
   let moving = false
   let lastMoveSettledAt = -1
-  const editors = new Map<string, object>()
+  const editors = shallowReactive(new Map<string, Tracked>())
+  // Editors register from their own setup; their guard watchers must outlive that component.
+  const scope = effectScope(true)
+
+  function present(record: EditedRecord): boolean {
+    const project: ProjectDetail | null = current()
+    if (!project) return false
+    return record.kind === 'link'
+      ? project.links.some((link) => link.id === record.id)
+      : project.questions.some((question) => question.id === record.id)
+  }
 
   async function run(write: () => Promise<unknown>, fallback = t('projects.error.save')): Promise<EditOutcome> {
     try {
@@ -161,13 +205,39 @@ export function projectEditing(
       return intents.trackDraft(changed)
     },
 
-    editorState<T extends object>(key: string, create: () => T): T {
-      let state = editors.get(key)
-      if (!state) {
-        state = reactive(create())
-        editors.set(key, state)
+    recordEditor<T extends { busy: boolean }>(record: EditedRecord, spec: RecordEditorSpec<T>): T {
+      const key = `${record.kind}:${record.id}`
+      const known = editors.get(key)
+      if (known) return known.state as T
+      const state = reactive(spec.create()) as T
+      const dirty = () => spec.dirty(state)
+      const guard = intents.trackDraft(dirty)
+      editors.set(key, { record, state, dirty, describe: () => spec.describe(state), guard })
+      scope.run(() => watch(dirty, () => guard.sync()))
+      return state
+    },
+
+    strandedDrafts() {
+      const stranded: StrandedDraft[] = []
+      for (const [key, tracked] of editors) {
+        // A write of the editor itself, such as its own Remove, is still in flight.
+        if (tracked.state.busy || !tracked.dirty() || present(tracked.record)) continue
+        stranded.push({ key, ...tracked.record, ...tracked.describe() })
       }
-      return state as T
+      return stranded
+    },
+
+    discardStranded(key) {
+      const tracked = editors.get(key)
+      if (!tracked) return
+      editors.delete(key)
+      tracked.guard.release()
+    },
+
+    close() {
+      scope.stop()
+      for (const tracked of editors.values()) tracked.guard.release()
+      editors.clear()
     },
   }
 }

@@ -1691,6 +1691,14 @@ export interface MessageParams {
   'projects.state.archived': never
   'projects.state.completed': never
   'projects.state.paused': never
+  'projects.stranded.copy': never
+  'projects.stranded.discard': never
+  'projects.stranded.discardConfirm.message': never
+  'projects.stranded.discardConfirm.title': never
+  'projects.stranded.linkGone': never
+  'projects.stranded.linkTitle': { record: string | number }
+  'projects.stranded.questionGone': never
+  'projects.stranded.title': never
   'projects.target.argument': never
   'projects.target.concept': never
   'projects.target.person': never

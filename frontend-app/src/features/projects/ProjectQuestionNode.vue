@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, reactive, ref, toRefs, watch } from 'vue'
+import { computed, inject, reactive, ref, toRefs, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -56,23 +56,24 @@ function blankEditor() {
     elsewhere: {} as Partial<ReturnType<typeof fieldsOf>>,
   }
 }
+function dirty(state: ReturnType<typeof blankEditor>): boolean {
+  return state.open && !state.busy && Object.keys(changedFields(state.draft, fieldsOf(state.base))).length > 0
+}
+function describe(state: ReturnType<typeof blankEditor>) {
+  const fields = [
+    {
+      label: state.base.kind === 'open_problem' ? t('projects.question.claim') : t('projects.question.statement'),
+      value: state.draft.statement,
+    },
+    { label: t('projects.question.notes'), value: state.draft.notes },
+    { label: t('projects.question.resolution'), value: state.draft.resolution },
+  ]
+  return { title: state.base.statement, fields: fields.filter((field) => field.value.trim()) }
+}
 const editor = editing
-  ? editing.editorState(`question:${props.node.question.id}`, blankEditor)
+  ? editing.recordEditor({ kind: 'question', id: props.node.question.id }, { create: blankEditor, dirty, describe })
   : reactive(blankEditor())
 const { open, busy, status, draft, base, elsewhere } = toRefs(editor)
-
-const draftGuard = editing?.trackDraft(
-  () =>
-    open.value &&
-    !busy.value &&
-    (draft.value.statement !== base.value.statement ||
-      draft.value.state !== base.value.state ||
-      draft.value.notes !== base.value.notes ||
-      draft.value.resolution !== base.value.resolution),
-)
-watch([draft, open, busy], () => draftGuard?.sync(), { deep: true })
-onMounted(() => draftGuard?.sync())
-onBeforeUnmount(() => draftGuard?.release())
 
 function rebase(): void {
   const opened = fieldsOf(base.value)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, provide, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -15,6 +15,7 @@ import type { ProjectIntents } from './intents'
 import ProjectLinkItem from './ProjectLinkItem.vue'
 import ProjectOverviewEditor from './ProjectOverviewEditor.vue'
 import ProjectQuestionNode from './ProjectQuestionNode.vue'
+import ProjectStrandedDrafts from './ProjectStrandedDrafts.vue'
 import { useProjectDetail } from './records'
 import { projectLinkGroups, projectStateLabel, questionForest, targetTypeLabel } from './view'
 
@@ -33,6 +34,7 @@ const addStatus = ref<EditStatus | null>(null)
 
 const editing = projectEditing(() => project.value as ProjectDetail, reads, props.intents)
 provide(projectEditingKey, editing)
+onBeforeUnmount(() => editing.close())
 
 const forest = computed(() => (project.value ? questionForest(project.value) : { questions: [], openProblems: [] }))
 const questionIds = computed(() => forest.value.questions.map((node) => node.question.id))
@@ -97,6 +99,7 @@ watch(project, refreshIcons, { flush: 'post' })
       <p class="meta-row">
         <PrksLinkButton href="#/projects">{{ t('projects.detail.back') }}</PrksLinkButton>
       </p>
+      <ProjectStrandedDrafts :intents="intents" />
     </template>
     <template v-else-if="project">
       <div class="prks-page-header page-header">
@@ -130,6 +133,7 @@ watch(project, refreshIcons, { flush: 'post' })
       </PrksInlineMessage>
 
       <div class="research-entity prks-project">
+        <ProjectStrandedDrafts :intents="intents" />
         <section class="research-entity__section" aria-labelledby="prks-project-overview-h">
           <PrksResearchSectionHead
             :title="t('projects.detail.overview')"

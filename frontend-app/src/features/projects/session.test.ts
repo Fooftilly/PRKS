@@ -995,17 +995,25 @@ describe('Research Projects session', () => {
     expect(el.querySelector('[data-prks-project-link="RL-1"]')?.textContent).toContain('Beethoven, Op. 111')
   })
 
-  it('reads the Project again after another tab merges a record', async () => {
+  it('reads the Project again after another tab merges a record and keeps the stranded link draft', async () => {
     let served = detail(4)
     const requests = fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: served }) })
     let merged: () => void = () => {}
     window.prksOfflineOnMergeLearned = vi.fn((listener: () => void) => { merged = listener })
+    window.prksConfirmUnsavedRouteLeave = vi.fn(async () => false)
+    const tab = owner('project-detail')
     const el = host()
-    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    presentProjectDetail({ owner: tab, host: el, projectId: 'RP-1', generation: 1 })
     await flush()
     expect(window.prksOfflineOnMergeLearned).toHaveBeenCalledTimes(1)
     const reads = () => requests.filter((request) => request.key === 'GET /api/projects/RP-1').length
     const before = reads()
+    const link = () => el.querySelector('[data-prks-project-link="RL-1"]') as HTMLElement
+    ;([...link().querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Edit') as HTMLButtonElement).click()
+    await flush()
+    const note = link().querySelector('textarea') as HTMLTextAreaElement
+    note.value = 'My unsaved reading.'
+    note.dispatchEvent(new Event('input'))
 
     served = { ...detail(4), links: [] }
     merged()
@@ -1013,6 +1021,79 @@ describe('Research Projects session', () => {
 
     expect(reads()).toBe(before + 1)
     expect(el.querySelector('[data-prks-project-link="RL-1"]')).toBeNull()
+    const stranded = el.querySelector('[data-prks-stranded-draft="link:RL-1"]') as HTMLElement
+    expect(stranded.textContent).toContain('Link to Beethoven')
+    expect(stranded.textContent).toContain('My unsaved reading.')
+    await expect(assessProjectDraftLeave(tab)).resolves.toMatchObject({ status: 'rejected-unsaved-edit' })
+
+    const writeText = vi.fn(async () => undefined)
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    ;(stranded.querySelector('[data-prks-role="project-stranded-copy"]') as HTMLButtonElement).click()
+    await flush()
+    expect(writeText).toHaveBeenCalledWith('Locator:\np. 12\n\nYour note:\nMy unsaved reading.')
+
+    window.prksConfirmDestructive = vi.fn(async () => true)
+    ;(stranded.querySelector('[data-prks-role="project-stranded-discard"]') as HTMLButtonElement).click()
+    await flush()
+    expect(el.querySelector('[data-prks-project-stranded]')).toBeNull()
+    await expect(assessProjectDraftLeave(tab)).resolves.toBeNull()
+  })
+
+  it('keeps a question draft when another place deletes the question', async () => {
+    let served = detail(4)
+    fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: served }) })
+    window.prksConfirmUnsavedRouteLeave = vi.fn(async () => false)
+    const tab = owner('project-detail')
+    const el = host()
+    presentProjectDetail({ owner: tab, host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    ;(el.querySelector('[data-prks-project-question="RQ-1"] [data-prks-role="project-question-edit"]') as HTMLButtonElement).click()
+    await flush()
+    const notes = el.querySelector('[data-prks-project-question="RQ-1"] textarea') as HTMLTextAreaElement
+    notes.value = 'Said of Op. 111.'
+    notes.dispatchEvent(new Event('input'))
+
+    served = { ...detail(5), questions: detail(5).questions.filter((q) => q.id !== 'RQ-1') }
+    await refreshProjects()
+    await flush()
+
+    const stranded = el.querySelector('[data-prks-stranded-draft="question:RQ-1"]') as HTMLElement
+    expect(stranded.textContent).toContain('This question was deleted in another place.')
+    expect(stranded.textContent).toContain('Said of Op. 111.')
+    await expect(assessProjectDraftLeave(tab)).resolves.toMatchObject({ status: 'rejected-unsaved-edit' })
+
+    window.prksConfirmDestructive = vi.fn(async () => false)
+    ;(stranded.querySelector('[data-prks-role="project-stranded-discard"]') as HTMLButtonElement).click()
+    await flush()
+    expect(el.querySelector('[data-prks-stranded-draft="question:RQ-1"]')).not.toBeNull()
+  })
+
+  it('does not keep the draft of a link this editor removed', async () => {
+    let served = detail(4)
+    fakeServer({
+      'GET /api/projects/RP-1': () => ({ status: 200, body: served }),
+      'DELETE /api/projects/RP-1/links/RL-1': () => {
+        served = { ...detail(5), links: [] }
+        return { status: 200, body: served }
+      },
+    })
+    const tab = owner('project-detail')
+    const el = host()
+    presentProjectDetail({ owner: tab, host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    const link = () => el.querySelector('[data-prks-project-link="RL-1"]') as HTMLElement
+    ;([...link().querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Edit') as HTMLButtonElement).click()
+    await flush()
+    const note = link().querySelector('textarea') as HTMLTextAreaElement
+    note.value = 'Not wanted.'
+    note.dispatchEvent(new Event('input'))
+
+    ;(link().querySelector('[data-prks-role="project-link-remove"]') as HTMLButtonElement).click()
+    await flush()
+
+    expect(el.querySelector('[data-prks-project-link="RL-1"]')).toBeNull()
+    expect(el.querySelector('[data-prks-project-stranded]')).toBeNull()
+    await expect(assessProjectDraftLeave(tab)).resolves.toBeNull()
   })
 
   it('hears a merge in another tab while the route reads the Project title', async () => {

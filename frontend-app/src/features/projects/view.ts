@@ -78,6 +78,11 @@ const TARGET_ROUTES: Record<Exclude<LinkTargetType, 'question'>, string> = {
   argument: 'arguments',
 }
 
+/** The name a link's target shows. */
+export function linkLabel(link: Pick<ProjectLink, 'target'>): string {
+  return link.target.label || t(link.target.type === 'person' ? 'common.unnamedPerson' : 'common.untitled')
+}
+
 /** Where a link's target opens. A linked question opens its Project. */
 export function linkTargetHref(link: Pick<ProjectLink, 'target'>): string {
   const { type, id, project_id: projectId } = link.target
