@@ -46,32 +46,45 @@ export async function projectWrite<T>(run: () => Promise<T>, queryClient: QueryC
   }
 }
 
-/** Deletions of a record a Project link can name: the server cascades the links away. */
-const LINKED_DELETES = new Set(['DELETE_WORK', 'DELETE_PERSON', 'DELETE_CONCEPT', 'DELETE_POSITION', 'DELETE_ARGUMENT'])
+/** Operations that remove a record a Project link names: the server cascades or moves the links. */
+const LINK_TARGET_REMOVALS = new Set([
+  'DELETE_WORK', 'DELETE_PERSON', 'DELETE_CONCEPT', 'DELETE_POSITION', 'DELETE_ARGUMENT', 'MERGE_WORKS',
+])
+/** Field operations that change the label or kind a Project link shows for its record. */
+const LINK_LABEL_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  SET_WORK_METADATA_FIELD: ['title'],
+  SET_PERSON_METADATA_FIELD: ['first_name', 'last_name'],
+  SET_POSITION_FIELD: ['name'],
+  SET_ARGUMENT_FIELD: ['name', 'kind'],
+}
 
 let watchedClient: QueryClient | null = null
 
 /** An ACK carries the server's reply as `acknowledged`; another tab's ACK arrives as `relayed`. */
-function isLinkedDelete(event: unknown): boolean {
+export function changesLinkTargets(event: unknown): boolean {
   if (!event || typeof event !== 'object') return false
   const record = event as { relayed?: unknown }
   const ack = (record.relayed && typeof record.relayed === 'object' ? record.relayed : event) as {
     acknowledged?: unknown
     operation?: unknown
+    op?: { payload?: { field?: unknown } }
   }
-  return !!ack.acknowledged && typeof ack.operation === 'string' && LINKED_DELETES.has(ack.operation)
+  if (!ack.acknowledged || typeof ack.operation !== 'string') return false
+  if (LINK_TARGET_REMOVALS.has(ack.operation) || ack.operation === 'SET_CONCEPT_IDENTITY') return true
+  const field = ack.op?.payload?.field
+  return typeof field === 'string' && !!LINK_LABEL_FIELDS[ack.operation]?.includes(field)
 }
 
 /**
- * Refresh every Projects read once sync acknowledges a linked record's
- * deletion, in this tab or another. Subscribes once per QueryClient.
+ * Refresh every Projects read once sync acknowledges a change to a record a
+ * link names, in this tab or another. Subscribes once per QueryClient.
  */
-export function watchLinkedDeletes(queryClient: QueryClient = prksQueryClient()): void {
+export function watchLinkTargets(queryClient: QueryClient = prksQueryClient()): void {
   const sync = window.prksSync
   if (watchedClient === queryClient || typeof sync?.subscribe !== 'function') return
   watchedClient = queryClient
   sync.subscribe((event) => {
-    if (isLinkedDelete(event)) void queryClient.invalidateQueries({ queryKey: prksQueryKeys.projects.all() })
+    if (changesLinkTargets(event)) void queryClient.invalidateQueries({ queryKey: prksQueryKeys.projects.all() })
   })
 }
 
@@ -92,7 +105,7 @@ function readState<T>(query: {
 
 /** The Projects list. Each mount refetches; the cached list paints at once. */
 export function useProjectsList(queryClient: QueryClient = prksQueryClient()) {
-  watchLinkedDeletes(queryClient)
+  watchLinkTargets(queryClient)
   const query = useQuery(
     {
       queryKey: prksQueryKeys.projects.list(),
@@ -111,7 +124,7 @@ export function useProjectsList(queryClient: QueryClient = prksQueryClient()) {
 
 /** One Project. `project` is `null` when the server has none with that id. */
 export function useProjectDetail(projectId: MaybeRefOrGetter<string>, queryClient: QueryClient = prksQueryClient()) {
-  watchLinkedDeletes(queryClient)
+  watchLinkTargets(queryClient)
   const query = useQuery(
     {
       queryKey: computed(() => prksQueryKeys.projects.detail(toValue(projectId))),
