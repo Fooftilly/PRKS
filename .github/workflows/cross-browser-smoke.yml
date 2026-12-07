@@ -68,6 +68,7 @@ jobs:
 
       - name: Exercise isolated PRKS shell, setup, sign-in and offline edit in both engines
         id: advisory-2
+        if: ${{ steps.advisory-1.outcome == 'success' }}
         continue-on-error: ${{ github.event_name == 'pull_request' }}
         shell: bash
         run: |

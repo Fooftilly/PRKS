@@ -81,12 +81,20 @@ def _read_body(response: Any) -> bytes:
     data = response.read(MAX_ARTIFACT_BYTES + 1)
     length = response.headers.get("Content-Length")
     if length is not None and length.isdigit() and len(data) < min(int(length), MAX_ARTIFACT_BYTES + 1):
-        raise http.client.IncompleteRead(data, int(length) - len(data))
+        raise ConnectionError(f"body cut short: {len(data)} of {length} bytes")
     return data
 
 
 def _download(token: str, api_url: str, repo: str, artifact_id: int) -> bytes:
-    """An artifact's zip. GitHub redirects to signed storage, which must not get the token."""
+    """An artifact's zip; every transport failure is an ``OSError``."""
+    try:
+        return _fetch(token, api_url, repo, artifact_id)
+    except http.client.HTTPException as exc:
+        raise ConnectionError(f"artifact {artifact_id}: {type(exc).__name__}") from exc
+
+
+def _fetch(token: str, api_url: str, repo: str, artifact_id: int) -> bytes:
+    """GitHub redirects to signed storage, which must not get the token."""
     request = urllib.request.Request(
         f"{api_url.rstrip('/')}/repos/{repo}/actions/artifacts/{artifact_id}/zip",
         headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",

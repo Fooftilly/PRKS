@@ -81,6 +81,7 @@ jobs:
 
       - name: Compare the coverage-map selection with the gate plan
         id: advisory-2
+        if: ${{ steps.advisory-1.outcome == 'success' }}
         continue-on-error: ${{ github.event_name == 'pull_request' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}

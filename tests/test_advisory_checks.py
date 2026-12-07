@@ -1,7 +1,9 @@
 """Advisory jobs never fail a pull request's check; on master and schedules they still fail.
 
 On a pull request each listed step may fail without failing its job, and the
-job's last step turns any such failure into a warning annotation. Every other
+job's last step turns any such failure into a warning annotation. A listed
+step that needs the one before it runs only after that one passed, so a
+failed prerequisite cannot produce passing evidence. Every other
 trigger runs the same steps without that leniency, so a scheduled or master
 run still fails, opens its scheduled-check issue and reads as a failure in
 the weekly CI report.
@@ -53,13 +55,18 @@ ADVISORY: dict[str, dict[str, list[str]]] = {
                           "Prove each contract still fires (fixtures)"]},
 }
 
+# Each listed step reads what the listed step before it produced.
+INDEPENDENT = {("static-analysis.yml", "import-linter")}
+
 _LENIENCY = re.compile(r"^        continue-on-error: " + re.escape(PULL_REQUEST_ONLY) + r"\n", re.MULTILINE)
+# Every other event stops at a failed step, so this condition adds nothing there.
+_PREREQUISITE = re.compile(r"^        if: \$\{\{ steps\.advisory-\d+\.outcome == 'success' \}\}\n", re.MULTILINE)
 _WARNING_STEP = re.compile(r"\n?      - name: " + re.escape(WARNING["name"]) + r"\n(?:        .*\n?)*")
 
 
 def same_for_every_event(text: str) -> str:
     """A workflow's text without the pull-request leniency this module pins."""
-    return _WARNING_STEP.sub("", _LENIENCY.sub("", text))
+    return _WARNING_STEP.sub("", _PREREQUISITE.sub("", _LENIENCY.sub("", text)))
 
 
 def _load(name: str) -> dict[str, Any]:
@@ -89,6 +96,19 @@ class AdvisoryCheckTests(unittest.TestCase):
                         self.assertIn("id", step, step_name)
                     self.assertEqual(steps[-1], WARNING)
 
+    def test_a_listed_step_runs_only_after_the_listed_step_before_it_passed(self):
+        for name, jobs in ADVISORY.items():
+            workflow = _load(name)
+            for job_id, step_names in jobs.items():
+                by_name = {step.get("name"): step for step in workflow["jobs"][job_id]["steps"]}
+                for before, step_name in zip(step_names, step_names[1:]):
+                    with self.subTest(workflow=name, job=job_id, step=step_name):
+                        condition = by_name[step_name].get("if")
+                        if (name, job_id) in INDEPENDENT:
+                            self.assertNotIn(".outcome", condition or "")
+                        else:
+                            self.assertEqual(condition, f"${{{{ steps.{by_name[before]['id']}.outcome == 'success' }}}}")
+
     def test_no_other_step_is_lenient_on_pull_requests(self):
         for path in sorted(WORKFLOWS.glob("*.yml")):
             workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -104,6 +124,7 @@ class AdvisoryCheckTests(unittest.TestCase):
                 text = same_for_every_event((WORKFLOWS / name).read_text(encoding="utf-8"))
                 self.assertNotIn("continue-on-error: " + PULL_REQUEST_ONLY, text)
                 self.assertNotIn(WARNING["name"], text)
+                self.assertNotIn(".outcome == 'success'", text)
                 self.assertIsInstance(yaml.safe_load(text), dict)
 
 

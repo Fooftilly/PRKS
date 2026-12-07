@@ -182,8 +182,7 @@ class RetryTests(unittest.TestCase):
 
     def test_a_body_cut_short_of_its_length_raises_so_it_is_tried_again(self):
         url = self._serve_once(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\n" + b"x" * 10)
-        with urllib.request.urlopen(url, timeout=5) as response, \
-                self.assertRaises(http.client.IncompleteRead):
+        with urllib.request.urlopen(url, timeout=5) as response, self.assertRaises(ConnectionError):
             shadow._read_body(response)
 
     def test_a_whole_body_is_returned(self):

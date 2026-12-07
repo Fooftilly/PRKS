@@ -57,6 +57,7 @@ jobs:
           test ! -s "$RUNNER_TEMP/profile-guard.out"
       - name: Profile synthetic PostgreSQL facade operations
         id: advisory-2
+        if: ${{ steps.advisory-1.outcome == 'success' }}
         continue-on-error: ${{ github.event_name == 'pull_request' }}
         shell: bash
         run: |

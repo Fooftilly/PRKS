@@ -45,12 +45,14 @@ jobs:
 
       - name: Record exact built image identity
         id: advisory-2
+        if: ${{ steps.advisory-1.outcome == 'success' }}
         continue-on-error: ${{ github.event_name == 'pull_request' }}
         shell: bash
         run: docker image inspect --format '{{.Id}}' prks-sbom-pilot:local > "$RUNNER_TEMP/prks-runtime-image-id.txt"
 
       - name: Export SPDX SBOM from built image
         id: advisory-3
+        if: ${{ steps.advisory-2.outcome == 'success' }}
         continue-on-error: ${{ github.event_name == 'pull_request' }}
         uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
         with:
@@ -66,6 +68,7 @@ jobs:
 
       - name: Scan the exported SBOM with Grype (advisory vulnerabilities)
         id: advisory-4
+        if: ${{ steps.advisory-3.outcome == 'success' }}
         continue-on-error: ${{ github.event_name == 'pull_request' }}
         uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
         with:
@@ -77,6 +80,7 @@ jobs:
 
       - name: Validate and summarize runtime vulnerability signals
         id: advisory-5
+        if: ${{ steps.advisory-4.outcome == 'success' }}
         continue-on-error: ${{ github.event_name == 'pull_request' }}
         shell: bash
         run: |
