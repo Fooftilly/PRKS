@@ -149,7 +149,7 @@ class JUnitReportingTests(unittest.TestCase):
             suite = unittest.defaultTestLoader.loadTestsFromTestCase(test_class)
             with self.subTest(expected_rc=expected_rc):
                 with mock.patch.dict(
-                    os.environ, {"PRKS_JUNIT_REPORT": "unit.xml"}
+                    os.environ, {"PRKS_JUNIT_REPORT": "unit.xml", "PRKS_UNIT_WORKERS": "1"}
                 ), mock.patch.object(
                     run_tests, "apply_isolated_test_env"
                 ), mock.patch(
