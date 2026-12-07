@@ -335,6 +335,24 @@ class RunAllTests(unittest.TestCase):
                       "test-gate.yml tested it; the next night tests the new head", messages)
         self.assertNotIn("::error", out.getvalue())
 
+    def test_a_test_gate_pass_without_all_its_coverage_leaves_sonarcloud_unstarted_and_named(self):
+        class Dropping(Several):
+            def request(self, method, path, body=None):
+                answer = super().request(method, path, body)
+                if method == "POST" and "/test-gate.yml/" in path:
+                    self.missing[self.next_id] = {sorted(ARTIFACTS)[0]}
+                return answer
+
+        gh = Dropping({"test-gate.yml": [_run(1, OLD)], "sonarcloud.yml": [_run(2, OLD)]})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            passed, messages = master_ci.run_all(gh, ("test-gate.yml", "sonarcloud.yml"), sleep=_no_sleep)
+        self.assertFalse(passed)
+        self.assertEqual([path for path, _ in gh.dispatched], ["actions/workflows/test-gate.yml/dispatches"])
+        self.assertIn("::error title=Master CI workflow::sonarcloud.yml: not started, because test-gate.yml "
+                      "passed at https://example.test/runs/1001 without every artifact sonarcloud.yml reads",
+                      out.getvalue())
+
     def test_master_moving_after_the_last_read_cancels_the_sonarcloud_run_for_the_next_night(self):
         class MovingAtDispatch(Several):
             def request(self, method, path, body=None):

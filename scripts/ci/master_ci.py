@@ -332,6 +332,13 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
             if run.get("status") == "completed":
                 finish(workflow, run)
 
+    def _keeps(producer: str, run: dict[str, Any]) -> bool:
+        try:
+            return PRODUCER_KEEPS[producer](client, int(run["id"]))
+        except Exception as error:  # noqa: BLE001 - the reader then reports what it could not find
+            print(f"{producer}: the artifacts of {run.get('html_url')} could not be read ({error})", flush=True)
+            return True
+
     def release_held() -> None:
         nonlocal passed
         for workflow in list(held):
@@ -342,6 +349,14 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
             if first in failed_to_start or (first in finished and pending[first].get("conclusion") != "success"):
                 passed = False
                 message = f"{workflow}: not started, because {first} did not pass"
+                annotate(message)
+                print(message, flush=True)
+                messages.append(message)
+                continue
+            if first in pending and first in PRODUCER_KEEPS and not _keeps(first, pending[first]):
+                passed = False
+                message = (f"{workflow}: not started, because {first} passed at "
+                           f"{pending[first].get('html_url')} without every artifact {workflow} reads")
                 annotate(message)
                 print(message, flush=True)
                 messages.append(message)
