@@ -10,7 +10,7 @@ The identifier is normalized before anything is sent (``identifiers``), so
 only a valid DOI or ISBN reaches the service, percent-encoded into a fixed
 URL. Redirects are refused, the answer is bounded in size and time, and it
 is read as JSON only. The answer becomes Work fields (the names
-``work_commands.NEW_WORK_DEFAULTS`` uses), without the identifier looked
+``new_work.NEW_WORK_DEFAULTS`` uses), without the identifier looked
 up; a field over its stored length is left out. Nothing is written: the person reviews the fields and saves
 them through the ordinary edit path.
 """

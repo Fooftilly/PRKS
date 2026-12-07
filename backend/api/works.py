@@ -217,14 +217,14 @@ def _new_work(req: Request, file_path: str, upload: Optional[tuple[str, bytes]],
               filing: work_commands.Filing) -> str:
     """Create and file a Work from an upload, another Asset's managed PDF, a stream or no file; its id.
 
-    ``fields`` are the create's other fields (``work_commands.NEW_WORK_DEFAULTS``);
+    ``fields`` are the create's other fields (``new_work.NEW_WORK_DEFAULTS``);
     ``filing`` is its ``work_commands.Filing``.
     No adoption lock: the command checks an existing file for an actor who
     may edit and adopts it in the create's transaction, and the settle that
     removes bytes re-checks every Asset under the per-object lock (§7.4,
     §11.2). An upload is stored under fresh keys.
     """
-    from backend.domain.works import work_commands
+    from backend.domain.works import new_work, work_commands
 
     writing = None
     if upload is not None:
@@ -254,7 +254,7 @@ def _new_work(req: Request, file_path: str, upload: Optional[tuple[str, bytes]],
         if not stored_key:
             raise ValueError("file_path is not a managed PDF")
     return work_commands.create(*req.actor, objects(req),
-                                work_commands.new_work_fields(stored_key=stored_key, **fields), writing, filing,
+                                new_work.new_work_fields(stored_key=stored_key, **fields), writing, filing,
                                 key=req.keyed)
 
 

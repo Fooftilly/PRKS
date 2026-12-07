@@ -353,7 +353,7 @@ def run(sizes: tuple[int, ...], repetitions: int) -> dict[str, Any]:
     from backend.domain.identity.library_scope import library_command, library_query
     from backend.domain.research import concept_commands, reindex
     from backend.domain.search import search_commands
-    from backend.domain.works import notes, work_commands
+    from backend.domain.works import new_work, notes, work_commands
     from backend.jobs import queue
     from backend.jobs.runner import Outcome, run_job
     from tests.pg.facade_context import provision_actor
@@ -388,7 +388,7 @@ def run(sizes: tuple[int, ...], repetitions: int) -> dict[str, Any]:
                     def add_work(title: str, ctx: Any = actor.context) -> str:
                         # The Work create route's command (PG-C3 #642), with no file.
                         return work_commands.create(database, ctx, objects,
-                                                    work_commands.new_work_fields(title=title))
+                                                    new_work.new_work_fields(title=title))
                     fixture_ids: list[str] = []
                     concept_ids: list[str] = []
                     output = []

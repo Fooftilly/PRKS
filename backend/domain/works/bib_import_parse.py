@@ -2,7 +2,7 @@
 
 :func:`parse_bibtex` and :func:`parse_ris` read a whole file and answer a
 :class:`ParseResult`: each entry PRKS can import as the fields of a new Work
-(``work_commands.NEW_WORK_DEFAULTS`` names, ``source_url`` for the URL), and
+(``new_work.NEW_WORK_DEFAULTS`` names, ``source_url`` for the URL), and
 each entry it cannot, as an :class:`EntryError` naming the entry, its key and
 the line. One bad entry never hides the others, and a field PRKS has no place
 for is listed in :attr:`ParsedEntry.skipped` rather than dropped unseen.
