@@ -1180,6 +1180,167 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Research Projects */
+        get: operations["listProjects"];
+        put?: never;
+        /** Create a Research Project */
+        post: operations["createProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        /** Read one Research Project */
+        get: operations["getProject"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a Research Project
+         * @description Deletes its questions and links, never a Work, Person or research record they name.
+         */
+        delete: operations["deleteProject"];
+        options?: never;
+        head?: never;
+        /** Edit a Research Project's fields */
+        patch: operations["updateProject"];
+        trace?: never;
+    };
+    "/api/projects/{project_id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Link a record to a Research Project or one of its questions */
+        post: operations["addProjectLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/links/{link_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a link
+         * @description Removes the reference only, never the record.
+         */
+        delete: operations["deleteProjectLink"];
+        options?: never;
+        head?: never;
+        /** Edit a link's role, locator or note */
+        patch: operations["updateProjectLink"];
+        trace?: never;
+    };
+    "/api/projects/{project_id}/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a question or open problem */
+        post: operations["createProjectQuestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/questions/{question_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a question with its subquestions */
+        delete: operations["deleteProjectQuestion"];
+        options?: never;
+        head?: never;
+        /** Edit a question, its state or its parent */
+        patch: operations["updateProjectQuestion"];
+        trace?: never;
+    };
+    "/api/projects/{project_id}/questions/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Order the questions of one list */
+        put: operations["reorderProjectQuestions"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/references": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Research Project links to one record */
+        get: operations["listProjectReferences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/publishers": {
         parameters: {
             query?: never;
@@ -3773,6 +3934,27 @@ export interface components {
             /** Succeeded */
             succeeded: number;
         };
+        /** @description ``POST /api/projects/{id}/links``. Without ``question_id`` the role is ``related``. */
+        LinkCreateRequest: {
+            /**
+             * Locator
+             * @description Pages or section; a Work only.
+             */
+            locator?: string;
+            /** Note */
+            note?: string;
+            /**
+             * Question Id
+             * @default null
+             */
+            question_id?: string | null;
+            /**
+             * Role
+             * @description `related` (default), `supports`, `contrary` or `answer`.
+             */
+            role?: string;
+            target: components["schemas"]["LinkTargetInput"];
+        };
         /** @description One credit of the Work's primary Manifestation, in role order. */
         LinkedPerson: {
             /**
@@ -3796,6 +3978,55 @@ export interface components {
             person_id: string;
             /** Role Type */
             role_type: string;
+        };
+        /** @description The record a link names, with its current label. The record is never copied. */
+        LinkTarget: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @description An Argument's kind, or a linked question's kind.
+             * @default null
+             */
+            kind?: string | null;
+            /** Label */
+            label: string;
+            /**
+             * Project Id
+             * @description A linked question's Research Project.
+             * @default null
+             */
+            project_id?: string | null;
+            /**
+             * Project Title
+             * @default null
+             */
+            project_title?: string | null;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "work" | "person" | "concept" | "position" | "argument" | "question";
+        };
+        LinkTargetInput: {
+            /** Id */
+            id: string;
+            /**
+             * Type
+             * @description `work`, `person`, `concept`, `position`, `argument` or `question`.
+             */
+            type: string;
+        };
+        /** @description ``PATCH /api/projects/{id}/links/{link_id}``: the fields sent change. */
+        LinkUpdateRequest: {
+            /** Base Revision */
+            base_revision: number;
+            /** Locator */
+            locator?: string;
+            /** Note */
+            note?: string;
+            /** Role */
+            role?: string;
         };
         LoginRequest: {
             /** Login */
@@ -4719,6 +4950,18 @@ export interface components {
             code: string;
             /** Error */
             error: string;
+            /**
+             * Link Ids
+             * @description MERGE_LINK_NOTE_TOO_LONG: the two links whose notes would join, merged away first.
+             * @default null
+             */
+            link_ids?: string[] | null;
+            /**
+             * Project Id
+             * @description MERGE_LINK_NOTE_TOO_LONG: the Research Project with the notes to shorten.
+             * @default null
+             */
+            project_id?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -5593,6 +5836,203 @@ export interface components {
             duplicates: components["schemas"]["ProcessingDuplicates"];
             item: components["schemas"]["ProcessingItem"];
         };
+        /** @description ``POST /api/projects``. Omitted text is empty; the state defaults to ``active``. */
+        ProjectCreateRequest: {
+            /** Description */
+            description?: string;
+            /** Purpose */
+            purpose?: string;
+            /** Scope */
+            scope?: string;
+            /**
+             * State
+             * @description `active`, `paused`, `completed` or `archived` (domain-checked).
+             */
+            state?: string;
+            /** Title */
+            title: string;
+        };
+        ProjectDeleted: {
+            /** Status */
+            status: string;
+        };
+        /** @description ``GET /api/projects/{id}``, and the answer of every write to the Project except a question create. */
+        ProjectDetail: {
+            /** Created At */
+            created_at: string;
+            /** Description */
+            description: string;
+            /** Id */
+            id: string;
+            /** Links */
+            links: components["schemas"]["ProjectLink"][];
+            /** Purpose */
+            purpose: string;
+            /** Questions */
+            questions: components["schemas"]["ProjectQuestion"][];
+            /**
+             * Revision
+             * @description Advanced by every change of this record's own fields; an edit sends it back as `base_revision`.
+             */
+            revision: number;
+            /** Scope */
+            scope: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "active" | "paused" | "completed" | "archived";
+            /** Title */
+            title: string;
+            /** Updated At */
+            updated_at: string;
+        };
+        /** @description A Project's reference to one record; ``question_id`` null is a Project-level association. */
+        ProjectLink: {
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: string;
+            /**
+             * Locator
+             * @description Pages or section of a linked Work; empty otherwise.
+             */
+            locator: string;
+            /**
+             * Note
+             * @description The researcher's reading of the record, kept apart from the record.
+             */
+            note: string;
+            /** Question Id */
+            question_id: string | null;
+            /**
+             * Revision
+             * @description Advanced by every change of this record's own fields; an edit sends it back as `base_revision`. A Work or Person merge that changes the link advances it too.
+             */
+            revision: number;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "related" | "supports" | "contrary" | "answer";
+            target: components["schemas"]["LinkTarget"];
+            /** Updated At */
+            updated_at: string;
+        };
+        /** @description A research question or an open problem (the researcher's claim, never a verified fact). */
+        ProjectQuestion: {
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "question" | "open_problem";
+            /** Notes */
+            notes: string;
+            /** Order Index */
+            order_index: number;
+            /** Parent Question Id */
+            parent_question_id: string | null;
+            /**
+             * Resolution
+             * @description The researcher's account of the answer, or of why it waits.
+             */
+            resolution: string;
+            /**
+             * Revision
+             * @description Advanced by every change of this record's own fields; an edit sends it back as `base_revision`.
+             */
+            revision: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "open" | "partly_answered" | "resolved" | "deferred";
+            /** Statement */
+            statement: string;
+            /** Updated At */
+            updated_at: string;
+        };
+        /** @description One link to a record, from ``GET /api/projects/references``. */
+        ProjectReference: {
+            /** Link Id */
+            link_id: string;
+            /** Project Id */
+            project_id: string;
+            /**
+             * Project State
+             * @enum {string}
+             */
+            project_state: "active" | "paused" | "completed" | "archived";
+            /** Project Title */
+            project_title: string;
+            /** Question Id */
+            question_id: string | null;
+            /** Question Kind */
+            question_kind: ("question" | "open_problem") | null;
+            /** Question Statement */
+            question_statement: string | null;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "related" | "supports" | "contrary" | "answer";
+        };
+        /** @description One row of ``GET /api/projects``. */
+        ProjectSummary: {
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Link Count */
+            link_count: number;
+            /** Open Problem Count */
+            open_problem_count: number;
+            /**
+             * Open Question Count
+             * @description Questions (not open problems) that are open or partly answered.
+             */
+            open_question_count: number;
+            /** Purpose */
+            purpose: string;
+            /**
+             * Question Count
+             * @description Questions, open problems left out.
+             */
+            question_count: number;
+            /**
+             * Revision
+             * @description Advanced by every change of this record's own fields; an edit sends it back as `base_revision`.
+             */
+            revision: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "active" | "paused" | "completed" | "archived";
+            /** Title */
+            title: string;
+            /** Updated At */
+            updated_at: string;
+        };
+        /** @description ``PATCH /api/projects/{id}``: the fields sent change; ``base_revision`` is the revision the form opened on. */
+        ProjectUpdateRequest: {
+            /** Base Revision */
+            base_revision: number;
+            /** Description */
+            description?: string;
+            /** Purpose */
+            purpose?: string;
+            /** Scope */
+            scope?: string;
+            /** State */
+            state?: string;
+            /** Title */
+            title?: string;
+        };
         PublisherAliasAdded: {
             /** Status */
             status: string;
@@ -5631,6 +6071,80 @@ export interface components {
             name: string;
             /** Work Count */
             work_count: number;
+        };
+        /** @description ``POST /api/projects/{id}/questions``. */
+        QuestionCreateRequest: {
+            /**
+             * Kind
+             * @description `question` (default) or `open_problem`.
+             */
+            kind?: string;
+            /** Notes */
+            notes?: string;
+            /**
+             * Parent Question Id
+             * @description A question of the same Project, or null.
+             * @default null
+             */
+            parent_question_id?: string | null;
+            /** Resolution */
+            resolution?: string;
+            /**
+             * State
+             * @description `open` (default), `partly_answered`, `resolved` or `deferred`.
+             */
+            state?: string;
+            /** Statement */
+            statement: string;
+        };
+        /**
+         * @description ``PUT /api/projects/{id}/questions/order``: a new order for one list.
+         *
+         *     The list is the questions under one parent, or only those of one kind when ``kind`` is set.
+         */
+        QuestionOrderRequest: {
+            /**
+             * Base Question Ids
+             * @description The questions of the list as the client showed them. When the current list is another one, the answer is `order_changed`.
+             */
+            base_question_ids: string[];
+            /**
+             * Kind
+             * @description `question` or `open_problem`: only the questions of that kind under the parent. Null: all of them.
+             * @default null
+             */
+            kind?: string | null;
+            /**
+             * Parent Question Id
+             * @description The parent, or null for the top level.
+             * @default null
+             */
+            parent_question_id?: string | null;
+            /**
+             * Question Ids
+             * @description The questions of the list, in the new order.
+             */
+            question_ids: string[];
+        };
+        /** @description ``PATCH /api/projects/{id}/questions/{question_id}``. ``parent_question_id`` null moves it to the top level. */
+        QuestionUpdateRequest: {
+            /** Base Revision */
+            base_revision: number;
+            /** Kind */
+            kind?: string;
+            /** Notes */
+            notes?: string;
+            /**
+             * Parent Question Id
+             * @default null
+             */
+            parent_question_id?: string | null;
+            /** Resolution */
+            resolution?: string;
+            /** State */
+            state?: string;
+            /** Statement */
+            statement?: string;
         };
         /** @description ``GET /api/recently-added``: a card row with its creation, publisher and Folder. */
         RecentlyAddedWork: {
@@ -6937,6 +7451,18 @@ export interface components {
             code: string;
             /** Error */
             error: string;
+            /**
+             * Link Ids
+             * @description MERGE_LINK_NOTE_TOO_LONG: the two links whose notes would join, merged away first.
+             * @default null
+             */
+            link_ids?: string[] | null;
+            /**
+             * Project Id
+             * @description MERGE_LINK_NOTE_TOO_LONG: the Research Project with the notes to shorten.
+             * @default null
+             */
+            project_id?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -7496,7 +8022,11 @@ export type InitialRole = components['schemas']['InitialRole'];
 export type JobDiagnostics = components['schemas']['JobDiagnostics'];
 export type JobQueueDepth = components['schemas']['JobQueueDepth'];
 export type JobWorkerCounters = components['schemas']['JobWorkerCounters'];
+export type LinkCreateRequest = components['schemas']['LinkCreateRequest'];
 export type LinkedPerson = components['schemas']['LinkedPerson'];
+export type LinkTarget = components['schemas']['LinkTarget'];
+export type LinkTargetInput = components['schemas']['LinkTargetInput'];
+export type LinkUpdateRequest = components['schemas']['LinkUpdateRequest'];
 export type LoginRequest = components['schemas']['LoginRequest'];
 export type LookupRequest = components['schemas']['LookupRequest'];
 export type LookupResult = components['schemas']['LookupResult'];
@@ -7600,12 +8130,23 @@ export type ProcessingItemPage = components['schemas']['ProcessingItemPage'];
 export type ProcessingItemRefusal = components['schemas']['ProcessingItemRefusal'];
 export type ProcessingItemUpdateRequest = components['schemas']['ProcessingItemUpdateRequest'];
 export type ProcessingItemUploaded = components['schemas']['ProcessingItemUploaded'];
+export type ProjectCreateRequest = components['schemas']['ProjectCreateRequest'];
+export type ProjectDeleted = components['schemas']['ProjectDeleted'];
+export type ProjectDetail = components['schemas']['ProjectDetail'];
+export type ProjectLink = components['schemas']['ProjectLink'];
+export type ProjectQuestion = components['schemas']['ProjectQuestion'];
+export type ProjectReference = components['schemas']['ProjectReference'];
+export type ProjectSummary = components['schemas']['ProjectSummary'];
+export type ProjectUpdateRequest = components['schemas']['ProjectUpdateRequest'];
 export type PublisherAliasAdded = components['schemas']['PublisherAliasAdded'];
 export type PublisherAliasRequest = components['schemas']['PublisherAliasRequest'];
 export type PublisherCreated = components['schemas']['PublisherCreated'];
 export type PublisherCreateRequest = components['schemas']['PublisherCreateRequest'];
 export type PublisherDeleted = components['schemas']['PublisherDeleted'];
 export type PublisherInUse = components['schemas']['PublisherInUse'];
+export type QuestionCreateRequest = components['schemas']['QuestionCreateRequest'];
+export type QuestionOrderRequest = components['schemas']['QuestionOrderRequest'];
+export type QuestionUpdateRequest = components['schemas']['QuestionUpdateRequest'];
 export type RecentlyAddedWork = components['schemas']['RecentlyAddedWork'];
 export type RecentWork = components['schemas']['RecentWork'];
 export type RequestOutcome = components['schemas']['RequestOutcome'];
@@ -10459,7 +11000,7 @@ export interface operations {
                     "application/json": components["schemas"]["PersonMerged"];
                 };
             };
-            /** @description Self-merge or a malformed body. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description Self-merge, Research Project link notes too long to join (MERGE_LINK_NOTE_TOO_LONG) or a malformed body. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -11741,6 +12282,658 @@ export interface operations {
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    listProjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Research Projects by title, with question and link counts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSummary"][];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    createProject: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on. A request without it, or with another epoch, is refused unless its key has a recorded outcome, which is answered in any epoch. */
+                "PRKS-Library-Epoch"?: string;
+                /** @description A UUID the client makes for this request and keeps across retries. The same key and body answer the recorded outcome and change nothing; another body is refused REQUEST_KEY_REUSED; a closed key is refused REQUEST_CLOSED (POST /api/request-outcomes/{request_key}/close). */
+                "PRKS-Request-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The same request key and body again: the recorded detail; nothing changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetail"];
+                };
+            };
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetail"];
+                };
+            };
+            /** @description Domain refusal: a field's type, bound or allowed value. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["EpochChanged"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    getProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Research Project with its questions and links. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetail"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Research Project (or question, or link). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    deleteProject: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDeleted"];
+                };
+            };
+            400: components["responses"]["EpochRequired"];
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Research Project (or question, or link). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            409: components["responses"]["EpochChanged"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    updateProject: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The Research Project's detail after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetail"];
+                };
+            };
+            /** @description Domain refusal: a field's type, bound or allowed value. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Research Project (or question, or link). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The record changed since `base_revision` (code `revision_conflict`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    addProjectLink: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The link already existed; nothing changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetail"];
+                };
+            };
+            /** @description Linked. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetail"];
+                };
+            };
+            /** @description Domain refusal: a field's type, bound or allowed value. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Project, question or record. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The Project has the maximum number of links (`too_many_links`), or an equal link has another note (`duplicate_link`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    deleteProjectLink: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                link_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Research Project's detail after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetail"];
+                };
+            };
+            400: components["responses"]["EpochRequired"];
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Research Project. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            409: components["responses"]["EpochChanged"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    updateProjectLink: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                link_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The Research Project's detail after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetail"];
+                };
+            };
+            /** @description Domain refusal: a field's type, bound or allowed value. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Research Project (or question, or link). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Stale `base_revision` (`revision_conflict`), or an equal link already exists (`duplicate_link`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    createProjectQuestion: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on. A request without it, or with another epoch, is refused unless its key has a recorded outcome, which is answered in any epoch. */
+                "PRKS-Library-Epoch"?: string;
+                /** @description A UUID the client makes for this request and keeps across retries. The same key and body answer the recorded outcome and change nothing; another body is refused REQUEST_KEY_REUSED; a closed key is refused REQUEST_CLOSED (POST /api/request-outcomes/{request_key}/close). */
+                "PRKS-Request-Key": string;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuestionCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The same request key and body again: the recorded question; nothing changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectQuestion"];
+                };
+            };
+            /** @description The new question. Read the Project for its place in the tree. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectQuestion"];
+                };
+            };
+            /** @description Domain refusal: a field's type, bound or allowed value. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Research Project (or question, or link). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Parent cycle, or the Project has the maximum number of questions. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    deleteProjectQuestion: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                project_id: string;
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Research Project's detail after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetail"];
+                };
+            };
+            400: components["responses"]["EpochRequired"];
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Research Project (or question, or link). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            409: components["responses"]["EpochChanged"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    updateProjectQuestion: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                project_id: string;
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuestionUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The Research Project's detail after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetail"];
+                };
+            };
+            /** @description Domain refusal: a field's type, bound or allowed value. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Research Project (or question, or link). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Stale `base_revision` (`revision_conflict`) or a parent cycle (`parent_cycle`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    reorderProjectQuestions: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuestionOrderRequest"];
+            };
+        };
+        responses: {
+            /** @description The Research Project's detail after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetail"];
+                };
+            };
+            /** @description The new order does not name each question of the base order once (`invalid_order`), the kind is unknown (`invalid_kind`), or the parent is not in this Project (`parent_not_found`). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Research Project (or question, or link). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The list changed in another place: it is neither the base order nor the new one (`order_changed`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    listProjectReferences: {
+        parameters: {
+            query: {
+                id: string;
+                type: "work" | "person" | "concept" | "position" | "argument" | "question";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every link to the record, by Project title. Empty when no Project links it, also when this Library has no such record. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectReference"][];
+                };
+            };
+            /** @description `type` is missing or not a link target type, or `id` is missing or empty. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
         };
     };
     listPublishersInUse: {
@@ -13824,7 +15017,7 @@ export interface operations {
                     "application/json": components["schemas"]["WorkMerged"];
                 };
             };
-            /** @description Self-merge, a missing decision (MERGE_CHOICE_REQUIRED), notes too long to join (MERGE_NOTE_TOO_LONG) or a malformed body. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description Self-merge, a missing decision (MERGE_CHOICE_REQUIRED), notes too long to join (MERGE_NOTE_TOO_LONG), Research Project link notes too long to join (MERGE_LINK_NOTE_TOO_LONG) or a malformed body. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;

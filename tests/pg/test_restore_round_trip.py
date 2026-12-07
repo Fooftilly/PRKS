@@ -21,6 +21,7 @@ from backend.domain.identity.library_scope import Capability, Isolation, library
 from backend.domain.maintenance import tables
 from backend.domain.objects import portraits, remote_images
 from backend.domain.processing import commands as processing
+from backend.domain.projects import commands as project_commands
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, NAMESPACE_PORTRAITS, NAMESPACES, StorageKey
 from tests.pg.test_annotations import HIGHLIGHT
 from tests.pg.test_objects_portraits import image
@@ -128,6 +129,18 @@ class EveryTableRoundTripTests(RestoreTestCase):
         base = argument_commands.create(lib.database, current_context(), name="Base", kind="argument", sources=[{"work_id": first, "manifestation_id": revision, "pages": "1"}], targets=[{"type": "position", "id": claim, "verdict_id": "supports"}])["id"]
         argument_commands.create(lib.database, current_context(), name="Reply", kind="argument", targets=[{"type": "argument", "id": base, "verdict_id": "opposes"}])
         annotation_commands.save(lib.database, current_context(), first, json.dumps([HIGHLIGHT]), base_set_revision=0)
+        # Research Projects: a question under a question, and a link to a Work.
+        project = project_commands.create(lib.database, current_context(), {"title": "Inquiry"},
+                                          test_key("POST /api/projects"))["id"]
+        question = project_commands.create_question(lib.database, current_context(), project, {"statement": "Why?"},
+                                                    test_key("POST /api/projects/{project_id}/questions"))
+        parent_id = question["id"]
+        project_commands.create_question(lib.database, current_context(), project,
+                                         {"statement": "How?", "parent_question_id": parent_id},
+                                         test_key("POST /api/projects/{project_id}/questions"))
+        project_commands.add_link(lib.database, current_context(), project,
+                                  {"target": {"type": "work", "id": first}, "question_id": parent_id,
+                                   "role": "answer", "locator": "p. 2"})
         self.sql("INSERT INTO prks.asset_page_labels (library_id, asset_id, native_sha256, page_count, "
                  "native_ranges, custom_ranges, revision) "
                  "SELECT library_id, id, ingest_sha256, 12, %s::jsonb, %s::jsonb, 3 FROM prks.assets "
@@ -142,7 +155,7 @@ class EveryTableRoundTripTests(RestoreTestCase):
         processing.edit(self.db, self.actor.context, item["id"], 0, {
             "title": "Queued", "roles": [{"person_id": ada, "role_type": "Author"}], "tags": [{"id": tag}]})
         self.ledger_row(self.actor, first)
-        return {"first": first, "second": second, "tag": tag, "ada": ada}
+        return {"first": first, "second": second, "tag": tag, "ada": ada, "project": project}
 
     def columns(self, table: str) -> list[str]:
         schema, name = table.split(".")
@@ -178,6 +191,9 @@ class EveryTableRoundTripTests(RestoreTestCase):
         self.sql("DELETE FROM prks.library_settings")
         self.sql("DELETE FROM prks.citation_styles")
         self.sql("DELETE FROM prks.sync_operations")
+        project_commands.delete(self.db, self.ctx, ids["project"])
+        for table in ("research_projects", "research_questions", "research_project_links"):
+            self.assertEqual(self.snapshot()[f"prks.{table}"], [], table)
         self.assertNotEqual(self.snapshot(), before)
         # Lose every archived object, so the restore must write each one back from the archive.
         for key in result.manifest["objects"]:

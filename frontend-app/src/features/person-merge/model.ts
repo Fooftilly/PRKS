@@ -89,6 +89,7 @@ const REFUSALS: Record<string, PlainMessageKey> = {
   ENTITY_NOT_FOUND: 'personMerge.refusal.notFound',
   PERSON_MERGED: 'personMerge.refusal.merged',
   MERGE_PLAN_CHANGED: 'personMerge.refusal.planChanged',
+  MERGE_LINK_NOTE_TOO_LONG: 'personMerge.refusal.linkNoteTooLong',
   REQUEST_CLOSED: 'personMerge.refusal.closed',
 }
 

@@ -195,6 +195,7 @@ _MERGE_MESSAGES = {
     "ENTITY_NOT_FOUND": "No Person with that id in this Library.",
     "PERSON_MERGED": "That Person was merged into another one.",
     "MERGE_PLAN_CHANGED": "The People changed since the preview. Review the merge again.",
+    "MERGE_LINK_NOTE_TOO_LONG": "A Research Project link would get a note that is too long. Shorten one of the two notes first.",
 }
 
 
@@ -279,7 +280,8 @@ ROUTES = (
         "mergePerson", "Merge this Person into another", _TAG,
         {200: ok(PersonMerged, "Merged: the target holds every credit, group and name of this Person, "
                                "and this id reads as the target."),
-         400: error("Self-merge or a malformed body.", PersonMergeRefusal),
+         400: error("Self-merge, Research Project link notes too long to join (MERGE_LINK_NOTE_TOO_LONG) "
+                    "or a malformed body.", PersonMergeRefusal),
          404: error("Either Person is not in this Library (ENTITY_NOT_FOUND).", PersonMergeRefusal),
          409: error("Merged away already (PERSON_MERGED), changed since the preview (MERGE_PLAN_CHANGED, "
                     "with the new plan_token).",

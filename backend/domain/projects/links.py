@@ -1,0 +1,362 @@
+"""A Project's references to research records (#315).
+
+A link names exactly one Work, Person, Concept, Position, Argument or
+question by id, never a copy of it; the detail read joins the record's
+current label. A link without ``question_id`` is a Project-level
+association (role ``related``); a question's link is ``related``,
+``supports`` or ``contrary`` evidence, or ``answer``. ``note`` is the
+researcher's reading of the record and ``locator`` the pages or section of a
+Work.
+
+**Identity.** One Project holds one link per (question, role, record,
+locator); adding it again answers the stored link, so an add is idempotent.
+An add that matches a stored link but carries another note is refused.
+
+**Revision.** A link's ``revision`` advances on every change: an edit, and a
+merge that re-points it or joins a note into it. An edit names the revision
+it opened on; any other is ``revision_conflict`` (409).
+
+**Concurrency.** An add holds the Project (``projects.lock``) and runs
+SERIALIZABLE: a Work or Person merge reads the links of the record it
+merges away as a set (``works/merge.py`` ``PEER_WRITERS``).
+
+**Merges.** :func:`move_work` and :func:`move_person` re-point the links of
+a record merged away onto the record kept, inside the merge's transaction.
+A link that becomes equal to one the kept record already has collapses into
+it, keeping both notes. :func:`long_note` refuses a merge before it starts
+when the joined notes would pass the note limit.
+"""
+
+from __future__ import annotations
+
+from typing import Any, LiteralString, Optional
+
+from backend.domain.identity.library_scope import LibraryScope
+from backend.domain.projects import projects, questions, rules
+from backend.domain.projects.rules import ProjectError
+
+NOT_FOUND = ("link_not_found", "Link not found.", 404)
+TARGET_NOT_FOUND = ("target_not_found", "The linked record does not exist.", 404)
+TOO_MANY = ("too_many_links", "This Research Project has the maximum number of links.", 409)
+PROJECT_ROLE = ("invalid_role", "A link of the Research Project itself is always related.", 400)
+LOCATOR_NOT_WORK = ("invalid_locator", "Only a link to a Work has a locator.", 400)
+SELF_LINK = ("invalid_target", "A question cannot link to itself.", 400)
+DUPLICATE = ("duplicate_link", "This Research Project already has that link.", 409)
+CHANGED_ELSEWHERE = ("revision_conflict",
+                     "This link changed in another tab, on another device or by a merge after you started editing.",
+                     409)
+NOTE_SEPARATOR = "\n\n---\n\n"
+
+_TARGET_SELECT: LiteralString = """
+CASE WHEN l.work_id IS NOT NULL THEN 'work'
+     WHEN l.person_id IS NOT NULL THEN 'person'
+     WHEN l.concept_id IS NOT NULL THEN 'concept'
+     WHEN l.position_id IS NOT NULL THEN 'position'
+     WHEN l.argument_id IS NOT NULL THEN 'argument'
+     ELSE 'question' END AS target_type,
+COALESCE(l.work_id, l.person_id, l.concept_id, l.position_id, l.argument_id, l.linked_question_id) AS target_id,
+COALESCE(w.title, NULLIF(btrim(pe.first_name || ' ' || pe.last_name), ''), c.name, po.name, a.name,
+         tq.statement, '') AS target_label,
+COALESCE(a.kind, tq.kind) AS target_kind,
+tq.project_id AS target_project_id,
+tp.title AS target_project_title
+"""
+_TARGET_JOINS: LiteralString = """
+LEFT JOIN prks.works w ON w.library_id = l.library_id AND w.id = l.work_id
+LEFT JOIN prks.persons pe ON pe.library_id = l.library_id AND pe.id = l.person_id
+LEFT JOIN prks.concepts c ON c.library_id = l.library_id AND c.id = l.concept_id
+LEFT JOIN prks.positions po ON po.library_id = l.library_id AND po.id = l.position_id
+LEFT JOIN prks.arguments a ON a.library_id = l.library_id AND a.id = l.argument_id
+LEFT JOIN prks.research_questions tq ON tq.library_id = l.library_id AND tq.id = l.linked_question_id
+LEFT JOIN prks.research_projects tp ON tp.library_id = tq.library_id AND tp.id = tq.project_id
+"""
+_COLUMNS: LiteralString = """
+l.id, l.question_id, l.role, l.locator, l.note, l.revision,
+to_char(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS created_at,
+to_char(l.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS updated_at,
+""" + _TARGET_SELECT
+_OF_PROJECT_SQL: LiteralString = (
+    "SELECT " + _COLUMNS + " FROM prks.research_project_links l" + _TARGET_JOINS
+    + " WHERE l.library_id = %(library_id)s AND l.project_id = %(project_id)s"
+    " ORDER BY l.created_at, l.id COLLATE \"C\""
+)
+_ONE_SQL: LiteralString = """
+SELECT id, question_id, role, work_id, person_id, concept_id, position_id, argument_id, linked_question_id,
+       locator, note, revision
+FROM prks.research_project_links
+WHERE library_id = %(library_id)s AND project_id = %(project_id)s AND id = %(link_id)s
+FOR UPDATE
+"""
+_COUNT_SQL: LiteralString = """
+SELECT count(*) AS n FROM prks.research_project_links
+WHERE library_id = %(library_id)s AND project_id = %(project_id)s
+"""
+_EXISTS_SQL: dict[str, LiteralString] = {
+    "work": "SELECT 1 AS found FROM prks.works WHERE library_id = %(library_id)s AND id = %(target_id)s FOR KEY SHARE",
+    "person": "SELECT 1 AS found FROM prks.persons WHERE library_id = %(library_id)s AND id = %(target_id)s"
+              " FOR KEY SHARE",
+    "concept": "SELECT 1 AS found FROM prks.concepts WHERE library_id = %(library_id)s AND id = %(target_id)s"
+               " FOR KEY SHARE",
+    "position": "SELECT 1 AS found FROM prks.positions WHERE library_id = %(library_id)s AND id = %(target_id)s"
+                " FOR KEY SHARE",
+    "argument": "SELECT 1 AS found FROM prks.arguments WHERE library_id = %(library_id)s AND id = %(target_id)s"
+                " FOR KEY SHARE",
+    "question": "SELECT 1 AS found FROM prks.research_questions WHERE library_id = %(library_id)s"
+                " AND id = %(target_id)s FOR KEY SHARE",
+}
+_INSERT_SQL: LiteralString = """
+INSERT INTO prks.research_project_links
+  (library_id, id, project_id, question_id, role, work_id, person_id, concept_id, position_id, argument_id,
+   linked_question_id, locator, note)
+VALUES (%(library_id)s, %(link_id)s, %(project_id)s, %(question_id)s, %(role)s, %(work_id)s, %(person_id)s,
+        %(concept_id)s, %(position_id)s, %(argument_id)s, %(linked_question_id)s, %(locator)s, %(note)s)
+ON CONFLICT ON CONSTRAINT research_project_links_target_key DO NOTHING
+RETURNING id
+"""
+_FIND_SQL: LiteralString = """
+SELECT id, note FROM prks.research_project_links
+WHERE library_id = %(library_id)s AND project_id = %(project_id)s
+  AND question_id IS NOT DISTINCT FROM %(question_id)s AND role = %(role)s
+  AND work_id IS NOT DISTINCT FROM %(work_id)s AND person_id IS NOT DISTINCT FROM %(person_id)s
+  AND concept_id IS NOT DISTINCT FROM %(concept_id)s AND position_id IS NOT DISTINCT FROM %(position_id)s
+  AND argument_id IS NOT DISTINCT FROM %(argument_id)s
+  AND linked_question_id IS NOT DISTINCT FROM %(linked_question_id)s AND locator = %(locator)s
+"""
+_UPDATE_SQL: LiteralString = """
+UPDATE prks.research_project_links
+SET role = %(role)s, locator = %(locator)s, note = %(note)s, revision = revision + 1, updated_at = now()
+WHERE library_id = %(library_id)s AND project_id = %(project_id)s AND id = %(link_id)s
+"""
+_DELETE_SQL: LiteralString = """
+DELETE FROM prks.research_project_links
+WHERE library_id = %(library_id)s AND project_id = %(project_id)s AND id = %(link_id)s
+"""
+_REFERENCES_SQL: dict[str, LiteralString] = {
+    column: """
+SELECT l.id AS link_id, l.role, l.question_id, q.statement AS question_statement, q.kind AS question_kind,
+       p.id AS project_id, p.title AS project_title, p.state AS project_state
+FROM prks.research_project_links l
+JOIN prks.research_projects p ON p.library_id = l.library_id AND p.id = l.project_id
+LEFT JOIN prks.research_questions q ON q.library_id = l.library_id AND q.id = l.question_id
+WHERE l.library_id = %(library_id)s AND l.""" + column + """ = %(target_id)s
+ORDER BY translate(p.title, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') COLLATE "C",
+         p.id COLLATE "C", q.order_index NULLS FIRST, l.created_at, l.id COLLATE "C"
+"""
+    for column in ("work_id", "person_id", "concept_id", "position_id", "argument_id", "linked_question_id")
+}
+
+
+def _wire(row: dict[str, Any]) -> dict[str, Any]:
+    target = {"type": row["target_type"], "id": row["target_id"], "label": row["target_label"]}
+    if row["target_kind"] is not None:
+        target["kind"] = row["target_kind"]
+    if row["target_project_id"] is not None:
+        target["project_id"] = row["target_project_id"]
+        target["project_title"] = row["target_project_title"]
+    return {"id": row["id"], "question_id": row["question_id"], "role": row["role"], "target": target,
+            "locator": row["locator"], "note": row["note"], "revision": row["revision"],
+            "created_at": row["created_at"], "updated_at": row["updated_at"]}
+
+
+def of_project(scope: LibraryScope, project_id: str) -> list[dict[str, Any]]:
+    return [_wire(dict(row)) for row in scope.execute(_OF_PROJECT_SQL, {"project_id": project_id})]
+
+
+def _target_columns(target_type: str, target_id: str) -> dict[str, Optional[str]]:
+    columns: dict[str, Optional[str]] = {column: None for column in rules.TARGET_COLUMNS.values()}
+    columns[rules.TARGET_COLUMNS[target_type]] = target_id
+    return columns
+
+
+def add(scope: LibraryScope, project_id: str, link_id: str, body: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
+    """Add the link ``body`` describes; ``(created, the Project's detail)``.
+
+    The same link again (question, role, record and locator) creates nothing.
+    """
+    target_type, target_id = rules.link_target(body.get("target"))
+    question_id = body.get("question_id")
+    if question_id is not None and (not isinstance(question_id, str) or not question_id.strip()):
+        raise ProjectError("invalid_question", "question_id must be a question id.")
+    question_id = question_id.strip() if isinstance(question_id, str) else None
+    role = rules.choice(body.get("role", "related"), field="role", allowed=rules.LINK_ROLES)
+    locator = rules.locator(body.get("locator"))
+    note = rules.link_note(body.get("note"))
+    if question_id is None and role != "related":
+        raise projects.refuse(PROJECT_ROLE)
+    if locator and target_type != "work":
+        raise projects.refuse(LOCATOR_NOT_WORK)
+    if target_type == "question" and target_id == question_id:
+        raise projects.refuse(SELF_LINK)
+    projects.lock(scope, project_id)
+    if question_id is not None and questions.one(scope, project_id, question_id) is None:
+        raise projects.refuse(questions.NOT_FOUND)
+    if not projects.usable(target_id) or scope.execute(
+            _EXISTS_SQL[target_type], {"target_id": target_id}).fetchone() is None:
+        raise projects.refuse(TARGET_NOT_FOUND)
+    count = scope.execute(_COUNT_SQL, {"project_id": project_id}).fetchone()
+    assert count is not None
+    values = {"project_id": project_id, "question_id": question_id, "role": role, "locator": locator,
+              **_target_columns(target_type, target_id)}
+    created = False
+    stored = scope.execute(_FIND_SQL, values).fetchone()
+    if stored is None:
+        if int(count["n"]) >= rules.LINKS_MAX:
+            raise projects.refuse(TOO_MANY)
+        created = scope.execute(_INSERT_SQL, {**values, "link_id": link_id, "note": note}).fetchone() is not None
+    elif note and note != stored["note"]:
+        raise projects.refuse(DUPLICATE)
+    return created, projects.detail_or_refuse(scope, project_id)
+
+
+def update(scope: LibraryScope, project_id: str, link_id: str, base_revision: Any,
+           body: dict[str, Any]) -> dict[str, Any]:
+    """Change the role, locator or note sent, on the revision the editor opened; the Project's detail."""
+    base = rules.base_revision(base_revision)
+    names = [name for name in rules.LINK_FIELDS if name in body]
+    if not names:
+        raise ProjectError("nothing_to_update", "Nothing to update.")
+    projects.lock(scope, project_id)
+    current = None
+    if projects.usable(link_id):
+        current = scope.execute(_ONE_SQL, {"project_id": project_id, "link_id": link_id}).fetchone()
+    if current is None:
+        raise projects.refuse(NOT_FOUND)
+    if base != int(current["revision"]):
+        raise projects.refuse(CHANGED_ELSEWHERE)
+    after = {"role": current["role"], "locator": current["locator"], "note": current["note"]}
+    if "role" in body:
+        after["role"] = rules.choice(body["role"], field="role", allowed=rules.LINK_ROLES)
+    if "locator" in body:
+        after["locator"] = rules.locator(body["locator"])
+    if "note" in body:
+        after["note"] = rules.link_note(body["note"])
+    if current["question_id"] is None and after["role"] != "related":
+        raise projects.refuse(PROJECT_ROLE)
+    if after["locator"] and current["work_id"] is None:
+        raise projects.refuse(LOCATOR_NOT_WORK)
+    if (after["role"], after["locator"]) != (current["role"], current["locator"]):
+        # A Work or Person merge holds its records FOR UPDATE while it repoints links onto the target key.
+        for target_type, column in rules.TARGET_COLUMNS.items():
+            if current[column] is not None:
+                scope.execute(_EXISTS_SQL[target_type], {"target_id": current[column]})
+        twin = scope.execute(_FIND_SQL, {
+            "project_id": project_id, "question_id": current["question_id"], "role": after["role"],
+            "locator": after["locator"],
+            **{column: current[column] for column in rules.TARGET_COLUMNS.values()}}).fetchone()
+        if twin is not None:
+            raise projects.refuse(DUPLICATE)
+    if after != {"role": current["role"], "locator": current["locator"], "note": current["note"]}:
+        scope.execute(_UPDATE_SQL, {"project_id": project_id, "link_id": link_id, **after})
+    return projects.detail_or_refuse(scope, project_id)
+
+
+def delete(scope: LibraryScope, project_id: str, link_id: str) -> dict[str, Any]:
+    """Remove the link (never its record); the Project's detail. A missing link is already removed."""
+    projects.lock(scope, project_id)
+    if projects.usable(link_id):
+        scope.execute(_DELETE_SQL, {"project_id": project_id, "link_id": link_id})
+    return projects.detail_or_refuse(scope, project_id)
+
+
+def references(scope: LibraryScope, target_type: str, target_id: str) -> list[dict[str, Any]]:
+    """Every link to one record, with its Project and question: the record's "In Research Projects"."""
+    if target_type not in rules.TARGET_COLUMNS or not projects.usable(target_id):
+        return []
+    sql = _REFERENCES_SQL[rules.TARGET_COLUMNS[target_type]]
+    return [dict(row) for row in scope.execute(sql, {"target_id": target_id})]
+
+
+# -- merges -------------------------------------------------------------------------
+
+_SOURCE_LINKS_SQL: dict[str, LiteralString] = {
+    column: """
+SELECT s.id, s.revision, t.id AS twin_id, t.revision AS twin_revision
+FROM prks.research_project_links s
+LEFT JOIN prks.research_project_links t
+  ON t.library_id = s.library_id AND t.project_id = s.project_id
+ AND t.question_id IS NOT DISTINCT FROM s.question_id AND t.role = s.role AND t.locator = s.locator
+ AND t.""" + column + """ = %(target)s
+WHERE s.library_id = %(library_id)s AND s.""" + column + """ = %(source)s
+ORDER BY s.id COLLATE "C"
+"""
+    for column in ("work_id", "person_id")
+}
+_TWINS_SQL: dict[str, LiteralString] = {
+    column: """
+SELECT s.project_id, s.id AS source_link, t.id AS target_link, s.note AS source_note, t.note AS target_note
+FROM prks.research_project_links s
+JOIN prks.research_project_links t
+  ON t.library_id = s.library_id AND t.project_id = s.project_id
+ AND t.question_id IS NOT DISTINCT FROM s.question_id AND t.role = s.role AND t.locator = s.locator
+ AND t.""" + column + """ = %(target)s
+WHERE s.library_id = %(library_id)s AND s.""" + column + """ = %(source)s
+"""
+    for column in ("work_id", "person_id")
+}
+_MERGE_NOTE_SQL: LiteralString = """
+UPDATE prks.research_project_links SET note = %(note)s, revision = revision + 1, updated_at = now()
+WHERE library_id = %(library_id)s AND id = %(link_id)s
+"""
+_DROP_SQL: LiteralString = """
+DELETE FROM prks.research_project_links WHERE library_id = %(library_id)s AND id = ANY(%(ids)s)
+"""
+_REPOINT_SQL: dict[str, LiteralString] = {
+    column: "UPDATE prks.research_project_links SET " + column + " = %(target)s, revision = revision + 1,"
+            " updated_at = now()"
+            " WHERE library_id = %(library_id)s AND " + column + " = %(source)s"
+    for column in ("work_id", "person_id")
+}
+
+
+SourceLink = tuple[str, int, Optional[str], Optional[int]]
+
+
+def source_links(scope: LibraryScope, column: str, source_id: str, target_id: str) -> tuple[SourceLink, ...]:
+    """The links a merge will move, part of the merge plan.
+
+    Each is ``(link id, revision, twin id, twin revision)``. The twin is the
+    target's equal link, which the source link collapses into. The revisions
+    make the plan's token change when an edit changes what the merge does.
+    """
+    rows = scope.execute(_SOURCE_LINKS_SQL[column], {"source": source_id, "target": target_id})
+    return tuple((str(r["id"]), int(r["revision"]), r["twin_id"],
+                  None if r["twin_revision"] is None else int(r["twin_revision"])) for r in rows)
+
+
+def _joined(twin: Any) -> Optional[str]:
+    """The note a collapsed link keeps, or None when the kept link's note stays."""
+    source_note, target_note = str(twin["source_note"]), str(twin["target_note"])
+    if not source_note or source_note == target_note:
+        return None
+    return source_note if not target_note else target_note + NOTE_SEPARATOR + source_note
+
+
+def long_note(scope: LibraryScope, column: str, source_id: str, target_id: str) -> Optional[dict[str, Any]]:
+    """The first Project and link pair whose notes a merge would join past the note limit, or None."""
+    for twin in scope.execute(_TWINS_SQL[column], {"source": source_id, "target": target_id}):
+        if len(_joined(twin) or "") > rules.LINK_NOTE_MAX:
+            return {"project_id": twin["project_id"], "link_ids": [twin["source_link"], twin["target_link"]]}
+    return None
+
+
+def _move(scope: LibraryScope, column: str, source_id: str, target_id: str) -> None:
+    pair = {"source": source_id, "target": target_id}
+    dropped: list[str] = []
+    for twin in scope.execute(_TWINS_SQL[column], pair).fetchall():
+        note = _joined(twin)
+        if note is not None:
+            scope.execute(_MERGE_NOTE_SQL, {"link_id": twin["target_link"], "note": note})
+        dropped.append(str(twin["source_link"]))
+    if dropped:
+        scope.execute(_DROP_SQL, {"ids": dropped})
+    scope.execute(_REPOINT_SQL[column], pair)
+
+
+def move_work(scope: LibraryScope, source_id: str, target_id: str) -> None:
+    """A Work merge: the links of ``source_id`` become links of ``target_id``."""
+    _move(scope, "work_id", source_id, target_id)
+
+
+def move_person(scope: LibraryScope, source_id: str, target_id: str) -> None:
+    """A Person merge: the links of ``source_id`` become links of ``target_id``."""
+    _move(scope, "person_id", source_id, target_id)
