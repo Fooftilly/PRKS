@@ -23,6 +23,60 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  review-gate:
+    # Review-aware CI (docs/review-aware-ci.md). A deferral fails this job
+    # and every required gate of this workflow; it never skips one. Keep
+    # this job identical in every gated workflow.
+    name: Review-aware CI
+    if: >-
+      github.event_name == 'pull_request' &&
+      (vars.PRKS_REVIEW_AWARE_CI == 'observe' || vars.PRKS_REVIEW_AWARE_CI == 'enforce')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      defer: ${{ steps.decide.outputs.defer }}
+    steps:
+      # A pull request must not change how its own tests are held.
+      - name: Checkout the base commit's policy
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: scripts/ci/review_gate.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Decide from the live review threads (any doubt runs the tests)
+        id: decide
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PRKS_REVIEW_AWARE_CI: ${{ vars.PRKS_REVIEW_AWARE_CI }}
+          PRKS_TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          if [[ -f scripts/ci/review_gate.py ]]; then
+            python3 -I scripts/ci/review_gate.py decide --pr "$PR_NUMBER" \
+              || echo "::warning title=Review-aware CI::The policy failed, so the tests run."
+          else
+            echo "The base commit has no review policy, so the tests run."
+          fi
+
+      - name: Record observed deferral
+        if: steps.decide.outputs.would_defer == 'true' && steps.decide.outputs.defer != 'true'
+        env:
+          REASON: ${{ steps.decide.outputs.reason }}
+        run: echo "::notice title=Review-aware CI observation::$REASON"
+
+      - name: Defer expensive tests
+        if: steps.decide.outputs.defer == 'true'
+        run: |
+          echo "::error title=Tests deferred::Unresolved review threads hold these tests. They run within about 15 minutes after the last thread is resolved."
+          exit 1
+
   scope:
     name: Deployment scope
     runs-on: ubuntu-24.04
@@ -62,8 +116,12 @@ jobs:
 
   runtime:
     name: Docker runtime startup and API smoke
-    needs: scope
-    if: needs.scope.outputs.run == 'true'
+    needs: [scope, review-gate]
+    if: >-
+      !cancelled() &&
+      needs.scope.result == 'success' &&
+      needs.scope.outputs.run == 'true' &&
+      needs.review-gate.outputs.defer != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -107,8 +165,12 @@ jobs:
 
   compose:
     name: PostgreSQL Compose acceptance
-    needs: scope
-    if: needs.scope.outputs.run == 'true'
+    needs: [scope, review-gate]
+    if: >-
+      !cancelled() &&
+      needs.scope.result == 'success' &&
+      needs.scope.outputs.run == 'true' &&
+      needs.review-gate.outputs.defer != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -125,11 +187,17 @@ jobs:
 
   gate:
     name: Deployment validation gate
-    needs: [scope, runtime, compose]
+    needs: [scope, review-gate, runtime, compose]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
+      - name: Defer expensive tests
+        if: needs.review-gate.outputs.defer == 'true'
+        run: |
+          echo "::error title=Tests deferred::Unresolved review threads hold these tests. They run within about 15 minutes after the last thread is resolved."
+          exit 1
+
       - name: Require both deployment jobs, or a verified skip of both
         env:
           SCOPE: ${{ needs.scope.result }}

@@ -34,6 +34,8 @@ NOT_TEST_RUNS = (
     "scheduled-report.yml",
     # Its hourly schedule sets pull request statuses; it runs no tests.
     "integration-freshness.yml",
+    # It re-runs deferred pull request runs; it runs no tests.
+    "review-aware-ci-resume.yml",
 )
 
 
@@ -539,7 +541,7 @@ class CIReportTests(unittest.TestCase):
         self.assertEqual(round(cost.measured_minutes["superseded"]), 35)
         gh.runs = {name: list(gh.runs["static-analysis.yml"]) for name in report.CI_WORKFLOWS}
         _ci(gh)
-        self.assertIn("| static-analysis.yml | 5 | 1 | 3 | 1 | 0 | 0 | 0 | 0 | 0 |", _sticky(gh))
+        self.assertIn("| static-analysis.yml | 5 | 1 | 3 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |", _sticky(gh))
         self.assertIn('"regressions":[]', _sticky(gh))
 
     def test_supersession_follows_each_workflows_concurrency_group(self):
@@ -625,6 +627,29 @@ class CIReportTests(unittest.TestCase):
                                                          _job(1, "failure", step="Unit tests", attempt=2)], 2))
         self.assertTrue(report.infrastructure_failure([_job(1, "failure", step="Unit tests", attempt=1),
                                                         _job(1, "failure", attempt=2)], 2))
+
+    def test_a_review_deferral_is_neither_a_failure_nor_a_flake(self):
+        deferral = [_job(0.2, "failure", step=report.DEFER_STEP, name="Review-aware CI"),
+                    _job(0.1, "failure", step=report.DEFER_STEP, name="Full E2E gate"),
+                    _job(0, "skipped", name="E2E (1/8)")]
+        gh = FakeCI()
+        gh.runs["e2e-gate.yml"] = [
+            _run(3, "success", branch="pr-a", hours=1, attempt=2),  # resumed after the threads were resolved
+            _run(2, "failure", branch="pr-b", hours=2),  # still deferred
+            _run(1, "success", branch="pr-c", hours=3, attempt=2),  # a real failure passed on a rerun
+        ]
+        gh.attempts[(3, 1)] = {"conclusion": "failure"}
+        gh.attempts[(1, 1)] = {"conclusion": "failure"}
+        gh.run_jobs = {
+            3: deferral + [_job(9, attempt=2, name="E2E (1/8)")],
+            2: deferral,
+            1: [_job(9, "failure", step="Run E2E selection shard", name="E2E (1/8)"), _job(9, attempt=2)],
+        }
+        self.assertEqual(self._cost(gh, "e2e-gate.yml").counts, self._counts(passed=1, deferred=1, flaky=1))
+        mixed = deferral + [_job(3, "failure", step="Decide E2E gate mode", name="E2E plan")]
+        self.assertFalse(report.deferred_attempt(mixed, 1))
+        self.assertFalse(report.deferred_attempt([], 1))
+        self.assertTrue(report.deferred_attempt(deferral, 1))
 
     def test_a_nightly_unit_pass_neither_excuses_nor_clears_a_full_gate_failure(self):
         gh = FakeCI()

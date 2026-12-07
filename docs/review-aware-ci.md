@@ -1,0 +1,104 @@
+# Review-aware CI
+
+A pull request with an unresolved review thread cannot merge: the master ruleset requires thread resolution. A fix for the thread usually comes as a new push, which runs every gate again. Review-aware CI holds the expensive pull request tests while a thread is open, and runs them again once every thread is resolved.
+
+The policy is [`scripts/ci/review_gate.py`](../scripts/ci/review_gate.py). Its tests are `tests/test_review_aware_ci.py`.
+
+## What waits and what runs
+
+While a thread is open, these jobs wait:
+
+| Workflow | Jobs that wait | Required check that fails while they wait |
+| --- | --- | --- |
+| PRKS Test Gate | Unit / API / contract tests, PostgreSQL helper shards | `Unit / API / contract tests`, `PostgreSQL helper tests` |
+| PRKS Full E2E Gate | E2E shards, E2E pointer capture | `Full E2E gate` |
+| Deployment validation | Docker runtime smoke, PostgreSQL Compose acceptance | `Deployment validation gate` |
+| E2E Classic Production Distribution Gate | Docker build modes, service worker upgrade and rollback, packaged plan, shards and smoke | none (the workflow is advisory) |
+
+These always run: Ruff, Pyright, ESLint, the Vue checks, workflow lint, CodeQL, zizmor, SonarCloud, dependency review, Integration freshness and Mergify Merge Protections. The cheap plan jobs (docs-only scope, E2E plan, deployment scope) also run.
+
+This rule is separate from the docs-only skip and from the affected-test selection. Each decides on its own, and a deferral never changes their result.
+
+## Decision
+
+Each gated workflow has the same first job, **Review-aware CI**. It runs only for `pull_request` events and only when the repository variable `PRKS_REVIEW_AWARE_CI` is `observe` or `enforce`. It reads the policy from the pull request's base commit, so a pull request cannot change how its own tests are held. Its token can only read.
+
+| Case | Result |
+| --- | --- |
+| Variable unset, `off` or unknown | The job is skipped. Tests run. |
+| Event other than `pull_request` | Tests run. |
+| A person started this re-run (attempt 2 or later, actor not a bot) | Tests run. This is the maintainer override. |
+| Thread lookup fails, or its answer is incomplete | Tests run, with a warning. |
+| No unresolved thread | Tests run. |
+| Unresolved threads, `observe` | Tests run. The step "Record observed deferral" records what would wait. |
+| Unresolved threads, `enforce` | Tests wait. "Defer expensive tests" fails. |
+
+The lookup reads GraphQL `PullRequest.reviewThreads` with `isResolved` and `isOutdated`, page by page. An outdated thread that is not resolved counts as open. The answer is refused when it holds errors, misses a field, ends a page without a cursor, or counts other than its `totalCount`. Comment counts, approvals, labels and Project #3 are not read.
+
+## Merge protection
+
+A deferral can only make checks fail. It can never make a pull request mergeable.
+
+- A required job is never skipped for a deferral. GitHub counts a skipped required job as passed. Each required job keeps its name, depends on the gate with `if: !cancelled()`, and fails at its first step, "Defer expensive tests", while the tests wait.
+- Only non-required jobs are skipped for a deferral. Their required aggregator fails.
+- A cancelled run stays cancelled. On 2026-12-07, the aggregators of cancelled runs (for example run 47722104003) ended as `cancelled`, not `skipped`, so a cancelled run cannot pass a required check either.
+- A lookup error or a missing answer runs the tests. A failed or skipped gate job gives no `defer` output, and every job reads only `defer == 'true'` as a reason to wait.
+- Nothing publishes a successful check. Nothing resolves a thread, approves, merges or queues. The scripts only read, and the only write is a re-run of failed jobs.
+
+The ruleset needs no change. Do not make **Review-aware CI** a required check: it fails while tests wait, and the required aggregators already carry that failure.
+
+## Resume
+
+[`review-aware-ci-resume.yml`](../.github/workflows/review-aware-ci-resume.yml) runs default-branch code with `actions: write`, `contents: read` and `pull-requests: read`. It never checks out pull request code. GitHub has no workflow event for a resolved thread, so it runs:
+
+- every 15 minutes, for every open pull request;
+- after each "Review event signal" run, for that pull request;
+- by hand, for one pull request or for all, with an optional dry run.
+
+For each open pull request to `master`, it reads the newest run of each gated workflow for the current head. It re-runs the failed jobs of a run only when all of these hold:
+
+- the run belongs to this repository, a gated workflow, the `pull_request` event, this pull request and its current head;
+- the run completed with `failure`, the gate job failed only at "Defer expensive tests", and every other failed job failed only at that step, so a real failure is never retried;
+- the run has had fewer than 6 attempts and started less than 29 days ago (GitHub allows 50 attempts and 30 days);
+- in `enforce` mode, the live lookup finds no unresolved thread;
+- just before the re-run, the run and the pull request are read again: same attempt, still completed and failed, same head, still open.
+
+A re-run of failed jobs also re-runs the jobs that depend on the gate, and the gate decides again from the live threads. A thread that opens again holds the tests again. A run that another actor (a person, or Mergify's retry) has re-run in the meantime is left alone. A lookup error re-runs nothing in that cycle. Re-runs of the Test Gate, the E2E gate and deployment validation have their own concurrency group, so they never cancel a newer head.
+
+The summary of each resume run lists each pull request, workflow, run and action: `resumed`, `would-resume`, `waiting`, `stuck`, `skipped` or `error`. It writes no comment.
+
+### Override
+
+To run held tests now, re-run the deferred run yourself: "Re-run failed jobs" on the run page, or `gh run rerun <run-id> --failed`. A re-run that a person starts runs the tests whatever the thread state. It changes no protection: the required checks still need the tests to pass, and merge still needs every thread resolved.
+
+### Recovery
+
+A run marked `stuck` has reached the attempt or age limit, or has a real failure beside the deferral. Push a commit or merge `master` to start new runs, or re-run it yourself.
+
+## Cancellation
+
+Review-aware CI does not cancel runs that are already running when a new thread opens. A cancelled run cannot be told apart from a superseded or manually cancelled run without more state, and its resume would need a full re-run. Cancellation stays off until observation data shows how many runs start before the review bots post.
+
+## Switch, rollout and rollback
+
+The switch is the repository variable `PRKS_REVIEW_AWARE_CI` (Settings, Secrets and variables, Actions, Variables).
+
+1. Merge with the variable unset. Nothing changes.
+2. Set `observe`. Gate jobs record what would wait; every test runs. Compare one week with `report`.
+3. Set `enforce`.
+
+Rollback: set the variable to `off` (or delete it), then run "Review-aware CI resume" by hand once with no pull request number. With the switch off, that run re-runs every deferred run, and each re-run runs its tests. Setting `observe` has the same effect on held runs.
+
+## Measurement
+
+`GITHUB_TOKEN=... GITHUB_REPOSITORY=Fooftilly/PRKS python scripts/ci/review_gate.py report --since 2026-12-07T00:00:00Z` prints, for the gated pull request runs since that time:
+
+- `deferred` and `would_defer`: attempts held, or held in observation mode;
+- `held_runner_minutes`: job minutes of those attempts;
+- `superseded_runs` and `saved_runner_minutes`: held attempts whose pull request got a newer head, so the held tests never ran for them;
+- `gate_overhead_minutes`: job minutes of the gate jobs;
+- `deferred_again_after_resume`: re-runs that were held again;
+- `median_resume_wait_minutes`: time from a deferred attempt to the start of its re-run;
+- `median_time_to_green_minutes`: time from the first attempt to a passing run.
+
+The weekly CI report counts a run that failed only at deferral steps as `deferred`, never as failed or flaky.

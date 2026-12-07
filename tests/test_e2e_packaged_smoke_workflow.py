@@ -31,7 +31,7 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
         full = job_source(workflow, "packaged-frontend")
         self.assertIn("  pull_request:\n", workflow)
         self.assertIn(
-            "if: github.event_name != 'workflow_dispatch' || inputs.packaged_mode != 'smoke'",
+            "(github.event_name != 'workflow_dispatch' || inputs.packaged_mode != 'smoke')",
             plan,
         )
         # Manual runs (including the nightly master CI) always run every test.
@@ -108,16 +108,20 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
             workflow,
         )
         self.assertIn(
-            "if: github.event_name != 'workflow_dispatch' || inputs.packaged_mode != 'smoke'",
+            "(github.event_name != 'workflow_dispatch' || inputs.packaged_mode != 'smoke')",
             job_source(workflow, "packaged-plan"),
         )
         self.assertIn("needs: packaged-plan", full)
         # Conditions must be attached to their actual job, not merely
         # present somewhere in the workflow. Both independent guard jobs
-        # remain unconditional for PRs, full, smoke and paired runs.
+        # run for PRs, full, smoke and paired runs; only a review deferral
+        # holds them.
         for guard in ("docker-build-modes", "worker-upgrade-rollback"):
             guard_body = job_source(workflow, guard)
-            self.assertNotRegex(guard_body, r"(?m)^    if:")
+            self.assertEqual(
+                re.findall(r"(?m)^    if: (.*)$", guard_body),
+                ["${{ !cancelled() && needs.review-gate.outputs.defer != 'true' }}"],
+            )
         # This must be the same packaged application, not a faster fake.
         for command in (
             "python -m scripts.build_classic_distribution --root . --output .tests/classic-distribution",

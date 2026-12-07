@@ -1,0 +1,78 @@
+name: Review-aware CI resume
+
+# Re-runs the failed jobs of pull request runs that Review-aware CI deferred,
+# once every review thread of the pull request is resolved. The re-run
+# decides again from the live threads. GitHub has no workflow trigger for a
+# resolved thread, so a schedule reconciles every open pull request. This
+# workflow runs default-branch code only and never checks out pull request
+# code. Rules and rollback: docs/review-aware-ci.md.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_run: # zizmor: ignore[dangerous-triggers] default-branch code only; reads no artifact or code of the triggering run
+    workflows: ["Review event signal"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Pull request number (empty: every open pull request)"
+        type: string
+        default: ""
+      dry_run:
+        description: "Report only; re-run nothing"
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: review-aware-ci-resume
+  cancel-in-progress: false
+
+jobs:
+  resume:
+    name: Resume deferred tests
+    # With the switch off, only a manual run works: it re-runs every deferred
+    # run, and each re-run then runs its tests (rollback).
+    if: >-
+      github.ref == 'refs/heads/master' &&
+      (github.event_name == 'workflow_dispatch' ||
+      vars.PRKS_REVIEW_AWARE_CI == 'observe' ||
+      vars.PRKS_REVIEW_AWARE_CI == 'enforce')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout the default-branch policy
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/ci/review_gate.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Re-run deferred runs whose review threads are resolved
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PRKS_REVIEW_AWARE_CI: ${{ vars.PRKS_REVIEW_AWARE_CI }}
+          PR_INPUT: ${{ inputs.pr }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          SIGNAL_PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(resume)
+          pr="${PR_INPUT:-$SIGNAL_PR}"
+          if [[ -n "$pr" ]]; then
+            if [[ ! "$pr" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::The pull request number is not valid."
+              exit 1
+            fi
+            args+=(--pr "$pr")
+          fi
+          if [[ "$DRY_RUN" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+          python3 -I scripts/ci/review_gate.py "${args[@]}"

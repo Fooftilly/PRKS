@@ -31,7 +31,9 @@ Two reports, both stdlib-only and driven by the workflow's ``GITHUB_TOKEN``:
     findings of each advisory job in ``ADVISORIES``, read from the summary
     artifact of its newest master run, as clean, failed, missing, stale or
     incomplete. A cancelled run with a newer run in its concurrency group is
-    superseded: the expected cost of fast feedback, never a failure.
+    superseded: the expected cost of fast feedback, never a failure. A run
+    whose only failures are review deferrals (docs/review-aware-ci.md) is
+    deferred, never failed or flaky.
     A finding is (tool, rule, location); the comment keeps the last findings in
     a hidden state block, so each one is new, persistent or resolved. A new
     comment, which notifies, is posted only for a new finding or a workflow
@@ -533,7 +535,10 @@ BRANCH = "master"
 # Runs of master itself. A pull request (a fork's ``master`` branch included)
 # is never one.
 MASTER_EVENTS = frozenset({"push", "schedule", "workflow_dispatch"})
-CI_CLASSES = ("passed", "superseded", "cancelled", "infrastructure", "flaky", "regression", "failed", "other")
+CI_CLASSES = ("passed", "superseded", "deferred", "cancelled", "infrastructure", "flaky", "regression", "failed",
+              "other")
+# Keep equal to DEFER_STEP in scripts/ci/review_gate.py.
+DEFER_STEP = "Defer expensive tests"
 _FAILED = frozenset({"failure", "timed_out", "startup_failure"})
 _SETUP_STEP = re.compile(r"(Set up job|Initialize containers|Set ?up\b|Checkout\b|Install\b)", re.IGNORECASE)
 _CI_MARKER = "<!-- ci-report -->"
@@ -792,6 +797,18 @@ def infrastructure_failure(jobs: list[dict[str, Any]], attempt: int, aggregators
     return bool(failed)
 
 
+def deferred_attempt(jobs: list[dict[str, Any]], attempt: int) -> bool:
+    """Every failed job of the attempt failed only at the review deferral step."""
+    failed = [job for job in jobs if job.get("run_attempt", attempt) == attempt
+              and job.get("conclusion") not in (None, "success", "skipped", "neutral")]
+    for job in failed:
+        steps = [step.get("name") for step in job.get("steps") or []
+                 if step.get("conclusion") not in (None, "success", "skipped", "neutral")]
+        if job.get("conclusion") != "failure" or steps != [DEFER_STEP]:
+            return False
+    return bool(failed)
+
+
 class _Jobs:
     """Each run's jobs, all attempts, read once."""
 
@@ -840,7 +857,8 @@ def classify_run(client: Client, workflow: str, repo: str, run: dict[str, Any], 
     if conclusion == "success":
         for previous in range(attempt - 1, 0, -1):
             earlier = client.request("GET", f"actions/runs/{run['id']}/attempts/{previous}") or {}
-            if earlier.get("conclusion") in _FAILED:
+            if earlier.get("conclusion") in _FAILED and not (
+                    jobs is not None and deferred_attempt(jobs(run), previous)):
                 return "flaky"
         return "passed"
     if conclusion == "cancelled":
@@ -848,6 +866,8 @@ def classify_run(client: Client, workflow: str, repo: str, run: dict[str, Any], 
     if conclusion not in _FAILED:
         # skipped, neutral, stale, action_required: neither a pass nor a failure.
         return "other"
+    if conclusion == "failure" and jobs is not None and deferred_attempt(jobs(run), attempt):
+        return "deferred"
     aggregators = AGGREGATORS.get(workflow, frozenset())
     if conclusion == "startup_failure" or (jobs is not None and infrastructure_failure(jobs(run), attempt, aggregators)):
         return "infrastructure"
@@ -1194,7 +1214,8 @@ CI_BODY = (
     "no notification): the gate workflows' runs by class, their job-minutes, and the findings of "
     "the advisory jobs on master.\n\n"
     "A superseded run (cancelled because a newer run started in its concurrency group) is the expected cost "
-    "of fast feedback, not a failure. A new comment, which does notify, appears only for a new "
+    "of fast feedback, not a failure. A deferred run held its tests while review threads were open. "
+    "A new comment, which does notify, appears only for a new "
     "advisory finding or a workflow that newly fails on master." + _FOOTER
 )
 
