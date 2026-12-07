@@ -690,7 +690,9 @@ def merge(scope: LibraryScope, source_id: str, target_id: str, plan_token: str,
     (:data:`DEFERRED`); ``MERGE_PLAN_CHANGED`` (409, with the new
     ``plan_token``) when the plan is no longer the one confirmed;
     ``MERGE_CHOICE_REQUIRED`` (400) when a decision of the plan has no answer;
-    ``MERGE_NOTE_TOO_LONG`` (400) when the joined notes exceed a note's limit.
+    ``MERGE_NOTE_TOO_LONG`` (400) when the joined notes exceed a note's limit;
+    ``MERGE_LINK_NOTE_TOO_LONG`` (400) when two Research Project links would
+    join notes past a link note's limit.
     """
     plan = prepare(scope, source_id, target_id)
     pair = {"work_id": source_id, "target_work_id": target_id}
@@ -700,6 +702,10 @@ def merge(scope: LibraryScope, source_id: str, target_id: str, plan_token: str,
     if plan_token != current:
         raise MergeRefused(409, {"code": "MERGE_PLAN_CHANGED", **pair, "plan_token": current})
     outcome = _decide(plan, choices)  # every refusal comes before the first write
+    from backend.domain.projects import links as project_links
+
+    if plan.project_links and not project_links.notes_fit(scope, "work_id", source_id, target_id):
+        raise MergeRefused(400, {"code": "MERGE_LINK_NOTE_TOO_LONG", **pair})
     _write(scope, plan, outcome)
     return {**pair, "manifestations_moved": len(plan.manifestation_ids)}
 

@@ -10,6 +10,7 @@ Work.
 
 **Identity.** One Project holds one link per (question, role, record,
 locator); adding it again answers the stored link, so an add is idempotent.
+An add that matches a stored link but carries another note is refused.
 
 **Concurrency.** An add holds the Project (``projects.lock``) and runs
 SERIALIZABLE: a Work or Person merge reads the links of the record it
@@ -18,7 +19,8 @@ merges away as a set (``works/merge.py`` ``PEER_WRITERS``).
 **Merges.** :func:`move_work` and :func:`move_person` re-point the links of
 a record merged away onto the record kept, inside the merge's transaction.
 A link that becomes equal to one the kept record already has collapses into
-it, keeping both notes.
+it, keeping both notes. :func:`notes_fit` refuses a merge before it starts
+when the joined notes would pass the note limit.
 """
 
 from __future__ import annotations
@@ -76,6 +78,7 @@ SELECT id, question_id, role, work_id, person_id, concept_id, position_id, argum
        locator, note
 FROM prks.research_project_links
 WHERE library_id = %(library_id)s AND project_id = %(project_id)s AND id = %(link_id)s
+FOR UPDATE
 """
 _COUNT_SQL: LiteralString = """
 SELECT count(*) AS n FROM prks.research_project_links
@@ -104,7 +107,7 @@ ON CONFLICT ON CONSTRAINT research_project_links_target_key DO NOTHING
 RETURNING id
 """
 _FIND_SQL: LiteralString = """
-SELECT id FROM prks.research_project_links
+SELECT id, note FROM prks.research_project_links
 WHERE library_id = %(library_id)s AND project_id = %(project_id)s
   AND question_id IS NOT DISTINCT FROM %(question_id)s AND role = %(role)s
   AND work_id IS NOT DISTINCT FROM %(work_id)s AND person_id IS NOT DISTINCT FROM %(person_id)s
@@ -187,10 +190,13 @@ def add(scope: LibraryScope, project_id: str, link_id: str, body: dict[str, Any]
     values = {"project_id": project_id, "question_id": question_id, "role": role, "locator": locator,
               **_target_columns(target_type, target_id)}
     created = False
-    if scope.execute(_FIND_SQL, values).fetchone() is None:
+    stored = scope.execute(_FIND_SQL, values).fetchone()
+    if stored is None:
         if int(count["n"]) >= rules.LINKS_MAX:
             raise projects.refuse(TOO_MANY)
         created = scope.execute(_INSERT_SQL, {**values, "link_id": link_id, "note": note}).fetchone() is not None
+    elif note and note != stored["note"]:
+        raise projects.refuse(DUPLICATE)
     return created, projects.detail_or_refuse(scope, project_id)
 
 
@@ -282,14 +288,27 @@ def source_links(scope: LibraryScope, column: str, source_id: str) -> tuple[str,
     return tuple(str(r["id"]) for r in scope.execute(_SOURCE_LINKS_SQL[column], {"source": source_id}))
 
 
+def _joined(twin: Any) -> Optional[str]:
+    """The note a collapsed link keeps, or None when the kept link's note stays."""
+    source_note, target_note = str(twin["source_note"]), str(twin["target_note"])
+    if not source_note or source_note == target_note:
+        return None
+    return source_note if not target_note else target_note + NOTE_SEPARATOR + source_note
+
+
+def notes_fit(scope: LibraryScope, column: str, source_id: str, target_id: str) -> bool:
+    """False when a merge would join two link notes past the note limit."""
+    return all(len(_joined(twin) or "") <= rules.LINK_NOTE_MAX
+               for twin in scope.execute(_TWINS_SQL[column], {"source": source_id, "target": target_id}))
+
+
 def _move(scope: LibraryScope, column: str, source_id: str, target_id: str) -> None:
     pair = {"source": source_id, "target": target_id}
     dropped: list[str] = []
     for twin in scope.execute(_TWINS_SQL[column], pair).fetchall():
-        source_note, target_note = str(twin["source_note"]), str(twin["target_note"])
-        if source_note and source_note != target_note:
-            note = source_note if not target_note else target_note + NOTE_SEPARATOR + source_note
-            scope.execute(_MERGE_NOTE_SQL, {"link_id": twin["target_link"], "note": note[:rules.LINK_NOTE_MAX]})
+        note = _joined(twin)
+        if note is not None:
+            scope.execute(_MERGE_NOTE_SQL, {"link_id": twin["target_link"], "note": note})
         dropped.append(str(twin["source_link"]))
     if dropped:
         scope.execute(_DROP_SQL, {"ids": dropped})

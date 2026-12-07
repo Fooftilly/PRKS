@@ -21,6 +21,7 @@ const editing = inject(projectEditingKey)
 const busy = ref(false)
 const status = ref<EditStatus | null>(null)
 const titleInput = ref<HTMLInputElement | null>(null)
+let baseRevision = props.project.revision
 const draft = ref({
   title: props.project.title,
   purpose: props.project.purpose,
@@ -36,10 +37,12 @@ async function save(): Promise<void> {
   if (!editing || busy.value || !title) return
   busy.value = true
   try {
-    status.value = await editing.saveProject({ ...draft.value, title })
+    status.value = await editing.saveProject({ ...draft.value, title }, baseRevision)
   } finally {
     busy.value = false
   }
+  // The draft stays; the next Save is a deliberate overwrite of the copy now shown.
+  if (status.value?.kind === 'conflict') baseRevision = props.project.revision
   if (!status.value) emit('done')
 }
 </script>

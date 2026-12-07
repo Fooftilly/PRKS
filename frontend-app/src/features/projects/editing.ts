@@ -21,7 +21,7 @@ import {
   type QuestionKind,
 } from '../../api/projects'
 import type { ProjectIntents } from './intents'
-import { isRevisionConflict, ProjectOfflineRefusal, projectActionMessage, projectWrite, showProject } from './records'
+import { isRevisionConflict, ProjectOfflineRefusal, projectActionMessage, projectWrite } from './records'
 import { loadPickerCatalogs, pickerTitle, pickRecord, projectPickerItems } from './picker'
 import { fullOrder, movedOrder } from './view'
 
@@ -29,8 +29,10 @@ import { fullOrder, movedOrder } from './view'
 export type EditOutcome = EditStatus | null
 
 export interface ProjectEditing {
-  saveProject(fields: ProjectFields): Promise<EditOutcome>
+  /** `baseRevision` is the revision the editor opened on. */
+  saveProject(fields: ProjectFields, baseRevision: number): Promise<EditOutcome>
   addQuestion(kind: QuestionKind, parent: ProjectQuestion | null): Promise<EditOutcome>
+  /** `question` is the copy the editor opened on: its revision is the base. */
   saveQuestion(question: ProjectQuestion, fields: QuestionFields): Promise<EditOutcome>
   moveQuestion(siblings: readonly string[], questionId: string, step: -1 | 1): Promise<EditOutcome>
   deleteQuestion(question: ProjectQuestion): Promise<EditOutcome>
@@ -49,14 +51,14 @@ function refused(err: unknown, fallback: string): EditStatus {
 }
 
 /**
- * Project edits for one painted Project. Each write paints the server's
- * answer at once. `current` is the latest copy read, so an edit sends the
- * revision the user saw.
+ * Project edits for one painted Project. A write refreshes the Project through
+ * the invalidation that follows it. Editors send the revision they opened on,
+ * so a change saved elsewhere meanwhile answers a conflict.
  */
 export function projectEditing(current: () => ProjectDetail, intents: ProjectIntents): ProjectEditing {
   async function run(write: () => Promise<ProjectDetail>, fallback = t('projects.error.save')): Promise<EditOutcome> {
     try {
-      showProject(await projectWrite(write))
+      await projectWrite(write)
       return null
     } catch (err) {
       return refused(err, fallback)
@@ -64,9 +66,9 @@ export function projectEditing(current: () => ProjectDetail, intents: ProjectInt
   }
 
   return {
-    saveProject(fields) {
-      const project = current()
-      return run(() => updateProject(project.id, fields, project.revision))
+    saveProject(fields, baseRevision) {
+      const projectId = current().id
+      return run(() => updateProject(projectId, fields, baseRevision))
     },
 
     async addQuestion(kind, parent) {

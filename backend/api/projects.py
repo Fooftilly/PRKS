@@ -267,7 +267,8 @@ ROUTES = (
         "addProjectLink", "Link a record to a Research Project or one of its questions", _TAG,
         {201: ok(ProjectDetail, "Linked."), 200: ok(ProjectDetail, "The link already existed; nothing changed."),
          400: _REFUSED, 404: error("No such Project, question or record."),
-         409: error("The Project has the maximum number of links.")},
+         409: error("The Project has the maximum number of links (`too_many_links`), or an equal link "
+                    "has another note (`duplicate_link`).")},
         request=body(LinkCreateRequest))),
     route("PATCH", _LINK, update_link, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "updateProjectLink", "Edit a link's role, locator or note", _TAG,

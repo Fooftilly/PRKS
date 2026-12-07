@@ -35,7 +35,7 @@ describe('Person merge model', () => {
   })
 
   it('names every refusal the server sends', () => {
-    for (const code of ['MERGE_SAME_PERSON', 'ENTITY_NOT_FOUND', 'PERSON_MERGED', 'MERGE_PLAN_CHANGED']) {
+    for (const code of ['MERGE_SAME_PERSON', 'ENTITY_NOT_FOUND', 'PERSON_MERGED', 'MERGE_PLAN_CHANGED', 'MERGE_LINK_NOTE_TOO_LONG']) {
       expect(mergeRefusalMessage(code)).not.toContain('Check your connection')
     }
     expect(mergeRefusalMessage(null)).toContain('Check your connection')

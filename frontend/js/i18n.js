@@ -1816,6 +1816,7 @@ var prksI18nRuntime = (function() {
 				"notFound": "That person no longer exists.",
 				"merged": "That person was already merged into another one.",
 				"planChanged": "These people changed since this preview. Review the new preview, then merge again.",
+				"linkNoteTooLong": "A Research Project link would get a note that is too long. Shorten one of the two notes, then merge again.",
 				"closed": "This merge was stopped before it ran. Nothing was merged. Try again.",
 				"failed": "PRKS could not complete the merge. Check your connection and try again."
 			}
@@ -2147,7 +2148,7 @@ var prksI18nRuntime = (function() {
 				"delete": "Could not delete.",
 				"load": "Could not load Research Projects.",
 				"refresh": "Could not refresh Research Projects. The list shows the last copy read.",
-				"conflict": "This Project changed in another place. The page now shows the latest copy. Make your change again."
+				"conflict": "This Project changed in another place. Save again to replace that change with yours, or cancel to see it."
 			},
 			references: { "title": "In Research Projects" }
 		},
@@ -3561,6 +3562,7 @@ var prksI18nRuntime = (function() {
 				"planChanged": "The files changed since this preview. Review the new preview, then merge again.",
 				"choiceRequired": "Choose what to keep for every difference.",
 				"noteTooLong": "The joined notes would be too long. Keep one of them.",
+				"linkNoteTooLong": "A Research Project link would get a note that is too long. Shorten one of the two notes, then merge again.",
 				"closed": "This merge was stopped before it ran. Nothing was merged. Try again.",
 				"failed": "PRKS could not complete the merge. Check your connection and try again."
 			}
