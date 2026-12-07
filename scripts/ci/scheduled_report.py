@@ -943,20 +943,30 @@ def workflow_cost(client: Client, workflow: str, repo: str, since: datetime) -> 
     step = max(1, math.ceil(len(completed) / CI_SAMPLE))
     sample = completed[::step]
     minutes = {name: 0.0 for name in CI_CLASSES}
+    measured_runs = 0
     for run in sample:
-        minutes[classes[int(run["id"])]] += job_minutes(jobs(run))
+        try:
+            spent = job_minutes(jobs(run))
+        except ApiError:
+            # An unread run is left out of the sample; its minutes are not zero.
+            continue
+        minutes[classes[int(run["id"])]] += spent
+        measured_runs += 1
     measured = sum(minutes.values())
-    weekly = measured * len(completed) / len(sample) if sample else 0.0
+    weekly = measured * len(completed) / measured_runs if measured_runs else 0.0
     # The newest comparable master run of each scope decides: a nightly unit
     # pass never clears a full gate's failure.
     newest: dict[str, str] = {}
     for run in completed:
         if on_master(run, repo) and classes[int(run["id"])] not in ("superseded", "cancelled", "other"):
-            scope = run_scope(workflow, run, jobs)
+            try:
+                scope = run_scope(workflow, run, jobs)
+            except ApiError:
+                scope = "unknown"
             if scope != "unknown":
                 newest.setdefault(scope, classes[int(run["id"])])
     regressing = "regression" in newest.values()
-    return WorkflowCost(workflow, counts, len(sample), minutes, weekly, regressing, capped)
+    return WorkflowCost(workflow, counts, measured_runs, minutes, weekly, regressing, capped)
 
 
 def read_advisory(client: ArtifactClient, advisory: Advisory, server: str, repo: str,

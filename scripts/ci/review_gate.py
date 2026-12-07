@@ -28,6 +28,7 @@ MODE_VARIABLE = "PRKS_REVIEW_AWARE_CI"
 GATE_JOB = "Review-aware CI"
 DEFER_STEP = "Defer expensive tests"
 OBSERVE_STEP = "Record observed deferral"
+SCOPE_STEP = "Record a scope that skips expensive jobs"
 GATED_WORKFLOWS = (
     ".github/workflows/test-gate.yml",
     ".github/workflows/e2e-gate.yml",
@@ -664,10 +665,19 @@ class Attempt:
     gate_minutes: float
     executed: frozenset[str] = frozenset()
     skipped: frozenset[str] = frozenset()
+    narrow: bool = False
 
 
 # A pull request runs one job of each group, chosen by a plan the deferral skips.
 ALTERNATIVE_JOBS = (frozenset({"Packaged classic bundles", "Packaged classic smoke"}),)
+# Jobs that a narrow scope (SCOPE_STEP ran) skips whether or not the run defers.
+SCOPED_JOBS = frozenset(
+    {
+        "Docker runtime startup and API smoke",
+        "PostgreSQL Compose acceptance",
+        "PostgreSQL helpers",
+    }
+)
 
 
 def job_family(name: str) -> str:
@@ -682,6 +692,14 @@ def runs_held_jobs(held: frozenset[str], executed: frozenset[str]) -> bool:
                 return False
             held -= group
     return held <= executed
+
+
+def narrow_scope(jobs: list[dict]) -> bool:
+    return any(
+        step.get("name") == SCOPE_STEP and step.get("conclusion") == "success"
+        for job in jobs
+        for step in job.get("steps") or []
+    )
 
 
 def classify_attempt(jobs: list[dict]) -> str:
@@ -731,11 +749,16 @@ def summarize_attempts(attempts: list[Attempt]) -> dict[str, Any]:
     def baseline(tries: list[Attempt]) -> float | None:
         # Comparable runs executed every job the deferral held, so a run whose
         # scope skipped those jobs is not a baseline.
-        held_jobs = tries[0].skipped - {job_family(GATE_JOB)}
+        held = tries[0]
+        held_jobs = held.skipped - {job_family(GATE_JOB)}
+        if held.narrow:
+            held_jobs -= SCOPED_JOBS
         found = [
             a.minutes
             for a in passing
-            if a.workflow == tries[0].workflow and runs_held_jobs(held_jobs, a.executed)
+            if a.workflow == held.workflow
+            and a.narrow == held.narrow
+            and runs_held_jobs(held_jobs, a.executed)
         ]
         return statistics.median(found) if found else None
 
@@ -851,6 +874,7 @@ def command_report(args: argparse.Namespace) -> int:
                                 for j in own
                                 if j.get("conclusion") == "skipped"
                             ),
+                            narrow=narrow_scope(own),
                         )
                     )
             if len(runs) < 100:

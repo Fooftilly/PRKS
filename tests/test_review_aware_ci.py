@@ -880,6 +880,70 @@ class AttemptSummaryTests(unittest.TestCase):
         self.assertEqual(full["estimated_saved_runner_minutes"], 30 - 2)
         self.assertEqual(rg.job_family("E2E (${{ matrix.shard }}/8)"), "E2E")
 
+    def test_a_narrow_scope_compares_with_narrow_runs(self):
+        later = NOW + dt.timedelta(minutes=60)
+        newer = {"run_id": 9, "head_sha": "b" * 40, "created": later, "gate": "off"}
+        jobs = frozenset(
+            {"Docker runtime startup and API smoke", "PostgreSQL Compose acceptance"}
+        )
+        tested = {"run_id": 5, "head_sha": "c" * 40, "pr": 8, "gate": "ran"}
+        full = self.attempt(
+            **tested,
+            conclusion="success",
+            minutes=30.0,
+            executed=frozenset({"Deployment scope", *jobs}),
+        )
+        narrow_pass = self.attempt(
+            run_id=6,
+            head_sha="d" * 40,
+            pr=8,
+            gate="ran",
+            conclusion="success",
+            minutes=2.5,
+            executed=frozenset({"Deployment scope"}),
+            skipped=jobs,
+            narrow=True,
+        )
+        held = self.attempt(skipped=jobs, narrow=True)
+        only_full = rg.summarize_attempts([held, full, self.attempt(**newer)])
+        self.assertIsNone(only_full["estimated_saved_runner_minutes"])
+        both = rg.summarize_attempts([held, full, narrow_pass, self.attempt(**newer)])
+        self.assertEqual(both["estimated_saved_runner_minutes"], 2.5 - 2)
+        wide = rg.summarize_attempts(
+            [self.attempt(skipped=jobs), full, narrow_pass, self.attempt(**newer)]
+        )
+        self.assertEqual(wide["estimated_saved_runner_minutes"], 30 - 2)
+        marked = _job("Deployment scope", "success", [_step(rg.SCOPE_STEP, "success")])
+        self.assertTrue(rg.narrow_scope([marked]))
+        unmarked = _job(
+            "Deployment scope", "success", [_step(rg.SCOPE_STEP, "skipped")]
+        )
+        self.assertFalse(rg.narrow_scope([unmarked]))
+
+    def test_the_scope_step_marks_the_scope_that_skips_the_scoped_jobs(self):
+        scoped = set()
+        for path in rg.GATED_WORKFLOWS:
+            jobs = _load(ROOT / path)["jobs"]
+            marks = {
+                key: " ".join(str(step.get("if", "")).split())
+                for key, job in jobs.items()
+                for step in job.get("steps", [])
+                if step.get("name") == rg.SCOPE_STEP
+            }
+            for job in jobs.values():
+                if rg.job_family(str(job.get("name"))) not in rg.SCOPED_JOBS:
+                    continue
+                scoped.add(rg.job_family(str(job.get("name"))))
+                condition = " ".join(str(job.get("if", "")).split())
+                self.assertEqual(len(marks), 1, path)
+                ((key, mark),) = marks.items()
+                self.assertIn(f"needs.{key}.outputs.", condition)
+                output = re.search(r"steps\.[\w-]+\.outputs\.(\w+)", mark)
+                self.assertIsNotNone(output, mark)
+                assert output is not None
+                self.assertIn(f"needs.{key}.outputs.{output.group(1)}", condition)
+        self.assertEqual(scoped, set(rg.SCOPED_JOBS))
+
     def test_one_packaged_mode_is_a_baseline(self):
         later = NOW + dt.timedelta(minutes=60)
         newer = {"run_id": 9, "head_sha": "b" * 40, "created": later, "gate": "off"}

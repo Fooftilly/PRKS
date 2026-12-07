@@ -114,6 +114,10 @@ jobs:
           echo "run=$run" >> "$GITHUB_OUTPUT"
           echo "Deployment validation runs: $run"
 
+      - name: Record a scope that skips expensive jobs
+        if: steps.scope.outputs.run != 'true'
+        run: echo "This change's scope skips the deployment jobs."
+
   runtime:
     name: Docker runtime startup and API smoke
     needs: [scope, review-gate]

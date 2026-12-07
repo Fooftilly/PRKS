@@ -97,6 +97,9 @@ jobs:
         uses: ./.github/actions/docs-scope
         with:
           scope: postgres
+      - name: Record a scope that skips expensive jobs
+        if: steps.docs-scope.outputs.docs_only == 'true'
+        run: echo "This change's scope skips the PostgreSQL helper shards."
 
 
   unit-api-contract:

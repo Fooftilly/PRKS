@@ -661,6 +661,23 @@ class CIReportTests(unittest.TestCase):
         with mock.patch.object(report, "_paged", side_effect=refuse_jobs), \
                 mock.patch.object(report, "CI_SAMPLE", 1):
             self.assertEqual(self._cost(gh, "e2e-gate.yml").counts, self._counts(passed=1, unread=1, flaky=1))
+
+        def refuse_sampled(client: Any, path: str, key: str) -> Any:
+            if path.startswith("actions/runs/3/jobs"):
+                raise report.ApiError(403, "GET", path)
+            return paged(client, path, key)
+
+        # The sampled run is unread: the report still ends, and no zero minutes stand in for it.
+        with mock.patch.object(report, "_paged", side_effect=refuse_sampled), \
+                mock.patch.object(report, "CI_SAMPLE", 1):
+            cost = self._cost(gh, "e2e-gate.yml")
+        self.assertEqual(cost.counts, self._counts(unread=1, deferred=1, flaky=1))
+        self.assertEqual((cost.measured_runs, cost.weekly_minutes), (0, 0.0))
+        with mock.patch.object(report, "_paged", side_effect=refuse_sampled), \
+                mock.patch.object(report, "CI_SAMPLE", 3):
+            cost = self._cost(gh, "e2e-gate.yml")
+        self.assertEqual(cost.measured_runs, 2)
+        self.assertAlmostEqual(cost.weekly_minutes, sum(cost.measured_minutes.values()) * 3 / 2)
         mixed = deferral + [_job(3, "failure", step="Decide E2E gate mode", name="E2E plan")]
         self.assertFalse(report.deferred_attempt(mixed, 1))
         self.assertFalse(report.deferred_attempt([], 1))
