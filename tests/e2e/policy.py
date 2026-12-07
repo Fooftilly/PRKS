@@ -1743,23 +1743,86 @@ def manifest_change_is_rebuilt_outputs(base, head, changed_paths) -> bool:
     return rebuilt
 
 
-def plan_packaged_e2e(changed_paths, *, force_full: bool = False, path_diffs=None, manifests=None) -> dict:
+FRONTEND_APP_PACKAGE = "frontend-app/package.json"
+FRONTEND_APP_LOCKFILE = "frontend-app/package-lock.json"
+# The recipe that turns frontend-app source into generated outputs. A change
+# here changes how every output is built, so the stamp exception never applies.
+FRONTEND_BUILD_RECIPE_PATHS = (
+    "frontend-app/scripts/**",
+    "frontend-app/vite.config.*",
+    "frontend-app/tsconfig*.json",
+    "scripts/build_frontend.py",
+    "tools/resolve-python3.mjs",
+)
+PACKAGED_PLAN_JSON_INPUTS = (DEPENDENCY_MANIFEST, FRONTEND_APP_PACKAGE, FRONTEND_APP_LOCKFILE)
+
+
+def _without(mapping, key):
+    return {k: v for k, v in mapping.items() if k != key}
+
+
+def npm_change_is_runtime_only(base_package, head_package, base_lock, head_lock) -> bool:
+    """True when frontend-app's npm files changed only runtime dependencies.
+
+    ``package.json`` MAY change only ``dependencies``. Every changed lockfile
+    package MUST be a runtime package on both sides (not ``dev`` or
+    ``devOptional``), and the root entry MAY change only ``dependencies``. A
+    build tool, a script or an override is part of the build recipe.
+    Missing or malformed files fail closed.
+    """
+    if not all(isinstance(doc, dict) for doc in (base_package, head_package, base_lock, head_lock)):
+        return False
+    if _without(base_package, "dependencies") != _without(head_package, "dependencies"):
+        return False
+    if _without(base_lock, "packages") != _without(head_lock, "packages"):
+        return False
+    old, new = base_lock.get("packages"), head_lock.get("packages")
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        return False
+    for name in set(old) | set(new):
+        before, after = old.get(name), new.get(name)
+        if before == after:
+            continue
+        if name == "":
+            if not (isinstance(before, dict) and isinstance(after, dict)
+                    and _without(before, "dependencies") == _without(after, "dependencies")):
+                return False
+            continue
+        for entry in (before, after):
+            if entry is not None and (not isinstance(entry, dict) or entry.get("dev") or entry.get("devOptional")):
+                return False
+    return True
+
+
+def plan_packaged_e2e(changed_paths, *, force_full: bool = False, path_diffs=None, contents=None) -> dict:
     """Full or smoke packaged run for one pull request (never skip: the path filter decides that).
 
     Smoke has no shard matrix: the workflow runs its ``packaged-smoke`` job.
     A ``frontend/sw.js`` diff that is only the generated ``DEPENDENCY_REVISION``
-    stamp is not a packaging change when ``manifests`` (base, head) show that
-    only rebuilt frontend-app outputs in this diff moved the manifest. The
-    required static analysis rebuilds those outputs and refuses any drift.
-    A missing diff or manifest fails closed to full.
+    stamp is not a packaging change when ``contents`` (path to the parsed base
+    and head JSON) shows that only rebuilt frontend-app outputs in this diff
+    moved the manifest, and the build recipe is unchanged: no
+    ``FRONTEND_BUILD_RECIPE_PATHS`` file and no npm change beyond runtime
+    dependencies. The required static analysis rebuilds those outputs and
+    refuses any drift. A missing diff or file fails closed to full.
     """
     paths = [_posix(path) for path in changed_paths]
     diffs = path_diffs or {}
-    base_manifest, head_manifest = manifests or (None, None)
+    pairs = contents or {}
+
+    def pair(path):
+        found = pairs.get(path)
+        return found if isinstance(found, tuple) and len(found) == 2 else (None, None)
+
+    npm_changed = FRONTEND_APP_PACKAGE in paths or FRONTEND_APP_LOCKFILE in paths
+    recipe_same = not any(
+        _path_matches(p, pattern) for p in paths for pattern in FRONTEND_BUILD_RECIPE_PATHS
+    ) and (not npm_changed or npm_change_is_runtime_only(*pair(FRONTEND_APP_PACKAGE), *pair(FRONTEND_APP_LOCKFILE)))
     stamp_explained = (
-        DEPENDENCY_MANIFEST in paths
+        recipe_same
+        and DEPENDENCY_MANIFEST in paths
         and sw_js_diff_is_dependency_revision_only(diffs.get("frontend/sw.js"))
-        and manifest_change_is_rebuilt_outputs(base_manifest, head_manifest, paths)
+        and manifest_change_is_rebuilt_outputs(*pair(DEPENDENCY_MANIFEST), paths)
     )
     risky = [
         p for p in paths
@@ -2151,19 +2214,21 @@ def service_worker_diff_for_plan(repo: Path, base: str | None) -> str | None:
         return None
 
 
-def dependency_manifests_for_plan(repo: Path, base: str | None):
-    """(base, head) dependency manifests for the packaged plan, or ``None``.
+def json_pair_for_plan(repo: Path, base: str | None, path: str):
+    """(base, head) parsed JSON of ``path`` for the packaged plan.
 
-    ``None`` when either side cannot be read or parsed. The planner then
-    refuses to treat a service worker stamp as generated.
+    A side that cannot be read or parsed is ``None``. The planner then fails
+    closed.
     """
     ref = base or "HEAD"
     try:
-        old = json.loads(_git_stdout(repo, ["show", "%s:%s" % (ref, DEPENDENCY_MANIFEST)],
-                                     "dependency manifest at %s" % ref))
-        new = json.loads((Path(repo) / DEPENDENCY_MANIFEST).read_text(encoding="utf-8"))
-    except (ChangeDiscoveryError, OSError, ValueError):
-        return None
+        old = json.loads(_git_stdout(repo, ["show", "%s:%s" % (ref, path)], "%s at %s" % (path, ref)))
+    except (ChangeDiscoveryError, ValueError):
+        old = None
+    try:
+        new = json.loads((Path(repo) / path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        new = None
     return old, new
 
 

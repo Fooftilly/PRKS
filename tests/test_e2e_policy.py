@@ -267,7 +267,7 @@ class PackagedGatePlanTests(unittest.TestCase):
             with self.subTest(label):
                 paths = ["frontend-app/src/x.ts", output, policy.DEPENDENCY_MANIFEST, "frontend/sw.js"]
                 plan = policy.plan_packaged_e2e(
-                    paths, path_diffs=stamp, manifests=(base, self._manifest(**{name: "1" * 64}))
+                    paths, path_diffs=stamp, contents={policy.DEPENDENCY_MANIFEST: (base, self._manifest(**{name: "1" * 64}))}
                 )
                 self.assertEqual(plan["mode"], "smoke")
                 self.assertIn("revision stamp", plan["reason"])
@@ -305,20 +305,83 @@ class PackagedGatePlanTests(unittest.TestCase):
             ("new runtime file", paths + ["frontend/js/extra.js"], stamp, (base, added)),
         ):
             with self.subTest(label):
-                plan = policy.plan_packaged_e2e(changed, path_diffs=diffs, manifests=manifests)
+                contents = None if manifests is None else {policy.DEPENDENCY_MANIFEST: manifests}
+                plan = policy.plan_packaged_e2e(changed, path_diffs=diffs, contents=contents)
                 self.assertEqual(plan["mode"], "full")
                 self.assertIn("frontend/sw.js", plan["reason"])
 
-    def test_the_planner_reads_both_dependency_manifests(self):
+    @staticmethod
+    def _npm(runtime=None, dev=None):
+        runtime = {"vue": "3.5.46", **(runtime or {})}
+        dev = {"vite": "8.0.0", **(dev or {})}
+        package = {"name": "prks-frontend-app", "dependencies": runtime, "devDependencies": dev}
+        lock = {"name": "prks-frontend-app", "lockfileVersion": 3, "packages": {
+            "": {"name": "prks-frontend-app", "dependencies": runtime, "devDependencies": dev},
+            **{"node_modules/" + n: {"version": v} for n, v in runtime.items()},
+            **{"node_modules/" + n: {"version": v, "dev": True} for n, v in dev.items()},
+        }}
+        return package, lock
+
+    def _rebuild(self, *extra, npm=None):
+        """The #1711 shape: a classic output rebuilt, its digest and the stamp, plus ``extra`` paths."""
+        paths = ["frontend-app/src/x.ts", "frontend/js/editor-recovery.js", policy.DEPENDENCY_MANIFEST,
+                 "frontend/sw.js", *extra]
+        contents = {policy.DEPENDENCY_MANIFEST: (
+            self._manifest(), self._manifest(**{"prks-editor-recovery": "1" * 64}))}
+        if npm is not None:
+            (base_package, base_lock), (head_package, head_lock) = npm
+            contents[policy.FRONTEND_APP_PACKAGE] = (base_package, head_package)
+            contents[policy.FRONTEND_APP_LOCKFILE] = (base_lock, head_lock)
+        stamp = {"frontend/sw.js": self._sw_diff(*self._STAMP)}
+        return policy.plan_packaged_e2e(paths, path_diffs=stamp, contents=contents)
+
+    def test_a_runtime_dependency_beside_a_rebuilt_output_stays_smoke(self):
+        npm = (self._npm(), self._npm(runtime={"idb": "8.0.3"}))
+        plan = self._rebuild(policy.FRONTEND_APP_PACKAGE, policy.FRONTEND_APP_LOCKFILE, npm=npm)
+        self.assertEqual(plan["mode"], "smoke")
+
+    def test_a_build_recipe_change_keeps_the_full_packaged_run(self):
+        # Commit d68b031 shape: the shared classic builder changed, one output
+        # was rebuilt, and only its digest and the stamp moved.
+        for recipe in (
+            "frontend-app/scripts/build-classic-script.mjs",
+            "frontend-app/scripts/build-editor-recovery.mjs",
+            "frontend-app/vite.config.ts",
+            "frontend-app/tsconfig.classic-sync.json",
+            "scripts/build_frontend.py",
+        ):
+            with self.subTest(recipe):
+                plan = self._rebuild(recipe)
+                self.assertEqual(plan["mode"], "full")
+                self.assertIn("frontend/sw.js", plan["reason"])
+        base_package, base_lock = self._npm()
+        bumped_package, bumped_lock = self._npm(dev={"vite": "8.1.0"})
+        script_package = {**base_package, "scripts": {"build": "node scripts/build.mjs"}}
+        transitive_lock = {**base_lock, "packages": {
+            **base_lock["packages"], "node_modules/rollup": {"version": "4.0.0", "dev": True}}}
+        for label, npm in (
+            ("build tool bump", ((base_package, base_lock), (bumped_package, bumped_lock))),
+            ("npm script", ((base_package, base_lock), (script_package, base_lock))),
+            ("transitive build tool", ((base_package, base_lock), (base_package, transitive_lock))),
+            ("unreadable lockfile", ((base_package, None), (base_package, base_lock))),
+        ):
+            with self.subTest(label):
+                plan = self._rebuild(policy.FRONTEND_APP_PACKAGE, policy.FRONTEND_APP_LOCKFILE, npm=npm)
+                self.assertEqual(plan["mode"], "full")
+        self.assertEqual(self._rebuild(policy.FRONTEND_APP_LOCKFILE)["mode"], "full",
+                         "an npm change with no contents to compare fails closed")
+
+    def test_the_planner_reads_its_json_inputs_from_git_and_the_tree(self):
         root = Path(_PROJECT_DIR)
-        pair = policy.dependency_manifests_for_plan(root, "HEAD")
-        if pair is None:
-            self.fail("the planner could not read the dependency manifests")
-        base, head = pair
-        current = json.loads((root / policy.DEPENDENCY_MANIFEST).read_text(encoding="utf-8"))
-        self.assertEqual(head, current)
-        self.assertIsInstance(base.get("dependencies"), list)
-        self.assertIsNone(policy.dependency_manifests_for_plan(root, "no-such-revision-for-the-plan"))
+        for path in policy.PACKAGED_PLAN_JSON_INPUTS:
+            with self.subTest(path):
+                base, head = policy.json_pair_for_plan(root, "HEAD", path)
+                self.assertEqual(head, json.loads((root / path).read_text(encoding="utf-8")))
+                self.assertIsInstance(base, dict)
+        self.assertEqual(
+            policy.json_pair_for_plan(root, "no-such-revision-for-the-plan", policy.DEPENDENCY_MANIFEST)[0],
+            None,
+        )
 
     def test_other_changes_run_only_the_smoke_job_and_force_wins(self):
         plan = policy.plan_packaged_e2e(["frontend/js/app.js", "backend/api/works.py"])
