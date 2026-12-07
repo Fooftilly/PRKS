@@ -6080,6 +6080,11 @@ export interface components {
         };
         /** @description ``PUT /api/projects/{id}/questions/order``: every question id of the Project, once each. */
         QuestionOrderRequest: {
+            /**
+             * Base Question Ids
+             * @description The order the client showed when it asked for the change. Another order is order_changed.
+             */
+            base_question_ids: string[];
             /** Question Ids */
             question_ids: string[];
         };
@@ -12832,7 +12837,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            409: components["responses"]["EpochChanged"];
+            /** @description The order changed in another place: it is neither the base order nor the new one. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             503: components["responses"]["UnavailableOrMaintenance"];

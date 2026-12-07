@@ -26,6 +26,7 @@ TOO_MANY = ("too_many_questions", "This Research Project has the maximum number 
 CHANGED_ELSEWHERE = ("revision_conflict",
                      "This question changed in another tab or on another device after you started editing.", 409)
 BAD_ORDER = ("invalid_order", "The order must list every question of the Research Project once.", 400)
+ORDER_CHANGED = ("order_changed", "The order of the questions changed in another place.", 409)
 
 _COLUMNS: LiteralString = """
 q.id, q.parent_question_id, q.kind, q.statement, q.notes, q.state, q.resolution, q.order_index, q.revision,
@@ -44,6 +45,7 @@ _ONE_SQL: LiteralString = (
 _PARENTS_SQL: LiteralString = """
 SELECT id, parent_question_id FROM prks.research_questions
 WHERE library_id = %(library_id)s AND project_id = %(project_id)s
+ORDER BY order_index, id COLLATE "C"
 """
 _COUNT_SQL: LiteralString = """
 SELECT count(*) AS n, COALESCE(max(order_index) + 1, 0) AS next_index FROM prks.research_questions
@@ -84,6 +86,10 @@ def one(scope: LibraryScope, project_id: str, question_id: str) -> Optional[dict
         return None
     found = scope.execute(_ONE_SQL, {"project_id": project_id, "question_id": question_id}).fetchone()
     return None if found is None else dict(found)
+
+
+def _is_id_list(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(i, str) for i in value)
 
 
 def _parents(scope: LibraryScope, project_id: str) -> dict[str, Optional[str]]:
@@ -144,13 +150,20 @@ def update(scope: LibraryScope, project_id: str, question_id: str, base_revision
     return projects.detail_or_refuse(scope, project_id)
 
 
-def reorder(scope: LibraryScope, project_id: str, question_ids: Any) -> dict[str, Any]:
-    """Put the Project's questions in the order given, which names each exactly once."""
-    if not isinstance(question_ids, list) or not all(isinstance(i, str) for i in question_ids):
+def reorder(scope: LibraryScope, project_id: str, question_ids: Any, base_question_ids: Any) -> dict[str, Any]:
+    """Put the Project's questions in the order given, which names each exactly once.
+
+    ``base_question_ids`` is the order the client showed. Another current
+    order is ``order_changed``, unless it already is the order given.
+    """
+    if not _is_id_list(question_ids) or not _is_id_list(base_question_ids):
         raise projects.refuse(BAD_ORDER)
     projects.lock(scope, project_id)
-    if len(set(question_ids)) != len(question_ids) or set(question_ids) != set(_parents(scope, project_id)):
+    current = list(_parents(scope, project_id))
+    if len(set(question_ids)) != len(question_ids) or set(question_ids) != set(current):
         raise projects.refuse(BAD_ORDER)
+    if current != question_ids and current != base_question_ids:
+        raise projects.refuse(ORDER_CHANGED)
     scope.execute(_ORDER_SQL, {"project_id": project_id, "ids": question_ids})
     return projects.detail_or_refuse(scope, project_id)
 

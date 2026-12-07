@@ -7,16 +7,21 @@ and merge. ``test_restore_round_trip`` carries them through a backup.
 
 from __future__ import annotations
 
-from typing import Any, Optional
+import contextvars
+import threading
+from typing import Any, Callable, Optional
+from unittest import mock
 
 from backend.domain.identity.authorization import AccessRefused
 from backend.domain.people import person_commands
+from backend.domain.people import merge as person_merge
 from backend.domain.people.merge import MergeRefused as PersonMergeRefused
 from backend.domain.projects import commands as project_commands
 from backend.domain.projects import rules
 from backend.domain.request_outcomes import RequestKeyReused
 from backend.domain.research import concept_commands, position_commands
 from backend.domain.works import work_commands
+from backend.domain.works import merge as work_merge
 from backend.domain.works.merge import MergeRefused as WorkMergeRefused
 from tests import acting_context as facade_context
 from tests import people_fixtures, works_fixtures
@@ -140,13 +145,19 @@ class QuestionTests(ProjectTestCase):
         self.refused(409, "revision_conflict", "PATCH", f"/api/projects/{pid}/questions/{q1['id']}",
                      {"base_revision": 0, "state": "deferred"})
 
+        shown = [q["id"] for q in self.ok("GET", f"/api/projects/{pid}")["questions"]]
         order = [gap["id"], q1["id"], q11["id"]]
-        detail = self.ok("PUT", f"/api/projects/{pid}/questions/order", {"question_ids": order})
+        move = {"question_ids": order, "base_question_ids": shown}
+        detail = self.ok("PUT", f"/api/projects/{pid}/questions/order", move)
         self.assertEqual([q["id"] for q in detail["questions"]], order)
+        self.assertEqual([q["id"] for q in self.ok("PUT", f"/api/projects/{pid}/questions/order", move)["questions"]],
+                         order)
+        self.refused(409, "order_changed", "PUT", f"/api/projects/{pid}/questions/order",
+                     {"question_ids": [q1["id"], gap["id"], q11["id"]], "base_question_ids": shown})
         self.refused(400, "invalid_order", "PUT", f"/api/projects/{pid}/questions/order",
-                     {"question_ids": order[:2]})
+                     {"question_ids": order[:2], "base_question_ids": order})
         self.refused(400, "invalid_order", "PUT", f"/api/projects/{pid}/questions/order",
-                     {"question_ids": [*order, order[0]]})
+                     {"question_ids": [*order, order[0]], "base_question_ids": order})
 
         # Moving to the top level, and refusing a cycle.
         detail = self.ok("PATCH", f"/api/projects/{pid}/questions/{q11['id']}",
@@ -353,6 +364,75 @@ class MergeTests(ProjectTestCase):
         self.assertEqual([l["target"]["id"] for l in self.ok("GET", f"/api/projects/{pid}")["links"]], [target])
 
 
+    def rekey_during_merge(self, target_type: str, source: str, target: str, merge_module: Any, step: str,
+                           confirm_merge: Callable[[], Callable[[], Any]]) -> str:
+        """Rekeys a target link into a twin of a source link after the merge command took its snapshot."""
+        pid = self.project()["id"]
+        q = self.question(pid, "Q")
+        self.link(pid, target_type, source, question_id=q["id"], role="supports", note="From the copy.")
+        detail = self.link(pid, target_type, target, question_id=q["id"], role="contrary", note="From the edition.")
+        edited_id = next(l["id"] for l in detail["links"] if l["target"]["id"] == target)
+        run_merge = confirm_merge()
+        snapshot_taken, edited = threading.Event(), threading.Event()
+        attempts: list[int] = []
+        merge_step = getattr(merge_module, step)
+
+        def paused(*args: Any, **kwargs: Any) -> Any:
+            attempts.append(len(attempts))
+            if len(attempts) == 1:
+                snapshot_taken.set()
+                edited.wait(30)
+            return merge_step(*args, **kwargs)
+
+        failure: list[BaseException] = []
+
+        def merge() -> None:
+            try:
+                run_merge()
+            except BaseException as error:  # noqa: BLE001 - reported by the test thread
+                failure.append(error)
+
+        with mock.patch.object(merge_module, step, paused):
+            thread = threading.Thread(target=contextvars.copy_context().run, args=(merge,))
+            thread.start()
+            try:
+                self.assertTrue(snapshot_taken.wait(30), failure)
+                project_commands.update_link(self.db, self.ctx, pid, edited_id, {"role": "supports"})
+            finally:
+                edited.set()
+                thread.join(60)
+        self.assertEqual(len(attempts), 2, "the first attempt must fail with 40001 and be retried")
+        self.assertEqual(failure, [])
+        return pid
+
+    def test_a_work_merge_retries_when_a_link_edit_makes_a_twin_after_its_snapshot(self) -> None:
+        source, target = self.work("Source"), self.work("Target")
+
+        def merge() -> Any:
+            preview = work_commands.merge_preview(self.db, self.ctx, source, target)
+            return lambda: work_commands.merge_works(
+                self.db, self.ctx, source, target, preview["plan_token"], {name: "target" for name in preview["choices"]},
+                test_key("POST /api/works/{work_id}/merge"))
+
+        pid = self.rekey_during_merge("work", source, target, work_merge, "merge", merge)
+        links = self.ok("GET", f"/api/projects/{pid}")["links"]
+        self.assertEqual([(l["target"]["id"], l["role"], l["note"]) for l in links],
+                         [(target, "supports", "From the edition.\n\n---\n\nFrom the copy.")])
+
+    def test_a_person_merge_retries_when_a_link_edit_makes_a_twin_after_its_snapshot(self) -> None:
+        source, target = self.person("A.", "Smith"), self.person("Adam", "Smith")
+
+        def merge() -> Any:
+            preview = person_commands.merge_preview(self.db, self.ctx, source, target)
+            return lambda: person_commands.merge_persons(
+                self.db, self.ctx, source, target, preview["plan_token"], test_key("POST /api/persons/{person_id}/merge"))
+
+        pid = self.rekey_during_merge("person", source, target, person_merge, "apply", merge)
+        links = self.ok("GET", f"/api/projects/{pid}")["links"]
+        self.assertEqual([(l["target"]["id"], l["role"], l["note"]) for l in links],
+                         [(target, "supports", "From the edition.\n\n---\n\nFrom the copy.")])
+
+
 class IsolationTests(ProjectTestCase):
     def test_another_library_sees_and_changes_nothing(self) -> None:
         pid = self.project()["id"]
@@ -370,7 +450,7 @@ class IsolationTests(ProjectTestCase):
             self.assertEqual(self.call("DELETE", f"/api/projects/{pid}/questions/{qid}")[0], 404)
             self.assertEqual(self.call("PATCH", f"/api/projects/{pid}/questions/{qid}",
                                        {"base_revision": 0, "statement": "X"})[0], 404)
-            self.assertEqual(self.call("PUT", f"/api/projects/{pid}/questions/order", {"question_ids": [qid]})[0], 404)
+            self.assertEqual(self.call("PUT", f"/api/projects/{pid}/questions/order", {"question_ids": [qid], "base_question_ids": [qid]})[0], 404)
             self.assertEqual(self.call("POST", f"/api/projects/{pid}/links",
                                        {"target": {"type": "concept", "id": "C-" + "0" * 32}})[0], 404)
             self.assertEqual(self.call("PATCH", f"/api/projects/{pid}/links/{lid}", {"note": "X"})[0], 404)
