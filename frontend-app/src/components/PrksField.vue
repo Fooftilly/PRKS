@@ -13,6 +13,8 @@ const props = defineProps<{
   /** Present (including '') reserves the live error node. Omit when the field has no error region. */
   error?: string | null
   help?: string
+  /** Ids of notes outside the field that also describe the control. */
+  alsoDescribedBy?: string
 }>()
 
 const controlHost = ref<HTMLElement | null>(null)
@@ -21,7 +23,7 @@ const labelledBy = computed(() => `${props.forId}-label`)
 const helpId = computed(() => (props.help ? `${props.forId}-help` : ''))
 const errorId = computed(() => (props.error != null ? `${props.forId}-error` : ''))
 const describedBy = computed(() => {
-  const ids = [helpId.value, errorId.value].filter(Boolean)
+  const ids = [helpId.value, props.alsoDescribedBy, errorId.value].filter(Boolean)
   return ids.length ? ids.join(' ') : undefined
 })
 

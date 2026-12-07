@@ -216,3 +216,8 @@ export function projectEditorDomId(kind: string): string {
   editorSeq += 1
   return `prks-project-${kind}-${editorSeq}`
 }
+
+/** The id of a field's "saved in another place" note while it shows. */
+export function elsewhereNoteId(forId: string, value: unknown): string | undefined {
+  return value === undefined ? undefined : `${forId}-elsewhere`
+}

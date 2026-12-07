@@ -648,7 +648,7 @@ interface PrksClassicGlobals {
   /** Published by `offline-runtime.js`: repairs the cache after a committed merge, durably until it succeeds. */
   prksOfflineSettleMergedWork?: (result: { work_id: string, target_work_id: string }) => Promise<boolean>
   prksOfflineSettleMergedPerson?: (result: { person_id: string, target_person_id: string }) => Promise<boolean>
-  prksOfflineOnMergedElsewhere?: (listener: () => void) => void
+  prksOfflineOnMergeLearned?: (listener: () => void) => void
   prksOfflineBeginMerge?: (attempt: MergeAttempt) => Promise<boolean>
   prksOfflineAbandonMerge?: (attempt: MergeAttempt) => Promise<void>
   prksOfflineCommitMerge?: (attempt: MergeAttempt) => Promise<boolean>

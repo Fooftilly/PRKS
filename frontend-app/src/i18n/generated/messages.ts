@@ -1416,6 +1416,7 @@ export interface MessageParams {
   'personMerge.merging': never
   'personMerge.noName': never
   'personMerge.offlineCopy': never
+  'personMerge.openProject': never
   'personMerge.quoted': { value: string | number }
   'personMerge.reading': never
   'personMerge.refusal.closed': never
@@ -1628,6 +1629,7 @@ export interface MessageParams {
   'projects.detail.title': never
   'projects.edit.clearedElsewhere': never
   'projects.edit.savedElsewhere': { value: string | number }
+  'projects.edit.textRequired': never
   'projects.error.conflict': never
   'projects.error.create': never
   'projects.error.delete': never
@@ -2807,6 +2809,7 @@ export interface MessageParams {
   'workMerge.none': never
   'workMerge.notesOf': { title: string | number }
   'workMerge.offlineCopy': never
+  'workMerge.openProject': never
   'workMerge.quoted': { value: string | number }
   'workMerge.reading': never
   'workMerge.refusal.blocked': never

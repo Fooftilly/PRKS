@@ -93,6 +93,8 @@ export interface MergeRefusalDetail {
   /** WORK_MERGED: the id merged away, and the Work at the end of its chain. */
   work_id: string | null
   target_work_id: string | null
+  /** MERGE_LINK_NOTE_TOO_LONG: the Research Project with the notes to shorten. */
+  project_id: string | null
 }
 
 const PREVIEW_ERROR = 'PRKS answered the merge preview in an unexpected shape.'
@@ -249,6 +251,7 @@ export function readMergeRefusal(payload: unknown): MergeRefusalDetail {
     choices: Array.isArray(body.choices) ? body.choices.filter((entry): entry is string => typeof entry === 'string') : [],
     work_id: typeof body.work_id === 'string' ? body.work_id : null,
     target_work_id: typeof body.target_work_id === 'string' ? body.target_work_id : null,
+    project_id: typeof body.project_id === 'string' ? body.project_id : null,
   }
 }
 
@@ -256,7 +259,7 @@ export function readMergeRefusal(payload: unknown): MergeRefusalDetail {
 export function mergeRefusal(error: unknown): MergeRefusalDetail {
   return error instanceof PrksApiError && error.detail
     ? error.detail as MergeRefusalDetail
-    : { plan_token: null, choices: [], work_id: null, target_work_id: null }
+    : { plan_token: null, choices: [], work_id: null, target_work_id: null, project_id: null }
 }
 
 function postOnce(path: string, body: unknown, requestKey?: string): Promise<unknown> {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { refreshProjects } from '../projects/records'
+import { projectHref } from '../projects/view'
 /**
  * Merge this Person into another (#807). ModalHost renders it as the body of
  * the `#person-merge-modal` ModalDialog; the Person profile's `Merge into…`
@@ -11,7 +12,7 @@ import { refreshProjects } from '../projects/records'
  */
 import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
@@ -63,6 +64,9 @@ const people = ref<PersonMergeRow[]>([])
 const preview = ref<PersonMergePreview | null>(null)
 const error = ref('')
 const notice = ref('')
+/** The Research Project whose link notes refused the merge, while its error shows. */
+const blockingProject = ref<{ id: string, tabId?: string } | null>(null)
+watch(error, () => (blockingProject.value = null), { flush: 'sync' })
 const loading = ref(false)
 const busy = ref(false)
 const peopleFailed = ref(false)
@@ -204,6 +208,9 @@ async function onMerge(): Promise<void> {
       await loadPreview(plan.target.id, true)
     } else {
       error.value = mergeRefusalMessage(code)
+      if (code === 'MERGE_LINK_NOTE_TOO_LONG' && refused.project_id) {
+        blockingProject.value = { id: refused.project_id, ...(owner?.tabId ? { tabId: owner.tabId } : {}) }
+      }
     }
   } finally {
     // A merge re-points Research Project links and can join their notes.
@@ -285,6 +292,13 @@ useDialogLifecycle({
   dismissInnerLayer: () => targets.close(),
 })
 
+function openBlockingProject(): void {
+  const project = blockingProject.value
+  if (!project) return
+  runtime().closeModals?.()
+  runtime().prksNavigate?.(projectHref(project.id), project.tabId ? { tabId: project.tabId } : {})
+}
+
 defineExpose({ openFor, prepare, loadPreview })
 </script>
 
@@ -360,6 +374,13 @@ defineExpose({ openFor, prepare, loadPreview })
       :class="{ hidden: !error }"
       role="alert"
     >{{ error }}</p>
+    <PrksButton
+      v-if="error && blockingProject"
+      variant="secondary"
+      size="sm"
+      data-prks-role="person-merge-open-project"
+      @click="openBlockingProject"
+    >{{ t('personMerge.openProject') }}</PrksButton>
     <PrksButton
       id="person-merge-confirm-btn"
       variant="danger"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, reactive, toRefs, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, reactive, ref, toRefs, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -12,6 +12,7 @@ import ProjectSavedElsewhere from './ProjectSavedElsewhere.vue'
 import {
   changedFields,
   clashedFields,
+  elsewhereNoteId,
   evidenceGroups,
   projectEditorDomId,
   questionKindLabel,
@@ -80,12 +81,13 @@ function rebase(): void {
   draft.value = rebasedDraft(draft.value, opened, current)
   base.value = props.node.question
 }
-// The refresh after a conflict can reach this prop after Save returns.
+// A conflict's refresh can land before or after Save returns, and can remount this question elsewhere.
 watch(
-  () => props.node.question.revision,
+  [() => props.node.question.revision, () => status.value?.kind],
   () => {
-    if (open.value && status.value?.kind === 'conflict') rebase()
+    if (open.value && status.value?.kind === 'conflict' && base.value.revision !== props.node.question.revision) rebase()
   },
+  { immediate: true },
 )
 
 function groupLabel(role: string): string {
@@ -106,6 +108,14 @@ async function act(run: (ops: NonNullable<typeof editing>) => Promise<EditOutcom
   return !status.value
 }
 
+const statementError = ref<string | null>(null)
+watch(
+  () => draft.value.statement.trim(),
+  (statement) => {
+    if (statement) statementError.value = null
+  },
+)
+
 function startEdit(): void {
   base.value = props.node.question
   draft.value = blankDraft()
@@ -116,7 +126,11 @@ function startEdit(): void {
 
 async function save(): Promise<void> {
   const statement = draft.value.statement.trim()
-  if (!statement) return
+  if (!statement) {
+    statementError.value = t('projects.edit.textRequired')
+    document.getElementById(`${formId}-statement`)?.focus()
+    return
+  }
   const changes = changedFields({ ...draft.value, statement }, fieldsOf(base.value))
   if (Object.keys(changes).length === 0) {
     open.value = false
@@ -124,7 +138,6 @@ async function save(): Promise<void> {
   }
   const saved = await act((ops) => ops.saveQuestion(base.value, changes))
   if (saved) open.value = false
-  else if (status.value?.kind === 'conflict') rebase()
 }
 </script>
 
@@ -198,8 +211,10 @@ async function save(): Promise<void> {
     <form v-else class="prks-project-form" @submit.prevent="save">
       <PrksField
         v-slot="{ labelledBy, describedBy }"
+        :also-described-by="elsewhereNoteId(`${formId}-statement`, elsewhere.statement)"
         :label="isProblem ? t('projects.question.claim') : t('projects.question.statement')"
         :for-id="`${formId}-statement`"
+        :error="statementError"
       >
         <input
           :id="`${formId}-statement`"
@@ -214,8 +229,13 @@ async function save(): Promise<void> {
           :aria-describedby="describedBy"
         >
       </PrksField>
-      <ProjectSavedElsewhere field="statement" :value="elsewhere.statement" />
-      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('projects.question.state')" :for-id="`${formId}-state`">
+      <ProjectSavedElsewhere :for-id="`${formId}-statement`" field="statement" :value="elsewhere.statement" />
+      <PrksField
+        v-slot="{ labelledBy, describedBy }"
+        :also-described-by="elsewhereNoteId(`${formId}-state`, elsewhere.state)"
+        :label="t('projects.question.state')"
+        :for-id="`${formId}-state`"
+      >
         <select
           :id="`${formId}-state`"
           v-model="draft.state"
@@ -227,8 +247,13 @@ async function save(): Promise<void> {
           <option v-for="state in QUESTION_STATES" :key="state" :value="state">{{ questionStateLabel(state) }}</option>
         </select>
       </PrksField>
-      <ProjectSavedElsewhere field="state" :value="elsewhere.state && questionStateLabel(elsewhere.state)" />
-      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('projects.question.notes')" :for-id="`${formId}-notes`">
+      <ProjectSavedElsewhere :for-id="`${formId}-state`" field="state" :value="elsewhere.state && questionStateLabel(elsewhere.state)" />
+      <PrksField
+        v-slot="{ labelledBy, describedBy }"
+        :also-described-by="elsewhereNoteId(`${formId}-notes`, elsewhere.notes)"
+        :label="t('projects.question.notes')"
+        :for-id="`${formId}-notes`"
+      >
         <textarea
           :id="`${formId}-notes`"
           v-model="draft.notes"
@@ -239,9 +264,10 @@ async function save(): Promise<void> {
           :aria-describedby="describedBy"
         ></textarea>
       </PrksField>
-      <ProjectSavedElsewhere field="notes" :value="elsewhere.notes" />
+      <ProjectSavedElsewhere :for-id="`${formId}-notes`" field="notes" :value="elsewhere.notes" />
       <PrksField
         v-slot="{ labelledBy, describedBy }"
+        :also-described-by="elsewhereNoteId(`${formId}-resolution`, elsewhere.resolution)"
         :label="t('projects.question.resolution')"
         :for-id="`${formId}-resolution`"
         :help="t('projects.question.resolutionHelp')"
@@ -256,7 +282,7 @@ async function save(): Promise<void> {
           :aria-describedby="describedBy"
         ></textarea>
       </PrksField>
-      <ProjectSavedElsewhere field="resolution" :value="elsewhere.resolution" />
+      <ProjectSavedElsewhere :for-id="`${formId}-resolution`" field="resolution" :value="elsewhere.resolution" />
       <div class="prks-project-form__actions">
         <PrksButton type="submit" variant="primary" size="sm" :busy="busy" :busy-label="t('common.status.saving')">
           {{ t('common.action.save') }}

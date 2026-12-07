@@ -1,5 +1,5 @@
 import { nextTick } from 'vue'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { prksQueryClient, resetPrksQueryClientForTests } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
 import { dismissRouteSurface, resetRouteSurfaceForTests } from '../../route-surface/lifecycle'
@@ -29,7 +29,9 @@ afterEach(() => {
   delete window.fetchWorks
   delete window.prksConfirmUnsavedRouteLeave
   delete window.prksSync
-  delete window.prksOfflineOnMergedElsewhere
+  delete window.prksOfflineOnMergeLearned
+  delete window.prksOfflineRuntimeState
+  delete window.prksOfflineRuntimeSubscribe
 })
 
 async function flush(): Promise<void> {
@@ -166,6 +168,53 @@ describe('Research Projects session', () => {
     expect(JSON.parse(String(create?.init.body))).toEqual({ title: 'New one' })
     expect(new Headers(create?.init.headers).get('PRKS-Request-Key')).toBeTruthy()
     expect(window.prksNavigate).toHaveBeenCalledWith('#/projects/RP-2', { tabId: 'tab-1' })
+  })
+
+  it('shows the connection-required view while the open index is offline', async () => {
+    fakeServer({ 'GET /api/projects': () => ({ status: 200, body: [] }) })
+    let state = 'online'
+    const listeners: ((next: string) => void)[] = []
+    window.prksOfflineRuntimeState = () => state
+    window.prksOfflineRuntimeSubscribe = (listener) => {
+      listeners.push(listener)
+      return () => listeners.splice(listeners.indexOf(listener), 1)
+    }
+    const el = host()
+    const tab = owner('projects')
+    presentProjectsIndex({ owner: tab, host: el, generation: 1 })
+    await flush()
+    expect(el.querySelector('#prks-project-new')).not.toBeNull()
+
+    state = 'offline'
+    listeners.forEach((listener) => listener(state))
+    await flush()
+    expect(el.querySelector('[data-prks-role="offline-unavailable"]')).not.toBeNull()
+    expect(el.querySelector('#prks-project-new')).toBeNull()
+    expect(el.querySelector('#prks-project-new-empty')).toBeNull()
+
+    state = 'online'
+    listeners.forEach((listener) => listener(state))
+    await flush()
+    expect(el.querySelector('[data-prks-role="offline-unavailable"]')).toBeNull()
+    expect(el.querySelector('#prks-project-new')).not.toBeNull()
+    dismissRouteSurface(tab)
+    expect(listeners).toEqual([])
+  })
+
+  it('does not present a detail request without a Project id', async () => {
+    fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: detail(4) }) })
+    registerProjectsBridge(window)
+    for (const projectId of [undefined, '', '  ']) {
+      const el = host()
+      expect(window.prksVuePresentRoute?.({ feature: 'project-detail', owner: owner('project-detail'), host: el, projectId, generation: 1 }))
+        .toBe(false)
+      expect(el.querySelector('[data-prks-project-detail-view]')).toBeNull()
+    }
+    const el = host()
+    expect(window.prksVuePresentRoute?.({ feature: 'project-detail', owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 }))
+      .toBe(true)
+    await flush()
+    expect(el.querySelector('.prks-page-title')?.textContent).toContain('Late style')
   })
 
   it('sends nothing when the offline runtime refuses the write', async () => {
@@ -388,7 +437,114 @@ describe('Research Projects session', () => {
     await flush()
 
     expect((item().querySelector('textarea') as HTMLTextAreaElement).value).toBe('My reading.')
-    expect(item().querySelector('[data-prks-elsewhere="note"]')?.textContent).toContain('Their reading.')
+    const shown = item().querySelector('[data-prks-elsewhere="note"]') as HTMLElement
+    expect(shown.textContent).toContain('Their reading.')
+    const described = item().querySelector('textarea')!.getAttribute('aria-describedby')!.split(' ')
+    expect(described).toContain(shown.id)
+    expect(described.length).toBe(2)
+  })
+
+  it('saves on the refreshed revision after a conflict moves the link to another role', async () => {
+    let served = detail(4)
+    const link = () => served.links[0]
+    let patches = 0
+    const requests = fakeServer({
+      'GET /api/projects/RP-1': () => ({ status: 200, body: served }),
+      'PATCH /api/projects/RP-1/links/RL-1': () =>
+        ++patches === 1
+          ? { status: 409, body: { error: 'Changed.', code: 'revision_conflict' } }
+          : { status: 200, body: served },
+    })
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    const item = () => el.querySelector('[data-prks-project-link="RL-1"]') as HTMLElement
+    const group = () => item().closest('[data-prks-evidence]')?.getAttribute('data-prks-evidence')
+    expect(group()).toBe('contrary')
+    ;([...item().querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Edit') as HTMLButtonElement).click()
+    await flush()
+    served = { ...served, links: [{ ...link(), role: 'supports', revision: 1 }] }
+    const note = item().querySelector('textarea') as HTMLTextAreaElement
+    note.value = 'My reading.'
+    note.dispatchEvent(new Event('input'))
+    item().querySelector('form')!.dispatchEvent(new Event('submit'))
+    await flush()
+    expect(group()).toBe('supports')
+    expect((item().querySelector('textarea') as HTMLTextAreaElement).value).toBe('My reading.')
+    item().querySelector('form')!.dispatchEvent(new Event('submit'))
+    await flush()
+
+    const sent = requests.filter((r) => r.key === 'PATCH /api/projects/RP-1/links/RL-1').map((r) => JSON.parse(String(r.init.body)))
+    expect(sent.map((body) => body.base_revision)).toEqual([0, 1])
+    expect(sent[1].note).toBe('My reading.')
+  })
+
+  it('names a linked Person who has no name', async () => {
+    const base = detail(4)
+    const served = {
+      ...base,
+      links: [{
+        ...base.links[0], question_id: null, role: 'related', locator: '',
+        target: { type: 'person', id: 'P-1', label: '', kind: null, project_id: null, project_title: null },
+      }],
+    }
+    fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: served }) })
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+
+    expect(el.querySelector('[data-prks-project-link="RL-1"] .prks-project-link__title')?.textContent).toBe('Unnamed person')
+  })
+
+  it('tells why a title or question of spaces only is not saved', async () => {
+    const requests = fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: detail(4) }) })
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    ;(el.querySelector('#prks-project-overview-edit') as HTMLButtonElement).click()
+    await flush()
+    const title = el.querySelector('[data-project-editor=overview] [data-field=title]') as HTMLInputElement
+    title.value = '   '
+    title.dispatchEvent(new Event('input'))
+    ;(el.querySelector('[data-project-editor=overview]') as HTMLFormElement).dispatchEvent(new Event('submit'))
+    await flush()
+    expect(title.closest('.prks-field')?.querySelector('.prks-field__error')?.textContent).toContain('Spaces only')
+    expect(document.activeElement).toBe(title)
+    title.value = 'Later'
+    title.dispatchEvent(new Event('input'))
+    await flush()
+    expect(title.closest('.prks-field')?.querySelector('.prks-field__error')).toBeNull()
+
+    const question = el.querySelector('[data-prks-project-question="RQ-1"]') as HTMLElement
+    ;([...question.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Edit') as HTMLButtonElement).click()
+    await flush()
+    const statement = question.querySelector('input.prks-input') as HTMLInputElement
+    statement.value = ' '
+    statement.dispatchEvent(new Event('input'))
+    question.querySelector('form')!.dispatchEvent(new Event('submit'))
+    await flush()
+    expect(statement.closest('.prks-field')?.querySelector('.prks-field__error')?.textContent).toContain('Spaces only')
+    expect(requests.filter((r) => r.key.startsWith('PATCH'))).toEqual([])
+  })
+
+  it('invalidates Projects only after their reads are cancelled', async () => {
+    const client = prksQueryClient()
+    let cancelled!: () => void
+    const cancel = vi.spyOn(client, 'cancelQueries').mockImplementation(
+      () => new Promise<void>((resolve) => (cancelled = resolve)),
+    )
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    onTestFinished(() => {
+      cancel.mockRestore()
+      invalidate.mockRestore()
+    })
+    const refreshed = refreshProjects(client)
+    await flush()
+    expect(cancel).toHaveBeenCalledWith({ queryKey: prksQueryKeys.projects.all() })
+    expect(invalidate).not.toHaveBeenCalled()
+    cancelled()
+    await refreshed
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: prksQueryKeys.projects.all() })
   })
 
   it('does not let a title read sent before a write paint the old copy', async () => {
@@ -558,18 +714,22 @@ describe('Research Projects session', () => {
     const moveDown = () =>
       (el.querySelector('[data-prks-project-question="RQ-1"] [aria-label="Move down"]') as HTMLButtonElement).click()
 
-    // The slow read answers after the move settles and before the write's invalidation can cancel it.
+    // The slow read lands after the move settles and before the write's refresh can cancel it.
     const client = prksQueryClient()
-    const invalidate = client.invalidateQueries.bind(client)
-    vi.spyOn(client, 'invalidateQueries').mockImplementationOnce(async (...args) => {
+    const cancel = client.cancelQueries.bind(client)
+    let landed = false
+    const spy = vi.spyOn(client, 'cancelQueries').mockImplementationOnce(async (...args) => {
       slowReads[0]()
       for (let i = 0; i < 3; i += 1) await flush()
-      return invalidate(...args)
+      landed = client.getQueryState(prksQueryKeys.projects.detail('RP-1'))?.fetchStatus === 'idle'
+      return cancel(...args)
     })
+    onTestFinished(() => spy.mockRestore())
 
     moveDown()
     for (let i = 0; i < 6; i += 1) await flush()
     expect(moves).toBe(1)
+    expect(landed).toBe(true)
     expect(el.querySelector('[data-prks-project-refresh-error]')).not.toBeNull()
     moveDown()
     await flush()
@@ -843,11 +1003,11 @@ describe('Research Projects session', () => {
     let served = detail(4)
     const requests = fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: served }) })
     let merged: () => void = () => {}
-    window.prksOfflineOnMergedElsewhere = vi.fn((listener: () => void) => { merged = listener })
+    window.prksOfflineOnMergeLearned = vi.fn((listener: () => void) => { merged = listener })
     const el = host()
     presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
     await flush()
-    expect(window.prksOfflineOnMergedElsewhere).toHaveBeenCalledTimes(1)
+    expect(window.prksOfflineOnMergeLearned).toHaveBeenCalledTimes(1)
     const reads = () => requests.filter((request) => request.key === 'GET /api/projects/RP-1').length
     const before = reads()
 
@@ -872,7 +1032,7 @@ describe('Research Projects session', () => {
       return new Response(JSON.stringify(body), { status: 200 })
     }))
     let merged: () => void = () => {}
-    window.prksOfflineOnMergedElsewhere = vi.fn((listener: () => void) => { merged = listener })
+    window.prksOfflineOnMergeLearned = vi.fn((listener: () => void) => { merged = listener })
     registerProjectsBridge(window)
     const title = window.prksReadProjectTitle?.('RP-1')
     await flush()

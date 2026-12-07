@@ -75,7 +75,8 @@ one. When the moved link has a note the kept link does not have, the kept
 link gets it: appended to its own note, or as its note when it has none. An
 equal note is not repeated. A merge whose
 joined note would pass the note limit is refused
-(`MERGE_LINK_NOTE_TOO_LONG`). The merge preview's token covers the revision
+(`MERGE_LINK_NOTE_TOO_LONG`). The refusal names the Project (`project_id`)
+and the two links (`link_ids`) whose notes would join. The merge preview's token covers the revision
 of each moved link and of the kept link it collapses into, so an edit of
 either after the preview refuses the merge (`MERGE_PLAN_CHANGED`). Deleting a Project deletes its questions and
 links, never a record.

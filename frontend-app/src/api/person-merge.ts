@@ -51,6 +51,8 @@ export interface PersonMergeRefusal {
   /** PERSON_MERGED: the id merged away, and the Person at the end of its chain. */
   person_id: string | null
   target_person_id: string | null
+  /** MERGE_LINK_NOTE_TOO_LONG: the Research Project with the notes to shorten. */
+  project_id: string | null
 }
 
 const PREVIEW_ERROR = 'PRKS answered the merge preview in an unexpected shape.'
@@ -144,6 +146,7 @@ export function readPersonMergeRefusal(payload: unknown): PersonMergeRefusal {
     plan_token: typeof body.plan_token === 'string' ? body.plan_token : null,
     person_id: typeof body.person_id === 'string' ? body.person_id : null,
     target_person_id: typeof body.target_person_id === 'string' ? body.target_person_id : null,
+    project_id: typeof body.project_id === 'string' ? body.project_id : null,
   }
 }
 
@@ -151,7 +154,7 @@ export function readPersonMergeRefusal(payload: unknown): PersonMergeRefusal {
 export function personMergeRefusal(error: unknown): PersonMergeRefusal {
   return error instanceof PrksApiError && error.detail
     ? error.detail as PersonMergeRefusal
-    : { plan_token: null, person_id: null, target_person_id: null }
+    : { plan_token: null, person_id: null, target_person_id: null, project_id: null }
 }
 
 function postOnce(path: string, body: unknown, requestKey?: string): Promise<unknown> {

@@ -351,8 +351,8 @@ def apply(scope: LibraryScope, source_id: str, target_id: str, plan_token: str,
     current = token(found)
     if plan_token != current:
         raise MergeRefused(409, {"code": "MERGE_PLAN_CHANGED", **pair, "plan_token": current})
-    if found.project_links and not project_links.notes_fit(scope, "person_id", source_id, target_id):
-        raise MergeRefused(400, {"code": "MERGE_LINK_NOTE_TOO_LONG", **pair})
+    if found.project_links and (long := project_links.long_note(scope, "person_id", source_id, target_id)):
+        raise MergeRefused(400, {"code": "MERGE_LINK_NOTE_TOO_LONG", **pair, **long})
     _write(scope, found)
     return {**pair, "credits_moved": len(found.credits_moved)}
 

@@ -64,7 +64,7 @@ describe('Person merge client', () => {
     }), { status: 409 }))
     const failure = await mergePerson(SOURCE, TARGET, 'a'.repeat(64), ATTEMPT).catch((error: unknown) => error)
     expect(failure).toMatchObject({ code: 'PERSON_MERGED', status: 409 })
-    expect(personMergeRefusal(failure)).toEqual({ plan_token: null, person_id: SOURCE, target_person_id: TARGET })
+    expect(personMergeRefusal(failure)).toEqual({ plan_token: null, person_id: SOURCE, target_person_id: TARGET, project_id: null })
   })
 
   it('waits for every write accepted before it', async () => {

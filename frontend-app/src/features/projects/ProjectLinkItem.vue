@@ -8,7 +8,16 @@ import { t } from '../../i18n'
 import { LINK_ROLES, type LinkFields, type LinkRole, type ProjectLink } from '../../api/projects'
 import { projectEditingKey } from './editing'
 import ProjectSavedElsewhere from './ProjectSavedElsewhere.vue'
-import { changedFields, clashedFields, linkRoleLabel, linkTargetHref, projectEditorDomId, rebasedDraft, targetTypeLabel } from './view'
+import {
+  changedFields,
+  clashedFields,
+  elsewhereNoteId,
+  linkRoleLabel,
+  linkTargetHref,
+  projectEditorDomId,
+  rebasedDraft,
+  targetTypeLabel,
+} from './view'
 
 const props = defineProps<{
   link: ProjectLink
@@ -50,15 +59,19 @@ function rebase(): void {
   draft.value = rebasedDraft(draft.value, opened, current)
   base.value = props.link
 }
-// The refresh after a conflict can reach this prop after Save returns.
+// A conflict's refresh can land before or after Save returns, and can remount this link in another role group.
 watch(
-  () => props.link.revision,
+  [() => props.link.revision, () => status.value?.kind],
   () => {
-    if (open.value && status.value?.kind === 'conflict') rebase()
+    if (open.value && status.value?.kind === 'conflict' && base.value.revision !== props.link.revision) rebase()
   },
+  { immediate: true },
 )
 
 const href = computed(() => linkTargetHref(props.link))
+const label = computed(
+  () => props.link.target.label || t(props.link.target.type === 'person' ? 'common.unnamedPerson' : 'common.untitled'),
+)
 const formId = projectEditorDomId('link')
 const kindLine = computed(() => {
   const parts = [targetTypeLabel(props.link.target.type)]
@@ -98,7 +111,6 @@ async function save(): Promise<void> {
     busy.value = false
     saving.value = false
   }
-  if (status.value?.kind === 'conflict') rebase()
   if (!status.value) open.value = false
 }
 
@@ -113,8 +125,8 @@ async function remove(): Promise<void> {
 <template>
   <li class="prks-project-link" :data-prks-project-link="link.id">
     <div class="prks-project-link__head">
-      <a v-if="href" class="prks-project-link__title" :href="href">{{ link.target.label }}</a>
-      <span v-else class="prks-project-link__title">{{ link.target.label }}</span>
+      <a v-if="href" class="prks-project-link__title" :href="href">{{ label }}</a>
+      <span v-else class="prks-project-link__title">{{ label }}</span>
       <span class="prks-project-link__kind">{{ kindLine }}</span>
       <span class="prks-project-link__actions">
         <PrksButton v-if="!open" variant="ghost" size="sm" :disabled="busy" @click="startEdit">
@@ -137,6 +149,7 @@ async function remove(): Promise<void> {
       <PrksField
         v-if="onQuestion"
         v-slot="{ labelledBy, describedBy }"
+        :also-described-by="elsewhereNoteId(`${formId}-role`, elsewhere.role)"
         :label="t('projects.link.role')"
         :for-id="`${formId}-role`"
       >
@@ -151,10 +164,11 @@ async function remove(): Promise<void> {
           <option v-for="role in LINK_ROLES" :key="role" :value="role">{{ linkRoleLabel(role) }}</option>
         </select>
       </PrksField>
-      <ProjectSavedElsewhere v-if="onQuestion" field="role" :value="elsewhere.role && linkRoleLabel(elsewhere.role)" />
+      <ProjectSavedElsewhere v-if="onQuestion" :for-id="`${formId}-role`" field="role" :value="elsewhere.role && linkRoleLabel(elsewhere.role)" />
       <PrksField
         v-if="link.target.type === 'work'"
         v-slot="{ labelledBy, describedBy }"
+        :also-described-by="elsewhereNoteId(`${formId}-locator`, elsewhere.locator)"
         :label="t('projects.link.locator')"
         :for-id="`${formId}-locator`"
         :help="t('projects.link.locatorHelp')"
@@ -171,9 +185,10 @@ async function remove(): Promise<void> {
           :aria-describedby="describedBy"
         >
       </PrksField>
-      <ProjectSavedElsewhere v-if="link.target.type === 'work'" field="locator" :value="elsewhere.locator" />
+      <ProjectSavedElsewhere v-if="link.target.type === 'work'" :for-id="`${formId}-locator`" field="locator" :value="elsewhere.locator" />
       <PrksField
         v-slot="{ labelledBy, describedBy }"
+        :also-described-by="elsewhereNoteId(`${formId}-note`, elsewhere.note)"
         :label="t('projects.link.note')"
         :for-id="`${formId}-note`"
         :help="t('projects.link.noteHelp')"
@@ -188,7 +203,7 @@ async function remove(): Promise<void> {
           :aria-describedby="describedBy"
         ></textarea>
       </PrksField>
-      <ProjectSavedElsewhere field="note" :value="elsewhere.note" />
+      <ProjectSavedElsewhere :for-id="`${formId}-note`" field="note" :value="elsewhere.note" />
       <div class="prks-project-form__actions">
         <PrksButton type="submit" variant="primary" size="sm" :busy="busy" :busy-label="t('common.status.saving')">
           {{ t('common.action.save') }}
