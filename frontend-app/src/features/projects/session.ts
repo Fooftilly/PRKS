@@ -26,7 +26,7 @@ export interface ProjectsIndexPresentInput {
 }
 
 export interface ProjectDetailPresentInput extends ProjectsIndexPresentInput {
-  projectId?: string
+  projectId: string
 }
 
 /**
@@ -53,14 +53,18 @@ export function presentProjectsIndex(input: ProjectsIndexPresentInput): void {
   })
 }
 
+function validProjectId(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== ''
+}
+
 /** Paint one owner's Research Project detail. The page reads the Project itself. */
-export function presentProjectDetail(input: ProjectDetailPresentInput): void {
-  if (!input || !input.owner || typeof input.owner !== 'object') return
+export function presentProjectDetail(input: ProjectDetailPresentInput): boolean {
+  if (!input || !input.owner || typeof input.owner !== 'object' || !validProjectId(input.projectId)) return false
   const owner = input.owner
-  const projectId = typeof input.projectId === 'string' ? input.projectId : ''
+  const projectId = input.projectId
   const route: Omit<ProjectDetailRouteInstance, 'generation'> & { generation?: number } = {
     name: 'project-detail',
-    canonicalHash: projectId ? projectHref(projectId) : '#/projects',
+    canonicalHash: projectHref(projectId),
     params: { projectId },
     ownsMainShell: input.shell !== false,
     generation: input.generation,
@@ -76,6 +80,7 @@ export function presentProjectDetail(input: ProjectDetailPresentInput): void {
         intents: browserProjectIntents(owner, generation),
       }),
   })
+  return true
 }
 
 function isRequest(value: unknown, feature: string): value is ProjectDetailPresentInput & { feature: string } {
@@ -103,8 +108,7 @@ export function registerProjectsBridge(target: Window = window): void {
     (request, host) => {
       if (!isRequest(request, PROJECT_DETAIL_FEATURE)) return false
       const { owner, projectId, generation, shell } = request
-      presentProjectDetail({ owner, host, projectId, generation, shell })
-      return true
+      return presentProjectDetail({ owner, host, projectId, generation, shell })
     },
     target,
   )

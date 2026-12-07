@@ -5434,11 +5434,28 @@
             });
         }
 
-        /** Calls `fn` after each merge another page of this scope committed. Merges this page sent are not told.
+        /** @type {(() => void)[]} */
+        const mergeLearners = [];
+
+        /** Calls `fn` after each merge this page learns of after the fact: one
+         * another page of this scope committed, or one whose answer was lost
+         * and that a close proved committed.
          * @param {() => void} fn
          */
-        function onMergedElsewhere(fn) {
+        function onMergeLearned(fn) {
+            if (typeof fn !== 'function') return;
+            mergeLearners.push(fn);
             if (mergeChannel) mergeChannel.subscribe(function (pair) { if (isMergeRepair(pair)) fn(); });
+        }
+
+        function tellMergeLearned() {
+            mergeLearners.slice().forEach(function (fn) {
+                try {
+                    fn();
+                } catch (_e) {
+                    /* a bad listener must not stop the others */
+                }
+            });
         }
 
         function mergeRepairs() {
@@ -5741,8 +5758,12 @@
             }
             if (!body || (body.outcome !== 'committed' && body.outcome !== 'closed')) return false;
             if (!openAttempts.has(attempt.attempt_id)) return true;
-            if (body.outcome === 'committed') await commitMerge(attempt);
-            else await clearMergeAttempt(attempt);
+            if (body.outcome === 'committed') {
+                await commitMerge(attempt);
+                tellMergeLearned();
+            } else {
+                await clearMergeAttempt(attempt);
+            }
             return !openAttempts.has(attempt.attempt_id);
         }
 
@@ -6105,7 +6126,7 @@
             reconcileMergedWork: result => { announceMerge(result); return reconcileMergedWork(result); },
             settleMergedWork,
             settleMergedPerson,
-            onMergedElsewhere,
+            onMergeLearned,
             beginMerge,
             abandonMerge,
             commitMerge,
@@ -6373,7 +6394,7 @@
         prksOfflineReconcileMergedWork: production.reconcileMergedWork,
         prksOfflineSettleMergedWork: production.settleMergedWork,
         prksOfflineSettleMergedPerson: production.settleMergedPerson,
-        prksOfflineOnMergedElsewhere: production.onMergedElsewhere,
+        prksOfflineOnMergeLearned: production.onMergeLearned,
         prksOfflineBeginMerge: production.beginMerge,
         prksOfflineAbandonMerge: production.abandonMerge,
         prksOfflineCommitMerge: production.commitMerge,

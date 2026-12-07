@@ -1,6 +1,6 @@
 import { defineComponent, h, nextTick } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import PersonMergeForm from './PersonMergeForm.vue'
 import { prksQueryClient } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
@@ -149,6 +149,10 @@ describe('Person merge dialog', () => {
     answers.push({ status: 200, body: MERGED })
     const cancel = vi.spyOn(prksQueryClient(), 'cancelQueries')
     const invalidate = vi.spyOn(prksQueryClient(), 'invalidateQueries')
+    onTestFinished(() => {
+      cancel.mockRestore()
+      invalidate.mockRestore()
+    })
     confirm().click()
     await flush()
     expect(cancel).toHaveBeenCalledWith({ queryKey: prksQueryKeys.projects.all() })
@@ -182,6 +186,27 @@ describe('Person merge dialog', () => {
     await flush()
     const [, init] = fetchMock.mock.calls[3] as unknown as [string, RequestInit]
     expect(JSON.parse(String(init.body)).plan_token).toBe('b'.repeat(64))
+  })
+
+  it('opens the Research Project whose link notes refuse the merge', async () => {
+    await open({ tabId: 'tab-2', owns: () => true })
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(TARGET.id)
+    answers.push({ status: 400, body: {
+      error: 'Too long.', code: 'MERGE_LINK_NOTE_TOO_LONG', person_id: SOURCE.id, target_person_id: TARGET.id,
+      project_id: 'RP-1', link_ids: ['RL-1', 'RL-2'],
+    } })
+    confirm().click()
+    await flush()
+    expect(document.getElementById('person-merge-error')?.textContent).toContain('Research Project link')
+    const button = document.querySelector('[data-prks-role="person-merge-open-project"]') as HTMLButtonElement
+    button.click()
+    expect(stubs().closeModals).toHaveBeenCalled()
+    expect(stubs().prksNavigate).toHaveBeenCalledWith('#/projects/RP-1', { tabId: 'tab-2' })
+
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(TARGET.id)
+    expect(document.querySelector('[data-prks-role="person-merge-open-project"]')).toBeNull()
   })
 
   it('finishes a merge whose answer was lost when the retry is refused PERSON_MERGED', async () => {

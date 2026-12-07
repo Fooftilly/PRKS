@@ -68,6 +68,8 @@ export function useResearchIndexList<T>(options: {
     paintTitleIcon()
     refreshIcons()
   })
+  // A view that swaps its header out and back gets a new, empty icon host.
+  watch(titleIconHost, (host) => host && paintTitleIcon())
 
   watch(
     () =>

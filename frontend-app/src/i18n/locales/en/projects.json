@@ -113,7 +113,8 @@
   },
   "edit": {
     "savedElsewhere": "Saved in another place: {{value}}",
-    "clearedElsewhere": "Cleared in another place."
+    "clearedElsewhere": "Cleared in another place.",
+    "textRequired": "Type some text. Spaces only are not enough."
   },
   "error": {
     "offline": "Research Projects require a connection to PRKS.",

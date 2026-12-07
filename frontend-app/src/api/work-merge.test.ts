@@ -76,7 +76,7 @@ describe('Work merge client', () => {
     }), { status: 400 })))
     const failure = await mergeWork('W-AAAAAAAA', 'W-BBBBBBBB', 'a'.repeat(64), {}, ATTEMPT).catch((error: unknown) => error)
     expect(failure).toMatchObject({ code: 'MERGE_CHOICE_REQUIRED', status: 400 })
-    expect(mergeRefusal(failure)).toEqual({ plan_token: null, choices: ['folder'], work_id: null, target_work_id: null })
+    expect(mergeRefusal(failure)).toEqual({ plan_token: null, choices: ['folder'], work_id: null, target_work_id: null, project_id: null })
   })
 
   it('keeps the Works a WORK_MERGED refusal names', async () => {

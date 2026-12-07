@@ -8,7 +8,7 @@ import { t } from '../../i18n'
 import { PROJECT_STATES, type ProjectDetail, type ProjectState } from '../../api/projects'
 import { projectEditingKey } from './editing'
 import ProjectSavedElsewhere from './ProjectSavedElsewhere.vue'
-import { changedFields, clashedFields, projectEditorDomId, projectStateLabel, rebasedDraft } from './view'
+import { changedFields, clashedFields, elsewhereNoteId, projectEditorDomId, projectStateLabel, rebasedDraft } from './view'
 
 const props = defineProps<{
   project: ProjectDetail
@@ -23,6 +23,7 @@ const uid = projectEditorDomId('overview')
 const busy = ref(false)
 const status = ref<EditStatus | null>(null)
 const titleInput = ref<HTMLInputElement | null>(null)
+const titleError = ref<string | null>(null)
 function fieldsOf(project: ProjectDetail) {
   return {
     title: project.title,
@@ -56,13 +57,24 @@ const draftGuard = editing?.trackDraft(
   () => !busy.value && (Object.keys(opened) as (keyof typeof opened)[]).some((key) => draft.value[key] !== opened[key]),
 )
 watch([draft, busy], () => draftGuard?.sync(), { deep: true })
+watch(
+  () => draft.value.title.trim(),
+  (title) => {
+    if (title) titleError.value = null
+  },
+)
 onBeforeUnmount(() => draftGuard?.release())
 
 onMounted(() => void nextTick(() => titleInput.value?.focus()))
 
 async function save(): Promise<void> {
   const title = draft.value.title.trim()
-  if (!editing || busy.value || !title) return
+  if (!editing || busy.value) return
+  if (!title) {
+    titleError.value = t('projects.edit.textRequired')
+    titleInput.value?.focus()
+    return
+  }
   const changes = changedFields({ ...draft.value, title }, opened)
   if (Object.keys(changes).length === 0) {
     emit('done')
@@ -81,7 +93,13 @@ async function save(): Promise<void> {
 
 <template>
   <form class="prks-project-form" data-project-editor="overview" @submit.prevent="save">
-    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('projects.detail.title')" :for-id="`${uid}-title`">
+    <PrksField
+      v-slot="{ labelledBy, describedBy }"
+      :also-described-by="elsewhereNoteId(`${uid}-title`, elsewhere.title)"
+      :label="t('projects.detail.title')"
+      :for-id="`${uid}-title`"
+      :error="titleError"
+    >
       <input
         :id="`${uid}-title`"
         data-field="title"
@@ -97,8 +115,13 @@ async function save(): Promise<void> {
         :aria-describedby="describedBy"
       >
     </PrksField>
-    <ProjectSavedElsewhere field="title" :value="elsewhere.title" />
-    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('projects.detail.state')" :for-id="`${uid}-state`">
+    <ProjectSavedElsewhere :for-id="`${uid}-title`" field="title" :value="elsewhere.title" />
+    <PrksField
+      v-slot="{ labelledBy, describedBy }"
+      :also-described-by="elsewhereNoteId(`${uid}-state`, elsewhere.state)"
+      :label="t('projects.detail.state')"
+      :for-id="`${uid}-state`"
+    >
       <select
         :id="`${uid}-state`"
         data-field="state"
@@ -111,8 +134,13 @@ async function save(): Promise<void> {
         <option v-for="state in PROJECT_STATES" :key="state" :value="state">{{ projectStateLabel(state) }}</option>
       </select>
     </PrksField>
-    <ProjectSavedElsewhere field="state" :value="elsewhere.state && projectStateLabel(elsewhere.state)" />
-    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('projects.detail.purpose')" :for-id="`${uid}-purpose`">
+    <ProjectSavedElsewhere :for-id="`${uid}-state`" field="state" :value="elsewhere.state && projectStateLabel(elsewhere.state)" />
+    <PrksField
+      v-slot="{ labelledBy, describedBy }"
+      :also-described-by="elsewhereNoteId(`${uid}-purpose`, elsewhere.purpose)"
+      :label="t('projects.detail.purpose')"
+      :for-id="`${uid}-purpose`"
+    >
       <textarea
         :id="`${uid}-purpose`"
         data-field="purpose"
@@ -124,9 +152,10 @@ async function save(): Promise<void> {
         :aria-describedby="describedBy"
       ></textarea>
     </PrksField>
-    <ProjectSavedElsewhere field="purpose" :value="elsewhere.purpose" />
+    <ProjectSavedElsewhere :for-id="`${uid}-purpose`" field="purpose" :value="elsewhere.purpose" />
     <PrksField
       v-slot="{ labelledBy, describedBy }"
+      :also-described-by="elsewhereNoteId(`${uid}-scope`, elsewhere.scope)"
       :label="t('projects.detail.scope')"
       :for-id="`${uid}-scope`"
       :help="t('projects.detail.scopeHelp')"
@@ -142,9 +171,10 @@ async function save(): Promise<void> {
         :aria-describedby="describedBy"
       ></textarea>
     </PrksField>
-    <ProjectSavedElsewhere field="scope" :value="elsewhere.scope" />
+    <ProjectSavedElsewhere :for-id="`${uid}-scope`" field="scope" :value="elsewhere.scope" />
     <PrksField
       v-slot="{ labelledBy, describedBy }"
+      :also-described-by="elsewhereNoteId(`${uid}-description`, elsewhere.description)"
       :label="t('projects.detail.description')"
       :for-id="`${uid}-description`"
     >
@@ -159,7 +189,7 @@ async function save(): Promise<void> {
         :aria-describedby="describedBy"
       ></textarea>
     </PrksField>
-    <ProjectSavedElsewhere field="description" :value="elsewhere.description" />
+    <ProjectSavedElsewhere :for-id="`${uid}-description`" field="description" :value="elsewhere.description" />
     <div class="prks-project-form__actions">
       <PrksButton
         id="prks-project-overview-save"

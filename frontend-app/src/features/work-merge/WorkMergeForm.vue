@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { refreshProjects } from '../projects/records'
+import { projectHref } from '../projects/view'
 /**
  * Merge this file into another (#1596). ModalHost renders it as the body of
  * the `#work-merge-modal` ModalDialog; Work detail's `Merge into…` opens it
@@ -10,7 +11,7 @@ import { refreshProjects } from '../projects/records'
  * difference, and confirms. The merge carries the preview's plan token, so a
  * plan that changed since is refused and previewed again.
  */
-import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import I18nText from '../../i18n/I18nText'
 import { t } from '../../i18n'
 import PrksButton from '../../components/PrksButton.vue'
@@ -76,6 +77,9 @@ const decisions = reactive<Record<string, MergeAnswer | undefined>>({})
 const inherit = reactive<Record<string, boolean | undefined>>({})
 const error = ref('')
 const notice = ref('')
+/** The Research Project whose link notes refused the merge, while its error shows. */
+const blockingProject = ref<{ id: string, tabId?: string } | null>(null)
+watch(error, () => (blockingProject.value = null), { flush: 'sync' })
 const loading = ref(false)
 const busy = ref(false)
 /** Each opening's and each preview's number: a late answer changes nothing. */
@@ -244,6 +248,9 @@ async function onMerge(): Promise<void> {
       await loadPreview(plan.target.id, true)
     } else {
       error.value = mergeRefusalMessage(code)
+      if (code === 'MERGE_LINK_NOTE_TOO_LONG' && refused.project_id) {
+        blockingProject.value = { id: refused.project_id, ...(owner?.tabId ? { tabId: owner.tabId } : {}) }
+      }
       if (code === 'MERGE_CHOICE_REQUIRED') {
         for (const name of mergeRefusal(failure).choices) decisions[name] = undefined
       }
@@ -336,6 +343,13 @@ useDialogLifecycle({
   closed,
   dismissInnerLayer: () => targets.close(),
 })
+
+function openBlockingProject(): void {
+  const project = blockingProject.value
+  if (!project) return
+  runtime().closeModals?.()
+  runtime().prksNavigate?.(projectHref(project.id), project.tabId ? { tabId: project.tabId } : {})
+}
 
 defineExpose({ openFor, prepare, loadPreview })
 </script>
@@ -448,6 +462,13 @@ defineExpose({ openFor, prepare, loadPreview })
       :class="{ hidden: !error }"
       role="alert"
     >{{ error }}</p>
+    <PrksButton
+      v-if="error && blockingProject"
+      variant="secondary"
+      size="sm"
+      data-prks-role="work-merge-open-project"
+      @click="openBlockingProject"
+    >{{ t('workMerge.openProject') }}</PrksButton>
     <PrksButton
       id="work-merge-confirm-btn"
       variant="danger"
