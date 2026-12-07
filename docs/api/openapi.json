@@ -7865,7 +7865,7 @@
             }
           },
           "409": {
-            "description": "An equal link already exists (`duplicate_link`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "Stale `base_revision` (`revision_conflict`), or an equal link already exists (`duplicate_link`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7944,21 +7944,21 @@
         },
         "responses": {
           "200": {
-            "description": "The same request key and body again: the recorded detail; nothing changed.",
+            "description": "The same request key and body again: the recorded question; nothing changed.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProjectDetail"
+                  "$ref": "#/components/schemas/ProjectQuestion"
                 }
               }
             }
           },
           "201": {
-            "description": "The Research Project's detail after the change.",
+            "description": "The new question. Read the Project for its place in the tree.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProjectDetail"
+                  "$ref": "#/components/schemas/ProjectQuestion"
                 }
               }
             }
@@ -8029,7 +8029,7 @@
       ],
       "put": {
         "operationId": "reorderProjectQuestions",
-        "summary": "Order a Research Project's questions",
+        "summary": "Order the questions under one parent",
         "tags": [
           "projects"
         ],
@@ -8069,7 +8069,7 @@
             }
           },
           "400": {
-            "description": "The order does not name every question once. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "The new order does not name each question of the base order once (`invalid_order`), or the parent is not in this Project (`parent_not_found`). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -8095,7 +8095,7 @@
             }
           },
           "409": {
-            "description": "The order changed in another place: it is neither the base order nor the new one. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "The questions under the parent changed in another place: they are neither the base order nor the new one (`order_changed`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -17955,8 +17955,13 @@
         "type": "object"
       },
       "LinkUpdateRequest": {
-        "description": "``PATCH /api/projects/{id}/links/{link_id}``.",
+        "description": "``PATCH /api/projects/{id}/links/{link_id}``: the fields sent change.",
         "properties": {
+          "base_revision": {
+            "minimum": 0,
+            "title": "Base Revision",
+            "type": "integer"
+          },
           "role": {
             "title": "Role",
             "type": "string"
@@ -17970,6 +17975,9 @@
             "type": "string"
           }
         },
+        "required": [
+          "base_revision"
+        ],
         "type": "object"
       },
       "LinkedPerson": {
@@ -23676,7 +23684,7 @@
       },
       "ProjectDetail": {
         "additionalProperties": false,
-        "description": "``GET /api/projects/{id}`` and the answer of every write to the Project.",
+        "description": "``GET /api/projects/{id}``, and the answer of every write to the Project except a question create.",
         "properties": {
           "id": {
             "title": "Id",
@@ -23794,6 +23802,12 @@
             "title": "Note",
             "type": "string"
           },
+          "revision": {
+            "description": "Advanced by every change of this record's own fields; an edit sends it back as `base_revision`. A Work or Person merge that changes the link advances it too.",
+            "minimum": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -23810,6 +23824,7 @@
           "target",
           "locator",
           "note",
+          "revision",
           "created_at",
           "updated_at"
         ],
@@ -24255,9 +24270,23 @@
         "type": "object"
       },
       "QuestionOrderRequest": {
-        "description": "``PUT /api/projects/{id}/questions/order``: every question id of the Project, once each.",
+        "description": "``PUT /api/projects/{id}/questions/order``: a new order for the questions under one parent.",
         "properties": {
+          "parent_question_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The parent, or null for the top level.",
+            "title": "Parent Question Id"
+          },
           "question_ids": {
+            "description": "The questions under that parent, in the new order.",
             "items": {
               "type": "string"
             },
@@ -24265,7 +24294,7 @@
             "type": "array"
           },
           "base_question_ids": {
-            "description": "The order the client showed when it asked for the change. Another order is order_changed.",
+            "description": "The questions under that parent as the client showed them. When the current list is another one, the answer is `order_changed`.",
             "items": {
               "type": "string"
             },

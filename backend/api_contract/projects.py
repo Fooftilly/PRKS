@@ -82,12 +82,14 @@ class ProjectLink(BaseModel):
     target: LinkTarget
     locator: str = Field(..., description="Pages or section of a linked Work; empty otherwise.")
     note: str = Field(..., description="The researcher's reading of the record, kept apart from the record.")
+    revision: int = Field(..., ge=0, description=_REVISION + " A Work or Person merge that changes the link "
+                                                             "advances it too.")
     created_at: str
     updated_at: str
 
 
 class ProjectDetail(BaseModel):
-    """``GET /api/projects/{id}`` and the answer of every write to the Project."""
+    """``GET /api/projects/{id}``, and the answer of every write to the Project except a question create."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -172,13 +174,15 @@ class QuestionUpdateRequest(BaseModel):
 
 
 class QuestionOrderRequest(BaseModel):
-    """``PUT /api/projects/{id}/questions/order``: every question id of the Project, once each."""
+    """``PUT /api/projects/{id}/questions/order``: a new order for the questions under one parent."""
 
     model_config = ConfigDict(extra="ignore")
 
-    question_ids: list[str]
+    parent_question_id: Optional[str] = Field(default=None, description="The parent, or null for the top level.")
+    question_ids: list[str] = Field(description="The questions under that parent, in the new order.")
     base_question_ids: list[str] = Field(
-        description="The order the client showed when it asked for the change. Another order is order_changed.")
+        description="The questions under that parent as the client showed them. When the current list is "
+                    "another one, the answer is `order_changed`.")
 
 
 class LinkTargetInput(BaseModel):
@@ -201,10 +205,11 @@ class LinkCreateRequest(BaseModel):
 
 
 class LinkUpdateRequest(BaseModel):
-    """``PATCH /api/projects/{id}/links/{link_id}``."""
+    """``PATCH /api/projects/{id}/links/{link_id}``: the fields sent change."""
 
     model_config = ConfigDict(extra="ignore")
 
+    base_revision: int = Field(..., ge=0)
     role: str = omittable()
     locator: str = omittable()
     note: str = omittable()

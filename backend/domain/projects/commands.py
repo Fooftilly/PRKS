@@ -88,10 +88,11 @@ def update_question(db: Database, ctx: RequestContext, project_id: Optional[str]
     return _command(db, ctx, lambda scope: questions.update(scope, pid, qid, base_revision, fields))
 
 
-def reorder_questions(db: Database, ctx: RequestContext, project_id: Optional[str],
+def reorder_questions(db: Database, ctx: RequestContext, project_id: Optional[str], parent_question_id: Any,
                       question_ids: Any, base_question_ids: Any) -> dict[str, Any]:
     pid = _id(project_id)
-    return _command(db, ctx, lambda scope: questions.reorder(scope, pid, question_ids, base_question_ids))
+    return _command(db, ctx, lambda scope: questions.reorder(scope, pid, parent_question_id, question_ids,
+                                                             base_question_ids))
 
 
 def delete_question(db: Database, ctx: RequestContext, project_id: Optional[str],
@@ -107,9 +108,9 @@ def add_link(db: Database, ctx: RequestContext, project_id: Optional[str],
 
 
 def update_link(db: Database, ctx: RequestContext, project_id: Optional[str], link_id: Optional[str],
-                body: dict[str, Any]) -> dict[str, Any]:
+                base_revision: Any, body: dict[str, Any]) -> dict[str, Any]:
     pid, lid = _id(project_id), _id(link_id)
-    return _command(db, ctx, lambda scope: links.update(scope, pid, lid, body), serializable=True)
+    return _command(db, ctx, lambda scope: links.update(scope, pid, lid, base_revision, body), serializable=True)
 
 
 def delete_link(db: Database, ctx: RequestContext, project_id: Optional[str],
