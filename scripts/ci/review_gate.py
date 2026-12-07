@@ -713,7 +713,7 @@ def summarize_attempts(attempts: list[Attempt]) -> dict[str, Any]:
         if a.attempt > 1:
             resumed.setdefault((a.workflow, a.run_id), []).append(a)
     waits = []
-    duplicates = 0
+    duplicates = len([a for a in attempts if a.attempt > 1 and a.gate == "deferred"])
     for a in attempts:
         if a.gate != "deferred":
             continue
@@ -727,7 +727,6 @@ def summarize_attempts(attempts: list[Attempt]) -> dict[str, Any]:
         )
         if later and a.finished and later[0].started:
             waits.append((later[0].started - a.finished).total_seconds() / 60)
-        duplicates += max(0, len([b for b in later if b.gate == "deferred"]))
     greens = [
         (a.finished - a.created).total_seconds() / 60
         for a in attempts

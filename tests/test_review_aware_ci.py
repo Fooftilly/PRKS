@@ -823,6 +823,10 @@ class AttemptSummaryTests(unittest.TestCase):
         self.assertEqual(twice["superseded_deferred_runs"], 1)
         self.assertEqual(twice["estimated_saved_runner_minutes"], 40 - 2 * 2)
 
+    def test_each_held_rerun_counts_once(self):
+        attempts = [self.attempt(attempt=n) for n in range(1, 7)]
+        self.assertEqual(rg.summarize_attempts(attempts)["deferred_again_after_resume"], 5)
+
     def test_classifies_gate_jobs(self):
         self.assertEqual(rg.classify_attempt(_deferred_jobs()), "deferred")
         observed = [
