@@ -2120,6 +2120,10 @@ var prksI18nEnglish = (function() {
 				"addContrary": "Add contrary",
 				"linkRecord": "Link record"
 			},
+			edit: {
+				"savedElsewhere": "Saved in another place: {{value}}",
+				"clearedElsewhere": "Cleared in another place."
+			},
 			error: {
 				"offline": "Research Projects require a connection to PRKS.",
 				"create": "Could not create the Research Project.",
@@ -2127,7 +2131,7 @@ var prksI18nEnglish = (function() {
 				"delete": "Could not delete.",
 				"load": "Could not load Research Projects.",
 				"refresh": "Could not refresh Research Projects. The list shows the last copy read.",
-				"conflict": "This Project changed in another place. Save again to replace that change with yours, or cancel to see it."
+				"conflict": "This Project changed in another place. Your changes are kept. Save again to apply them, or cancel to see the saved copy."
 			},
 			references: { "title": "In Research Projects" },
 			leave: {

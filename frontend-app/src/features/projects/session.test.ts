@@ -214,7 +214,10 @@ describe('Research Projects session', () => {
     expect(el.querySelector('[data-prks-edit-status="conflict"]')).not.toBeNull()
   })
 
-  it('saves on the revision the editor opened on, then on the copy a conflict showed', async () => {
+  it.each([
+    ['a refresh before the first Save', true],
+    ['the refresh the conflict starts', false],
+  ])('saves on the revision the editor opened on, then on the copy %s brought', async (_name, refreshFirst) => {
     let served = detail(4)
     const requests = fakeServer({
       'GET /api/projects/RP-1': () => ({ status: 200, body: served }),
@@ -233,8 +236,10 @@ describe('Research Projects session', () => {
     ;(el.querySelector('#prks-project-overview-edit') as HTMLButtonElement).click()
     await flush()
     served = detail(5, 'Saved in another pane')
-    await prksQueryClient().invalidateQueries({ queryKey: prksQueryKeys.projects.all() })
-    await flush()
+    if (refreshFirst) {
+      await prksQueryClient().invalidateQueries({ queryKey: prksQueryKeys.projects.all() })
+      await flush()
+    }
     const title = el.querySelector('[data-project-editor=overview] [data-field=title]') as HTMLInputElement
     title.value = 'Mine'
     title.dispatchEvent(new Event('input'))
@@ -245,6 +250,8 @@ describe('Research Projects session', () => {
     await flush()
     expect(el.querySelector('[data-prks-edit-status="conflict"]')).not.toBeNull()
     expect(title.readOnly).toBe(false)
+    expect(title.value).toBe('Mine')
+    expect(el.querySelector('[data-prks-elsewhere="title"]')?.textContent).toContain('Saved in another pane')
     form.dispatchEvent(new Event('submit'))
     await flush()
     const bases = requests
@@ -252,6 +259,46 @@ describe('Research Projects session', () => {
       .map((request) => (JSON.parse(String(request.init.body)) as { base_revision: number }).base_revision)
     expect(bases).toEqual([4, 5])
     expect(el.querySelector('.prks-page-title')?.textContent).toContain('Mine')
+  })
+
+  it('shows the value saved in another place when both edited the same field', async () => {
+    let served = detail(4)
+    const question = () => served.questions[0]
+    const requests = fakeServer({
+      'GET /api/projects/RP-1': () => ({ status: 200, body: served }),
+      'PATCH /api/projects/RP-1/questions/RQ-1': (init) => {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>
+        if (body.base_revision !== question().revision) return { status: 409, body: { error: 'Changed.', code: 'revision_conflict' } }
+        served = { ...served, questions: [{ ...question(), ...body, revision: question().revision + 1 }, ...served.questions.slice(1)] }
+        return { status: 200, body: served }
+      },
+    })
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    const node = () => el.querySelector('[data-prks-project-question="RQ-1"]') as HTMLElement
+    ;(node().querySelector('[data-prks-role="project-question-edit"]') as HTMLButtonElement).click()
+    await flush()
+    expect(node().querySelector('[data-prks-elsewhere]')).toBeNull()
+
+    served = { ...served, questions: [{ ...question(), notes: 'Theirs.', state: 'deferred', revision: 1 }, ...served.questions.slice(1)] }
+    const notes = node().querySelectorAll('form textarea')[0] as HTMLTextAreaElement
+    notes.value = 'Mine.'
+    notes.dispatchEvent(new Event('input'))
+    node().querySelector('form')!.dispatchEvent(new Event('submit'))
+    await flush()
+
+    expect(node().querySelector('[data-prks-edit-status="conflict"]')).not.toBeNull()
+    expect((node().querySelectorAll('form textarea')[0] as HTMLTextAreaElement).value).toBe('Mine.')
+    expect(node().querySelector('[data-prks-elsewhere="notes"]')?.textContent).toContain('Theirs.')
+    expect(node().querySelector('[data-prks-elsewhere="state"]')).toBeNull()
+    expect((node().querySelector('form select') as HTMLSelectElement).value).toBe('deferred')
+
+    node().querySelector('form')!.dispatchEvent(new Event('submit'))
+    await flush()
+    const sent = requests.filter((r) => r.key.startsWith('PATCH')).map((r) => JSON.parse(String(r.init.body)) as unknown)
+    expect(sent).toEqual([{ base_revision: 0, notes: 'Mine.' }, { base_revision: 1, notes: 'Mine.' }])
+    expect(question()).toMatchObject({ notes: 'Mine.', state: 'deferred' })
   })
 
   it('sends only the fields the researcher changed, and keeps another edit across a conflict', async () => {
@@ -756,6 +803,38 @@ describe('Research Projects session', () => {
     await flush()
 
     expect(reads()).toBe(before + 1)
+    expect(el.querySelector('[data-prks-project-link="RL-1"]')).toBeNull()
+  })
+
+  it('hears a merge in another tab while the route reads the Project title', async () => {
+    let served = detail(4)
+    const held: (() => void)[] = []
+    let hold = true
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit = {}) => {
+      const body = served
+      if (hold) {
+        await new Promise<void>((resolve) => held.push(resolve))
+        if (init.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+      }
+      return new Response(JSON.stringify(body), { status: 200 })
+    }))
+    let merged: () => void = () => {}
+    window.prksOfflineOnMergedElsewhere = vi.fn((listener: () => void) => { merged = listener })
+    registerProjectsBridge(window)
+    const title = window.prksReadProjectTitle?.('RP-1')
+    await flush()
+
+    hold = false
+    served = { ...detail(4), links: [] }
+    merged()
+    await flush()
+    held.shift()!()
+    await expect(title).resolves.toBe('Late style')
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+
+    expect(el.querySelector('[data-prks-project-question="RQ-1"]')).not.toBeNull()
     expect(el.querySelector('[data-prks-project-link="RL-1"]')).toBeNull()
   })
 
