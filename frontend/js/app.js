@@ -3649,8 +3649,8 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
             case 'projects': {
                 if (typeof prksOfflineRuntimeState === 'function' &&
                     prksOfflineRuntimeState() !== 'online') {
-                    prksOfflineRenderUnavailable(contentDiv, 'Research Projects require a connection');
-                    titleOpts = { notFound: true, notFoundTitle: 'Research Projects require a connection' };
+                    prksOfflineRenderUnavailable(contentDiv, prksI18n.t('projects.error.offline'));
+                    titleOpts = { notFound: true, notFoundTitle: prksI18n.t('projects.error.offline') };
                     break;
                 }
                 // Vue reads and writes Research Projects through its records.
@@ -3660,8 +3660,8 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
             case 'project-detail': {
                 if (typeof prksOfflineRuntimeState === 'function' &&
                     prksOfflineRuntimeState() !== 'online') {
-                    prksOfflineRenderUnavailable(contentDiv, 'Research Projects require a connection');
-                    titleOpts = { notFound: true, notFoundTitle: 'Research Projects require a connection' };
+                    prksOfflineRenderUnavailable(contentDiv, prksI18n.t('projects.error.offline'));
+                    titleOpts = { notFound: true, notFoundTitle: prksI18n.t('projects.error.offline') };
                     break;
                 }
                 const projectId = route.params.projectId;
@@ -3683,9 +3683,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 } else {
                     titleOpts = {
                         notFound: true,
-                        notFoundTitle: projectReadFailed
-                            ? 'Could not load Research Project'
-                            : 'Research Project not found',
+                        notFoundTitle: prksI18n.t(projectReadFailed ? 'projects.detail.loadError' : 'projects.detail.notFound'),
                     };
                 }
                 break;

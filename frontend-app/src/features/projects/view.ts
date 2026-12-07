@@ -100,7 +100,7 @@ export function projectSummaryMeta(project: ProjectSummary): string[] {
 export function matchesProject(project: ProjectSummary, query: string): boolean {
   const needle = normalizeProjectQuery(query).toLocaleLowerCase()
   if (!needle) return true
-  return `${project.title}\n${project.purpose}`.toLocaleLowerCase().includes(needle)
+  return [project.title, project.purpose].some((field) => normalizeProjectQuery(field).toLocaleLowerCase().includes(needle))
 }
 
 export function normalizeProjectQuery(query: string): string {

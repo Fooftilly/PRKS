@@ -10,6 +10,8 @@ defineProps<{
   actionId?: string
   actionLabel?: string
   actionRole?: string
+  /** The action's write is in flight. */
+  actionBusy?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -28,6 +30,7 @@ const emit = defineEmits<{
           :id="actionId"
           size="sm"
           :data-prks-role="actionRole"
+          :busy="actionBusy"
           @click="emit('action')"
         >
           {{ actionLabel || t('components.sectionHead.edit') }}

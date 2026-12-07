@@ -19,6 +19,7 @@ import {
   type QuestionKind,
 } from '../../api/projects'
 import type { ProjectIntents } from './intents'
+import type { ProjectDraftGuard } from './leave'
 import { isRevisionConflict, ProjectOfflineRefusal, projectActionMessage, projectWrite } from './records'
 import { fullOrder, movedOrder } from './view'
 
@@ -35,8 +36,8 @@ export interface ProjectEditing {
   deleteQuestion(question: ProjectQuestion): Promise<EditOutcome>
   saveLink(link: ProjectLink, fields: LinkFields): Promise<EditOutcome>
   removeLink(link: ProjectLink): Promise<EditOutcome>
-  /** Guards leaving the Project while `changed` answers true. Returns its release. */
-  trackDraft(changed: () => boolean): () => void
+  /** Guards leaving the Project while `changed` answers true. */
+  trackDraft(changed: () => boolean): ProjectDraftGuard
 }
 
 export const projectEditingKey: InjectionKey<ProjectEditing> = Symbol('prks-project-editing')
@@ -53,6 +54,9 @@ function refused(err: unknown, fallback: string): EditStatus {
  * so a change saved elsewhere meanwhile answers a conflict.
  */
 export function projectEditing(current: () => ProjectDetail, intents: ProjectIntents): ProjectEditing {
+  // One move at a time: each move is computed from the order the last one refreshed.
+  let moving = false
+
   async function run(write: () => Promise<ProjectDetail>, fallback = t('projects.error.save')): Promise<EditOutcome> {
     try {
       await projectWrite(write)
@@ -98,11 +102,17 @@ export function projectEditing(current: () => ProjectDetail, intents: ProjectInt
       return run(() => updateQuestion(current().id, question.id, fields, question.revision))
     },
 
-    moveQuestion(siblings, questionId, step) {
+    async moveQuestion(siblings, questionId, step) {
+      if (moving) return null
       const project = current()
       const next = movedOrder(siblings, questionId, step)
-      if (!next) return Promise.resolve(null)
-      return run(() => reorderQuestions(project.id, fullOrder(project, next)))
+      if (!next) return null
+      moving = true
+      try {
+        return await run(() => reorderQuestions(project.id, fullOrder(project, next)))
+      } finally {
+        moving = false
+      }
     },
 
     async deleteQuestion(question) {

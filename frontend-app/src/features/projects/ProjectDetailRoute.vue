@@ -158,6 +158,7 @@ watch(project, refreshIcons, { flush: 'post' })
             heading-id="prks-project-questions-h"
             :count="forest.questions.length"
             action-id="prks-project-add-question"
+            :action-busy="adding"
             :action-label="t('projects.detail.addQuestion')"
             @action="addRoot('question')"
           />
@@ -179,6 +180,7 @@ watch(project, refreshIcons, { flush: 'post' })
             :count="forest.openProblems.length"
             :sub="t('projects.detail.openProblemHelp')"
             action-id="prks-project-add-problem"
+            :action-busy="adding"
             :action-label="t('projects.detail.addOpenProblem')"
             @action="addRoot('open_problem')"
           />

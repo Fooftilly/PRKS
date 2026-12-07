@@ -1,6 +1,6 @@
 import { t } from '../../i18n'
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
-import { MutationObserver, useQuery, type QueryClient } from '@tanstack/vue-query'
+import { isCancelledError, MutationObserver, useQuery, type QueryClient } from '@tanstack/vue-query'
 import { isAbortError, PrksApiError, serverExplanation } from '../../api/http'
 import { getProject, listProjects, PROJECT_REVISION_CONFLICT, type ProjectDetail } from '../../api/projects'
 import { prksQueryClient, type PrksQueryMeta } from '../../query/client'
@@ -51,15 +51,20 @@ const LINKED_DELETES = new Set(['DELETE_WORK', 'DELETE_PERSON', 'DELETE_CONCEPT'
 
 let watchedClient: QueryClient | null = null
 
+/** An ACK carries the server's reply as `acknowledged`; another tab's ACK arrives as `relayed`. */
 function isLinkedDelete(event: unknown): boolean {
   if (!event || typeof event !== 'object') return false
-  const { acknowledged, operation } = event as { acknowledged?: unknown; operation?: unknown }
-  return acknowledged === true && typeof operation === 'string' && LINKED_DELETES.has(operation)
+  const record = event as { relayed?: unknown }
+  const ack = (record.relayed && typeof record.relayed === 'object' ? record.relayed : event) as {
+    acknowledged?: unknown
+    operation?: unknown
+  }
+  return !!ack.acknowledged && typeof ack.operation === 'string' && LINKED_DELETES.has(ack.operation)
 }
 
 /**
- * Refresh every Projects read once this tab's sync acknowledges a linked
- * record's deletion. Subscribes once per QueryClient.
+ * Refresh every Projects read once sync acknowledges a linked record's
+ * deletion, in this tab or another. Subscribes once per QueryClient.
  */
 export function watchLinkedDeletes(queryClient: QueryClient = prksQueryClient()): void {
   const sync = window.prksSync
@@ -141,14 +146,23 @@ export function readProjectTitle(
   queryClient: QueryClient = prksQueryClient(),
 ): Promise<string | null> {
   if (signal?.aborted) return Promise.reject(abortError())
-  const read = queryClient
-    .fetchQuery({
-      queryKey: prksQueryKeys.projects.detail(projectId),
-      queryFn: ({ signal: requestSignal }) => getProject(projectId, requestSignal),
-      staleTime: 0,
-      meta: PROJECTS_READ_META,
-    })
-    .then((project) => (project ? project.title : null))
+  const fetchTitle = (): Promise<string | null> =>
+    queryClient
+      .fetchQuery({
+        queryKey: prksQueryKeys.projects.detail(projectId),
+        queryFn: ({ signal: requestSignal }) => getProject(projectId, requestSignal),
+        staleTime: 0,
+        meta: PROJECTS_READ_META,
+      })
+      .then(
+        (project) => (project ? project.title : null),
+        // A pane that leaves can cancel the shared request; this caller still waits.
+        (err: unknown) => {
+          if (isCancelledError(err) && !signal?.aborted) return fetchTitle()
+          throw err
+        },
+      )
+  const read = fetchTitle()
   if (!signal) return read
   return new Promise((resolve, reject) => {
     const onAbort = () => reject(abortError())

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, ref } from 'vue'
+import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -39,7 +39,7 @@ function blankDraft() {
   return { statement: q.statement, state: q.state as QuestionState, notes: q.notes, resolution: q.resolution }
 }
 
-const releaseDraft = editing?.trackDraft(
+const draftGuard = editing?.trackDraft(
   () =>
     open.value &&
     !busy.value &&
@@ -48,7 +48,8 @@ const releaseDraft = editing?.trackDraft(
       draft.value.notes !== base.notes ||
       draft.value.resolution !== base.resolution),
 )
-onBeforeUnmount(() => releaseDraft?.())
+watch([draft, open, busy], () => draftGuard?.sync(), { deep: true })
+onBeforeUnmount(() => draftGuard?.release())
 
 function groupLabel(role: string): string {
   if (role === 'supports') return t('projects.question.supporting')
