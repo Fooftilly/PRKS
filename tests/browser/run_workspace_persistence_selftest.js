@@ -1063,6 +1063,7 @@ async function run() {
         },
         prksRequest: async function (url) {
             probed.push(url);
+            if (/RP-DOWN/.test(url)) throw new TypeError('Failed to fetch');
             return { status: 404 };
         },
     };
@@ -1080,6 +1081,12 @@ async function run() {
         (await probeMissing(['#/works/W-NEW', '#/works/W-GONE', '#/people/P-NEW', '#/folders/F-NEW', '#/concepts/C-OLD'])).join(','),
         '#/works/W-GONE,#/concepts/C-OLD'
     );
+    assertEq(
+        'a deleted Research Project is reported missing; an unreachable server keeps it',
+        (await probeMissing(['#/projects/RP-GONE', '#/projects/RP-DOWN', '#/people/P-GONE'])).join(','),
+        '#/projects/RP-GONE,#/people/P-GONE'
+    );
+    assert('a Research Project is probed by its read', probed.indexOf('/api/projects/RP-GONE') !== -1);
     assert('unsynced creates are not probed', probed.every(function (url) { return !/W-NEW|P-NEW|F-NEW/.test(url); }));
     durableOps = null;
     assertEq('unreadable queue reports nothing missing', (await probeMissing(['#/people/P-X'])).length, 0);

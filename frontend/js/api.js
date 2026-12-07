@@ -317,13 +317,15 @@ const PRKS_WORKSPACE_RECORD_ROUTES = {
     'concept-detail': ['conceptId', '/api/concepts/', 'CREATE_CONCEPT'],
     'position-detail': ['positionId', '/api/positions/', 'CREATE_POSITION'],
     'argument-detail': ['argumentId', '/api/arguments/', 'CREATE_ARGUMENT'],
+    /* Research Projects need a connection to be created, so no queued create can hide one. */
+    'project-detail': ['projectId', '/api/projects/', null],
 };
 
 async function prksWorkspaceRouteRecordGone(hash, unsyncedCreates) {
     const route = typeof prksParseRoute === 'function' ? prksParseRoute(hash) : null;
     const spec = route ? PRKS_WORKSPACE_RECORD_ROUTES[route.name] : null;
     const id = spec && route.params ? route.params[spec[0]] : '';
-    if (!id || unsyncedCreates.has(spec[2] + ':' + id)) return false;
+    if (!id || (spec[2] && unsyncedCreates.has(spec[2] + ':' + id))) return false;
     if (route.name === 'work' && typeof prksResolveWorkLifecycle === 'function') {
         try {
             const lifecycle = await prksResolveWorkLifecycle(id);
