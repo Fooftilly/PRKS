@@ -1819,7 +1819,8 @@ var prksI18nRuntime = (function() {
 				"linkNoteTooLong": "A Research Project link would get a note that is too long. Shorten one of the two notes, then merge again.",
 				"closed": "This merge was stopped before it ran. Nothing was merged. Try again.",
 				"failed": "PRKS could not complete the merge. Check your connection and try again."
-			}
+			},
+			openProject: "Open the Research Project"
 		},
 		"./locales/en/playlists.json": {
 			index: {
@@ -2136,7 +2137,8 @@ var prksI18nRuntime = (function() {
 			},
 			edit: {
 				"savedElsewhere": "Saved in another place: {{value}}",
-				"clearedElsewhere": "Cleared in another place."
+				"clearedElsewhere": "Cleared in another place.",
+				"textRequired": "Type some text. Spaces only are not enough."
 			},
 			error: {
 				"offline": "Research Projects require a connection to PRKS.",
@@ -3565,7 +3567,8 @@ var prksI18nRuntime = (function() {
 				"linkNoteTooLong": "A Research Project link would get a note that is too long. Shorten one of the two notes, then merge again.",
 				"closed": "This merge was stopped before it ran. Nothing was merged. Try again.",
 				"failed": "PRKS could not complete the merge. Check your connection and try again."
-			}
+			},
+			openProject: "Open the Research Project"
 		},
 		"./locales/en/workspaces.json": {
 			title: "Workspaces",
