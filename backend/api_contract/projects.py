@@ -32,7 +32,7 @@ class ProjectSummary(BaseModel):
     purpose: str
     state: ProjectState
     revision: int = Field(..., ge=0, description=_REVISION)
-    question_count: int = Field(..., ge=0)
+    question_count: int = Field(..., ge=0, description="Questions, open problems left out.")
     open_question_count: int = Field(..., ge=0, description="Questions (not open problems) that are open or partly answered.")
     open_problem_count: int = Field(..., ge=0)
     link_count: int = Field(..., ge=0)

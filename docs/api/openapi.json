@@ -23992,6 +23992,7 @@
             "type": "integer"
           },
           "question_count": {
+            "description": "Questions, open problems left out.",
             "minimum": 0,
             "title": "Question Count",
             "type": "integer"

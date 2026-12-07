@@ -38,7 +38,7 @@ to_char(p.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS updated_at
 _CATALOG_SQL: LiteralString = """
 WITH q AS (
   SELECT project_id,
-         count(*) AS question_count,
+         count(*) FILTER (WHERE kind = 'question') AS question_count,
          count(*) FILTER (WHERE kind = 'question' AND state IN ('open', 'partly_answered')) AS open_question_count,
          count(*) FILTER (WHERE kind = 'open_problem') AS open_problem_count
   FROM prks.research_questions WHERE library_id = %(library_id)s GROUP BY project_id

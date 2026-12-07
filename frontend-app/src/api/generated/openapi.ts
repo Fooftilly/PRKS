@@ -5979,7 +5979,10 @@ export interface components {
             open_question_count: number;
             /** Purpose */
             purpose: string;
-            /** Question Count */
+            /**
+             * Question Count
+             * @description Questions, open problems left out.
+             */
             question_count: number;
             /**
              * Revision

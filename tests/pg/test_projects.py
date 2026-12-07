@@ -92,7 +92,7 @@ class ProjectCrudTests(ProjectTestCase):
         self.assertEqual([r["id"] for r in rows], [a["id"], b["id"]])
         self.assertEqual({k: rows[1][k] for k in ("question_count", "open_question_count", "open_problem_count",
                                                    "link_count")},
-                         {"question_count": 3, "open_question_count": 1, "open_problem_count": 1, "link_count": 1})
+                         {"question_count": 2, "open_question_count": 1, "open_problem_count": 1, "link_count": 1})
 
     def test_refusals(self) -> None:
         pid = self.project()["id"]
