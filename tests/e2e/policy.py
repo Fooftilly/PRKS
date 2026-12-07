@@ -1753,6 +1753,7 @@ FRONTEND_BUILD_RECIPE_PATHS = (
     "frontend-app/vite.config.*",
     "frontend-app/tsconfig*.json",
     "scripts/build_frontend.py",
+    "scripts/dependency_gate.py",
     "tools/resolve-python3.mjs",
 )
 PACKAGED_PLAN_JSON_INPUTS = (DEPENDENCY_MANIFEST,)

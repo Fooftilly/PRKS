@@ -331,6 +331,8 @@ class PackagedGatePlanTests(unittest.TestCase):
             "frontend-app/vite.config.ts",
             "frontend-app/tsconfig.classic-sync.json",
             "scripts/build_frontend.py",
+            "scripts/dependency_gate.py",
+            "tools/resolve-python3.mjs",
         ):
             with self.subTest(recipe):
                 plan = self._rebuild(recipe)
