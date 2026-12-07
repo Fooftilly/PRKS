@@ -5335,6 +5335,7 @@ function prksWorkPanelViewShellHtml(work, parts) {
             <div class="work-linked-persons-by-role" data-prks-role="work-people-read">${buildWorkLinkedPersonsHtml(typeof prksEffectiveWorkDetailRoles === 'function' ? prksEffectiveWorkDetailRoles(work) : work, { editable: false })}</div>
             <div class="meta-row" data-prks-role="work-people-sync" aria-live="polite"></div>
         </div>
+        <div data-prks-role="work-panel-projects"></div>
         <div class="doc-meta-card">
             <div class="card-heading-row card-heading-row--wrap"><h3>${escapeHtml(prksI18n.t('work.panel.tags'))}</h3><button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-prks-action="work-details-mode" data-prks-action-arg="tags">${escapeHtml(prksI18n.t('work.panel.manageTags'))}</button></div>
             <div id="work-tags-list" class="tag-cloud work-tags-list" data-prks-role="work-tags-read">${renderWorkTagsChips(work, { editable: false })}</div>

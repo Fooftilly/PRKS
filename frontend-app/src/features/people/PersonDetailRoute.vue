@@ -3,6 +3,7 @@ import { t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { roleLabel } from '../../domain/labels'
 import { computed, inject, onUpdated, ref, watch } from 'vue'
+import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -396,6 +397,7 @@ useWorkCardCollection(worksHost, {
                   </li>
                 </ul>
               </div>
+              <ProjectReferencesSection target-type="person" :target-id="person.id" />
             </div>
           </div>
           <section

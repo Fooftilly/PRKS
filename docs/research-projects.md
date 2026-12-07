@@ -106,6 +106,13 @@ links, never a record.
   page reloads the Project.
 - The coordinator gates both routes offline and reads the Project title for the
   tab through `prksReadProjectTitle`.
+- Link and evidence buttons open the shared research picker
+  (`prksOpenResearchPicker`) over Works, People, Concepts, Positions, Arguments
+  and the Project's own questions. A Project-level link is `related`; an open
+  problem offers Supporting and Contrary.
+- Concept, Position, Argument and Person pages and the Work panel show
+  "In Research Projects" from `/api/projects/references`. The section stays
+  hidden offline and when the read fails.
 
 ## Local-first status
 

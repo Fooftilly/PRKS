@@ -78,6 +78,16 @@ async function addRoot(kind: QuestionKind): Promise<void> {
   }
 }
 
+async function linkToProject(): Promise<void> {
+  if (adding.value) return
+  adding.value = true
+  try {
+    addStatus.value = await editing.linkRecord(null, 'related')
+  } finally {
+    adding.value = false
+  }
+}
+
 async function onDelete(): Promise<void> {
   if (deleting.value || !project.value) return
   deleting.value = true
@@ -224,6 +234,10 @@ watch(project, refreshIcons, { flush: 'post' })
             :title="t('projects.detail.links')"
             heading-id="prks-project-links-h"
             :count="projectLinkCount"
+            action-id="prks-project-link-record"
+            :action-busy="adding"
+            :action-label="t('projects.link.linkRecord')"
+            @action="linkToProject"
           />
           <template v-if="linkGroups.length">
             <div v-for="group in linkGroups" :key="group.type" class="prks-project-evidence" :data-prks-link-group="group.type">
