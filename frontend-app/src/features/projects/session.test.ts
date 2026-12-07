@@ -706,6 +706,11 @@ describe('Research Projects session', () => {
     queue.acknowledge(queue.last('SET_PROJECT_FIELDS'), { project_id: 'RP-1', server_revision: 5 })
     await flush()
     expect(retitle).toHaveBeenLastCalledWith('#/projects/RP-1', 'Renamed elsewhere')
+
+    fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 404, body: { error: 'Research Project not found.' } }) })
+    await refreshProjects()
+    await flush()
+    expect(retitle).toHaveBeenLastCalledWith('#/projects/RP-1', 'Research Project not found.')
     delete window.prksRetitleRecordRoute
   })
 

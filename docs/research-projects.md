@@ -110,6 +110,15 @@ links, never a record.
   discards it. The Projects list names a refused creation or deletion.
 - Both routes open offline from the cache. The coordinator reads the Project
   title for the tab through `prksReadProjectTitle`.
+- The command palette finds a Project by its title. It reads
+  `window.prksProjectRecords`: the cached list with the pending operations
+  applied, so a Project made offline is found before it syncs. The palette
+  reads again after each Project change.
+- Global search (`/api/search`) covers Works only and feeds Saved Views. It
+  does not list Projects.
+- A rename names every open tab of the Project again, and the document when
+  Main shows it (`prksRetitleRecordRoute`). A Project deleted elsewhere
+  titles its open tabs "Research Project not found.".
 - Link and evidence buttons open the shared research picker
   (`prksOpenResearchPicker`) over Works, People, Concepts, Positions, Arguments
   and the Project's own questions. A Project-level link is `related`; an open
