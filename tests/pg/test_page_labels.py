@@ -188,6 +188,17 @@ class ReadTests(PageLabelTestCase):
             self.read_labels(work_id)
         self.assertEqual(reads.call_count, 2)
 
+    def test_a_document_too_large_to_hash_is_read_each_time_without_hashing(self) -> None:
+        from backend.pdf import pdf_page_labels
+
+        work_id = self.add(pdf(3, native((0, "r", "", 1)), text=uuid.uuid4().hex))
+        with mock.patch.object(materialize, "MAX_HASHED_BYTES", 1), \
+                mock.patch.object(materialize, "_sha256", side_effect=AssertionError("hashed")), \
+                mock.patch.object(pdf_page_labels, "read", wraps=pdf_page_labels.read) as reads:
+            self.assertEqual(self.read_labels(work_id)["ranges"], [rule(0, "roman_lower")])
+            self.assertEqual(self.read_labels(work_id)["page_count"], 3)
+        self.assertEqual(reads.call_count, 2)
+
     def test_a_read_answers_for_the_bytes_stored_now(self) -> None:
         from backend.storage.objects import ObjectNotFound
 
