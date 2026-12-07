@@ -332,6 +332,13 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
             if run.get("status") == "completed":
                 finish(workflow, run)
 
+    def _needs_run(workflow: str, tested: str) -> bool:
+        try:
+            runs = dispatched_runs(client, workflow)
+        except Exception:  # noqa: BLE001 - launch() then reports the read failure
+            return True
+        return decide(runs[0] if runs else None, tested)[0] != "done"
+
     def _keeps(producer: str, run: dict[str, Any]) -> bool:
         try:
             return PRODUCER_KEEPS[producer](client, int(run["id"]))
@@ -353,14 +360,6 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
                 print(message, flush=True)
                 messages.append(message)
                 continue
-            if first in pending and first in PRODUCER_KEEPS and not _keeps(first, pending[first]):
-                passed = False
-                message = (f"{workflow}: not started, because {first} passed at "
-                           f"{pending[first].get('html_url')} without every artifact {workflow} reads")
-                annotate(message)
-                print(message, flush=True)
-                messages.append(message)
-                continue
             # A dispatch runs on master's current head, which must be the commit the first run tested.
             tested = str(pending[first].get("head_sha")) if first in pending else head
             try:
@@ -375,6 +374,14 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
             if moved != tested:
                 message = (f"{workflow}: not started, because master moved from {tested[:8]} to {moved[:8]} "
                            f"after {first} tested it; the next night tests the new head")
+                print(message, flush=True)
+                messages.append(message)
+            elif (first in pending and first in PRODUCER_KEEPS and _needs_run(workflow, tested)
+                  and not _keeps(first, pending[first])):
+                passed = False
+                message = (f"{workflow}: not started, because {first} passed at "
+                           f"{pending[first].get('html_url')} without every artifact {workflow} reads")
+                annotate(message)
                 print(message, flush=True)
                 messages.append(message)
             else:

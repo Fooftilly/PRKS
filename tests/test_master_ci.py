@@ -353,6 +353,20 @@ class RunAllTests(unittest.TestCase):
                       "passed at https://example.test/runs/1001 without every artifact sonarcloud.yml reads",
                       out.getvalue())
 
+    def test_a_test_gate_retry_without_coverage_does_not_fail_a_night_whose_scan_already_passed(self):
+        class Dropping(Several):
+            def request(self, method, path, body=None):
+                answer = super().request(method, path, body)
+                if method == "POST" and "/test-gate.yml/" in path:
+                    self.missing[self.next_id] = {sorted(ARTIFACTS)[0]}
+                return answer
+
+        gh = Dropping({"test-gate.yml": [_run(1, HEAD, conclusion="failure")], "sonarcloud.yml": [_run(2, HEAD)]})
+        passed, messages = master_ci.run_all(gh, ("test-gate.yml", "sonarcloud.yml"), sleep=_no_sleep)
+        self.assertTrue(passed, messages)
+        self.assertEqual([path for path, _ in gh.dispatched], ["actions/workflows/test-gate.yml/dispatches"])
+        self.assertIn("sonarcloud.yml: skipped (this commit already passed)", messages)
+
     def test_master_moving_after_the_last_read_cancels_the_sonarcloud_run_for_the_next_night(self):
         class MovingAtDispatch(Several):
             def request(self, method, path, body=None):
