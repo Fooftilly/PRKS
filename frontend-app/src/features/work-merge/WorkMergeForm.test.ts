@@ -2,6 +2,8 @@ import { defineComponent, h, nextTick } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import WorkMergeForm from './WorkMergeForm.vue'
+import { prksQueryClient } from '../../query/client'
+import { prksQueryKeys } from '../../query/keys'
 import { previewPayload } from '../../api/work-merge.fixtures'
 import { dialogsClosed, provideDialogId, resetDialogsForTest } from '../../modal/dialogs'
 import { installCoordinator, removeCoordinator, type Send } from '../../api/coordinator.fixtures'
@@ -138,8 +140,10 @@ describe('Merge dialog', () => {
     answers.push({ status: 200, body: {
       status: 'merged', work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
     } })
+    const invalidate = vi.spyOn(prksQueryClient(), 'invalidateQueries')
     confirm().click()
     await flush()
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: prksQueryKeys.projects.all() })
     const [, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit]
     expect(JSON.parse(String(init.body))).toEqual({
       target_work_id: TARGET.id,
