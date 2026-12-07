@@ -29,6 +29,9 @@ GATE_JOB = "Review-aware CI"
 DEFER_STEP = "Defer expensive tests"
 OBSERVE_STEP = "Record observed deferral"
 SCOPE_STEP = "Record a scope that skips expensive jobs"
+AFFECTED_STEP = "Record a plan that runs affected tests only"
+# Plan steps whose run marks the work a run does; a baseline must carry the same marks.
+SCOPE_MARKS = (SCOPE_STEP, AFFECTED_STEP)
 GATED_WORKFLOWS = (
     ".github/workflows/test-gate.yml",
     ".github/workflows/e2e-gate.yml",
@@ -665,7 +668,11 @@ class Attempt:
     gate_minutes: float
     executed: frozenset[str] = frozenset()
     skipped: frozenset[str] = frozenset()
-    narrow: bool = False
+    marks: frozenset[str] = frozenset()
+
+    @property
+    def narrow(self) -> bool:
+        return SCOPE_STEP in self.marks
 
 
 # A pull request runs one job of each group, chosen by a plan the deferral skips.
@@ -698,11 +705,12 @@ def runs_held_jobs(held: frozenset[str], executed: frozenset[str]) -> bool:
     return held <= executed
 
 
-def narrow_scope(jobs: list[dict]) -> bool:
-    return any(
-        step.get("name") == SCOPE_STEP and step.get("conclusion") == "success"
+def scope_marks(jobs: list[dict]) -> frozenset[str]:
+    return frozenset(
+        str(step.get("name"))
         for job in jobs
         for step in job.get("steps") or []
+        if step.get("name") in SCOPE_MARKS and step.get("conclusion") == "success"
     )
 
 
@@ -763,7 +771,7 @@ def summarize_attempts(attempts: list[Attempt]) -> dict[str, Any]:
             a.minutes
             for a in passing
             if a.workflow == held.workflow
-            and a.narrow == held.narrow
+            and a.marks == held.marks
             and runs_held_jobs(held_jobs, a.executed)
         ]
         return statistics.median(found) if found else None
@@ -880,7 +888,7 @@ def command_report(args: argparse.Namespace) -> int:
                                 for j in own
                                 if j.get("conclusion") == "skipped"
                             ),
-                            narrow=narrow_scope(own),
+                            marks=scope_marks(own),
                         )
                     )
             if len(runs) < 100:

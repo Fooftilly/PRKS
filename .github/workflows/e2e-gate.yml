@@ -230,6 +230,9 @@ jobs:
       - name: Record a scope that skips expensive jobs
         if: steps.plan.outputs.run != 'true'
         run: echo "This change's plan runs no browser tests."
+      - name: Record a plan that runs affected tests only
+        if: steps.plan.outputs.mode == 'affected'
+        run: echo "This change's plan runs the affected browser tests only."
 
   e2e:
     permissions:

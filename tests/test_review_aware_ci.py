@@ -902,9 +902,9 @@ class AttemptSummaryTests(unittest.TestCase):
             minutes=2.5,
             executed=frozenset({"Deployment scope"}),
             skipped=jobs,
-            narrow=True,
+            marks=frozenset({rg.SCOPE_STEP}),
         )
-        held = self.attempt(skipped=jobs, narrow=True)
+        held = self.attempt(skipped=jobs, marks=frozenset({rg.SCOPE_STEP}))
         only_full = rg.summarize_attempts([held, full, self.attempt(**newer)])
         self.assertIsNone(only_full["estimated_saved_runner_minutes"])
         both = rg.summarize_attempts([held, full, narrow_pass, self.attempt(**newer)])
@@ -914,11 +914,38 @@ class AttemptSummaryTests(unittest.TestCase):
         )
         self.assertEqual(wide["estimated_saved_runner_minutes"], 30 - 2)
         marked = _job("Deployment scope", "success", [_step(rg.SCOPE_STEP, "success")])
-        self.assertTrue(rg.narrow_scope([marked]))
+        self.assertEqual(rg.scope_marks([marked]), {rg.SCOPE_STEP})
         unmarked = _job(
             "Deployment scope", "success", [_step(rg.SCOPE_STEP, "skipped")]
         )
-        self.assertFalse(rg.narrow_scope([unmarked]))
+        self.assertEqual(rg.scope_marks([unmarked]), frozenset())
+        affected = frozenset({rg.AFFECTED_STEP})
+        e2e = frozenset({"E2E"})
+        held_affected = self.attempt(skipped=e2e, marks=affected)
+        full_e2e = self.attempt(
+            **tested, conclusion="success", minutes=60.0, executed=e2e
+        )
+        affected_pass = self.attempt(
+            run_id=7,
+            head_sha="e" * 40,
+            pr=8,
+            gate="ran",
+            conclusion="success",
+            minutes=12.0,
+            executed=e2e,
+            marks=affected,
+        )
+        self.assertIsNone(
+            rg.summarize_attempts([held_affected, full_e2e, self.attempt(**newer)])[
+                "estimated_saved_runner_minutes"
+            ]
+        )
+        self.assertEqual(
+            rg.summarize_attempts(
+                [held_affected, full_e2e, affected_pass, self.attempt(**newer)]
+            )["estimated_saved_runner_minutes"],
+            12 - 2,
+        )
 
     def test_the_scope_step_marks_the_scope_that_skips_the_scoped_jobs(self):
         scoped = set()
@@ -943,6 +970,9 @@ class AttemptSummaryTests(unittest.TestCase):
                 assert output is not None
                 self.assertIn(f"needs.{key}.outputs.{output.group(1)}", condition)
         self.assertEqual(scoped, set(rg.SCOPED_JOBS))
+        plan = _load(WORKFLOWS / "e2e-gate.yml")["jobs"]["e2e-plan"]["steps"]
+        (affected,) = [step for step in plan if step.get("name") == rg.AFFECTED_STEP]
+        self.assertEqual(affected["if"], "steps.plan.outputs.mode == 'affected'")
 
     def test_off_and_observed_passes_are_baselines(self):
         later = NOW + dt.timedelta(minutes=60)
