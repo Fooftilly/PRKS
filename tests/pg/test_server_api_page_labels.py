@@ -16,8 +16,7 @@ from tests.pg.test_page_labels import BODY, ROMAN, native, pdf, rule
 
 class PageLabelHttpTests(ServerApiTestCase):
     def pdf_work(self, data: bytes) -> str:
-        return self.create_work("Book", status="Planned", file_name="book.pdf",
-                                file_b64=base64.b64encode(data).decode("ascii"))["id"]
+        return self.create_pdf_work("Book", "", "book.pdf", data=data, status="Planned")["id"]
 
     def labels(self, work_id: str) -> dict[str, Any]:
         return self.ok(self.get(f"/api/works/{work_id}/page-labels"))

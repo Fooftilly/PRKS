@@ -428,12 +428,19 @@ class EditTests(QueueTestCase):
     def test_an_invalid_edit_changes_nothing(self) -> None:
         item = self.ready()
         tag = tag_commands.create(self.db, self.ctx, "logic")["id"]
-        for fields in ({"status_draft": "Done"}, {"title": "a\x00b"}, {"title": "x", "target_folder_id": "F-NONE"},
-                       {"title": "x", "roles": [{"person_id": "P-NONE", "role_type": "Author"}]},
+        for fields in ({"status_draft": "Done"}, {"title": "a\x00b"},
                        {"title": "x", "roles": [{"person_id": "P-NONE", "role_type": "Mentioned"}]},
-                       {"title": "x", "tags": [{"id": tag}, {"id": "T-NONE"}]}, {"roles": {}}):
+                       {"roles": {}}):
             with self.subTest(fields=fields), self.assertRaises(ValueError):
                 self.edit(item["id"], 0, fields)
+        # A Folder or Person deleted meanwhile is named, so a form can point at its field.
+        for code, fields in ((items.FOLDER_NOT_FOUND, {"title": "x", "target_folder_id": "F-NONE"}),
+                             (items.PERSON_NOT_FOUND, {"title": "x", "roles": [{"person_id": "P-NONE",
+                                                                                "role_type": "Author"}]}),
+                             (items.TAG_NOT_FOUND, {"title": "x", "tags": [{"id": tag}, {"id": "T-NONE"}]})):
+            with self.subTest(code=code):
+                refused = self.assert_refused(code, lambda fields=fields: self.edit(item["id"], 0, fields))
+                self.assertEqual(refused.item, item)
         self.assertEqual(self.get(item["id"]), item)
         with self.assertRaises(ValueError):
             self.edit(item["id"], -1, {"title": "x"})
@@ -592,10 +599,11 @@ class ImportTests(QueueTestCase):
         first, failing, last = self.ready(), self.ready(), self.ready()
         real = imports.import_item
 
-        def flaky(scope: LibraryScope, storage: Any, item_id: str, ids: imports.NewIds) -> imports.Imported:
+        def flaky(scope: LibraryScope, storage: Any, item_id: str, ids: imports.NewIds,
+                  chosen: imports.Chosen = imports.Chosen()) -> imports.Imported:
             if item_id == failing["id"]:
                 raise RetryTransactionError(sqlstate="40001")
-            return real(scope, storage, item_id, ids)
+            return real(scope, storage, item_id, ids, chosen)
 
         with mock.patch.object(imports, "import_item", flaky):
             results = commands.import_many(self.db, self.actor.context, self.objects,

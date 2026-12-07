@@ -61,10 +61,6 @@ class NewWorkPathTests(QueueTestCase, SyncTestCase):
                 fields = {"title": "Work", field: value}
                 with self.assertRaises(ValueError):
                     works_fixtures.add_work(self.db, self.ctx, self.storage, **fields)
-                # An upload that would be refused stores no bytes.
-                with self.assertRaises(ValueError):
-                    works_fixtures.add_work_with_pdf(self.db, self.ctx, self.storage, "paper.pdf",
-                                                     lambda out, label=field: out.write(pdf(label)), **fields)
                 self.assertEqual(self.by_operation(**fields)[0], 400)
                 item = self.ready()
                 with self.assertRaises(ValueError):

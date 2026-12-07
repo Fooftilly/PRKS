@@ -2,7 +2,7 @@
 
 ``GET /api/works`` (every Work summary, or with ``?projection=browse`` the
 compact browse catalog; both with ETags), ``POST /api/works`` (create a Work
-from an upload, an existing managed PDF, a video URL or no file),
+from an existing managed PDF, a video URL or no file),
 ``GET /api/works/:id`` (the detail with its Research refs; an id merged
 away reads as the Work it was merged into),
 ``GET /api/works/:id/metadata-state``, ``/source-state`` and ``/notes-state``
@@ -29,8 +29,6 @@ its title, author and thumbnail are filled from YouTube's oEmbed answer
 
 from __future__ import annotations
 
-import base64
-import binascii
 import json
 import logging
 import time
@@ -39,7 +37,6 @@ from urllib.parse import quote, urlparse
 from urllib.request import Request as UrlRequest
 from urllib.request import urlopen
 
-from backend.storage.objects import WriteSink
 from backend.domain.objects.content_url import parse_content_url
 from backend.domain.works import source_rules
 from backend.api.common import objects, revalidated, text_field
@@ -213,38 +210,20 @@ def fetch_youtube_oembed(url: str) -> Optional[dict[str, Any]]:
         return None
 
 
-def _new_work(req: Request, file_path: str, upload: Optional[tuple[str, bytes]], fields: dict[str, Any],
-              filing: work_commands.Filing) -> str:
-    """Create and file a Work from an upload, another Asset's managed PDF, a stream or no file; its id.
+def _new_work(req: Request, file_path: str, fields: dict[str, Any], filing: work_commands.Filing) -> str:
+    """Create and file a Work from another Asset's managed PDF, a stream or no file; its id.
 
     ``fields`` are the create's other fields (``new_work.NEW_WORK_DEFAULTS``);
     ``filing`` is its ``work_commands.Filing``.
     No adoption lock: the command checks an existing file for an actor who
     may edit and adopts it in the create's transaction, and the settle that
     removes bytes re-checks every Asset under the per-object lock (§7.4,
-    §11.2). An upload is stored under fresh keys.
+    §11.2).
     """
     from backend.domain.works import new_work, work_commands
 
-    writing = None
-    if upload is not None:
-        from backend.domain.objects.ingest import PDF_MAGIC
-
-        name, data = upload
-        # The same rule as a Processing upload (#772): nothing is stored
-        # for bytes that are not a PDF, and the caller is told why.
-        if not data:
-            raise ValueError("The uploaded file is empty.")
-        if not data.startswith(PDF_MAGIC):
-            raise ValueError("The upload is not a PDF.")
-
-        def write(out: WriteSink) -> None:
-            out.write(data)
-
-        writing = (name, write)
-    # An upload is the Work's file: a content URL echoed beside it is not read.
     stored_key = ""
-    if upload is None and file_path:
+    if file_path:
         # Adopting a file is sharing the bytes of an Asset of this Library,
         # named by its content URL (#1427); nothing else names a file. A
         # versioned URL adopts only the bytes it names: an earlier version is
@@ -254,7 +233,7 @@ def _new_work(req: Request, file_path: str, upload: Optional[tuple[str, bytes]],
         if not stored_key:
             raise ValueError("file_path is not a managed PDF")
     return work_commands.create(*req.actor, objects(req),
-                                new_work.new_work_fields(stored_key=stored_key, **fields), writing, filing,
+                                new_work.new_work_fields(stored_key=stored_key, **fields), filing=filing,
                                 key=req.keyed)
 
 
@@ -276,8 +255,8 @@ def create(req: Request) -> Response:
     if source_kind == "video" and not source_rules.validate_youtube_url(source_url):
         return json_response(req, 400, {"error": "Invalid YouTube URL"})
 
-    # A named destination that does not exist is refused before any bytes
-    # are stored or a row is created, matching the durable CREATE_WORK
+    # A named destination that does not exist is refused before a row is
+    # created, matching the durable CREATE_WORK
     # boundary. Filing only after the commit used to fail with the Work
     # already created, so a retry duplicated it.
     requested_folder = data.get("folder_id")
@@ -298,18 +277,6 @@ def create(req: Request) -> Response:
             "code": "PERSON_NOT_FOUND",
         })
 
-    upload = None
-    # A chosen file is sent even when it is empty, so a 0-byte file is
-    # refused below rather than read as "no file" (#772).
-    if data.get("file_name") and isinstance(data.get("file_b64"), str):
-        try:
-            decoded_pdf = base64.b64decode(data["file_b64"], validate=True)
-        except (binascii.Error, ValueError):
-            return json_response(req, 400, {"error": "Invalid file_b64 payload"})
-        # The create command stores the bytes as objects and adopts them in
-        # its create (objects.ingest, §10, §11.2).
-        upload = (str(data["file_name"]), decoded_pdf)
-
     provider = text_field(data, "provider").lower()
     provider_id = text_field(data, "provider_id")
     thumb_url = text_field(data, "thumb_url")
@@ -324,9 +291,8 @@ def create(req: Request) -> Response:
     # has a URL" one -- and enriching only the explicitly labelled ones
     # meant two Works with identical canonical identity got different
     # titles, authors and thumbnails purely because one request said so
-    # twice. An upload the create has not stored yet is still a file.
-    classified_file = file_path or ("upload" if upload else "")
-    if effective_source_kind(source_kind, source_url, classified_file) == "video":
+    # twice.
+    if effective_source_kind(source_kind, source_url, file_path) == "video":
         if not provider:
             try:
                 host = (urlparse(source_url).netloc or "").lower()
@@ -383,7 +349,7 @@ def create(req: Request) -> Response:
     # under the actor's edit right, and bytes a refused create stored are
     # the orphan sweep's (§11.2).
     try:
-        w_id = _new_work(req, file_path, upload, work_fields,
+        w_id = _new_work(req, file_path, work_fields,
                          work_commands.Filing(requested_folder, data.get("roles", []),
                                               text_field(data, "playlist_id")))
     except work_commands.FolderGone as e:
@@ -664,9 +630,9 @@ ROUTES = (
         "Summaries newest first, or with ``projection=browse`` browse rows by title.",
         params=(_PROJECTION,))),
     route("POST", COLLECTION, create, outcome=Outcome.KEYED, contract=Operation(
-        "createWork", "Create a Work from an upload, a managed PDF, a video URL or no file", _TAG,
+        "createWork", "Create a Work from a managed PDF, a video URL or no file", _TAG,
         {200: ok(WorkCreated, "Created, filed and credited."),
-         400: error("An invalid YouTube URL, file_b64, upload or field value."),
+         400: error("An invalid YouTube URL, file_path or field value."),
          404: error("The named Folder does not exist (FOLDER_NOT_FOUND)."),
          409: error("A credited Person is missing or not saved yet (PERSON_NOT_FOUND), or the file "
                     "cannot be filed.")},

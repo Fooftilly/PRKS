@@ -73,6 +73,9 @@ _MESSAGES = {
     "PROCESSING_ITEM_DELETED": "The item has been deleted.",
     "IMPORTED_WORK_DELETED": "The item was imported, and its Work has since been deleted.",
     "REVISION_CONFLICT": "The item changed since that revision.",
+    "FOLDER_NOT_FOUND": "The chosen folder no longer exists.",
+    "PERSON_NOT_FOUND": "A person on this file no longer exists.",
+    "TAG_NOT_FOUND": "A tag on this file no longer exists.",
     "PROCESSING_NOT_A_PDF": "The upload is not a PDF.",
     "PROCESSING_UPLOAD_TOO_LARGE": "The upload is larger than the upload limit.",
     "PROCESSING_UPLOAD_INCOMPLETE": "The upload ended before Content-Length bytes.",
@@ -263,11 +266,25 @@ def delete(req: Request) -> Response:
 
 def import_one(req: Request) -> Response:
     from backend.domain.objects.lifecycle import ObjectMissing
-    from backend.domain.processing import commands, items
+    from backend.domain.processing import commands, imports, items
 
+    folder_id = req.data.get("target_folder_id")
+    if folder_id is not None and not isinstance(folder_id, str):
+        return _invalid(req, "target_folder_id must be a string.")
+    person_ids = req.data.get("person_ids", [])
+    if not isinstance(person_ids, list) or not all(isinstance(one, str) for one in person_ids):
+        return _invalid(req, "person_ids must be an array of Person ids.")
+    tag_ids = req.data.get("tag_ids", [])
+    if not isinstance(tag_ids, list) or not all(isinstance(one, str) for one in tag_ids):
+        return _invalid(req, "tag_ids must be an array of Tag ids.")
+    revision = req.data.get("revision")
+    if revision is not None and (isinstance(revision, bool) or not isinstance(revision, int) or revision < 0):
+        return _invalid(req, "revision must be a non-negative integer.")
+    chosen = imports.Chosen(revision, None if folder_id is None else folder_id.strip(), tuple(person_ids),
+                            tuple(tag_ids))
     library = _library(req)
     try:
-        done = commands.import_one(library.database, req.ctx, _storage(library), _item_id(req))
+        done = commands.import_one(library.database, req.ctx, _storage(library), _item_id(req), chosen)
     except items.Refused as exc:
         return _refused(req, exc)
     except ObjectMissing:
@@ -359,10 +376,10 @@ ROUTES = (
     route("PATCH", COLLECTION + "/{item_id}", edit, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "updateProcessingItem", "Edit a ready item's draft at its revision", _TAG,
         {200: ok(ProcessingItem, "The item, one revision on."),
-         400: _refusal("No or a bad revision, or a refused draft value, folder, person, tag or role type "
-                       "(VALIDATION_ERROR)."),
+         400: _refusal("No or a bad revision, or a refused draft value, tag or role type (VALIDATION_ERROR)."),
          404: _NOT_FOUND,
-         409: _refusal("A stale revision (REVISION_CONFLICT), or a marker (PROCESSING_ITEM_IMPORTED, "
+         409: _refusal("A stale revision (REVISION_CONFLICT), a target Folder or Person that does not exist "
+                       "(FOLDER_NOT_FOUND, PERSON_NOT_FOUND, TAG_NOT_FOUND), or a marker (PROCESSING_ITEM_IMPORTED, "
                        "PROCESSING_ITEM_DELETED); `item` is the item as it now is.")},
         request=body(ProcessingItemUpdateRequest))),
     route("DELETE", COLLECTION + "/{item_id}", delete, outcome=Outcome.IDEMPOTENT, contract=Operation(
@@ -379,7 +396,19 @@ ROUTES = (
                        "(invalid_request)."),
          404: _NOT_FOUND,
          409: _refusal("A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted "
-                       "(IMPORTED_WORK_DELETED), or missing bytes (PROCESSING_OBJECT_MISSING).")},
-        request=body({"type": "object"}, "A JSON object, ignored; may be left out.", required=False),
+                       "(IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a "
+                       "named Person or Tag whose role or link is gone (PERSON_NOT_FOUND, TAG_NOT_FOUND), a "
+                       "draft changed since the named revision (REVISION_CONFLICT), or missing bytes "
+                       "(PROCESSING_OBJECT_MISSING).")},
+        request=body({"type": "object", "properties": {"target_folder_id": {
+            "type": "string", "description": "File the Work in this Folder (\"\": Uncategorized) instead of "
+            "the draft's target; refused when the Folder is gone."}, "person_ids": {
+            "type": "array", "items": {"type": "string"}, "description": "People the draft's roles must "
+            "still credit; refused when a Person was deleted."}, "tag_ids": {
+            "type": "array", "items": {"type": "string"}, "description": "Tags the draft must still link; "
+            "refused when a Tag was deleted."}, "revision": {
+            "type": "integer", "minimum": 0, "description": "The draft revision the caller wrote; refused "
+            "when the draft changed since, also for an item imported from another revision."}}},
+            "A JSON object; may be left out.", required=False),
         description="A retry of a finished import answers with the same Work and creates nothing.")),
 )

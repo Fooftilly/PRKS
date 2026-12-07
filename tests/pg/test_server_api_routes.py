@@ -25,7 +25,7 @@ class RouteTests(ServerApiTestCase):
         self.assertEqual(self.call("GET", "/../../backend/server.py", cookies=self.cookies).status, 404)
 
     def test_a_pdf_body_is_refused_unless_it_is_a_whole_pdf(self) -> None:
-        work_id = self.create_work("bad body", **self.upload_fields("bad body", "bad.pdf"))["id"]
+        work_id = self.create_pdf_work("bad body", "bad body", "bad.pdf")["id"]
         path = f"/api/works/{work_id}/pdf"
         cases = (
             (self.send("POST", path, b"<html>not a pdf</html>"), 415, "PDF_NOT_A_PDF"),
