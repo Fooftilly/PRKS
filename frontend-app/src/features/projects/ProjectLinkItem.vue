@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, ref } from 'vue'
+import { computed, inject, onBeforeUnmount, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -20,6 +20,15 @@ const open = ref(false)
 const busy = ref(false)
 const status = ref<EditStatus | null>(null)
 const draft = ref({ role: props.link.role as LinkRole, locator: props.link.locator, note: props.link.note })
+let opened = { ...draft.value }
+
+const releaseDraft = editing?.trackDraft(
+  () =>
+    open.value &&
+    !busy.value &&
+    (draft.value.role !== opened.role || draft.value.locator !== opened.locator || draft.value.note !== opened.note),
+)
+onBeforeUnmount(() => releaseDraft?.())
 
 const href = computed(() => linkTargetHref(props.link))
 const formId = computed(() => `prks-project-link-${props.link.id}`)
@@ -34,6 +43,7 @@ const kindLine = computed(() => {
 
 function startEdit(): void {
   draft.value = { role: props.link.role, locator: props.link.locator, note: props.link.note }
+  opened = { ...draft.value }
   status.value = null
   open.value = true
 }

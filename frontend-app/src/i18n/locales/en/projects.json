@@ -129,5 +129,9 @@
   },
   "references": {
     "title": "In Research Projects"
+  },
+  "leave": {
+    "title": "Discard Research Project changes?",
+    "message": "Your unsaved changes to this Research Project will be discarded."
   }
 }

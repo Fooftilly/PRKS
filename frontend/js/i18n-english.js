@@ -2129,7 +2129,11 @@ var prksI18nEnglish = (function() {
 				"refresh": "Could not refresh Research Projects. The list shows the last copy read.",
 				"conflict": "This Project changed in another place. Save again to replace that change with yours, or cancel to see it."
 			},
-			references: { "title": "In Research Projects" }
+			references: { "title": "In Research Projects" },
+			leave: {
+				"title": "Discard Research Project changes?",
+				"message": "Your unsaved changes to this Research Project will be discarded."
+			}
 		},
 		"./locales/en/publishers.json": {
 			title: "Publishers",

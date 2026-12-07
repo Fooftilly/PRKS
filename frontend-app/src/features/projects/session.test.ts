@@ -2,8 +2,9 @@ import { nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { prksQueryClient, resetPrksQueryClientForTests } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
-import { resetRouteSurfaceForTests } from '../../route-surface/lifecycle'
+import { dismissRouteSurface, resetRouteSurfaceForTests } from '../../route-surface/lifecycle'
 import { mount } from '@vue/test-utils'
+import { assessProjectDraftLeave } from './leave'
 import ProjectReferencesSection from './ProjectReferencesSection.vue'
 import { presentProjectDetail, presentProjectsIndex, registerProjectsBridge } from './session'
 
@@ -22,6 +23,7 @@ afterEach(() => {
   delete window.prksOfflineGuardMutation
   delete window.prksOpenResearchPicker
   delete window.fetchWorks
+  delete window.prksConfirmUnsavedRouteLeave
 })
 
 async function flush(): Promise<void> {
@@ -206,6 +208,35 @@ describe('Research Projects session', () => {
       .map((request) => (JSON.parse(String(request.init.body)) as { base_revision: number }).base_revision)
     expect(bases).toEqual([4, 5])
     expect(el.querySelector('.prks-page-title')?.textContent).toContain('Mine')
+  })
+
+  it('asks before leaving a dirty Project editor and forgets it once closed', async () => {
+    fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: detail(4) }) })
+    const confirm = vi.fn(async () => false)
+    window.prksConfirmUnsavedRouteLeave = confirm
+    const tab = owner('project-detail')
+    const el = host()
+    presentProjectDetail({ owner: tab, host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    ;(el.querySelector('#prks-project-overview-edit') as HTMLButtonElement).click()
+    await flush()
+    await expect(assessProjectDraftLeave(tab)).resolves.toBeNull()
+
+    const title = el.querySelector('#prks-project-title') as HTMLInputElement
+    title.value = 'Unsaved'
+    title.dispatchEvent(new Event('input'))
+    const question = el.querySelector('[data-prks-project-question="RQ-1"]') as HTMLElement
+    ;(question.querySelector('[data-prks-role="project-question-edit"]') as HTMLButtonElement).click()
+    await flush()
+    await expect(assessProjectDraftLeave(tab)).resolves.toMatchObject({ status: 'rejected-unsaved-edit' })
+    confirm.mockResolvedValueOnce(true)
+    await expect(assessProjectDraftLeave(tab)).resolves.toBeNull()
+
+    dismissRouteSurface(tab)
+    await flush()
+    confirm.mockClear()
+    await expect(assessProjectDraftLeave(tab)).resolves.toBeNull()
+    expect(confirm).not.toHaveBeenCalled()
   })
 
   it('ends one pane\'s title wait without ending the shared read', async () => {
