@@ -414,11 +414,20 @@ interface PrksClassicGlobals {
   prksProjectOperations?: () => Promise<import('./src/features/projects/records').ProjectOperation[]>
   prksIsProjectOperation?: (op: unknown) => boolean
   prksProjectIdOfOperation?: (op: unknown) => string | null
-  prksApplyProjectOperation?: (
-    detail: import('./src/api/projects').ProjectDetail | null,
+  /** What an acknowledgement does to a held Project: `keep`, `write` or `drop`, with the copy to show. */
+  prksPlanProjectAcknowledgement?: (
+    held: import('./src/api/projects').ProjectDetail | null,
     op: unknown,
     ack: unknown,
-  ) => import('./src/api/projects').ProjectDetail | null
+    readFirst: boolean,
+  ) => { action: 'keep' | 'write' | 'drop'; value: import('./src/api/projects').ProjectDetail | null }
+  prksPlanProjectIndexAcknowledgement?: (
+    rows: readonly import('./src/api/projects').ProjectSummary[],
+    op: unknown,
+    ack: unknown,
+    readFirst: boolean,
+    detailPlan: unknown,
+  ) => { action: 'keep' | 'write' | 'drop'; value: import('./src/api/projects').ProjectSummary[] }
   prksEffectiveProjectDetail?: (
     detail: import('./src/api/projects').ProjectDetail | null,
     projectId: string,

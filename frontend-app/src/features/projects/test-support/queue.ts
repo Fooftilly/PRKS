@@ -1,4 +1,5 @@
 import { vi } from 'vitest'
+import * as reconcile from '../../../sync/reconcile-entry'
 import projectState from '../../../../../frontend/js/project-state.js?raw'
 
 export interface QueuedOperation {
@@ -18,6 +19,7 @@ export interface QueuedOperation {
 
 /** Publishes the real Research Project overlays on `window`, as the page's script does. */
 export function installProjectState(): void {
+  ;(window as unknown as { prksSyncReconcile: typeof reconcile }).prksSyncReconcile = reconcile
   ;(0, eval)(projectState)
 }
 

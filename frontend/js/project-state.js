@@ -15,6 +15,10 @@
     const DETAIL_KIND = 'project';
     const TYPES = Object.freeze(['project', 'project-question', 'project-link']);
 
+    const reconcileCore = root.prksSyncReconcile ||
+        (typeof module !== 'undefined' && module.exports ? require('./sync-reconcile.js') : null);
+    if (!reconcileCore) throw new Error('project-state.js requires sync-reconcile.js');
+
     function isProjectOperation(op) {
         return !!op && TYPES.indexOf(op.entity_type) !== -1 && typeof op.entity_id === 'string';
     }
@@ -146,20 +150,22 @@
         });
     }
 
-    /* The server's move: the list keeps its places and the questions change seats. */
+    /* The server's move: the list keeps its places and the questions change seats.
+     * `null` when the detail lacks the question or the one it goes after. */
     function moved(detail, op) {
         const p = op.payload || {};
         const question = detail.questions.find(q => q.id === op.entity_id);
-        if (!question) return detail;
+        if (!question) return null;
         const siblings = detail.questions.filter(q => q.parent_question_id === question.parent_question_id &&
             (p.kind == null || q.kind === p.kind)).slice().sort(byOrder);
         const ids = siblings.map(q => q.id);
         const after = p.after_question_id == null ? null : p.after_question_id;
-        if (ids.indexOf(op.entity_id) === -1 || (after !== null && ids.indexOf(after) === -1)) return detail;
+        if (ids.indexOf(op.entity_id) === -1 || (after !== null && ids.indexOf(after) === -1)) return null;
         const rest = ids.filter(id => id !== op.entity_id);
         const at = after === null ? 0 : rest.indexOf(after) + 1;
         const desired = rest.slice(0, at).concat([op.entity_id], rest.slice(at));
         const place = new Map(desired.map((id, i) => [id, siblings[i].order_index]));
+        if (desired.every((id, i) => id === ids[i])) return detail;
         return Object.assign({}, detail, {
             questions: detail.questions.map(q => (place.has(q.id) && place.get(q.id) !== q.order_index
                 ? Object.assign({}, q, { order_index: place.get(q.id) }) : q)),
@@ -193,7 +199,7 @@
                 return Object.assign({}, detail, { questions: replaced(detail.questions, op.entity_id,
                     q => withFields(q, p.fields, answer.server_revision)) });
             case 'MOVE_PROJECT_QUESTION':
-                return moved(detail, op);
+                return moved(detail, op) || detail;
             case 'DELETE_PROJECT_QUESTION':
                 return withoutQuestion(detail, op.entity_id);
             case 'CREATE_PROJECT_LINK': {
@@ -308,6 +314,10 @@
                 out = out.filter(row => row.question_id !== op.entity_id);
             } else if (op.operation === 'SET_PROJECT_LINK_FIELDS' && p.fields && typeof p.fields.role === 'string') {
                 out = out.map(row => (row.link_id === op.entity_id ? Object.assign({}, row, { role: p.fields.role }) : row));
+            } else if (op.operation === 'SET_PROJECT_QUESTION_FIELDS' && p.fields) {
+                out = out.map(row => (row.question_id !== op.entity_id ? row : Object.assign({}, row,
+                    typeof p.fields.statement === 'string' ? { question_statement: p.fields.statement } : {},
+                    typeof p.fields.kind === 'string' ? { question_kind: p.fields.kind } : {})));
             } else if (op.operation === 'SET_PROJECT_FIELDS' && p.fields) {
                 out = out.map(row => (row.project_id !== op.entity_id ? row : Object.assign({}, row,
                     typeof p.fields.title === 'string' ? { project_title: p.fields.title } : {},
@@ -340,62 +350,152 @@
         return Number.isSafeInteger(value) && value >= 0;
     }
 
-    function merge(kind, id, change) {
-        if (typeof root.prksOfflineMergeEntity !== 'function') return Promise.resolve(false);
-        return Promise.resolve(root.prksOfflineMergeEntity(kind, id, change)).catch(() => false);
-    }
-
-    function drop(kind, id) {
-        if (typeof root.prksOfflineInvalidateEntity !== 'function') return Promise.resolve(false);
-        return Promise.resolve(root.prksOfflineInvalidateEntity(kind, id)).catch(() => false);
-    }
-
     function isDetail(value, id) {
         return !!value && value.id === id && Array.isArray(value.questions) && Array.isArray(value.links);
     }
 
-    function indexRows(held) {
-        return Array.isArray(held) ? held : null;
+    const KEEP = 'keep';
+    const WRITE = 'write';
+    const DROP = 'drop';
+
+    /* The record of a detail that an operation names. */
+    function recordOf(detail, op) {
+        if (op.entity_type === 'project') return detail;
+        const rows = op.entity_type === 'project-question' ? detail.questions : detail.links;
+        return rows.find(row => row.id === op.entity_id) || null;
+    }
+
+    function isNewer(record, ack) {
+        return reconcileCore.decideAck({ ackRevision: ack.server_revision, heldRevision: record.revision }) ===
+            'superseded';
     }
 
     /**
-     * Apply an acknowledged operation to the cached detail and list. A cache
-     * that holds the Project and cannot take the change is dropped, so the
-     * next read asks the server.
+     * What an acknowledgement does to a held Project detail.
+     *
+     * `keep`: the copy already shows the change, or holds a newer revision.
+     * `write`: `value` is the copy with the change (`null`: the Project is gone).
+     * `drop`: the copy may be newer than the acknowledgement, or cannot take
+     * the change. `value` is then the best copy a live page can show until
+     * it reads again.
+     *
+     * An edit is ordered by the revision its record carries. A create and a
+     * move carry none: they apply only to a copy read before the operation
+     * was queued (`readFirst`).
      */
-    async function reconcile(data, op) {
+    function planAcknowledged(held, op, ack, readFirst) {
+        const answer = ack && typeof ack === 'object' ? ack : {};
+        const keep = { action: KEEP, value: held, before: null };
+        if (!isProjectOperation(op)) return keep;
+        if (op.operation === 'CREATE_PROJECT') {
+            return held || answer.changed !== true ? keep : { action: WRITE, value: createdProject(op), before: null };
+        }
+        if (!held || projectIdOf(op) !== held.id) return keep;
+        const write = () => ({ action: WRITE, value: applyOperation(held, op, answer), before: held });
+        const unproven = () => ({ action: DROP, value: applyOperation(held, op, answer), before: null });
+        const record = recordOf(held, op);
+        switch (op.operation) {
+            case 'DELETE_PROJECT':
+                return { action: WRITE, value: null, before: held };
+            case 'SET_PROJECT_FIELDS':
+            case 'SET_PROJECT_QUESTION_FIELDS':
+            case 'SET_PROJECT_LINK_FIELDS':
+                if (!record) return keep;
+                return isNewer(record, answer) ? Object.assign({ superseded: true }, keep) : write();
+            case 'DELETE_PROJECT_QUESTION':
+            case 'DELETE_PROJECT_LINK':
+                return record ? write() : keep;
+            case 'CREATE_PROJECT_QUESTION':
+                if (record) return keep;
+                break;
+            case 'CREATE_PROJECT_LINK': {
+                const id = typeof answer.stored_link_id === 'string' ? answer.stored_link_id : op.entity_id;
+                if (held.links.some(link => link.id === id)) return keep;
+                break;
+            }
+            case 'MOVE_PROJECT_QUESTION': {
+                const next = moved(held, op);
+                if (next === held) return keep;
+                return next && readFirst ? { action: WRITE, value: next, before: held } : unproven();
+            }
+            default:
+                return keep;
+        }
+        const next = applyOperation(held, op, answer);
+        return answer.changed === true && readFirst && next !== held
+            ? { action: WRITE, value: next, before: held } : unproven();
+    }
+
+    const COUNTS = Object.freeze(['question_count', 'open_question_count', 'open_problem_count', 'link_count']);
+
+    /**
+     * What an acknowledgement does to the held Projects list, given the
+     * detail's plan. A row carries its Project's revision, which orders a
+     * rename. Its counts carry none: they move by what the operation changed
+     * in the detail, and only in a list read before the operation was queued.
+     */
+    function planIndexAcknowledged(rows, op, ack, readFirst, detailPlan) {
+        const answer = ack && typeof ack === 'object' ? ack : {};
+        const keep = { action: KEEP, value: rows };
         const projectId = projectIdOf(op);
-        if (projectId === null) return true;
-        const removes = op.operation === 'DELETE_PROJECT';
-        let detail = null;
-        if (removes) {
-            await drop(DETAIL_KIND, projectId);
-        } else if (!await merge(DETAIL_KIND, projectId, function (held) {
-            detail = applyOperation(isDetail(held, projectId) ? held : null, op, data);
-            return detail;
-        }) && detail) {
-            detail = null;
-            await drop(DETAIL_KIND, projectId);
+        if (!Array.isArray(rows) || projectId === null) return keep;
+        const at = rows.findIndex(row => row && row.id === projectId);
+        const withRow = row => ({ action: WRITE,
+            value: (at === -1 ? rows.concat([row]) : rows.map((old, i) => (i === at ? row : old))).sort(byTitle) });
+        if (op.operation === 'DELETE_PROJECT') {
+            return at === -1 ? keep : { action: WRITE, value: rows.filter((_row, i) => i !== at) };
         }
-        let wanted = false;
-        const listed = await merge(INDEX_KIND, INDEX_ID, function (held) {
-            const rows = indexRows(held);
-            if (!rows) return null;
-            const at = rows.findIndex(row => row && row.id === projectId);
-            wanted = removes ? at !== -1 : !!detail || (at !== -1 && op.operation === 'SET_PROJECT_FIELDS');
-            if (!wanted) return null;
-            if (removes) return rows.filter((_row, i) => i !== at);
-            const row = detail ? summaryOf(detail)
-                : Object.assign({}, rows[at], summaryFields(op.payload && op.payload.fields),
-                    isRevision(data && data.server_revision) ? { revision: data.server_revision } : {});
-            return (at === -1 ? [row].concat(rows) : rows.map((old, i) => (i === at ? row : old))).sort(byTitle);
-        });
-        if (wanted && !listed) await drop(INDEX_KIND, INDEX_ID);
-        if (REFERENCE_CHANGES.indexOf(op.operation) !== -1 &&
-            typeof root.prksOfflineMarkProjectReferencesChanged === 'function') {
-            root.prksOfflineMarkProjectReferencesChanged();
+        if (op.operation === 'CREATE_PROJECT') {
+            if (at !== -1) return keep;
+            const row = summaryOf(createdProject(op));
+            return answer.changed === true && readFirst ? withRow(row) : { action: DROP, value: withRow(row).value };
         }
-        return true;
+        if (at === -1) return keep;
+        if (op.operation === 'SET_PROJECT_FIELDS') {
+            if (isNewer(rows[at], answer)) return keep;
+            return withRow(Object.assign({}, rows[at], summaryFields(op.payload && op.payload.fields),
+                { revision: answer.server_revision }));
+        }
+        const plan = detailPlan || { action: KEEP, value: null, before: null };
+        if (plan.action === WRITE && plan.before && plan.value) {
+            const before = summaryOf(plan.before);
+            const after = summaryOf(plan.value);
+            if (COUNTS.every(name => before[name] === after[name])) return keep;
+            const row = Object.assign({}, rows[at]);
+            COUNTS.forEach(function (name) { row[name] = Math.max(0, row[name] + after[name] - before[name]); });
+            return readFirst ? withRow(row) : { action: DROP, value: withRow(row).value };
+        }
+        const fields = (op.payload && op.payload.fields) || {};
+        const counted = op.operation === 'CREATE_PROJECT_QUESTION' || op.operation === 'DELETE_PROJECT_QUESTION' ||
+            op.operation === 'CREATE_PROJECT_LINK' || op.operation === 'DELETE_PROJECT_LINK' ||
+            (op.operation === 'SET_PROJECT_QUESTION_FIELDS' && ('kind' in fields || 'state' in fields));
+        if (!counted || answer.changed !== true || plan.superseded) return keep;
+        /* A Project that already shows the change, and a row that counts the same. */
+        if (plan.action === KEEP && plan.value) {
+            const shown = summaryOf(plan.value);
+            if (COUNTS.every(name => rows[at][name] === shown[name])) return keep;
+        }
+        return { action: DROP, value: rows };
+    }
+
+    /**
+     * The link the server kept is not always the one this device named: an
+     * equal link may exist. What waits for the creation then names the kept link.
+     */
+    async function adoptStoredLink(data, op) {
+        if (op.operation !== 'CREATE_PROJECT_LINK' || data.stored_link_id === op.entity_id) return true;
+        try {
+            await sync().store.renameProjectLink(op.entity_id, data.stored_link_id);
+            return true;
+        } catch (_e) {
+            return false;
+        }
+    }
+
+    /** Apply an acknowledged operation to the cached detail and list. */
+    async function reconcile(data, op) {
+        if (projectIdOf(op) === null) return true;
+        return await adoptStoredLink(data, op) && root.prksOfflineReconcileProjectOperation(data, op);
     }
 
     /* ---- sync handlers ---- */
@@ -455,6 +555,10 @@
         prksEffectiveProjectReferences: effectiveReferences,
         prksProjectSummaryOf: summaryOf,
         prksProjectOperations: projectOperations,
+        prksIsProjectDetailShape: isDetail,
+        prksPlanProjectAcknowledgement: planAcknowledged,
+        prksPlanProjectIndexAcknowledgement: planIndexAcknowledged,
+        prksProjectReferenceChanges: REFERENCE_CHANGES,
         prksReconcileProjectOperation: reconcile,
         prksProjectCreateSyncHandler: createHandler,
         prksProjectSyncHandler: handler,

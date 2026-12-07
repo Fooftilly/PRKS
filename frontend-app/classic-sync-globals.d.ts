@@ -53,6 +53,18 @@ declare var prksNewPositionState: ((id: string) => PrksRecord) | undefined
 declare var prksNewConceptState: ((id: string, concept: PrksRow) => PrksRecord) | undefined
 declare var prksNewPlaylistState: ((id: string) => PrksRecord) | undefined
 declare var prksNewPersonGroupState: ((id: string) => PrksRecord) | undefined
+/** One step of a Research Project acknowledgement on a cached record (`project-state.js`). */
+interface PrksProjectAckPlan { action: string; value: unknown }
+declare var PRKS_PROJECT_INDEX_KIND: string | undefined
+declare var PRKS_PROJECT_INDEX_ID: string | undefined
+declare var prksProjectReferenceChanges: readonly string[] | undefined
+declare var prksProjectIdOfOperation: ((op: unknown) => string | null) | undefined
+declare var prksIsProjectDetailShape: ((value: unknown, id: string) => boolean) | undefined
+declare var prksPlanProjectAcknowledgement:
+  ((held: unknown, op: unknown, ack: unknown, readFirst: boolean) => PrksProjectAckPlan) | undefined
+declare var prksPlanProjectIndexAcknowledgement:
+  ((rows: unknown, op: unknown, ack: unknown, readFirst: boolean, detailPlan: PrksProjectAckPlan) => PrksProjectAckPlan)
+  | undefined
 declare var prksCanonicalPositionFieldValue: ((field: string, value: string) => string) | undefined
 declare var prksCanonicalArgumentFieldValue: ((field: string, value: string) => string) | undefined
 declare var prksCanonicalPlaylistFieldValue: ((field: string, value: string) => string) | undefined

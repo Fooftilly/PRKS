@@ -2781,6 +2781,55 @@
                 return true;
             }
 
+            /** One step of a Research Project acknowledgement on one cached
+             * record. `plan` (project-state.js) orders the acknowledgement
+             * against the record: it is told whether the record was read before
+             * the operation was queued.
+             * @param {string} kind
+             * @param {string} id
+             * @param {PrksSyncOperation} op
+             * @param {(held: unknown, readFirst: boolean) => PrksProjectAckPlan} plan
+             * @returns {Promise<{ ok: boolean, plan: PrksProjectAckPlan }>}
+             */
+            async function planProjectRecord(kind, id, op, plan) {
+                const token = currentEntityGeneration(kind, id) + 1;
+                entityCoherence.set(entityKey(kind, id), token);
+                const snapshot = await requireStore().getEntity(kind, id).catch(function () { return null; });
+                const held = snapshot && snapshot.value ? snapshot.value : null;
+                const order = operationOrderOf(op);
+                const step = plan(held, reconcileCore.readBefore(readOrderOf(snapshot), order));
+                if (step.action === 'drop') return { ok: await dropUnprovenEntity(kind, id), plan: step };
+                if (step.action !== 'write') return { ok: true, plan: step };
+                if (step.value === null) return { ok: await dropStaleEntity(kind, id), plan: step };
+                /* A record made from its creation holds nothing committed after it. */
+                return { ok: await cachePatchedEntity(kind, id, step.value, token, held ? snapshot : { readOrder: order }),
+                    plan: step };
+            }
+
+            /** A Research Project operation the server has applied: the cached
+             * Project and the cached Projects list.
+             * @param {PrksAckBase} result
+             * @param {PrksSyncOperation} op
+             */
+            async function reconcileProjectOperation(result, op) {
+                if (!store || !await store.isAvailable()) return false;
+                const planDetail = root.prksPlanProjectAcknowledgement;
+                const planIndex = root.prksPlanProjectIndexAcknowledgement;
+                const isDetail = root.prksIsProjectDetailShape;
+                if (!root.prksProjectIdOfOperation || !planDetail || !planIndex || !isDetail ||
+                    !root.PRKS_PROJECT_INDEX_KIND || !root.PRKS_PROJECT_INDEX_ID) return false;
+                const projectId = root.prksProjectIdOfOperation(op);
+                if (projectId === null) return true;
+                const detail = await planProjectRecord('project', projectId, op,
+                    (held, readFirst) => planDetail(isDetail(held, projectId) ? held : null, op, result, readFirst));
+                if (!detail.ok) return false;
+                const index = await planProjectRecord(root.PRKS_PROJECT_INDEX_KIND, root.PRKS_PROJECT_INDEX_ID, op,
+                    (held, readFirst) => planIndex(held, op, result, readFirst, detail.plan));
+                if (!index.ok) return false;
+                if ((root.prksProjectReferenceChanges || []).indexOf(op.operation) !== -1) markProjectReferencesChanged();
+                return true;
+            }
+
             /** One Position field the server has applied.
              * @param {PrksRevisioned<PrksPositionAck>} result
              * @param {PrksSyncOperation} op
@@ -5193,6 +5242,7 @@
                 reconcilePlaylistField,
                 reconcilePlaylistOrder,
                 reconcilePositionField,
+                reconcileProjectOperation,
                 reconcilePrivateNote,
                 reconcileRecentOpen,
                 reconcileWorkField,
@@ -5458,6 +5508,7 @@
         const reconcilePlaylistField = inAckUnit(scope => scope.reconcilePlaylistField);
         const reconcilePlaylistOrder = inAckUnit(scope => scope.reconcilePlaylistOrder);
         const reconcilePositionField = inAckUnit(scope => scope.reconcilePositionField);
+        const reconcileProjectOperation = inAckUnit(scope => scope.reconcileProjectOperation);
         const reconcilePrivateNote = inAckUnit(scope => scope.reconcilePrivateNote);
         const reconcileRecentOpen = inAckUnit(scope => scope.reconcileRecentOpen);
         const reconcileWorkField = inAckUnit(scope => scope.reconcileWorkField);
@@ -6154,6 +6205,7 @@
             reconcileDeletedConcept,
             reconcileCreatedPosition,
             reconcilePositionField,
+            reconcileProjectOperation,
             reconcileDeletedPosition,
             reconcileCreatedArgument,
             reconcileArgumentField,
@@ -6424,6 +6476,7 @@
         prksOfflineReconcileDeletedConcept: production.reconcileDeletedConcept,
         prksOfflineReconcileCreatedPosition: production.reconcileCreatedPosition,
         prksOfflineReconcilePositionField: production.reconcilePositionField,
+        prksOfflineReconcileProjectOperation: production.reconcileProjectOperation,
         prksOfflineReconcileDeletedPosition: production.reconcileDeletedPosition,
         prksOfflineReconcileCreatedArgument: production.reconcileCreatedArgument,
         prksOfflineReconcileArgumentField: production.reconcileArgumentField,
