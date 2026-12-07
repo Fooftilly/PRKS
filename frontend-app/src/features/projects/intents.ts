@@ -17,8 +17,8 @@ export interface ProjectIntentOwner {
 export interface ProjectIntents {
   /** Asks for a title, creates the Project, then opens it in this owner. */
   create(): Promise<void>
-  /** Confirms, deletes, then sends this owner back to `#/projects`. */
-  remove(projectId: string): Promise<void>
+  /** Confirms, deletes, then sends this owner back to `#/projects`. Answers whether the Project was deleted. */
+  remove(projectId: string): Promise<boolean>
   /** Confirms a destructive step while this owner still shows the Project. */
   confirm(title: string, message: string, confirmLabel: string): Promise<boolean>
   /** Shows a refusal the page has no place for. */
@@ -77,16 +77,17 @@ export function browserProjectIntents(owner: ProjectIntentOwner | null, generati
         t('projects.detail.deleteConfirm.message'),
         t('projects.detail.deleteProject'),
       )
-      if (!confirmed || !still()) return
+      if (!confirmed || !still()) return false
       try {
         await projectWrite(() => deleteProject(projectId))
       } catch (err) {
         if (still()) await alert(t('projects.error.delete'), err, t('projects.error.delete'))
-        return
+        return false
       }
-      if (!still()) return
+      if (!still()) return true
       releaseProjectDrafts(owner)
       navigate('#/projects', true)
+      return true
     },
 
     async confirm(title, message, confirmLabel) {

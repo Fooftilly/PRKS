@@ -72,7 +72,7 @@ async function onDelete(): Promise<void> {
   if (deleting.value || !project.value) return
   deleting.value = true
   try {
-    await props.intents.remove(project.value.id)
+    if (await props.intents.remove(project.value.id)) editing.close()
   } finally {
     deleting.value = false
   }
@@ -99,7 +99,7 @@ watch(project, refreshIcons, { flush: 'post' })
       <p class="meta-row">
         <PrksLinkButton href="#/projects">{{ t('projects.detail.back') }}</PrksLinkButton>
       </p>
-      <ProjectStrandedDrafts :intents="intents" />
+      <ProjectStrandedDrafts v-if="!deleting" :intents="intents" />
     </template>
     <template v-else-if="project">
       <div class="prks-page-header page-header">
@@ -133,7 +133,7 @@ watch(project, refreshIcons, { flush: 'post' })
       </PrksInlineMessage>
 
       <div class="research-entity prks-project">
-        <ProjectStrandedDrafts :intents="intents" />
+        <ProjectStrandedDrafts v-if="!deleting" :intents="intents" />
         <section class="research-entity__section" aria-labelledby="prks-project-overview-h">
           <PrksResearchSectionHead
             :title="t('projects.detail.overview')"

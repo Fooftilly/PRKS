@@ -1068,6 +1068,32 @@ describe('Research Projects session', () => {
     expect(el.querySelector('[data-prks-stranded-draft="question:RQ-1"]')).not.toBeNull()
   })
 
+  it('keeps an overview draft when another pane deletes the Project', async () => {
+    let served: Reply = { status: 200, body: detail(4) }
+    fakeServer({ 'GET /api/projects/RP-1': () => served })
+    window.prksConfirmUnsavedRouteLeave = vi.fn(async () => false)
+    const tab = owner('project-detail')
+    const el = host()
+    presentProjectDetail({ owner: tab, host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    ;(el.querySelector('#prks-project-overview-edit') as HTMLButtonElement).click()
+    await flush()
+    const purpose = el.querySelector('[data-project-editor=overview] textarea') as HTMLTextAreaElement
+    purpose.value = 'Adorno on late Beethoven and Schoenberg'
+    purpose.dispatchEvent(new Event('input'))
+
+    served = { status: 404, body: { error: 'Not found.' } }
+    await refreshProjects()
+    await flush()
+
+    expect(el.querySelector('[data-project-editor=overview]')).toBeNull()
+    const stranded = el.querySelector('[data-prks-stranded-draft="project:RP-1"]') as HTMLElement
+    expect(stranded.textContent).toContain('Overview of Late style')
+    expect(stranded.textContent).toContain('This Research Project was deleted in another place.')
+    expect(stranded.textContent).toContain('Adorno on late Beethoven and Schoenberg')
+    await expect(assessProjectDraftLeave(tab)).resolves.toMatchObject({ status: 'rejected-unsaved-edit' })
+  })
+
   it('does not keep the draft of a link this editor removed', async () => {
     let served = detail(4)
     fakeServer({

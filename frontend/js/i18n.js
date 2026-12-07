@@ -2153,8 +2153,10 @@ var prksI18nRuntime = (function() {
 			stranded: {
 				"title": "Unsaved changes to removed items",
 				"linkTitle": "Link to {{record}}",
+				"projectTitle": "Overview of {{project}}",
 				"linkGone": "This link was removed or merged into another link in another place. Your unsaved text is below. Copy it before you discard it.",
 				"questionGone": "This question was deleted in another place. Your unsaved text is below. Copy it before you discard it.",
+				"projectGone": "This Research Project was deleted in another place. Your unsaved text is below. Copy it before you discard it.",
 				"copy": "Copy text",
 				"discard": "Discard",
 				"discardConfirm": {

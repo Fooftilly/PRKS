@@ -1697,6 +1697,8 @@ export interface MessageParams {
   'projects.stranded.discardConfirm.title': never
   'projects.stranded.linkGone': never
   'projects.stranded.linkTitle': { record: string | number }
+  'projects.stranded.projectGone': never
+  'projects.stranded.projectTitle': { project: string | number }
   'projects.stranded.questionGone': never
   'projects.stranded.title': never
   'projects.target.argument': never

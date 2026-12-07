@@ -14,7 +14,15 @@ const drafts = computed(() => editing?.strandedDrafts() ?? [])
 const copied = ref<{ key: string; ok: boolean } | null>(null)
 
 function heading(draft: StrandedDraft): string {
-  return draft.kind === 'link' ? t('projects.stranded.linkTitle', { record: draft.title }) : draft.title
+  if (draft.kind === 'link') return t('projects.stranded.linkTitle', { record: draft.title })
+  if (draft.kind === 'project') return t('projects.stranded.projectTitle', { project: draft.title })
+  return draft.title
+}
+
+function gone(draft: StrandedDraft): string {
+  if (draft.kind === 'link') return t('projects.stranded.linkGone')
+  if (draft.kind === 'project') return t('projects.stranded.projectGone')
+  return t('projects.stranded.questionGone')
 }
 
 async function copy(draft: StrandedDraft): Promise<void> {
@@ -54,7 +62,7 @@ async function discard(draft: StrandedDraft): Promise<void> {
       <li v-for="draft in drafts" :key="draft.key" class="prks-project-link" :data-prks-stranded-draft="draft.key">
         <p class="prks-project-link__title">{{ heading(draft) }}</p>
         <PrksInlineMessage tone="warning">
-          {{ draft.kind === 'link' ? t('projects.stranded.linkGone') : t('projects.stranded.questionGone') }}
+          {{ gone(draft) }}
         </PrksInlineMessage>
         <dl class="prks-project-overview">
           <template v-for="field in draft.fields" :key="field.label">

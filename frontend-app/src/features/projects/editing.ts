@@ -55,7 +55,8 @@ export interface ProjectEditing {
 }
 
 export interface EditedRecord {
-  kind: 'link' | 'question'
+  /** `project` is the overview editor of the Project itself. */
+  kind: 'project' | 'link' | 'question'
   id: string
 }
 
@@ -110,6 +111,7 @@ export function projectEditing(
   function present(record: EditedRecord): boolean {
     const project: ProjectDetail | null = current()
     if (!project) return false
+    if (record.kind === 'project') return project.id === record.id
     return record.kind === 'link'
       ? project.links.some((link) => link.id === record.id)
       : project.questions.some((question) => question.id === record.id)
