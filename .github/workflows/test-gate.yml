@@ -101,6 +101,14 @@ jobs:
       - name: Record a scope that skips expensive jobs
         if: steps.docs-scope.outputs.docs_only == 'true'
         run: echo "This change's scope skips the PostgreSQL helper shards."
+      # The unit job classifies after its deferral step, so a held run shows
+      # its unit scope only here.
+      - name: Classify documentation-only scope for the unit job (fail closed)
+        id: unit-scope
+        uses: ./.github/actions/docs-scope
+      - name: Record a documentation-only unit scope
+        if: steps.unit-scope.outputs.docs_only == 'true'
+        run: echo "This change's unit job validates documentation only."
 
 
   unit-api-contract:

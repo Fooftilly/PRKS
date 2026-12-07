@@ -32,7 +32,8 @@ OBSERVE_STEP = "Record observed deferral"
 SCOPE_STEP = "Record a scope that skips expensive jobs"
 AFFECTED_STEP = "Record a plan that runs affected tests only"
 # Plan steps whose run marks the work a run does; a baseline must carry the same marks.
-SCOPE_MARKS = (SCOPE_STEP, AFFECTED_STEP)
+UNIT_DOCS_STEP = "Record a documentation-only unit scope"
+SCOPE_MARKS = (SCOPE_STEP, AFFECTED_STEP, UNIT_DOCS_STEP)
 GATED_WORKFLOWS = (
     ".github/workflows/test-gate.yml",
     ".github/workflows/e2e-gate.yml",

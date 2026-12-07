@@ -155,6 +155,10 @@ _TEST_GATE_REVIEW_RUNS = {
         "",
         'echo "::notice title=Review-aware CI observation::$REASON"',
     ),
+    "Record a documentation-only unit scope": (
+        "",
+        'echo "This change\'s unit job validates documentation only."',
+    ),
     "Record a scope that skips expensive jobs": (
         "",
         'echo "This change\'s scope skips the PostgreSQL helper shards."',
@@ -170,6 +174,7 @@ _TEST_GATE_REVIEW_JOBS = {
     _TEST_GATE_REVIEW_DECIDE_STEP: ["review-gate"],
     "Record observed deferral": ["review-gate"],
     "Record a scope that skips expensive jobs": ["docs-only-plan"],
+    "Record a documentation-only unit scope": ["docs-only-plan"],
     _TEST_GATE_REVIEW_DEFER_STEP: ["review-gate", "unit-api-contract", "postgres-helpers"],
 }
 _TEST_GATE_ALLOWED_RUN_STEP_NAMES = frozenset(

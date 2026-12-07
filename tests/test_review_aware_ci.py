@@ -1046,6 +1046,37 @@ class AttemptSummaryTests(unittest.TestCase):
         (affected,) = [step for step in plan if step.get("name") == rg.AFFECTED_STEP]
         self.assertEqual(affected["if"], "steps.plan.outputs.mode == 'affected'")
 
+    def test_the_plan_marks_the_unit_jobs_own_docs_scope(self):
+        jobs = _load(WORKFLOWS / "test-gate.yml")["jobs"]
+        plan = {
+            s.get("id") or s.get("name"): s for s in jobs["docs-only-plan"]["steps"]
+        }
+        unit = {
+            s.get("id") or s.get("name"): s for s in jobs["unit-api-contract"]["steps"]
+        }
+        self.assertEqual(plan["unit-scope"]["uses"], unit["docs-scope"]["uses"])
+        self.assertEqual(plan["unit-scope"].get("with"), unit["docs-scope"].get("with"))
+        self.assertEqual(
+            plan[rg.UNIT_DOCS_STEP]["if"],
+            "steps.unit-scope.outputs.docs_only == 'true'",
+        )
+        later = NOW + dt.timedelta(minutes=60)
+        newer = {"run_id": 9, "head_sha": "b" * 40, "created": later, "gate": "off"}
+        unit_job = frozenset({"Unit / API / contract tests"})
+        docs = frozenset({rg.UNIT_DOCS_STEP})
+        held = self.attempt(skipped=unit_job, marks=docs)
+        full = self.attempt(
+            run_id=5,
+            head_sha="c" * 40,
+            pr=8,
+            gate="ran",
+            conclusion="success",
+            minutes=25.0,
+            executed=unit_job,
+        )
+        summary = rg.summarize_attempts([held, full, self.attempt(**newer)])
+        self.assertIsNone(summary["estimated_saved_runner_minutes"])
+
     def test_off_and_observed_passes_are_baselines(self):
         later = NOW + dt.timedelta(minutes=60)
         newer = {"run_id": 9, "head_sha": "b" * 40, "created": later, "gate": "off"}
