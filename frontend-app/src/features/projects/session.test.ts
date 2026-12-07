@@ -270,6 +270,44 @@ describe('Research Projects session', () => {
     expect(moves()).toBe(3)
   })
 
+  it('sends the order it showed, so a move from a stale order is refused', async () => {
+    const third = {
+      id: 'RQ-3', parent_question_id: null, kind: 'question', statement: 'Who heard it late?', notes: '',
+      state: 'open', resolution: '', order_index: 3, revision: 0, created_at: NOW, updated_at: NOW,
+    }
+    const base = detail(1)
+    let served = { ...base, questions: [...base.questions, third] }
+    const order = () => [...served.questions].sort((a, b) => a.order_index - b.order_index).map((q) => q.id)
+    const requests = fakeServer({
+      'GET /api/projects/RP-1': () => ({ status: 200, body: { ...served, questions: order().map((id) => served.questions.find((q) => q.id === id)) } }),
+      'PUT /api/projects/RP-1/questions/order': (init) => {
+        const sent = JSON.parse(String(init.body)) as { question_ids: string[]; base_question_ids: string[] }
+        if (JSON.stringify(sent.base_question_ids) !== JSON.stringify(order())) {
+          return { status: 409, body: { error: 'The order of the questions changed in another place.', code: 'order_changed' } }
+        }
+        return { status: 200, body: served }
+      },
+    })
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    served = {
+      ...served,
+      questions: served.questions.map((q) => ({ ...q, order_index: { 'RQ-1': 3, 'RQ-2': 2, 'RQ-3': 1 }[q.id] ?? 0 })),
+    }
+    const question = () => el.querySelector('[data-prks-project-question="RQ-1"]') as HTMLElement
+    ;(question().querySelector('[aria-label="Move down"]') as HTMLButtonElement).click()
+    await flush()
+
+    const sent = requests.filter((request) => request.key === 'PUT /api/projects/RP-1/questions/order')
+    expect(sent).toHaveLength(1)
+    expect((JSON.parse(String(sent[0].init.body)) as { base_question_ids: string[] }).base_question_ids)
+      .toEqual(['RQ-1', 'RQ-2', 'RQ-3'])
+    expect(question().textContent).toContain('The order of the questions changed in another place.')
+    const shown = [...el.querySelectorAll('[data-prks-project-question]')].map((node) => node.getAttribute('data-prks-project-question'))
+    expect(shown.indexOf('RQ-3')).toBeLessThan(shown.indexOf('RQ-1'))
+  })
+
   it('gives each pane its own editor control ids', async () => {
     fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: detail(4) }) })
     const panes = [host(), host()]

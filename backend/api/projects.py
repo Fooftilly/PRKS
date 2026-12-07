@@ -160,7 +160,8 @@ def reorder_questions(req: Request) -> Response:
     if fields is None:
         return refused  # type: ignore[return-value]
     try:
-        item = commands.reorder_questions(*req.actor, _param(req, "project_id"), fields["question_ids"])
+        item = commands.reorder_questions(*req.actor, _param(req, "project_id"), fields["question_ids"],
+                                          fields["base_question_ids"])
     except ProjectError as e:
         return _refused(req, e)
     return json_response(req, 200, item)
@@ -255,7 +256,8 @@ ROUTES = (
         request=body(QuestionCreateRequest))),
     route("PUT", _ID + "/questions/order", reorder_questions, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "reorderProjectQuestions", "Order a Research Project's questions", _TAG,
-        {200: _DETAIL, 400: error("The order does not name every question once."), 404: _NOT_FOUND},
+        {200: _DETAIL, 400: error("The order does not name every question once."), 404: _NOT_FOUND,
+         409: error("The order changed in another place: it is neither the base order nor the new one.")},
         request=body(QuestionOrderRequest))),
     route("PATCH", _QUESTION, update_question, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "updateProjectQuestion", "Edit a question, its state or its parent", _TAG,
