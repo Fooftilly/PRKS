@@ -691,15 +691,22 @@ def summarize_attempts(attempts: list[Attempt]) -> dict[str, Any]:
 
     held = [a for a in attempts if a.gate in ("deferred", "would-defer")]
     observed = [a for a in held if a.gate == "would-defer" and superseded(a)]
-    avoided = [a for a in held if a.gate == "deferred" and superseded(a)]
+    runs: dict[tuple[str, int], list[Attempt]] = {}
+    for a in attempts:
+        runs.setdefault((a.workflow, a.run_id), []).append(a)
+    avoided = [
+        tries
+        for tries in runs.values()
+        if all(a.gate == "deferred" for a in tries) and superseded(tries[0])
+    ]
     full: dict[str, list[float]] = {}
     for a in attempts:
         if a.gate == "ran" and a.conclusion == "success":
             full.setdefault(a.workflow, []).append(a.minutes)
     estimates = [
-        max(0.0, statistics.median(full[a.workflow]) - a.minutes)
-        for a in avoided
-        if a.workflow in full
+        max(0.0, statistics.median(full[tries[0].workflow]) - sum(a.minutes for a in tries))
+        for tries in avoided
+        if tries[0].workflow in full
     ]
     resumed = {}
     for a in attempts:

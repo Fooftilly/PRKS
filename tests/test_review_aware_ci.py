@@ -803,6 +803,26 @@ class AttemptSummaryTests(unittest.TestCase):
         self.assertEqual(unknown["superseded_deferred_runs"], 1)
         self.assertIsNone(unknown["estimated_saved_runner_minutes"])
 
+    def test_a_resumed_run_saved_nothing_and_a_run_counts_once(self):
+        later = NOW + dt.timedelta(minutes=60)
+        newer = {"run_id": 9, "head_sha": "b" * 40, "created": later, "gate": "off"}
+        ran = {"gate": "ran", "conclusion": "success", "minutes": 40.0}
+        resumed = rg.summarize_attempts(
+            [self.attempt(), self.attempt(attempt=2, **ran), self.attempt(**newer)]
+        )
+        self.assertEqual(resumed["superseded_deferred_runs"], 0)
+        self.assertEqual(resumed["estimated_saved_runner_minutes"], 0)
+        twice = rg.summarize_attempts(
+            [
+                self.attempt(),
+                self.attempt(attempt=2),
+                self.attempt(run_id=5, head_sha="c" * 40, pr=8, **ran),
+                self.attempt(**newer),
+            ]
+        )
+        self.assertEqual(twice["superseded_deferred_runs"], 1)
+        self.assertEqual(twice["estimated_saved_runner_minutes"], 40 - 2 * 2)
+
     def test_classifies_gate_jobs(self):
         self.assertEqual(rg.classify_attempt(_deferred_jobs()), "deferred")
         observed = [
