@@ -35,8 +35,11 @@ PROJECT_PREFIX = "RP"
 QUESTION_PREFIX = "RQ"
 LINK_PREFIX = "RL"
 
+_PROJECT_CREATE_KEYS = frozenset(rules.PROJECT_FIELDS)
 _QUESTION_CREATE_KEYS = frozenset(("project_id", *rules.QUESTION_FIELDS))
 _LINK_CREATE_KEYS = frozenset(("project_id", "question_id", "role", "target", "locator", "note"))
+_MOVE_KEYS = frozenset(("project_id", "after_question_id", "kind"))
+_PROJECT_ONLY_KEYS = frozenset(("project_id",))
 
 
 def _invalid() -> ValueError:
@@ -86,7 +89,7 @@ def validate_create_project(op: dict[str, Any]) -> None:
     _no_base(op)
     _id(op["entity_id"], PROJECT_PREFIX)
     payload = op["payload"]
-    if frozenset(payload) != frozenset(rules.PROJECT_FIELDS):
+    if frozenset(payload) != _PROJECT_CREATE_KEYS:
         raise _invalid()
     _canonical(projects.new_values, payload)
 
@@ -123,7 +126,7 @@ def validate_set_question(op: dict[str, Any]) -> None:
 def validate_move_question(op: dict[str, Any]) -> None:
     _no_base(op)
     payload = op["payload"]
-    if frozenset(payload) != frozenset(("project_id", "after_question_id", "kind")):
+    if frozenset(payload) != _MOVE_KEYS:
         raise _invalid()
     _id(payload["project_id"], PROJECT_PREFIX)
     _optional_id(payload["after_question_id"], QUESTION_PREFIX)
@@ -136,7 +139,7 @@ def validate_move_question(op: dict[str, Any]) -> None:
 def _names_project_only(op: dict[str, Any]) -> None:
     _no_base(op)
     payload = op["payload"]
-    if frozenset(payload) != frozenset(("project_id",)):
+    if frozenset(payload) != _PROJECT_ONLY_KEYS:
         raise _invalid()
     _id(payload["project_id"], PROJECT_PREFIX)
 

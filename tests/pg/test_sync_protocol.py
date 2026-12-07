@@ -33,7 +33,7 @@ class ProtocolTests(SyncTestCase):
 
     def test_every_operation_of_the_protocol_has_one_postgresql_handler(self) -> None:
         self.assertEqual(protocol.supported_operations(), frozenset(rules.supported_operations()))
-        self.assertEqual(len(protocol.supported_operations()), 51)
+        self.assertEqual(len(protocol.supported_operations()), 61)
         for name in ("MARK_WORK_OPENED", "SET_WORK_METADATA_FIELD", "CREATE_PDF_ANNOTATION", "MERGE_TAG",
                      "SET_CONCEPT_PARENTS", "REORDER_PLAYLIST_ITEMS", "SET_PERSON_METADATA_FIELD"):
             self.assertIn(name, protocol.supported_operations())
