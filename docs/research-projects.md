@@ -130,8 +130,11 @@ links, never a record.
   changes a node or an edge, and each change to a linked record that its
   node shows (label, kind, a Work's document type), drops the cached layer.
   The layer holds no pending Project operation: a Project made offline is in
-  the graph after it syncs. Pending edits of the linked records apply to the
-  merged graph, so a Work that only a Project brings shows its queued title.
+  the graph after it syncs. Pending field and name edits of the linked
+  records apply to the merged graph, so a Work that only a Project brings
+  shows its queued title. Pending Work-Person links apply to the graph
+  without the layer: such a Work adds no Person. A graph with a cached
+  layer reports cached data, as old as its oldest cached part.
 - A Saved View stores a Work search. A Project does not link to a Saved View:
   the link between a saved search and a Project belongs to the discovery
   trail (#59), with its include and dismiss decisions.
