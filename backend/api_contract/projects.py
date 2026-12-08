@@ -251,7 +251,7 @@ class QuestionOrderRequest(BaseModel):
 class LinkTargetInput(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    type: str = Field(..., description="`work`, `person`, `concept`, `position`, `argument` or `question`.")
+    type: str = Field(..., description="`work`, `person`, `concept`, `position`, `argument`, `question` or `passage`.")
     id: str
 
 
