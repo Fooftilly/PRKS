@@ -499,8 +499,9 @@
     /**
      * What an acknowledgement does to the held Projects list, given the
      * detail's plan. A row carries its Project's revision, which orders a
-     * rename. Its counts carry none: they move by what the operation changed
-     * in the detail, and only in a list read before the operation was queued.
+     * rename. Its counts carry none: they take the detail's counts, and only
+     * in a list read before the operation was queued that counted as the
+     * detail did before the change.
      */
     function planIndexAcknowledged(rows, op, ack, readFirst, detailPlan) {
         const answer = ack && typeof ack === 'object' ? ack : {};
@@ -532,8 +533,11 @@
             const before = summaryOf(plan.before);
             const after = summaryOf(plan.value);
             if (COUNTS.every(name => before[name] === after[name])) return keep;
+            /* A row and a detail read at different server states share no
+             * baseline: the change to one says nothing about the other. */
+            if (!COUNTS.every(name => rows[at][name] === before[name])) return { action: DROP, value: rows };
             const row = Object.assign({}, rows[at]);
-            COUNTS.forEach(function (name) { row[name] = Math.max(0, row[name] + after[name] - before[name]); });
+            COUNTS.forEach(function (name) { row[name] = after[name]; });
             return readFirst ? withRow(row) : { action: DROP, value: withRow(row).value };
         }
         const fields = (op.payload && op.payload.fields) || {};
