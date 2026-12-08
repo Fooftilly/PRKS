@@ -18523,7 +18523,7 @@
       "LinkTargetInput": {
         "properties": {
           "type": {
-            "description": "`work`, `person`, `concept`, `position`, `argument` or `question`.",
+            "description": "`work`, `person`, `concept`, `position`, `argument`, `question` or `passage`.",
             "title": "Type",
             "type": "string"
           },

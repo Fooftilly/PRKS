@@ -4168,7 +4168,7 @@ export interface components {
             id: string;
             /**
              * Type
-             * @description `work`, `person`, `concept`, `position`, `argument` or `question`.
+             * @description `work`, `person`, `concept`, `position`, `argument`, `question` or `passage`.
              */
             type: string;
         };
