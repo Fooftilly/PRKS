@@ -15,6 +15,8 @@ from unittest import mock
 from tests.pg.server_api_fixtures import ServerApiTestCase
 
 _KEY = "PRKS-Request-Key"
+OWN_ADVISORY_LOCKS = ("SELECT 1 FROM pg_locks WHERE locktype = 'advisory'"
+                      " AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())")
 
 
 class RequestOutcomeTests(ServerApiTestCase):
@@ -30,7 +32,8 @@ class RequestOutcomeTests(ServerApiTestCase):
     def wait_for_key_waiter(self) -> None:
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
-            if self.sql("SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"):
+            if self.sql("SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
+                        " AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())"):
                 return
             time.sleep(0.02)
         self.fail("nothing waited for the request key")
@@ -107,12 +110,13 @@ class RequestOutcomeTests(ServerApiTestCase):
         db = self.open_db(pool_max=1)
         with db.session_lock("prks.request_key:test"):
             self.assertEqual(db.query(lambda tx: tx.execute("SELECT 1 AS one").fetchone()), {"one": 1})
-            held = self.sql("SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND granted")
+            held = self.sql("SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND granted"
+                            " AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())")
             self.assertTrue(held)
         deadline = time.monotonic() + 10
-        while self.sql("SELECT 1 FROM pg_locks WHERE locktype = 'advisory'") and time.monotonic() < deadline:
+        while self.sql(OWN_ADVISORY_LOCKS) and time.monotonic() < deadline:
             time.sleep(0.02)
-        self.assertEqual(self.sql("SELECT 1 FROM pg_locks WHERE locktype = 'advisory'"), [])
+        self.assertEqual(self.sql(OWN_ADVISORY_LOCKS), [])
 
     def test_a_close_waits_for_the_key_before_it_takes_a_pool_of_one(self) -> None:
         from backend.domain import request_outcomes
