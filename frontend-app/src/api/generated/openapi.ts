@@ -714,7 +714,7 @@ export interface paths {
         put?: never;
         /**
          * Capture a Passage on a PDF file
-         * @description The quote, its context, the pages and the geometry are stored as sent and never change. PRKS does not compare the quote with the file's text.
+         * @description The quote, its context and the pages are stored as sent. Each geometry coordinate is rounded to three decimal places. None of them change later. PRKS does not compare the quote with the file's text.
          */
         post: operations["createPassage"];
         delete?: never;
