@@ -405,6 +405,16 @@ interface PrksClassicGlobals {
     subscribe?: (listener: (event?: unknown) => void) => () => void
     store?: { listOperations?: () => Promise<unknown> }
   }
+  prksReadWorkPassages?: (workId: string) => Promise<{ value?: unknown } | null | undefined>
+  prksEffectiveWorkPassages?: (rows: unknown, operations: readonly unknown[], workId: string) => unknown
+  prksSavePassageTitleDurably?: (
+    passageId: string,
+    title: string,
+    observed: { value: string; revision: number },
+    workId: string,
+  ) => Promise<unknown>
+  prksDeletePassageDurably?: (passageId: string, context: { work_id: string; label: string }) => Promise<unknown>
+  prksShowWorkPdfPage?: (tabId: string, generation: number, workId: string, pageIndex: number) => boolean
   prksRefusedChange?: (op: unknown) => { what: string; why: string }
   prksRefusedRename?: (op: unknown) => boolean
   prksServerRuleRefusal?: (operation: string, payload: Record<string, unknown>) => string | null

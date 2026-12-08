@@ -4304,6 +4304,18 @@ function prksPdfPassageCaptureRequest(ctx, work, runtime, generation) {
     };
 }
 
+/** Shows a page of the Work's PDF in the pane that owns it. False when that pane no longer shows the Work. */
+window.prksShowWorkPdfPage = function (tabId, generation, workId, pageIndex) {
+    const ctx = typeof prksGetTabContext === 'function' ? prksGetTabContext(tabId) : null;
+    if (!ctx || (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation))) return false;
+    const runtime = typeof ctx.getResource === 'function' ? ctx.getResource('pdf') : null;
+    const viewer = runtime && !runtime._destroyed ? runtime.viewer : null;
+    if (!viewer || String(runtime.workId) !== String(workId) || typeof viewer.goToPage !== 'function') return false;
+    if (!Number.isSafeInteger(pageIndex) || pageIndex < 0) return false;
+    viewer.goToPage(pageIndex + 1);
+    return true;
+};
+
 function prksPdfPageLabelsRequest(work, runtime) {
     return function (info) {
         const bridge = window.prksPageLabels;

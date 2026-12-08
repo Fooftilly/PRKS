@@ -1186,6 +1186,35 @@ export interface MessageParams {
   'panel.roles.unlinkMessage': { file: string | number; role: string | number }
   'panel.roles.unlinkTitle': never
   'panel.useDetails': never
+  'passages.cancel': never
+  'passages.capture.failed': never
+  'passages.capture.noDocument': never
+  'passages.capture.nothing': never
+  'passages.delete': never
+  'passages.deleteDialog.confirm': never
+  'passages.deleteDialog.message': { quote: string | number }
+  'passages.deleteDialog.title': never
+  'passages.deleteNamed': { name: string | number }
+  'passages.goTo': never
+  'passages.goToNamed': { name: string | number }
+  'passages.hint': never
+  'passages.notDeleted': never
+  'passages.notSaved': never
+  'passages.page': { label: string | number; page: string | number }
+  'passages.pages': { first: string | number; last: string | number; lastPage: string | number; page: string | number }
+  'passages.pdfPage': { page: string | number }
+  'passages.pdfPages': { lastPage: string | number; page: string | number }
+  'passages.rename': never
+  'passages.renameNamed': { name: string | number }
+  'passages.replaced': never
+  'passages.save': never
+  'passages.saving': never
+  'passages.title': never
+  'passages.titleLabel': never
+  'passages.transcription': never
+  'passages.unread': never
+  'passages.untitled': { quote: string | number }
+  'passages.waiting': never
   'people.date.bc': { year: string | number }
   'people.date.long': { day: string | number; month: string | number; year: string | number }
   'people.delete.alreadyDeleting': never

@@ -1,0 +1,247 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import PrksButton from '../../components/PrksButton.vue'
+import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import { t } from '../../i18n'
+import { excerpt, pageReference, passageName, type PassageRow } from './model'
+import { deletePassage, readWorkPassages, saveTitle, showPage, unsettledOf, watchQueue } from './records'
+
+/**
+ * "Passages" in the Work panel: the Passages on the Work's files and the
+ * captures that wait for the server.
+ */
+const props = defineProps<{
+  workId: string
+  ownerTabId: string
+  ownerGeneration: number
+  /** The owning pane shows a PDF, so a Passage can be captured and a page shown. */
+  hasPdf: boolean
+}>()
+
+const TITLE_MAX = 240
+
+const rows = ref<PassageRow[]>([])
+const unread = ref(false)
+const editing = ref<string | null>(null)
+const draft = ref('')
+const busy = ref<string | null>(null)
+const failure = ref<{ id: string; message: string } | null>(null)
+const titleField = ref<HTMLInputElement[]>([])
+
+let held: PassageRow[] | null = null
+let waiting: string[] = []
+let reads = 0
+let stop: (() => void) | null = null
+
+/** Reads the list again when it was never read or when the server answered one of the Work's operations. */
+async function refresh(full: boolean): Promise<void> {
+  const mine = ++reads
+  const workId = props.workId
+  let answer = await readWorkPassages(workId, full || held === null ? undefined : held)
+  if (mine !== reads) return
+  const now = unsettledOf(answer.operations, workId)
+  if (!full && held !== null && waiting.some((id) => !now.includes(id))) {
+    answer = await readWorkPassages(workId)
+    if (mine !== reads) return
+  }
+  held = answer.read
+  waiting = unsettledOf(answer.operations, workId)
+  rows.value = answer.rows
+  unread.value = answer.unread
+  if (editing.value && !answer.rows.some((row) => row.id === editing.value)) editing.value = null
+}
+
+onMounted(() => {
+  stop = watchQueue(() => void refresh(false))
+  void refresh(true)
+})
+
+watch(
+  () => props.workId,
+  () => {
+    held = null
+    waiting = []
+    rows.value = []
+    editing.value = null
+    failure.value = null
+    void refresh(true)
+  },
+)
+
+onBeforeUnmount(() => {
+  reads += 1
+  stop?.()
+})
+
+const visible = computed(() => rows.value.length > 0 || props.hasPdf)
+const headingId = computed(() => `prks-work-passages-h-${props.ownerTabId}`)
+
+function meta(row: PassageRow): string[] {
+  const parts = [pageReference(row)]
+  if (row.capture_method === 'transcription') parts.push(t('passages.transcription'))
+  if (row.source_state === 'replaced') parts.push(t('passages.replaced'))
+  if (row.pending) parts.push(t('passages.waiting'))
+  return parts
+}
+
+function goTo(row: PassageRow): void {
+  showPage(props.ownerTabId, props.ownerGeneration, props.workId, row.page_index_start)
+}
+
+async function startEdit(row: PassageRow): Promise<void> {
+  editing.value = row.id
+  draft.value = row.title
+  failure.value = null
+  await nextTick()
+  titleField.value[0]?.focus()
+}
+
+function cancelEdit(): void {
+  editing.value = null
+  failure.value = null
+}
+
+async function save(row: PassageRow): Promise<void> {
+  if (busy.value) return
+  busy.value = row.id
+  failure.value = null
+  try {
+    await saveTitle(row, draft.value, props.workId)
+    if (editing.value === row.id) editing.value = null
+  } catch (error) {
+    failure.value = { id: row.id, message: (error instanceof Error && error.message) || t('passages.notSaved') }
+  } finally {
+    busy.value = null
+  }
+}
+
+async function remove(row: PassageRow): Promise<void> {
+  if (busy.value || !window.prksConfirmDestructive) return
+  const workId = props.workId
+  const confirmed = await window.prksConfirmDestructive({
+    title: t('passages.deleteDialog.title'),
+    message: t('passages.deleteDialog.message', { quote: excerpt(row.quote, 120) }),
+    confirmLabel: t('passages.deleteDialog.confirm'),
+  })
+  if (!confirmed || workId !== props.workId) return
+  busy.value = row.id
+  failure.value = null
+  try {
+    await deletePassage(row, workId)
+  } catch (error) {
+    failure.value = { id: row.id, message: (error instanceof Error && error.message) || t('passages.notDeleted') }
+  } finally {
+    busy.value = null
+  }
+}
+</script>
+
+<template>
+  <div v-if="visible" class="doc-meta-card" data-prks-work-passages>
+    <div class="card-heading-row card-heading-row--wrap">
+      <h3 :id="headingId">{{ t('passages.title') }}</h3>
+    </div>
+    <PrksInlineMessage v-if="unread" tone="warning">{{ t('passages.unread') }}</PrksInlineMessage>
+    <p v-if="rows.length === 0 && !unread" class="meta-row">{{ t('passages.hint') }}</p>
+    <ul v-if="rows.length" class="prks-work-passages" :aria-labelledby="headingId">
+      <li v-for="row in rows" :key="row.id" class="prks-work-passages__row" data-prks-role="work-passage">
+        <p v-if="row.title && editing !== row.id" class="prks-work-passages__title">{{ row.title }}</p>
+        <blockquote class="prks-work-passages__quote">{{ excerpt(row.quote, 280) }}</blockquote>
+        <p class="meta-row prks-work-passages__meta">{{ meta(row).join(' · ') }}</p>
+        <form v-if="editing === row.id" class="prks-work-passages__edit" @submit.prevent="save(row)">
+          <label class="meta-row" :for="`prks-passage-title-${row.id}`">{{ t('passages.titleLabel') }}</label>
+          <input
+            :id="`prks-passage-title-${row.id}`"
+            ref="titleField"
+            v-model="draft"
+            class="prks-input"
+            type="text"
+            :maxlength="TITLE_MAX"
+            autocomplete="off"
+            @keydown.esc.stop.prevent="cancelEdit"
+          />
+          <div class="prks-work-passages__actions">
+            <PrksButton variant="primary" size="sm" type="submit" :busy="busy === row.id" :busy-label="t('passages.saving')">
+              {{ t('passages.save') }}
+            </PrksButton>
+            <PrksButton variant="ghost" size="sm" :disabled="busy === row.id" @click="cancelEdit">
+              {{ t('passages.cancel') }}
+            </PrksButton>
+          </div>
+        </form>
+        <div v-else class="prks-work-passages__actions">
+          <PrksButton
+            v-if="hasPdf && row.source_state === 'current'"
+            variant="ghost"
+            size="sm"
+            :aria-label="t('passages.goToNamed', { name: passageName(row) })"
+            @click="goTo(row)"
+          >
+            {{ t('passages.goTo') }}
+          </PrksButton>
+          <PrksButton
+            variant="ghost"
+            size="sm"
+            :aria-label="t('passages.renameNamed', { name: passageName(row) })"
+            @click="startEdit(row)"
+          >
+            {{ t('passages.rename') }}
+          </PrksButton>
+          <PrksButton
+            variant="quiet-danger"
+            size="sm"
+            :disabled="busy === row.id"
+            :aria-label="t('passages.deleteNamed', { name: passageName(row) })"
+            @click="remove(row)"
+          >
+            {{ t('passages.delete') }}
+          </PrksButton>
+        </div>
+        <PrksInlineMessage v-if="failure && failure.id === row.id" tone="error" status>{{ failure.message }}</PrksInlineMessage>
+      </li>
+    </ul>
+  </div>
+</template>
+
+<style scoped>
+.prks-work-passages {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.prks-work-passages__row {
+  padding: var(--space-sm) 0;
+  border-top: 1px solid var(--border);
+}
+
+.prks-work-passages__title {
+  margin: 0 0 var(--space-xs);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.prks-work-passages__quote {
+  margin: 0;
+  padding-left: var(--space-sm);
+  border-left: 2px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.prks-work-passages__meta {
+  margin: var(--space-xs) 0 0;
+}
+
+.prks-work-passages__edit {
+  display: grid;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}
+
+.prks-work-passages__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}
+</style>

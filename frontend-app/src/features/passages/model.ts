@@ -1,0 +1,48 @@
+import { t } from '../../i18n'
+
+/** A Passage as `GET /api/works/{id}/passages` gives it, or a capture that waits for the server. */
+export interface PassageRow {
+  id: string
+  work_id: string | null
+  asset_id: string
+  source_state: string
+  page_index_start: number
+  page_index_end: number
+  /** The labels the pages had at capture. They never change. */
+  page_label_start: string
+  page_label_end: string
+  quote: string
+  capture_method: string
+  title: string
+  revision: number
+  /** True for a capture the server has not recorded yet. */
+  pending?: boolean
+}
+
+/** The text on one line, cut at a word when it is longer than `max` characters. */
+export function excerpt(text: string, max: number): string {
+  const line = text.replace(/\s+/g, ' ').trim()
+  const chars = Array.from(line)
+  if (chars.length <= max) return line
+  const cut = chars.slice(0, max).join('')
+  const atWord = cut.lastIndexOf(' ')
+  return `${(atWord > 0 ? cut.slice(0, atWord) : cut).trimEnd()}…`
+}
+
+/** Where the Passage is, for people: the captured labels and the PDF positions. */
+export function pageReference(row: PassageRow): string {
+  const page = row.page_index_start + 1
+  const lastPage = row.page_index_end + 1
+  const labelled = !!row.page_label_start && !!row.page_label_end
+  if (page === lastPage) {
+    return labelled ? t('passages.page', { label: row.page_label_start, page }) : t('passages.pdfPage', { page })
+  }
+  return labelled
+    ? t('passages.pages', { first: row.page_label_start, last: row.page_label_end, page, lastPage })
+    : t('passages.pdfPages', { page, lastPage })
+}
+
+/** What a control or a dialog calls the Passage. */
+export function passageName(row: PassageRow): string {
+  return row.title || t('passages.untitled', { quote: excerpt(row.quote, 60) })
+}

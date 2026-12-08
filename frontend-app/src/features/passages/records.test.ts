@@ -1,0 +1,100 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { deletePassage, readWorkPassages, saveTitle, showPage, unsettledOf, watchQueue } from './records'
+import type { PassageRow } from './model'
+
+const WORK = 'W-1'
+
+function row(extra: Partial<PassageRow> = {}): PassageRow {
+  return {
+    id: 'PS-1', work_id: WORK, asset_id: 'AS-1', source_state: 'current',
+    page_index_start: 0, page_index_end: 0, page_label_start: '', page_label_end: '',
+    quote: 'the quoted text', capture_method: 'pdf_text', title: 'Old', revision: 3,
+    ...extra,
+  }
+}
+
+function queue(operations: unknown[] = []): void {
+  window.prksSync = { store: { listOperations: async () => operations }, subscribe: () => () => undefined }
+}
+
+afterEach(() => {
+  delete window.prksSync
+  delete window.prksReadWorkPassages
+  delete window.prksEffectiveWorkPassages
+  delete window.prksSavePassageTitleDurably
+  delete window.prksDeletePassageDurably
+  delete window.prksShowWorkPdfPage
+})
+
+describe('Passage records', () => {
+  it('shows the rows that were read under the operations that wait', async () => {
+    const operations = [{ op_id: 'op-1' }]
+    queue(operations)
+    window.prksReadWorkPassages = vi.fn(async () => ({ value: [row()] }))
+    window.prksEffectiveWorkPassages = vi.fn((rows: unknown) => [...(rows as PassageRow[]), row({ id: 'PS-2', pending: true })])
+    const read = await readWorkPassages(WORK)
+    expect(read.unread).toBe(false)
+    expect(read.rows.map((entry) => entry.id)).toEqual(['PS-1', 'PS-2'])
+    expect(window.prksReadWorkPassages).toHaveBeenCalledWith(WORK)
+    expect(window.prksEffectiveWorkPassages).toHaveBeenCalledWith([row()], operations, WORK)
+  })
+
+  it('still shows the captures that wait when the list cannot be read', async () => {
+    queue([])
+    window.prksReadWorkPassages = vi.fn(async () => {
+      throw new Error('offline')
+    })
+    window.prksEffectiveWorkPassages = vi.fn(() => [row({ id: 'PS-2', pending: true })])
+    const read = await readWorkPassages(WORK)
+    expect(read.unread).toBe(true)
+    expect(read.rows.map((entry) => entry.id)).toEqual(['PS-2'])
+    expect(window.prksEffectiveWorkPassages).toHaveBeenCalledWith([], [], WORK)
+  })
+
+  it('keeps rows already read when only the queue is read again', async () => {
+    queue([])
+    window.prksReadWorkPassages = vi.fn(async () => ({ value: [row()] }))
+    window.prksEffectiveWorkPassages = vi.fn((rows: unknown) => rows as PassageRow[])
+    const read = await readWorkPassages(WORK, [row({ id: 'PS-9' })])
+    expect(window.prksReadWorkPassages).not.toHaveBeenCalled()
+    expect(read.rows.map((entry) => entry.id)).toEqual(['PS-9'])
+  })
+
+  it('names the Passage operations of a Work that the server has not answered', () => {
+    const op = (op_id: string, status: string, work_id: string, entity_type = 'passage') =>
+      ({ op_id, status, entity_type, local_context: { work_id } })
+    expect(unsettledOf([op('a', 'pending', WORK), op('b', 'acknowledged', WORK), op('c', 'syncing', 'W-2'),
+      op('d', 'pending', WORK, 'work'), op('e', 'conflict', WORK)], WORK)).toEqual(['a'])
+  })
+
+  it('saves a title on the title and the revision the row showed', async () => {
+    window.prksSavePassageTitleDurably = vi.fn(async () => null)
+    await saveTitle(row(), 'New', WORK)
+    expect(window.prksSavePassageTitleDurably).toHaveBeenCalledWith('PS-1', 'New', { value: 'Old', revision: 3 }, WORK)
+  })
+
+  it('deletes a Passage with the words Diagnostics shows for it', async () => {
+    window.prksDeletePassageDurably = vi.fn(async () => null)
+    await deletePassage(row({ title: '' }), WORK)
+    expect(window.prksDeletePassageDurably).toHaveBeenCalledWith('PS-1', { work_id: WORK, label: 'the quoted text' })
+  })
+
+  it('asks the pane that owns the Work for the page', () => {
+    expect(showPage('tab-1', 4, WORK, 6)).toBe(false)
+    window.prksShowWorkPdfPage = vi.fn(() => true)
+    expect(showPage('tab-1', 4, WORK, 6)).toBe(true)
+    expect(window.prksShowWorkPdfPage).toHaveBeenCalledWith('tab-1', 4, WORK, 6)
+  })
+
+  it('hears the queue until it is stopped', () => {
+    const stop = vi.fn()
+    let heard: (() => void) | null = null
+    window.prksSync = { subscribe: (listener) => { heard = listener; return stop } }
+    const listener = vi.fn()
+    const end = watchQueue(listener)
+    heard!()
+    expect(listener).toHaveBeenCalledTimes(1)
+    end()
+    expect(stop).toHaveBeenCalledTimes(1)
+  })
+})
