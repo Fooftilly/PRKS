@@ -67,7 +67,7 @@ globalThis.prksDurableOperationsOrNone = async () => {
         return sync && sync.store ? await sync.store.listOperations() : [];
     } catch (_error) { return []; }
 };
-const {updatePlaylist, reorderPlaylist} =
+const {updatePlaylist, reorderPlaylist, createPlaylist, addWorkToPlaylist, removeWorkFromPlaylist} =
     require("../../frontend/js/components/playlists.js");
 // Reuse the exact production predicates from the existing 102-case shape test.
 const validation = require("./run_offline_read_model_shape_selftest.js");
@@ -400,6 +400,7 @@ async function main() {
     }
     await reconcilerEdges();
     await aSweepDuringAnOrderReadKeepsNoPair();
+    await eachPlaylistAckMovesOnlyThePlaylistDomain();
     console.log("All " + checks + " Playlist ACK-through-sync checks passed");
 }
 /* A membership ACK sweeps every order pair while an online order read is
@@ -593,6 +594,102 @@ async function reconcilerEdges() {
         assert.equal(await held("playlist-order-base", ID), null, "but finishes the sweep");
         await runtime.cacheEntity("playlist-order-base", ID, {playlist_id: ID, work_ids: [W1, W2], revision: 2});
         assert(await runtime.peekEntity("playlist-order-base", ID), "so a pair read after it is served");
+    }
+}
+/* Each durable Playlist write, answered in the server's own ACK shape
+ * (tests/pg/test_playlists_sync.py) and reconciled by the production handler,
+ * moves the Playlist generation and no other, and keeps every other domain's
+ * cache. Only a creation keeps the catalogue: its answer carries the row. */
+async function eachPlaylistAckMovesOnlyThePlaylistDomain() {
+    const domains = ["folders", "works-browse", "recent", "recently-added", "concepts", "positions",
+        "arguments", "people", "tags", "person-groups", "research-graph-core",
+        "research-graph-people", "playlists"];
+    const actions = [
+        ["create", () => createPlaylist("Unassigned playlist", ""), true],
+        ["reorder", () => reorderPlaylist(ID, [W2, W1]), false],
+        ["add", () => addWorkToPlaylist(ID, OTHER), false],
+        ["remove", () => removeWorkFromPlaylist(ID, W1), false],
+    ];
+    const answer = op => {
+        if (op.operation === "CREATE_PLAYLIST") {
+            return {code: "ACKNOWLEDGED", changed: true, playlist_id: op.entity_id,
+                playlist: {id: op.entity_id, title: op.payload.title, description: op.payload.description,
+                    original_url: null, item_count: 0}};
+        }
+        if (op.operation === "REORDER_PLAYLIST_ITEMS") {
+            return {code: "ACKNOWLEDGED", changed: true, playlist_id: op.entity_id,
+                server_revision: 1, work_ids: op.payload.work_ids};
+        }
+        const into = op.payload.playlist_id;
+        return {code: "ACKNOWLEDGED", changed: true, work_id: op.entity_id, playlist_id: into,
+            playlist_title: into ? "Original title" : "", server_revision: 1};
+    };
+    const originalRead = globalThis.prksOfflineReadEntity;
+    globalThis.prksOfflineReadEntity = async (kind, id) => {
+        const r = await cache.getEntity(kind, id);
+        return {value: r ? r.value : null, source: r ? "cache" : "unavailable"};
+    };
+    try {
+        for (const [name, write, keepsIndex] of actions) {
+            const local = createPrksLocalStore({dbName: "prks-local-v2:fence-" + name,
+                indexedDB: createFakeIndexedDBFactory(), uuid});
+            readOrder.useQueue(local);
+            await local.getOrCreateDeviceId();
+            const order = await local.readWatermark();
+            await seed(order);
+            for (const [kind, id] of [["concept", "C-1"], ["position", "P-1"], ["argument", "A-1"]]) {
+                await cache.putEntity(kind, id, {id}, "", order);
+            }
+            await cache.putList("people:index", [{id: "PE-1"}], "", order);
+            await cache.putList("person-groups:index", [{id: "G-1"}], "", order);
+            for (const id of [W1, W2, OTHER]) {
+                await cache.putEntity("work-playlist-state", id,
+                    {work_id: id, playlist_id: id === OTHER ? "" : ID, revision: 0}, "", order);
+            }
+            const sent = [];
+            const runtime = globalThis.createPrksSyncRuntime({
+                store: local, online: () => true,
+                handlers: {
+                    CREATE_PLAYLIST: globalThis.prksPlaylistCreateSyncHandler,
+                    REORDER_PLAYLIST_ITEMS: globalThis.prksPlaylistOrderSyncHandler,
+                    SET_WORK_PLAYLIST: globalThis.prksWorkPlaylistSyncHandler,
+                },
+                request: async (_url, request) => {
+                    const op = JSON.parse(request.body);
+                    sent.push(op.operation);
+                    const data = answer(op);
+                    return {ok: true, status: 200, json: async () => data};
+                },
+            });
+            globalThis.prksSync = runtime;
+            try {
+                const before = Object.fromEntries(domains.map(d => [d, offline.prksOfflineDomainGeneration(d)]));
+                await write();
+                await waitForRetirement(local);
+                assert.equal(sent.length, 1, name + " sends one durable operation");
+                for (const domain of domains) {
+                    const now = offline.prksOfflineDomainGeneration(domain);
+                    if (domain === "playlists") assert(now > before[domain], name + " moves the Playlist generation");
+                    else assert.equal(now, before[domain], name + " leaves the " + domain + " generation");
+                }
+                for (const [kind, id] of [["concept", "C-1"], ["position", "P-1"], ["argument", "A-1"]]) {
+                    assert(await cache.getEntity(kind, id), name + " keeps the cached " + kind);
+                }
+                for (const key of ["people:index", "person-groups:index", "concepts:index"]) {
+                    assert(await cache.getList(key), name + " keeps " + key);
+                }
+                const index = await cache.getList("playlists:index");
+                if (keepsIndex) {
+                    assert(index && index.value.some(row => row.title === "Unassigned playlist"),
+                        "the creation's answer patches its row into the catalogue");
+                }
+            } finally {
+                runtime.stop();
+                delete globalThis.prksSync;
+            }
+        }
+    } finally {
+        globalThis.prksOfflineReadEntity = originalRead;
     }
 }
 main().catch(e => {console.error(e); process.exitCode = 1;});
