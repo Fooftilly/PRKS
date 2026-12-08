@@ -2996,6 +2996,20 @@ async function run() {
     }
 
     {
+        // A tab opened in the background shows its loading title until a read names its record.
+        const parked = makeHarness({ hash: '#/projects' });
+        await parked.ws.navigate('#/projects');
+        await parked.ws.navigate('#/projects/RP-1', { target: 'new-tab', activate: false });
+        const tabOf = function () {
+            return parked.ws.snapshot().tabs.filter(function (tab) { return tab.route === '#/projects/RP-1'; })[0];
+        };
+        assertEq('a background tab starts on its loading title', tabOf().titleBuiltIn, 'loading');
+        assertEq('a read names a tab that still loads', parked.ws.retitleRecord('#/projects/RP-1', 'Named'), true);
+        assertEq('the loading tab takes the record title', tabOf().title, 'Named');
+        assertEq('the title is a record title now', tabOf().titleBuiltIn, null);
+    }
+
+    {
         // Built-in tab titles and Back labels follow the language; record titles stay.
         const i18n = globalThis.prksI18n;
         const first = makeHarness({ hash: '#/folders' });
