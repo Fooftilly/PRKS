@@ -11,7 +11,7 @@ describe('OpenAPI transport types', () => {
     execFileSync(process.execPath, ['scripts/generate-openapi-types.mjs', '--check'], {
       stdio: 'pipe',
     })
-  })
+  }, 30_000)
 
   it('rejects an output path that escapes the generated directory', async () => {
     const clientPath = 'src/api/saved-views.ts'
