@@ -23,6 +23,9 @@
 -- capture on the same Asset that this one corrects and clears when that
 -- capture is deleted. Deleting the Asset deletes its Passages.
 
+ALTER TABLE prks.annotations
+  ADD CONSTRAINT annotations_library_id_asset_id_id_key UNIQUE (library_id, asset_id, id);
+
 CREATE TABLE prks.passages (
   library_id          text NOT NULL,
   id                  text PRIMARY KEY CHECK (id ~ '^PS-[0-9A-F]{32}$'),
@@ -55,13 +58,14 @@ CREATE TABLE prks.passages (
   CONSTRAINT passages_library_id_id_asset_id_key UNIQUE (library_id, id, asset_id),
   CONSTRAINT passages_asset_fkey FOREIGN KEY (library_id, asset_id, work_id)
     REFERENCES prks.assets (library_id, id, work_id) ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT passages_annotation_fkey FOREIGN KEY (asset_id, annotation_id)
-    REFERENCES prks.annotations (asset_id, id) ON DELETE SET NULL (annotation_id),
+  CONSTRAINT passages_annotation_fkey FOREIGN KEY (library_id, asset_id, annotation_id)
+    REFERENCES prks.annotations (library_id, asset_id, id) ON DELETE SET NULL (annotation_id),
   CONSTRAINT passages_corrects_fkey FOREIGN KEY (library_id, corrects_passage_id, asset_id)
     REFERENCES prks.passages (library_id, id, asset_id) ON DELETE SET NULL (corrects_passage_id)
 );
 CREATE INDEX passages_asset ON prks.passages (library_id, asset_id, work_id);
 CREATE INDEX passages_work ON prks.passages (library_id, work_id);
-CREATE INDEX passages_annotation ON prks.passages (asset_id, annotation_id) WHERE annotation_id IS NOT NULL;
+CREATE INDEX passages_annotation ON prks.passages (library_id, asset_id, annotation_id)
+  WHERE annotation_id IS NOT NULL;
 CREATE INDEX passages_corrects ON prks.passages (library_id, corrects_passage_id)
   WHERE corrects_passage_id IS NOT NULL;

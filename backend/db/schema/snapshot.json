@@ -459,6 +459,7 @@
         "annotations_geometry_not_null": "NOT NULL geometry",
         "annotations_id_check": "CHECK (length(id) >= 1 AND length(id) <= 200)",
         "annotations_id_not_null": "NOT NULL id",
+        "annotations_library_id_asset_id_id_key": "UNIQUE (library_id, asset_id, id)",
         "annotations_library_id_not_null": "NOT NULL library_id",
         "annotations_page_index_check": "CHECK (page_index >= 0)",
         "annotations_pkey": "PRIMARY KEY (asset_id, id)",
@@ -469,6 +470,7 @@
       "force_row_security": true,
       "indexes": {
         "annotations_asset": "CREATE INDEX annotations_asset ON prks.annotations USING btree (library_id, asset_id, work_id)",
+        "annotations_library_id_asset_id_id_key": "CREATE UNIQUE INDEX annotations_library_id_asset_id_id_key ON prks.annotations USING btree (library_id, asset_id, id)",
         "annotations_pkey": "CREATE UNIQUE INDEX annotations_pkey ON prks.annotations USING btree (asset_id, id)",
         "annotations_work": "CREATE INDEX annotations_work ON prks.annotations USING btree (library_id, work_id)"
       },
@@ -2827,7 +2829,7 @@
         }
       ],
       "constraints": {
-        "passages_annotation_fkey": "FOREIGN KEY (asset_id, annotation_id) REFERENCES prks.annotations(asset_id, id) ON DELETE SET NULL (annotation_id)",
+        "passages_annotation_fkey": "FOREIGN KEY (library_id, asset_id, annotation_id) REFERENCES prks.annotations(library_id, asset_id, id) ON DELETE SET NULL (annotation_id)",
         "passages_asset_fkey": "FOREIGN KEY (library_id, asset_id, work_id) REFERENCES prks.assets(library_id, id, work_id) ON UPDATE CASCADE ON DELETE CASCADE",
         "passages_asset_id_not_null": "NOT NULL asset_id",
         "passages_capture_detail_check": "CHECK (jsonb_typeof(capture_detail) = 'object'::text)",
@@ -2867,7 +2869,7 @@
       },
       "force_row_security": true,
       "indexes": {
-        "passages_annotation": "CREATE INDEX passages_annotation ON prks.passages USING btree (asset_id, annotation_id) WHERE (annotation_id IS NOT NULL)",
+        "passages_annotation": "CREATE INDEX passages_annotation ON prks.passages USING btree (library_id, asset_id, annotation_id) WHERE (annotation_id IS NOT NULL)",
         "passages_asset": "CREATE INDEX passages_asset ON prks.passages USING btree (library_id, asset_id, work_id)",
         "passages_corrects": "CREATE INDEX passages_corrects ON prks.passages USING btree (library_id, corrects_passage_id) WHERE (corrects_passage_id IS NOT NULL)",
         "passages_library_id_id_asset_id_key": "CREATE UNIQUE INDEX passages_library_id_id_asset_id_key ON prks.passages USING btree (library_id, id, asset_id)",

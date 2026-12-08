@@ -90,13 +90,22 @@ A capture is refused when:
 | `corrects_passage_id` names no Passage on the same Asset | `corrected_passage_not_found` (404) |
 | `annotation_id` names no annotation on the same Asset | `annotation_not_found` (404) |
 | The Asset holds 5,000 Passages | `too_many_passages` (409) |
-| The file or its page labels changed at each of three reads during the capture | `source_changed` (409) |
+| `base_document_version` is not a non-empty string | `invalid_base_document_version` (400) |
+| The file holds another document than `base_document_version` names | `source_changed` (409) |
+| The page labels changed at each of three reads during the capture | `source_changed` (409) |
+
+The request MUST send `base_document_version`: the `document_version` that
+`GET /api/works/{work_id}/page-labels` named when the selection was made.
+The server compares it with the Asset's document and does not store it. A
+replacement between the selection and the capture refuses the capture, so
+a quote is never stored on a document it was not selected from.
 
 The server reads the pages before the transaction. The transaction holds
-the Asset row and compares the document and the page-label revision with
-what that read saw. After a change it reads again, so the bounds, the
-labels and `source_sha256` are of one document. Two captures on one Asset
-run one after the other, so the 5,000 limit holds.
+the Asset row and compares the page-label revision with what that read
+saw. After a change of the labels alone it reads again, so the bounds, the
+labels and `source_sha256` are of one document. A file whose stored object
+cannot be opened is `source_unreadable`. Two captures on one Asset run one
+after the other, so the 5,000 limit holds.
 
 The server does not open the file to compare the quote with its text.
 

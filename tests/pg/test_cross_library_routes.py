@@ -500,8 +500,10 @@ CASES.update({
         Case(path={"project_id": "@question.project", "question_id": "@question"},
              body={"base_revision": 0, "parent_question_id": "@question.sibling"})),
     "POST /api/passages": (
-        Case(body={**_PASSAGE, "asset_id": "@pdfwork.asset", "annotation_id": "@pdfwork.annotation"}, ok=(201,)),
-        Case(body={**_PASSAGE, "asset_id": "@passage.asset", "corrects_passage_id": "@passage"}, ok=(201,))),
+        Case(body={**_PASSAGE, "asset_id": "@pdfwork.asset", "base_document_version": "@pdfwork.document",
+                   "annotation_id": "@pdfwork.annotation"}, ok=(201,)),
+        Case(body={**_PASSAGE, "asset_id": "@passage.asset", "base_document_version": "@passage.document",
+                   "corrects_passage_id": "@passage"}, ok=(201,))),
     "POST /api/projects/{project_id}/links": tuple(
         Case(path={"project_id": "@project"}, body={"target": {"type": kind, "id": f"@{kind}"}}, ok=(201,))
         for kind in project_rules.TARGET_TYPES
@@ -991,9 +993,9 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
     def _make_passage(self, side: str, made: dict[str, Any]) -> None:
         """A Passage on the file of a new Work, titled with the name."""
         work = self.make(side, "pdfwork")
-        made["work"], made["asset"] = work["id"], work["asset"]
+        made["work"], made["asset"], made["document"] = work["id"], work["asset"], work["document"]
         made["id"] = self.ok(side, "POST", "/api/passages", {
-            **_PASSAGE, "asset_id": work["asset"], "quote": f"{made['name']} quote", "title": made["name"]})["id"]
+            **_PASSAGE, "asset_id": work["asset"], "base_document_version": work["document"], "quote": f"{made['name']} quote", "title": made["name"]})["id"]
 
     def _make_video(self, side: str, made: dict[str, Any]) -> None:
         made["thumb"] = f"https://thumbs.invalid/{uuid.uuid4().hex}.jpg"

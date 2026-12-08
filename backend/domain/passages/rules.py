@@ -147,3 +147,11 @@ def base_revision(raw: Any) -> int:
     if value is None or value < 0:
         raise PassageError("invalid_base_revision", "base_revision must be a whole number.")
     return value
+
+
+def base_document_version(raw: Any) -> str:
+    """The ``document_version`` the selection was made on."""
+    if not isinstance(raw, str) or not raw or _LINE_CONTROL_RE.search(raw):
+        raise PassageError("invalid_base_document_version",
+                           "base_document_version is the document_version the selection was made on.")
+    return raw

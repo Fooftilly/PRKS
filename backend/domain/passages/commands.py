@@ -28,7 +28,6 @@ T = TypeVar("T")
 PASSAGE_PREFIX = "PS"
 #: Reads of the pages before a create gives up on an Asset that keeps changing.
 _PAGE_READS = 3
-SOURCE_CHANGED = ("source_changed", "The file or its page labels changed during the capture. Try again.", 409)
 
 
 def _command(db: Database, ctx: RequestContext, fn: Callable[[LibraryScope], T]) -> T:
@@ -42,19 +41,22 @@ def _id(value: Optional[str]) -> str:
 def _with_current_labels(db: Database, ctx: RequestContext, storage: StorageBackend,
                          rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Each Passage with the labels its pages show now, beside the labels captured."""
-    shown: dict[str, list[str]] = {}
+    shown: dict[str, Optional[page_labels.AssetPages]] = {}
     for item in rows:
         asset_id = item["asset_id"]
         # A replaced file's pages are another document's.
         current = item["source_state"] == "current"
         if current and asset_id not in shown:
             try:
-                pages = page_labels.of_asset(db, ctx, storage, asset_id)
+                shown[asset_id] = page_labels.of_asset(db, ctx, storage, asset_id)
             except StorageObjectError:
                 # The stored Passage is still true; only the derived labels are unknown.
-                pages = None
-            shown[asset_id] = [] if pages is None else pages.labels
-        labels = shown[asset_id] if current else []
+                shown[asset_id] = None
+        pages = shown[asset_id] if current else None
+        if pages is not None and pages.version[0] != str(item["source_sha256"]):
+            # The file was replaced after the Passage was read.
+            item["source_state"], pages = "replaced", None
+        labels = [] if pages is None else pages.labels
         for edge in ("start", "end"):
             index = item["page_index_" + edge]
             item["current_page_label_" + edge] = labels[index] if index < len(labels) else ""
@@ -80,18 +82,19 @@ def create(db: Database, ctx: RequestContext, storage: StorageBackend, body: dic
     from backend.domain import request_outcomes
 
     passage_id = generate(PASSAGE_PREFIX)
-    asset_id = body.get("asset_id")
+    named = body.get("asset_id")
+    asset_id: str = named if isinstance(named, str) and passages.usable(named) else ""
     for _ in range(_PAGE_READS):
         # Read before the transaction: it can open the file.
-        seen = page_labels.of_asset(db, ctx, storage, asset_id) if passages.usable(asset_id) else None
-
-        def still(scope: LibraryScope, seen: Optional[page_labels.AssetPages] = seen) -> bool:
-            # A read that found no PDF names no version: the refusal says what that read saw.
-            return seen is None or page_labels.pages_version(scope, asset_id) == seen.version
+        try:
+            seen = page_labels.of_asset(db, ctx, storage, asset_id) if asset_id else None
+        except StorageObjectError:
+            seen = None
 
         def run(scope: LibraryScope, seen: Optional[page_labels.AssetPages] = seen) -> dict[str, Any]:
-            pages = None if seen is None else (seen.page_count, seen.labels)
-            item = passages.create(scope, passage_id, body, pages, still)
+            pages, version = (None, None) if seen is None else ((seen.page_count, seen.labels), seen.version)
+            item = passages.create(scope, passage_id, body, pages, version,
+                                   lambda scope: page_labels.pages_version(scope, asset_id))
             # At capture the pages show the labels captured.
             return {**item, "current_page_label_start": item["page_label_start"],
                     "current_page_label_end": item["page_label_end"]}
@@ -100,7 +103,7 @@ def create(db: Database, ctx: RequestContext, storage: StorageBackend, body: dic
             return _command(db, ctx, lambda scope: request_outcomes.keyed(scope, ctx, key, run))
         except passages.SourceMoved:
             continue
-    raise passages.refuse(SOURCE_CHANGED)
+    raise passages.refuse(passages.SOURCE_CHANGED)
 
 
 def update(db: Database, ctx: RequestContext, storage: StorageBackend, passage_id: Optional[str],

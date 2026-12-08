@@ -59,13 +59,29 @@ class PassageTestCase(PageLabelTestCase):
 
     def body(self, asset_id: str, first: int = 3, last: Optional[int] = None, **more: Any) -> dict[str, Any]:
         last = first if last is None else last
-        return {"asset_id": asset_id, "page_index_start": first, "page_index_end": last,
-                "quote": "page 3", "geometry": marks(*sorted({first, last})), "capture_method": "pdf_text", **more}
+        return {"asset_id": asset_id, "base_document_version": self.document(asset_id),
+                "page_index_start": first, "page_index_end": last, "quote": "page 3", "geometry": marks(*sorted({first, last})), "capture_method": "pdf_text", **more}
+
+    def document(self, asset_id: str) -> str:
+        """The ``document_version`` the page-label read names for the Asset's file now."""
+        found = self.sql("SELECT work_id FROM prks.assets WHERE id = %s", (asset_id,)) if "\x00" not in asset_id else []
+        return self.read_labels(found[0]["work_id"])["document_version"] if found else "0" * 16
+
+    def reading(self, version: tuple[str, str, int]) -> Callable[..., Any]:
+        """A read of the pages that names ``version`` for what it saw."""
+        real = page_label_commands.of_asset
+
+        def of_asset(*args: Any) -> Any:
+            seen = real(*args)
+            assert seen is not None
+            return replace(seen, version=version)
+
+        return of_asset
 
     def capture(self, asset_id: str, first: int = 3, last: Optional[int] = None, **more: Any) -> dict[str, Any]:
         return self.ok("POST", "/api/passages", self.body(asset_id, first, last, **more), 201)
 
-    def read(self, passage_id: str) -> dict[str, Any]:
+    def passage(self, passage_id: str) -> dict[str, Any]:
         return self.ok("GET", f"/api/passages/{passage_id}")
 
     def ingested(self, asset_id: str) -> str:
@@ -97,7 +113,7 @@ class CaptureTests(PassageTestCase):
         self.assertEqual((made["capture_method"], made["capture_detail"], made["annotation_id"],
                           made["corrects_passage_id"], made["corrected_by"], made["revision"]),
                          ("pdf_text", {}, None, None, [], 0))
-        self.assertEqual(self.read(made["id"]), made)
+        self.assertEqual(self.passage(made["id"]), made)
         self.assertEqual(self.ok("GET", f"/api/works/{work_id}/passages"), [made])
         self.assertIsNone(self.row(work_id), "a capture stores no label row")
 
@@ -179,7 +195,9 @@ class CaptureTests(PassageTestCase):
         _work_id, asset_id = self.book()
         made = self.capture(asset_id)
         reader = self.member_context("reader")
-        self.assertEqual(passage_commands.detail(self.db, reader, self.objects, made["id"])["id"], made["id"])
+        seen = passage_commands.detail(self.db, reader, self.objects, made["id"])
+        assert seen is not None
+        self.assertEqual(seen["id"], made["id"])
         with self.assertRaises(AccessRefused):
             passage_commands.update(self.db, reader, self.objects, made["id"], 0, {"title": "x"})
         with self.assertRaises(AccessRefused):
@@ -207,17 +225,38 @@ class CaptureRaceTests(PassageTestCase):
         self.addCleanup(patcher.stop)
         return reads
 
-    def count(self) -> int:
+    def stored(self) -> int:
         return self.sql("SELECT count(*) AS n FROM prks.passages")[0]["n"]
 
-    def test_a_file_replaced_during_the_capture_is_read_again(self) -> None:
+    def test_a_file_replaced_during_the_capture_refuses_it(self) -> None:
         work_id, asset_id = self.book()
         reads = self.between_read_and_capture(lambda: annotation_commands.replace_pdf(
-            self.db, self.ctx, self.objects, work_id, writing(pdf(2, text="other"))))
-        self.refused(400, "page_out_of_range", "POST", "/api/passages", self.body(asset_id, 6))
-        self.assertEqual((len(reads), self.count()), (2, 0))
+            self.db, self.ctx, self.objects, work_id, writing(pdf(7, text="other"))))
+        self.refused(409, "source_changed", "POST", "/api/passages", self.body(asset_id, 6))
+        self.assertEqual((len(reads), self.stored()), (1, 0))
         made = self.capture(asset_id, 1)
         self.assertEqual((made["source_state"], made["source_sha256"]), ("current", self.ingested(asset_id)))
+
+    def test_a_selection_made_on_a_file_since_replaced_is_refused(self) -> None:
+        work_id, asset_id = self.book()
+        selected = self.body(asset_id)
+        annotation_commands.replace_pdf(self.db, self.ctx, self.objects, work_id, writing(pdf(7, text="other")))
+        self.refused(409, "source_changed", "POST", "/api/passages", selected)
+        self.refused(400, "invalid_base_document_version", "POST", "/api/passages",
+                     {**selected, "base_document_version": ""})
+        self.assertEqual(self.stored(), 0)
+
+    def test_a_file_that_cannot_be_opened_refuses_the_capture_and_records_nothing(self) -> None:
+        _work_id, asset_id = self.book()
+        key = "5f0c8d0e-0000-4000-8000-000000000002"
+        body = self.body(asset_id)
+        with mock.patch.object(page_label_commands, "of_asset", side_effect=StorageObjectError("gone")):
+            status, answer = self.call("POST", "/api/passages", body, request_key=key)
+            self.assertEqual((status, answer.get("code"), self.stored()), (409, "source_unreadable", 0), answer)
+            self.sql("UPDATE prks.assets SET state = 'trashed' WHERE id = %s", (asset_id,))
+            self.refused(409, "source_unavailable", "POST", "/api/passages", body)
+            self.sql("UPDATE prks.assets SET state = 'active' WHERE id = %s", (asset_id,))
+        self.assertEqual(self.call("POST", "/api/passages", body, request_key=key)[0], 201)
 
     def test_labels_saved_during_the_capture_are_the_labels_captured(self) -> None:
         work_id, asset_id = self.book()
@@ -228,18 +267,16 @@ class CaptureRaceTests(PassageTestCase):
 
     def test_a_file_that_changes_at_every_read_refuses_the_capture(self) -> None:
         _work_id, asset_id = self.book()
-        real = page_label_commands.of_asset
-        with mock.patch.object(page_label_commands, "of_asset",
-                               lambda *args: replace(real(*args), version=("other", "document", 0))):
+        with mock.patch.object(page_label_commands, "of_asset", self.reading(("other", "document", 0))):
             self.refused(409, "source_changed", "POST", "/api/passages", self.body(asset_id))
-        self.assertEqual(self.count(), 0)
+        self.assertEqual(self.stored(), 0)
 
     def test_a_label_longer_than_a_title_is_captured(self) -> None:
         work_id, asset_id = self.book()
         self.save(work_id, [{"page_index": 0, "style": "alpha_lower", "prefix": "", "first_number": 6000}])
         made = self.capture(asset_id, 0)
         self.assertEqual((len(made["page_label_start"]), made["page_label_start"]),
-                         (231, self.read(made["id"])["current_page_label_start"]))
+                         (231, self.passage(made["id"])["current_page_label_start"]))
 
     def test_a_second_capture_waits_for_the_first_and_then_counts_it(self) -> None:
         _work_id, asset_id = self.book()
@@ -285,7 +322,7 @@ class CaptureRaceTests(PassageTestCase):
             for thread in threads:
                 thread.join(10)
         self.assertEqual(waiting, 1, "the second capture did not wait for the file's row")
-        self.assertEqual((answers, self.count()), ({"first": "current", "second": "too_many_passages"}, 1))
+        self.assertEqual((answers, self.stored()), ({"first": "current", "second": "too_many_passages"}, 1))
 
 
 class EditTests(PassageTestCase):
@@ -311,7 +348,7 @@ class EditTests(PassageTestCase):
         wrong = self.capture(asset_id, quote="pgae 3")
         right = self.capture(asset_id, corrects_passage_id=wrong["id"])
         self.assertEqual(right["corrects_passage_id"], wrong["id"])
-        kept = self.read(wrong["id"])
+        kept = self.passage(wrong["id"])
         self.assertEqual((kept["quote"], kept["corrected_by"], kept["revision"]), ("pgae 3", [right["id"]], 0))
 
         other = self.asset(self.add(pdf(4), "other.pdf"))["id"]
@@ -321,7 +358,7 @@ class EditTests(PassageTestCase):
                      self.body(asset_id, corrects_passage_id=_MISSING))
 
         self.ok("DELETE", f"/api/passages/{wrong['id']}")
-        after = self.read(right["id"])
+        after = self.passage(right["id"])
         self.assertIsNone(after["corrects_passage_id"])
         self.assertEqual(self.source(after), self.source(right))
 
@@ -334,7 +371,7 @@ class SourceChangeTests(PassageTestCase):
         self.assertEqual(made["annotation_id"], HIGHLIGHT["id"])
         self.refused(404, "annotation_not_found", "POST", "/api/passages", self.body(asset_id, annotation_id="gone"))
         self.assertEqual(self.send(self.op("DELETE_PDF_ANNOTATION", work_id, HIGHLIGHT, 0))[0], 200)
-        after = self.read(made["id"])
+        after = self.passage(made["id"])
         self.assertIsNone(after["annotation_id"])
         self.assertEqual(self.source(after), self.source(made))
 
@@ -342,7 +379,7 @@ class SourceChangeTests(PassageTestCase):
         work_id, asset_id = self.book()
         made = self.capture(asset_id, 2, 3)
         self.save(work_id, [{"page_index": 0, "style": "decimal", "prefix": "A-", "first_number": 10}])
-        after = self.read(made["id"])
+        after = self.passage(made["id"])
         self.assertEqual((after["page_label_start"], after["page_label_end"]), ("iii", "1"))
         self.assertEqual((after["current_page_label_start"], after["current_page_label_end"]), ("A-12", "A-13"))
         self.assertEqual(self.source(after), self.source(made))
@@ -358,7 +395,7 @@ class SourceChangeTests(PassageTestCase):
         self.materialize(work_id, self.edited(work_id), pdf(7, text="rendered", highlight=True))
         self.assertEqual(len({before, labeled, self.asset(work_id)["content_sha256"]}), 3)
         self.assertEqual(self.ingested(asset_id), made["source_sha256"])
-        after = self.read(made["id"])
+        after = self.passage(made["id"])
         self.assertEqual((self.source(after), after["source_state"]), (self.source(made), "current"))
 
     def test_a_replaced_file_keeps_the_passage_and_marks_its_source_replaced(self) -> None:
@@ -366,7 +403,7 @@ class SourceChangeTests(PassageTestCase):
         made = self.capture(asset_id, 2, 3)
         annotation_commands.replace_pdf(self.db, self.ctx, self.objects, work_id, writing(pdf(2, text="other")))
         self.assertEqual(self.asset(work_id)["id"], asset_id)
-        after = self.read(made["id"])
+        after = self.passage(made["id"])
         self.assertEqual(self.source(after), self.source(made))
         self.assertEqual((after["source_state"], after["current_page_label_start"], after["current_page_label_end"]),
                          ("replaced", "", ""))
@@ -380,19 +417,28 @@ class SourceChangeTests(PassageTestCase):
         work_id, asset_id = self.book()
         made = self.capture(asset_id, 2, 3)
         with mock.patch.object(page_label_commands, "of_asset", side_effect=StorageObjectError("gone")):
-            after = self.read(made["id"])
+            after = self.passage(made["id"])
             self.assertEqual(self.source(after), self.source(made))
             self.assertEqual((after["current_page_label_start"], after["current_page_label_end"]), ("", ""))
             renamed = self.ok("PATCH", f"/api/passages/{made['id']}", {"base_revision": 0, "title": "Kept"})
             self.assertEqual((renamed["title"], renamed["revision"]), ("Kept", 1))
             self.assertEqual(len(self.ok("GET", f"/api/works/{work_id}/passages")), 1)
 
+    def test_a_file_replaced_during_a_read_shows_none_of_its_labels(self) -> None:
+        _work_id, asset_id = self.book()
+        made = self.capture(asset_id, 2, 3)
+        with mock.patch.object(page_label_commands, "of_asset", self.reading(("f" * 64, "document", 0))):
+            after = self.passage(made["id"])
+        self.assertEqual((after["source_state"], after["current_page_label_start"], after["current_page_label_end"]),
+                         ("replaced", "", ""))
+        self.assertEqual(self.source(after), self.source(made))
+
     def test_a_replaced_passage_reads_without_opening_the_file(self) -> None:
         work_id, asset_id = self.book()
         made = self.capture(asset_id, 2, 3)
         annotation_commands.replace_pdf(self.db, self.ctx, self.objects, work_id, writing(pdf(2, text="other")))
         with mock.patch.object(page_label_commands, "of_asset") as of_asset:
-            self.assertEqual(self.read(made["id"])["source_state"], "replaced")
+            self.assertEqual(self.passage(made["id"])["source_state"], "replaced")
         of_asset.assert_not_called()
 
     def test_a_work_merge_moves_the_passage_with_its_file(self) -> None:
@@ -403,7 +449,7 @@ class SourceChangeTests(PassageTestCase):
         work_commands.merge_works(self.db, self.ctx, source, target, preview["plan_token"],
                                   {name: "target" for name in preview["choices"]},
                                   test_key("POST /api/works/{work_id}/merge"))
-        after = self.read(made["id"])
+        after = self.passage(made["id"])
         self.assertEqual((after["work_id"], after["manifestation_id"]), (target, made["manifestation_id"]))
         self.assertEqual((self.source(after), after["source_state"], after["current_page_label_start"]),
                          (self.source(made), "current", "1"))

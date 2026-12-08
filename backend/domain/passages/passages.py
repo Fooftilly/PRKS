@@ -13,10 +13,12 @@ longer holds.
 
 **Locks.** A create holds the Asset row ``FOR NO KEY UPDATE``: its state,
 its document, its page labels and the count of its Passages stay true until
-COMMIT, and two creates on one Asset run one after the other. The pages are
-read before the transaction, so the create compares what that read saw with
-the locked Asset (:class:`SourceMoved`). An edit and a delete hold the
-Passage row.
+COMMIT, and two creates on one Asset run one after the other. The request
+names the document the selection was made on; a create on any other
+document is ``source_changed``, so a quote never lands on a document it was
+not selected from. The pages are read before the transaction, so the create
+compares what that read saw with the locked Asset (:class:`SourceMoved`).
+An edit and a delete hold the Passage row.
 
 **Revisions.** ``revision`` starts at 0 and advances by one on every change
 of ``title``. An edit names the revision its form opened on; any other is
@@ -39,6 +41,7 @@ SOURCE_UNAVAILABLE = ("source_unavailable", "A Passage needs a stored file that 
 CORRECTED_NOT_FOUND = ("corrected_passage_not_found", "The Passage to correct is not on this file.", 404)
 ANNOTATION_NOT_FOUND = ("annotation_not_found", "The annotation is not on this file.", 404)
 SOURCE_UNREADABLE = ("source_unreadable", "This file cannot be read as a PDF.", 409)
+SOURCE_CHANGED = ("source_changed", "The file or its page labels changed during the capture. Try again.", 409)
 TOO_MANY = ("too_many_passages", "This file has too many Passages.", 409)
 CHANGED_ELSEWHERE = ("revision_conflict",
                      "This Passage changed in another tab or on another device after you started editing.", 409)
@@ -100,8 +103,12 @@ _DELETE_SQL: LiteralString = (
 )
 
 
+#: Names an Asset's document and its page-label mapping: ``(ingest hash, document version, mapping revision)``.
+Version = tuple[str, str, int]
+
+
 class SourceMoved(Exception):
-    """The Asset's document or page labels changed after the pages were read: read them again."""
+    """The Asset's page labels changed after the pages were read: read them again."""
 
 
 def refuse(rule: tuple[str, str, int]) -> PassageError:
@@ -141,13 +148,14 @@ def of_work(scope: LibraryScope, work_id: str) -> Optional[list[dict[str, Any]]]
 
 
 def create(scope: LibraryScope, passage_id: str, body: dict[str, Any],
-           pages: Optional[tuple[int, list[str]]], still: Callable[[LibraryScope], bool]) -> dict[str, Any]:
+           pages: Optional[tuple[int, list[str]]], seen: Optional[Version],
+           version: Callable[[LibraryScope], Optional[Version]]) -> dict[str, Any]:
     """Capture a Passage on the Asset ``body`` names; the stored Passage.
 
-    ``pages`` is the Asset's page count and the label each page shows, or
-    None when its file cannot be read as a PDF. ``still`` answers, under the
-    Asset lock, whether the Asset is as that read saw it; :class:`SourceMoved`
-    when it is not.
+    ``pages`` is the Asset's page count and the label each page shows, and
+    ``seen`` the version that read named; both None when its file cannot be
+    read. ``version`` names the Asset's version under its lock.
+    :class:`SourceMoved` when only the page labels differ from ``seen``.
     """
     asset_id = body.get("asset_id")
     quote = rules.quote(body.get("quote"))
@@ -155,12 +163,16 @@ def create(scope: LibraryScope, passage_id: str, body: dict[str, Any],
     suffix = rules.context(body.get("suffix", ""), field="suffix")
     title = rules.title(body.get("title", ""))
     method, detail = rules.capture(body.get("capture_method"), body.get("capture_detail", {}))
+    document = rules.base_document_version(body.get("base_document_version"))
     asset = scope.execute(_ASSET_SQL, {"asset_id": asset_id}).fetchone() if usable(asset_id) else None
     if asset is None:
         raise refuse(SOURCE_NOT_FOUND)
     if asset["kind"] != "managed_file" or asset["state"] != "active":
         raise refuse(SOURCE_UNAVAILABLE)
-    if not still(scope):
+    held = version(scope)
+    if held is None or held[1] != document:
+        raise refuse(SOURCE_CHANGED)
+    if seen is not None and seen != held:
         raise SourceMoved()
     if pages is None:
         raise refuse(SOURCE_UNREADABLE)

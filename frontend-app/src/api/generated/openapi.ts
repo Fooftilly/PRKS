@@ -4640,6 +4640,11 @@ export interface components {
             /** Asset Id */
             asset_id: string;
             /**
+             * Base Document Version
+             * @description The `document_version` of the file's page labels when the selection was made. A file that holds another document now refuses the capture (`source_changed`).
+             */
+            base_document_version: string;
+            /**
              * Capture Detail
              * @description What the capture method records; empty for both methods.
              */
@@ -10680,7 +10685,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description The file is in the trash or not stored by PRKS (`source_unavailable`), it cannot be read as a PDF (`source_unreadable`), it has the maximum number of Passages (`too_many_passages`), or it changed during the capture (`source_changed`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description The file is in the trash or not stored by PRKS (`source_unavailable`), it cannot be read as a PDF (`source_unreadable`), it has the maximum number of Passages (`too_many_passages`), or it holds another document than `base_document_version` names or its page labels kept changing during the capture (`source_changed`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;

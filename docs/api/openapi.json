@@ -3854,7 +3854,7 @@
             }
           },
           "409": {
-            "description": "The file is in the trash or not stored by PRKS (`source_unavailable`), it cannot be read as a PDF (`source_unreadable`), it has the maximum number of Passages (`too_many_passages`), or it changed during the capture (`source_changed`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "The file is in the trash or not stored by PRKS (`source_unavailable`), it cannot be read as a PDF (`source_unreadable`), it has the maximum number of Passages (`too_many_passages`), or it holds another document than `base_document_version` names or its page labels kept changing during the capture (`source_changed`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -19710,6 +19710,11 @@
             "title": "Asset Id",
             "type": "string"
           },
+          "base_document_version": {
+            "description": "The `document_version` of the file's page labels when the selection was made. A file that holds another document now refuses the capture (`source_changed`).",
+            "title": "Base Document Version",
+            "type": "string"
+          },
           "page_index_start": {
             "title": "Page Index Start",
             "type": "integer"
@@ -19781,6 +19786,7 @@
         },
         "required": [
           "asset_id",
+          "base_document_version",
           "page_index_start",
           "page_index_end",
           "quote",

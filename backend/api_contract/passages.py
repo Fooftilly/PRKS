@@ -74,6 +74,9 @@ class PassageCreateRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     asset_id: str
+    base_document_version: str = Field(
+        ..., description="The `document_version` of the file's page labels when the selection was made. A file "
+                         "that holds another document now refuses the capture (`source_changed`).")
     page_index_start: int
     page_index_end: int
     quote: str
