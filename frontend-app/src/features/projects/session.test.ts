@@ -1053,4 +1053,36 @@ describe('Research Projects session', () => {
     // A failed read shows no server rows; the queued link still shows.
     expect(rows()).toHaveLength(1)
   })
+
+  it('hides a reference under a subquestion once the deletion of its parent is queued', async () => {
+    const flat = detail(4)
+    const nested = { ...flat, questions: [flat.questions[0], { ...flat.questions[1], parent_question_id: 'RQ-1' }] }
+    fakeServer({
+      'GET /api/projects/references': () => ({
+        status: 200,
+        body: [{
+          link_id: 'RL-1', role: 'contrary', question_id: 'RQ-2', question_statement: 'No study of the sketches',
+          question_kind: 'open_problem', project_id: 'RP-1', project_title: 'Late style', project_state: 'active',
+        }],
+      }),
+      'GET /api/projects/RP-1': () => ({ status: 200, body: nested }),
+    })
+    fakeQueue()
+    const wrapper = mount(ProjectReferencesSection, { props: { targetType: 'work', targetId: 'W-1' } })
+    onTestFinished(() => wrapper.unmount())
+    await flush()
+    const rows = () => wrapper.findAll('[data-prks-role="project-reference"]')
+    expect(rows()).toHaveLength(1)
+    await prksQueryClient().fetchQuery({
+      queryKey: prksQueryKeys.projects.detail('RP-1'),
+      queryFn: () => nested as ProjectDetail,
+    })
+    const store = window.prksSync!.store as unknown as {
+      deleteProjectRecord(kind: string, projectId: string, id: string, label: string): Promise<unknown>
+    }
+    await store.deleteProjectRecord('question', 'RP-1', 'RQ-1', 'What is late style?')
+    await refreshProjectOperations()
+    await flush()
+    expect(rows()).toHaveLength(0)
+  })
 })

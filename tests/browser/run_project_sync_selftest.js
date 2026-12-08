@@ -660,6 +660,52 @@ async function aLinkAddedAgainAfterAQueuedDeletionIsCreatedAgain() {
     }
 }
 
+/* Another device deleted the question first: the answer says nothing changed. */
+async function aQuestionDeletedElsewhereFirstLeavesNoCountedList() {
+    const server = createServer(RECORDS);
+    const device = createDevice(server, 22);
+    const other = createDevice(server, 23);
+    const id = (await device.store.createProject({ title: 'Counted' })).entity_id;
+    const question = await device.store.createProjectQuestion(id, { statement: 'Gone?' });
+    await device.store.createProjectLink(id,
+        { target: { type: 'work', id: 'W-1' }, question_id: question.entity_id, role: 'answer' }, {});
+    await device.drain();
+    await device.read(id);
+    await device.hold('project-index:all', [state.prksProjectSummaryOf(server.detail(id))]);
+    await other.read(id);
+    await other.store.deleteProjectRecord('question', id, question.entity_id, 'Gone?');
+    await other.drain();
+    await device.store.deleteProjectRecord('question', id, question.entity_id, 'Gone?');
+    await device.drain();
+    assert.deepEqual(await device.operations(), []);
+    assert.equal(device.cached(id), null);
+    assert.equal(device.cache.has('project-index:all'), false, 'the list does not keep counts the server no longer has');
+}
+
+async function aLinkEditedAwayLeavesItsFirstIdentityFree() {
+    for (const change of [{ locator: 'p. 5' }, { role: 'supports' }]) {
+        const server = createServer(RECORDS);
+        const device = createDevice(server, 21);
+        const id = (await device.store.createProject({ title: 'Twice' })).entity_id;
+        const question = await device.store.createProjectQuestion(id, { statement: 'Where?' });
+        await device.drain();
+        await device.read(id);
+        const link = { target: { type: 'work', id: 'W-1' }, question_id: question.entity_id, role: 'related' };
+        const first = await device.store.createProjectLink(id, link, {});
+        await device.store.saveProjectRecord('link', id, first.entity_id, change, 0);
+        const second = await device.store.createProjectLink(id, link, {});
+        assert.notEqual(second.op_id, first.op_id, 'the edited link no longer has the identity asked for');
+        const edited = await device.store.createProjectLink(id, Object.assign({}, link, change), {});
+        assert.equal(edited.op_id, first.op_id, 'the edited link answers for the identity it has now');
+        await device.drain();
+        assert.deepEqual(await device.operations(), []);
+        const key = held => [held.role, held.locator].join('|');
+        assert.deepEqual(server.detail(id).links.map(key).sort(),
+            [key(Object.assign({ role: 'related', locator: '' }, change)), 'related|'].sort(),
+            'the server holds both links');
+    }
+}
+
 /* Another writer moved a subquestion out before the queued deletion ran.
  * The answer names only the deleted question, so no copy can show what the
  * server removed with it. */
@@ -1069,6 +1115,8 @@ async function main() {
     await aTwinLinkKeepsTheStoredOne();
     await aLinkChangedWhileItsCreationSettlesNamesTheStoredOne();
     await aLinkAddedAgainAfterAQueuedDeletionIsCreatedAgain();
+    await aLinkEditedAwayLeavesItsFirstIdentityFree();
+    await aQuestionDeletedElsewhereFirstLeavesNoCountedList();
     await aDeletedQuestionLeavesNoGuessedCopy();
     await aCreationAnsweredAfterTheProjectWentLeavesNoCopy();
     aLateAcknowledgementLeavesNewerRecordsAlone();

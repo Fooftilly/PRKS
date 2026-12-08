@@ -442,7 +442,10 @@ interface PrksClassicGlobals {
     rows: readonly import('./src/api/projects').ProjectReference[],
     target: { type: string; id: string },
     operations: readonly unknown[],
-    known: { get(projectId: string): { title: string; state: string; questions?: readonly unknown[] } | null },
+    known: {
+      get(projectId: string): { title: string; state: string; questions?: readonly unknown[] } | null
+      before?(projectId: string, op: unknown): { questions?: readonly unknown[] } | null
+    },
   ) => import('./src/api/projects').ProjectReference[]
   /** Published by `offline-runtime.js`: the server's answer, or the cached copy when PRKS does not answer. */
   prksOfflineReadEntity?: (

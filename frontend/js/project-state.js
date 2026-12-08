@@ -327,7 +327,9 @@
 
     /**
      * The Projects that link to one record, with pending links added and
-     * pending removals taken out. `titles` names the Projects this page knows.
+     * pending removals taken out. `titles` names the Projects this page
+     * knows: `get(id)` with every pending operation applied, `before(id, op)`
+     * as the Project is when `op` runs.
      */
     function effectiveReferences(rows, target, operations, titles) {
         if (!Array.isArray(rows) || !target) return rows;
@@ -337,7 +339,8 @@
             if (op.operation === 'DELETE_PROJECT') out = out.filter(row => row.project_id !== op.entity_id);
             else if (op.operation === 'DELETE_PROJECT_LINK') out = out.filter(row => row.link_id !== op.entity_id);
             else if (op.operation === 'DELETE_PROJECT_QUESTION') {
-                const known = titles && titles.get(p.project_id);
+                const known = titles && (typeof titles.before === 'function'
+                    ? titles.before(p.project_id, op) : titles.get(p.project_id));
                 const gone = subtree((known && known.questions) || [], op.entity_id);
                 out = out.filter(row => !gone.has(row.question_id));
             } else if (op.operation === 'SET_PROJECT_LINK_FIELDS' && p.fields && typeof p.fields.role === 'string') {
@@ -547,7 +550,10 @@
         const counted = op.operation === 'CREATE_PROJECT_QUESTION' || op.operation === 'DELETE_PROJECT_QUESTION' ||
             op.operation === 'CREATE_PROJECT_LINK' || op.operation === 'DELETE_PROJECT_LINK' ||
             (op.operation === 'SET_PROJECT_QUESTION_FIELDS' && ('kind' in fields || 'state' in fields));
-        if (!counted || answer.changed !== true) return keep;
+        if (!counted) return keep;
+        /* A detail that cannot be proven proves no count, whatever the answer says changed. */
+        if (plan.action === DROP) return { action: DROP, value: rows };
+        if (answer.changed !== true) return keep;
         /* A Project that already shows the change, and a row that counts the same. */
         if (plan.action === KEEP && plan.value) {
             const shown = summaryOf(plan.value);
