@@ -50,7 +50,7 @@ const helpers = [
 let bulkResponse = {ok: true, status: 200};
 const bulkRequests = [];
 globalThis.prksRequest = async (url, init) => {
-    bulkRequests.push([url, JSON.parse(init.body)]);
+    bulkRequests.push([url, init.method, init.headers, JSON.parse(init.body)]);
     return {...bulkResponse, json: async () => ({status: "updated"})};
 };
 function productionFunction(name) {
@@ -171,18 +171,23 @@ async function main() {
     // A bulk status change stales every cached Work card; a bulk move stales
     // Folder counts and Recently added; tag changes stale only the Work and
     // its tag options.
-    for (const [action, changed] of [
-        ["set_status", ["people", "folders", ...BROWSE]],
-        ["move_folder", ["folders", "recently-added"]],
-        ["add_tags", []],
-        ["remove_tags", []],
+    // Each payload is one the server accepts (backend/domain/works/rules.py
+    // parse_bulk_work_request): the request must reach it unchanged.
+    for (const [payload, changed] of [
+        [{action: "set_status", work_ids: [work.id], status: "Completed"}, ["people", "folders", ...BROWSE]],
+        [{action: "move_folder", work_ids: [work.id], folder_id: "folder-b"}, ["folders", "recently-added"]],
+        [{action: "move_folder", work_ids: [work.id], folder_id: null}, ["folders", "recently-added"]],
+        [{action: "add_tags", work_ids: [work.id], tag_ids: ["tag-a"]}, []],
+        [{action: "remove_tags", work_ids: [work.id], tag_ids: ["tag-a"]}, []],
     ]) {
+        const action = payload.action;
         await reset();
         await store.putEntity("work-tag-options", work.id, {id: work.id}, "");
         const bulkBefore = generations();
         bulkRequests.length = 0;
-        await api.bulkUpdateWorks({action, work_ids: [work.id]});
-        assert.deepEqual(bulkRequests, [["/api/works/bulk", {action, work_ids: [work.id]}]]);
+        await api.bulkUpdateWorks(structuredClone(payload));
+        assert.deepEqual(bulkRequests,
+            [["/api/works/bulk", "POST", {"Content-Type": "application/json"}, payload]]);
         await verify("bulk " + action, bulkBefore, changed, true);
         assert.equal(await store.getEntity("work-tag-options", work.id) === null,
             action.endsWith("_tags"), "bulk " + action + ": Work tag options");
@@ -191,7 +196,7 @@ async function main() {
     await reset();
     const refusedBefore = generations();
     bulkResponse = {ok: false, status: 409};
-    await assert.rejects(api.bulkUpdateWorks({action: "set_status", work_ids: [work.id]}));
+    await assert.rejects(api.bulkUpdateWorks({action: "set_status", work_ids: [work.id], status: "Completed"}));
     bulkResponse = {ok: true, status: 200};
     await verify("refused bulk", refusedBefore, [], false);
 
