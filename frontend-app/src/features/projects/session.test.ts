@@ -577,6 +577,24 @@ describe('Research Projects session', () => {
     await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBeNull()
   })
 
+  it('does not count a refused or removed link to a Project this device has not read', async () => {
+    const queue = fakeQueue()
+    const link = (projectId: string, questionId: string | null = null) =>
+      queue.store.createProjectLink(projectId, { target: { type: 'passage', id: 'PS-1' }, question_id: questionId }, { label: 'quote' })
+    queue.refuse(await link('RP-3'), { code: 'TARGET_NOT_FOUND' })
+    await link('RP-4')
+    await queue.store.deleteProjectRecord('project', 'RP-4', 'RP-4', 'Gone')
+    await link('RP-5', 'RQ-5')
+    await queue.store.deleteProjectRecord('question', 'RP-5', 'RQ-5', 'Gone')
+    const sent = await link('RP-6')
+    sent.attempt_count = 1
+    await queue.store.deleteProjectRecord('link', 'RP-6', sent.entity_id, 'quote')
+    window.prksOfflineReadEntity = vi.fn(async () => ({ value: [], source: 'server' as const }))
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(0)
+    await link('RP-7')
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(1)
+  })
+
   it('reads references again on reconnect and drops a read sent before the disconnect', async () => {
     const answers: ((value: Response) => void)[] = []
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answers.push(resolve) })))
