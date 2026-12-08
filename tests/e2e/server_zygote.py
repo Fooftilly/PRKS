@@ -162,9 +162,10 @@ def serve() -> None:
                         continue
                     if "abandon" in message:
                         spawn_id = int(message["abandon"])
-                        os.kill(children[spawn_id], signal.SIGKILL)
-                        watched[spawn_id] = children[spawn_id]
-                        reap()
+                        if spawn_id in children:
+                            os.kill(children[spawn_id], signal.SIGKILL)
+                            watched[spawn_id] = children[spawn_id]
+                            reap()
                         continue
                     pid = os.fork()
                     if pid == 0:
@@ -200,7 +201,11 @@ class ZygoteProcess:
         # it interrupted, possibly inside a call that holds this lock.
         self._lock = threading.RLock()
         self._pidfd = os.pidfd_open(pid)
-        client.send({"watch": spawn_id})
+        try:
+            client.send({"watch": spawn_id})
+        except BaseException:
+            os.close(self._pidfd)
+            raise
 
     def _settled(self, code: int | None) -> int | None:
         with self._lock:
@@ -337,7 +342,20 @@ class ZygoteClient:
                         raise RuntimeError("the E2E server zygote exited")
                     raise RuntimeError("the E2E server zygote did not answer")
                 pid = self._spawned.pop(spawn_id)
-            return ZygoteProcess(self, pid, spawn_id)
+            try:
+                return ZygoteProcess(self, pid, spawn_id)
+            except BaseException:
+                self._reclaim(spawn_id)
+                raise
+
+    def _reclaim(self, spawn_id: int) -> None:
+        """Kill a started child that has no handle, and wait until it has ended."""
+        try:
+            self.send({"abandon": spawn_id})
+        except OSError:
+            pass  # The zygote is gone; its exit terminated that child.
+        with self._changed:
+            self._changed.wait_for(lambda: spawn_id in self._exits or self._closed, timeout=self.SPAWN_TIMEOUT)
 
     def exit_code(self, spawn_id: int) -> int | None:
         with self._changed:

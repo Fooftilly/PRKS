@@ -1,5 +1,6 @@
 """The E2E server zygote forks a fresh process per request (no Chromium, no PostgreSQL)."""
 
+import errno
 import io
 import json
 import os
@@ -197,6 +198,26 @@ class ServerZygoteTests(unittest.TestCase):
         with self.client._changed:
             self.assertTrue(self.client._changed.wait_for(lambda: 1 in self.client._exits, timeout=30))
         self.assertEqual(self.client._exits[1], -signal.SIGKILL)
+        self.assertIsNone(proc.poll())
+
+    def test_a_child_whose_handle_cannot_be_built_is_killed_before_spawn_fails(self):
+        real = os.pidfd_open
+        calls = []
+
+        def no_descriptors(pid, *args):
+            calls.append(pid)
+            if len(calls) == 1:
+                raise OSError(errno.EMFILE, "Too many open files")
+            return real(pid, *args)
+
+        with mock.patch.object(server_zygote.os, "pidfd_open", no_descriptors):
+            with self.assertRaises(OSError):
+                self.spawn("wait", "unhandled")
+        self.assertEqual(self.client.exit_code(1), -signal.SIGKILL)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(calls[0], 0)
+        proc, out, _ = self.spawn("wait", "after")
+        self.assertEqual(self.report(out)["env"], "after")
         self.assertIsNone(proc.poll())
 
     def test_closing_the_zygote_terminates_live_children(self):
