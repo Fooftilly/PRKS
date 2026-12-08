@@ -32,8 +32,6 @@ _PRIORITY = (
     "browser_context",
     "app_ready",
     "async_wait",
-    "request_routing",
-    "routing_decision",
 )
 
 

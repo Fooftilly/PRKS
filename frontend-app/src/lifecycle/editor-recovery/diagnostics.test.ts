@@ -91,6 +91,7 @@ describe('editor recovery diagnostics (#466 slice 5)', () => {
     const notes = await crashedDraft(page('a'), 'research text')
     const reminders = await crashedDraft(page('b'), 'work reminder', 'work-private-note')
     const folder = await crashedDraft(page('c'), 'folder reminder', 'folder-private-note', 'f1', 'folder')
+    const project = await crashedDraft(page('d'), 'project form', 'project-record', 'RP-1', 'project')
     const viewer = page('viewer').rt
     const diag = createRecoveryDiagnostics(viewer, { storage: local })
     const before = JSON.stringify(idb.rows(TEST_NAMES.dbName, DRAFTS_STORE))
@@ -101,9 +102,10 @@ describe('editor recovery diagnostics (#466 slice 5)', () => {
         [notes, 'work-research-note', 'work', 'w1', 'dead-runtime', 'active'],
         [reminders, 'work-private-note', 'work', 'w1', 'dead-runtime', 'active'],
         [folder, 'folder-private-note', 'folder', 'f1', 'dead-runtime', 'active'],
+        [project, 'project-record', 'project', 'RP-1', 'dead-runtime', 'active'],
       ].sort(),
     )
-    expect(inv.totalChars).toBe('research text'.length + 'work reminder'.length + 'folder reminder'.length)
+    expect(inv.totalChars).toBe('research text'.length + 'work reminder'.length + 'folder reminder'.length + 'project form'.length)
     expect(inv.overBudget).toBe(false)
     const d = inv.drafts.find((x) => x.draftId === folder)!
     expect(await diag.readText({ source: 'record', expect: d.expect })).toEqual({ ok: true, text: 'folder reminder' })

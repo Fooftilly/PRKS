@@ -89,7 +89,7 @@ interface PrksOfflineStore {
   deleteEntity?(kind: string, id: string, sweep?: string): Promise<boolean>
   /** Null when the read failed. */
   getEntitiesByKind?<K extends string>(kind: K): Promise<PrksEntityEnvelope<PrksCachedEntity<K>>[] | null>
-  deleteEntitiesByKind(kind: string, sweep?: string, since?: number | null): Promise<boolean>
+  deleteEntitiesByKind(kind: string, sweep?: string, since?: number | null, keep?: readonly string[]): Promise<boolean>
   getList<T = unknown>(listKey: string): Promise<PrksListEnvelope<T> | null>
   putList?(listKey: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, serverRead?: PrksServerRead, basis?: { readonly readClock?: number | null } | null): Promise<boolean>
   deleteList?(listKey: string, sweep?: string, since?: number | null): Promise<boolean>
@@ -123,7 +123,7 @@ interface PrksCacheUnit {
     readOrder: PrksSyncOrder | null | undefined,
   ): Promise<unknown>
   deleteEntity(kind: string, id: string, sweep?: string): Promise<boolean>
-  deleteEntitiesByKind(kind: string, sweep?: string, since?: number | null): Promise<boolean>
+  deleteEntitiesByKind(kind: string, sweep?: string, since?: number | null, keep?: readonly string[]): Promise<boolean>
   putList(listKey: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, serverRead?: PrksServerRead | null, basis?: { readonly readClock?: number | null } | null): Promise<boolean>
   deleteList(listKey: string, sweep?: string, since?: number | null): Promise<boolean>
   /** Runs `fn` after the commit, never when it does not commit. */
@@ -167,6 +167,8 @@ interface PrksDomainSpec {
   listKeys?: readonly string[]
   /** The cache clock a sweep keeps server reads begun after; null keeps none. */
   since?: number | null
+  /** Ids of entities the same unit proved: the sweep leaves them. */
+  keepEntities?: readonly string[]
 }
 
 /** A Work merge `{work_id, target_work_id}` or a Person merge

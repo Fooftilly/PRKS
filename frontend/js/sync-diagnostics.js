@@ -56,6 +56,9 @@
         tag: ['sync.op.deleteTag', 'sync.op.deleteTagUnnamed'],
         person: ['sync.op.deletePerson', 'sync.op.deletePersonUnnamed'],
         group: ['sync.op.deleteGroup', 'sync.op.deleteGroupUnnamed'],
+        project: ['sync.op.deleteProject', 'sync.op.deleteProjectUnnamed'],
+        question: ['sync.op.deleteProjectQuestion', 'sync.op.deleteProjectQuestionUnnamed'],
+        link: ['sync.op.deleteProjectLink', 'sync.op.deleteProjectLinkUnnamed'],
     };
 
     /** What the user actually changed, in their words rather than the protocol's. */
@@ -73,8 +76,56 @@
         return typeof root.prksRoleLabel === 'function' ? root.prksRoleLabel(role) : role;
     }
 
+    const PROJECT_FIELD_KEYS = Object.freeze({
+        project: Object.freeze({ title: 'projects.detail.title', purpose: 'projects.detail.purpose',
+            description: 'projects.detail.description', scope: 'projects.detail.scope',
+            state: 'projects.detail.state' }),
+        'project-question': Object.freeze({ statement: 'projects.question.statement',
+            notes: 'projects.question.notes', state: 'projects.question.state',
+            resolution: 'projects.question.resolution', kind: 'projects.question.kind' }),
+        'project-link': Object.freeze({ role: 'projects.link.role', locator: 'projects.link.locator',
+            note: 'projects.link.note' }),
+    });
+
+    /* The fields of a Research Project record, by name, in the reader's language. */
+    function projectFieldNames(op, names) {
+        const keys = PROJECT_FIELD_KEYS[op.entity_type] || {};
+        return (Array.isArray(names) ? names : []).map(name => (keys[name] ? root.prksI18n.t(keys[name]) : name))
+            .join(', ');
+    }
+
+    function describeProjectOperation(op) {
+        const t = root.prksI18n.t;
+        const payload = op.payload || {};
+        const edited = () => ({ fields: projectFieldNames(op, Object.keys(payload.fields || {})) });
+        switch (op.operation) {
+            case 'CREATE_PROJECT': return t('sync.op.createProject', { name: bounded(payload.title) });
+            case 'SET_PROJECT_FIELDS': return t('sync.op.editProject', edited());
+            case 'DELETE_PROJECT': return deletion(op, 'project');
+            case 'CREATE_PROJECT_QUESTION':
+                return t(payload.kind === 'open_problem' ? 'sync.op.createOpenProblem' : 'sync.op.createProjectQuestion',
+                    { name: bounded(payload.statement) });
+            case 'SET_PROJECT_QUESTION_FIELDS': return t('sync.op.editProjectQuestion', edited());
+            case 'MOVE_PROJECT_QUESTION': return t('sync.op.moveProjectQuestion');
+            case 'DELETE_PROJECT_QUESTION': return deletion(op, 'question');
+            case 'CREATE_PROJECT_LINK': {
+                const label = op.local_context && op.local_context.label;
+                return label ? t('sync.op.createProjectLink', { name: bounded(label) })
+                    : t('sync.op.createProjectLinkUnnamed');
+            }
+            case 'SET_PROJECT_LINK_FIELDS': return t('sync.op.editProjectLink', edited());
+            case 'DELETE_PROJECT_LINK': return deletion(op, 'link');
+            default: return op.operation;
+        }
+    }
+
+    function isProjectOperation(op) {
+        return typeof root.prksIsProjectOperation === 'function' && root.prksIsProjectOperation(op);
+    }
+
     function describe(op) {
         const t = root.prksI18n.t;
+        if (isProjectOperation(op)) return describeProjectOperation(op);
         const context = op.local_context || {};
         const length = (list) => (Array.isArray(list) ? list.length : 0);
         if (op.operation === 'MARK_WORK_OPENED') {
@@ -311,6 +362,8 @@
 
     /** The cached read models a discarded operation's intent was overlaying. */
     function invalidate(op) {
+        // A Research Project's cache holds acknowledged values only: a discarded intent leaves it current.
+        if (isProjectOperation(op)) return;
         if (op.entity_type === 'person') {
             if (typeof root.prksOfflineMarkPeopleChanged === 'function') {
                 root.prksOfflineMarkPeopleChanged();
@@ -454,6 +507,19 @@
         INVALID_ENVELOPE: 'sync.refusal.invalidEnvelope',
     });
 
+    const PROJECT_REFUSALS = Object.freeze({
+        ENTITY_NOT_FOUND: 'sync.refusal.project.gone',
+        PROJECT_NOT_FOUND: 'sync.refusal.project.projectNotFound',
+        QUESTION_NOT_FOUND: 'sync.refusal.project.questionNotFound',
+        PARENT_NOT_FOUND: 'sync.refusal.project.parentNotFound',
+        TARGET_NOT_FOUND: 'sync.refusal.project.targetNotFound',
+        DUPLICATE_LINK: 'sync.refusal.project.duplicateLink',
+        ORDER_CHANGED: 'sync.refusal.project.orderChanged',
+        TOO_MANY_QUESTIONS: 'sync.refusal.project.tooManyQuestions',
+        TOO_MANY_LINKS: 'sync.refusal.project.tooManyLinks',
+        FUTURE_REVISION: 'sync.refusal.project.changed',
+    });
+
     /* A code shared by families needs each family's words. */
     const FAMILY_REFUSALS = Object.freeze({
         concept: Object.freeze({ PARENT_NOT_FOUND: 'sync.refusal.concept.parentNotFound' }),
@@ -473,6 +539,9 @@
             REVISION_CONFLICT: 'sync.refusal.passage.titleChanged',
             FUTURE_REVISION: 'sync.refusal.passage.titleChanged',
         }),
+        project: PROJECT_REFUSALS,
+        'project-question': PROJECT_REFUSALS,
+        'project-link': PROJECT_REFUSALS,
     });
 
     function conflictDetail(op) {
@@ -488,6 +557,9 @@
         /* Named per code. A group refused because its name is taken and one
          * refused because its parent would make a cycle are different problems
          * with different fixes, and "Needs a decision" is neither of them. */
+        if (isProjectOperation(op) && result.code === 'REVISION_CONFLICT') {
+            return ' ' + t('sync.refusal.project.fieldsChanged', { fields: projectFieldNames(op, String(result.changed_fields || '').split(',').filter(Boolean)) });
+        }
         const family = FAMILY_REFUSALS[op.entity_type];
         if (family && family[result.code]) return ' ' + t(family[result.code]);
         if (NAMED_REFUSALS[result.code]) return ' ' + t(NAMED_REFUSALS[result.code]);
@@ -657,7 +729,9 @@
         for (const op of operations) {
             const row = document.createElement('p');
             const link = document.createElement('a');
-            link.href = op.entity_type === 'folder'
+            link.href = isProjectOperation(op)
+                ? '#/projects/' + encodeURIComponent(root.prksProjectIdOfOperation(op) || '')
+                : op.entity_type === 'folder'
                 ? '#/folders/' + encodeURIComponent(op.entity_id)
                 : op.entity_type === 'person'
                 ? '#/people/' + encodeURIComponent(op.entity_id)

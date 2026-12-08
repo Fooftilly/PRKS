@@ -31,6 +31,33 @@ Positions represent claims or positions that a researcher wants to track explici
 
 Arguments/Stances connect sources and targets in the research model and support structured reasoning relationships.
 
+## Research Projects
+
+A Research Project holds one inquiry: its purpose and scope, its questions and
+subquestions, its open problems, and the records it uses. A link attaches a
+Work, Person, Concept, Position, Argument or question to the Project or to one
+question, as related, supporting, contrary or answering material. A Work link
+can name pages or a section.
+
+Projects work without a connection. A change shows at once and is sent when
+PRKS is reachable again. If another device changed the same fields first, the
+Project page lists your change with the text you typed. You can apply it again,
+copy the text, or discard it.
+
+Text in an open editor is kept on this device while you type. After a reload,
+a closed tab or a crash, the Project page lists it under "Unsaved text from an
+earlier session". Continue editing opens the form with the text typed in.
+
+If a Work is merged into another while a link to it waits to be sent, PRKS
+refuses that link and keeps its note for you to copy. Links that were already
+saved move to the Work kept. A link goes when its record is deleted.
+
+The command palette (Ctrl+K) finds a Project by its title. Offline, it finds the Projects in the cached Projects list and the Projects made on this device.
+
+**View in graph** on a Project page opens the Research Graph with the
+Research Projects filter on. The Project is a node, and a dashed line joins
+it to each record it links. The line names the roles of those links.
+
 ## Research Graph
 
 `#/graph` is a read-only map of existing research relationships. It does not store edges of its own.
@@ -43,6 +70,7 @@ The graph shows:
 - Argument source Works (where an Argument/Stance was made or taken)
 - explicit research-note Concept and Argument references (`[[concept:…]]`, `[[argument:…]]`)
 - optional Author links for Works already in the graph (`?people=1`)
+- optional Research Projects with the Works, People, Concepts, Positions and Arguments their links name (the **Research Projects** filter)
 
 The Graph is read-only. Editing relationships is done on their normal PRKS records.
 

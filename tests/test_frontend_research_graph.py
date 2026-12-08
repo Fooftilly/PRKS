@@ -119,7 +119,7 @@ class FrontendResearchGraphTests(unittest.TestCase):
         self.assertIn("navHref: '#/graph'", model)
         self.assertIn("export function parseGraphFocus", model)
         self.assertIn("function graphCanonical", model)
-        self.assertIn("person):[A-Za-z0-9]", model)
+        self.assertIn("person|project):[A-Za-z0-9]", model)
         self.assertIn("const prksParseGraphFocus = prksRouteModel.parseGraphFocus;", nav)
         self.assertIn("case 'research-graph':", app)
         self.assertNotIn("route.name === 'graph' || route.canonicalize", app)

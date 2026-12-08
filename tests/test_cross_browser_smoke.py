@@ -217,6 +217,7 @@ class CrossBrowserSmokeContracts(unittest.TestCase):
             instance.failed_requests = []
             instance.http_5xx = []
             instance.external = []
+            instance._stale_pdf_paths = []
             return instance
 
         select = {"tag": "SELECT", "styled": False}

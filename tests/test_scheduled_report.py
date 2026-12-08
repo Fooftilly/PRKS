@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from scripts.ci import github_api
 from scripts.ci import scheduled_report as report
 from scripts.ci.scheduled_report import ApiError, MutationResult
 from tests.test_advisory_checks import same_for_every_event
@@ -50,7 +51,17 @@ class FakeGitHub:
         self.jobs = jobs or []
         self.annotations: dict[int, list[dict[str, Any]]] = {}
         self.calls: list[tuple[str, str]] = []
+        self.usage = github_api.Usage()
+        self.write_remaining: int | None = None
+        self.shared_token = True
+        self.limit: set[str] = set()
         self._next = 1
+
+    def writes_low(self, reserve: int) -> bool:
+        return self.write_remaining is not None and self.write_remaining < reserve
+
+    def reads_spend_write_quota(self) -> bool:
+        return self.shared_token
 
     def _id(self) -> int:
         self._next += 1
@@ -321,7 +332,7 @@ class MutationReportTests(unittest.TestCase):
             "survivors_by_function": []}) for name in names[1:]})
         gh = FakeGitHub()
         env = {"MUTATION_OUTPUTS": outputs, "GITHUB_REPOSITORY": "o/r", "GITHUB_TOKEN": "t"}
-        with mock.patch.dict(os.environ, env), mock.patch.object(report, "GitHubClient", lambda *a: gh), \
+        with mock.patch.dict(os.environ, env), mock.patch.object(report, "GitHubClient", lambda *a, **k: gh), \
                 redirect_stdout(io.StringIO()):
             self.assertEqual(report.main(["mutation", "--run-id", "1"]), 1)
         (issue,) = gh.issues.values()
@@ -462,6 +473,8 @@ class FakeCI(FakeGitHub):
     def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
         route = path.split("?", 1)[0]
         page = int(match.group(1)) if (match := re.search(r"[?&]page=(\d+)", path)) else 1
+        if route in self.limit:
+            raise github_api.RateLimited(403, method, route, kind="primary-rate-limit", retry_at=1.0)
         if match := re.fullmatch(r"actions/workflows/([a-z0-9.-]+)/runs", route):
             self.calls.append((method, route))
             runs = self.runs.get(match.group(1), [])
@@ -472,7 +485,8 @@ class FakeCI(FakeGitHub):
             return {"workflow_runs": runs[(page - 1) * 100:page * 100]}
         if match := re.fullmatch(r"actions/runs/(\d+)/jobs", route):
             self.calls.append((method, route))
-            return {"jobs": self.run_jobs.get(int(match.group(1)), [])[(page - 1) * 100:page * 100]}
+            listed = self.run_jobs.get(int(match.group(1)), [])
+            return {"total_count": len(listed), "jobs": listed[(page - 1) * 100:page * 100]}
         if match := re.fullmatch(r"actions/runs/(\d+)/attempts/(\d+)", route):
             self.calls.append((method, route))
             return self.attempts[(int(match.group(1)), int(match.group(2)))]
@@ -524,6 +538,47 @@ class CIReportTests(unittest.TestCase):
 
     def _counts(self, **counts: int) -> dict[str, int]:
         return {name: counts.get(name, 0) for name in report.CI_CLASSES}
+
+    def test_the_report_has_a_github_api_section_from_usage_notices(self):
+        gh = FakeCI()
+        gh.runs["review-aware-ci-resume.yml"] = [_run(70, "success", branch="master", event="schedule", hours=2)]
+        gh.run_jobs[70] = [dict(_job(1, name="Resume deferred tests"), id=71)]
+        record = github_api.Usage().record("review_gate resume")
+        record.update(requests=9, rest=9)
+        gh.annotations[71] = [{"title": github_api.USAGE_TITLE, "message": json.dumps(record)}]
+        _ci(gh)
+        body = _sticky(gh)
+        self.assertIn("#### GitHub API", body)
+        self.assertIn("| review-aware-ci-resume.yml | - | 1 | 9 | 9.0 | - |", body)
+        self.assertIn("Not measured:", body)
+
+    def _limited_sampling(self) -> FakeCI:
+        gh = FakeCI()
+        gh.runs["review-aware-ci-resume.yml"] = [_run(70, "success", branch="master", event="schedule", hours=2)]
+        gh.run_jobs[70] = [dict(_job(1, name="Resume deferred tests"), id=71)]
+        gh.limit = {"actions/runs/70/jobs"}
+        return gh
+
+    def test_a_rate_limit_while_sampling_api_usage_sends_no_write_with_that_token(self):
+        gh = self._limited_sampling()
+        with self.assertRaises(github_api.RateLimited):
+            _ci(gh)
+        self.assertEqual(gh.writes(), [])
+
+    def test_a_rate_limited_read_token_leaves_publication_to_the_job_token(self):
+        gh = self._limited_sampling()
+        gh.shared_token = False
+        _ci(gh)
+        body = _sticky(gh)
+        self.assertIn("| review-aware-ci-resume.yml | - | 0 (1 unread, stopped: primary-rate-limit) |", body)
+        self.assertIn("| integration-freshness.yml | - | - | not read: primary-rate-limit |", body)
+
+    def test_api_usage_sampling_leaves_the_publication_reserve(self):
+        gh = FakeCI()
+        gh.write_remaining = report.PUBLISH_RESERVE - 1
+        _ci(gh)
+        self.assertNotIn(("GET", "actions/workflows/review-aware-ci-resume.yml/runs"), gh.calls)
+        self.assertIn("| review-aware-ci-resume.yml | - | - | not read: quota reserve |", _sticky(gh))
 
     def test_a_superseded_run_is_never_counted_as_a_failure(self):
         gh = FakeCI()
@@ -1072,6 +1127,25 @@ class CIReportTests(unittest.TestCase):
             self.assertTrue(cost.capped)
             body, _ = report.ci_comment([cost], [], None, URL, SINCE)
         self.assertIn("| test-gate.yml (incomplete: 3-run cap) | 3 |", body)
+        # A fetch that reaches a run from before the rolling week holds the whole week.
+        gh.runs["test-gate.yml"].append(_run(9, "success", branch="master", hours=24 * 9))
+        with mock.patch.object(report, "RUN_CAP", 4):
+            self.assertFalse(self._cost(gh).capped)
+
+    def test_timing_history_is_cut_before_a_scan_loses_its_state(self):
+        history = {f"workflow-{i}.yml:wall": [100.0 + n for n in range(12)] for i in range(400)}
+        state = {"h": history, "c": {"workflow-1.yml:wall": 2}, "p": "2026-W49", "n": [],
+                 "b": {"h": history, "c": {}}}
+        gh = FakeCI()
+        gh.publish("knip", 200, _knip("a", "b"))
+        knip = _read(gh, "knip")
+        body, _ = report.ci_comment([], [knip], None, URL, SINCE, perf=report.PerfPart([], state, []))
+        saved = report.ci_state(body)
+        assert saved is not None
+        self.assertIn("knip", saved["findings"])
+        self.assertEqual(saved["perf"]["h"]["workflow-7.yml:wall"], [109.0, 110.0, 111.0])
+        self.assertEqual(saved["perf"]["b"]["h"]["workflow-7.yml:wall"], [109.0, 110.0, 111.0])
+        self.assertEqual(saved["perf"]["c"], {"workflow-1.yml:wall": 2})
 
     def test_a_schemathesis_scan_that_did_not_run_is_incomplete_not_clean(self):
         for summary in ({"format": "prks-schemathesis-summary-v1", "complete": False, "findings": []},
@@ -1207,7 +1281,7 @@ class CIReportTests(unittest.TestCase):
     def test_main_runs_the_ci_report(self):
         gh = FakeCI()
         env = {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "t"}
-        with mock.patch.dict(os.environ, env), mock.patch.object(report, "GitHubClient", lambda *a: gh), \
+        with mock.patch.dict(os.environ, env), mock.patch.object(report, "GitHubClient", lambda *a, **k: gh), \
                 redirect_stdout(io.StringIO()) as out:
             self.assertEqual(report.main(["ci", "--run-id", "3", "--dry-run"]), 0)
         self.assertEqual(gh.writes(), [])
@@ -1368,7 +1442,7 @@ class WorkflowWiringTests(unittest.TestCase):
                              "github.event.pull_request.number || github.ref }}-${{ github.run_attempt > 1 && "
                              "github.run_id || 'first' }}",
             "e2e-gate.yml": "e2e-gate-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && "
-                            "'dispatch-' || '' }}${{ github.event_name != 'workflow_dispatch' && "
+                            "format('dispatch-j{0}-', inputs.local_jobs) || '' }}${{ github.event_name != 'workflow_dispatch' && "
                             "github.run_attempt != '1' && format('rerun-{0}-', github.event.pull_request.head.sha "
                             "|| github.sha) || '' }}${{ github.event.pull_request.number || github.ref }}",
             "static-analysis.yml": "static-analysis-${{ github.workflow }}-${{ github.event.pull_request.number "

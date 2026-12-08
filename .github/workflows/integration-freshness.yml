@@ -4,8 +4,8 @@ name: Integration freshness
 # master (scripts/ci/integration_freshness.py). It fails when master changed
 # something related since the pull request's checks ran, so the branch must
 # be updated and retested; unrelated master changes keep it green. The job
-# runs master's classifier and reads the pull request's files as text through
-# the API. Every run checks every open pull request, so a fork pull request,
+# runs master's classifier and reads the pull request's files as text with
+# git (the API when git cannot). Every run checks every open pull request, so a fork pull request,
 # whose own run has a read-only token, gets its status from the next run.
 on:
   pull_request:

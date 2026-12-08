@@ -2970,6 +2970,46 @@ async function run() {
     }
 
     {
+        // A renamed record names every tab that shows it; other tabs keep their titles.
+        const renamed = makeHarness({ hash: '#/projects/RP-1' });
+        await renamed.ws.navigate('#/projects/RP-1');
+        await renamed.ws.navigate('#/projects/RP-1', { target: 'new-tab', activate: false });
+        await renamed.ws.navigate('#/projects/RP-2', { target: 'new-tab', activate: false });
+        await renamed.ws.navigate('#/projects', { target: 'new-tab', activate: false });
+        renamed.ws.snapshot().tabs.forEach(function (tab) {
+            if (tab.route === '#/projects') {
+                renamed.ws.setResolvedTitleForTab(tab.id, tab.route, nav.prksRouteTitle(tab.route), null, true);
+            } else {
+                renamed.ws.setResolvedTitleForTab(tab.id, tab.route, 'Before', null, false);
+            }
+        });
+        assertEq('a rename reports a change', renamed.ws.retitleRecord('#/projects/RP-1', 'After'), true);
+        const titles = renamed.ws.snapshot().tabs.map(function (tab) { return tab.route + '=' + tab.title; });
+        assertEq('tabs on the renamed record take the title', titles.filter(function (t) {
+            return t === '#/projects/RP-1=After';
+        }).length, 2);
+        assert('another record keeps its title', titles.indexOf('#/projects/RP-2=Before') !== -1);
+        assert('a built-in title is not a record title',
+            titles.indexOf('#/projects=' + nav.prksRouteTitle('#/projects')) !== -1);
+        assertEq('the same title changes nothing', renamed.ws.retitleRecord('#/projects/RP-1', 'After'), false);
+        assertEq('an empty title changes nothing', renamed.ws.retitleRecord('#/projects/RP-1', ''), false);
+    }
+
+    {
+        // A tab opened in the background shows its loading title until a read names its record.
+        const parked = makeHarness({ hash: '#/projects' });
+        await parked.ws.navigate('#/projects');
+        await parked.ws.navigate('#/projects/RP-1', { target: 'new-tab', activate: false });
+        const tabOf = function () {
+            return parked.ws.snapshot().tabs.filter(function (tab) { return tab.route === '#/projects/RP-1'; })[0];
+        };
+        assertEq('a background tab starts on its loading title', tabOf().titleBuiltIn, 'loading');
+        assertEq('a read names a tab that still loads', parked.ws.retitleRecord('#/projects/RP-1', 'Named'), true);
+        assertEq('the loading tab takes the record title', tabOf().title, 'Named');
+        assertEq('the title is a record title now', tabOf().titleBuiltIn, null);
+    }
+
+    {
         // Built-in tab titles and Back labels follow the language; record titles stay.
         const i18n = globalThis.prksI18n;
         const first = makeHarness({ hash: '#/folders' });

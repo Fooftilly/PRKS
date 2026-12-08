@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { projectPickerItems } from './picker'
+import { afterEach, describe, expect, it } from 'vitest'
+import { loadPickerCatalogs, projectPickerItems } from './picker'
 
 describe('projectPickerItems', () => {
   it('lists every record type and leaves the asking question out', () => {
@@ -33,5 +33,38 @@ describe('projectPickerItems', () => {
 
   it('treats a missing catalog as empty', () => {
     expect(projectPickerItems({ works: null, persons: undefined, concepts: {}, positions: [], arguments: [] }, { questions: [] }, null)).toEqual([])
+  })
+})
+
+describe('loadPickerCatalogs', () => {
+  type Reads = Record<string, unknown>
+  const w = window as unknown as Reads
+  const NAMES = ['fetchWorks', 'fetchPersons', 'prksOfflineWorksBrowseFetch', 'prksOfflinePeopleFetch']
+  afterEach(() => {
+    for (const name of NAMES) delete w[name]
+  })
+
+  it('lists the Works and People this device holds when the server cannot be reached', async () => {
+    // The plain readers answer an empty list for a failed request.
+    w.fetchWorks = async () => []
+    w.fetchPersons = async () => []
+    w.prksOfflineWorksBrowseFetch = async () => ({ value: [{ id: 'W-1', title: 'Cached' }], source: 'cache' })
+    w.prksOfflinePeopleFetch = async () => ({ value: [{ id: 'P-1', first_name: 'Created', last_name: 'Here' }] })
+
+    const catalogs = await loadPickerCatalogs()
+
+    expect(catalogs.works).toEqual([{ id: 'W-1', title: 'Cached' }])
+    expect(catalogs.persons).toEqual([{ id: 'P-1', first_name: 'Created', last_name: 'Here' }])
+  })
+
+  it('lists nothing for a catalog this device cannot read', async () => {
+    w.prksOfflineWorksBrowseFetch = async () => ({ value: null, source: 'unavailable' })
+    w.prksOfflinePeopleFetch = async () => {
+      throw new Error('offline')
+    }
+
+    const catalogs = await loadPickerCatalogs()
+
+    expect(projectPickerItems(catalogs, { questions: [] }, null)).toEqual([])
   })
 })

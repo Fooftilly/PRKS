@@ -236,6 +236,16 @@ jobs:
             *) echo "::error::Unexpected event" >&2; exit 1 ;;
           esac
 
+          # A new comment that is not noise needs no live read: if the bot
+          # edits it later, that edit has its own event.
+          if [[ "${action}" == "created" ]]; then
+            payload_rule="$(jq -r ".comment | ${NOISE_CLASSIFIER_JQ}" "${GITHUB_EVENT_PATH}")"
+            if [[ "${payload_rule}" == "none" ]]; then
+              echo "No high-confidence noise rule matched; leaving the comment visible."
+              exit 0
+            fi
+          fi
+
           # Classify the live comment, not the event payload: bots edit in
           # place, and an older queued event must not act on a stale body.
           comment_json="$(mktemp)"

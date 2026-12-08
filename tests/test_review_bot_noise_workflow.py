@@ -672,8 +672,9 @@ class MinimizeScriptTests(unittest.TestCase):
             subject=self._comment(CODERABBIT_WALKTHROUGH, _CODERABBIT),
             state=_OFF_TOPIC,
         )
-        # A created comment is never unminimized, even if already minimized.
-        self.assertEqual((code, self._graphql(calls), state), (0, 0, _OFF_TOPIC))
+        # A created comment is never unminimized, even if already minimized,
+        # and a new comment that is not noise needs no live read either.
+        self.assertEqual((code, calls, state), (0, [], _OFF_TOPIC))
         code, calls, _ = self._run(
             "minimize-noisy-review",
             subject=self._review(SOURCERY_FINDINGS),
