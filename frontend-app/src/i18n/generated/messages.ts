@@ -1198,6 +1198,10 @@ export interface MessageParams {
   'panel.roles.unlinkMessage': { file: string | number; role: string | number }
   'panel.roles.unlinkTitle': never
   'panel.useDetails': never
+  'passages.blocked.busy': never
+  'passages.blocked.deleting': never
+  'passages.blocked.dependency': never
+  'passages.blocked.invalid': never
   'passages.cancel': never
   'passages.capture.action': never
   'passages.capture.failed': never
@@ -1221,10 +1225,6 @@ export interface MessageParams {
   'passages.pages': { first: string | number; last: string | number; lastPage: string | number; page: string | number }
   'passages.pdfPage': { page: string | number }
   'passages.pdfPages': { lastPage: string | number; page: string | number }
-  'passages.refused.busy': never
-  'passages.refused.deleting': never
-  'passages.refused.dependency': never
-  'passages.refused.invalid': never
   'passages.rename': never
   'passages.renameNamed': { name: string | number }
   'passages.replaced': never

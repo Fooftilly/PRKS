@@ -72,11 +72,11 @@ export function assetIdOf(filePath: string): string {
 
 /** The message of each refusal code of the durable store. `prksPassageRefusalKey` (passage-state.js) holds the same table. */
 const REFUSALS: Readonly<Record<string, PlainMessageKey>> = {
-  scope_busy: 'passages.refused.busy',
-  entity_deleted: 'passages.refused.deleting',
-  dependency_failed: 'passages.refused.dependency',
-  invalid_envelope: 'passages.refused.invalid',
-  invalid_base: 'passages.refused.invalid',
+  scope_busy: 'passages.blocked.busy',
+  entity_deleted: 'passages.blocked.deleting',
+  dependency_failed: 'passages.blocked.dependency',
+  invalid_envelope: 'passages.blocked.invalid',
+  invalid_base: 'passages.blocked.invalid',
 }
 
 /** What to tell the user when the durable store refused a change; `fallback` for a failure it did not name. */
