@@ -60,6 +60,7 @@ global.document = {
     visibilityState: 'visible',
     getElementById: function () { return null; },
 };
+global.prksI18n = { t: function (key) { return key; } };
 global.prksPdfCacheInstallOutcome = function () { return null; };
 global.prksPostPdfCacheInstall = function () {};
 global.__prksPdfCacheInstallOutcome = global.prksPdfCacheInstallOutcome;
