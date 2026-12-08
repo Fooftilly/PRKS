@@ -2868,7 +2868,7 @@ export interface components {
             page_count: number;
             /**
              * Page Labels
-             * @description The label each page shows now, by page index.
+             * @description The label each page shows now, by page index. Empty when the labels together are longer than 1,000,000 characters; a capture still stores the labels of its pages.
              */
             page_labels: string[];
         };

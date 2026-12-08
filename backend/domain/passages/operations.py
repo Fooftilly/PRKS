@@ -116,6 +116,10 @@ def apply_create(scope: LibraryScope, passage_id: str, payload: dict[str, Any],
             raise ForeignPassageId(passage_id) from None
         return _acknowledged(passage_id, False, held[1])
     except PassageError as refusal:
+        # Another operation stored this id while this one waited for the file's row.
+        held = passages.held(scope, passage_id)
+        if held is not None:
+            return _acknowledged(passage_id, False, held[1])
         # A page the file does not have is a state of the file, not a malformed operation.
         status = 409 if refusal.http_status == 400 else refusal.http_status
         return status, {"passage_id": passage_id, "code": refusal.code.upper()}
