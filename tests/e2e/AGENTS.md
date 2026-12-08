@@ -19,7 +19,7 @@ PRKS E2E is Python unittest + Playwright Chromium via `tests/e2e/run.py`
 | Last-failed | `python tests/e2e/run.py --last-failed` | unresolved failures from prior runs |
 | Dev | `python tests/e2e/run.py --dev --feature tabs` | Fail-fast + no pointer-capture |
 | Full | `python tests/e2e/run.py --jobs 4` | Complete regression gate (runner hard-limits at 1200s; `timeout 1200 …` still fine) |
-| Full (CI shard) | `python tests/e2e/run.py --jobs 1 --shard INDEX/TOTAL` | One external slice of the full gate (GitHub Actions matrix; full-mode TOTAL = `FULL_GATE_EXTERNAL_SHARDS`, currently 8) |
+| Full (CI shard) | `python tests/e2e/run.py --jobs 3 --shard INDEX/TOTAL` | One external slice of the full gate (GitHub Actions matrix; TOTAL = `FULL_GATE_EXTERNAL_SHARDS`, currently 8; `--jobs` = `FULL_GATE_SHARD_JOBS`, currently 3) |
 
 Convenience wrapper: `scripts/e2e smoke|feature|affected|last-failed|dev|full`.
 Catalog: `python tests/e2e/run.py --list-features`. On-demand counts/timing:
@@ -157,9 +157,13 @@ database carries the harness ownership mark that `--testing` requires
 accidentally parallel. There is no Playwright retry loop in this runner;
 failed tests stay failed.
 
-Console suppression ignores only
-`blob:` resource failures containing `ERR_FILE_NOT_FOUND`; other blob errors
-remain failures. Do not broaden that teardown exception.
+Console suppression ignores only two things. It ignores `blob:` resource
+failures that contain `ERR_FILE_NOT_FOUND`. Other blob errors remain failures.
+It also ignores one `409 (Conflict)` resource line for each recorded
+`POST /api/works/{id}/pdf` answer whose body code is
+`ANNOTATION_MATERIALIZATION_STALE`, because the page then claims the export
+again. Any other 409 remains a failure. Do not broaden these teardown
+exceptions.
 
 ### When to run what
 
@@ -231,10 +235,12 @@ optimization is faster execution, not less verification: the full suite is
 still mandatory before declaring a milestone complete, and a failure it reports
 is never dismissed without being reproduced and classified.
 
-Workers: `--jobs 4` is the recommended full-gate default (measured on a
+Workers: `--jobs 4` is the recommended local full-gate default (measured on a
 12-core machine). More is not automatically better, since each test runs
 Chromium plus a PRKS server; re-benchmark on a different machine and drop to
 `--jobs 3` if contention causes flakiness. Do not hard-code suite size.
+Each 4-vCPU GitHub Actions shard runs `FULL_GATE_SHARD_JOBS` (3) workers; the
+measurements and the benchmark inputs are in `docs/e2e-performance.md`.
 
 Debugging. `--jobs 1` is the mode for reproducing a flake, reading one clean
 traceback, or checking that the suite still passes serially. It does not need to
@@ -275,7 +281,7 @@ E2E gate (`.github/workflows/e2e-gate.yml`) plans pull requests via
 | --- | --- | --- |
 | `skip` | docs/unit/ignored-only and unrelated workflow changes | no browser runners |
 | `affected` | selected backend/E2E feature changes without frontend impact | features ∪ smoke; shard count from selected test size |
-| `full` | frontend production/source/build dependency changes, high-risk/shared/unmapped, `master` push, manual dispatch, discovery failure | `FULL_GATE_EXTERNAL_SHARDS` runners × `--jobs 1` |
+| `full` | frontend production/source/build dependency changes, high-risk/shared/unmapped, `master` push, manual dispatch, discovery failure | `FULL_GATE_EXTERNAL_SHARDS` runners × `--jobs FULL_GATE_SHARD_JOBS` |
 
 Browser-affecting changes under `frontend/**`, `frontend-app/**`, or
 `tools/frontend-vendor/**` / `tools/research-graph/**` always run full CI,

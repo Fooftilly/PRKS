@@ -126,10 +126,11 @@ class ManualE2EProfileSummaryTests(unittest.TestCase):
         self.assertIn('if [[ "${PRKS_E2E_PROFILE}" == "1" ]]', section)
         self.assertIn('export PRKS_E2E_BENCHMARK_RESULT="$RUNNER_TEMP/', section)
         self.assertIn("github.event_name == 'workflow_dispatch'", section)
-        self.assertIn("inputs.profile &&", section)
+        self.assertIn("inputs.profile && matrix.jobs == 1 &&", section)
         self.assertIn("steps.tests.outcome == 'success'", section)
         self.assertIn('>> "$GITHUB_STEP_SUMMARY"', section)
-        self.assertNotIn("upload-artifact", section)
+        profile = section.split("- name: Summarize manual E2E infrastructure profile", 1)[1]
+        self.assertNotIn("upload-artifact", profile)
 
 
 if __name__ == "__main__":
