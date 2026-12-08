@@ -152,7 +152,7 @@ On master the job writes one notice annotation per tier, titled `PRKS benchmark 
 
 ### Same-runner A/B
 
-Dispatch the workflow with `baseline_ref` set. The job checks out both commits and alternates baseline and candidate runs of one tier on the same runner (`run.py ab`). It compares each metric with `perf_signal.same_runner_ab`. This controls runner variation, which separate dispatches cannot. It does not control noise inside one machine; repeat with more rounds when a verdict is close to the band.
+Dispatch the workflow with `baseline_ref` set. The job checks out both commits and alternates baseline and candidate runs of one tier on the same runner (`run.py ab`). It compares each metric with `perf_signal.same_runner_ab`. Its rounds write no benchmark record, and the weekly report never takes an A/B run as the week's measurement. This controls runner variation, which separate dispatches cannot. It does not control noise inside one machine; repeat with more rounds when a verdict is close to the band.
 
 ### Budget
 

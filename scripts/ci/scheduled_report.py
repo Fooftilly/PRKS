@@ -1104,6 +1104,8 @@ def master_week(client: Client, workflow: str, repo: str, completed: list[dict[s
 
 
 BENCH_WORKFLOW = "performance-benchmarks.yml"
+# The step that measures the tiers; an A/B dispatch skips it.
+BENCH_STEP = "Measure the synthetic tiers"
 
 
 @dataclass
@@ -1117,7 +1119,10 @@ class BenchWeek:
 
 
 def benchmark_week(client: Client, repo: str, server: str, window: tuple[datetime, datetime]) -> BenchWeek | None:
-    """The newest completed master benchmark run created in the judged week; None when there is none."""
+    """The newest completed master benchmark run of the judged week that measured the tiers; None when there is none.
+
+    An A/B dispatch skips that step, and its rounds write no record.
+    """
     last = window[1] - timedelta(seconds=1)
     stamp = quote(f"{window[0]:%Y-%m-%dT%H:%M:%SZ}..{last:%Y-%m-%dT%H:%M:%SZ}", safe="")
     try:
@@ -1125,12 +1130,21 @@ def benchmark_week(client: Client, repo: str, server: str, window: tuple[datetim
                                        f"&status=completed&created={stamp}&per_page=20") or {}
     except ApiError:
         return BenchWeek("", "", {}, "benchmark runs unread")
-    run = next((run for run in listed.get("workflow_runs") or [] if on_master(run, repo)), None)
-    if run is None:
-        return None
+    for run in (run for run in listed.get("workflow_runs") or [] if on_master(run, repo)):
+        try:
+            jobs = (client.request("GET", f"actions/runs/{int(run['id'])}/jobs?per_page=20") or {}).get("jobs") or []
+        except (ApiError, KeyError, TypeError, ValueError):
+            return BenchWeek("", "", {}, "benchmark jobs unread")
+        if any(step.get("name") == BENCH_STEP and step.get("conclusion") not in (None, "skipped")
+               for job in jobs for step in job.get("steps") or []):
+            return _bench_records(client, server, repo, run, jobs)
+    return None
+
+
+def _bench_records(client: Client, server: str, repo: str, run: dict[str, Any],
+                   jobs: list[dict[str, Any]]) -> BenchWeek:
     week = BenchWeek(f"{server}/{repo}/actions/runs/{int(run['id'])}", str(run.get("head_sha") or "")[:12], {})
     try:
-        jobs = (client.request("GET", f"actions/runs/{int(run['id'])}/jobs?per_page=20") or {}).get("jobs") or []
         for job in jobs:
             annotations = client.request("GET", f"check-runs/{int(job['id'])}/annotations?per_page=50") or []
             week.tiers.update(bench_results.parse_records(annotations))

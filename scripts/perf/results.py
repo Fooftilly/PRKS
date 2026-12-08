@@ -103,8 +103,12 @@ def record(data: Mapping[str, Any], tier: str) -> dict[str, Any]:
                   for name, stat in sorted(data["metrics"].items()) if name.startswith(prefix)}}
 
 
+#: Set in each A/B round: a round is a comparison sample, never the week's measurement.
+AB_ROUND = "PRKS_BENCH_AB_ROUND"
+
+
 def emit_records(data: Mapping[str, Any], *, stream: Any = None, environ: Mapping[str, str] = os.environ) -> None:
-    if not timing_record.enabled(environ):
+    if not timing_record.enabled(environ) or environ.get(AB_ROUND):
         return
     out = stream or sys.stdout
     for tier in data["fixtures"]:

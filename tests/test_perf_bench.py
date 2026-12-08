@@ -8,6 +8,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -104,6 +105,11 @@ class RecordTests(unittest.TestCase):
             results.emit_records(_result(BASE), stream=out, environ=environ)
             self.assertEqual(out.getvalue(), "")
 
+    def test_an_a_b_round_writes_no_record(self):
+        out = io.StringIO()
+        results.emit_records(_result(BASE), stream=out, environ={**MASTER, results.AB_ROUND: "1"})
+        self.assertEqual(out.getvalue(), "")
+
     def test_malformed_records_are_left_out(self):
         good = self._annotations(_result(BASE))[0]
         bad = [{"title": results.RECORD_TITLE, "message": "{"},
@@ -169,6 +175,47 @@ class ReportTests(unittest.TestCase):
         self.assertIn("No benchmark data", text)
         self.assertIn("app:small:api:works_catalog:ms", text)
         self.assertEqual(part.notices, [])
+
+
+class WeekSelectionTests(unittest.TestCase):
+    class Client:
+        def __init__(self, runs: list[dict[str, Any]], jobs: dict[int, list[dict[str, Any]]],
+                     annotations: list[dict[str, Any]]) -> None:
+            self.runs, self.jobs, self.annotations = runs, jobs, annotations
+
+        def request(self, method: str, path: str, body: Any = None) -> Any:
+            if "/runs?" in path:
+                return {"workflow_runs": self.runs}
+            if path.startswith("actions/runs/"):
+                return {"jobs": self.jobs[int(path.split("/")[2])]}
+            return self.annotations
+
+    def test_an_a_b_dispatch_is_not_the_week_s_measurement(self):
+        def run(run_id: int) -> dict[str, Any]:
+            return {"id": run_id, "head_sha": f"{run_id:040x}", "head_branch": "master", "event": "workflow_dispatch",
+                    "head_repository": {"full_name": "o/r"}}
+
+        def job(run_id: int, measured: bool) -> list[dict[str, Any]]:
+            steps = [{"name": report.BENCH_STEP, "conclusion": "success" if measured else "skipped"},
+                     {"name": "Compare two commits on this runner", "conclusion": "skipped" if measured else "success"}]
+            return [{"id": run_id * 10, "steps": steps}]
+
+        out = io.StringIO()
+        results.emit_records(_result(BASE), stream=out, environ=MASTER)
+        title, _, message = out.getvalue().strip().removeprefix("::notice title=").partition("::")
+        client = self.Client([run(2), run(1)], {2: job(2, False), 1: job(1, True)},
+                             [{"title": title, "message": message}])
+        window = (datetime(2026, 12, 7, tzinfo=UTC), datetime(2026, 12, 14, tzinfo=UTC))
+        week = report.benchmark_week(client, "o/r", "https://github.com", window)  # type: ignore[arg-type]
+        assert week is not None
+        self.assertTrue(week.url.endswith("/runs/1"))
+        self.assertIn("small", week.tiers)
+        client.jobs[1] = job(1, False)
+        self.assertIsNone(report.benchmark_week(client, "o/r", "https://github.com", window))  # type: ignore[arg-type]
+
+    def test_the_report_names_the_workflow_step_that_measures(self):
+        text = (ROOT / ".github" / "workflows" / "performance-benchmarks.yml").read_text()
+        self.assertIn(f"- name: {report.BENCH_STEP}\n", text)
 
 
 class WrapperTests(unittest.TestCase):

@@ -41,7 +41,7 @@ from scripts import b5_browser_baselines as b5  # noqa: E402
 from scripts.ci import perf_signal  # noqa: E402
 from scripts.perf import library  # noqa: E402
 from scripts.perf.results import (  # noqa: E402
-    BASELINES, SCHEMA, baseline_from, baseline_path, compare, emit_records, judged, load_baselines, stats_of,
+    AB_ROUND, BASELINES, SCHEMA, baseline_from, baseline_path, compare, emit_records, judged, load_baselines, stats_of,
     summary)
 
 DEFAULT_REPETITIONS = 7
@@ -462,7 +462,7 @@ def ab(baseline_tree: Path, candidate_tree: Path, *, tier: str, rounds: int, rep
     for index in range(rounds):
         for side, tree in (("baseline", baseline_tree), ("candidate", candidate_tree)):
             out = output / f"{side}-{index}.json"
-            env = {**os.environ, "PRKS_BENCH_SHA": _git("rev-parse", "HEAD", cwd=tree)}
+            env = {**os.environ, "PRKS_BENCH_SHA": _git("rev-parse", "HEAD", cwd=tree), AB_ROUND: "1"}
             done = subprocess.run([sys.executable, "-m", "scripts.perf.run", "run", "--tiers", tier,
                                    "--repetitions", str(repetitions), "--output", str(out)],
                                   cwd=tree, env=env, check=False)
