@@ -5,6 +5,7 @@ import errno
 import io
 import json
 import os
+import resource
 import select
 import signal
 import subprocess
@@ -294,6 +295,26 @@ class ServerZygoteTests(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 1.0)
         waiter.join(10)
         self.assertFalse(waiter.is_alive())
+
+    def test_a_lost_zygote_leaves_poll_kill_and_wait_working_without_free_descriptors(self):
+        proc, out, _ = self.spawn("wait", "exhausted")
+        self.report(out)
+        os.kill(proc.pid, signal.SIGSTOP)
+        self.client.close()
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        held = []
+        self.addCleanup(resource.setrlimit, resource.RLIMIT_NOFILE, (soft, hard))
+        self.addCleanup(lambda: [os.close(fd) for fd in held])
+        resource.setrlimit(resource.RLIMIT_NOFILE, (len(os.listdir("/proc/self/fd")) + 8, hard))
+        while True:
+            try:
+                held.append(os.open(os.devnull, os.O_RDONLY))
+            except OSError as error:
+                self.assertEqual(error.errno, errno.EMFILE)
+                break
+        self.assertIsNone(proc.poll())
+        proc.kill()
+        self.assertEqual(proc.wait(timeout=30), server_zygote.LOST_EXIT)
 
     def test_closing_the_zygote_terminates_live_children(self):
         proc, out, _ = self.spawn("wait", "orphan")

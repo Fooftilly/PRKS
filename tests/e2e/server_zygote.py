@@ -28,6 +28,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import IO, Any
 
@@ -253,17 +254,20 @@ class ZygoteProcess:
     def _ended_without_report(self, timeout: float | None) -> bool:
         if not self._client.closed:
             return False
-        with self._lock:
-            if self._pidfd < 0:
-                return True
-            # A copy, so the wait does not hold the lock that kill() needs.
-            pidfd = os.dup(self._pidfd)
-        try:
-            poller = select.poll()
-            poller.register(pidfd, select.POLLIN)
-            return bool(poller.poll(None if timeout is None else timeout * 1000))
-        finally:
-            os.close(pidfd)
+        deadline = None if timeout is None else time.monotonic() + timeout
+        # Short probes, so a waiter never holds the lock that kill() needs.
+        while True:
+            with self._lock:
+                if self._pidfd < 0:
+                    return True
+                poller = select.poll()
+                poller.register(self._pidfd, select.POLLIN)
+                if poller.poll(0):
+                    return True
+            left = None if deadline is None else deadline - time.monotonic()
+            if left is not None and left <= 0:
+                return False
+            time.sleep(0.02 if left is None else min(0.02, left))
 
     @property
     def returncode(self) -> int | None:
