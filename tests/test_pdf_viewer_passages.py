@@ -65,6 +65,14 @@ class PdfViewerPassageTests(unittest.TestCase):
         self.assertIn("}, ticket.annId);", quote)
         self.assertNotIn("prksRequest(", quote)
 
+    def test_an_annotation_is_quoted_only_after_its_own_write_is_stored(self):
+        source = WORKS_PDF.read_text(encoding="utf-8")
+        quote = source[source.index("window.savePdfAnnotationAsPassage = async function"):]
+        quote = quote[: quote.index("\n};\n")]
+        stored = quote.index("await pdf._annotationDurableWriteChain")
+        self.assertLess(stored, quote.index("pdf.viewer !== viewer"))
+        self.assertLess(stored, quote.index("prksSavePdfPassage("))
+
 
 if __name__ == "__main__":
     unittest.main()

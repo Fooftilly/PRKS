@@ -4347,6 +4347,13 @@ window.savePdfAnnotationAsPassage = async function (ctx, captured) {
             text = [];
         }
     }
+    // The Passage operation waits only for annotation operations the store
+    // already holds: a highlight whose write is still queued here must be stored first.
+    let queued;
+    do {
+        queued = pdf._annotationDurableWriteChain;
+        await pdf._annotationDurableWriteChain;
+    } while (queued !== pdf._annotationDurableWriteChain);
     if ((owner && owner.destroyed) || pdf._destroyed || pdf.viewer !== viewer) return;
     if (!prksAnnotationPopupGenerationCurrent(owner, ticket)) return;
     prksSavePdfPassage(pdf.workId, pdf, { text: text, pages: [{ pageIndex: pageIndex, rects: rects }] }, ticket.annId);
