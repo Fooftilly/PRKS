@@ -450,6 +450,34 @@ class PlantedDefectTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(result["stats"]["infrastructure"], 2)
 
+    def test_an_interrupt_while_tasks_are_submitted_stops_the_running_group(self):
+        groups = []
+
+        def slow(tree: Path, _scratch: Path) -> None:
+            mutation_testing._in_own_group([sys.executable, "-c", "import time; time.sleep(60)"],
+                                           tree, dict(os.environ), None)
+
+        class Interrupted(list):
+            def __iter__(self):
+                yield slow
+                deadline = time.monotonic() + 30
+                while not mutation_testing._groups and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                groups.extend(mutation_testing._groups)
+                raise SystemExit(143)
+
+        self.addCleanup(mutation_testing._stopping.clear)
+        with tempfile.TemporaryDirectory() as folder:
+            slots = [(Path(folder), Path(folder))] * 2
+            started = time.monotonic()
+            with self.assertRaises(SystemExit):
+                mutation_testing._in_parallel(Interrupted([slow]), slots)
+            self.assertLess(time.monotonic() - started, 30)
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(mutation_testing._groups, set())
+        with self.assertRaises(ProcessLookupError):
+            os.killpg(groups[0], 0)
+
     def test_sigterm_stops_the_test_group_and_never_leaves_a_defect_in_the_checkout(self):
         # A real runner process on a scratch repository; its one test module sleeps once mutated.
         with tempfile.TemporaryDirectory() as folder:

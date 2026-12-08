@@ -730,16 +730,20 @@ def _in_parallel(tasks: list[Callable[[Path, Path], None]], slots: list[tuple[Pa
         finally:
             free.put(slot)
 
-    with concurrent.futures.ThreadPoolExecutor(len(slots)) as pool:
-        futures = [pool.submit(hold, task) for task in tasks]
-        try:
-            for future in concurrent.futures.as_completed(futures):
-                future.result()
-        except BaseException:
-            for future in futures:
-                future.cancel()
-            _stop_groups()
-            raise
+    pool = concurrent.futures.ThreadPoolExecutor(len(slots))
+    try:
+        futures = []
+        for task in tasks:
+            futures.append(pool.submit(hold, task))
+        for future in concurrent.futures.as_completed(futures):
+            future.result()
+    except BaseException:
+        # Also cancels a task whose submit() was interrupted before its future was kept.
+        pool.shutdown(wait=False, cancel_futures=True)
+        _stop_groups()
+        raise
+    finally:
+        pool.shutdown(wait=True)
 
 
 def _run_planted(selection: str, write_json: bool, slots: list[tuple[Path, Path]]) -> int:
