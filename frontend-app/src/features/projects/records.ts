@@ -55,6 +55,8 @@ export interface ProjectStore {
     link: Record<string, unknown>,
     context: Record<string, unknown>,
   ): Promise<ProjectOperation>
+  /** What a Save would store for one typed field; null when a Save would refuse it. */
+  projectFieldReading(kind: 'project' | 'question' | 'link', field: string, value: unknown): string | null
   /** `null` when the record was never sent: its creation is cancelled instead. */
   deleteProjectRecord(
     kind: 'project' | 'question' | 'link',
@@ -91,13 +93,27 @@ export function projectOperations(): Readonly<ShallowRef<readonly ProjectOperati
   return operations
 }
 
-/** Reads the durable queue again. A newer read wins. */
+/** What the pending operations of each Project are, as text: equal text is an unchanged queue. */
+function pendingByProject(rows: readonly ProjectOperation[]): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const row of rows) {
+    const id = window.prksProjectIdOfOperation?.(row)
+    if (id) out.set(id, (out.get(id) ?? '') + JSON.stringify(row) + '\n')
+  }
+  return out
+}
+
+/** Reads the durable queue again and tells the change listeners which Projects it changed. A newer read wins. */
 export async function refreshProjectOperations(): Promise<void> {
   const read = window.prksProjectOperations
   if (typeof read !== 'function') return
   const mine = ++operationReads
   const rows = await read()
-  if (mine === operationReads) operations.value = rows
+  if (mine !== operationReads) return
+  const before = pendingByProject(operations.value)
+  const after = pendingByProject(rows)
+  operations.value = rows
+  notifyChanged([...new Set([...before.keys(), ...after.keys()])].filter((id) => before.get(id) !== after.get(id)))
 }
 
 /**
@@ -189,8 +205,11 @@ function applyAcknowledged(queryClient: QueryClient, ack: Acknowledgement): bool
  * Keeps the Projects reads current, once per QueryClient: the pending
  * operations after every queue change, and every read after sync
  * acknowledges a Project change or a change to a record a link names, in
- * this tab or another, and after a merge another tab made. A read that gives
- * a Project another title, or finds it gone, tells the change listeners: a
+ * this tab or another, and after a merge another tab made. The change
+ * listeners hear the Projects whose queue changed or whose change the server
+ * acknowledged; an event of another family names none. Every read of a
+ * Project tells the title listeners its title. A read that gives another
+ * title than the read before, or finds the Project gone, is also a change: a
  * retry, a reconnect and a refresh name no operation.
  */
 export function watchProjects(queryClient: QueryClient = prksQueryClient()): void {
@@ -200,16 +219,17 @@ export function watchProjects(queryClient: QueryClient = prksQueryClient()): voi
     sync.subscribe((event) => {
       const ack = acknowledgementOf(event)
       const mine = !!ack && applyAcknowledged(queryClient, ack)
+      const projectId = mine && ack?.op ? window.prksProjectIdOfOperation?.(ack.op) : null
       void refreshProjectOperations()
         .then(() => (mine || changesLinkTargets(event) ? refreshProjects(queryClient) : undefined))
-        .then(notifyChanged)
+        .then(() => notifyChanged(projectId ? [projectId] : []))
     })
     void refreshProjectOperations()
   }
   const onMerged = window.prksOfflineOnMergeLearned
   if (mergeWatchedClient !== queryClient && typeof onMerged === 'function') {
     mergeWatchedClient = queryClient
-    onMerged(() => void refreshProjects(queryClient).then(notifyChanged))
+    onMerged(() => void refreshProjects(queryClient))
   }
   if (titleWatchedClient !== queryClient) {
     titleWatchedClient = queryClient
@@ -220,19 +240,25 @@ export function watchProjects(queryClient: QueryClient = prksQueryClient()): voi
       const key = event.query.queryKey
       if (key.length !== 3 || key[0] !== family || key[1] !== kind || typeof key[2] !== 'string') return
       const read = event.query.state.data as ProjectDetail | null | undefined
-      const title = read ? read.title : null
-      if (readTitles.has(key[2]) && readTitles.get(key[2]) === title) return
-      readTitles.set(key[2], title)
+      const id = key[2]
+      const title = effectiveProjectDetail(read ?? null, id, operations.value)?.title ?? null
+      const renamed = readTitles.has(id) && readTitles.get(id) !== title
+      readTitles.set(id, title)
       // The listeners read through this cache: they run after it settled.
-      queueMicrotask(notifyChanged)
+      queueMicrotask(() => {
+        for (const listener of [...titleListeners]) listener(id, title)
+        if (renamed) notifyChanged([id])
+      })
     })
   }
 }
 
-const changeListeners = new Set<() => void>()
+const changeListeners = new Set<(projectIds: readonly string[]) => void>()
+const titleListeners = new Set<(projectId: string, title: string | null) => void>()
 
-function notifyChanged(): void {
-  for (const listener of [...changeListeners]) listener()
+function notifyChanged(projectIds: readonly string[]): void {
+  if (!projectIds.length) return
+  for (const listener of [...changeListeners]) listener(projectIds)
 }
 
 /** The Project list has no answer from the server and no kept copy. */
@@ -256,8 +282,10 @@ export interface ProjectRecords {
    * on this device.
    */
   list(): Promise<ProjectSummary[]>
-  /** Calls `listener` after a Project changed in the queue or on the server. Returns the unsubscribe. */
-  onChange(listener: () => void): () => void
+  /** Calls `listener` with the Projects that changed in the queue or on the server. Returns the unsubscribe. */
+  onChange(listener: (projectIds: readonly string[]) => void): () => void
+  /** Calls `listener` with the title each read of a Project gives; null when the Project is gone. Returns the unsubscribe. */
+  onTitle(listener: (projectId: string, title: string | null) => void): () => void
 }
 
 export function projectRecords(queryClient: QueryClient = prksQueryClient()): ProjectRecords {
@@ -285,6 +313,11 @@ export function projectRecords(queryClient: QueryClient = prksQueryClient()): Pr
       watchProjects(queryClient)
       changeListeners.add(listener)
       return () => changeListeners.delete(listener)
+    },
+    onTitle(listener) {
+      watchProjects(queryClient)
+      titleListeners.add(listener)
+      return () => titleListeners.delete(listener)
     },
   }
 }

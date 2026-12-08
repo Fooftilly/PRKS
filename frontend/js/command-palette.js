@@ -468,7 +468,8 @@
         conceptPromise: null,
         positionPromise: null,
         argumentPromise: null,
-        fetchFailed: false,
+        /* The sources whose last read failed, by name. */
+        failedSources: {},
         works: [],
         worksLoading: false,
         inited: false,
@@ -1284,7 +1285,7 @@
      * the Vue dialog (never hidden); this string is the only status source.
      */
     function statusText(rows) {
-        if (state.fetchFailed) return T('palette.status.fetchFailed');
+        if (Object.keys(state.failedSources).length) return T('palette.status.fetchFailed');
         if (state.emptyCreate) return T('palette.status.noCreate');
         if (state.worksLoading) return T('palette.status.searching');
         if (!rows.length && state.navigationTarget === 'tile') return splitPaletteEmptyMessage();
@@ -1494,7 +1495,7 @@
         state.conceptPromise = null;
         state.positionPromise = null;
         state.argumentPromise = null;
-        state.fetchFailed = false;
+        state.failedSources = {};
         state.works = [];
         state.worksLoading = false;
     }
@@ -1506,7 +1507,8 @@
         }
     }
 
-    function wrapCatalog(fn, assign) {
+    /** One catalog read. `name` keys its failure, which its next read that succeeds clears. */
+    function wrapCatalog(name, fn, assign) {
         const session = state.sessionGen;
         return Promise.resolve()
             .then(function () {
@@ -1515,13 +1517,14 @@
             .then(function (data) {
                 if (!state.open || session !== state.sessionGen) return;
                 const list = Array.isArray(data) ? data : [];
+                delete state.failedSources[name];
                 assign(list);
                 publish();
                 return list;
             })
             .catch(function (err) {
                 if (!state.open || session !== state.sessionGen) return;
-                state.fetchFailed = true;
+                state.failedSources[name] = true;
                 // A catalog can name the records it still knows when the rest has no answer.
                 const known = err && Array.isArray(err.known) ? err.known : [];
                 assign(known);
@@ -1546,7 +1549,7 @@
         const session = state.sessionGen;
         state[name + 'Loading'] = true;
         state[name + 'ReloadDue'] = false;
-        state[name + 'Promise'] = wrapCatalog(list, function (v) { state[name + 'Cache'] = v; })
+        state[name + 'Promise'] = wrapCatalog(name, list, function (v) { state[name + 'Cache'] = v; })
             .then(function (rows) {
                 if (session !== state.sessionGen) return rows;
                 state[name + 'Loading'] = false;
@@ -1587,28 +1590,28 @@
         if (state.scope === 'create') return;
         if (normalizeQuery(state.query).length < MIN_DYNAMIC_LEN) return;
         if (!state.folderPromise) {
-            state.folderPromise = wrapCatalog(root.fetchFolders, function (v) { state.folderCache = v; });
+            state.folderPromise = wrapCatalog('folder', root.fetchFolders, function (v) { state.folderCache = v; });
         }
         if (!state.personPromise) {
-            state.personPromise = wrapCatalog(root.fetchPersons, function (v) { state.personCache = v; });
+            state.personPromise = wrapCatalog('person', root.fetchPersons, function (v) { state.personCache = v; });
         }
         if (!state.groupPromise) {
-            state.groupPromise = wrapCatalog(root.fetchPersonGroups, function (v) { state.groupCache = v; });
+            state.groupPromise = wrapCatalog('group', root.fetchPersonGroups, function (v) { state.groupCache = v; });
         }
         if (!state.playlistPromise) {
             const fetchPl = root.fetchPlaylists;
-            state.playlistPromise = wrapCatalog(fetchPl, function (v) { state.playlistCache = v; });
+            state.playlistPromise = wrapCatalog('playlist', fetchPl, function (v) { state.playlistCache = v; });
         }
         if (!state.savedViewPromise) loadWatched('savedView');
         if (!state.projectPromise) loadWatched('project');
         if (!state.conceptPromise) {
-            state.conceptPromise = wrapCatalog(root.fetchConcepts, function (v) { state.conceptCache = v; });
+            state.conceptPromise = wrapCatalog('concept', root.fetchConcepts, function (v) { state.conceptCache = v; });
         }
         if (!state.positionPromise) {
-            state.positionPromise = wrapCatalog(root.fetchPositions, function (v) { state.positionCache = v; });
+            state.positionPromise = wrapCatalog('position', root.fetchPositions, function (v) { state.positionCache = v; });
         }
         if (!state.argumentPromise) {
-            state.argumentPromise = wrapCatalog(root.fetchArguments, function (v) { state.argumentCache = v; });
+            state.argumentPromise = wrapCatalog('argument', root.fetchArguments, function (v) { state.argumentCache = v; });
         }
     }
 
@@ -1650,13 +1653,14 @@
                         section: 'open',
                     });
                 }
+                delete state.failedSources.works;
                 state.works = works;
                 state.worksLoading = false;
                 publish();
             })
             .catch(function () {
                 if (gen !== state.queryGen) return;
-                state.fetchFailed = true;
+                state.failedSources.works = true;
                 state.works = [];
                 state.worksLoading = false;
                 publish();

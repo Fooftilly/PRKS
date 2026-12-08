@@ -1187,15 +1187,17 @@ Promise.resolve()
                             found.map(function (r) { return r.hash; }).join(), '#/projects/RP-NEW-1');
                         assertEq('an unavailable Project list is not an empty one',
                             root.prksCommandPaletteView().status, root.prksI18n.t('palette.status.fetchFailed'));
-                        records.list = function () { return Promise.resolve([]); };
-                        root.prksCloseCommandPalette();
-                        root.prksOpenCommandPalette();
-                        root.prksCommandPaletteSetQuery('made off');
+                        records.list = function () { return Promise.resolve([{ id: 'RP-2', title: 'Made offline too' }]); };
+                        records.changed();
                         return new Promise(function (r) { setTimeout(r, 0); });
                     })
                     .then(function () {
-                        assert('an empty Project list reports no failure',
+                        const found = root.prksCommandPaletteGetResults().filter(function (r) { return r.entity === 'project'; });
+                        assertEq('a Project list read again while the palette is open shows its rows',
+                            found.map(function (r) { return r.hash; }).join(), '#/projects/RP-2');
+                        assert('a Project list that reads again reports no failure',
                             root.prksCommandPaletteView().status !== root.prksI18n.t('palette.status.fetchFailed'));
+                        records.list = function () { return Promise.resolve([]); };
                         root.prksCloseCommandPalette();
                     });
             })

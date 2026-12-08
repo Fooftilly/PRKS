@@ -18,8 +18,8 @@ let local = memoryStorage()
 let page: RecoveryPage | null = null
 let pages = 0
 
-function startPage(): void {
-  page = startRecoveryPage({ browser, name: 'page-' + ++pages, idb, session, local, withoutLocks: false })
+function startPage(epoch?: string): void {
+  page = startRecoveryPage({ browser, name: 'page-' + ++pages, idb, session, local, withoutLocks: false, epoch })
 }
 
 /**
@@ -178,6 +178,49 @@ describe('Research Project editor drafts', () => {
     expect(el.querySelector('[data-prks-recovered-draft]')).toBeNull()
   })
 
+  it('compares a typed title as the durable queue stores it', async () => {
+    // U+FEFF is no space to the server; U+0085 is one.
+    for (const [typed, held, saved] of [
+      ['A\uFEFFB', 'A B', false],
+      ['A\u0085B', 'A B', true],
+    ] as const) {
+      const first = await openDetail()
+      ;(first.el.querySelector('#prks-project-overview-edit') as HTMLButtonElement).click()
+      await flush()
+      type(first.el.querySelector('[data-project-editor=overview] [data-field=title]'), typed)
+      await flush()
+      expect(await stored()).toHaveLength(1)
+      endPage()
+
+      startPage()
+      const { el } = await openDetail(() => detail(5, held))
+      if (saved) {
+        await vi.waitFor(async () => expect(await page!.rt.store.listByEntity('project-record', 'RP-1')).toEqual([]))
+      } else {
+        await recoveredDraft(el)
+        expect(await stored()).toHaveLength(1)
+        ;(el.querySelector('[data-prks-recovered-draft] [data-action=discard]') as HTMLButtonElement | null)?.click()
+        await flush()
+      }
+      endPage()
+      idb = createFakeIdb()
+      startPage()
+    }
+  })
+
+  it('keeps a draft of an earlier Library that the Project seems to hold', async () => {
+    const first = await openDetail()
+    await typePurpose(first.el, 'Typed before the restore')
+    endPage()
+
+    startPage('2')
+    const { el } = await openDetail(() => ({ ...detail(9), purpose: 'Typed before the restore' }))
+    expect((await recoveredDraft(el)).textContent).toContain('Typed before the restore')
+    await flush()
+    await settle()
+    expect(await page!.rt.store.listByEntity('project-record', 'RP-1')).toHaveLength(1)
+  })
+
   it('keeps a draft whose text only an older copy of the Project holds', async () => {
     const first = await openDetail()
     await typePurpose(first.el, 'Typed after the copy')
@@ -206,6 +249,24 @@ describe('Research Project editor drafts', () => {
     expect(await stored()).toEqual([{ record: { kind: 'project', id: 'RP-1' }, changes: { purpose: 'Never queued' } }])
 
     const again = await openDetail()
+    expect((await recoveredDraft(again.el)).textContent).toContain('Never queued')
+  })
+
+  it('offers the draft on a page opened before the Save of an earlier page failed', async () => {
+    const { el, tab, queue } = await openDetail()
+    await typePurpose(el, 'Never queued')
+    let fail: (reason: Error) => void = () => undefined
+    queue.store.saveProjectRecord = () => new Promise((_, reject) => (fail = reject))
+    submit(el, 'overview')
+    await flush()
+    dismissRouteSurface(tab)
+    await flush()
+
+    const again = await openDetail()
+    await flush()
+    await settle()
+    expect(again.el.querySelector('[data-prks-recovered-draft]')).toBeNull()
+    fail(new Error('The transaction was aborted.'))
     expect((await recoveredDraft(again.el)).textContent).toContain('Never queued')
   })
 

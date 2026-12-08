@@ -202,16 +202,30 @@
                 reads.push(id);
                 return { then: function (ok, fail) { if (id in answers) ok(answers[id]); else fail(new Error('no answer')); } };
             };
-            root.prksProjectRecords = { onChange: function (listener) { changed = listener; } };
+            let titled = null;
+            root.prksProjectRecords = { onChange: function (listener) { changed = listener; },
+                onTitle: function (listener) { titled = listener; } };
             retitled.length = 0;
             root.prksWatchProjectTitles();
             root.prksWatchProjectTitles();
             assert('the coordinator follows Research Project changes', typeof changed === 'function');
-            changed();
-            assertEq('each Research Project a tab shows is read once', reads.join(), 'RP-1,RP-2,RP-3');
+            changed(['RP-1', 'RP-2', 'RP-3', 'RP-9']);
+            assertEq('each changed Research Project a tab shows is read once', reads.join(), 'RP-1,RP-2,RP-3');
             assertEq('a parked tab takes the title read, a missing Project its message, an unread one keeps its own',
                 retitled.join(), '#/projects/RP-1=Parked title,#/projects/RP-2=' + root.prksI18n.t('projects.detail.notFound'));
             assertEq('the Main Project takes the title read', document.title, 'Parked title — PRKS');
+            reads.length = 0;
+            retitled.length = 0;
+            changed(['RP-2']);
+            assertEq('a change of one Research Project reads no other', reads.join(), 'RP-2');
+            reads.length = 0;
+            retitled.length = 0;
+            titled('RP-1', 'Read on its page');
+            titled('RP-2', null);
+            titled('RP-9', 'No tab shows it');
+            assertEq('a title a read gave names the tabs of that Project and asks for nothing',
+                reads.join() + '|' + retitled.join(), '|#/projects/RP-1=Read on its page,#/projects/RP-2=' +
+                    root.prksI18n.t('projects.detail.notFound'));
             root.prksWorkspaceSnapshot = snapshot;
             root.prksReadProjectTitle = readTitle;
             root.prksProjectRecords = records;

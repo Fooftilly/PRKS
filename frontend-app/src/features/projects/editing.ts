@@ -11,7 +11,7 @@ import type {
   QuestionFields,
   QuestionKind,
 } from '../../api/projects'
-import { projectDrafts, type RecoveredDraft } from './drafts'
+import { projectDrafts, type DraftSubject, type RecoveredDraft } from './drafts'
 import type { ProjectIntents } from './intents'
 import type { ProjectDraftGuard } from './leave'
 import { projectActionMessage, projectWrite, type ProjectStore } from './records'
@@ -80,7 +80,6 @@ export interface RecordEditorSpec<T> {
   resume(state: T, changes: Record<string, string>): void
 }
 
-const ONE_LINE_FIELDS: ReadonlySet<string> = new Set(['title', 'statement', 'locator'])
 
 export interface StrandedDraft extends EditedRecord {
   key: string
@@ -146,9 +145,10 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
     return key.startsWith('link:') ? project.links.some((link) => link.id === id) : project.questions.some((q) => q.id === id)
   }
 
-  /** A one-line field is stored as words: trimmed, with single spaces. */
-  function storedReading(name: string, typed: string): string {
-    return ONE_LINE_FIELDS.has(name) ? typed.replace(/\s+/g, ' ').trim() : typed
+  /** What the durable queue would store for a typed field; null when it would refuse it or cannot say. */
+  function storedReading(kind: DraftSubject['kind'], name: string, typed: string): string | null {
+    const store = window.prksSync?.store as Partial<ProjectStore> | undefined
+    return typeof store?.projectFieldReading === 'function' ? store.projectFieldReading(kind, name, typed) : null
   }
 
   /**
@@ -160,7 +160,8 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
    */
   function alreadySaved(draft: RecoveredDraft): boolean {
     const project: ProjectDetail | null = current()
-    if (!project || draft.baseRevision === null) return false
+    // Revisions of an earlier Library do not order against this one.
+    if (!project || draft.baseRevision === null || draft.reviewOnly) return false
     const { kind, id } = draft.record
     const record: { revision: number } | undefined =
       kind === 'project'
@@ -174,7 +175,10 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
     const names = Object.keys(draft.changes)
     return (
       names.length > 0 &&
-      names.every((name) => (record as unknown as Record<string, unknown>)[name] === storedReading(name, draft.changes[name]))
+      names.every((name) => {
+        const reading = storedReading(kind, name, draft.changes[name])
+        return reading !== null && (record as unknown as Record<string, unknown>)[name] === reading
+      })
     )
   }
   scope.run(() =>
