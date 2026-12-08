@@ -32,6 +32,11 @@ const { project, loaded, loading, loadFailed, refreshFailed, retry } = useProjec
 useConnected(retry)
 
 const rootEl = ref<HTMLElement | null>(null)
+
+function onViewGraph(): void {
+  const hash = window.prksGraphFocusHash?.('project', props.projectId)
+  if (hash) window.prksNavigate?.(hash)
+}
 const editingOverview = ref(false)
 const deleting = ref(false)
 const adding = ref(false)
@@ -143,6 +148,9 @@ watch(project, refreshIcons, { flush: 'post' })
             <PrksRelSummary :parts="summaryParts" />
           </div>
           <div class="page-header__actions">
+            <PrksButton id="prks-project-view-graph" @click="onViewGraph">
+              {{ t('common.action.viewGraph') }}
+            </PrksButton>
             <PrksButton
               id="prks-project-delete"
               variant="quiet-danger"

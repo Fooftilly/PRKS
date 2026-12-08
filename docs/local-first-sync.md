@@ -2946,6 +2946,7 @@ The offline entity cache holds what the server acknowledged:
 | `project` / `<project id>` | the Project detail |
 | `project-index` / `all` | the list rows |
 | `project-references` / `<type>:<id>` | the links that name one record |
+| `research-graph-projects` / `snapshot` | the Research Projects layer of the Research Graph |
 
 `frontend/js/project-state.js` applies the unacknowledged operations to those
 values for display (`prksEffectiveProjectDetail`, `prksEffectiveProjects`,
@@ -2983,7 +2984,12 @@ acknowledged delete, merge or label change of such a record
 (`prksChangesProjectLinkTargets`) marks the `projects` domain changed in the
 same ACK unit. A Work or Person merge that the page learns of marks it too.
 The sweep drops every cached `project` and `project-index` entry that was
-read before the change.
+read before the change, and the cached Research Graph layer.
+
+The Research Graph layer is its own domain (`research-graph-projects`). The
+reconcile also marks it changed for each operation in
+`prksProjectGraphChanges`: a Project create, edit or delete, a question
+delete, and each link operation.
 
 A Project can link a question of another Project. When a question or
 Project is deleted, or a linked question or its Project is named again, the

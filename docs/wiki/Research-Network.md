@@ -54,6 +54,10 @@ saved move to the Work kept. A link goes when its record is deleted.
 
 The command palette (Ctrl+K) finds a Project by its title. Offline, it finds the Projects in the cached Projects list and the Projects made on this device.
 
+**View in graph** on a Project page opens the Research Graph with the
+Research Projects filter on. The Project is a node, and a dashed line joins
+it to each record it links. The line names the roles of those links.
+
 ## Research Graph
 
 `#/graph` is a read-only map of existing research relationships. It does not store edges of its own.
@@ -66,6 +70,7 @@ The graph shows:
 - Argument source Works (where an Argument/Stance was made or taken)
 - explicit research-note Concept and Argument references (`[[concept:…]]`, `[[argument:…]]`)
 - optional Author links for Works already in the graph (`?people=1`)
+- optional Research Projects with the Works, People, Concepts, Positions and Arguments their links name (the **Research Projects** filter)
 
 The Graph is read-only. Editing relationships is done on their normal PRKS records.
 

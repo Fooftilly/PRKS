@@ -920,6 +920,7 @@ export interface MessageParams {
   'folders.tree.subfolders': { count: number }
   'graph.canvas': never
   'graph.derivedOff': never
+  'graph.edge.linkedInProject': never
   'graph.edge.madeIn': never
   'graph.edge.mentionCount': { count: string | number }
   'graph.edge.mentionedInNotes': never
@@ -938,6 +939,7 @@ export interface MessageParams {
   'graph.filter.mentions': never
   'graph.filter.people': never
   'graph.filter.positions': never
+  'graph.filter.projects': never
   'graph.filter.responses': never
   'graph.filter.sources': never
   'graph.filter.works': never
@@ -949,15 +951,19 @@ export interface MessageParams {
   'graph.inspector.authoredWorks': never
   'graph.inspector.authors': never
   'graph.inspector.clearSelection': never
+  'graph.inspector.linkedRecords': never
+  'graph.inspector.links': never
   'graph.inspector.mentionedArguments': never
   'graph.inspector.mentionedConcepts': never
   'graph.inspector.noteLinkedWorks': never
   'graph.inspector.occurrences': never
   'graph.inspector.pages': never
   'graph.inspector.parents': never
+  'graph.inspector.projects': never
   'graph.inspector.relation': never
   'graph.inspector.researchConnections': never
   'graph.inspector.responses': never
+  'graph.inspector.roles': never
   'graph.inspector.sources': never
   'graph.inspector.subconcepts': never
   'graph.inspector.targets': never
@@ -965,6 +971,7 @@ export interface MessageParams {
   'graph.kind.concept': never
   'graph.kind.person': never
   'graph.kind.position': never
+  'graph.kind.project': never
   'graph.kind.record': never
   'graph.kind.stance': never
   'graph.kind.work': never
@@ -973,9 +980,11 @@ export interface MessageParams {
   'graph.noMatches': never
   'graph.nodes': never
   'graph.open': { kind: string | number }
+  'graph.projectsUnavailable': never
   'graph.relation.author': never
   'graph.relation.hierarchy': never
   'graph.relation.mention': never
+  'graph.relation.project': never
   'graph.relation.response': never
   'graph.relation.source': never
   'graph.relations': never

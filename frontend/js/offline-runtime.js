@@ -60,6 +60,7 @@
     const DOMAIN_POSITIONS = 'positions';
     const DOMAIN_PROJECT_REFERENCES = 'project-references';
     const DOMAIN_PROJECTS = 'projects';
+    const DOMAIN_RESEARCH_GRAPH_PROJECTS = 'research-graph-projects';
     const POSITIONS_LIST_KEY = 'positions:index';
     const DOMAIN_ARGUMENTS = 'arguments';
     const ARGUMENTS_LIST_KEY = 'arguments:index';
@@ -2830,6 +2831,7 @@
                     (held, readFirst) => planIndex(held, op, result, readFirst, detail.plan));
                 if (!index.ok) return false;
                 if ((root.prksProjectReferenceChanges || []).indexOf(op.operation) !== -1) markProjectReferencesChanged();
+                if ((root.prksProjectGraphChanges || []).indexOf(op.operation) !== -1) markProjectGraphChanged();
                 fenceProjectsLinkingInto(projectId, op);
                 return true;
             }
@@ -5088,7 +5090,14 @@
 
             /** The cached Projects: each holds the label and kind of every record it links. */
             function markProjectsChanged() {
+                markProjectGraphChanged();
                 return markDomainChanged(DOMAIN_PROJECTS, { entityKinds: ['project', 'project-index'] });
+            }
+
+            /** The cached Research Projects layer of the Research Graph. */
+            function markProjectGraphChanged() {
+                return markDomainChanged(DOMAIN_RESEARCH_GRAPH_PROJECTS,
+                    { entityKinds: [DOMAIN_RESEARCH_GRAPH_PROJECTS] });
             }
 
             /**
@@ -5225,6 +5234,7 @@
                 markPlaylistsChanged,
                 markPlaylistsIndexChanged,
                 markPositionsChanged,
+                markProjectGraphChanged,
                 markProjectReferencesChanged,
                 markProjectsChanged,
                 markRecentChanged,
@@ -5471,8 +5481,11 @@
                 const op = args.find(function (arg) { return arg && typeof arg.op_id === 'string'; });
                 const linked = op && typeof root.prksChangesProjectLinkTargets === 'function' &&
                     root.prksChangesProjectLinkTargets(op);
+                const drawn = !linked && op && typeof root.prksChangesProjectGraphTargets === 'function' &&
+                    root.prksChangesProjectGraphTargets(op);
                 return runAckUnit(function (scope) {
                     if (linked) scope.markProjectsChanged();
+                    if (drawn) scope.markProjectGraphChanged();
                     return pick(scope).apply(null, args);
                 }, op ? op.op_id : null);
             }));
@@ -6571,6 +6584,7 @@
         PRKS_OFFLINE_DOMAIN_POSITIONS: DOMAIN_POSITIONS,
         PRKS_OFFLINE_DOMAIN_PROJECT_REFERENCES: DOMAIN_PROJECT_REFERENCES,
         PRKS_OFFLINE_DOMAIN_PROJECTS: DOMAIN_PROJECTS,
+        PRKS_OFFLINE_DOMAIN_RESEARCH_GRAPH_PROJECTS: DOMAIN_RESEARCH_GRAPH_PROJECTS,
         PRKS_OFFLINE_POSITIONS_LIST_KEY: POSITIONS_LIST_KEY,
         PRKS_OFFLINE_DOMAIN_ARGUMENTS: DOMAIN_ARGUMENTS,
         PRKS_OFFLINE_ARGUMENTS_LIST_KEY: ARGUMENTS_LIST_KEY,

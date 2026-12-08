@@ -406,6 +406,20 @@
         return !!fields && fields.indexOf(op.payload && op.payload.field) !== -1;
     }
 
+    /* A linked record's fields that only its Research Graph node shows. */
+    const GRAPH_NODE_FIELDS = Object.freeze({ SET_WORK_METADATA_FIELD: ['doc_type'] });
+
+    /** Whether an operation of another family changes a linked record's node in the Projects layer only. */
+    function changesGraphTargets(op) {
+        const name = op && op.operation;
+        const fields = Object.prototype.hasOwnProperty.call(GRAPH_NODE_FIELDS, name) ? GRAPH_NODE_FIELDS[name] : null;
+        return !!fields && fields.indexOf(op.payload && op.payload.field) !== -1;
+    }
+
+    /* The operations that change a Project node or a Project edge of the Research Graph. */
+    const GRAPH_CHANGES = Object.freeze(['CREATE_PROJECT', 'SET_PROJECT_FIELDS', 'DELETE_PROJECT',
+        'DELETE_PROJECT_QUESTION', 'CREATE_PROJECT_LINK', 'SET_PROJECT_LINK_FIELDS', 'DELETE_PROJECT_LINK']);
+
     function isRevision(value) {
         return Number.isSafeInteger(value) && value >= 0;
     }
@@ -679,11 +693,13 @@
         prksProjectSummaryOf: summaryOf,
         prksProjectOperations: projectOperations,
         prksChangesProjectLinkTargets: changesLinkTargets,
+        prksChangesProjectGraphTargets: changesGraphTargets,
         prksChangesLinkedProjectQuestions: changesLinkedQuestions,
         prksIsProjectDetailShape: isDetail,
         prksPlanProjectAcknowledgement: planAcknowledged,
         prksPlanProjectIndexAcknowledgement: planIndexAcknowledged,
         prksProjectReferenceChanges: REFERENCE_CHANGES,
+        prksProjectGraphChanges: GRAPH_CHANGES,
         prksReconcileProjectOperation: reconcile,
         prksProjectCreateSyncHandler: createHandler,
         prksProjectSyncHandler: handler,

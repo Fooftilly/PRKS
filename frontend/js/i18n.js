@@ -1193,6 +1193,7 @@ var prksI18nRuntime = (function() {
 				"arguments": "Arguments",
 				"works": "Works",
 				"people": "People",
+				"projects": "Research Projects",
 				"hierarchy": "Hierarchy",
 				"responses": "Responses",
 				"sources": "Sources",
@@ -1205,6 +1206,7 @@ var prksI18nRuntime = (function() {
 				"stance": "Stance",
 				"work": "Work",
 				"person": "Person",
+				"project": "Research Project",
 				"record": "Record"
 			},
 			relation: {
@@ -1212,17 +1214,20 @@ var prksI18nRuntime = (function() {
 				"response": "Response",
 				"source": "Source",
 				"mention": "Note mention",
-				"author": "Author"
+				"author": "Author",
+				"project": "Project link"
 			},
 			legendLabel: "Graph legend",
 			unavailable: "Graph UI unavailable.",
 			canvas: "Research relationship graph",
 			derivedOff: "Note-mention edges unavailable. Canonical relationships still shown.",
+			projectsUnavailable: "Research Projects are not available for this graph on this device.",
 			edge: {
 				"subconceptOf": "Subconcept of",
 				"respondsTo": "Responds to",
 				"madeIn": "Made/taken in",
 				"mentionedInNotes": "Mentioned in research notes",
+				"linkedInProject": "Linked in Research Project",
 				"subconcept": "Subconcept",
 				"mentionCount": "Note mention ×{{count}}"
 			},
@@ -1240,9 +1245,13 @@ var prksI18nRuntime = (function() {
 				"mentionedConcepts": "Mentioned concepts",
 				"mentionedArguments": "Mentioned arguments",
 				"authors": "Authors",
+				"projects": "Research Projects",
+				"linkedRecords": "Linked records",
 				"relation": "Relation",
 				"occurrences": "Occurrences",
 				"pages": "Pages",
+				"roles": "Roles",
+				"links": "Links",
 				"clearSelection": "Clear selection"
 			},
 			failure: {

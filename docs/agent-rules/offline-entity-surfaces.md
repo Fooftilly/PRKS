@@ -200,7 +200,7 @@ links are durable operations -- see *Research Projects (3K)* in
 `docs/local-first-sync.md`. The Vue feature
 (`frontend-app/src/features/projects/`) MUST write only through the store
 writers and MUST NOT call a write route. The entity cache (`project`,
-`project-index`, `project-references`) holds acknowledged values only; pending
+`project-index`, `project-references`, `research-graph-projects`) holds acknowledged values only; pending
 operations are applied for display by `frontend/js/project-state.js`. A
 refused operation is listed on its Project page and is no part of the shown
 Project. Both routes open offline from the cache.
