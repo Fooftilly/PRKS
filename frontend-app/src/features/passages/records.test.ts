@@ -94,11 +94,16 @@ describe('Passage records', () => {
   })
 
   it('asks the pane that owns the Work for the page', () => {
-    const passage = row({ asset_id: 'AS-2', page_index_start: 6 })
+    const passage = row({ asset_id: 'AS-2', page_index_start: 6, source_sha256: 'hash' })
     expect(showPage('tab-1', 4, WORK, passage)).toBe(false)
     window.prksShowWorkPdfPage = vi.fn(() => true)
     expect(showPage('tab-1', 4, WORK, passage)).toBe(true)
-    expect(window.prksShowWorkPdfPage).toHaveBeenCalledWith('tab-1', 4, WORK, 'AS-2', 6)
+    expect(window.prksShowWorkPdfPage).toHaveBeenCalledWith('tab-1', 4, WORK, 'AS-2', 6,
+      { source_sha256: 'hash', base_document_version: undefined })
+    const waiting = row({ asset_id: 'AS-2', page_index_start: 6, source_sha256: null, base_document_version: 'doc' })
+    showPage('tab-1', 4, WORK, waiting)
+    expect(window.prksShowWorkPdfPage).toHaveBeenLastCalledWith('tab-1', 4, WORK, 'AS-2', 6,
+      { source_sha256: null, base_document_version: 'doc' })
   })
 
   it('hears the queue until it is stopped', () => {
@@ -111,5 +116,19 @@ describe('Passage records', () => {
     expect(listener).toHaveBeenCalledTimes(1)
     end()
     expect(stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks for a whole read when the server answered a Passage operation, here or in another tab', () => {
+    let heard: ((event?: unknown) => void) | null = null
+    window.prksSync = { subscribe: (listener) => { heard = listener; return () => undefined } }
+    const listener = vi.fn()
+    watchQueue(listener)
+    const answered = (entity_type: string) => ({ acknowledged: { code: 'ACKNOWLEDGED' }, operation: 'X', op: { entity_type } })
+    heard!(answered('passage'))
+    heard!({ relayed: answered('passage') })
+    heard!(answered('work'))
+    heard!({ relayed: answered('work') })
+    heard!({ refused: { entity_type: 'passage' } })
+    expect(listener.mock.calls.map(([whole]) => whole)).toEqual([true, true, false, false, false])
   })
 })

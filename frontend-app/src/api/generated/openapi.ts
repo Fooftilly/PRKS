@@ -2876,6 +2876,11 @@ export interface components {
              * @description The label each page shows now, by page index. Empty when the labels together are longer than 1,000,000 characters; a capture still stores the labels of its pages.
              */
             page_labels: string[];
+            /**
+             * Source Sha256
+             * @description The `source_sha256` of a Passage captured on this document.
+             */
+            source_sha256: string;
         };
         AssignedTag: {
             /** Relation Revision */

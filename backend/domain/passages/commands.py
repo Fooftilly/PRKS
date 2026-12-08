@@ -91,7 +91,7 @@ def pages(db: Database, ctx: RequestContext, storage: StorageBackend,
     if seen is None:
         raise passages.refuse(passages.SOURCE_UNREADABLE)
     listed = sum(map(len, seen.labels)) <= rules.LISTED_LABEL_CHARS_MAX
-    return {"asset_id": aid, "document_version": seen.version[1],
+    return {"asset_id": aid, "document_version": seen.version[1], "source_sha256": seen.version[0],
             "content_url": asset_content_url(aid, seen.content_sha256), "page_count": seen.page_count,
             "page_labels": seen.labels if listed else []}
 

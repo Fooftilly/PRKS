@@ -66,11 +66,21 @@ export function unsettledOf(waiting: readonly unknown[], workId: string): string
   return ids
 }
 
-/** `answeredElsewhere` is true when another tab had a Passage operation answered: this tab's queue never held it. */
-export function watchQueue(listener: (answeredElsewhere: boolean) => void): () => void {
+interface Answered {
+  acknowledged?: unknown
+  op?: { entity_type?: unknown }
+}
+
+/**
+ * `answered` is true when the server answered a Passage operation, in this tab or in another one. The held list
+ * is then older than the server: a Work merge moves a Passage, so the Work an operation was queued on does not
+ * say which list it changed.
+ */
+export function watchQueue(listener: (answered: boolean) => void): () => void {
   const stop = window.prksSync?.subscribe?.((event) => {
-    const relayed = (event as { relayed?: { op?: { entity_type?: unknown } } } | undefined)?.relayed
-    listener(relayed?.op?.entity_type === 'passage')
+    const heard = event as (Answered & { relayed?: Answered }) | undefined
+    const answer = heard?.relayed ?? heard
+    listener(!!answer?.acknowledged && answer.op?.entity_type === 'passage')
   })
   return typeof stop === 'function' ? stop : () => undefined
 }
@@ -95,7 +105,8 @@ export async function deletePassage(row: PassageRow, workId: string): Promise<vo
   await window.prksDeletePassageDurably(row.id, { work_id: workId, label: row.title || excerpt(row.quote, 60) })
 }
 
-/** Shows the Passage's first page in the pane that owns the Work. False when that pane does not show the Passage's file. */
+/** Shows the Passage's first page in the pane that owns the Work. False when that pane does not show the Passage's document. */
 export function showPage(ownerTabId: string, ownerGeneration: number, workId: string, row: PassageRow): boolean {
-  return window.prksShowWorkPdfPage?.(ownerTabId, ownerGeneration, workId, row.asset_id, row.page_index_start) === true
+  const source = { source_sha256: row.source_sha256, base_document_version: row.base_document_version }
+  return window.prksShowWorkPdfPage?.(ownerTabId, ownerGeneration, workId, row.asset_id, row.page_index_start, source) === true
 }

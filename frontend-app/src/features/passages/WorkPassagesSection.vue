@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { t } from '../../i18n'
-import { excerpt, pageReference, passageName, type PassageRow } from './model'
+import { excerpt, pageReference, passageName, refusalMessage, type PassageRow } from './model'
 import { deletePassage, panelShows, readWorkPassages, saveTitle, showPage, unsettledOf, watchQueue, type TitleBase } from './records'
 
 /**
@@ -64,7 +64,7 @@ async function refresh(full: boolean): Promise<void> {
 }
 
 onMounted(() => {
-  stop = watchQueue((answeredElsewhere) => void refresh(answeredElsewhere))
+  stop = watchQueue((answered) => void refresh(answered))
   void refresh(true)
 })
 
@@ -125,7 +125,7 @@ async function save(row: PassageRow): Promise<void> {
     await saveTitle(row.id, draft.value, base, workId)
     if (editing.value === row.id) editing.value = null
   } catch (error) {
-    failure.value = { id: row.id, message: (error instanceof Error && error.message) || t('passages.notSaved') }
+    failure.value = { id: row.id, message: refusalMessage(error, 'passages.notSaved') }
   } finally {
     busy.value = null
   }
@@ -145,7 +145,7 @@ async function remove(row: PassageRow): Promise<void> {
   try {
     await deletePassage(row, workId)
   } catch (error) {
-    failure.value = { id: row.id, message: (error instanceof Error && error.message) || t('passages.notDeleted') }
+    failure.value = { id: row.id, message: refusalMessage(error, 'passages.notDeleted') }
   } finally {
     busy.value = null
   }

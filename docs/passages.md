@@ -166,7 +166,10 @@ a transcription, the file was replaced, or the capture waits for the server.
 Each Passage has **Go to page**, **Title** and **Delete**. Go to page shows
 `page_index_start` in the pane that owns the Work. A Passage has no Go to
 page when its file was replaced or when the reader shows another file of the
-Work. Delete asks first.
+Work. Go to page moves only when the reader shows the document of the
+Passage: the answer of `GET /api/assets/{asset_id}/pages` for the bytes shown
+names the Passage's `source_sha256`, or the `base_document_version` of a
+capture that waits. Delete asks first.
 
 The capture, the title and the deletion are the three sync operations, so
 they work without a connection and stay after a reload.

@@ -393,6 +393,18 @@ async function aWaitingDeletionAlsoHidesWhatNamedThePassage() {
     assert.equal(JSON.stringify(rows), frozen, "the rows read are not changed");
 }
 
+async function aRefusalOfTheStoreIsNamedByACatalogKey() {
+    const catalog = require("../../frontend-app/src/i18n/locales/en/passages.json");
+    const text = key => key.split(".").slice(1).reduce((node, part) => node && node[part], catalog);
+    const key = code => globalThis.prksPassageRefusalKey(
+        Object.assign(new Error("text of the store"), code ? { prksLocalStoreCode: code } : {}), "passages.capture.refused");
+    const keys = ["scope_busy", "entity_deleted", "dependency_failed", "invalid_envelope", "invalid_base", "toString", ""].map(key);
+    assert.deepEqual(keys, ["passages.refused.busy", "passages.refused.deleting", "passages.refused.dependency",
+        "passages.refused.invalid", "passages.refused.invalid", "passages.capture.refused", "passages.capture.refused"]);
+    keys.forEach(each => assert.equal(typeof text(each), "string", each));
+    assert.equal(globalThis.prksPassageRefusalKey(null, "passages.capture.refused"), "passages.capture.refused");
+}
+
 async function theListKeepsTheServerOrder() {
     const store = newStore();
     const late = await store.createPassage(capture({ page_index_start: 5, page_index_end: 5,
@@ -646,7 +658,7 @@ async function aWorkThatGoesTakesItsCachedPassages() {
         aTitleIsOneFieldOnTheRevision, aTitleSavedAgainKeepsTheOldestRevisionAnyEditorRead,
         aTitleOfAWaitingCaptureFollowsIt, aTitleSavedOnAnOlderRevisionIsKeptForADecision,
         deletingACaptureThatWasNeverSentSendsNothing, aDeletionHidesThePassageUntilTheServerAnswers,
-        aWaitingDeletionAlsoHidesWhatNamedThePassage, theListKeepsTheServerOrder, everyAnswerIsRecognized, aRefusedChangeSaysWhatAndWhy,
+        aWaitingDeletionAlsoHidesWhatNamedThePassage, aRefusalOfTheStoreIsNamedByACatalogKey, theListKeepsTheServerOrder, everyAnswerIsRecognized, aRefusedChangeSaysWhatAndWhy,
         aRecordedCaptureJoinsAListReadBeforeIt, aRecordedCorrectionIsNamedOnThePassageItCorrects,
         aListReadAfterTheCaptureIsNotGuessed,
         anAcknowledgedTitleIsWrittenOnlyOverTheRevisionBeforeIt, aDeletedPassageLeavesTheList,

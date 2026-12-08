@@ -416,7 +416,10 @@ interface PrksClassicGlobals {
     workId: string,
   ) => Promise<unknown>
   prksDeletePassageDurably?: (passageId: string, context: { work_id: string; label: string }) => Promise<unknown>
-  prksShowWorkPdfPage?: (tabId: string, generation: number, workId: string, assetId: string, pageIndex: number) => boolean
+  prksShowWorkPdfPage?: (
+    tabId: string, generation: number, workId: string, assetId: string, pageIndex: number,
+    source: { source_sha256?: string | null; base_document_version?: string },
+  ) => boolean
   /** Published by `project-state.js`: Research Project overlays over the durable queue. */
   PRKS_PROJECT_INDEX_KIND?: string
   PRKS_PROJECT_INDEX_ID?: string
