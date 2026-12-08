@@ -70,6 +70,14 @@ class CompareTests(unittest.TestCase):
         verdict = results.compare(slower, reference)["small:api:works_catalog:ms"]
         self.assertEqual(verdict.status, perf_signal.INFRASTRUCTURE)
 
+    def test_a_slower_machine_never_excuses_more_sql_statements(self):
+        base = {**BASE, "api:works_catalog:sql_calls": 20.0}
+        slower = {name: value * 1.6 for name, value in base.items()}
+        slower["api:works_catalog:sql_calls"] = 30.0
+        verdicts = results.compare(_stats(_result(slower)), _stats(_result(base)))
+        self.assertEqual(verdicts["small:api:works_catalog:sql_calls"].status, perf_signal.REGRESSED)
+        self.assertEqual(verdicts["small:api:works_catalog:ms"].status, perf_signal.INFRASTRUCTURE)
+
     def test_a_missing_tier_or_scenario_is_missing_not_a_pass(self):
         reference = _stats(_result(BASE))
         self.assertTrue(all(v.status == perf_signal.MISSING for v in results.compare({}, reference).values()))

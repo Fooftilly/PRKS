@@ -68,7 +68,8 @@ def compare(current: Mapping[str, perf_signal.Stat], reference: Mapping[str, per
         # A one-off sample (a cold open, a whole-run growth) is context, not a verdict.
         if not judged(name) or ref.n < perf_signal.DEFAULT_POLICY.min_samples:
             continue
-        control = controls.get(name.split(":", 1)[0])
+        # Runner speed explains a time, never a count or a size.
+        control = controls.get(name.split(":", 1)[0]) if name.endswith("ms") else None
         found[name] = perf_signal.assess(current.get(name), ref, (history or {}).get(name, ()), control=control)
         tail = perf_signal.assess_tail(current.get(name), ref, control=control)
         if tail is not None:
