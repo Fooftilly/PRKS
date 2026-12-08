@@ -31,6 +31,16 @@ on:
           - smoke
           - compare
         default: full
+      local_jobs:
+        description: "Manual: local workers per packaged shard (--jobs); policy = FULL_GATE_SHARD_JOBS"
+        type: choice
+        options:
+          - policy
+          - "1"
+          - "2"
+          - "3"
+          - "4"
+        default: policy
 
 permissions:
   contents: read
@@ -249,6 +259,7 @@ jobs:
         env:
           PRKS_E2E: "1"
           PRKS_E2E_CI_FORCE_FULL: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
+          PRKS_E2E_CI_MANUAL_JOBS: ${{ github.event_name == 'workflow_dispatch' && inputs.local_jobs || '' }}
           BASE_REF: ${{ github.base_ref }}
         run: |
           set -euo pipefail
@@ -359,11 +370,12 @@ jobs:
         env:
           PRKS_E2E_SHARD_INDEX: ${{ matrix.shard }}
           PRKS_E2E_SHARD_TOTAL: ${{ matrix.total }}
+          PRKS_E2E_SHARD_JOBS: ${{ matrix.jobs }}
           PRKS_E2E_ROUTE_FASTPATH: "0"
         shell: bash
         run: |
           set -euo pipefail
-          python tests/e2e/run.py --jobs 1 --shard "${PRKS_E2E_SHARD_INDEX}/${PRKS_E2E_SHARD_TOTAL}" \
+          python tests/e2e/run.py --jobs "${PRKS_E2E_SHARD_JOBS}" --shard "${PRKS_E2E_SHARD_INDEX}/${PRKS_E2E_SHARD_TOTAL}" \
             --no-pointer-capture
 
       # Exact test ID → elapsed seconds for a complete manual bundled run.

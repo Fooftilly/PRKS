@@ -151,6 +151,16 @@ class BrowseOfflineTests(unittest.TestCase):
                 else:
                     self.assertEqual(o._domain_generation(page, domain), generation)
 
+    def acknowledged(self, page):
+        page.evaluate("""async () => {
+            const deadline = Date.now() + 30000;
+            while (Date.now() < deadline) {
+                const rows = await prksSync.store.listOperations();
+                if (!rows.some(op => op.status !== 'conflict')) return;
+                await new Promise(r => setTimeout(r, 100));
+            }
+        }""")
+
     def offline(self, page, context):
         context.set_offline(True)
         page.evaluate("async () => { try { await prksRequest('/api/settings'); } catch (_) {} }")
@@ -323,6 +333,10 @@ class BrowseOfflineTests(unittest.TestCase):
 
         o._open_work_from_home(page, WORK_B_TITLE)
         o._wait_entity_cached(page, 'work', ids['work_b'])
+        # Recent follows the acknowledgement of the open.
+        page.wait_for_function("g => prksOfflineDomainGeneration('recent') > g",
+                               arg=before['recent'])
+        self.acknowledged(page)
 
         self.changed(page, before, {'recent'})
         # The other two snapshots are still on the device and still serve.
@@ -535,14 +549,7 @@ class BrowseOfflineTests(unittest.TestCase):
         page.evaluate("async ([wid, fid]) => { await patchWorkFolder(wid, fid); }",
                       [ids['work_a'], ids['folder_child']])
         # Filing is durable now, so coherence follows the acknowledgement.
-        page.evaluate("""async () => {
-            const deadline = Date.now() + 30000;
-            while (Date.now() < deadline) {
-                const rows = await prksSync.store.listOperations();
-                if (!rows.some(op => op.status !== 'conflict')) return;
-                await new Promise(r => setTimeout(r, 100));
-            }
-        }""")
+        self.acknowledged(page)
         # Only Recently added carries folder_id; Progress/Types never render it.
         self.changed(page, before, {'recently-added'})
 

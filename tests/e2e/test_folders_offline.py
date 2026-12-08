@@ -1036,8 +1036,9 @@ class FoldersOfflineTests(unittest.TestCase):
         server, page, context, _c = self.start()
         ids = server.ids
         self.cache(page, ids)
-        good_index = o._cached_list(page, 'folders:index')
-        good_detail = o._cached_entity(page, 'folder', ids['folder_parent'])
+        # A good read still in flight may rewrite the envelope; only the value matters.
+        good_index = o._cached_list(page, 'folders:index')['value']
+        good_detail = o._cached_entity(page, 'folder', ids['folder_parent'])['value']
 
         def bad_index(route):
             route.fulfill(status=200, content_type='application/json',
@@ -1048,7 +1049,7 @@ class FoldersOfflineTests(unittest.TestCase):
         self.index(page)
         page.wait_for_timeout(800)
         # The good copy already on this device survives a bad server answer.
-        self.assertEqual(o._cached_list(page, 'folders:index'), good_index)
+        self.assertEqual(o._cached_list(page, 'folders:index')['value'], good_index)
         o._safe_unroute(page, '**/api/folders', bad_index)
 
         def bad_detail(route):
@@ -1060,15 +1061,14 @@ class FoldersOfflineTests(unittest.TestCase):
         self.addCleanup(lambda: o._safe_unroute(page, '**/api/folders/*', bad_detail))
         self.detail(page, ids['folder_parent'])
         page.wait_for_timeout(800)
-        self.assertEqual(o._cached_entity(page, 'folder', ids['folder_parent']), good_detail)
+        self.assertEqual(o._cached_entity(page, 'folder', ids['folder_parent'])['value'], good_detail)
 
     def test_missing_parent_id_is_rejected_and_never_poisons_the_cache(self):
         """A row without `parent_id` must not be cached as a root folder."""
         server, page, context, _c = self.start()
         ids = server.ids
         self.cache(page, ids)
-        good_index = o._cached_list(page, 'folders:index')
-        self.assertIsNotNone(good_index)
+        good_index = o._cached_list(page, 'folders:index')['value']
 
         def truncated_index(route):
             route.fulfill(status=200, content_type='application/json',
@@ -1081,7 +1081,7 @@ class FoldersOfflineTests(unittest.TestCase):
         page.wait_for_timeout(800)
         self.assertNotIn('No Parent Field', o._content_text(page))
         # The good copy already on this device is untouched.
-        self.assertEqual(o._cached_list(page, 'folders:index'), good_index)
+        self.assertEqual(o._cached_list(page, 'folders:index')['value'], good_index)
         o._safe_unroute(page, '**/api/folders', truncated_index)
 
         def truncated_detail(route):
@@ -1092,10 +1092,10 @@ class FoldersOfflineTests(unittest.TestCase):
 
         page.route('**/api/folders/*', truncated_detail)
         self.addCleanup(lambda: o._safe_unroute(page, '**/api/folders/*', truncated_detail))
-        good_detail = o._cached_entity(page, 'folder', ids['folder_parent'])
+        good_detail = o._cached_entity(page, 'folder', ids['folder_parent'])['value']
         self.detail(page, ids['folder_parent'])
         page.wait_for_timeout(800)
-        self.assertEqual(o._cached_entity(page, 'folder', ids['folder_parent']), good_detail)
+        self.assertEqual(o._cached_entity(page, 'folder', ids['folder_parent'])['value'], good_detail)
 
         # ... and the untouched snapshot still serves offline.
         o._safe_unroute(page, '**/api/folders/*', truncated_detail)
