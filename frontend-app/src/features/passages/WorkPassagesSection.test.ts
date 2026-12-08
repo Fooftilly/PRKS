@@ -73,6 +73,7 @@ afterEach(() => {
   delete window.prksSavePassageTitleDurably
   delete window.prksDeletePassageDurably
   delete window.prksShowWorkPdfPage
+  delete window.prksCopyTextToClipboard
   delete window.prksSetPdfPassageCorrection
   delete window.prksPdfPassageCorrection
   delete window.prksConfirmDestructive
@@ -278,6 +279,26 @@ describe('Passages in the Work panel', () => {
     const lines = view.findAll('[data-prks-role="work-passage"]').map((item) => item.text())
     expect(lines[0]).toContain('A later capture corrects this one')
     expect(lines[1]).toContain('Corrects an earlier capture')
+  })
+
+  it('copies the whole text of a refused capture through the shared helper and says when it cannot', async () => {
+    const quote = 'word '.repeat(100).trim()
+    world([], [{
+      op_id: 'op-PS-9', operation: 'CREATE_PASSAGE', entity_type: 'passage', entity_id: 'PS-9', status: 'conflict',
+      payload: { quote, page_index_start: 2 }, server_result: { code: 'SOURCE_CHANGED' }, local_context: { work_id: WORK },
+    }])
+    const copy = vi.fn(async () => undefined)
+    window.prksCopyTextToClipboard = copy
+    const view = open('')
+    await flushPromises()
+    await view.get('[data-prks-role="work-passage-refused-copy"]').trigger('click')
+    await flushPromises()
+    expect(copy).toHaveBeenCalledWith(quote)
+    expect(view.text()).toContain('Text copied.')
+    copy.mockRejectedValueOnce(new Error('refused'))
+    await view.get('[data-prks-role="work-passage-refused-copy"]').trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('PRKS could not copy the text.')
   })
 
   it('ends a correction when its Passage left the list', async () => {
