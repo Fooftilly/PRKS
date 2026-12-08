@@ -143,6 +143,18 @@ class ServerZygoteTests(unittest.TestCase):
         self.assertEqual(proc.wait(timeout=30), 1)
         self.assertTrue(Path(err).read_text(encoding="utf-8").endswith("refused\n"))
 
+    def test_a_child_that_ends_after_its_zygote_still_settles(self):
+        proc, out, _ = self.spawn("wait", "lost")
+        self.report(out)
+        self.client._proc.kill()
+        self.client._proc.wait()
+        self.assertIsNone(proc.poll())
+        with self.assertRaises(subprocess.TimeoutExpired):
+            proc.wait(timeout=0.2)
+        proc.terminate()
+        self.assertEqual(proc.wait(timeout=30), server_zygote.LOST_EXIT)
+        self.assertEqual(proc.poll(), server_zygote.LOST_EXIT)
+
     def test_closing_the_zygote_terminates_live_children(self):
         proc, out, _ = self.spawn("wait", "orphan")
         self.report(out)
@@ -156,7 +168,6 @@ class ServerZygoteTests(unittest.TestCase):
                 return
             time.sleep(0.02)
         self.fail("a child outlived its zygote")
-
 
 
 class EarlyExitReportTests(unittest.TestCase):

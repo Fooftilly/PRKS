@@ -18,6 +18,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import select
 import selectors
 import signal
 import subprocess
@@ -171,6 +172,10 @@ def serve() -> None:
                 pass
 
 
+# A child that ends after its zygote is reaped by init: its status is lost.
+LOST_EXIT = 255
+
+
 class ZygoteProcess:
     """The parts of ``subprocess.Popen`` the harness uses, for a zygote child."""
 
@@ -189,9 +194,20 @@ class ZygoteProcess:
                     self._pidfd = -1
         return code
 
+    def _ended_without_report(self, timeout: float | None) -> bool:
+        if not self._client.closed:
+            return False
+        with self._lock:
+            if self._pidfd < 0:
+                return True
+            return bool(select.select([self._pidfd], [], [], timeout)[0])
+
     @property
     def returncode(self) -> int | None:
-        return self._settled(self._client.exit_code(self.pid))
+        code = self._client.exit_code(self.pid)
+        if code is None and self._ended_without_report(0):
+            code = LOST_EXIT
+        return self._settled(code)
 
     def poll(self) -> int | None:
         return self.returncode
@@ -214,7 +230,10 @@ class ZygoteProcess:
         self._signal(signal.SIGKILL)
 
     def wait(self, timeout: float | None = None) -> int:
-        code = self._settled(self._client.wait_exit(self.pid, timeout))
+        code = self._client.wait_exit(self.pid, timeout)
+        if code is None and self._ended_without_report(timeout):
+            code = LOST_EXIT
+        code = self._settled(code)
         if code is None:
             raise subprocess.TimeoutExpired(str(self.pid), timeout or 0)
         return code
@@ -251,6 +270,11 @@ class ZygoteClient:
         with self._changed:
             self._closed = True
             self._changed.notify_all()
+
+    @property
+    def closed(self) -> bool:
+        with self._changed:
+            return self._closed
 
     def alive(self) -> bool:
         return self._proc.poll() is None and not self._closed
