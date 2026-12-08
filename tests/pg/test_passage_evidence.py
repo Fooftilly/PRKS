@@ -19,7 +19,7 @@ class PassageEvidenceTests(PassageTestCase):
     def question(self, project_id: str, statement: str = "Is the gap real?") -> str:
         return str(self.ok("POST", f"/api/projects/{project_id}/questions", {"statement": statement}, 201)["id"])
 
-    def passage(self, asset_id: str, first: int = 3, **more: Any) -> dict[str, Any]:
+    def captured(self, asset_id: str, first: int = 3, **more: Any) -> dict[str, Any]:
         return self.ok("POST", "/api/passages", self.body(asset_id, first, **more), 201)
 
     def link(self, project_id: str, passage_id: str, status: int = 201, **fields: Any) -> dict[str, Any]:
@@ -28,8 +28,8 @@ class PassageEvidenceTests(PassageTestCase):
 
     def test_a_link_names_a_passage_and_reads_its_quote_and_place(self) -> None:
         work_id, asset_id = self.book()
-        passage = self.passage(asset_id, title="  The mixed   act ")
-        untitled = self.passage(asset_id, 4, quote="x" * 200)
+        passage = self.captured(asset_id, title="  The mixed   act ")
+        untitled = self.captured(asset_id, 4, quote="x" * 200)
         pid = self.project()
         qid = self.question(pid)
 
@@ -50,7 +50,7 @@ class PassageEvidenceTests(PassageTestCase):
 
     def test_the_same_link_again_is_the_stored_link(self) -> None:
         _work_id, asset_id = self.book()
-        passage = self.passage(asset_id)
+        passage = self.captured(asset_id)
         pid = self.project()
         first = self.link(pid, passage["id"])
         again = self.link(pid, passage["id"], 200)
@@ -58,7 +58,7 @@ class PassageEvidenceTests(PassageTestCase):
 
     def test_a_passage_link_has_no_locator_and_needs_a_passage(self) -> None:
         _work_id, asset_id = self.book()
-        passage = self.passage(asset_id)
+        passage = self.captured(asset_id)
         pid = self.project()
         target = {"type": "passage", "id": passage["id"]}
         self.refused(400, "invalid_locator", "POST", f"/api/projects/{pid}/links", {"target": target, "locator": "p. 3"})
@@ -70,7 +70,7 @@ class PassageEvidenceTests(PassageTestCase):
 
     def test_a_link_goes_with_its_passage(self) -> None:
         work_id, asset_id = self.book()
-        kept, gone = self.passage(asset_id), self.passage(asset_id, 4)
+        kept, gone = self.captured(asset_id), self.captured(asset_id, 4)
         pid = self.project()
         self.link(pid, kept["id"])
         self.link(pid, gone["id"])
@@ -81,7 +81,7 @@ class PassageEvidenceTests(PassageTestCase):
 
     def test_the_graph_joins_the_project_to_the_work_a_passage_quotes(self) -> None:
         work_id, asset_id = self.book()
-        first, second = self.passage(asset_id), self.passage(asset_id, 4)
+        first, second = self.captured(asset_id), self.captured(asset_id, 4)
         pid = self.project()
         qid = self.question(pid)
         self.link(pid, first["id"], question_id=qid, role="supports")

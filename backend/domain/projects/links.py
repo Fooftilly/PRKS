@@ -157,7 +157,8 @@ WHERE l.library_id = %(library_id)s AND l.""" + column + """ = %(target_id)s
 ORDER BY translate(p.title, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') COLLATE "C",
          p.id COLLATE "C", q.order_index NULLS FIRST, l.created_at, l.id COLLATE "C"
 """
-    for column in rules.TARGET_COLUMNS.values()
+    for column in (
+        "work_id", "person_id", "concept_id", "position_id", "argument_id", "linked_question_id", "passage_id")
 }
 
 
