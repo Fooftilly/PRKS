@@ -3,7 +3,7 @@
 PRKS watches two kinds of performance:
 
 - **CI performance**: how long the gate workflows take and how many runner-minutes they use. The weekly CI report reads it from runs that already happened. It runs no test again.
-- **Application performance**: how fast PRKS answers on synthetic libraries of known size. A benchmark suite on disposable PostgreSQL databases measures it. That suite is planned in a separate pull request; until it merges, the CI report covers CI performance only.
+- **Application performance**: how fast PRKS answers on synthetic libraries of known size. A benchmark suite on disposable PostgreSQL databases measures it (`scripts/perf/`). The weekly CI report judges it in an "Application benchmarks" block.
 
 All findings are advisory. No check is required and no threshold blocks a pull request. A blocking check needs the maintainer's approval and evidence that the check is reliable.
 
@@ -14,7 +14,7 @@ All findings are advisory. No check is required and no threshold blocks a pull r
 - A metric is a set of samples. The report uses the median and the median absolute deviation (MAD). It never compares single runs.
 - The report compares the current median with an **accepted reference**, not with last week. A slow creep cannot become the new normal.
 - The noise band is `max(15 %, 3 × 1.4826 × MAD / median)` of the reference. A change inside the band is noise.
-- A **control metric**, measured in the same runs, tells a slow runner from slow code. In CI the control is the setup and install time of the same jobs. In the benchmarks it is a fixed CPU and SQL calibration loop. When the control rose as much as the metric, the verdict is `infrastructure`, not `regressed`.
+- A **control metric**, measured in the same runs, tells a slow runner from slow code. In CI the control is the setup and install time of the same jobs. In the benchmarks it is a fixed CPU and SQL calibration loop, and it applies to times only: a slower runner never excuses more SQL statements or more memory. When the control rose as much as the metric, the verdict is `infrastructure`, not `regressed`.
 - When the reference has at least 10 samples, the 90th percentile gets its own verdict, as metric `<metric>:p90`. A slower tail is `regressed` even when the median improved. A current side with fewer than 10 samples gives the tail no verdict, so a short week cannot resolve a tail finding.
 - Four reports in a row that never improve and rise 10 % or more in total are `drifting`. Only a week with enough samples on a normal runner is a point; any other week is a gap, and a gap breaks the run.
 - A missing, short (fewer than 3 samples on either side, the reference included), failed or reference-less measurement is `missing`, `insufficient` or `no-baseline`. It is never a pass. The report lists these metrics under "No verdict this week".
@@ -94,11 +94,77 @@ The report job has a 20-minute limit. The timing section adds at most 60 annotat
 2. Check "Missing or unreliable measurements". An `unverified` finding has no new evidence.
 3. Compare the phases. A rise in `work` with flat `setup` and `install` points at the code or the tests.
 4. Find the first slow run in the rolling history. List the commits merged between it and the last fast run.
-5. Confirm with a same-runner A/B before a fix: alternate baseline and candidate samples on one machine. Separate CI dispatches land on different hosted runners, so dispatches in alternation do not control runner variation; treat them as more evidence, not as an A/B. For the application, use the benchmark A/B mode once the benchmark suite has merged.
+5. Confirm with a same-runner A/B before a fix: alternate baseline and candidate samples on one machine. Separate CI dispatches land on different hosted runners, so dispatches in alternation do not control runner variation; treat them as more evidence, not as an A/B. For the application, use the benchmark A/B mode (below).
 6. Record the result on the owning issue (#740 for E2E cost, #765 for application performance, #651 for CI policy).
+
+## Application performance
+
+`scripts/perf/run.py` starts a PRKS server on a disposable PostgreSQL database, seeds a synthetic library through the HTTP API, and measures it. It never reads `data/`, a live `PRKS_STORAGE` or a real library.
+
+### Tiers
+
+| Tier | Works |
+| --- | ---: |
+| small | 150 |
+| medium | 1,000 |
+| large | 10,000 |
+
+`scripts/perf/library.py` generates every title, author, DOI, tag, folder, concept, person, note and project. A tier always builds the same shape. The Works come from the B5 seed (`scripts/b5_browser_baselines.py`) plus generated BibTeX imported in chunks of 500.
+
+### What it measures
+
+- **Start**: first start, and three restarts to a ready server.
+- **API**: catalogue, browse, folder detail and tree, tags, recent, search (keyword, author, any field), Work detail, Research Graph, projects and project detail. Per call: wall time, SQL statement count and SQL execution time (`pg_stat_statements` on the disposable cluster, reset around each call).
+- **PDF**: page labels, annotations, content and a byte range of a seeded PDF.
+- **Notes autosave**, and the **offline queue**: ten queued sync operations sent in one drain.
+- **Jobs**: three imports of one fixed 500-entry batch, each until its jobs settle, and the seed backlog. The imports run last, so the Works they add change no other metric; each run of a tier adds the same Works in the same order.
+- **Backup and restore**: backup, download, archive size, restore staging, restore, and the job backlog after a restore.
+- **Memory**: server RSS at start and after the API scenarios, growth over 600 repeated requests, and peak.
+- **Browser** (optional, on by default): the B5 browser scenarios and JavaScript heap growth, in every tier the run measures. The `browser` option is part of the workload, so a run without it is never judged against a baseline measured with it.
+- **Calibration**: a fixed CPU loop and a fixed SQL `generate_series` query. They are the control: when they slowed as much as a metric, the verdict is `infrastructure`.
+
+After the seed jobs settle, the runner runs `ANALYZE`, so query plans do not depend on whether autovacuum reached the new tables first. Without it, the small tier's search took 80 ms (70 ms in SQL); with it, 12 ms (1.7 ms in SQL). Each scenario runs once to warm up and then `--repetitions` times (default 7). The result is a median, a MAD and the samples. A failed scenario is listed under failures; the result is then incomplete, and every metric it lacks is `missing`.
+
+### Running
+
+```bash
+scripts/test-postgres --bench run --tiers small,medium --output /tmp/bench.json --summary /tmp/bench.md
+python -m scripts.perf.run compare /tmp/bench.json
+```
+
+`--bench` starts a disposable PostgreSQL 18 server and refuses `PRKS_TEST_DATABASE_URL`. Before it provisions a library, each tier checks the cluster name nonce over a read-only maintenance connection, as `scripts/pg_stat_profile.py` does. An unproven server is refused before any write. A failed check, or a failed maintenance connection, makes that tier incomplete; the result keeps the other tiers.
+
+### Baselines
+
+Each tier's accepted baseline is `scripts/perf/baselines/<tier>.json`. It records the last run's commit, runner, Python and dependency hashes, the commits of all runs, the configuration, the fixture shape and, per metric, `n`, median, MAD and (from 10 samples) p90. Accept complete results of at least 3 CI runs in a pull request, oldest first:
+
+```bash
+python -m scripts.perf.run accept run1.json run2.json run3.json --note "why the old baseline no longer holds"
+```
+
+`accept` pools each metric's samples across the runs. One run's samples show only the noise inside that run. Two consecutive CI runs of the small tier differed by 17 to 33% on 5 of 80 metrics, which one run's band called regressions. The pooled MAD holds that run-to-run spread. A one-off metric (one sample per run) keeps the last run's value and stays context.
+
+Hosted runners are not one machine. The first seven runs met four CPU models (AMD EPYC 9V74, 9V45 and 7763, Intel Xeon 8573C), with the calibration CPU loop between 42 and 82 ms; one 9V74 runner took 60 ms and another 74 ms. On a slower runner the calibration control turns a slower metric into `infrastructure`; on a faster one, metrics read `improved`. A held-out 7763 run against a baseline from two 9V74 runs gave no `regressed` verdict. Accept runs of one runner class when you can. The first baselines (`small` from one 9V74 run, `medium` from one Xeon run) are provisional: one run gives a narrow band, so expect a few one-week suspects until they are refreshed from 3 master runs.
+
+`accept` refuses an incomplete result, results of different configurations, results whose tier has different fixture shapes, and results measured with another protocol than the current one (each result stores its protocol). A baseline and each benchmark record carry a workload digest: the fixture shape, the configuration and the measurement protocol (`results.PROTOCOL`, raised when a scenario changes what it measures). A tier measured with another workload than its baseline is not judged: its findings stay unverified until a matching baseline is accepted. The run summary names such tiers as unverified. The first two baselines predate the digest, so no tier is judged until they are refreshed. The rules for accepting a CI reference apply here too: never accept a baseline to hide a regression. A tier without a baseline gives `no-baseline` verdicts. A replaced baseline starts that tier's history and findings over; other tiers keep theirs. A missing baseline file replaces nothing: its tier keeps its findings, unverified, and its history gets a gap.
+
+### Schedule and records
+
+Master CI starts `performance-benchmarks.yml` with the other weekly scans on Monday night: small and medium, plus large in the first week of a month. A pull request that changes the benchmark code runs the small tier. The job is advisory: its steps cannot fail a pull request, and it is not a required check.
+
+On master the job writes one notice annotation per tier, titled `PRKS benchmark record`: tier, commit, completeness, and per metric `n`, median, MAD and (from 10 samples) p90. The weekly CI report takes each tier's newest measurement of the baseline's workload among the judged week's master runs, so a later dispatch of one tier keeps the other tiers of the weekly run, and a later dispatch with other options does not hide the weekly measurement. It takes a measurement of another workload only when no run matches, and names the run of each tier. It judges each metric against the baseline, with the shared rules and lifecycle (metric names `app:<tier>:<metric>`). The full result is a 30-day artifact.
+
+### Same-runner A/B
+
+Dispatch the workflow with `baseline_ref` set to a commit, a tag or a branch name such as `master`. The job checks out both commits and alternates baseline and candidate runs of one tier on the same runner (`run.py ab`). With `browser` (the default) both sides also run the browser scenarios. Both sides run in one Python environment, so the tool refuses two commits that pin different dependencies. It also refuses rounds that measured different workloads. It compares each metric with `perf_signal.same_runner_ab`. Its rounds write no benchmark record, and the weekly report never takes an A/B run as the week's measurement. This controls runner variation, which separate dispatches cannot. It does not control noise inside one machine; repeat with more rounds when a verdict is close to the band.
+
+### Budget
+
+The job has a 90-minute limit. Small and medium take about 5 minutes together on a local machine; large takes longer and runs once a month.
 
 ## Maintenance
 
 - A new gate workflow goes in `scheduled_report.CI_WORKFLOWS`. Its test jobs go in `ci_timing.TEST_JOBS` and write a timing record.
 - A new step must keep its phase. Check `ci_timing.phase_of` when a step name starts a new pattern.
-- `tests/test_ci_timing.py` and `tests/test_perf_signal.py` plant regressions, slow runners, missing weeks and repeated reports. Keep them passing.
+- A new benchmark scenario goes in `scripts/perf/run.py`. Accept new baselines once it ran on master.
+- `tests/test_ci_timing.py`, `tests/test_perf_signal.py` and `tests/test_perf_bench.py` plant regressions, slow runners, missing weeks and repeated reports. Keep them passing.

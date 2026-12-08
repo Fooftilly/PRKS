@@ -98,6 +98,7 @@ WEEKLY = (
     "schemathesis-mutations.yml",
     "axe-playwright-advisory.yml",
     "visual-regression-pilot.yml",
+    "performance-benchmarks.yml",
 )
 POLL_SECONDS = 60
 # The most a night waits, in total, for spent API quotas to reset. A longer
