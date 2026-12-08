@@ -8,7 +8,8 @@ Measured numbers come from the sampled records, every attempt of a run
 included. A run whose job list is incomplete, or whose executed job has no
 valid record, is unread: its use is unknown, never zero. Estimated numbers
 scale the sampled mean per run to every run of the workflow in the window. A
-rate limit stops the reading: the remaining workflows are not read. Third-party
+rate limit, or a quota below the caller's reserve, stops the reading: the
+records read so far stay, and the rest is not read. Third-party
 actions and other workflows send requests that no record counts: the section
 names them instead of guessing.
 """
@@ -63,11 +64,13 @@ JOB_PAGES = 3
 
 
 class Stopped(Exception):
-    """A rate limit asked the reader to stop: no further request goes out."""
+    """The reader stopped: a rate limit, or the caller's quota reserve. No further request goes out."""
 
-    def __init__(self, error: github_api.RateLimited) -> None:
-        super().__init__(str(error))
+    def __init__(self, reason: str, error: github_api.RateLimited | None = None) -> None:
+        super().__init__(reason)
+        self.reason = reason
         self.error = error
+        self.usage: SourceUsage | None = None
 
 
 @dataclass
@@ -78,6 +81,7 @@ class SourceUsage:
     records: list[dict[str, Any]] = field(default_factory=list)
     unread: int = 0
     error: str | None = None
+    stopped: str | None = None
 
     @property
     def requests(self) -> int:
@@ -130,26 +134,32 @@ def _run_records(request: Request, source: Source, run_id: int) -> list[dict[str
 def read_source(request: Request, source: Source, since: datetime, sample: int = SAMPLE) -> SourceUsage:
     """One workflow's usage records from its ``sample`` newest runs since ``since``.
 
-    Raises Stopped on a rate limit, so the caller sends nothing more.
+    Raises Stopped on a rate limit, so the caller sends nothing more. The stop
+    carries the records read before it; the runs it did not finish are unread.
     """
     usage = SourceUsage(source.workflow)
     created = quote(">=" + since.strftime("%Y-%m-%dT%H:%M:%SZ"))
     try:
         page = request("GET", f"actions/workflows/{source.workflow}/runs?created={created}&per_page={sample}")
     except github_api.RateLimited as error:
-        raise Stopped(error) from error
+        raise Stopped(error.kind, error) from error
     except github_api.ApiError as error:
         usage.error = f"runs not listed ({error.kind})"
         return usage
     total = (page or {}).get("total_count")
     usage.runs = total if isinstance(total, int) else None
-    for run in ((page or {}).get("workflow_runs") or [])[:sample]:
-        if run.get("status") != "completed":
-            continue
+    runs = [run for run in ((page or {}).get("workflow_runs") or [])[:sample] if run.get("status") == "completed"]
+    for index, run in enumerate(runs):
         try:
             records = _run_records(request, source, int(run["id"]))
-        except github_api.RateLimited as error:
-            raise Stopped(error) from error
+        except (Stopped, github_api.RateLimited) as error:
+            stop = error if isinstance(error, Stopped) else Stopped(error.kind, error)
+            usage.unread += len(runs) - index
+            usage.stopped = f"stopped: {stop.reason}"
+            stop.usage = usage
+            if stop is error:
+                raise
+            raise stop from error
         except github_api.ApiError:
             records = None
         if records is None:
@@ -210,7 +220,9 @@ def render(usages: list[SourceUsage], days: int) -> list[str]:
         else:
             estimated += estimate
         per_run = usage.requests / usage.sampled if usage.sampled else None
-        sampled = f"{usage.sampled}" + (f" ({usage.unread} unread)" if usage.unread else "")
+        notes = [f"{usage.unread} unread"] if usage.unread else []
+        notes += [usage.stopped] if usage.stopped else []
+        sampled = f"{usage.sampled}" + (f" ({', '.join(notes)})" if notes else "")
         limited = _sum(usage.records, "primary_limited") + _sum(usage.records, "secondary_limited")
         lines.append(f"| {usage.workflow} | {_number(usage.runs)} | {sampled} | {usage.requests:,} | "
                      f"{'-' if per_run is None else f'{per_run:.1f}'} | {_number(estimate)} | "
@@ -237,13 +249,33 @@ def render(usages: list[SourceUsage], days: int) -> list[str]:
     return lines
 
 
-def section(request: Request, since: datetime, days: int) -> list[str]:
+@dataclass
+class Section:
+    lines: list[str]
+    limited: github_api.RateLimited | None = None
+
+
+def section(request: Request, since: datetime, days: int, *,
+            reserve: Callable[[], bool] = lambda: False) -> Section:
+    """The section's lines, and the rate limit that stopped the reading, if one did.
+
+    ``reserve`` is True when the caller's remaining quota is at its reserve:
+    the reading then stops before the next request.
+    """
+
+    def guarded(method: str, path: str, *args: Any) -> Any:
+        if reserve():
+            raise Stopped("quota reserve")
+        return request(method, path, *args)
+
     usages: list[SourceUsage] = []
     for index, source in enumerate(SOURCES):
         try:
-            usages.append(read_source(request, source, since))
+            usages.append(read_source(guarded, source, since))
         except Stopped as stop:
-            reason = f"not read: {stop.error.kind}"
-            usages += [SourceUsage(left.workflow, error=reason) for left in SOURCES[index:]]
-            break
-    return render(usages, days)
+            if stop.usage is not None:
+                usages.append(stop.usage)
+                index += 1
+            usages += [SourceUsage(left.workflow, error=f"not read: {stop.reason}") for left in SOURCES[index:]]
+            return Section(render(usages, days), stop.error)
+    return Section(render(usages, days))

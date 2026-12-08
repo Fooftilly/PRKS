@@ -52,7 +52,16 @@ class FakeGitHub:
         self.annotations: dict[int, list[dict[str, Any]]] = {}
         self.calls: list[tuple[str, str]] = []
         self.usage = github_api.Usage()
+        self.write_remaining: int | None = None
+        self.shared_token = True
+        self.limit: set[str] = set()
         self._next = 1
+
+    def writes_low(self, reserve: int) -> bool:
+        return self.write_remaining is not None and self.write_remaining < reserve
+
+    def reads_spend_write_quota(self) -> bool:
+        return self.shared_token
 
     def _id(self) -> int:
         self._next += 1
@@ -464,6 +473,8 @@ class FakeCI(FakeGitHub):
     def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
         route = path.split("?", 1)[0]
         page = int(match.group(1)) if (match := re.search(r"[?&]page=(\d+)", path)) else 1
+        if route in self.limit:
+            raise github_api.RateLimited(403, method, route, kind="primary-rate-limit", retry_at=1.0)
         if match := re.fullmatch(r"actions/workflows/([a-z0-9.-]+)/runs", route):
             self.calls.append((method, route))
             runs = self.runs.get(match.group(1), [])
@@ -540,6 +551,34 @@ class CIReportTests(unittest.TestCase):
         self.assertIn("#### GitHub API", body)
         self.assertIn("| review-aware-ci-resume.yml | - | 1 | 9 | 9.0 | - |", body)
         self.assertIn("Not measured:", body)
+
+    def _limited_sampling(self) -> FakeCI:
+        gh = FakeCI()
+        gh.runs["review-aware-ci-resume.yml"] = [_run(70, "success", branch="master", event="schedule", hours=2)]
+        gh.run_jobs[70] = [dict(_job(1, name="Resume deferred tests"), id=71)]
+        gh.limit = {"actions/runs/70/jobs"}
+        return gh
+
+    def test_a_rate_limit_while_sampling_api_usage_sends_no_write_with_that_token(self):
+        gh = self._limited_sampling()
+        with self.assertRaises(github_api.RateLimited):
+            _ci(gh)
+        self.assertEqual(gh.writes(), [])
+
+    def test_a_rate_limited_read_token_leaves_publication_to_the_job_token(self):
+        gh = self._limited_sampling()
+        gh.shared_token = False
+        _ci(gh)
+        body = _sticky(gh)
+        self.assertIn("| review-aware-ci-resume.yml | - | 0 (1 unread, stopped: primary-rate-limit) |", body)
+        self.assertIn("| integration-freshness.yml | - | - | not read: primary-rate-limit |", body)
+
+    def test_api_usage_sampling_leaves_the_publication_reserve(self):
+        gh = FakeCI()
+        gh.write_remaining = report.PUBLISH_RESERVE - 1
+        _ci(gh)
+        self.assertNotIn(("GET", "actions/workflows/review-aware-ci-resume.yml/runs"), gh.calls)
+        self.assertIn("| review-aware-ci-resume.yml | - | - | not read: quota reserve |", _sticky(gh))
 
     def test_a_superseded_run_is_never_counted_as_a_failure(self):
         gh = FakeCI()

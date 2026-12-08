@@ -131,10 +131,34 @@ class ReadTests(unittest.TestCase):
         fake.add(RESUME.workflow, 3, {1: [(11, "Resume deferred tests", "success", [_record(4)])],
                                       2: [(21, "Resume deferred tests", "success", [_record(4)])]})
         fake.limit = {"actions/runs/1/jobs"}
-        lines = "\n".join(api_usage.section(fake.request, SINCE, 7))
+        result = api_usage.section(fake.request, SINCE, 7)
+        lines = "\n".join(result.lines)
         self.assertEqual(len(fake.paths), 2)
-        for source in api_usage.SOURCES:
+        self.assertIsInstance(result.limited, github_api.RateLimited)
+        self.assertIn(f"| {RESUME.workflow} | 3 | 0 (2 unread, stopped: secondary-rate-limit) |", lines)
+        for source in api_usage.SOURCES[1:]:
             self.assertIn(f"| {source.workflow} | - | - | not read: secondary-rate-limit |", lines)
+
+    def test_a_rate_limit_after_a_sample_keeps_the_records_read(self):
+        fake = Fake()
+        fake.add(RESUME.workflow, 2, {1: [(11, "Resume deferred tests", "success", [_record(100, primary_limited=1)])],
+                                      2: [(21, "Resume deferred tests", "success", [_record(4)])]})
+        fake.limit = {"actions/runs/2/jobs"}
+        lines = "\n".join(api_usage.section(fake.request, SINCE, 7).lines)
+        self.assertIn(f"| {RESUME.workflow} | 2 | 1 (1 unread, stopped: secondary-rate-limit) | 100 | 100.0 | 200 |",
+                      lines)
+        self.assertIn(f"| {api_usage.SOURCES[1].workflow} | - | - | not read: secondary-rate-limit |", lines)
+
+    def test_the_reserve_stops_the_reading_before_the_next_request(self):
+        fake = Fake()
+        fake.add(RESUME.workflow, 2, {1: [(11, "Resume deferred tests", "success", [_record(7)])],
+                                      2: [(21, "Resume deferred tests", "success", [_record(4)])]})
+        result = api_usage.section(fake.request, SINCE, 7, reserve=lambda: len(fake.paths) >= 3)
+        lines = "\n".join(result.lines)
+        self.assertIsNone(result.limited)
+        self.assertEqual(len(fake.paths), 3)
+        self.assertIn(f"| {RESUME.workflow} | 2 | 1 (1 unread, stopped: quota reserve) | 7 |", lines)
+        self.assertIn(f"| {api_usage.SOURCES[1].workflow} | - | - | not read: quota reserve |", lines)
 
     def test_runs_in_progress_and_foreign_notices_are_left_out(self):
         fake = Fake()

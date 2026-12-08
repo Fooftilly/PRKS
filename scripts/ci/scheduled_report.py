@@ -104,6 +104,12 @@ class ArtifactClient(Client, Protocol):
     def download(self, path: str, limit: int) -> bytes: ...
 
 
+class ReportClient(ArtifactClient, Protocol):
+    def writes_low(self, reserve: int) -> bool: ...
+
+    def reads_spend_write_quota(self) -> bool: ...
+
+
 class GitHubClient:
     """Minimal REST client; ``path`` is relative to ``repos/<owner>/<repo>``.
 
@@ -135,6 +141,13 @@ class GitHubClient:
     def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
         transport = self.reader if method == "GET" else self.writer
         return transport.call(method, f"{self._base}/{path.lstrip('/')}", body).json()
+
+    def writes_low(self, reserve: int) -> bool:
+        """True when the write token's last answers left fewer than ``reserve`` requests."""
+        return self.writer.low(reserve)
+
+    def reads_spend_write_quota(self) -> bool:
+        return self.reader is self.writer
 
     def graphql(self, query: str, variables: dict[str, Any]) -> Any:
         """A GraphQL query (never a mutation) with the read token. Raises ApiError on any GraphQL error."""
@@ -1456,6 +1469,10 @@ def _ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: 
     return "\n".join(lines) + _FOOTER, notices, sizes
 
 
+# Job-token requests the optional API section leaves for publication: other jobs spend the same quota.
+PUBLISH_RESERVE = 200
+
+
 CI_BODY = (
     "The weekly **CI report** keeps one comment below, edited in place each week (an edit sends "
     "no notification): the gate workflows' runs by class, their job-minutes, and the findings of "
@@ -1468,7 +1485,7 @@ CI_BODY = (
 )
 
 
-def report_ci(client: ArtifactClient, run_url: str, server: str, repo: str, *, dry_run: bool = False,
+def report_ci(client: ReportClient, run_url: str, server: str, repo: str, *, dry_run: bool = False,
               now: datetime | None = None, key: bytes | None = None,
               reference_path: Path = ci_timing.REFERENCE) -> str:
     """Build the week's report; edit the standing comment, and notify for what is new."""
@@ -1492,8 +1509,12 @@ def report_ci(client: ArtifactClient, run_url: str, server: str, repo: str, *, d
     previous = ci_state(sticky["body"]) if sticky else None
     week = start.isocalendar()
     perf = perf_part(costs, previous, reference, reference_meta, f"{week.year}-W{week.week:02d}")
-    api = api_usage.section(client.request, since, CI_DAYS)
-    body, notices = ci_comment(costs, reads, previous, run_url, since, key, perf, api)
+    api = api_usage.section(client.request, since, CI_DAYS,
+                            reserve=lambda: client.writes_low(PUBLISH_RESERVE))
+    if api.limited is not None and client.reads_spend_write_quota():
+        # The writes below would use the rate-limited token: the next run publishes.
+        raise api.limited
+    body, notices = ci_comment(costs, reads, previous, run_url, since, key, perf, api.lines)
     notice = ""
     posted = False
     if notices:
