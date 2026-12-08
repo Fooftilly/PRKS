@@ -212,6 +212,10 @@ class RunTiming:
 
 def default_options(workflow: str, jobs: Sequence[Mapping[str, Any]]) -> bool:
     """Positive evidence that the run used every test option's default; absent evidence is not."""
+    families = {family(str(job.get("name"))) for job in jobs if ran(job)}
+    # A packaged "compare" dispatch runs the smoke set beside the full shards.
+    if PACKAGED_FULL in families and PACKAGED_SMOKE in families:
+        return False
     if workflow not in DEFAULT_OPTIONS_STEPS:
         return True
     name, step = DEFAULT_OPTIONS_STEPS[workflow]
