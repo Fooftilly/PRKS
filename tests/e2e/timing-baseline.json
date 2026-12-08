@@ -405,7 +405,6 @@
   "tests.e2e.test_folders_offline.FoldersOfflineTests.test_cached_empty_index_renders_a_legitimate_empty_library": 5.0,
   "tests.e2e.test_folders_offline.FoldersOfflineTests.test_cached_index_renders_offline_without_prefetching_details": 4.148,
   "tests.e2e.test_folders_offline.FoldersOfflineTests.test_cached_row_without_parent_id_is_discarded_not_rendered_as_root": 3.75,
-  "tests.e2e.test_folders_offline.FoldersOfflineTests.test_canonical_folder_wrappers_enqueue_expected_intents_without_network": 12.25,
   "tests.e2e.test_folders_offline.FoldersOfflineTests.test_corrupted_cached_payloads_are_discarded_before_rendering": 3.796,
   "tests.e2e.test_folders_offline.FoldersOfflineTests.test_create_dialog_disconnect_race_issues_no_request": 4.048,
   "tests.e2e.test_folders_offline.FoldersOfflineTests.test_default_offline_launch_lands_on_the_cached_hierarchy": 4.19,

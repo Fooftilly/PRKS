@@ -107,6 +107,12 @@ Per-family KEEP / SPLIT / MOVE decisions (rule in `tests/e2e/AGENTS.md`): which 
 | `test_description_only_update_keeps_member_work_snapshots` | `reconcileFolderField` patches description into Folder index and detail while keeping both member and unrelated Work snapshots, preserving other domains |
 | `test_reparent_invalidates_folders_but_no_work_snapshots` | `reconcileFolderField` updates the parent pointer in the Folder index, invalidates the now-stale Folder detail containing a parent object, and keeps existing Work snapshots and unrelated domains |
 
+## Folder canonical wrappers offline
+
+| Removed E2E | Replacement | Decision |
+| --- | --- | --- |
+| `FoldersOfflineTests.test_canonical_folder_wrappers_enqueue_expected_intents_without_network` | Node `theCanonicalWrappersQueueTheirIntentAndSendNothing` in `run_folder_sync_selftest.js`: the shipped `createFolder`, `patchFolder`, `deleteFolderCanonical`, `addWorkToFolder`, `patchWorkFolder`, `addTagToFolder` and `removeTagFromFolder` from `api.js` against a fake IndexedDB each queue exactly one intent with its payload and cached base revision, and send nothing. A Work without a filing base is refused. The E2E also accepted "unprepared" Tag outcomes; the Node test requires both Tag intents. UI paths stay in `test_folders_durable.py` (create, rename, filing, delete offline) | MOVE |
+
 ## Work-role and biography cache-domain helpers
 
 | Removed browser test | Fast replacement contract |
