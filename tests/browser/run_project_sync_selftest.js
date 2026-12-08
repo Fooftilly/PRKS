@@ -260,7 +260,7 @@ function createServer(known, mergedAway) {
                     continue;
                 }
                 if (link.note && link.note !== twin.note) {
-                    twin.note = twin.note ? twin.note + '\n\n' + link.note : link.note;
+                    twin.note = twin.note ? twin.note + '\n\n---\n\n' + link.note : link.note;
                     twin.revision += 1;
                 }
                 project.links = project.links.filter(held => held !== link);

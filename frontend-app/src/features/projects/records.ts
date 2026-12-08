@@ -105,6 +105,7 @@ function pendingByProject(rows: readonly ProjectOperation[]): Map<string, string
 }
 
 let startingQueue: Promise<void> | null = null
+/** Whether the newest read of the queue gave an answer. */
 let queueRead = false
 
 /**
@@ -142,17 +143,20 @@ export async function refreshProjectOperations(): Promise<boolean> {
     )
   }
   let rows: ProjectOperation[]
+  let mine = 0
   try {
     await startingQueue
-    const mine = ++operationReads
+    mine = ++operationReads
     rows = await read()
     if (mine !== operationReads) return false
   } catch {
+    if (mine === operationReads) queueRead = false
     return false
   }
   const before = pendingByProject(operations.value)
   const after = pendingByProject(rows)
   operations.value = rows
+  queueRead = true
   notifyChanged([...new Set([...before.keys(), ...after.keys()])].filter((id) => before.get(id) !== after.get(id)))
   return true
 }
@@ -359,7 +363,7 @@ export function projectRecords(queryClient: QueryClient = prksQueryClient()): Pr
       } catch {
         throw new ProjectCatalogUnavailable(effective([]))
       }
-      // An empty queue means that nothing waits: a queue never read does not say that.
+      // Only a queue that was read says what waits.
       if (!queueRead && typeof window.prksProjectOperations === 'function') throw new ProjectCatalogUnavailable(rows)
       return effective(rows)
     },

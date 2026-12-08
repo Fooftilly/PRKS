@@ -909,6 +909,12 @@ describe('Research Projects session', () => {
 
     window.prksProjectOperations = read
     expect((await records.list()).map((row) => row.title)).toEqual(['Made offline', 'Served'])
+
+    window.prksProjectOperations = () => Promise.reject(new Error('storage'))
+    const later = await records.list().catch((err: unknown) => err)
+    expect(later).toBeInstanceOf(ProjectCatalogUnavailable)
+    expect((later as ProjectCatalogUnavailable).known.map((row) => row.title)).toEqual(['Served'])
+    window.prksProjectOperations = read
   })
 
   it('gives the palette the list this device kept, with a Project made on this device', async () => {
