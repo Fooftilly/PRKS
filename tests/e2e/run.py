@@ -65,6 +65,7 @@ from tests.e2e.policy import (
     format_feature_catalog,
     aggregate_ci_gate_outcome,
     apply_manual_full_ci_shards,
+    apply_manual_packaged_jobs,
     full_gate_timeout_s,
     frontend_browser_change_requires_full_ci,
     list_changed_paths,
@@ -1896,7 +1897,7 @@ def build_parser():
             "for targeted development feedback. "
             "--jobs N shards individual test IDs across N processes. "
             "--shard INDEX/TOTAL selects one external slice of the same partition "
-            "(CI matrix; prefer TOTAL runners × --jobs 1)."
+            "(CI matrix: TOTAL runners, each with FULL_GATE_SHARD_JOBS workers)."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
@@ -1909,7 +1910,7 @@ def build_parser():
             "  python tests/e2e/run.py --last-failed\n"
             "  python tests/e2e/run.py --jobs 4   # full regression gate "
             "(runner hard-limits at 1200s)\n"
-            "  python tests/e2e/run.py --jobs 1 --shard 2/%d  # external CI shard\n"
+            "  python tests/e2e/run.py --jobs 3 --shard 2/%d  # external CI shard\n"
             "  python tests/e2e/run.py --ci-plan --base origin/master\n"
             "  python tests/e2e/run.py --jobs 1 tests.e2e.test_app.AppShellAndNavigationTests\n"
             % FULL_GATE_EXTERNAL_SHARDS
@@ -2270,6 +2271,7 @@ def _main(argv=None) -> int:
             plan_result=os.environ.get("PLAN_RESULT") or "",
             e2e_result=os.environ.get("E2E_RESULT") or "",
             pointer_result=os.environ.get("POINTER_RESULT") or "",
+            plan_benchmark_shards=(os.environ.get("PLAN_BENCHMARK_SHARDS") or "").strip(),
         )
         # Optional diagnostics for the Actions log (reason/features are data only).
         plan_reason = (os.environ.get("PLAN_REASON") or "").strip()
@@ -2324,6 +2326,13 @@ def _main(argv=None) -> int:
             path_diffs = {"frontend/sw.js": service_worker_diff_for_plan(REPO, args.base)}
             contents = {path: json_pair_for_plan(REPO, args.base, path) for path in PACKAGED_PLAN_JSON_INPUTS}
         plan = plan_packaged_e2e(paths, force_full=force, path_diffs=path_diffs, contents=contents)
+        try:
+            plan = apply_manual_packaged_jobs(
+                plan, os.environ.get("PRKS_E2E_CI_MANUAL_JOBS"), force_full=force
+            )
+        except ValueError as exc:
+            print("packaged-plan: %s" % exc, file=sys.stderr)
+            return 2
         plan["changed_paths"] = None if force else len(paths)
         print(json.dumps(plan, sort_keys=True))
         return 0
@@ -2344,6 +2353,8 @@ def _main(argv=None) -> int:
                     plan,
                     os.environ.get("PRKS_E2E_CI_MANUAL_SHARDS"),
                     force_full=explicit_force_full,
+                    local_jobs=os.environ.get("PRKS_E2E_CI_MANUAL_JOBS"),
+                    shard_subset=os.environ.get("PRKS_E2E_CI_MANUAL_SHARD_SUBSET"),
                 )
             except ValueError as exc:
                 print("ci-plan: %s" % exc, file=sys.stderr)
@@ -2352,6 +2363,7 @@ def _main(argv=None) -> int:
                 "include": ci_matrix_include(
                     int(plan.get("external_shards") or 0),
                     int(plan.get("local_jobs") or 1),
+                    only=plan.get("benchmark_shards"),
                 )
             }
             print(json.dumps(plan, sort_keys=True))
@@ -2590,8 +2602,7 @@ def _main(argv=None) -> int:
     try:
         # Serial-by-default so debugging stays deterministic. Cloud-agent mode
         # chooses a conservative width from effective cgroup CPU/memory limits;
-        # explicit --jobs / PRKS_E2E_JOBS still wins. External CI shards prefer
-        # --jobs 1 (one Chromium stack per matrix runner).
+        # explicit --jobs / PRKS_E2E_JOBS still wins.
         default_jobs = agent_default_jobs() if args.agent else 1
         jobs = parse_jobs(args.jobs, os.environ.get("PRKS_E2E_JOBS"), default=default_jobs)
     except ValueError as exc:
