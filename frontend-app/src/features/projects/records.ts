@@ -545,7 +545,9 @@ export async function countLinkingProjects(targetType: LinkTargetType, targetId:
     if (op.operation !== 'CREATE_PROJECT_LINK' || payload?.target?.type !== targetType ||
         payload.target.id !== targetId || typeof payload.project_id !== 'string') continue
     const projectId = payload.project_id
-    if (knownProject(projectId, pending, queryClient)) continue
+    // A held detail is counted from its effective references; a list row has no question tree.
+    const known = knownProject(projectId, pending, queryClient)
+    if (known && 'questions' in known) continue
     const kept = (op as { stored_link_id?: unknown }).stored_link_id
     if ([projectId, payload.question_id, op.entity_id, kept].some((id) => typeof id === 'string' && removed.has(id))) continue
     // Without the question tree, a deleted question may hold this link's question.
