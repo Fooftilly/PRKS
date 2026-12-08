@@ -4525,6 +4525,7 @@
             return runIntent(
                 async (request, setResult) => {
                     const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                    assertWorkIsNotBeingDeleted(rows, shown.work_id, 'quoted');
                     const waitFor = [];
                     const corrects = /** @type {string | null} */ (payload.corrects_passage_id);
                     if (corrects) {
