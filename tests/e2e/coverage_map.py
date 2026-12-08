@@ -54,6 +54,8 @@ _VUE_ROOT = "frontend-app/src/"
 _VUE_EXTENSIONS = (".ts", ".vue", ".js")
 _NOT_SHIPPED = tuple(f".{kind}.{ext}" for kind in ("test", "spec", "stories") for ext in ("ts", "js", "vue"))
 VUE_SOURCE_MAP_ENV = "PRKS_E2E_VUE_SOURCE_MAP"
+# A directory of hidden source maps of the classic scripts built from frontend-app/src.
+CLASSIC_SOURCE_MAPS_ENV = "PRKS_E2E_CLASSIC_SOURCE_MAPS"
 # Build outputs that static-analysis.yml rebuilds from the sources and diffs
 # against the commit: a change to them is explained by the source change.
 _DERIVED = (
@@ -349,6 +351,28 @@ def load_bundle_map(path: str | os.PathLike[str] | None = None) -> BundleMap | N
     return BundleMap(source_map, map_path.parent, starts)
 
 
+_CLASSIC_MAPS: list[dict[str, BundleMap]] = []
+
+
+def load_classic_maps(directory: str | os.PathLike[str] | None = None) -> dict[str, BundleMap]:
+    """``frontend/js`` script -> its source map, from ``PRKS_E2E_CLASSIC_SOURCE_MAPS``."""
+    if directory is None:
+        if not _CLASSIC_MAPS:
+            raw = os.environ.get(CLASSIC_SOURCE_MAPS_ENV) or None
+            _CLASSIC_MAPS.append(load_classic_maps(raw) if raw else {})
+        return _CLASSIC_MAPS[0]
+    maps: dict[str, BundleMap] = {}
+    for map_path in sorted(Path(directory).glob("*.js.map")):
+        rel = _JS_ROOT + map_path.name[: -len(".map")]
+        if not (REPO / rel).is_file():
+            continue
+        with open(map_path, encoding="utf-8") as fh:
+            source_map = json.load(fh)
+        _text, starts = _source(rel)
+        maps[rel] = BundleMap(source_map, map_path.parent, starts)
+    return maps
+
+
 def _is_vue_bundle(url: str, origin_hosts: tuple[str, ...] = ("127.0.0.1", "localhost")) -> bool:
     parsed = urlparse(url)
     return parsed.scheme in ("http", "https") and parsed.hostname in origin_hosts and parsed.path == _VUE_URL
@@ -387,6 +411,10 @@ def _take(page) -> None:
             continue
         text, starts = _source(rel)
         files.setdefault(rel, set()).update(executed_lines(script.get("functions") or [], starts, text))
+        classic = load_classic_maps().get(rel)
+        if classic is not None:
+            for source, lines in classic.lines(_segments(script.get("functions") or [])).items():
+                files.setdefault(source, set()).update(lines)
     from tests.e2e.harness import get_e2e_heartbeat
 
     _write(get_e2e_heartbeat().get("test_id") or "", "js", files)
@@ -480,12 +508,18 @@ def _spans(numbers: Iterable[int]) -> list[list[int]]:
     return spans
 
 
-def build_map(record_paths: Iterable[Path], *, commit: str, bundle: BundleMap | None = None) -> dict[str, Any]:
+def build_map(
+    record_paths: Iterable[Path],
+    *,
+    commit: str,
+    bundle: BundleMap | None = None,
+    classic: Iterable[BundleMap] = (),
+) -> dict[str, Any]:
     """Merge records into ``{tests, sets, files: {path: [[first, last, set], ...]}}``.
 
     ``sets`` lists each distinct test set once (indexes into ``tests``); a file's
     runs are maximal spans of consecutive executed lines that share one set.
-    With the Vue ``bundle`` map, ``code_lines`` lists, per Vue source, the
+    With the Vue ``bundle`` map and the ``classic`` script maps, ``code_lines`` lists, per source, the
     spans of lines that produced bundle code, run or not: a changed line with
     no code of its own then selects through its neighbours.
     """
@@ -511,8 +545,12 @@ def build_map(record_paths: Iterable[Path], *, commit: str, bundle: BundleMap | 
         "sets": sets,
         "files": files,
     }
-    if bundle is not None:
-        result["code_lines"] = {rel: _spans(lines) for rel, lines in sorted(bundle.code_lines.items())}
+    code: dict[str, set[int]] = {}
+    for source_map in ([bundle] if bundle is not None else []) + list(classic):
+        for rel, numbers in source_map.code_lines.items():
+            code.setdefault(rel, set()).update(numbers)
+    if code:
+        result["code_lines"] = {rel: _spans(lines) for rel, lines in sorted(code.items())}
     return result
 
 
@@ -791,7 +829,9 @@ def main(argv: list[str] | None = None) -> int:
     if not paths:
         print("no coverage records found", file=sys.stderr)
         return 1
-    coverage_map = build_map(paths, commit=args.commit, bundle=load_bundle_map())
+    coverage_map = build_map(
+        paths, commit=args.commit, bundle=load_bundle_map(), classic=load_classic_maps().values()
+    )
     with gzip.open(args.output, "wt", encoding="utf-8") as fh:
         json.dump(coverage_map, fh, sort_keys=True, separators=(",", ":"))
     lines = sum(last - first + 1 for runs in coverage_map["files"].values() for first, last, _ in runs)
