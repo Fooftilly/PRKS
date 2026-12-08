@@ -146,8 +146,8 @@ function reason(capture: RefusedCapture): string {
 
 async function copyRefused(capture: RefusedCapture): Promise<void> {
   try {
-    if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable')
-    await navigator.clipboard.writeText(capture.quote)
+    if (!window.prksCopyTextToClipboard) throw new Error('clipboard unavailable')
+    await window.prksCopyTextToClipboard(capture.quote)
     copied.value = { id: capture.opId, ok: true }
   } catch {
     copied.value = { id: capture.opId, ok: false }
