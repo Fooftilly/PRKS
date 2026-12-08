@@ -90,6 +90,36 @@ class PollTests(unittest.TestCase):
         self.assertIn("created=%3E%3D2026-12-08T01%3A01%3A00Z", sent[0])
         self.assertEqual(master_ci.poll_runs(Client(), runs[:1]), {})
 
+    def test_a_rate_limited_list_is_not_followed_by_single_reads(self):
+        from scripts.ci.github_api import RateLimited
+
+        runs = [dict(_run(n, HEAD, status="in_progress", conclusion=None), created_at=f"2026-12-08T01:0{n}:00Z")
+                for n in (1, 2)]
+
+        class Limited:
+            def request(self, method, path, body=None):
+                raise RateLimited(403, "GET", path, kind="secondary-rate-limit", retry_at=4_000_000_030.0)
+
+        with self.assertRaises(RateLimited):
+            master_ci.poll_runs(Limited(), runs)
+
+        gh = FakeActions([_run(1, OLD)])
+        events: list[str] = []
+        original = gh.request
+
+        def request(method, path, body=None):
+            if path.startswith("actions/runs/"):
+                events.append("read")
+            return original(method, path, body)
+
+        gh.request = request  # type: ignore[method-assign]
+        limited = RateLimited(403, "GET", "actions/runs", kind="secondary-rate-limit", retry_at=4_000_000_030.0)
+        with mock.patch.object(master_ci, "poll_runs", side_effect=[limited, {}, {}, {}]), \
+                mock.patch.object(master_ci.time, "time", return_value=4_000_000_000.0):
+            passed, _ = master_ci.run_workflow(gh, "e2e-gate.yml", sleep=lambda s: events.append(f"sleep {s:.0f}"))
+        self.assertTrue(passed)
+        self.assertEqual(events[:3], ["sleep 60", "sleep 60", "read"])
+
     def test_a_spent_quota_is_not_polled_before_its_reset(self):
         from scripts.ci.github_api import RateLimited
 

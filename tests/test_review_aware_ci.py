@@ -1599,6 +1599,23 @@ class WorkflowTests(unittest.TestCase):
                 )
 
 
+class RerunTests(unittest.TestCase):
+    def test_a_rate_limited_rerun_is_not_sent_again_for_a_newer_attempt(self):
+        sent = []
+
+        def urlopen(request, timeout=None):
+            sent.append(request.full_url)
+            headers = email.message.Message()
+            headers["Retry-After"] = "1"
+            raise urllib.error.HTTPError(request.full_url, 403, "x", headers, io.BytesIO(b'{"message":"x"}'))
+
+        client = rg.GitHub("t", REPO, policy=rg.RESUME_POLICY)
+        with mock.patch("urllib.request.urlopen", urlopen), mock.patch("time.sleep"):
+            with self.assertRaises(rg.QuotaExhausted):
+                client.rerun_failed_jobs(101)
+        self.assertEqual(sent, ["https://api.github.com/repos/%s/actions/runs/101/rerun-failed-jobs" % REPO])
+
+
 class ResumeWorkflowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -52,7 +52,8 @@ class NeedsScanTests(unittest.TestCase):
                 self.assertTrue(self.check({".github/actions/x/action.yml": (before, after)})[0])
 
     def test_reference_quoting_and_comments_do_not_matter(self):
-        self.assertEqual(scope.uses("- uses: \"a/b@1\" # v1\n- uses: c/d@2\n"), ["a/b@1", "c/d@2"])
+        text = "jobs:\n  a:\n    steps:\n      - uses: \"a/b@1\" # v1\n      - uses: c/d@2\n"
+        self.assertEqual(scope.uses(text), ["a/b@1", "c/d@2"])
 
     def test_every_yaml_spelling_of_uses_is_read(self):
         spellings = (
@@ -65,6 +66,24 @@ class NeedsScanTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertTrue(self.check({".github/workflows/ci.yml": (text.format(v=1), text.format(v=2))})[0])
                 self.assertFalse(self.check({".github/workflows/ci.yml": (text.format(v=1), text.format(v=1))})[0])
+
+    def test_a_uses_key_outside_a_job_or_step_is_not_a_reference(self):
+        before = "jobs:\n  a:\n    env:\n      uses: actions/checkout@v7\n    steps:\n      - run: echo\n"
+        after = "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v7\n      - run: echo\n"
+        self.assertEqual(scope.uses(before), [])
+        self.assertTrue(self.check({".github/workflows/ci.yml": (before, after)})[0])
+
+    def test_action_steps_and_images_are_references(self):
+        composite = "runs:\n  using: composite\n  steps:\n    - uses: a/b@{v}\n"
+        docker = "runs:\n  using: docker\n  image: docker://alpine:{v}\n"
+        for text in (composite, docker):
+            with self.subTest(text=text):
+                self.assertTrue(self.check({".github/actions/x/action.yml": (text.format(v=1), text.format(v=2))})[0])
+
+    def test_an_unknown_shape_scans(self):
+        for text in ("- a\n", "jobs: [a]\n", "jobs:\n  a:\n    steps: x\n", "runs: x\n"):
+            with self.subTest(text=text):
+                self.assertTrue(self.check({".github/workflows/ci.yml": ("jobs: {}\n", text)})[0])
 
     def test_a_workflow_that_does_not_parse_scans(self):
         scan, reason = self.check({".github/workflows/ci.yml": ("jobs: [", "jobs: [")})

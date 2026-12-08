@@ -591,6 +591,11 @@ def open_pulls_graphql(client: Client) -> tuple[list[dict[str, Any]], dict[int, 
             total = page["totalCount"]
             nodes = page["nodes"]
             info = page["pageInfo"]
+        except github_api.RateLimited as error:
+            # A spent GraphQL quota leaves REST free; any other limit asks the client to stop.
+            if error.kind == "primary-rate-limit" and error.resource == "graphql":
+                return None
+            raise
         except (ApiError, KeyError, TypeError):
             return None
         if not isinstance(nodes, list) or type(total) is not int:

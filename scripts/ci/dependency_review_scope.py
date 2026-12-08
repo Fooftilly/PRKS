@@ -2,10 +2,11 @@
 
 ``scope`` compares the pull request merge with its first parent (master) in
 git, with no API request. The scan runs when a dependency manifest or the
-Dockerfile changed, or when a workflow or local action changed a ``uses``
-value anywhere in its parsed YAML. A workflow edit that keeps every value
-changes no dependency that the dependency graph tracks, so it needs no scan.
-Any doubt runs it: a file that does not parse, or no YAML parser.
+Dockerfile changed, or when a workflow or local action changed an action or
+reusable workflow reference (job and step ``uses``, an action's ``runs``
+steps and image). An edit that keeps every reference changes no dependency
+that the dependency graph tracks, so it needs no scan. Any doubt runs it: no
+YAML parser, a file that does not parse, or a shape it does not know.
 
 ``quota`` reads ``GET /rate_limit`` (free for the primary limit) and says
 whether the job token has quota left for the scan.
@@ -55,8 +56,19 @@ class Unreadable(ValueError):
     pass
 
 
+def _steps(steps: Any) -> list[str]:
+    if steps is None:
+        return []
+    if not isinstance(steps, list) or not all(isinstance(step, dict) for step in steps):
+        raise Unreadable("a steps list has an unexpected shape")
+    return [str(step["uses"]) for step in steps if "uses" in step]
+
+
 def uses(text: str | None) -> list[str]:
-    """Every ``uses`` value in the parsed YAML. Raises Unreadable when that cannot be proved."""
+    """The action and reusable workflow references of a workflow or an action, sorted.
+
+    Raises Unreadable when that cannot be proved: no parser, no parse, or a shape it does not know.
+    """
     if text is None:
         return []
     try:
@@ -67,17 +79,26 @@ def uses(text: str | None) -> list[str]:
         tree = yaml.safe_load(text)
     except yaml.YAMLError as error:
         raise Unreadable("the YAML does not parse") from error
+    if tree is None:
+        return []
+    if not isinstance(tree, dict):
+        raise Unreadable("the file is not a mapping")
     found: list[str] = []
-    pending: list[Any] = [tree]
-    while pending:
-        node = pending.pop()
-        if isinstance(node, dict):
-            for key, value in node.items():
-                if key == "uses":
-                    found.append(str(value))
-                pending.append(value)
-        elif isinstance(node, list):
-            pending.extend(node)
+    jobs = tree.get("jobs")
+    if jobs is not None:
+        if not isinstance(jobs, dict) or not all(isinstance(job, dict) for job in jobs.values()):
+            raise Unreadable("the jobs have an unexpected shape")
+        for job in jobs.values():
+            if "uses" in job:
+                found.append(str(job["uses"]))
+            found += _steps(job.get("steps"))
+    runs = tree.get("runs")
+    if runs is not None:
+        if not isinstance(runs, dict):
+            raise Unreadable("runs has an unexpected shape")
+        found += _steps(runs.get("steps"))
+        if "image" in runs:
+            found.append(str(runs["image"]))
     return sorted(found)
 
 

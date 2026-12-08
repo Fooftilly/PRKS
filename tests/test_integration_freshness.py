@@ -14,6 +14,7 @@ from unittest import mock
 
 import yaml
 
+from scripts.ci import github_api
 from scripts.ci import integration_freshness as fresh
 from scripts.ci.integration_freshness import Repo, Unreadable, imports, judge, module
 from scripts.ci.scheduled_report import ApiError
@@ -478,6 +479,29 @@ class RequestReductionTests(GitRepoCase):
         client.graphql = lambda query, variables: {"repository": {"pullRequests": {"totalCount": 2, "nodes": []}}}
         fresh.check(client, self.repo, None, "")
         self.assertEqual(client.statuses[0][1]["state"], "success")
+        self.assertIn("pulls?state=open&base=master&per_page=100&page=1", client.paths)
+
+    def test_a_secondary_limit_on_the_query_stops_without_a_rest_request(self):
+        client = GraphClient([self.t1], {7: self._pr(self.t1)}, {7: []})
+
+        def limited(query: str, variables: dict[str, Any]) -> Any:
+            raise github_api.RateLimited(403, "POST", "graphql", kind="secondary-rate-limit", retry_at=1.0)
+
+        client.graphql = limited
+        with self.assertRaises(github_api.RateLimited):
+            fresh.check(client, self.repo, None, "")
+        self.assertFalse([p for p in client.paths if p.startswith("pulls")])
+        self.assertEqual(client.statuses, [])
+
+    def test_a_spent_graphql_quota_falls_back_to_the_rest_list(self):
+        client = GraphClient([self.t1], {7: self._pr(self.t1)}, {7: []})
+
+        def spent(query: str, variables: dict[str, Any]) -> Any:
+            raise github_api.RateLimited(200, "POST", "graphql", kind="primary-rate-limit", retry_at=1.0,
+                                         resource="graphql")
+
+        client.graphql = spent
+        fresh.check(client, self.repo, None, "")
         self.assertIn("pulls?state=open&base=master&per_page=100&page=1", client.paths)
 
     def test_git_reads_the_pull_request_files_when_it_has_the_head(self):

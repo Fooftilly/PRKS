@@ -114,7 +114,7 @@ Generate a second private key on the App page, replace `PRKS_CI_APP_PRIVATE_KEY`
 
 Before the scan:
 
-- "Decide whether dependencies changed" compares the merge with master in git. The scan runs when a dependency manifest or the Dockerfile changed, or when a workflow or local action changed a `uses` value anywhere in its parsed YAML. A workflow edit that keeps every value changes nothing the dependency graph tracks, so the scan is skipped and the summary says so. Any doubt runs the scan: a file that does not parse, or a runner without PyYAML.
+- "Decide whether dependencies changed" compares the merge with master in git. The scan runs when a dependency manifest or the Dockerfile changed, or when a workflow or local action changed an action or reusable workflow reference: a job or step `uses`, or an action's `runs` steps and image. An edit that keeps every reference changes nothing the dependency graph tracks, so the scan is skipped and the summary says so. Any doubt runs the scan: a runner without PyYAML, a file that does not parse, or a shape the script does not know.
 - "Check the API quota for the scan" reads `GET /rate_limit`. With fewer than 20 core requests left, the scan does not start.
 
 When the scan did not complete, "Name why the scan did not complete" names the cause:

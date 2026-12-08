@@ -186,6 +186,13 @@ class TransportTests(unittest.TestCase):
         answer = _transport(server, clock).call("POST", "repos/o/r/actions/runs/1/rerun-failed-jobs", {})
         self.assertEqual((answer.status, len(server.sent)), (201, 2))
 
+    def test_a_change_whose_target_can_move_is_not_repeated_after_a_limit(self):
+        server = Server(_error(403, retry_after=2), _Answer(201, {}))
+        with self.assertRaises(api.RateLimited):
+            _transport(server, Clock()).call("POST", "repos/o/r/actions/runs/1/rerun-failed-jobs", {},
+                                             repeat_limited=False)
+        self.assertEqual(len(server.sent), 1)
+
     def test_a_graphql_rate_limit_with_status_200_is_a_rate_limit(self):
         limited = _Answer(200, {"errors": [{"type": "RATE_LIMITED"}]},
                           _headers(x_ratelimit_remaining=0, x_ratelimit_reset=int(NOW) + 3000,

@@ -139,6 +139,8 @@ def poll_runs(client: Client, runs: list[dict[str, Any]]) -> dict[int, dict[str,
     try:
         page = client.request("GET", f"actions/runs?branch={BRANCH}&event=workflow_dispatch"
                                      f"&actor={quote(DISPATCHER)}&created={quote('>=' + created)}&per_page=100")
+    except github_api.RateLimited:
+        raise
     except Exception:  # noqa: BLE001 - each run is then read alone
         return {}
     wanted = {run.get("id") for run in runs}
@@ -449,7 +451,13 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
             quota_waited += wait
         sleep(wait)
         waiting = {workflow: run for workflow, run in pending.items() if workflow not in finished}
-        listed = poll_runs(client, list(waiting.values()))
+        try:
+            listed = poll_runs(client, list(waiting.values()))
+        except github_api.RateLimited as error:
+            print(f"the waiting runs were not listed ({error}); read again after the reset", flush=True)
+            blocked_until = max(blocked_until, error.retry_at or time.time() + POLL_SECONDS)
+            limited = True
+            continue
         for workflow, run in waiting.items():
             try:
                 pending[workflow] = listed.get(int(run["id"])) or client.request("GET", f"actions/runs/{run['id']}")

@@ -267,7 +267,8 @@ class GitHub:
         """The answer's status. Raises ReviewLookupError when the outcome is unknown."""
         url = "repos/%s/actions/runs/%d/rerun-failed-jobs" % (self.repo, run_id)
         try:
-            return self.writer.call("POST", url, {}).status
+            # Another re-run can start during a rate-limit wait: the next sweep reads the new attempt.
+            return self.writer.call("POST", url, {}, repeat_limited=False).status
         except github_api.RateLimited as exc:
             raise QuotaExhausted(str(exc)) from exc
         except github_api.ApiError as exc:

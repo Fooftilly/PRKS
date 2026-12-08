@@ -323,12 +323,14 @@ class Transport:
         return seen is not None and seen.remaining is not None and seen.remaining < reserve
 
     def call(self, method: str, path: str, body: Any = None, *, idempotent: bool | None = None,
-             redirect: bool = True, graphql: bool = False) -> Response:
+             redirect: bool = True, graphql: bool = False, repeat_limited: bool = True) -> Response:
         """One request, repeated only where that is safe. Raises ApiError for any non-2xx answer.
 
         ``idempotent`` defaults to True for GET and HEAD. A change request is
         sent again only after a rate-limit answer, which GitHub gives before
         it acts; a network failure or a 5xx leaves it ``uncertain``.
+        ``repeat_limited=False`` raises RateLimited at once: a change whose
+        target can change during the wait must be decided again first.
         ``redirect=False`` returns a 3xx answer instead of following it.
         """
         url = self.url(path)
@@ -360,7 +362,7 @@ class Transport:
                     self.usage.primary_limited += 1
                 else:
                     self.usage.secondary_limited += 1
-                wait = self._rate_limit_wait(retry_at, attempt)
+                wait = self._rate_limit_wait(retry_at, attempt) if repeat_limited else None
                 if wait is None:
                     self.usage.failed += 1
                     raise RateLimited(status, method, route(url), kind=kind, retry_at=retry_at,
