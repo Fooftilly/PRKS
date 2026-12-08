@@ -942,6 +942,49 @@ async function scenarioPassageMarksFollowTheDocumentOfTheReader() {
     }
 }
 
+async function scenarioAJumpFromAnotherPageShowsThePassageOnceItsDocumentIsKnown() {
+    resetWorld();
+    const beforeNavigate = window.prksNavigate;
+    const beforeRead = window.prksReadAssetPages;
+    const routes = [];
+    let pages = null;
+    window.prksNavigate = function (hash) { routes.push(hash); };
+    window.prksReadAssetPages = function () { return new Promise(function (done) { pages = done; }); };
+    try {
+        const open = function (sha, document) {
+            window.prksOpenPassagePage('work-jump', 'AS-jump', 6, { source_sha256: sha });
+            const pane = openTab('jump-' + routes.length);
+            initPdfViewerForWork(pane.ctx, { id: 'work-jump', file_path: '/api/assets/AS-jump/content' });
+            flushLiveTimers();
+            return settle().then(function () {
+                const runtime = pane.ctx.getResource('pdf');
+                const went = [];
+                runtime.viewer.goToPage = function (page) { went.push(page); };
+                pages({ value: { asset_id: 'AS-jump', document_version: 'doc-b', source_sha256: document,
+                    content_url: runtime.viewerFilePath } });
+                return settle().then(function () { return went; });
+            });
+        };
+        assertEq('the jump opens the Work', (await open('hash-b', 'hash-b')).join(','), '7');
+        assertEq('the route of the Work', routes[0], '#/works/work-jump');
+        assertEq('no page on another document of the file', (await open('hash-a', 'hash-b')).length, 0);
+        const pane = openTab('jump-later');
+        initPdfViewerForWork(pane.ctx, { id: 'work-jump', file_path: '/api/assets/AS-jump/content' });
+        flushLiveTimers();
+        await settle();
+        const runtime = pane.ctx.getResource('pdf');
+        const went = [];
+        runtime.viewer.goToPage = function (page) { went.push(page); };
+        pages({ value: { asset_id: 'AS-jump', document_version: 'doc-b', source_sha256: 'hash-b',
+            content_url: runtime.viewerFilePath } });
+        await settle();
+        assertEq('a jump is used once', went.length, 0);
+    } finally {
+        window.prksNavigate = beforeNavigate;
+        window.prksReadAssetPages = beforeRead;
+    }
+}
+
 async function main() {
     assertPdfSourceContract();
     const app = fs.readFileSync(path.join(rootDir, 'frontend/js/app.js'), 'utf8');
@@ -965,6 +1008,7 @@ async function main() {
     await scenarioWarmPendingLeave();
     await scenarioPassagePageNeedsTheDocumentOfThePassage();
     await scenarioPassageMarksFollowTheDocumentOfTheReader();
+    await scenarioAJumpFromAnotherPageShowsThePassageOnceItsDocumentIsKnown();
     console.log((failed ? 'FAILED ' : 'OK ') + passed + ' passed, ' + failed + ' failed');
     process.exit(failed ? 1 : 0);
 }

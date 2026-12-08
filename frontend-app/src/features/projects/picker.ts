@@ -82,6 +82,8 @@ export function projectPickerItems(
 export function passagePlace(row: PassageRow, workTitle: string): PassagePlace {
   return {
     title: row.title, quote: row.quote, work_id: row.work_id ?? '', work_title: workTitle, asset_id: row.asset_id,
+    asset_state: row.asset_state === 'trashed' ? 'trashed' : 'active', source_sha256: row.source_sha256 ?? null,
+    source_state: row.source_state === 'replaced' ? 'replaced' : 'current',
     page_index_start: row.page_index_start, page_index_end: row.page_index_end,
     page_label_start: row.page_label_start, page_label_end: row.page_label_end,
   }

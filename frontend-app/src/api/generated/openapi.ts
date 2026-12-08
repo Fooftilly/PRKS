@@ -4085,6 +4085,11 @@ export interface components {
         LinkedPassage: {
             /** Asset Id */
             asset_id: string;
+            /**
+             * Asset State
+             * @enum {string}
+             */
+            asset_state: "active" | "trashed";
             /** Page Index End */
             page_index_end: number;
             /** Page Index Start */
@@ -4098,6 +4103,17 @@ export interface components {
             page_label_start: string;
             /** Quote */
             quote: string;
+            /**
+             * Source Sha256
+             * @description The document the Passage was captured on.
+             */
+            source_sha256: string | null;
+            /**
+             * Source State
+             * @description `replaced`: the file holds another document; the page no longer applies.
+             * @enum {string}
+             */
+            source_state: "current" | "replaced";
             /** Title */
             title: string;
             /** Work Id */

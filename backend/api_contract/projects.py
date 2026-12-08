@@ -12,6 +12,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.api_contract.boundary import omittable
+from backend.api_contract.passages import AssetState, SourceState
 
 ProjectState = Literal["active", "paused", "completed", "archived"]
 QuestionKind = Literal["question", "open_problem"]
@@ -68,6 +69,10 @@ class LinkedPassage(BaseModel):
     work_id: str
     work_title: str
     asset_id: str
+    asset_state: AssetState
+    source_sha256: Optional[str] = Field(..., description="The document the Passage was captured on.")
+    source_state: SourceState = Field(
+        ..., description="`replaced`: the file holds another document; the page no longer applies.")
     page_index_start: int = Field(..., ge=0)
     page_index_end: int = Field(..., ge=0)
     page_label_start: str = Field(..., description="The label the first page showed at capture.")

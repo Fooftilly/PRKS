@@ -6,6 +6,7 @@
  * module calls them and keeps no state.
  */
 import { excerpt, type PassageRow } from './model'
+import type { LinkTarget } from '../../api/projects'
 
 export interface WorkPassages {
   rows: PassageRow[]
@@ -155,6 +156,20 @@ export async function deletePassage(row: PassageRow, workId: string): Promise<vo
 export function showPage(ownerTabId: string, ownerGeneration: number, workId: string, row: PassageRow): boolean {
   const source = { source_sha256: row.source_sha256, base_document_version: row.base_document_version }
   return window.prksShowWorkPdfPage?.(ownerTabId, ownerGeneration, workId, row.asset_id, row.page_index_start, source) === true
+}
+
+/**
+ * Opens the Work of a linked Passage at its first page. False while the file
+ * does not hold the Passage's document: the page would not match the quote.
+ */
+export function openPassagePage(place: NonNullable<LinkTarget['passage']>): boolean {
+  if (!canOpenPassagePage(place) || !window.prksOpenPassagePage) return false
+  window.prksOpenPassagePage(place.work_id, place.asset_id, place.page_index_start, { source_sha256: place.source_sha256! })
+  return true
+}
+
+export function canOpenPassagePage(place: NonNullable<LinkTarget['passage']>): boolean {
+  return place.asset_state === 'active' && place.source_state === 'current' && !!place.source_sha256
 }
 
 /** The next capture in the owning pane's reader corrects `row`. `null` ends that. False when the reader does not show the file. */
