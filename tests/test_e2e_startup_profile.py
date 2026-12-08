@@ -461,8 +461,6 @@ class StartupReadinessProfileTests(unittest.TestCase):
             "app_sidebar_wait": 1.0,
             "app_folder_wait": 2.0,
             "app_route_wait": 1.0,
-            "request_routing": 6.0,
-            "routing_decision": 0.1,
             "seed_build": 0.5,
             # Browser-native details are diagnostic overlaps, not new work.
             "nav_response_wait": 0.5,
@@ -474,11 +472,11 @@ class StartupReadinessProfileTests(unittest.TestCase):
             "nav_timing_attempts": 7.0,
             "nav_timing_samples": 6.0,
         }
-        self.assertEqual(runner._profile_infrastructure_total(phases), 19.5)
+        self.assertEqual(runner._profile_infrastructure_total(phases), 13.5)
         # Without inclusive parents the same detail phases still count.
-        for parent in ("server_start", "app_ready", "request_routing"):
+        for parent in ("server_start", "app_ready"):
             phases.pop(parent)
-        self.assertAlmostEqual(runner._profile_infrastructure_total(phases), 13.6)
+        self.assertAlmostEqual(runner._profile_infrastructure_total(phases), 13.5)
 
     def test_failed_readiness_never_reports_successful_app_ready(self):
         browser = mock.Mock()

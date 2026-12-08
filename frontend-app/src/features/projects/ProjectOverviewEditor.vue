@@ -15,7 +15,9 @@ import {
   projectEditorDomId,
   projectStateLabel,
   rebasedDraft,
+  resumedClashes,
   resumedDraft,
+  resumedFields,
 } from './view'
 
 const props = defineProps<{
@@ -48,29 +50,35 @@ function blankEditor() {
     opened: fieldsOf(props.project),
     draft: fieldsOf(props.project),
     elsewhere: {} as Partial<ReturnType<typeof fieldsOf>>,
+    /** Fields of a recovered draft: changes whatever the copy holds. */
+    kept: [] as string[],
   }
 }
 function dirty(state: ReturnType<typeof blankEditor>): boolean {
-  return state.open && !state.busy && Object.keys(changedFields(state.draft, state.opened)).length > 0
+  return state.open && !state.busy && Object.keys(changedFields(state.draft, state.opened, state.kept)).length > 0
 }
 function describe(state: ReturnType<typeof blankEditor>) {
   const fields = [
     { name: 'title', label: t('projects.detail.title'), value: state.draft.title },
+    { name: 'state', label: t('projects.detail.state'), value: projectStateLabel(state.draft.state), choice: true },
     { name: 'purpose', label: t('projects.detail.purpose'), value: state.draft.purpose },
     { name: 'scope', label: t('projects.detail.scope'), value: state.draft.scope },
     { name: 'description', label: t('projects.detail.description'), value: state.draft.description },
   ]
-  return { title: state.opened.title, fields: fields.filter((field) => field.value.trim()) }
+  return { title: state.opened.title, fields }
 }
 type Editor = ReturnType<typeof blankEditor>
 const spec = {
   create: blankEditor,
   dirty,
   describe,
-  changes: (state: Editor) => changedFields(state.draft, state.opened),
+  changes: (state: Editor) => changedFields(state.draft, state.opened, state.kept),
   baseRevision: (state: Editor) => state.baseRevision,
-  resume(state: Editor, changes: Record<string, string>) {
+  opened: (state: Editor) => state.opened,
+  resume(state: Editor, changes: Record<string, string>, opened: Record<string, string>) {
     Object.assign(state, blankEditor())
+    state.elsewhere = resumedClashes(state.draft, changes, opened)
+    state.kept = resumedFields(state.draft, changes)
     state.draft = resumedDraft(state.draft, changes)
     state.open = true
   },
@@ -84,8 +92,8 @@ if (!editor.open) {
 
 function rebase(): void {
   const current = fieldsOf(props.project)
-  elsewhere.value = clashedFields(elsewhere.value, draft.value, editor.opened, current)
-  draft.value = rebasedDraft(draft.value, editor.opened, current)
+  elsewhere.value = clashedFields(elsewhere.value, draft.value, editor.opened, current, editor.kept)
+  draft.value = rebasedDraft(draft.value, editor.opened, current, editor.kept)
   editor.opened = current
   editor.baseRevision = props.project.revision
 }
@@ -120,7 +128,7 @@ async function save(): Promise<void> {
     titleInput.value?.focus()
     return
   }
-  const changes = changedFields({ ...draft.value, title }, editor.opened)
+  const changes = changedFields({ ...draft.value, title }, editor.opened, editor.kept)
   if (Object.keys(changes).length === 0) {
     done()
     return

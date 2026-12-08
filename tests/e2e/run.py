@@ -44,6 +44,7 @@ from tests.e2e.harness import (
     e2e_heartbeat,
     finish_test_profile,
     get_e2e_heartbeat,
+    SERVER_EXIT_MARKER,
     python_for_subprocess,
     set_heartbeat_file,
     start_test_profile,
@@ -65,6 +66,7 @@ from tests.e2e.policy import (
     format_feature_catalog,
     aggregate_ci_gate_outcome,
     apply_manual_full_ci_shards,
+    apply_manual_packaged_jobs,
     full_gate_timeout_s,
     frontend_browser_change_requires_full_ci,
     list_changed_paths,
@@ -1704,7 +1706,17 @@ def _print_worker_failure(worker, jobs, report):
         print(detail, file=sys.stderr)
     else:
         print(report.get("output") or _tail(worker["log_file"]), file=sys.stderr)
+    for line in _server_exit_lines(worker["log_file"]):
+        print(line, file=sys.stderr)
     sys.stderr.flush()
+
+
+def _server_exit_lines(log_file) -> list[str]:
+    try:
+        with open(log_file, encoding="utf-8", errors="replace") as handle:
+            return [line.rstrip("\n") for line in handle if line.startswith(SERVER_EXIT_MARKER)]
+    except OSError:
+        return []
 
 
 def _profile_infrastructure_total(phases: dict) -> float:
@@ -1763,8 +1775,6 @@ def _profile_infrastructure_total(phases: dict) -> float:
         nested.update((
             "nav_until_interactive", "nav_interactive_to_dcl", "nav_dcl_handlers",
         ))
-    if "request_routing" in phases:
-        nested.add("routing_decision")
     nested.update(NAV_TIMING_COUNT_KEYS)
     # Inclusive test-specific Graph, Argument, PDF rollback and offline Person
     # diagnostics overlap existing app, routing, and async_wait phases. Show
@@ -1897,7 +1907,7 @@ def build_parser():
             "for targeted development feedback. "
             "--jobs N shards individual test IDs across N processes. "
             "--shard INDEX/TOTAL selects one external slice of the same partition "
-            "(CI matrix; prefer TOTAL runners × --jobs 1)."
+            "(CI matrix: TOTAL runners, each with FULL_GATE_SHARD_JOBS workers)."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
@@ -1910,7 +1920,7 @@ def build_parser():
             "  python tests/e2e/run.py --last-failed\n"
             "  python tests/e2e/run.py --jobs 4   # full regression gate "
             "(runner hard-limits at 1200s)\n"
-            "  python tests/e2e/run.py --jobs 1 --shard 2/%d  # external CI shard\n"
+            "  python tests/e2e/run.py --jobs 3 --shard 2/%d  # external CI shard\n"
             "  python tests/e2e/run.py --ci-plan --base origin/master\n"
             "  python tests/e2e/run.py --jobs 1 tests.e2e.test_app.AppShellAndNavigationTests\n"
             % FULL_GATE_EXTERNAL_SHARDS
@@ -2271,6 +2281,7 @@ def _main(argv=None) -> int:
             plan_result=os.environ.get("PLAN_RESULT") or "",
             e2e_result=os.environ.get("E2E_RESULT") or "",
             pointer_result=os.environ.get("POINTER_RESULT") or "",
+            plan_benchmark_shards=(os.environ.get("PLAN_BENCHMARK_SHARDS") or "").strip(),
         )
         # Optional diagnostics for the Actions log (reason/features are data only).
         plan_reason = (os.environ.get("PLAN_REASON") or "").strip()
@@ -2325,6 +2336,13 @@ def _main(argv=None) -> int:
             path_diffs = {"frontend/sw.js": service_worker_diff_for_plan(REPO, args.base)}
             contents = {path: json_pair_for_plan(REPO, args.base, path) for path in PACKAGED_PLAN_JSON_INPUTS}
         plan = plan_packaged_e2e(paths, force_full=force, path_diffs=path_diffs, contents=contents)
+        try:
+            plan = apply_manual_packaged_jobs(
+                plan, os.environ.get("PRKS_E2E_CI_MANUAL_JOBS"), force_full=force
+            )
+        except ValueError as exc:
+            print("packaged-plan: %s" % exc, file=sys.stderr)
+            return 2
         plan["changed_paths"] = None if force else len(paths)
         print(json.dumps(plan, sort_keys=True))
         return 0
@@ -2345,6 +2363,8 @@ def _main(argv=None) -> int:
                     plan,
                     os.environ.get("PRKS_E2E_CI_MANUAL_SHARDS"),
                     force_full=explicit_force_full,
+                    local_jobs=os.environ.get("PRKS_E2E_CI_MANUAL_JOBS"),
+                    shard_subset=os.environ.get("PRKS_E2E_CI_MANUAL_SHARD_SUBSET"),
                 )
             except ValueError as exc:
                 print("ci-plan: %s" % exc, file=sys.stderr)
@@ -2353,6 +2373,7 @@ def _main(argv=None) -> int:
                 "include": ci_matrix_include(
                     int(plan.get("external_shards") or 0),
                     int(plan.get("local_jobs") or 1),
+                    only=plan.get("benchmark_shards"),
                 )
             }
             print(json.dumps(plan, sort_keys=True))
@@ -2591,8 +2612,7 @@ def _main(argv=None) -> int:
     try:
         # Serial-by-default so debugging stays deterministic. Cloud-agent mode
         # chooses a conservative width from effective cgroup CPU/memory limits;
-        # explicit --jobs / PRKS_E2E_JOBS still wins. External CI shards prefer
-        # --jobs 1 (one Chromium stack per matrix runner).
+        # explicit --jobs / PRKS_E2E_JOBS still wins.
         default_jobs = agent_default_jobs() if args.agent else 1
         jobs = parse_jobs(args.jobs, os.environ.get("PRKS_E2E_JOBS"), default=default_jobs)
     except ValueError as exc:
@@ -2613,6 +2633,7 @@ def _main(argv=None) -> int:
     timings = merge_timing_sources(baseline_timings, local_timings)
     # Drop prior-run diagnostics so this run cannot inherit kind/stage.
     clear_failure_diagnostics(REPO / FAILURE_DIAGNOSTICS_PATH)
+    run_started = time.perf_counter()
     if jobs == 1:
         ok, observed, failed_ids, phase_timings = run_serial(
             test_ids, args.fail_fast, enable_watchdog=True
@@ -2689,6 +2710,14 @@ def _main(argv=None) -> int:
     # keep them out of the human "slowest tests" report.
     _print_slowest(
         slowest_report_timings(local_timings, observed, targeted=targeted)
+    )
+    from scripts.ci import timing_record
+
+    timing_record.emit(
+        "e2e", tests=len(observed), seconds=time.perf_counter() - run_started,
+        modules=timing_record.by_module(observed), cases=observed,
+        shard=None if shard is None else "%d/%d" % (shard[0] + 1, shard[1]),
+        config=active_benchmark_modes, workers=jobs,
     )
 
     # Persist unresolved failures from actual completions only — never treat

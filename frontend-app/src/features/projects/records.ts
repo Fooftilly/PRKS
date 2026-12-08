@@ -1,5 +1,5 @@
 import { t } from '../../i18n'
-import { computed, shallowRef, toValue, type MaybeRefOrGetter, type ShallowRef } from 'vue'
+import { computed, shallowReactive, shallowRef, toValue, type MaybeRefOrGetter, type ShallowRef } from 'vue'
 import { isCancelledError, useQuery, type QueryClient } from '@tanstack/vue-query'
 import { isAbortError, PrksApiError } from '../../api/http'
 import {
@@ -28,6 +28,7 @@ export interface ProjectOperation {
   readonly entity_type: string
   readonly entity_id: string
   readonly status: string
+  readonly sequence?: number
   readonly payload?: Readonly<Record<string, unknown>> | null
   readonly server_result?: Readonly<Record<string, unknown>> | null
   readonly local_context?: Readonly<Record<string, unknown>> | null
@@ -124,19 +125,34 @@ function readStartingQueue(): Promise<void> {
   return startingQueue
 }
 
-/** Reads the durable queue again and tells the change listeners which Projects it changed. A newer read wins. */
-export async function refreshProjectOperations(): Promise<void> {
+/**
+ * Reads the durable queue again and tells the change listeners which Projects it changed. A newer
+ * read wins: false when this read did not become the queue the page holds. A read that fails
+ * leaves the queue as last read.
+ */
+export async function refreshProjectOperations(): Promise<boolean> {
   const read = window.prksProjectOperations
-  if (typeof read !== 'function') return
-  if (!startingQueue) return readStartingQueue()
-  await startingQueue
-  const mine = ++operationReads
-  const rows = await read()
-  if (mine !== operationReads) return
+  if (typeof read !== 'function') return false
+  if (!startingQueue) {
+    return readStartingQueue().then(
+      () => true,
+      () => false,
+    )
+  }
+  let rows: ProjectOperation[]
+  try {
+    await startingQueue
+    const mine = ++operationReads
+    rows = await read()
+    if (mine !== operationReads) return false
+  } catch {
+    return false
+  }
   const before = pendingByProject(operations.value)
   const after = pendingByProject(rows)
   operations.value = rows
   notifyChanged([...new Set([...before.keys(), ...after.keys()])].filter((id) => before.get(id) !== after.get(id)))
+  return true
 }
 
 /**
@@ -202,6 +218,12 @@ export function changesLinkTargets(event: unknown): boolean {
   return !!ack && typeof changes === 'function' && changes({ operation: ack.operation, payload: ack.op?.payload })
 }
 
+/** Whether sync reports a Project change the server refused: the copy it was made on is out of date. */
+function refusesProjectChange(event: unknown): boolean {
+  const refused = event && typeof event === 'object' ? (event as { refused?: unknown }).refused : null
+  return !!refused && typeof refused === 'object' && !!window.prksProjectIdOfOperation?.(refused)
+}
+
 /**
  * Put an acknowledged Project operation into the read copies before the queue
  * drops it, so the page never paints the Project without the change. A copy
@@ -229,13 +251,13 @@ function applyAcknowledged(queryClient: QueryClient, ack: Acknowledgement): bool
 /**
  * Keeps the Projects reads current, once per QueryClient: the pending
  * operations after every queue change, and every read after sync
- * acknowledges a Project change or a change to a record a link names, in
- * this tab or another, and after a merge another tab made. The change
- * listeners hear the Projects whose queue changed or whose change the server
- * acknowledged; an event of another family names none. Every read of a
- * Project tells the title listeners its title. A read that gives another
- * title than the read before, or finds the Project gone, is also a change: a
- * retry, a reconnect and a refresh name no operation.
+ * acknowledges or refuses a Project change, or acknowledges a change to a
+ * record a link names, in this tab or another, and after a merge another tab
+ * made. The change listeners hear the Projects whose queue changed or whose
+ * change the server acknowledged; an event of another family names none.
+ * Every read of a Project tells the title listeners its title. A read that
+ * gives another title than the read before, or finds the Project gone, is
+ * also a change: a retry, a reconnect and a refresh name no operation.
  */
 export function watchProjects(queryClient: QueryClient = prksQueryClient()): void {
   const sync = window.prksSync
@@ -247,7 +269,7 @@ export function watchProjects(queryClient: QueryClient = prksQueryClient()): voi
       const mine = !!ack && applyAcknowledged(queryClient, ack)
       const projectId = mine && ack?.op ? window.prksProjectIdOfOperation?.(ack.op) : null
       void refreshProjectOperations()
-        .then(() => (mine || changesLinkTargets(event) ? refreshProjects(queryClient) : undefined))
+        .then(() => (mine || refusesProjectChange(event) || changesLinkTargets(event) ? refreshProjects(queryClient) : undefined))
         .then(() => notifyChanged(projectId ? [projectId] : []))
     })
     void refreshProjectOperations()
@@ -361,9 +383,15 @@ async function cachedRead<T>(
   direct: () => Promise<T | null>,
   signal?: AbortSignal,
   domain?: string,
+  /** Called when the server gave the answer. */
+  fromServer?: () => void,
 ): Promise<T | null> {
   const read = window.prksOfflineReadEntity
-  if (typeof read !== 'function') return direct()
+  if (typeof read !== 'function') {
+    const value = await direct()
+    fromServer?.()
+    return value
+  }
   const validate = (value: unknown): boolean => {
     try {
       parse(value)
@@ -374,6 +402,7 @@ async function cachedRead<T>(
   }
   const answer = await read(kind, id, path, { signal, preferCacheWhenOffline: true, validate, ...(domain ? { domain } : {}) })
   if (answer.source === 'unavailable') throw new ProjectUnavailable()
+  if (answer.source === 'server') fromServer?.()
   if (answer.value === null) {
     if (answer.source === 'server') {
       void window.prksOfflineInvalidateEntity?.(kind, id)
@@ -410,16 +439,32 @@ async function readProjects(signal?: AbortSignal): Promise<ProjectSummary[]> {
   return rows ?? []
 }
 
-function readProject(projectId: string, signal?: AbortSignal): Promise<ProjectDetail | null> {
-  return cachedRead(
+const serverDetails = shallowReactive(new Map<string, ProjectDetail>())
+const detailReads = new Map<string, number>()
+
+/** The Project as the server answered the newest read of this page; null when that read came from the cache, failed or was cancelled. */
+export function projectServerRead(projectId: string): ProjectDetail | null {
+  return serverDetails.get(projectId) ?? null
+}
+
+async function readProject(projectId: string, signal?: AbortSignal): Promise<ProjectDetail | null> {
+  const mine = (detailReads.get(projectId) ?? 0) + 1
+  detailReads.set(projectId, mine)
+  serverDetails.delete(projectId)
+  let answered = false
+  const detail = await cachedRead(
     'project',
     projectId,
     `/api/projects/${encodeURIComponent(projectId)}`,
     parseProjectDetail,
     () => getProject(projectId, signal),
     signal,
-  PROJECTS_DOMAIN(),
+    PROJECTS_DOMAIN(),
+    () => (answered = true),
   )
+  // A cancelled or older read can end after a newer one: its answer is no proof.
+  if (detail && answered && !signal?.aborted && detailReads.get(projectId) === mine) serverDetails.set(projectId, detail)
+  return detail
 }
 
 /** The Projects that link to one record. */
@@ -453,15 +498,19 @@ export function effectiveProjectReferences(
 ): ProjectReference[] {
   const project = window.prksEffectiveProjectReferences
   if (typeof project !== 'function') return [...rows]
+  const held = (projectId: string) =>
+    queryClient.getQueryData<ProjectDetail | null>(prksQueryKeys.projects.detail(projectId)) ?? null
   const known = {
     get: (projectId: string) =>
-      effectiveProjectDetail(
-        queryClient.getQueryData<ProjectDetail | null>(prksQueryKeys.projects.detail(projectId)) ?? null,
-        projectId,
-        pending,
-      ) ??
+      effectiveProjectDetail(held(projectId), projectId, pending) ??
       queryClient.getQueryData<ProjectSummary[]>(prksQueryKeys.projects.list())?.find((row) => row.id === projectId) ??
       null,
+    /* A deleted question takes what is under it when the deletion runs, not after it. */
+    before: (projectId: string, op: unknown) => {
+      const at = (op as ProjectOperation).sequence
+      const earlier = pending.filter((other) => at !== undefined && other.sequence !== undefined && other.sequence < at)
+      return effectiveProjectDetail(held(projectId), projectId, earlier)
+    },
   }
   return project(rows, { type: targetType, id: targetId }, pending, known)
 }

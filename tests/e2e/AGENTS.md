@@ -19,7 +19,7 @@ PRKS E2E is Python unittest + Playwright Chromium via `tests/e2e/run.py`
 | Last-failed | `python tests/e2e/run.py --last-failed` | unresolved failures from prior runs |
 | Dev | `python tests/e2e/run.py --dev --feature tabs` | Fail-fast + no pointer-capture |
 | Full | `python tests/e2e/run.py --jobs 4` | Complete regression gate (runner hard-limits at 1200s; `timeout 1200 …` still fine) |
-| Full (CI shard) | `python tests/e2e/run.py --jobs 1 --shard INDEX/TOTAL` | One external slice of the full gate (GitHub Actions matrix; full-mode TOTAL = `FULL_GATE_EXTERNAL_SHARDS`, currently 8) |
+| Full (CI shard) | `python tests/e2e/run.py --jobs 3 --shard INDEX/TOTAL` | One external slice of the full gate (GitHub Actions matrix; TOTAL = `FULL_GATE_EXTERNAL_SHARDS`, currently 8; `--jobs` = `FULL_GATE_SHARD_JOBS`, currently 3) |
 
 Convenience wrapper: `scripts/e2e smoke|feature|affected|last-failed|dev|full`.
 Catalog: `python tests/e2e/run.py --list-features`. On-demand counts/timing:
@@ -235,10 +235,12 @@ optimization is faster execution, not less verification: the full suite is
 still mandatory before declaring a milestone complete, and a failure it reports
 is never dismissed without being reproduced and classified.
 
-Workers: `--jobs 4` is the recommended full-gate default (measured on a
+Workers: `--jobs 4` is the recommended local full-gate default (measured on a
 12-core machine). More is not automatically better, since each test runs
 Chromium plus a PRKS server; re-benchmark on a different machine and drop to
 `--jobs 3` if contention causes flakiness. Do not hard-code suite size.
+Each 4-vCPU GitHub Actions shard runs `FULL_GATE_SHARD_JOBS` (3) workers; the
+measurements and the benchmark inputs are in `docs/e2e-performance.md`.
 
 Debugging. `--jobs 1` is the mode for reproducing a flake, reading one clean
 traceback, or checking that the suite still passes serially. It does not need to
@@ -279,7 +281,7 @@ E2E gate (`.github/workflows/e2e-gate.yml`) plans pull requests via
 | --- | --- | --- |
 | `skip` | docs/unit/ignored-only and unrelated workflow changes | no browser runners |
 | `affected` | selected backend/E2E feature changes without frontend impact | features ∪ smoke; shard count from selected test size |
-| `full` | frontend production/source/build dependency changes, high-risk/shared/unmapped, `master` push, manual dispatch, discovery failure | `FULL_GATE_EXTERNAL_SHARDS` runners × `--jobs 1` |
+| `full` | frontend production/source/build dependency changes, high-risk/shared/unmapped, `master` push, manual dispatch, discovery failure | `FULL_GATE_EXTERNAL_SHARDS` runners × `--jobs FULL_GATE_SHARD_JOBS` |
 
 Browser-affecting changes under `frontend/**`, `frontend-app/**`, or
 `tools/frontend-vendor/**` / `tools/research-graph/**` always run full CI,
@@ -312,12 +314,24 @@ browser context. Do not introduce
 fixed ports, shared writable temp files, shared test databases, a shared browser
 context, or cross-worker mutable globals.
 
+Chromium is launched with `network_guard_proxy()`: every request to a host
+other than loopback fails inside the browser. `PageCollector` aborts a request
+to another loopback origin (another port or scheme) before it is sent, with a
+route that matches only those URLs, and fails the test on it. Do not add a
+catch-all `page.route` for this: it sends every request through the test
+process.
+
 Ports come from `find_free_port()`, which binds and closes before the server
 subprocess binds for real. Each worker gets a disjoint port window below the
 Linux ephemeral range via `PRKS_E2E_PORT_BASE`/`PRKS_E2E_PORT_SPAN`, and
 `AppServer.start()` retries a bounded number of times on a genuine bind
 conflict only — other startup failures are reported as themselves, never
 disguised as port conflicts.
+
+`AppServer` forks each server from `tests/e2e/server_zygote.py`, one per
+worker. The zygote only imports the server's modules; it opens no database,
+socket or thread, so every fork is a new process with its own environment.
+Keep it that way: never run application code in the zygote.
 
 Server reuse across tests (one persistent PRKS process, database rollback
 between tests, a shared IndexedDB or service-worker profile) is deliberately

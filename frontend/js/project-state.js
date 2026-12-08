@@ -327,7 +327,9 @@
 
     /**
      * The Projects that link to one record, with pending links added and
-     * pending removals taken out. `titles` names the Projects this page knows.
+     * pending removals taken out. `titles` names the Projects this page
+     * knows: `get(id)` with every pending operation applied, `before(id, op)`
+     * as the Project is when `op` runs.
      */
     function effectiveReferences(rows, target, operations, titles) {
         if (!Array.isArray(rows) || !target) return rows;
@@ -337,7 +339,8 @@
             if (op.operation === 'DELETE_PROJECT') out = out.filter(row => row.project_id !== op.entity_id);
             else if (op.operation === 'DELETE_PROJECT_LINK') out = out.filter(row => row.link_id !== op.entity_id);
             else if (op.operation === 'DELETE_PROJECT_QUESTION') {
-                const known = titles && titles.get(p.project_id);
+                const known = titles && (typeof titles.before === 'function'
+                    ? titles.before(p.project_id, op) : titles.get(p.project_id));
                 const gone = subtree((known && known.questions) || [], op.entity_id);
                 out = out.filter(row => !gone.has(row.question_id));
             } else if (op.operation === 'SET_PROJECT_LINK_FIELDS' && p.fields && typeof p.fields.role === 'string') {
@@ -384,6 +387,16 @@
         SET_POSITION_FIELD: ['name'],
         SET_ARGUMENT_FIELD: ['name', 'kind'],
     });
+
+    /** Whether a Project operation changes what other Projects hold: a link
+     * to a question goes with the question, and shows its and its Project's name. */
+    function changesLinkedQuestions(op) {
+        const name = op && op.operation;
+        if (name === 'DELETE_PROJECT' || name === 'DELETE_PROJECT_QUESTION') return true;
+        const fields = Object.keys(Object(op && op.payload && op.payload.fields));
+        if (name === 'SET_PROJECT_QUESTION_FIELDS') return fields.includes('statement') || fields.includes('kind');
+        return name === 'SET_PROJECT_FIELDS' && fields.includes('title');
+    }
 
     /** Whether an operation of another family changes what a Project shows of a linked record. */
     function changesLinkTargets(op) {
@@ -439,10 +452,11 @@
      * the change. `value` is then the best copy a live page can show until
      * it reads again.
      *
-     * An edit is ordered by the revision its record carries. A create and a
-     * move carry none: they apply only to a copy read before the operation
+     * An edit is ordered by the revision its record carries. A create
+     * carries none: it applies only to a copy read before the operation
      * was queued (`readFirst`). A creation whose Project the server no
-     * longer holds (`absentAtAnswer`) writes nothing.
+     * longer holds (`absentAtAnswer`) writes nothing. A move and a question
+     * deletion depend on what the server held when they ran: no copy takes them.
      */
     function planAcknowledged(held, op, ack, readFirst) {
         const answer = ack && typeof ack === 'object' ? ack : {};
@@ -465,9 +479,12 @@
             case 'SET_PROJECT_QUESTION_FIELDS':
             case 'SET_PROJECT_LINK_FIELDS':
                 if (!record) return keep;
-                if (isNewer(record, answer)) return Object.assign({ superseded: true }, keep);
+                if (isNewer(record, answer)) return keep;
                 return follows(record, answer) ? write() : unproven();
             case 'DELETE_PROJECT_QUESTION':
+                /* The server deletes what is under the question when it runs
+                 * the deletion. The answer names the question only. */
+                return record ? unproven() : keep;
             case 'DELETE_PROJECT_LINK':
                 return record ? write() : keep;
             case 'CREATE_PROJECT_QUESTION':
@@ -484,7 +501,8 @@
             case 'MOVE_PROJECT_QUESTION': {
                 const next = moved(held, op);
                 if (next === held) return keep;
-                return next && readFirst ? { action: WRITE, value: next, before: held } : unproven();
+                /* The server moves among the siblings it holds then. The answer carries no order. */
+                return unproven();
             }
             default:
                 return keep;
@@ -501,7 +519,8 @@
      * detail's plan. A row carries its Project's revision, which orders a
      * rename. Its counts carry none: they take the detail's counts, and only
      * in a list read before the operation was queued that counted as the
-     * detail did before the change.
+     * detail did before the change. A row that counts as no known detail
+     * does is dropped.
      */
     function planIndexAcknowledged(rows, op, ack, readFirst, detailPlan) {
         const answer = ack && typeof ack === 'object' ? ack : {};
@@ -529,28 +548,29 @@
                 : { action: DROP, value: withRow(shown).value };
         }
         const plan = detailPlan || { action: KEEP, value: null, before: null };
-        if (plan.action === WRITE && plan.before && plan.value) {
-            const before = summaryOf(plan.before);
-            const after = summaryOf(plan.value);
-            if (COUNTS.every(name => before[name] === after[name])) return keep;
-            /* A row and a detail read at different server states share no
-             * baseline: the change to one says nothing about the other. */
-            if (!COUNTS.every(name => rows[at][name] === before[name])) return { action: DROP, value: rows };
-            const row = Object.assign({}, rows[at]);
-            COUNTS.forEach(function (name) { row[name] = after[name]; });
-            return readFirst ? withRow(row) : { action: DROP, value: withRow(row).value };
-        }
         const fields = (op.payload && op.payload.fields) || {};
         const counted = op.operation === 'CREATE_PROJECT_QUESTION' || op.operation === 'DELETE_PROJECT_QUESTION' ||
             op.operation === 'CREATE_PROJECT_LINK' || op.operation === 'DELETE_PROJECT_LINK' ||
             (op.operation === 'SET_PROJECT_QUESTION_FIELDS' && ('kind' in fields || 'state' in fields));
-        if (!counted || answer.changed !== true || plan.superseded) return keep;
-        /* A Project that already shows the change, and a row that counts the same. */
-        if (plan.action === KEEP && plan.value) {
-            const shown = summaryOf(plan.value);
-            if (COUNTS.every(name => rows[at][name] === shown[name])) return keep;
+        if (!counted) return keep;
+        const countsAs = detail => {
+            const shown = summaryOf(detail);
+            return COUNTS.every(name => rows[at][name] === shown[name]);
+        };
+        if (plan.action === WRITE && plan.before && plan.value) {
+            if (countsAs(plan.value)) return keep;
+            /* A row and a detail read at different server states share no
+             * baseline: the change to one says nothing about the other. */
+            if (!countsAs(plan.before)) return { action: DROP, value: rows };
+            const after = summaryOf(plan.value);
+            const row = Object.assign({}, rows[at]);
+            COUNTS.forEach(function (name) { row[name] = after[name]; });
+            return readFirst ? withRow(row) : { action: DROP, value: withRow(row).value };
         }
-        return { action: DROP, value: rows };
+        /* A detail that cannot be proven proves no count, whatever the answer says changed. */
+        if (plan.action === DROP) return { action: DROP, value: rows };
+        if (plan.action === KEEP && plan.value) return countsAs(plan.value) ? keep : { action: DROP, value: rows };
+        return answer.changed === true ? { action: DROP, value: rows } : keep;
     }
 
     /**
@@ -641,9 +661,9 @@
         return runtime;
     }
 
+    /** Rejects when the queue cannot be read: an empty answer would read as "nothing waits". */
     async function projectOperations() {
-        let rows;
-        try { rows = await sync().store.listOperations(); } catch (_e) { return []; }
+        const rows = await sync().store.listOperations();
         return (Array.isArray(rows) ? rows : []).filter(isProjectOperation);
     }
 
@@ -659,6 +679,7 @@
         prksProjectSummaryOf: summaryOf,
         prksProjectOperations: projectOperations,
         prksChangesProjectLinkTargets: changesLinkTargets,
+        prksChangesLinkedProjectQuestions: changesLinkedQuestions,
         prksIsProjectDetailShape: isDetail,
         prksPlanProjectAcknowledgement: planAcknowledged,
         prksPlanProjectIndexAcknowledgement: planIndexAcknowledged,

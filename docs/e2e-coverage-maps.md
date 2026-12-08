@@ -107,6 +107,34 @@ Per-family KEEP / SPLIT / MOVE decisions (rule in `tests/e2e/AGENTS.md`): which 
 | `test_description_only_update_keeps_member_work_snapshots` | `reconcileFolderField` patches description into Folder index and detail while keeping both member and unrelated Work snapshots, preserving other domains |
 | `test_reparent_invalidates_folders_but_no_work_snapshots` | `reconcileFolderField` updates the parent pointer in the Folder index, invalidates the now-stale Folder detail containing a parent object, and keeps existing Work snapshots and unrelated domains |
 
+## Folder canonical wrappers offline
+
+| Removed E2E | Replacement | Decision |
+| --- | --- | --- |
+| `FoldersOfflineTests.test_canonical_folder_wrappers_enqueue_expected_intents_without_network` | Node `theCanonicalWrappersQueueTheirIntentAndSendNothing` in `run_folder_sync_selftest.js`: the shipped `createFolder`, `patchFolder`, `deleteFolderCanonical`, `addWorkToFolder`, `patchWorkFolder`, `addTagToFolder` and `removeTagFromFolder` from `api.js` against a fake IndexedDB each queue exactly one intent with its payload and cached base revision, and send nothing. A Work without a filing base is refused. The E2E also accepted "unprepared" Tag outcomes; the Node test requires both Tag intents. UI paths stay in `test_folders_durable.py` (create, rename, filing, delete offline) | MOVE |
+
+## Playlist ACK domain fence
+
+| Removed E2E | Replacement | Decision |
+| --- | --- | --- |
+| `PlaylistsOfflineTests.test_durable_playlist_operations_fence_only_the_playlists_domain` | Node `eachPlaylistAckMovesOnlyThePlaylistDomain` in `run_playlist_ack_dispatch_selftest.js`: the shipped `createPlaylist`, `reorderPlaylist`, `addWorkToPlaylist` and `removeWorkFromPlaylist` queue one operation each; the production handlers reconcile the server's ACK shape (pinned in `tests/pg/test_playlists_sync.py`). Each moves the Playlist generation and none of the twelve others, keeps cached Concept, Position, Argument, People and Person Group data, and a creation patches its row into the catalogue | MOVE |
+| `PlaylistsOfflineTests.test_membership_changes_patch_the_affected_work` | The same Node scenario: an add patches the video's cached snapshot with the Playlist id and title from the ACK; a removal patches it to no Playlist | MOVE |
+| `PlaylistsOfflineTests.test_moving_a_work_between_playlists_fences_the_whole_domain` | The same Node scenario: moving a video between Playlists drops both cached details and patches the video | MOVE |
+
+## Browse projection and bulk organize domains
+
+| Removed E2E | Replacement | Decision |
+| --- | --- | --- |
+| `BrowseOfflineTests.test_work_creation_stales_the_catalog_and_recently_added_but_not_recent` | Node `run_work_role_domain_coherence_selftest.js`: each browse helper moves only its own domain. The removed test called `prksMarkWorksBrowseChanged` and `prksMarkRecentlyAddedChanged` itself after its create request | MOVE |
+| `BrowseOfflineTests.test_bulk_status_stales_all_three_and_bulk_move_only_recently_added` | Node `run_work_role_domain_coherence_selftest.js` runs the shipped `bulkUpdateWorks` against an accepted response: `set_status` moves People, Folders and the three browse domains; `move_folder` moves Folders and Recently added; tag actions move none. Each evicts the Work, tag actions also its tag options, and a refused request changes nothing | MOVE |
+| `FoldersOfflineTests.test_bulk_move_folder_invalidates_folders` | The same Node bulk scenario | MOVE |
+| `FoldersOfflineTests.test_bulk_set_status_invalidates_folders_and_people` | The same Node bulk scenario | MOVE |
+| `OfflinePeopleCoherenceTests.test_bulk_status_invalidates_people_but_folder_and_tag_moves_do_not` | The same Node bulk scenario: the People list and Person entity are swept after `set_status` and kept after `move_folder` and `add_tags` | MOVE |
+| `PersonGroupsOfflineTests.test_work_role_changes_and_metadata_exclusion` | The test called `prksMarkWorkRoleChanged` and `prksMarkWorkTitleChanged` itself after its requests. Node covers both hooks for every role and keeps the cached Person Group on a title change, and the bulk scenario covers its `set_status` step | MOVE |
+| `OfflinePeopleCoherenceTests.test_person_create_update_and_delete_invalidate_people`, now `test_person_profile_edits_invalidate_people` | Its create and delete steps called `prksMarkPeopleDomainChanged` themselves; Node checks that helper moves People alone. The profile edits through the real editor stay | SPLIT |
+| `OfflineArgumentCoherenceTests.test_author_role_changes_invalidate_arguments` | Its Editor step called `prksMarkWorkAuthorDisplayChanged` itself; Node checks every non-Author role leaves Arguments alone. The Author unlink through the real UI stays | SPLIT |
+| `BrowseOfflineTests.test_display_changes_stale_all_three_projections` | Node now also checks `prksMarkWorkTitleChanged` against the source files. The packaged gate needs this test as its browse-invalidation obligation, so it stays | KEEP |
+
 ## Work-role and biography cache-domain helpers
 
 | Removed browser test | Fast replacement contract |

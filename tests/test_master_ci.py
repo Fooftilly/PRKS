@@ -71,6 +71,122 @@ def _no_sleep(_seconds):
     pass
 
 
+class PollTests(unittest.TestCase):
+    def test_one_list_reads_several_waiting_runs(self):
+        runs = [dict(_run(n, HEAD, status="in_progress", conclusion=None), created_at=f"2026-12-08T01:0{n}:00Z")
+                for n in (1, 2, 3)]
+        sent: list[str] = []
+
+        class Client:
+            def request(self, method, path, body=None):
+                sent.append(path)
+                return {"workflow_runs": [dict(runs[0], status="completed", conclusion="success"), runs[2],
+                                          _run(9, HEAD, actor=PERSON)]}
+
+        listed = master_ci.poll_runs(Client(), runs)
+        self.assertEqual(sorted(listed), [1, 3])
+        self.assertEqual(listed[1]["conclusion"], "success")
+        self.assertEqual(len(sent), 1)
+        self.assertIn("created=%3E%3D2026-12-08T01%3A01%3A00Z", sent[0])
+        self.assertEqual(master_ci.poll_runs(Client(), runs[:1]), {})
+
+    def test_a_rate_limited_list_is_not_followed_by_single_reads(self):
+        from scripts.ci.github_api import RateLimited
+
+        runs = [dict(_run(n, HEAD, status="in_progress", conclusion=None), created_at=f"2026-12-08T01:0{n}:00Z")
+                for n in (1, 2)]
+
+        class Limited:
+            def request(self, method, path, body=None):
+                raise RateLimited(403, "GET", path, kind="secondary-rate-limit", retry_at=4_000_000_030.0)
+
+        with self.assertRaises(RateLimited):
+            master_ci.poll_runs(Limited(), runs)
+
+        gh = FakeActions([_run(1, OLD)])
+        events: list[str] = []
+        original = gh.request
+
+        def request(method, path, body=None):
+            if path.startswith("actions/runs/"):
+                events.append("read")
+            return original(method, path, body)
+
+        gh.request = request  # type: ignore[method-assign]
+        limited = RateLimited(403, "GET", "actions/runs", kind="secondary-rate-limit", retry_at=4_000_000_030.0)
+        with mock.patch.object(master_ci, "poll_runs", side_effect=[limited, {}, {}, {}]), \
+                mock.patch.object(master_ci.time, "time", return_value=4_000_000_000.0):
+            passed, _ = master_ci.run_workflow(gh, "e2e-gate.yml", sleep=lambda s: events.append(f"sleep {s:.0f}"))
+        self.assertTrue(passed)
+        self.assertEqual(events[:3], ["sleep 60", "sleep 60", "read"])
+
+    def test_a_spent_quota_is_not_polled_before_its_reset(self):
+        from scripts.ci.github_api import RateLimited
+
+        gh = FakeActions([_run(1, OLD)])
+        polls = {"n": 0}
+        original = gh.request
+
+        def request(method, path, body=None):
+            if path.startswith("actions/runs/") and polls["n"] == 0:
+                polls["n"] += 1
+                raise RateLimited(403, "GET", path, kind="primary-rate-limit", retry_at=4_000_000_000.0)
+            return original(method, path, body)
+
+        gh.request = request  # type: ignore[method-assign]
+        slept: list[float] = []
+        with mock.patch.object(master_ci.time, "time", return_value=3_999_999_700.0):
+            passed, _ = master_ci.run_workflow(gh, "e2e-gate.yml", sleep=slept.append)
+        self.assertTrue(passed)
+        self.assertEqual(slept[:2], [master_ci.POLL_SECONDS, 300.0])
+
+    def test_short_limits_count_toward_the_wait_budget(self):
+        from scripts.ci.github_api import RateLimited
+
+        gh = FakeActions([_run(1, OLD)])
+        original = gh.request
+        clock = {"now": 4_000_000_000.0}
+
+        def request(method, path, body=None):
+            if path.startswith("actions/runs/"):
+                raise RateLimited(403, "GET", path, kind="secondary-rate-limit", retry_at=clock["now"] + 30)
+            return original(method, path, body)
+
+        def sleep(seconds: float) -> None:
+            slept.append(seconds)
+            clock["now"] += seconds
+
+        gh.request = request  # type: ignore[method-assign]
+        slept: list[float] = []
+        with mock.patch.object(master_ci.time, "time", side_effect=lambda: clock["now"]), \
+                mock.patch.object(master_ci, "annotate"):
+            passed, _ = master_ci.run_workflow(gh, "e2e-gate.yml", sleep=sleep)
+        self.assertFalse(passed)
+        self.assertLessEqual(sum(slept[1:]), master_ci.QUOTA_WAIT_SECONDS)
+        self.assertEqual(len(slept), 1 + master_ci.QUOTA_WAIT_SECONDS // master_ci.POLL_SECONDS)
+
+    def test_a_far_reset_stops_the_night_without_a_pass(self):
+        from scripts.ci.github_api import RateLimited
+
+        gh = FakeActions([_run(1, OLD)])
+        original = gh.request
+
+        def request(method, path, body=None):
+            if path.startswith("actions/runs/"):
+                raise RateLimited(403, "GET", path, kind="primary-rate-limit", retry_at=4_000_003_000.0)
+            return original(method, path, body)
+
+        gh.request = request  # type: ignore[method-assign]
+        slept: list[float] = []
+        with mock.patch.object(master_ci.time, "time", return_value=4_000_000_000.0), \
+                mock.patch.object(master_ci, "annotate") as annotate:
+            passed, messages = master_ci.run_workflow(gh, "e2e-gate.yml", sleep=slept.append)
+        self.assertFalse(passed)
+        self.assertEqual(slept, [master_ci.POLL_SECONDS])
+        self.assertIn("not read to its end, because the API quota resets at", messages)
+        annotate.assert_called()
+
+
 class DecideTests(unittest.TestCase):
     def test_decisions(self):
         self.assertEqual(master_ci.decide(None, HEAD)[0], "start")
@@ -276,6 +392,35 @@ class RunAllTests(unittest.TestCase):
         self.assertTrue(all(": success at aaaaaaaa" in message for message in messages), messages)
         first_poll = gh.events.index("poll")
         self.assertEqual(gh.events[:first_poll], ["dispatch"] * len(independent))
+
+    def test_a_rate_limited_read_starts_no_held_workflow_before_the_reset(self):
+        from scripts.ci.github_api import RateLimited
+
+        gh = Several({name: [_run(i, OLD)] for i, name in enumerate(("test-gate.yml", "e2e-gate.yml", "sonarcloud.yml"))})
+        original = gh.request
+        sent: list[str] = []
+
+        def request(method, path, body=None):
+            sent.append(path)
+            if method == "GET" and path.startswith("actions/runs/") and "/artifacts" not in path:
+                raise RateLimited(403, "GET", path, kind="primary-rate-limit", retry_at=4_000_003_000.0)
+            return original(method, path, body)
+
+        def poll(client, runs):
+            # The test gate run completes in the list; the other run needs its own read.
+            first = gh.by_workflow["test-gate.yml"][0]
+            return {int(first["id"]): dict(first, status="completed", conclusion="success")}
+
+        gh.request = request  # type: ignore[method-assign]
+        with mock.patch.object(master_ci, "poll_runs", side_effect=poll), \
+                mock.patch.object(master_ci.time, "time", return_value=4_000_000_000.0), \
+                mock.patch.object(master_ci, "annotate"):
+            passed, messages = master_ci.run_all(gh, ("test-gate.yml", "e2e-gate.yml", "sonarcloud.yml"),
+                                                 sleep=_no_sleep)
+        self.assertFalse(passed)
+        limited = next(i for i, path in enumerate(sent) if path.startswith("actions/runs/"))
+        self.assertNotIn("branches/master", sent[limited:])
+        self.assertTrue(any("sonarcloud.yml: not started, because the API quota resets" in m for m in messages))
 
     def test_sonarcloud_starts_only_after_the_test_gate_run_passed(self):
         gh = Several({"test-gate.yml": [_run(1, OLD)], "sonarcloud.yml": [_run(2, OLD)]})
@@ -637,7 +782,7 @@ class WeeklyScanTests(unittest.TestCase):
     def test_the_weekly_scans_are_the_advisory_scans_the_ci_report_reads(self):
         from scripts.ci import scheduled_report
 
-        read = {advisory.workflow for advisory in scheduled_report.ADVISORIES}
+        read = {advisory.workflow for advisory in scheduled_report.ADVISORIES} | {scheduled_report.BENCH_WORKFLOW}
         self.assertEqual(set(master_ci.WEEKLY) | set(master_ci.REFRESH_DAYS), read)
         self.assertFalse(set(master_ci.WEEKLY) & set(master_ci.WORKFLOWS))
         self.assertLess(max(master_ci.REFRESH_DAYS.values()) + 1, scheduled_report.CI_DAYS)

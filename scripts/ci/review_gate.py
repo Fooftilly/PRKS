@@ -12,17 +12,20 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import http.client
 import json
 import os
 import statistics
 import sys
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable, Iterable
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from scripts.ci import github_api  # noqa: E402
 
 MODES = ("off", "observe", "enforce")
 MODE_VARIABLE = "PRKS_REVIEW_AWARE_CI"
@@ -40,6 +43,15 @@ GATED_WORKFLOWS = (
     ".github/workflows/e2e-classic-distribution-gate.yml",
     ".github/workflows/deployment-validation.yml",
 )
+# Advisory workflows whose scan stops at QUOTA_STEP when the job token's API
+# quota is spent. The resume sweep re-runs them once the quota allows.
+QUOTA_RETRY_WORKFLOWS = (".github/workflows/dependency-review.yml",)
+QUOTA_STEP = "Retry after the API quota resets"
+# Steps that fail with QUOTA_STEP when the quota stops a scan.
+QUOTA_FAILED_STEPS = frozenset({QUOTA_STEP, "Review dependency changes"})
+# Core requests the job token must have left before a stopped scan re-runs.
+QUOTA_RESERVE = 100
+RESUMABLE_WORKFLOWS = GATED_WORKFLOWS + QUOTA_RETRY_WORKFLOWS
 DEFAULT_BRANCH = "master"
 # GitHub refuses re-runs after 30 days or 50 attempts.
 MAX_RUN_AGE = dt.timedelta(days=29)
@@ -185,7 +197,18 @@ def count_threads(fetch_page: Callable[[str | None], Any]) -> Threads:
     return Threads(len(flags), len(unresolved), sum(unresolved))
 
 
+class QuotaExhausted(ReviewLookupError):
+    """The API quota is spent past the run's wait budget: stop and leave the rest to a later run."""
+
+
+# A gate decision must not hold a pull request run: one quick retry, then the tests run.
+DECIDE_POLICY = github_api.Policy(max_attempts=2, wait_budget=10.0)
+RESUME_POLICY = github_api.Policy(max_attempts=3, wait_budget=60.0, request_budget=600)
+
+
 class GitHub:
+    """Reads with ``read_token`` (the PRKS CI GitHub App's, when minted); re-runs with ``token``."""
+
     def __init__(
         self,
         token: str,
@@ -193,60 +216,74 @@ class GitHub:
         *,
         api: str = "https://api.github.com",
         graphql_url: str = "https://api.github.com/graphql",
-        opener: Callable[..., Any] | None = None,
+        read_token: str | None = None,
+        read_credential: str = "app",
+        policy: github_api.Policy | None = None,
     ) -> None:
         if not token:
             raise ReviewLookupError("no token")
-        self.token = token
         self.repo = repo
-        self.api = api.rstrip("/")
         self.graphql_url = graphql_url
-        self.opener = opener
+        self.usage = github_api.Usage()
+        self.writer = github_api.Transport(
+            token,
+            api_url=api,
+            user_agent="prks-review-aware-ci",
+            credential="job",
+            policy=policy,
+            usage=self.usage,
+        )
+        self.reader = self.writer
+        if read_token and read_token != token:
+            self.reader = github_api.Transport(
+                read_token,
+                api_url=api,
+                user_agent="prks-review-aware-ci",
+                credential=read_credential,
+                policy=policy,
+                usage=self.usage,
+            )
 
-    def _send(self, method: str, url: str, body: Any = None) -> tuple[int, Any]:
-        data = None if body is None else json.dumps(body).encode("utf-8")
-        request = urllib.request.Request(url, data=data, method=method)
-        request.add_header("Authorization", "Bearer " + self.token)
-        request.add_header("Accept", "application/vnd.github+json")
-        request.add_header("X-GitHub-Api-Version", "2022-11-28")
-        request.add_header("User-Agent", "prks-review-aware-ci")
-        if data is not None:
-            request.add_header("Content-Type", "application/json")
+    def _json(self, transport: github_api.Transport, method: str, url: str, **kwargs: Any) -> Any:
         try:
-            with (self.opener or urllib.request.urlopen)(
-                request, timeout=20
-            ) as response:
-                raw = response.read()
-                status = response.status
-        except urllib.error.HTTPError as exc:
-            exc.close()
-            return exc.code, None
-        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
-            raise ReviewLookupError("GitHub did not answer (%s)" % exc) from exc
-        if not raw:
-            return status, None
-        try:
-            return status, json.loads(raw)
-        except ValueError as exc:
-            raise ReviewLookupError("GitHub sent no JSON") from exc
+            return transport.call(method, url, **kwargs).json()
+        except github_api.RateLimited as exc:
+            raise QuotaExhausted(str(exc)) from exc
+        except github_api.ApiError as exc:
+            if exc.kind in ("network", "malformed"):
+                raise ReviewLookupError("GitHub did not answer (%s)" % exc) from exc
+            raise ReviewLookupError("%s %s answered %s" % (exc.method, exc.path, exc.status)) from exc
 
     def get(self, path: str, **query: Any) -> Any:
-        url = "%s/repos/%s/%s" % (self.api, self.repo, path)
+        url = "repos/%s/%s" % (self.repo, path)
         if query:
             url += "?" + urllib.parse.urlencode(query)
-        status, payload = self._send("GET", url)
-        if status != 200 or payload is None:
-            raise ReviewLookupError("GET %s answered %s" % (path, status))
+        payload = self._json(self.reader, "GET", url)
+        if payload is None:
+            raise ReviewLookupError("GET %s answered nothing" % path)
         return payload
 
     def rerun_failed_jobs(self, run_id: int) -> int:
-        url = "%s/repos/%s/actions/runs/%d/rerun-failed-jobs" % (
-            self.api,
-            self.repo,
-            run_id,
-        )
-        status, _ = self._send("POST", url, {})
-        return status
+        """The answer's status. Raises ReviewLookupError when the outcome is unknown."""
+        url = "repos/%s/actions/runs/%d/rerun-failed-jobs" % (self.repo, run_id)
+        try:
+            # Another re-run can start during a rate-limit wait: the next sweep reads the new attempt.
+            return self.writer.call("POST", url, {}, repeat_limited=False).status
+        except github_api.RateLimited as exc:
+            raise QuotaExhausted(str(exc)) from exc
+        except github_api.ApiError as exc:
+            if exc.uncertain or exc.kind in ("network", "malformed"):
+                raise ReviewLookupError("GitHub did not answer (%s)" % exc) from exc
+            return exc.status
+
+    def job_quota(self) -> tuple[int, float]:
+        """The job token's core (remaining, reset). GET /rate_limit uses no primary quota."""
+        core = (self._json(self.writer, "GET", "rate_limit") or {}).get("resources", {}).get("core")
+        if not isinstance(core, dict) or type(core.get("remaining")) is not int or not isinstance(
+            core.get("reset"), (int, float)
+        ):
+            raise ReviewLookupError("the rate limit answer is malformed")
+        return core["remaining"], float(core["reset"])
 
     def threads(self, number: int) -> Threads:
         owner, name = self.repo.split("/", 1)
@@ -258,14 +295,20 @@ class GitHub:
                 "number": number,
                 "after": cursor,
             }
-            status, payload = self._send(
-                "POST",
-                self.graphql_url,
-                {"query": THREADS_QUERY, "variables": variables},
-            )
-            if status != 200:
-                raise ReviewLookupError("GraphQL answered %s" % status)
-            return payload
+            try:
+                return self.reader.call(
+                    "POST",
+                    self.graphql_url,
+                    {"query": THREADS_QUERY, "variables": variables},
+                    idempotent=True,
+                    graphql=True,
+                ).json()
+            except github_api.RateLimited as exc:
+                raise QuotaExhausted(str(exc)) from exc
+            except github_api.ApiError as exc:
+                if exc.kind in ("network", "malformed"):
+                    raise ReviewLookupError("GitHub did not answer (%s)" % exc) from exc
+                raise ReviewLookupError("GraphQL answered %s" % exc.status) from exc
 
         return count_threads(page)
 
@@ -287,8 +330,8 @@ def run_belongs_to(run: dict, pr: dict, repo: str) -> str | None:
     """Return why a run is not this pull request's run for its current head, else None."""
     if (run.get("repository") or {}).get("full_name") != repo:
         return "the run belongs to another repository"
-    if workflow_path(run) not in GATED_WORKFLOWS:
-        return "the workflow is not gated"
+    if workflow_path(run) not in RESUMABLE_WORKFLOWS:
+        return "the workflow is not resumable"
     if run.get("event") != "pull_request":
         return "the run is not a pull_request run"
     if pr.get("state") != "open":
@@ -338,6 +381,35 @@ def deferral_state(run: dict, jobs: list[dict], now: dt.datetime) -> tuple[str, 
     return "deferred", "attempt %d" % attempt
 
 
+def quota_state(run: dict, jobs: list[dict], now: dt.datetime) -> tuple[str, str]:
+    """Classify a failed advisory run: "retry" (the quota stopped it), "stuck" or "none"."""
+    if run.get("status") != "completed" or run.get("conclusion") != "failure":
+        return "none", "the run is %s" % (run.get("conclusion") or run.get("status"))
+    failed = [j for j in jobs if j.get("conclusion") not in PASSING_JOB_CONCLUSIONS]
+    if not failed or not all(_stopped_by_quota(j) for j in failed):
+        return "none", "the run did not stop at the API quota"
+    attempt = run.get("run_attempt")
+    if type(attempt) is not int or attempt < 1:
+        return "stuck", "the run has no attempt number"
+    if attempt >= MAX_ATTEMPTS:
+        return "stuck", "the run reached %d attempts" % MAX_ATTEMPTS
+    created = _time(run.get("created_at"))
+    if created is None or now - created >= MAX_RUN_AGE:
+        return "stuck", "the run is too old to re-run"
+    return "retry", "attempt %d" % attempt
+
+
+def _stopped_by_quota(job: dict) -> bool:
+    if job.get("status") != "completed" or job.get("conclusion") != "failure":
+        return False
+    failed = {
+        s.get("name")
+        for s in job.get("steps") or []
+        if s.get("conclusion") not in PASSING_JOB_CONCLUSIONS
+    }
+    return QUOTA_STEP in failed and failed <= QUOTA_FAILED_STEPS
+
+
 def failed_beyond_deferral(jobs: list[dict]) -> str | None:
     """The name of a job that failed for a reason other than the deferral."""
     for job in jobs:
@@ -372,28 +444,47 @@ class Outcome:
     detail: str
 
 
-def latest_run(client: GitHub, workflow: str, pr: dict) -> dict | None:
-    """The newest run of the workflow for this pull request's current head.
+MAX_RUN_PAGES = 5
 
-    Another pull request can have the same head SHA, so its runs are left out.
+
+def latest_runs(client: GitHub, pr: dict) -> dict[str, dict]:
+    """The newest run of each gated workflow for this pull request's current head.
+
+    One run list holds every workflow's runs of the head. Another pull
+    request can have the same head SHA, so its runs are left out.
     """
-    name = workflow.rsplit("/", 1)[-1]
-    runs = client.get(
-        "actions/workflows/%s/runs" % name,
-        event="pull_request",
-        head_sha=(pr.get("head") or {}).get("sha") or "",
-        per_page=100,
-    ).get("workflow_runs")
-    if not isinstance(runs, list):
-        raise ReviewLookupError("the run list is malformed")
-    runs = [
-        r
-        for r in runs
-        if isinstance(r, dict) and run_belongs_to(r, pr, client.repo) is None
-    ]
-    return max(
-        runs, key=lambda r: (r.get("created_at") or "", r.get("id") or 0), default=None
-    )
+    head = (pr.get("head") or {}).get("sha") or ""
+    found: list[dict] = []
+    for page in range(1, MAX_RUN_PAGES + 1):
+        answer = client.get(
+            "actions/runs",
+            event="pull_request",
+            head_sha=head,
+            per_page=100,
+            page=page,
+        )
+        runs = answer.get("workflow_runs") if isinstance(answer, dict) else None
+        total = answer.get("total_count") if isinstance(answer, dict) else None
+        if not isinstance(runs, list) or type(total) is not int:
+            raise ReviewLookupError("the run list is malformed")
+        found.extend(r for r in runs if isinstance(r, dict))
+        if len(found) >= total or len(runs) < 100:
+            break
+    else:
+        raise ReviewLookupError("the head has more than %d runs" % (100 * MAX_RUN_PAGES))
+    if len(found) < total:
+        raise ReviewLookupError("the run list is incomplete")
+    newest: dict[str, dict] = {}
+    for run in found:
+        if run_belongs_to(run, pr, client.repo) is not None:
+            continue
+        key = workflow_path(run)
+        if key not in newest or (run.get("created_at") or "", run.get("id") or 0) > (
+            newest[key].get("created_at") or "",
+            newest[key].get("id") or 0,
+        ):
+            newest[key] = run
+    return newest
 
 
 def run_jobs(client: GitHub, run_id: int) -> list[dict]:
@@ -423,57 +514,123 @@ def resume_pull_request(
     if type(number) is not int:
         return []
     outcomes: list[Outcome] = []
-    deferred: list[dict] = []
-    for workflow in GATED_WORKFLOWS:
+    try:
+        newest = latest_runs(client, pr)
+    except QuotaExhausted:
+        raise
+    except ReviewLookupError as exc:
+        return [Outcome(number, "-", None, "error", str(exc))]
+    stopped = [
+        newest[workflow]
+        for workflow in QUOTA_RETRY_WORKFLOWS
+        if workflow in newest and newest[workflow].get("conclusion") == "failure"
+    ]
+    if stopped:
+        outcomes.extend(_retry_stopped_scans(client, pr, stopped, dry_run=dry_run, now=now))
+    failed = [
+        newest[workflow]
+        for workflow in GATED_WORKFLOWS
+        if workflow in newest and newest[workflow].get("conclusion") == "failure"
+    ]
+    if not failed:
+        return outcomes
+    # Outside enforce mode a re-run runs its tests, so every deferral resumes.
+    # In enforce mode the threads come before the gated job lists: an open thread
+    # with no wait needs none. A wait happens only after they confirm a deferral.
+    threads: Threads | None = None
+    lookup: ReviewLookupError | None = None
+    if mode == "enforce":
         try:
-            run = latest_run(client, workflow, pr)
-            if run is None or run.get("conclusion") != "failure":
-                continue
-            state, detail = deferral_state(run, run_jobs(client, run["id"]), now)
+            threads = client.threads(number)
+        except QuotaExhausted:
+            raise
         except ReviewLookupError as exc:
-            outcomes.append(Outcome(number, workflow, None, "error", str(exc)))
+            lookup = exc
+        if threads is not None and threads.unresolved and wait_seconds <= 0:
+            client.usage.avoid("job lists while threads are open", len(failed))
+            for run in failed:
+                outcomes.append(Outcome(number, workflow_path(run), run["id"], "waiting",
+                                        "%d unresolved review threads; deferral not checked" % threads.unresolved))
+            return outcomes
+    deferred: list[dict] = []
+    for run in failed:
+        workflow = workflow_path(run)
+        try:
+            state, detail = deferral_state(run, run_jobs(client, run["id"]), now)
+        except QuotaExhausted:
+            raise
+        except ReviewLookupError as exc:
+            outcomes.append(Outcome(number, workflow, run["id"], "error", str(exc)))
             continue
         if state == "deferred":
             deferred.append(run)
         elif state == "stuck":
             outcomes.append(Outcome(number, workflow, run["id"], "stuck", detail))
-    if not deferred:
-        return outcomes
-    # Outside enforce mode a re-run runs its tests, so every deferral resumes.
-    if mode == "enforce":
+    if mode == "enforce" and deferred:
         try:
-            threads = client.threads(number)
+            if threads is None:
+                raise lookup or ReviewLookupError("no thread state")
             waited = 0.0
             while threads.unresolved and waited < wait_seconds:
                 sleep(POLL_SECONDS)
                 waited += POLL_SECONDS
                 threads = client.threads(number)
+        except QuotaExhausted:
+            raise
         except ReviewLookupError as exc:
             for run in deferred:
-                outcomes.append(
-                    Outcome(
-                        number,
-                        workflow_path(run),
-                        run["id"],
-                        "error",
-                        "thread lookup: %s" % exc,
-                    )
-                )
+                outcomes.append(Outcome(number, workflow_path(run), run["id"], "error", "thread lookup: %s" % exc))
             return outcomes
         if threads.unresolved:
             for run in deferred:
-                outcomes.append(
-                    Outcome(
-                        number,
-                        workflow_path(run),
-                        run["id"],
-                        "waiting",
-                        "%d unresolved review threads" % threads.unresolved,
-                    )
-                )
+                outcomes.append(Outcome(number, workflow_path(run), run["id"], "waiting",
+                                        "%d unresolved review threads" % threads.unresolved))
             return outcomes
     for run in deferred:
         outcomes.append(_resume(client, pr, run, dry_run=dry_run))
+    return outcomes
+
+
+def _retry_stopped_scans(
+    client: GitHub, pr: dict, runs: list[dict], *, dry_run: bool, now: dt.datetime
+) -> list[Outcome]:
+    """Re-run advisory scans that the API quota stopped, once the job token has quota again."""
+    number = pr["number"]
+    outcomes: list[Outcome] = []
+    retry: list[dict] = []
+    for run in runs:
+        workflow = workflow_path(run)
+        try:
+            state, detail = quota_state(run, run_jobs(client, run["id"]), now)
+        except QuotaExhausted:
+            raise
+        except ReviewLookupError as exc:
+            outcomes.append(Outcome(number, workflow, run["id"], "error", str(exc)))
+            continue
+        if state == "retry":
+            retry.append(run)
+        elif state == "stuck":
+            outcomes.append(Outcome(number, workflow, run["id"], "stuck", detail))
+    if not retry:
+        return outcomes
+    why = ""
+    try:
+        left = client.job_quota()
+    except QuotaExhausted:
+        raise
+    except ReviewLookupError as exc:
+        left = None
+        why = "the job token's quota could not be read (%s)" % exc
+    if left is not None and left[0] < QUOTA_RESERVE:
+        why = "the job token has %d core requests left until %s" % (
+            left[0],
+            time.strftime("%H:%M UTC", time.gmtime(left[1])),
+        )
+    for run in retry:
+        if why:
+            outcomes.append(Outcome(number, workflow_path(run), run["id"], "waiting", why))
+        else:
+            outcomes.append(_resume(client, pr, run, dry_run=dry_run))
     return outcomes
 
 
@@ -491,7 +648,9 @@ def _resume(client: GitHub, pr: dict, run: dict, *, dry_run: bool) -> Outcome:
     try:
         fresh = client.get("actions/runs/%d" % run["id"])
         current = client.get("pulls/%d" % number)
-        newest = latest_run(client, workflow, current)
+        newest = latest_runs(client, current).get(workflow)
+    except QuotaExhausted:
+        raise
     except ReviewLookupError as exc:
         return Outcome(number, workflow, run["id"], "error", str(exc))
     why = run_belongs_to(fresh, current, client.repo)
@@ -509,6 +668,8 @@ def _resume(client: GitHub, pr: dict, run: dict, *, dry_run: bool) -> Outcome:
         return Outcome(number, workflow, run["id"], "skipped", why)
     try:
         status = client.rerun_failed_jobs(run["id"])
+    except QuotaExhausted:
+        raise
     except ReviewLookupError as exc:
         # GitHub may have accepted the re-run before the connection failed,
         # so it is not repeated: the next sweep reads the run again.
@@ -553,13 +714,17 @@ def outcome_summary(mode: str, outcomes: Iterable[Outcome]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _client() -> GitHub:
+def _client(policy: github_api.Policy | None = None) -> GitHub:
+    read, write, credential = github_api.tokens_from_env()
     return GitHub(
-        os.environ.get("GITHUB_TOKEN", ""),
+        write,
         os.environ.get("GITHUB_REPOSITORY", ""),
         api=os.environ.get("GITHUB_API_URL") or "https://api.github.com",
         graphql_url=os.environ.get("GITHUB_GRAPHQL_URL")
         or "https://api.github.com/graphql",
+        read_token=read,
+        read_credential=credential,
+        policy=policy,
     )
 
 
@@ -587,9 +752,16 @@ def command_decide(args: argparse.Namespace) -> int:
     needs_lookup = mode in ("observe", "enforce") and event == "pull_request"
     if needs_lookup and not (attempt > 1 and is_person(actor)):
         try:
-            threads = _client().threads(args.pr)
+            client = _client(DECIDE_POLICY)
+            try:
+                threads = client.threads(args.pr)
+            finally:
+                github_api.emit_usage(client.usage, "review_gate decide")
         except (ReviewLookupError, ValueError) as exc:
             error = str(exc)
+    else:
+        # Known zero use: the usage report treats a job without a record as unread.
+        github_api.emit_usage(github_api.Usage(), "review_gate decide")
     decision = decide(
         mode=mode,
         event=event,
@@ -633,9 +805,54 @@ def command_decide(args: argparse.Namespace) -> int:
     return 0
 
 
+MAX_FAILED_PAGES = 10
+
+
+def failed_heads(client: GitHub, now: dt.datetime) -> set[str] | None:
+    """Head SHAs of failed pull request runs of the gated workflows young enough to re-run.
+
+    One repository-wide list replaces a run list per open pull request.
+    None: the list is incomplete, so every open pull request is read.
+    """
+    since = (now - MAX_RUN_AGE - dt.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    heads: set[str] = set()
+    seen = 0
+    for page in range(1, MAX_FAILED_PAGES + 1):
+        answer = client.get(
+            "actions/runs",
+            event="pull_request",
+            status="failure",
+            created=">=" + since,
+            per_page=100,
+            page=page,
+        )
+        runs = answer.get("workflow_runs") if isinstance(answer, dict) else None
+        total = answer.get("total_count") if isinstance(answer, dict) else None
+        if not isinstance(runs, list) or type(total) is not int:
+            return None
+        seen += len(runs)
+        heads.update(
+            str(r.get("head_sha"))
+            for r in runs
+            if isinstance(r, dict) and workflow_path(r) in RESUMABLE_WORKFLOWS and r.get("head_sha")
+        )
+        if seen >= total:
+            return heads
+        if len(runs) < 100:
+            return None
+    return None
+
+
 def command_resume(args: argparse.Namespace) -> int:
     mode = mode_from(os.environ.get(MODE_VARIABLE))
-    client = _client()
+    client = _client(RESUME_POLICY)
+    try:
+        return _resume_all(client, args, mode)
+    finally:
+        github_api.emit_usage(client.usage, "review_gate resume")
+
+
+def _resume_all(client: GitHub, args: argparse.Namespace, mode: str) -> int:
     now = dt.datetime.now(dt.timezone.utc)
     outcomes: list[Outcome] = []
     try:
@@ -643,26 +860,46 @@ def command_resume(args: argparse.Namespace) -> int:
             prs = [client.get("pulls/%d" % args.pr)]
         else:
             prs = open_pull_requests(client)
+            heads = failed_heads(client, now)
+            if heads is not None:
+                kept = [p for p in prs if (p.get("head") or {}).get("sha") in heads]
+                client.usage.avoid("run lists of pull requests without a failed run", len(prs) - len(kept))
+                prs = kept
     except ReviewLookupError as exc:
         print("::error title=Review-aware CI resume::%s" % _output_value(str(exc)))
         return 1
     wait = min(max(args.wait, 0), MAX_WAIT_SECONDS) if args.pr else 0
-    for pr in prs:
-        outcomes.extend(
-            resume_pull_request(
-                client, pr, mode=mode, dry_run=args.dry_run, now=now, wait_seconds=wait
+    exhausted: QuotaExhausted | None = None
+    for index, pr in enumerate(prs):
+        try:
+            outcomes.extend(
+                resume_pull_request(
+                    client, pr, mode=mode, dry_run=args.dry_run, now=now, wait_seconds=wait
+                )
             )
-        )
+        except QuotaExhausted as exc:
+            exhausted = exc
+            left = prs[index:]
+            client.usage.defer("pull requests not checked", len(left))
+            outcomes.extend(
+                Outcome(int(p.get("number") or 0), "-", None, "deferred", str(exc)) for p in left
+            )
+            break
     text = outcome_summary(mode, outcomes)
     _append("GITHUB_STEP_SUMMARY", text)
     print(text)
+    if exhausted is not None:
+        print(
+            "::error title=Review-aware CI resume::%s The next run checks the pull requests left."
+            % _output_value(str(exhausted))
+        )
     errors = [o for o in outcomes if o.action == "error"]
     for o in errors:
         print(
             "::warning title=Review-aware CI resume::PR #%d %s: %s"
             % (o.pr, o.workflow, _output_value(o.detail))
         )
-    return 1 if errors else 0
+    return 1 if errors or exhausted is not None else 0
 
 
 @dataclass(frozen=True)
