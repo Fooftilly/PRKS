@@ -4,8 +4,11 @@ Each PRKS script that calls the API prints one ``PRKS API usage`` notice per
 run (``github_api.emit_usage``). This module reads those notices from a sample
 of each instrumented job's runs in the report window, and sums them.
 
-Measured numbers come from the sampled records. Estimated numbers scale the
-sampled mean per run to every run of the workflow in the window. Third-party
+Measured numbers come from the sampled records, every attempt of a run
+included. A run whose job list is incomplete, or whose executed job has no
+valid record, is unread: its use is unknown, never zero. Estimated numbers
+scale the sampled mean per run to every run of the workflow in the window. A
+rate limit stops the reading: the remaining workflows are not read. Third-party
 actions and other workflows send requests that no record counts: the section
 names them instead of guessing.
 """
@@ -55,6 +58,18 @@ UNMEASURED = (
 SAMPLE = 6
 
 
+# Pages of a run's job list, every attempt included.
+JOB_PAGES = 3
+
+
+class Stopped(Exception):
+    """A rate limit asked the reader to stop: no further request goes out."""
+
+    def __init__(self, error: github_api.RateLimited) -> None:
+        super().__init__(str(error))
+        self.error = error
+
+
 @dataclass
 class SourceUsage:
     workflow: str
@@ -79,12 +94,50 @@ def _ran(job: dict[str, Any]) -> bool:
     return job.get("conclusion") not in (None, "skipped")
 
 
+def _jobs(request: Request, run_id: int) -> list[dict[str, Any]] | None:
+    """Every attempt's jobs of the run; None when the list is incomplete."""
+    jobs: list[dict[str, Any]] = []
+    for page in range(1, JOB_PAGES + 1):
+        answer = request("GET", f"actions/runs/{run_id}/jobs?filter=all&per_page=100&page={page}") or {}
+        batch, total = answer.get("jobs"), answer.get("total_count")
+        if not isinstance(batch, list) or not isinstance(total, int):
+            return None
+        jobs += batch
+        if len(jobs) >= total or not batch:
+            return jobs if len(jobs) >= total else None
+    return None
+
+
+def _run_records(request: Request, source: Source, run_id: int) -> list[dict[str, Any]] | None:
+    """The run's usage records over every attempt; None when one executed job's record is missing."""
+    jobs = _jobs(request, run_id)
+    if jobs is None:
+        return None
+    found: list[dict[str, Any]] = []
+    for job in jobs:
+        if job.get("name") not in source.jobs or not _ran(job):
+            continue
+        annotations = request("GET", f"check-runs/{int(job['id'])}/annotations?per_page=50") or []
+        records = [github_api.parse_usage(str(a.get("message") or "")) for a in annotations
+                   if isinstance(a, dict) and a.get("title") == github_api.USAGE_TITLE]
+        # A job that ran prints one record per script run; none, or a malformed one, is unknown use.
+        if not records or any(record is None for record in records):
+            return None
+        found += [record for record in records if record is not None]
+    return found
+
+
 def read_source(request: Request, source: Source, since: datetime, sample: int = SAMPLE) -> SourceUsage:
-    """One workflow's usage records from its ``sample`` newest runs since ``since``."""
+    """One workflow's usage records from its ``sample`` newest runs since ``since``.
+
+    Raises Stopped on a rate limit, so the caller sends nothing more.
+    """
     usage = SourceUsage(source.workflow)
     created = quote(">=" + since.strftime("%Y-%m-%dT%H:%M:%SZ"))
     try:
         page = request("GET", f"actions/workflows/{source.workflow}/runs?created={created}&per_page={sample}")
+    except github_api.RateLimited as error:
+        raise Stopped(error) from error
     except github_api.ApiError as error:
         usage.error = f"runs not listed ({error.kind})"
         return usage
@@ -94,18 +147,16 @@ def read_source(request: Request, source: Source, since: datetime, sample: int =
         if run.get("status") != "completed":
             continue
         try:
-            jobs = (request("GET", f"actions/runs/{int(run['id'])}/jobs?per_page=100") or {}).get("jobs") or []
-            found: list[dict[str, Any]] = []
-            for job in jobs:
-                if job.get("name") in source.jobs and _ran(job):
-                    annotations = request("GET", f"check-runs/{int(job['id'])}/annotations?per_page=50") or []
-                    found += [record for a in annotations if a.get("title") == github_api.USAGE_TITLE
-                              for record in [github_api.parse_usage(str(a.get("message") or ""))] if record]
+            records = _run_records(request, source, int(run["id"]))
+        except github_api.RateLimited as error:
+            raise Stopped(error) from error
         except github_api.ApiError:
+            records = None
+        if records is None:
             usage.unread += 1
             continue
         usage.sampled += 1
-        usage.records += found
+        usage.records += records
     return usage
 
 
@@ -187,4 +238,12 @@ def render(usages: list[SourceUsage], days: int) -> list[str]:
 
 
 def section(request: Request, since: datetime, days: int) -> list[str]:
-    return render([read_source(request, source, since) for source in SOURCES], days)
+    usages: list[SourceUsage] = []
+    for index, source in enumerate(SOURCES):
+        try:
+            usages.append(read_source(request, source, since))
+        except Stopped as stop:
+            reason = f"not read: {stop.error.kind}"
+            usages += [SourceUsage(left.workflow, error=reason) for left in SOURCES[index:]]
+            break
+    return render(usages, days)

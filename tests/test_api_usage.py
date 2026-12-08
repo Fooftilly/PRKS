@@ -35,28 +35,33 @@ class Fake:
         self.jobs: dict[int, list[dict[str, Any]]] = {}
         self.annotations: dict[int, list[dict[str, Any]]] = {}
         self.refuse: set[str] = set()
+        self.limit: set[str] = set()
         self.paths: list[str] = []
 
     def request(self, method: str, path: str, body: Any = None) -> Any:
         self.paths.append(path)
         route = path.split("?", 1)[0]
         if any(part in route for part in self.refuse):
-            raise github_api.ApiError(403, method, route, kind="primary-rate-limit")
+            raise github_api.ApiError(404, method, route, kind="not-found")
+        if any(part in route for part in self.limit):
+            raise github_api.RateLimited(403, method, route, kind="secondary-rate-limit", retry_at=1.0)
         if match := re.fullmatch(r"actions/workflows/([a-z0-9.-]+)/runs", route):
             return self.runs.get(match.group(1), {"total_count": 0, "workflow_runs": []})
         if match := re.fullmatch(r"actions/runs/(\d+)/jobs", route):
-            return {"jobs": self.jobs.get(int(match.group(1)), [])}
+            assert "filter=all" in path, path
+            jobs = self.jobs.get(int(match.group(1)), [])
+            return {"total_count": len(jobs), "jobs": jobs}
         if match := re.fullmatch(r"check-runs/(\d+)/annotations", route):
             return self.annotations.get(int(match.group(1)), [])
         raise AssertionError(path)
 
-    def add(self, workflow: str, total: int, runs: dict[int, list[tuple[int, str, str, list[dict[str, Any]]]]]) -> None:
+    def add(self, workflow: str, total: int, runs: dict[int, list[tuple[Any, ...]]]) -> None:
         self.runs[workflow] = {"total_count": total, "workflow_runs": [
             {"id": run_id, "status": "completed"} for run_id in runs]}
         for run_id, jobs in runs.items():
-            self.jobs[run_id] = [{"id": job_id, "name": name, "conclusion": conclusion}
-                                 for job_id, name, conclusion, _ in jobs]
-            for job_id, _, _, records in jobs:
+            self.jobs[run_id] = [{"id": job[0], "name": job[1], "conclusion": job[2],
+                                  "run_attempt": job[4] if len(job) > 4 else 1} for job in jobs]
+            for job_id, _, _, records, *_ in jobs:
                 self.annotations[job_id] = [{"title": "other", "message": "x"}] + [_annotation(r) for r in records]
 
 
@@ -85,14 +90,56 @@ class ReadTests(unittest.TestCase):
         self.assertEqual((usage.sampled, usage.unread, usage.estimate()), (0, 1, None))
         fake.refuse = {"actions/workflows"}
         usage = api_usage.read_source(fake.request, RESUME, SINCE)
-        self.assertEqual(usage.error, "runs not listed (primary-rate-limit)")
+        self.assertEqual(usage.error, "runs not listed (not-found)")
         self.assertIsNone(usage.estimate())
+
+    def test_every_attempt_of_a_run_counts(self):
+        fake = Fake()
+        fake.add(RESUME.workflow, 1, {1: [(11, "Resume deferred tests", "failure", [_record(80)], 1),
+                                          (12, "Resume deferred tests", "success", [_record(5)], 2)]})
+        usage = api_usage.read_source(fake.request, RESUME, SINCE)
+        self.assertEqual((usage.sampled, usage.requests), (1, 85))
+
+    def test_an_incomplete_job_list_is_unread(self):
+        fake = Fake()
+        fake.add(RESUME.workflow, 1, {1: [(11, "Resume deferred tests", "success", [_record(4)])]})
+        original = fake.request
+
+        def request(method: str, path: str, body: Any = None) -> Any:
+            answer = original(method, path, body)
+            if "/jobs" in path:
+                answer = dict(answer, total_count=500)
+            return answer
+
+        usage = api_usage.read_source(request, RESUME, SINCE)
+        self.assertEqual((usage.sampled, usage.unread), (0, 1))
+
+    def test_an_executed_job_without_a_valid_record_is_unknown_not_zero(self):
+        broken = dict(_record(3), credentials=["job"])
+        for records in ([], [broken]):
+            with self.subTest(records=records):
+                fake = Fake()
+                fake.add(RESUME.workflow, 2, {1: [(11, "Resume deferred tests", "success", records)],
+                                              2: [(21, "Resume deferred tests", "success", [_record(20)])]})
+                usage = api_usage.read_source(fake.request, RESUME, SINCE)
+                self.assertEqual((usage.sampled, usage.unread, usage.estimate()), (1, 1, 40))
+
+    def test_a_rate_limit_stops_every_later_read(self):
+        fake = Fake()
+        for source in api_usage.SOURCES:
+            fake.add(source.workflow, 1, {})
+        fake.add(RESUME.workflow, 3, {1: [(11, "Resume deferred tests", "success", [_record(4)])],
+                                      2: [(21, "Resume deferred tests", "success", [_record(4)])]})
+        fake.limit = {"actions/runs/1/jobs"}
+        lines = "\n".join(api_usage.section(fake.request, SINCE, 7))
+        self.assertEqual(len(fake.paths), 2)
+        for source in api_usage.SOURCES:
+            self.assertIn(f"| {source.workflow} | - | - | not read: secondary-rate-limit |", lines)
 
     def test_runs_in_progress_and_foreign_notices_are_left_out(self):
         fake = Fake()
         fake.add(RESUME.workflow, 2, {1: [(11, "Resume deferred tests", "success", [_record(4)])]})
         fake.runs[RESUME.workflow]["workflow_runs"].append({"id": 2, "status": "in_progress"})
-        fake.annotations[11].append({"title": github_api.USAGE_TITLE, "message": '{"schema":"other"}'})
         usage = api_usage.read_source(fake.request, RESUME, SINCE)
         self.assertEqual((usage.sampled, usage.requests), (1, 4))
 

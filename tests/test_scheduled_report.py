@@ -474,7 +474,8 @@ class FakeCI(FakeGitHub):
             return {"workflow_runs": runs[(page - 1) * 100:page * 100]}
         if match := re.fullmatch(r"actions/runs/(\d+)/jobs", route):
             self.calls.append((method, route))
-            return {"jobs": self.run_jobs.get(int(match.group(1)), [])[(page - 1) * 100:page * 100]}
+            listed = self.run_jobs.get(int(match.group(1)), [])
+            return {"total_count": len(listed), "jobs": listed[(page - 1) * 100:page * 100]}
         if match := re.fullmatch(r"actions/runs/(\d+)/attempts/(\d+)", route):
             self.calls.append((method, route))
             return self.attempts[(int(match.group(1)), int(match.group(2)))]

@@ -468,14 +468,49 @@ def emit_usage(usage: Usage, script: str, *, stream: Any = None) -> dict[str, An
     return record
 
 
+_USAGE_INTS = ("requests", "rest", "graphql", "retries", "primary_limited", "secondary_limited", "failed",
+               "uncertain")
+_USAGE_COUNTS = ("credentials", "routes", "statuses", "deferred", "avoided")
+_USAGE_KEYS = 64
+_USAGE_KEY_LENGTH = 200
+
+
+def _count(value: Any) -> bool:
+    return type(value) is int and value >= 0
+
+
+def _counts(value: Any) -> bool:
+    return (isinstance(value, dict) and len(value) <= _USAGE_KEYS
+            and all(isinstance(k, str) and len(k) <= _USAGE_KEY_LENGTH and _count(v) for k, v in value.items()))
+
+
+def _quotas(value: Any) -> bool:
+    if not isinstance(value, dict) or len(value) > _USAGE_KEYS:
+        return False
+    for key, quota in value.items():
+        if not isinstance(key, str) or len(key) > _USAGE_KEY_LENGTH or not isinstance(quota, dict):
+            return False
+        if any(quota.get(name) is not None and not _count(quota.get(name))
+               for name in ("limit", "remaining", "used", "reset")):
+            return False
+    return True
+
+
 def parse_usage(message: str) -> dict[str, Any] | None:
-    """A usage record from an annotation message; None when it is not one."""
+    """A usage record from an annotation message; None unless every field has the schema's type."""
     try:
         record = json.loads(message)
     except ValueError:
         return None
     if not isinstance(record, dict) or record.get("schema") != USAGE_SCHEMA:
         return None
-    if not isinstance(record.get("requests"), int) or not isinstance(record.get("script"), str):
+    if not isinstance(record.get("script"), str) or len(record["script"]) > _USAGE_KEY_LENGTH:
+        return None
+    if not all(_count(record.get(name)) for name in _USAGE_INTS):
+        return None
+    wait = record.get("wait_seconds")
+    if isinstance(wait, bool) or not isinstance(wait, (int, float)) or wait < 0:
+        return None
+    if not all(_counts(record.get(name)) for name in _USAGE_COUNTS) or not _quotas(record.get("quota")):
         return None
     return record

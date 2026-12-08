@@ -135,7 +135,7 @@ Each script run prints one notice `PRKS API usage` with a JSON record: requests 
 
 The weekly CI report (`scheduled_report.py ci`) has a "GitHub API" section (`scripts/ci/api_usage.py`). For each instrumented job it reads the records of up to 6 newest runs in the window:
 
-- Measured: the sum of the sampled records. A run whose jobs or annotations could not be read counts as unread, never as zero.
+- Measured: the sum of the sampled records, every attempt of a run included. A run counts as unread, never as zero, when its job list is incomplete, a read fails, or a job that ran has no valid record (for example a run of older code). A rate limit stops the reading, and the workflows not yet read show as not read.
 - Estimated: the sampled mean per run times the workflow's run count in the window. A workflow with no sample has no estimate.
 - The lowest quota seen per credential, and the work deferred or avoided.
 - Not measured: third-party actions (Dependency Review, CodeQL, zizmor online audits, the App token action, artifact actions), `actions/github-script` steps and `gh` CLI steps. Their use shows only as the quota they leave.

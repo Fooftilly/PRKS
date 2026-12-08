@@ -280,6 +280,11 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(api.parse_usage(line.split("::", 2)[2]), record)
         self.assertIsNone(api.parse_usage('{"schema": "other"}'))
         self.assertIsNone(api.parse_usage("not json"))
+        for field, value in (("credentials", ["job"]), ("requests", -1), ("retries", True), ("wait_seconds", "x"),
+                             ("routes", {"r" * 201: 1}), ("quota", {"job:core": {"remaining": "many"}}),
+                             ("statuses", {str(n): 1 for n in range(65)}), ("failed", None)):
+            with self.subTest(field=field):
+                self.assertIsNone(api.parse_usage(json.dumps(dict(record, **{field: value}))))
 
     def test_reads_use_the_app_token_and_writes_the_job_token(self):
         self.assertEqual(api.tokens_from_env({"GITHUB_TOKEN": "job"}), ("job", "job", "job"))
