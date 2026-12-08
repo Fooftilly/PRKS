@@ -124,7 +124,8 @@ links, never a record.
 - The coordinator owns the tab titles (`prksWatchProjectTitles` in
   `navigation.js`). The records service names the Projects that changed
   (`onChange`): a Project whose queued operations changed, or whose change
-  the server acknowledged, here or in another tab. The coordinator reads the
+  the server acknowledged, here or in another tab. The operations that a
+  session finds in its queue are no change. The coordinator reads the
   title of each such Project that a tab shows, parked tabs included. An
   acknowledgement of another family and a queue notice name no Project and
   cause no request. Each read of a Project also gives its title (`onTitle`):

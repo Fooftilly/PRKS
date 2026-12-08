@@ -10,6 +10,7 @@ import type { ProjectIntents } from './intents'
 import {
   ProjectCatalogUnavailable,
   projectRecords,
+  projectWrite,
   readProjectTitle,
   refreshProjects,
   refreshProjectOperations,
@@ -727,6 +728,34 @@ describe('Research Projects session', () => {
     })
     await flush()
     expect(el.querySelector('.prks-page-title')?.textContent).toContain('Read later')
+  })
+
+  it('names no change for the operations a session finds in its queue', async () => {
+    const queue = fakeQueue()
+    const rename = (store: unknown, title: string) => (store as {
+      saveProjectRecord(kind: string, projectId: string, id: string, changes: object, base: number): Promise<unknown>
+    }).saveProjectRecord('project', 'RP-1', 'RP-1', { title }, 4)
+    await rename(window.prksSync!.store, 'Left by the session before')
+    const heard = vi.fn()
+    const stop = projectRecords().onChange(heard)
+    onTestFinished(stop)
+    await flush()
+    expect(heard.mock.calls.flatMap(([ids]) => ids)).toEqual([])
+    expect(queue.rows).toHaveLength(1)
+
+    await projectWrite((store) => rename(store, 'Typed now'))
+    expect(heard.mock.calls.flatMap(([ids]) => ids)).toEqual(['RP-1'])
+  })
+
+  it('names the Project of a change made before the queue was first read', async () => {
+    fakeQueue()
+    const heard = vi.fn()
+    const stop = projectRecords().onChange(heard)
+    onTestFinished(stop)
+    await projectWrite((store) => (store as unknown as {
+      saveProjectRecord(kind: string, projectId: string, id: string, changes: object, base: number): Promise<unknown>
+    }).saveProjectRecord('project', 'RP-1', 'RP-1', { title: 'Typed at once' }, 4))
+    expect(heard.mock.calls.flatMap(([ids]) => ids)).toEqual(['RP-1'])
   })
 
   it('tells its listeners when a Project takes another title, here or in another place', async () => {

@@ -103,10 +103,33 @@ function pendingByProject(rows: readonly ProjectOperation[]): Map<string, string
   return out
 }
 
+let startingQueue: Promise<void> | null = null
+
+/**
+ * Reads the queue as the session finds it. Those operations are no change:
+ * a restored tab reads nothing for an operation an earlier session left.
+ */
+function readStartingQueue(): Promise<void> {
+  const read = window.prksProjectOperations
+  if (typeof read !== 'function') return Promise.resolve()
+  startingQueue ??= read().then(
+    (rows) => {
+      operations.value = rows
+    },
+    (err: unknown) => {
+      startingQueue = null
+      throw err
+    },
+  )
+  return startingQueue
+}
+
 /** Reads the durable queue again and tells the change listeners which Projects it changed. A newer read wins. */
 export async function refreshProjectOperations(): Promise<void> {
   const read = window.prksProjectOperations
   if (typeof read !== 'function') return
+  if (!startingQueue) return readStartingQueue()
+  await startingQueue
   const mine = ++operationReads
   const rows = await read()
   if (mine !== operationReads) return
@@ -124,6 +147,8 @@ export async function projectWrite<T>(run: (store: ProjectStore) => Promise<T>):
   const sync = window.prksSync
   const store = sync?.store as Partial<ProjectStore> | undefined
   if (!sync || !store || typeof store.createProject !== 'function') throw new Error(t('projects.error.save'))
+  // A queue that cannot be read fails the read after the write, as for any write.
+  await readStartingQueue().catch(() => undefined)
   try {
     return await run(store as ProjectStore)
   } finally {
@@ -216,6 +241,7 @@ export function watchProjects(queryClient: QueryClient = prksQueryClient()): voi
   const sync = window.prksSync
   if (watchedClient !== queryClient && typeof sync?.subscribe === 'function') {
     watchedClient = queryClient
+    startingQueue = null
     sync.subscribe((event) => {
       const ack = acknowledgementOf(event)
       const mine = !!ack && applyAcknowledged(queryClient, ack)
