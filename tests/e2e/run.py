@@ -1763,8 +1763,6 @@ def _profile_infrastructure_total(phases: dict) -> float:
         nested.update((
             "nav_until_interactive", "nav_interactive_to_dcl", "nav_dcl_handlers",
         ))
-    if "request_routing" in phases:
-        nested.add("routing_decision")
     nested.update(NAV_TIMING_COUNT_KEYS)
     # Inclusive test-specific Graph, Argument, PDF rollback and offline Person
     # diagnostics overlap existing app, routing, and async_wait phases. Show

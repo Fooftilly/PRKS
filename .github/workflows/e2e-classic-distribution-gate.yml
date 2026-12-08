@@ -371,7 +371,6 @@ jobs:
           PRKS_E2E_SHARD_INDEX: ${{ matrix.shard }}
           PRKS_E2E_SHARD_TOTAL: ${{ matrix.total }}
           PRKS_E2E_SHARD_JOBS: ${{ matrix.jobs }}
-          PRKS_E2E_ROUTE_FASTPATH: "0"
         shell: bash
         run: |
           set -euo pipefail
