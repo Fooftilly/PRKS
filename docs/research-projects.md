@@ -143,10 +143,11 @@ open page of the Project lists it at once. After a
 reload, a closed tab or a crash, the Project page lists the text under
 "Unsaved text from an earlier session": Continue editing opens the form on
 the current values with the text typed in. Copy text and Discard are always
-offered, also when the Project cannot be read. A draft is dropped when the
-Project holds its values on the revision the draft was typed on (this
-device's queued operation) or on a later revision (an acknowledged write). A
-copy of the Project older than the draft does not drop it. The comparison
+offered, also when the Project cannot be read. A draft is dropped when a queued operation of this
+device sets every changed field to the draft's value, or when a copy of the
+record on a later revision holds those values (an acknowledged write). The
+same values on the revision the draft was typed on do not drop it: the draft
+can reverse a queued change that the server refused. The comparison
 uses the value the durable queue would store (`projectFieldReading`), not
 another whitespace rule. Text typed before a Library restore is shown for
 copying only and is never dropped as saved. The same applies to a draft

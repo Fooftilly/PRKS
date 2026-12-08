@@ -14,7 +14,7 @@ import type {
 import { projectDrafts, type DraftSubject, type RecoveredDraft } from './drafts'
 import type { ProjectIntents } from './intents'
 import type { ProjectDraftGuard } from './leave'
-import { projectActionMessage, projectWrite, type ProjectStore } from './records'
+import { projectActionMessage, projectOperations, projectWrite, type ProjectStore } from './records'
 import { loadPickerCatalogs, pickerTitle, pickRecord, projectPickerItems } from './picker'
 import { linkLabel, movedOrder } from './view'
 
@@ -163,18 +163,39 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
     return typeof store?.projectFieldReading === 'function' ? store.projectFieldReading(kind, name, typed) : null
   }
 
+  /** Whether an operation that still awaits the server sets every changed field of the draft to its value. */
+  function queuedSave(draft: RecoveredDraft, readings: Record<string, string>): boolean {
+    const type = { project: 'project', question: 'project-question', link: 'project-link' }[draft.record.kind]
+    return projectOperations().value.some((op) => {
+      if (op.entity_type !== type || op.entity_id !== draft.record.id) return false
+      if (op.status === 'acknowledged' || op.status === 'conflict') return false
+      const fields = op.payload?.fields
+      if (!fields || typeof fields !== 'object') return false
+      return Object.entries(readings).every(([name, reading]) => (fields as Record<string, unknown>)[name] === reading)
+    })
+  }
+
   /**
-   * Whether a Save of the draft reached the queue before its page went: the
-   * Project holds every value the draft changed, on the revision the draft was
-   * typed on or a later one. On that revision only this device's queued
-   * operation shows them; a later revision is an acknowledged write. An
-   * earlier revision is a copy older than the draft and proves nothing.
+   * Whether a Save of the draft reached the queue before its page went. The
+   * proof is the queued operation itself, or a copy of the record on a later
+   * revision than the draft was typed on that holds every changed value. The
+   * same values on the draft's own revision prove nothing: the draft can
+   * reverse a queued change that the server then refused.
    */
   function alreadySaved(draft: RecoveredDraft): boolean {
     const project: ProjectDetail | null = current()
     // Revisions of an earlier Library do not order against this one.
     if (!project || draft.baseRevision === null || draft.reviewOnly) return false
     const { kind, id } = draft.record
+    const names = Object.keys(draft.changes)
+    if (!names.length) return false
+    const readings: Record<string, string> = {}
+    for (const name of names) {
+      const reading = storedReading(kind, name, draft.changes[name])
+      if (reading === null) return false
+      readings[name] = reading
+    }
+    if (queuedSave(draft, readings)) return true
     const record: { revision: number } | undefined =
       kind === 'project'
         ? project.id === id
@@ -183,18 +204,11 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
         : kind === 'link'
           ? project.links.find((link) => link.id === id)
           : project.questions.find((question) => question.id === id)
-    if (!record || record.revision < draft.baseRevision) return false
-    const names = Object.keys(draft.changes)
-    return (
-      names.length > 0 &&
-      names.every((name) => {
-        const reading = storedReading(kind, name, draft.changes[name])
-        return reading !== null && (record as unknown as Record<string, unknown>)[name] === reading
-      })
-    )
+    if (!record || record.revision <= draft.baseRevision) return false
+    return names.every((name) => (record as unknown as Record<string, unknown>)[name] === readings[name])
   }
   scope.run(() =>
-    watch([() => drafts.recovered.value, current], ([recovered]) => {
+    watch([() => drafts.recovered.value, current, () => projectOperations().value], ([recovered]) => {
       for (const draft of recovered) if (alreadySaved(draft)) void drafts.discard(draft)
     }),
   )

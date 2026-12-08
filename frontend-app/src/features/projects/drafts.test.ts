@@ -233,6 +233,24 @@ describe('Research Project editor drafts', () => {
     expect(await stored()).toHaveLength(1)
   })
 
+  it('keeps a draft that reverses a queued change the server then refused', async () => {
+    const { el, queue } = await openDetail()
+    await typePurpose(el, 'Queued first')
+    submit(el, 'overview')
+    await flush()
+    await settle()
+    expect(queue.rows).toHaveLength(1)
+    await typePurpose(el, 'Adorno on Beethoven')
+    expect(await stored()).toEqual([{ record: { kind: 'project', id: 'RP-1' }, changes: { purpose: 'Adorno on Beethoven' } }])
+    endPage()
+
+    // Another page drained the queue: the server refused the first change, and this copy never held it.
+    startPage()
+    const again = await openDetail()
+    expect((await recoveredDraft(again.el)).textContent).toContain('Adorno on Beethoven')
+    expect(await stored()).toHaveLength(1)
+  })
+
   it('keeps the draft of a Save that fails after the page was left', async () => {
     const { el, tab, queue } = await openDetail()
     await typePurpose(el, 'Never queued')
