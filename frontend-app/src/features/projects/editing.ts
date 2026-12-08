@@ -235,19 +235,22 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
   async function dropSaved(draft: RecoveredDraft): Promise<void> {
     if (dropping.has(draft.draftId)) return
     dropping.add(draft.draftId)
-    let drop = false
+    let listed: RecoveredDraft | undefined
     try {
       // The queue as this page last read it proves nothing: a new page has not read it, and another tab can have replaced a waiting Save.
       if (!(await refreshProjectOperations())) return
       await nextTick()
-      drop = drafts.recovered.value.includes(draft) && alreadySaved(draft)
-    } catch {
-      // The queue cannot be read: the draft stays.
+      // A listing meanwhile made new objects for the same stored drafts.
+      const { generation, status } = draft.source
+      listed = drafts.recovered.value.find(
+        (other) => other.draftId === draft.draftId && other.source.generation === generation && other.source.status === status,
+      )
+      if (listed && !alreadySaved(listed)) listed = undefined
     } finally {
       // A Discard that storage refuses lists the draft again: it is not tried twice.
-      if (!drop) dropping.delete(draft.draftId)
+      if (!listed) dropping.delete(draft.draftId)
     }
-    if (drop) await drafts.discard(draft)
+    if (listed) await drafts.discard(listed)
   }
   scope.run(() =>
     watch([() => drafts.recovered.value, current, () => projectOperations().value, () => projectServerRead(projectId)], ([recovered]) => {

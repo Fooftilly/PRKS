@@ -453,6 +453,36 @@ describe('Research Project editor drafts', () => {
     expect(await stored()).toHaveLength(1)
   })
 
+  it('keeps a reversal of a queued change when the queue cannot be read', async () => {
+    const first = await openDetail()
+    await typePurpose(first.el, 'Queued first')
+    submit(first.el, 'overview')
+    await flush()
+    await settle()
+    const [waiting] = first.queue.rows
+    await typePurpose(first.el, 'Adorno on Beethoven')
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    startPage()
+    window.prksProjectOperations = (async () => []) as unknown as typeof window.prksProjectOperations
+    await refreshProjectOperations()
+    let broken = true
+    const again = await openDetail(() => detail(5), (queue) => {
+      queue.rows.push({ ...waiting })
+      const store = window.prksSync!.store as unknown as { listOperations: () => Promise<unknown> }
+      const list = store.listOperations
+      store.listOperations = () => (broken ? Promise.reject(new Error('storage')) : list())
+    })
+    expect((await recoveredDraft(again.el)).textContent).toContain('Adorno on Beethoven')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(await stored()).toHaveLength(1)
+    broken = false
+    await refreshProjectOperations()
+    await flush()
+    expect(await stored()).toHaveLength(1)
+  })
+
   it('keeps a draft whose queued Save another tab replaced since the queue was read', async () => {
     const first = await openDetail()
     await typePurpose(first.el, 'Typed here')
