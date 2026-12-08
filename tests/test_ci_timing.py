@@ -639,7 +639,7 @@ class ReportFlowTests(unittest.TestCase):
         self.reference.write_text("{")
         self._week(3, work=450)
         body = self._sticky()
-        self.assertIn("No reference to judge against (unreadable reference file)", body)
+        self.assertIn("No CI reference to judge against (unreadable reference file)", body)
         self.assertNotIn("New accepted reference", body)
         state = report.ci_state(body)
         assert state is not None

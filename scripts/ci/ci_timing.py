@@ -71,12 +71,11 @@ DEFAULT_OPTIONS_STEPS = {
     "e2e-gate.yml": ("E2E", "Export exact test timings (manual full benchmark only, "),
     "e2e-classic-distribution-gate.yml": (PACKAGED_FULL, "Export packaged test timings (manual full benchmark only, "),
 }
-_STEP_WORKERS = re.compile(r"(\d+) workers per shard\)$")
+_STEP_WORKERS = " workers per shard)"
 # A master Test Gate run measures coverage, and its tests run instrumented. The set-up may fail and leave the
 # tests uninstrumented; the upload runs only after a set-up that passed, so it proves the instrumentation.
 COVERAGE_STEPS = ("Measure coverage for SonarCloud on master CI's run", "Upload coverage data for SonarCloud")
-# Suffix of a metric's tail (p90) verdict, which is judged and tracked apart from its median.
-TAIL = ":p90"
+TAIL = perf_signal.TAIL
 # Metrics a slower runner moves as much as the code: they get the control ratio.
 CONTROLLED = ("wall", "runner", "work")
 
@@ -226,18 +225,26 @@ class RunTiming:
     workers: Workers | None = None
 
 
+def _named_workers(name: str) -> int | None:
+    """The count in a step name that ends "<count> workers per shard)"."""
+    if not name.endswith(_STEP_WORKERS):
+        return None
+    count = name[:-len(_STEP_WORKERS)].rpartition(" ")[2].lstrip("(")
+    return int(count) if count.isdigit() else None
+
+
 def _option_workers(workflow: str, jobs: Sequence[Mapping[str, Any]]) -> set[int] | None:
     """The worker counts the default-options steps name; None without the step in every test job."""
     name, prefix = DEFAULT_OPTIONS_STEPS[workflow]
     tests = [job for job in jobs if ran(job) and family(str(job.get("name"))) == name]
     found: set[int] = set()
     for job in tests:
-        named = [match for item in job.get("steps") or []
+        named = [count for item in job.get("steps") or []
                  if str(item.get("name") or "").startswith(prefix) and item.get("conclusion") == "success"
-                 and (match := _STEP_WORKERS.search(str(item.get("name"))))]
+                 and (count := _named_workers(str(item.get("name")))) is not None]
         if not named:
             return None
-        found.add(int(named[0].group(1)))
+        found.add(named[0])
     return found if tests else None
 
 
@@ -271,7 +278,7 @@ def step_workers(workflow: str, jobs: Sequence[Mapping[str, Any]]) -> Workers | 
     found = _option_workers(workflow, jobs)
     if found is None or len(found) != 1:
         return None
-    return ((DEFAULT_OPTIONS_STEPS[workflow][0], found.pop()),)
+    return tuple((DEFAULT_OPTIONS_STEPS[workflow][0], count) for count in found)
 
 
 def run_timing(workflow: str, run: Mapping[str, Any], jobs: Sequence[Mapping[str, Any]], *,
@@ -527,8 +534,9 @@ _ELIGIBLE = frozenset({perf_signal.OK, perf_signal.IMPROVED, perf_signal.REGRESS
 
 
 def scope_of(metric: str) -> str:
-    """The part of the reference a metric belongs to: its workflow."""
-    return metric.split(":", 1)[0]
+    """The part of the reference a metric belongs to: its workflow, or ``app:<tier>`` for a benchmark tier."""
+    head, _, rest = metric.partition(":")
+    return f"{head}:{rest.split(':', 1)[0]}" if head == "app" else head
 
 
 def fingerprints(reference: Mapping[str, perf_signal.Stat], meta: Mapping[str, Any]) -> dict[str, str]:
