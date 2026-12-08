@@ -442,10 +442,11 @@
      * the change. `value` is then the best copy a live page can show until
      * it reads again.
      *
-     * An edit is ordered by the revision its record carries. A create and a
-     * move carry none: they apply only to a copy read before the operation
+     * An edit is ordered by the revision its record carries. A create
+     * carries none: it applies only to a copy read before the operation
      * was queued (`readFirst`). A creation whose Project the server no
-     * longer holds (`absentAtAnswer`) writes nothing.
+     * longer holds (`absentAtAnswer`) writes nothing. A move and a question
+     * deletion depend on what the server held when they ran: no copy takes them.
      */
     function planAcknowledged(held, op, ack, readFirst) {
         const answer = ack && typeof ack === 'object' ? ack : {};
@@ -490,7 +491,8 @@
             case 'MOVE_PROJECT_QUESTION': {
                 const next = moved(held, op);
                 if (next === held) return keep;
-                return next && readFirst ? { action: WRITE, value: next, before: held } : unproven();
+                /* The server moves among the siblings it holds then. The answer carries no order. */
+                return unproven();
             }
             default:
                 return keep;
@@ -507,7 +509,8 @@
      * detail's plan. A row carries its Project's revision, which orders a
      * rename. Its counts carry none: they take the detail's counts, and only
      * in a list read before the operation was queued that counted as the
-     * detail did before the change.
+     * detail did before the change. A row that counts as no known detail
+     * does is dropped.
      */
     function planIndexAcknowledged(rows, op, ack, readFirst, detailPlan) {
         const answer = ack && typeof ack === 'object' ? ack : {};
@@ -535,31 +538,29 @@
                 : { action: DROP, value: withRow(shown).value };
         }
         const plan = detailPlan || { action: KEEP, value: null, before: null };
-        if (plan.action === WRITE && plan.before && plan.value) {
-            const before = summaryOf(plan.before);
-            const after = summaryOf(plan.value);
-            if (COUNTS.every(name => before[name] === after[name])) return keep;
-            /* A row and a detail read at different server states share no
-             * baseline: the change to one says nothing about the other. */
-            if (!COUNTS.every(name => rows[at][name] === before[name])) return { action: DROP, value: rows };
-            const row = Object.assign({}, rows[at]);
-            COUNTS.forEach(function (name) { row[name] = after[name]; });
-            return readFirst ? withRow(row) : { action: DROP, value: withRow(row).value };
-        }
         const fields = (op.payload && op.payload.fields) || {};
         const counted = op.operation === 'CREATE_PROJECT_QUESTION' || op.operation === 'DELETE_PROJECT_QUESTION' ||
             op.operation === 'CREATE_PROJECT_LINK' || op.operation === 'DELETE_PROJECT_LINK' ||
             (op.operation === 'SET_PROJECT_QUESTION_FIELDS' && ('kind' in fields || 'state' in fields));
         if (!counted) return keep;
+        const countsAs = detail => {
+            const shown = summaryOf(detail);
+            return COUNTS.every(name => rows[at][name] === shown[name]);
+        };
+        if (plan.action === WRITE && plan.before && plan.value) {
+            if (countsAs(plan.value)) return keep;
+            /* A row and a detail read at different server states share no
+             * baseline: the change to one says nothing about the other. */
+            if (!countsAs(plan.before)) return { action: DROP, value: rows };
+            const after = summaryOf(plan.value);
+            const row = Object.assign({}, rows[at]);
+            COUNTS.forEach(function (name) { row[name] = after[name]; });
+            return readFirst ? withRow(row) : { action: DROP, value: withRow(row).value };
+        }
         /* A detail that cannot be proven proves no count, whatever the answer says changed. */
         if (plan.action === DROP) return { action: DROP, value: rows };
-        if (answer.changed !== true) return keep;
-        /* A Project that already shows the change, and a row that counts the same. */
-        if (plan.action === KEEP && plan.value) {
-            const shown = summaryOf(plan.value);
-            if (COUNTS.every(name => rows[at][name] === shown[name])) return keep;
-        }
-        return { action: DROP, value: rows };
+        if (plan.action === KEEP && plan.value) return countsAs(plan.value) ? keep : { action: DROP, value: rows };
+        return answer.changed === true ? { action: DROP, value: rows } : keep;
     }
 
     /**

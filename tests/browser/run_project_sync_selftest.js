@@ -563,6 +563,7 @@ async function concurrentMovesOfDifferentQuestionsBothApply() {
     await device.drain();
     assert.deepEqual(await device.operations(), []);
     assert.deepEqual(server.detail(id).questions.map(q => q.statement), ['d', 'b', 'a', 'c']);
+    assert.equal(device.cached(id), null, 'no copy holds an order the server never stored');
 
     // A move after a question another device deleted is refused and keeps its intent.
     await other.store.deleteProjectRecord('question', id, ids[2], 'c');
@@ -863,9 +864,11 @@ function aLateAcknowledgementLeavesNewerRecordsAlone() {
         payload: { project_id: 'RP-1', after_question_id: null, kind: 'question' } };
     assert.equal(state.prksPlanProjectAcknowledgement(proven.value, move, answer, false).action, 'drop');
     const placed = state.prksPlanProjectAcknowledgement(proven.value, move, answer, true);
-    assert.equal(placed.action, 'write');
+    assert.equal(placed.action, 'drop', 'the answer carries no order, so no copy stores one');
+    assert.deepEqual(placed.value.questions.slice().sort((a, b) => a.order_index - b.order_index).map(q => q.id),
+        ['RQ-2', 'RQ-1'], 'a live page still shows the move until it reads again');
     assert.equal(state.prksPlanProjectAcknowledgement(placed.value, move, answer, false).action, 'keep',
-        'a copy that already shows the order needs no proof');
+        'a copy that already shows the order is left as it is');
 }
 
 async function theListFollowsAcknowledgements() {
