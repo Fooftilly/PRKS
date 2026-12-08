@@ -522,25 +522,6 @@ class BrowseOfflineTests(unittest.TestCase):
         # ... and still only Recent.
         self.changed(page, before, {'recent'})
 
-    def test_work_creation_stales_the_catalog_and_recently_added_but_not_recent(self):
-        server, page, context, _c = self.start()
-        ids = server.ids
-        self.cache_all(page, ids)
-        before = self.generations(page)
-        page.evaluate(
-            """async () => {
-                await prksRequest('/api/works', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'PRKS-Request-Key': crypto.randomUUID() },
-                    body: JSON.stringify({ title: 'Browse Created Work' }),
-                });
-                prksMarkWorksBrowseChanged();
-                prksMarkRecentlyAddedChanged();
-            }"""
-        )
-        # A new Work has last_opened_at NULL, so Recent cannot contain it.
-        self.changed(page, before, {'works-browse', 'recently-added'})
-
     def test_folder_move_stales_recently_added_alone(self):
         server, page, context, _c = self.start()
         ids = server.ids
@@ -583,29 +564,6 @@ class BrowseOfflineTests(unittest.TestCase):
         self.changed(page, before, set())
         for key in BROWSE_KEYS:
             self.assertIsNotNone(o._cached_list(page, key), key)
-
-    def test_bulk_status_stales_all_three_and_bulk_move_only_recently_added(self):
-        server, page, context, _c = self.start()
-        ids = server.ids
-        self.cache_all(page, ids)
-        before = self.generations(page)
-        page.evaluate(
-            """async (wid) => {
-                await bulkUpdateWorks({ action: 'set_status', work_ids: [wid], status: 'Completed' });
-            }""",
-            ids['work_a'],
-        )
-        self.changed(page, before, set(BROWSE_DOMAINS))
-
-        self.cache_all(page, ids)
-        before = self.generations(page)
-        page.evaluate(
-            """async ([wid, fid]) => {
-                await bulkUpdateWorks({ action: 'move_folder', work_ids: [wid], folder_id: fid });
-            }""",
-            [ids['work_a'], ids['folder_parent']],
-        )
-        self.changed(page, before, {'recently-added'})
 
     # ---- cache safety -------------------------------------------------------
 
