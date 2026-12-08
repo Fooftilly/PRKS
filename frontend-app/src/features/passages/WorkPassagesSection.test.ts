@@ -18,15 +18,19 @@ interface World {
   server: PassageRow[] | null
   operations: unknown[]
   reads: number
-  wake: () => void
+  wake: (event?: unknown) => void
+  /** What the owning pane shows now. */
+  owner: { generation: number; workId: string }
 }
 
 function world(server: PassageRow[] | null, operations: unknown[] = []): World {
-  const state: World = { server, operations, reads: 0, wake: () => undefined }
+  const state: World = { server, operations, reads: 0, wake: () => undefined, owner: { generation: 3, workId: WORK } }
+  window.prksCapturedWorkPanelStill = (pending) =>
+    pending?.tabId === 'main' && pending.generation === state.owner.generation && pending.workId === state.owner.workId
   window.prksSync = {
     store: { listOperations: async () => state.operations },
     subscribe: (listener) => {
-      state.wake = () => listener()
+      state.wake = (event) => listener(event)
       return () => undefined
     },
   }
@@ -64,6 +68,7 @@ afterEach(() => {
   delete window.prksDeletePassageDurably
   delete window.prksShowWorkPdfPage
   delete window.prksConfirmDestructive
+  delete window.prksCapturedWorkPanelStill
 })
 
 describe('Passages in the Work panel', () => {
@@ -122,6 +127,70 @@ describe('Passages in the Work panel', () => {
     expect(state.reads).toBe(2)
     expect(view.text()).toContain('recorded words')
     expect(view.text()).not.toContain('Waiting to sync')
+  })
+
+  it('reads the list again when another tab had an operation of the Work answered', async () => {
+    const state = world([row()])
+    const view = open()
+    await flushPromises()
+    state.server = [row({ title: 'Named elsewhere' })]
+    state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
+    await flushPromises()
+    expect(state.reads).toBe(2)
+    expect(view.text()).toContain('Named elsewhere')
+    state.wake({ relayed: { acknowledged: true, op: { entity_type: 'work' } } })
+    await flushPromises()
+    expect(state.reads).toBe(2)
+  })
+
+  it('saves on the title and the revision the editor opened on, also after the row changed', async () => {
+    const state = world([row({ title: 'Old' })])
+    window.prksSavePassageTitleDurably = vi.fn(async () => null)
+    const view = open()
+    await flushPromises()
+    await view.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await view.get('input').setValue('Mine')
+    state.server = [row({ title: 'Theirs', revision: 3 })]
+    state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
+    await flushPromises()
+    expect((view.get('input').element as HTMLInputElement).value).toBe('Mine')
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(window.prksSavePassageTitleDurably).toHaveBeenCalledWith('PS-1', 'Mine', { value: 'Old', revision: 2 }, WORK)
+  })
+
+  it('writes nothing once the pane shows another Work or the panel is gone', async () => {
+    const state = world([row({ title: 'Old' })])
+    window.prksSavePassageTitleDurably = vi.fn(async () => null)
+    window.prksDeletePassageDurably = vi.fn(async () => null)
+    let answer: (confirmed: boolean) => void = () => undefined
+    window.prksConfirmDestructive = vi.fn(() => new Promise<boolean>((resolve) => { answer = resolve }))
+    const view = open()
+    await flushPromises()
+
+    await view.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await view.get('input').setValue('Mine')
+    state.owner = { generation: 4, workId: WORK }
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(window.prksSavePassageTitleDurably).not.toHaveBeenCalled()
+
+    expect(view.find('input').exists()).toBe(true)
+
+    state.owner = { generation: 3, workId: WORK }
+    await view.get('input').trigger('keydown', { key: 'Escape' })
+    await view.get('button[aria-label="Delete Old"]').trigger('click')
+    state.owner = { generation: 3, workId: 'W-2' }
+    answer(true)
+    await flushPromises()
+    expect(window.prksDeletePassageDurably).not.toHaveBeenCalled()
+
+    state.owner = { generation: 3, workId: WORK }
+    await view.get('button[aria-label="Delete Old"]').trigger('click')
+    view.unmount()
+    answer(true)
+    await flushPromises()
+    expect(window.prksDeletePassageDurably).not.toHaveBeenCalled()
   })
 
   it('shows the page in the pane that owns the Work', async () => {

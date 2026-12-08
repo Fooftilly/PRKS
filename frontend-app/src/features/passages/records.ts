@@ -54,14 +54,28 @@ export function unsettledOf(waiting: readonly unknown[], workId: string): string
   return ids
 }
 
-export function watchQueue(listener: () => void): () => void {
-  const stop = window.prksSync?.subscribe?.(() => listener())
+/** `answeredElsewhere` is true when another tab had a Passage operation answered: this tab's queue never held it. */
+export function watchQueue(listener: (answeredElsewhere: boolean) => void): () => void {
+  const stop = window.prksSync?.subscribe?.((event) => {
+    const relayed = (event as { relayed?: { op?: { entity_type?: unknown } } } | undefined)?.relayed
+    listener(relayed?.op?.entity_type === 'passage')
+  })
   return typeof stop === 'function' ? stop : () => undefined
 }
 
-export async function saveTitle(row: PassageRow, title: string, workId: string): Promise<void> {
+/** Whether the Work panel of that pane still shows the Work. */
+export function panelShows(ownerTabId: string, ownerGeneration: number, workId: string): boolean {
+  return window.prksCapturedWorkPanelStill?.({ tabId: ownerTabId, generation: ownerGeneration, workId }) === true
+}
+
+export interface TitleBase {
+  title: string
+  revision: number
+}
+
+export async function saveTitle(passageId: string, title: string, base: TitleBase, workId: string): Promise<void> {
   if (!window.prksSavePassageTitleDurably) throw new Error('Passages are not available.')
-  await window.prksSavePassageTitleDurably(row.id, title, { value: row.title, revision: row.revision }, workId)
+  await window.prksSavePassageTitleDurably(passageId, title, { value: base.title, revision: base.revision }, workId)
 }
 
 export async function deletePassage(row: PassageRow, workId: string): Promise<void> {

@@ -4,7 +4,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { t } from '../../i18n'
 import { excerpt, pageReference, passageName, type PassageRow } from './model'
-import { deletePassage, readWorkPassages, saveTitle, showPage, unsettledOf, watchQueue } from './records'
+import { deletePassage, panelShows, readWorkPassages, saveTitle, showPage, unsettledOf, watchQueue, type TitleBase } from './records'
 
 /**
  * "Passages" in the Work panel: the Passages on the Work's files and the
@@ -32,6 +32,13 @@ let held: PassageRow[] | null = null
 let waiting: string[] = []
 let reads = 0
 let stop: (() => void) | null = null
+let mounted = true
+let base: TitleBase | null = null
+
+/** A dialog or an editor that outlives the panel's Work must not write. */
+function owned(workId: string): boolean {
+  return mounted && workId === props.workId && panelShows(props.ownerTabId, props.ownerGeneration, workId)
+}
 
 /** Reads the list again when it was never read or when the server answered one of the Work's operations. */
 async function refresh(full: boolean): Promise<void> {
@@ -52,7 +59,7 @@ async function refresh(full: boolean): Promise<void> {
 }
 
 onMounted(() => {
-  stop = watchQueue(() => void refresh(false))
+  stop = watchQueue((answeredElsewhere) => void refresh(answeredElsewhere))
   void refresh(true)
 })
 
@@ -69,6 +76,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  mounted = false
   reads += 1
   stop?.()
 })
@@ -91,6 +99,7 @@ function goTo(row: PassageRow): void {
 async function startEdit(row: PassageRow): Promise<void> {
   editing.value = row.id
   draft.value = row.title
+  base = { title: row.title, revision: row.revision }
   failure.value = null
   await nextTick()
   titleField.value[0]?.focus()
@@ -102,11 +111,12 @@ function cancelEdit(): void {
 }
 
 async function save(row: PassageRow): Promise<void> {
-  if (busy.value) return
+  const workId = props.workId
+  if (busy.value || !base || !owned(workId)) return
   busy.value = row.id
   failure.value = null
   try {
-    await saveTitle(row, draft.value, props.workId)
+    await saveTitle(row.id, draft.value, base, workId)
     if (editing.value === row.id) editing.value = null
   } catch (error) {
     failure.value = { id: row.id, message: (error instanceof Error && error.message) || t('passages.notSaved') }
@@ -123,7 +133,7 @@ async function remove(row: PassageRow): Promise<void> {
     message: t('passages.deleteDialog.message', { quote: excerpt(row.quote, 120) }),
     confirmLabel: t('passages.deleteDialog.confirm'),
   })
-  if (!confirmed || workId !== props.workId) return
+  if (!confirmed || !owned(workId)) return
   busy.value = row.id
   failure.value = null
   try {

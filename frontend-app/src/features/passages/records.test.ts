@@ -69,7 +69,7 @@ describe('Passage records', () => {
 
   it('saves a title on the title and the revision the row showed', async () => {
     window.prksSavePassageTitleDurably = vi.fn(async () => null)
-    await saveTitle(row(), 'New', WORK)
+    await saveTitle('PS-1', 'New', { title: 'Old', revision: 3 }, WORK)
     expect(window.prksSavePassageTitleDurably).toHaveBeenCalledWith('PS-1', 'New', { value: 'Old', revision: 3 }, WORK)
   })
 
