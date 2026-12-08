@@ -21,6 +21,7 @@ export function kindText(kind: string | null, entityType: string | null): string
   if (kind === 'work-research-note') return t('editorRecovery.diagnostics.kind.researchNotes')
   if (kind === 'work-private-note') return t('editorRecovery.diagnostics.kind.workReminders')
   if (kind === 'folder-private-note') return t('editorRecovery.diagnostics.kind.folderReminders')
+  if (kind === 'project-record') return t('editorRecovery.diagnostics.kind.projectRecord')
   if (entityType === 'folder') return t('editorRecovery.diagnostics.kind.folderDraft')
   return t('editorRecovery.diagnostics.kind.editorDraft')
 }
@@ -28,6 +29,9 @@ export function kindText(kind: string | null, entityType: string | null): string
 export function entityText(entityType: string | null, entityId: string | null): string {
   if (entityType === 'folder') {
     return entityId ? t('editorRecovery.diagnostics.entity.folder', { id: entityId }) : t('editorRecovery.diagnostics.entity.folderUnknown')
+  }
+  if (entityType === 'project') {
+    return entityId ? t('editorRecovery.diagnostics.entity.project', { id: entityId }) : t('editorRecovery.diagnostics.entity.projectUnknown')
   }
   if (entityType === 'work') {
     return entityId ? t('editorRecovery.diagnostics.entity.work', { id: entityId }) : t('editorRecovery.diagnostics.entity.workUnknown')
@@ -40,6 +44,7 @@ export function entityHref(entityType: string | null, entityId: string | null): 
   if (!entityId) return null
   if (entityType === 'work') return '#/works/' + encodeURIComponent(entityId)
   if (entityType === 'folder') return '#/folders/' + encodeURIComponent(entityId)
+  if (entityType === 'project') return '#/projects/' + encodeURIComponent(entityId)
   return null
 }
 
@@ -155,6 +160,7 @@ const FILE_NAME_KIND: Record<string, string> = {
   'work-research-note': 'research-notes',
   'work-private-note': 'work-reminders',
   'folder-private-note': 'folder-reminders',
+  'project-record': 'research-project',
 }
 
 /** A plain file name for a downloaded copy: no path separators or odd characters from ids. */

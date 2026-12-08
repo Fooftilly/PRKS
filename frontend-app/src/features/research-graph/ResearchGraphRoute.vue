@@ -96,6 +96,7 @@ onBeforeUnmount(() => {
         <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="arguments" checked> <span>{{ t('graph.filter.arguments') }}</span></label>
         <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="works" checked> <span>{{ t('graph.filter.works') }}</span></label>
         <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="people" :checked="includePeople"> <span>{{ t('graph.filter.people') }}</span></label>
+        <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="projects" disabled> <span>{{ t('graph.filter.projects') }}</span></label>
       </div>
       <div class="research-graph__filters">
         <span class="research-graph__filter-group">{{ t('graph.relations') }}</span>
@@ -121,6 +122,7 @@ onBeforeUnmount(() => {
           <li><span class="research-graph__legend-icon research-graph__legend-icon--stance" aria-hidden="true"><span class="work-html-slot" v-html="legendIcon('messages-square')"></span></span> {{ t('graph.kind.stance') }}</li>
           <li><span class="research-graph__legend-icon research-graph__legend-icon--work" aria-hidden="true"><span class="work-html-slot" v-html="legendIcon('file-text')"></span></span> {{ t('graph.kind.work') }}</li>
           <li><span class="research-graph__legend-icon research-graph__legend-icon--person" aria-hidden="true"><span class="work-html-slot" v-html="legendIcon('user')"></span></span> {{ t('graph.kind.person') }}</li>
+          <li><span class="research-graph__legend-icon research-graph__legend-icon--project" aria-hidden="true"><span class="work-html-slot" v-html="legendIcon('telescope')"></span></span> {{ t('graph.kind.project') }}</li>
         </ul>
       </div>
       <div class="research-graph__legend-group">
@@ -131,6 +133,7 @@ onBeforeUnmount(() => {
           <li><span class="research-graph__line research-graph__line--source"></span> {{ t('graph.relation.source') }}</li>
           <li><span class="research-graph__line research-graph__line--mentions"></span> {{ t('graph.relation.mention') }}</li>
           <li><span class="research-graph__line research-graph__line--author"></span> {{ t('graph.relation.author') }}</li>
+          <li><span class="research-graph__line research-graph__line--project"></span> {{ t('graph.relation.project') }}</li>
         </ul>
       </div>
     </div>

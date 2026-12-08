@@ -60,6 +60,13 @@ def references(db: Database, ctx: RequestContext, target_type: str, target_id: s
     return library_query(db, ctx, lambda scope: links.references(scope, target_type, _id(target_id)))
 
 
+def graph_layer(db: Database, ctx: RequestContext) -> dict[str, Any]:
+    """The Projects layer of the Research Graph; raises ``GraphTooLargeError`` past the graph's bounds."""
+    from backend.domain.projects import graph
+
+    return library_query(db, ctx, graph.layer)
+
+
 def create(db: Database, ctx: RequestContext, fields: dict[str, Any], key: RequestKey) -> dict[str, Any]:
     project_id = generate(PROJECT_PREFIX)
     return _keyed(db, ctx, key, lambda scope: projects.create(scope, project_id, fields))

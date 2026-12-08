@@ -83,6 +83,7 @@ describe('route model', () => {
     expect(parseGraphFocus('focus=concept:a1')).toBe('concept:a1')
     expect(parseGraphFocus('focus=bad:1')).toBe('')
     expect(graphFocusHash('concept', 'a1')).toBe('#/graph?focus=concept%3Aa1')
+    expect(graphFocusHash('project', 'RP-1')).toBe('#/graph?focus=project%3ARP-1')
     expect(graphFocusHash('bad', 'a1')).toBe('#/graph')
     expect(parseRoute('#/graph?focus=work:1.2-x').params).toEqual({ focus: 'work:1.2-x' })
   })

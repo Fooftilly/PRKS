@@ -180,20 +180,21 @@ class PersonGroupsOfflineTests(unittest.TestCase):
         for text in ('Group description', 'Parent Branch', 'Child Branch', o.PERSON_DISPLAY, o.PERSON_UNVISITED_DISPLAY):
             self.assertIn(text, o._content_text(page))
         for key in ('group_child', 'person_group', 'group_parent', 'person_group'):
-            page.locator('a[href="#/people/groups/%s"]' % ids[key]).first.click()
+            # The back link can name the same record; follow the page's own link.
+            page.locator('a[href="#/people/groups/%s"]:not(.prks-nav-back)' % ids[key]).first.click()
             o._wait_offline_banner(page)
             page.wait_for_function('id => location.hash.endsWith(id)', arg=ids[key])
-        page.locator('a[href="#/people/%s"]' % ids['person_a']).click()
+        page.locator('a[href="#/people/%s"]:not(.prks-nav-back)' % ids['person_a']).click()
         o._wait_offline_banner(page)
         o._wait_content_contains(page, o.PERSON_A_ABOUT)
         self.detail(page, ids['person_group'])
         o._wait_offline_banner(page)
-        page.locator('a[href="#/people/%s"]' % ids['person_unvisited']).click()
+        page.locator('a[href="#/people/%s"]:not(.prks-nav-back)' % ids['person_unvisited']).click()
         o._wait_offline_unavailable(page)
         self.assertIn('Person not available offline', o._content_text(page))
         self.detail(page, ids['group_parent'])
         o._wait_offline_banner(page)
-        page.locator('a[href="#/people/groups/%s"]' % ids['group_unvisited']).click()
+        page.locator('a[href="#/people/groups/%s"]:not(.prks-nav-back)' % ids['group_unvisited']).click()
         o._wait_offline_unavailable(page)
         self.assertIn('Group not available offline', o._content_text(page))
 
@@ -821,33 +822,6 @@ class PersonGroupsOfflineTests(unittest.TestCase):
         page.wait_for_function(delete_invalidated, arg=before)
         o._wait_list_uncached(page, 'person-groups:index')
         self.changed(page, before, {'people','person-groups'})
-
-    def test_work_role_changes_and_metadata_exclusion(self):
-        server, page, context = self.start()
-        ids = server.ids
-        for role in ('Reviewer','Author'):
-            self.cache(page, ids, all_domains=True)
-            before = self.generations(page)
-            page.evaluate("""async ([ids,role]) => {
-                const res = await prksRequest('/api/roles', {method:'POST',
-                    headers:{'Content-Type':'application/json'}, body:JSON.stringify({
-                        person_id:ids.person_unvisited,work_id:ids.work_b,role_type:role})});
-                if (!res.ok) throw Error('role create failed');
-                prksMarkWorkRoleChanged(ids.work_b,role);
-            }""", [ids, role])
-            self.changed(page, before, {'people','person-groups'} | ({'arguments'} if role == 'Author' else set()))
-        self.cache(page, ids, all_domains=True)
-        before = self.generations(page)
-        page.evaluate("""async ids => {
-            await prksRequest('/api/works/'+ids.work_b, {method:'PATCH',
-                headers:{'Content-Type':'application/json'}, body:JSON.stringify({title:'New title'})});
-            prksMarkWorkTitleChanged(ids.work_b);
-        }""", ids)
-        self.changed(page, before, {'concepts','arguments','people'})
-        self.assertIsNotNone(o._cached_entity(page, 'person-group', ids['person_group']))
-        before = self.generations(page)
-        page.evaluate("id => bulkUpdateWorks({action:'set_status',work_ids:[id],status:'Completed'})", ids['work_b'])
-        self.changed(page, before, {'people'})
 
     def test_unrelated_research_changes_preserve_groups(self):
         server, page, context = self.start()

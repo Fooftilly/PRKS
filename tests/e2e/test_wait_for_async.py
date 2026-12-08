@@ -233,11 +233,10 @@ class WaitForAsyncParityTests(unittest.TestCase):
         self.assertIn("async_wait", profile)
         self.assertGreater(profile["async_wait"], 0.0)
 
-    def test_route_fastpath_still_blocks_external_http_before_network(self):
-        """Both routing modes abort a real off-origin request before the sink sees it."""
+    def test_the_network_guard_fails_every_other_origin(self):
+        """A non-loopback host and another loopback port both fail before any request leaves the browser."""
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         from threading import Thread
-        from unittest import mock
 
         from playwright.sync_api import Error as PlaywrightError
 
@@ -256,20 +255,26 @@ class WaitForAsyncParityTests(unittest.TestCase):
         thread = Thread(target=sink.serve_forever, daemon=True)
         thread.start()
         try:
-            target = "http://127.0.0.1:%d/routing-probe" % sink.server_port
-            for enabled in (False, True):
-                with self.subTest(fastpath=enabled):
-                    page = self.context.new_page()
-                    try:
-                        flag = "1" if enabled else "0"
-                        with mock.patch.dict(os.environ, {"PRKS_E2E_ROUTE_FASTPATH": flag}):
-                            collector = harness.PageCollector(page, "http://127.0.0.1:1")
-                        with self.assertRaises(PlaywrightError):
-                            page.goto(target, timeout=2500)
-                        self.assertEqual(collector.external, [target])
-                    finally:
-                        page.close()
-            self.assertEqual(hits, [], "off-origin requests reached the HTTP sink")
+            own = "http://127.0.0.1:%d" % sink.server_port
+            page = self.context.new_page()
+            try:
+                collector = harness.PageCollector(page, own)
+                page.goto(own + "/own-origin")
+                self.assertEqual(collector.external, [])
+                with self.assertRaisesRegex(PlaywrightError, "ERR_PROXY_CONNECTION_FAILED"):
+                    page.goto("http://192.0.2.1/non-loopback", timeout=5000)
+                self.assertEqual(collector.external, ["http://192.0.2.1/non-loopback"])
+            finally:
+                page.close()
+            page = self.context.new_page()
+            try:
+                other = harness.PageCollector(page, "http://127.0.0.1:1")
+                with self.assertRaises(PlaywrightError):
+                    page.goto(own + "/other-port", timeout=5000)
+                self.assertEqual(other.external, [own + "/other-port"])
+            finally:
+                page.close()
+            self.assertEqual(hits, ["/own-origin"], "no request reaches another loopback port")
         finally:
             sink.shutdown()
             sink.server_close()

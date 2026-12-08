@@ -231,9 +231,16 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         self.pending(page, 0)
         state = self.server_fields(server, work)
         self.assertEqual(state['doi'], {'value': '10.1234/offline', 'revision': 1})
-        cached = page.evaluate(
-            "id => window.createPrksOfflineStore().getEntity('work', id).then(r => r.value.doi)", work)
-        self.assertEqual(cached, '10.1234/offline', 'the acknowledgement reconciled the cached Work')
+        cached = o._cached_entity(page, 'work', work)
+        if cached is None:
+            # The ACK drops a cached Work whose read it cannot order before the
+            # operation (a reconnect refresh); the next read restores it.
+            page.reload()
+            page.wait_for_selector('#sidebar')
+            o._wait_entity_cached(page, 'work', work)
+            cached = o._cached_entity(page, 'work', work)
+        self.assertEqual(cached['value']['doi'], '10.1234/offline',
+                         'the cached Work never keeps the pre-ACK value')
 
     def test_one_save_across_several_fields_is_one_durable_unit(self):
         server, page, context = self.start()
@@ -481,10 +488,13 @@ class OfflineWorkMetadataTests(unittest.TestCase):
     def filter_recently_added(self, page, query):
         """Type into the tab's local filter and return the matching Work ids."""
         page.locator('#prks-folder-library-files-search').fill(query)
-        page.wait_for_timeout(150)
-        return page.evaluate("""() => Array.from(
+        # The filter applies after a debounce; it stores the applied query in
+        # the same turn that it renders.
+        page.wait_for_function(
+            "q => sessionStorage.getItem('prks-folder-library-files-filter') === q", arg=query)
+        return page.evaluate("""() => new Promise(requestAnimationFrame).then(() => Array.from(
             document.querySelectorAll('#prks-folder-library-recently-added [data-work-id]')
-        ).map(el => el.dataset.workId)""")
+        ).map(el => el.dataset.workId))""")
 
     def cached_recently_added_publisher(self, page, work_id):
         result = wait_for_async(

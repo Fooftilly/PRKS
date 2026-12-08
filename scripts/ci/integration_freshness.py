@@ -18,7 +18,9 @@ Otherwise it passes and says that the newer master changes are unrelated.
 Markdown that no code reads never counts. Every doubt fails the status.
 
 Only trusted code runs: the workflow checks out master, and pull request
-files are read as text through the API, never executed.
+files are read as text, never executed. Git fetches the pull request head by
+SHA and lists and reads its files; the API is the fallback when git cannot.
+One GraphQL query lists the open pull requests with their last verdict.
 
 Usage::
 
@@ -47,6 +49,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.ci.docs_only import is_approved_markdown, is_audited_config  # noqa: E402
+from scripts.ci import github_api  # noqa: E402
 from scripts.ci.scheduled_report import ApiError, Client, GitHubClient  # noqa: E402
 from tests.e2e.policy import AFFECTED_RULES  # noqa: E402
 
@@ -318,6 +321,44 @@ class Repo:
         return [line.split()[1].decode("ascii", "replace")
                 for line in out.splitlines() if line.startswith(b"parent ")]
 
+    def pr_changes(self, tip: str, head: str) -> list[dict[str, Any]] | None:
+        """The pull request's changed files from git, shaped like the API's file list.
+
+        GitHub serves every pull request head from this repository, a fork's
+        included, so the head is fetched by SHA. None: git cannot answer, so
+        the caller reads the API.
+        """
+        if not (_SHA.fullmatch(tip) and _SHA.fullmatch(head)):
+            return None
+        if self._git("cat-file", "-e", f"{head}^{{commit}}") is None:
+            self._git("fetch", "--no-tags", "--quiet", "origin", head)
+        out = self._git("merge-base", tip, head)
+        base = out.decode("ascii", "replace").strip() if out is not None else ""
+        if not _SHA.fullmatch(base):
+            return None
+        out = self._git("diff", "--name-status", "-M", "-z", base, head, "--")
+        if out is None:
+            return None
+        parts = [os.fsdecode(part) for part in out.split(b"\0") if part]
+        changes: list[dict[str, Any]] = []
+        index = 0
+        while index < len(parts):
+            code = parts[index]
+            if code.startswith(("R", "C")) and index + 2 < len(parts):
+                old, new = parts[index + 1], parts[index + 2]
+                entry: dict[str, Any] = {"filename": new, "status": "renamed" if code[0] == "R" else "copied"}
+                if code[0] == "R":
+                    entry["previous_filename"] = old
+                changes.append(entry)
+                index += 3
+            elif code[:1] in "AMDT" and index + 1 < len(parts):
+                status = {"A": "added", "D": "removed"}.get(code[0], "modified")
+                changes.append({"filename": parts[index + 1], "status": status})
+                index += 2
+            else:
+                return None
+        return changes
+
     def master_commit(self, prefix: str, tip: str) -> str | None:
         """The master commit that ``prefix`` abbreviates, if exactly one does."""
         out = self._git("rev-parse", "--verify", "--quiet", f"{prefix}^{{commit}}")
@@ -340,6 +381,8 @@ def pr_files(client: Client, number: int) -> list[dict[str, Any]] | None:
 def pr_text(client: Client, path: str, sha: str) -> str:
     try:
         body = client.request("GET", f"contents/{path}?ref={sha}") or {}
+    except github_api.RateLimited:
+        raise
     except ApiError as error:
         raise Unreadable(f"{path} ({error.status})") from error
     if body.get("encoding") != "base64":
@@ -376,8 +419,13 @@ def evaluate(client: Client, repo: Repo, pr: dict[str, Any], base: str, tip: str
     intervening = repo.changed(base, tip)
     if intervening is None:
         return Verdict("error", f"Cannot diff master {base[:12]}..{tip[:12]}; update branch")
-    listed = pr_files(client, int(pr["number"]))
+    listed = repo.pr_changes(tip, head)
+    local = listed is not None
     if listed is None:
+        listed = pr_files(client, int(pr["number"]))
+    if listed is None:
+        return Verdict("failure", "Update branch: too many changed files to compare")
+    if local and len(listed) > MAX_PR_FILES:
         return Verdict("failure", "Update branch: too many changed files to compare")
     ours: set[str] = set()
     kept: set[str] = set()
@@ -394,7 +442,8 @@ def evaluate(client: Client, repo: Repo, pr: dict[str, Any], base: str, tip: str
     # A path that one side removed still names a dependency of the other side.
     present = tree | ours | set(intervening)
     return judge(intervening, ours,
-                 lambda path: pr_text(client, path, head) if path in kept else None,
+                 lambda path: (repo.read(head, path) if local else pr_text(client, path, head))
+                 if path in kept else None,
                  lambda path: repo.read(tip, path) if path in tree else None,
                  present.__contains__)
 
@@ -431,6 +480,10 @@ def publish(client: Client, pr: dict[str, Any], verdict: Verdict, stamp: str, ru
     client.request("POST", f"statuses/{head}", body)
 
 
+# Sweeps over the heads skipped as unchanged while master moves under them.
+SWEEPS = 3
+
+
 def master_tip(client: Client) -> str:
     sha = (client.request("GET", f"branches/{BRANCH}") or {}).get("commit", {}).get("sha", "")
     if not isinstance(sha, str) or not _SHA.fullmatch(sha):
@@ -446,49 +499,192 @@ def check(client: Client, repo: Repo, numbers: list[int] | None, run_url: str, *
     on. A head that already has a verdict for the same tested base, master
     tip and classifier revision is skipped.
     """
+    lasts: dict[int, dict[str, Any] | None] = {}
     if numbers is None:
-        prs = []
-        for page in range(1, 11):
-            batch = client.request("GET", f"pulls?state=open&base={BRANCH}&per_page=100&page={page}") or []
-            prs += batch
-            if len(batch) < 100:
-                break
+        listing = open_pulls_graphql(client)
+        if listing is not None:
+            prs, lasts = listing
+        else:
+            prs = []
+            for page in range(1, 11):
+                batch = client.request("GET", f"pulls?state=open&base={BRANCH}&per_page=100&page={page}") or []
+                prs += batch
+                if len(batch) < 100:
+                    break
     else:
         prs = [client.request("GET", f"pulls/{number}") for number in numbers]
     revision = repo.revision()
     errors = 0
-    for pr in prs:
-        if not pr or pr.get("state") != "open" or (pr.get("base") or {}).get("ref") != BRANCH:
-            continue
-        verdict: Verdict | None = Verdict("error", "Master kept moving during the check")
-        stamp = _stamp("", "", "")
-        for _ in range(3):
+    # Master's tip, read once and again only after an evaluation, which takes time.
+    known_tip: str | None = None
+    pending = [pr for pr in prs
+               if pr and pr.get("state") == "open" and (pr.get("base") or {}).get("ref") == BRANCH]
+    settled: set[int] = set()
+    try:
+        for sweep in range(SWEEPS):
+            # Heads skipped as unchanged, by the tip they were compared with.
+            skipped: list[tuple[dict[str, Any], str]] = []
+            for pr in pending:
+                verdict, stamp, known_tip = _check_one(client, repo, pr, lasts, tested, revision, known_tip)
+                if verdict is None:
+                    print(f"#{pr['number']}: unchanged since the last verdict")
+                    skipped.append((pr, str(known_tip)))
+                    continue
+                errors += _publish(client, pr, verdict, stamp, run_url, dry_run)
+                settled.add(int(pr["number"]))
+            if not skipped:
+                break
             try:
-                tip = master_tip(client)
-                last = last_status(client, str(pr["head"]["sha"]))
-                repo.refresh(tip)
-                base = tested_base(repo, pr, (tested or {}).get(int(pr["number"])), last, tip)
-                stamp = _stamp(base, tip, revision)
-                if unchanged(last, stamp):
-                    verdict = None
-                    break
-                current = evaluate(client, repo, pr, base, tip)
-                settled = master_tip(client) == tip
-            except (ApiError, KeyError, RuntimeError, TypeError, ValueError) as error:
-                verdict = Verdict("error", f"Freshness check failed: {type(error).__name__}")
+                known_tip = master_tip(client)
+            except github_api.RateLimited:
+                raise
+            except (ApiError, RuntimeError) as error:
+                pending, failure = [pr for pr, _ in skipped], f"Freshness check failed: {type(error).__name__}"
+            else:
+                settled.update(int(pr["number"]) for pr, tip in skipped if tip == known_tip)
+                pending = [pr for pr, tip in skipped if tip != known_tip]
+                failure = "Master kept moving during the check" if sweep == SWEEPS - 1 else ""
+            if failure:
+                # A skip that the live tip no longer confirms never stays green.
+                for pr in pending:
+                    errors += _publish(client, pr, Verdict("error", failure), _stamp("", "", ""), run_url, dry_run)
+                    settled.add(int(pr["number"]))
                 break
-            if settled:
-                verdict = current
+            if not pending:
                 break
-        if verdict is None:
-            print(f"#{pr['number']}: unchanged since the last verdict")
-            continue
-        try:
-            publish(client, pr, verdict, stamp, run_url, dry_run)
-        except ApiError as error:
-            print(f"#{pr.get('number')}: status not written: {error}", file=sys.stderr)
-            errors += 1
+    except github_api.RateLimited as error:
+        # No write goes out with a rate-limited token: the next run judges these heads.
+        left = sorted({int(pr["number"]) for pr in prs if pr} - settled)
+        print(f"Stopped: {error} Not judged against the live master: "
+              + (", ".join(f"#{n}" for n in left) or "none"), file=sys.stderr)
+        raise
     return errors
+
+
+def _check_one(client: Client, repo: Repo, pr: dict[str, Any], lasts: dict[int, dict[str, Any] | None],
+               tested: dict[int, str] | None, revision: str,
+               known_tip: str | None) -> tuple[Verdict | None, str, str | None]:
+    """The pull request's verdict (None: unchanged), its stamp, and master's tip as last read."""
+    verdict = Verdict("error", "Master kept moving during the check")
+    stamp = _stamp("", "", "")
+    for _ in range(3):
+        try:
+            tip = known_tip or master_tip(client)
+            known_tip = tip
+            number = int(pr["number"])
+            last = lasts[number] if number in lasts else last_status(client, str(pr["head"]["sha"]))
+            repo.refresh(tip)
+            base = tested_base(repo, pr, (tested or {}).get(number), last, tip)
+            stamp = _stamp(base, tip, revision)
+            if unchanged(last, stamp):
+                return None, stamp, tip
+            current = evaluate(client, repo, pr, base, tip)
+            known_tip = master_tip(client)
+        except github_api.RateLimited:
+            raise
+        except (ApiError, KeyError, RuntimeError, TypeError, ValueError) as error:
+            return Verdict("error", f"Freshness check failed: {type(error).__name__}"), stamp, None
+        if known_tip == tip:
+            return current, stamp, known_tip
+    return verdict, stamp, known_tip
+
+
+def _publish(client: Client, pr: dict[str, Any], verdict: Verdict, stamp: str, run_url: str,
+             dry_run: bool) -> int:
+    try:
+        publish(client, pr, verdict, stamp, run_url, dry_run)
+    except github_api.RateLimited:
+        raise
+    except ApiError as error:
+        print(f"#{pr.get('number')}: status not written: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+OPEN_PULLS_QUERY = """
+query($owner: String!, $name: String!, $base: String!, $context: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: OPEN, baseRefName: $base, first: 50, after: $after) {
+      totalCount
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number
+        baseRefName
+        baseRefOid
+        headRefOid
+        commits(last: 1) { nodes { commit { oid status { context(name: $context) { state description } } } } }
+      }
+    }
+  }
+}
+"""
+
+
+def open_pulls_graphql(client: Client) -> tuple[list[dict[str, Any]], dict[int, dict[str, Any] | None]] | None:
+    """Every open pull request to master and its head's last verdict, in one query per 50.
+
+    Shaped like the REST answers. None when the client has no GraphQL or the
+    answer is incomplete or malformed: the caller then reads the REST API.
+    """
+    graphql = getattr(client, "graphql", None)
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    if graphql is None or "/" not in repo:
+        return None
+    owner, name = repo.split("/", 1)
+    prs: list[dict[str, Any]] = []
+    lasts: dict[int, dict[str, Any] | None] = {}
+    cursor = None
+    total = None
+    for _ in range(20):
+        try:
+            data = graphql(OPEN_PULLS_QUERY, {"owner": owner, "name": name, "base": BRANCH, "context": CONTEXT,
+                                              "after": cursor})
+            page = data["repository"]["pullRequests"]
+            total = page["totalCount"]
+            nodes = page["nodes"]
+            info = page["pageInfo"]
+        except github_api.RateLimited as error:
+            # A spent GraphQL quota leaves REST free; any other limit asks the client to stop.
+            if error.kind == "primary-rate-limit" and error.resource == "graphql":
+                return None
+            raise
+        except (ApiError, KeyError, TypeError):
+            return None
+        if not isinstance(nodes, list) or type(total) is not int:
+            return None
+        for node in nodes:
+            pr, last = _graphql_pull(node)
+            if pr is None:
+                return None
+            prs.append(pr)
+            lasts[int(pr["number"])] = last
+        if not isinstance(info, dict) or not info.get("hasNextPage"):
+            break
+        cursor = info.get("endCursor")
+        if not isinstance(cursor, str):
+            return None
+    else:
+        return None
+    return (prs, lasts) if len(prs) == total else None
+
+
+def _graphql_pull(node: Any) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    try:
+        number, base_ref = node["number"], node["baseRefName"]
+        base_sha, head_sha = node["baseRefOid"], node["headRefOid"]
+        commits = node["commits"]["nodes"]
+    except (KeyError, TypeError):
+        return None, None
+    if type(number) is not int or not all(isinstance(v, str) for v in (base_ref, base_sha, head_sha)):
+        return None, None
+    pr = {"number": number, "state": "open", "base": {"ref": base_ref, "sha": base_sha}, "head": {"sha": head_sha}}
+    last = None
+    commit = (commits[0] or {}).get("commit") if isinstance(commits, list) and commits else None
+    if isinstance(commit, dict) and commit.get("oid") == head_sha:
+        context = (commit.get("status") or {}).get("context")
+        if isinstance(context, dict) and isinstance(context.get("state"), str):
+            last = {"state": context["state"].lower(), "description": str(context.get("description") or "")}
+    return pr, last
 
 
 def event_merge() -> dict[int, str]:
@@ -512,13 +708,18 @@ def main(argv: list[str] | None = None) -> int:
     target.add_argument("--all", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
-    client = GitHubClient(os.environ["GITHUB_TOKEN"], os.environ["GITHUB_REPOSITORY"])
+    client = GitHubClient(os.environ["GITHUB_TOKEN"], os.environ["GITHUB_REPOSITORY"],
+                          os.environ.get("GITHUB_API_URL") or "https://api.github.com")
     run_url = ""
     if os.environ.get("GITHUB_RUN_ID"):
         run_url = (f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/"
                    f"{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}")
     numbers = None if args.all else [args.pr]
-    return 1 if check(client, Repo(Path.cwd()), numbers, run_url, dry_run=args.dry_run, tested=event_merge()) else 0
+    try:
+        failed = check(client, Repo(Path.cwd()), numbers, run_url, dry_run=args.dry_run, tested=event_merge())
+    finally:
+        github_api.emit_usage(client.usage, "integration_freshness")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
