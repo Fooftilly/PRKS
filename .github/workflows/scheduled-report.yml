@@ -79,6 +79,7 @@ jobs:
       contents: read
       issues: write # edit the standing report comment, post a notice for what is new
       actions: read # list runs, jobs and artifacts, download advisory summaries
+      checks: read # read the timing record annotations of master test jobs
     steps:
       - name: Checkout PRKS
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
