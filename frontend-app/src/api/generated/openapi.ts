@@ -143,6 +143,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{asset_id}/pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        /** The document and the page labels of a PDF file */
+        get: operations["readAssetPages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/backups/download": {
         parameters: {
             query?: never;
@@ -2818,6 +2837,23 @@ export interface components {
              * @description The whole target list, in order.
              */
             targets: components["schemas"]["TargetInput"][];
+        };
+        /** @description ``GET /api/assets/{id}/pages``: what a capture on the file names and checks its pages against. */
+        AssetPages: {
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * Document Version
+             * @description Names the document the file holds now; a capture sends it back as `base_document_version`.
+             */
+            document_version: string;
+            /** Page Count */
+            page_count: number;
+            /**
+             * Page Labels
+             * @description The label each page shows now, by page index.
+             */
+            page_labels: string[];
         };
         AssignedTag: {
             /** Relation Revision */
@@ -8185,6 +8221,7 @@ export type ArgumentSourcesRequest = components['schemas']['ArgumentSourcesReque
 export type ArgumentState = components['schemas']['ArgumentState'];
 export type ArgumentTarget = components['schemas']['ArgumentTarget'];
 export type ArgumentTargetsRequest = components['schemas']['ArgumentTargetsRequest'];
+export type AssetPages = components['schemas']['AssetPages'];
 export type AssignedTag = components['schemas']['AssignedTag'];
 export type BackupFailed = components['schemas']['BackupFailed'];
 export type BackupProgressLine = components['schemas']['BackupProgressLine'];
@@ -9067,6 +9104,49 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    readAssetPages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the file holds now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetPages"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such file. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The file cannot be read as a PDF (`source_unreadable`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
         };
     };
     downloadBackup: {

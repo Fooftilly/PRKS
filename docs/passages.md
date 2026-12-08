@@ -95,7 +95,10 @@ A capture is refused when:
 | The page labels changed at each of three reads during the capture | `source_changed` (409) |
 
 The request MUST send `base_document_version`: the `document_version` that
-`GET /api/works/{work_id}/page-labels` named when the selection was made.
+`GET /api/assets/{asset_id}/pages` named when the selection was made. That
+read answers for each PDF file of a Work, with the page count and the label
+of each page. `GET /api/works/{work_id}/page-labels` names the same value
+for the Work's primary PDF only.
 The server compares it with the Asset's document and does not store it. A
 replacement between the selection and the capture refuses the capture, so
 a quote is never stored on a document it was not selected from.

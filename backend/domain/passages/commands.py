@@ -77,6 +77,22 @@ def detail(db: Database, ctx: RequestContext, storage: StorageBackend,
     return None if item is None else _with_current_labels(db, ctx, storage, [item])[0]
 
 
+def pages(db: Database, ctx: RequestContext, storage: StorageBackend,
+          asset_id: Optional[str]) -> Optional[dict[str, Any]]:
+    """What a capture on the file reads first; None when the Asset is absent."""
+    aid = _id(asset_id)
+    if not passages.usable(aid) or library_query(db, ctx, lambda scope: page_labels.pages_version(scope, aid)) is None:
+        return None
+    try:
+        seen = page_labels.of_asset(db, ctx, storage, aid)
+    except StorageObjectError:
+        seen = None
+    if seen is None:
+        raise passages.refuse(passages.SOURCE_UNREADABLE)
+    return {"asset_id": aid, "document_version": seen.version[1], "page_count": seen.page_count,
+            "page_labels": seen.labels}
+
+
 def create(db: Database, ctx: RequestContext, storage: StorageBackend, body: dict[str, Any],
            key: RequestKey) -> dict[str, Any]:
     from backend.domain import request_outcomes

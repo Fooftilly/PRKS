@@ -117,6 +117,15 @@ class CaptureTests(PassageTestCase):
         self.assertEqual(self.ok("GET", f"/api/works/{work_id}/passages"), [made])
         self.assertIsNone(self.row(work_id), "a capture stores no label row")
 
+    def test_a_file_names_its_document_and_the_label_of_each_page(self) -> None:
+        work_id, asset_id = self.book()
+        self.assertEqual(self.ok("GET", f"/api/assets/{asset_id}/pages"), {
+            "asset_id": asset_id, "document_version": self.read_labels(work_id)["document_version"],
+            "page_count": 7, "page_labels": ["i", "ii", "iii", "1", "2", "3", "4"]})
+        self.refused(404, "not_found", "GET", "/api/assets/AS-" + "0" * 32 + "/pages")
+        with mock.patch.object(page_label_commands, "_native", side_effect=StorageObjectError("gone")):
+            self.refused(409, "source_unreadable", "GET", f"/api/assets/{self.asset(self.add(pdf(1), 'b.pdf'))['id']}/pages")
+
     def test_passages_of_a_work_are_listed_by_file_and_page(self) -> None:
         work_id, asset_id = self.book()
         late, early = self.capture(asset_id, 5), self.capture(asset_id, 0, capture_method="transcription")
@@ -454,6 +463,21 @@ class SourceChangeTests(PassageTestCase):
         self.assertEqual((self.source(after), after["source_state"], after["current_page_label_start"]),
                          (self.source(made), "current", "1"))
         self.assertEqual([item["id"] for item in self.ok("GET", f"/api/works/{target}/passages")], [made["id"]])
+
+    def test_a_file_that_a_merge_moved_names_its_document_for_a_correction(self) -> None:
+        source, asset_id = self.book()
+        target = self.add(pdf(2), "other.pdf")
+        made = self.capture(asset_id)
+        preview = work_commands.merge_preview(self.db, self.ctx, source, target)
+        work_commands.merge_works(self.db, self.ctx, source, target, preview["plan_token"],
+                                  {name: "target" for name in preview["choices"]},
+                                  test_key("POST /api/works/{work_id}/merge"))
+        pages = self.ok("GET", f"/api/assets/{asset_id}/pages")
+        self.assertNotEqual(pages["document_version"], self.read_labels(target)["document_version"])
+        again = self.ok("POST", "/api/passages", {
+            **self.body(asset_id, corrects_passage_id=made["id"]),
+            "base_document_version": pages["document_version"]}, 201)
+        self.assertEqual((again["work_id"], again["corrects_passage_id"]), (target, made["id"]))
 
     def test_deleting_the_work_deletes_its_passages(self) -> None:
         work_id, asset_id = self.book()

@@ -68,6 +68,16 @@ class Passage(BaseModel):
     updated_at: str
 
 
+class AssetPages(BaseModel):
+    """``GET /api/assets/{id}/pages``: what a capture on the file names and checks its pages against."""
+
+    asset_id: str
+    document_version: str = Field(..., description="Names the document the file holds now; a capture sends it "
+                                                   "back as `base_document_version`.")
+    page_count: int = Field(..., ge=1)
+    page_labels: list[str] = Field(..., description="The label each page shows now, by page index.")
+
+
 class PassageCreateRequest(BaseModel):
     """``POST /api/passages``. The Work, the Version, the source hash and the page labels come from the server."""
 

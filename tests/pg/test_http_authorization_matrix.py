@@ -97,6 +97,7 @@ ROWS: tuple[Row, ...] = (
         {"base_revision": 0, "base_document_version": "{document}", "ranges": []},
         allowed=(409,)),
     Row("passages", READ, "GET", "/api/works/{work}/passages"),
+    Row("passages", READ, "GET", "/api/assets/{asset}/pages"),
     Row("passages", EDIT, "POST", "/api/passages",
         {"asset_id": "{asset}", "base_document_version": "{document}", "page_index_start": 0, "page_index_end": 0, "quote": "Matrix quote {unique}",
          "geometry": [{"page_index": 0, "rects": [[10, 10, 90, 20]]}], "capture_method": "pdf_text"}),

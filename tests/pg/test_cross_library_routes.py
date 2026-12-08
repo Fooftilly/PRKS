@@ -436,6 +436,7 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "DELETE /api/projects/{project_id}/links/{link_id}": Case(
         path={"project_id": "@link.project", "link_id": "@link"}),
     "GET /api/works/{work_id}/passages": Case(path={"work_id": "@passage.work"}, shows="@passage"),
+    "GET /api/assets/{asset_id}/pages": Case(path={"asset_id": "@pdfwork.asset"}),
     "GET /api/passages/{passage_id}": Case(path={"passage_id": "@passage"}),
     "PATCH /api/passages/{passage_id}": Case(path={"passage_id": "@passage"},
                                              body={"base_revision": 0, "title": "Edited"}),
@@ -659,6 +660,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/arguments/{argument_id}": {"path.argument_id": (404, "Argument not found.")},
     "GET /api/arguments/{argument_id}/sync-state": {"path.argument_id": (404, "Argument not found")},
     "GET /api/assets/{asset_id}/content": {"path.asset_id": (404, "PDF not found")},
+    "GET /api/assets/{asset_id}/pages": {"path.asset_id": (404, "not_found")},
     "GET /api/backups/download": {"query.token": (404, "Backup is not available.")},
     "GET /api/bibtex/{work_id}": {"path.work_id": (200, None)},
     "GET /api/citation-styles/{style_id}": {"path.style_id": (404, "Citation style not found.")},

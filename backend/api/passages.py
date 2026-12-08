@@ -1,6 +1,7 @@
 """Passages HTTP controller (#50).
 
 ``/api/works/{work_id}/passages`` (the Passages on a Work's files),
+``/api/assets/{asset_id}/pages`` (the document a capture names),
 ``/api/passages`` (capture) and ``/api/passages/{id}`` (read, edit the
 title, delete). The wire shapes are ``backend/api_contract/passages.py``; a
 ``PassageError`` is its own status with the common envelope. A capture is
@@ -21,7 +22,7 @@ from backend.api.common import objects
 from backend.api_contract.boundary import dump_response, parse_request
 from backend.api_contract.errors import research_error_envelope
 from backend.api_contract.operation import Operation, body, error, ok
-from backend.api_contract.passages import Passage, PassageCreateRequest, PassageDeleted, PassageUpdateRequest
+from backend.api_contract.passages import AssetPages, Passage, PassageCreateRequest, PassageDeleted, PassageUpdateRequest
 from backend.domain.passages.rules import PassageError
 from backend.web.http import Request, Response, json_response
 from backend.web.routing import Outcome, route
@@ -63,6 +64,18 @@ def detail(req: Request) -> Response:
     if item is None:
         return _missing(req, "Passage not found.")
     return json_response(req, 200, dump_response(Passage, item))
+
+
+def pages(req: Request) -> Response:
+    from backend.domain.passages import commands
+
+    try:
+        found = commands.pages(*req.actor, objects(req), _param(req, "asset_id"))
+    except PassageError as e:
+        return _refused(req, e)
+    if found is None:
+        return _missing(req, "File not found.")
+    return json_response(req, 200, dump_response(AssetPages, found))
 
 
 def create(req: Request) -> Response:
@@ -111,6 +124,10 @@ ROUTES = (
     route("GET", "/api/works/{work_id}/passages", of_work, contract=Operation(
         "listWorkPassages", "The Passages on a Work's files", _TAG,
         {200: ok(list[Passage], "By file, then by first page."), 404: error("No such Work.")})),
+    route("GET", "/api/assets/{asset_id}/pages", pages, contract=Operation(
+        "readAssetPages", "The document and the page labels of a PDF file", _TAG,
+        {200: ok(AssetPages, "What the file holds now."), 404: error("No such file."),
+         409: error("The file cannot be read as a PDF (`source_unreadable`).")})),
     route("POST", "/api/passages", create, outcome=Outcome.KEYED, contract=Operation(
         "createPassage", "Capture a Passage on a PDF file", _TAG,
         {201: ok(Passage, "Captured."),

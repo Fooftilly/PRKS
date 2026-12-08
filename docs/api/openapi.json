@@ -1080,6 +1080,71 @@
         ]
       }
     },
+    "/api/assets/{asset_id}/pages": {
+      "parameters": [
+        {
+          "name": "asset_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "readAssetPages",
+        "summary": "The document and the page labels of a PDF file",
+        "tags": [
+          "Passages"
+        ],
+        "responses": {
+          "200": {
+            "description": "What the file holds now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetPages"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No such file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The file cannot be read as a PDF (`source_unreadable`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/backups/download": {
       "get": {
         "operationId": "downloadBackup",
@@ -15338,6 +15403,40 @@
         },
         "required": [
           "targets"
+        ],
+        "type": "object"
+      },
+      "AssetPages": {
+        "description": "``GET /api/assets/{id}/pages``: what a capture on the file names and checks its pages against.",
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "document_version": {
+            "description": "Names the document the file holds now; a capture sends it back as `base_document_version`.",
+            "title": "Document Version",
+            "type": "string"
+          },
+          "page_count": {
+            "minimum": 1,
+            "title": "Page Count",
+            "type": "integer"
+          },
+          "page_labels": {
+            "description": "The label each page shows now, by page index.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Page Labels",
+            "type": "array"
+          }
+        },
+        "required": [
+          "asset_id",
+          "document_version",
+          "page_count",
+          "page_labels"
         ],
         "type": "object"
       },
