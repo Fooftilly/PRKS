@@ -21,6 +21,7 @@ from backend.domain.identity.request_context import RequestContext
 from backend.domain.page_labels import commands as page_labels
 from backend.domain.passages import passages, rules
 from backend.domain.request_outcomes import RequestKey
+from backend.pdf.pdf_page_labels import PageLabelsUnavailable
 from backend.storage.objects import StorageBackend, StorageObjectError
 
 T = TypeVar("T")
@@ -49,17 +50,15 @@ def _with_current_labels(db: Database, ctx: RequestContext, storage: StorageBack
         if current and asset_id not in shown:
             try:
                 shown[asset_id] = page_labels.of_asset(db, ctx, storage, asset_id)
-            except StorageObjectError:
+            except (StorageObjectError, PageLabelsUnavailable):
                 # The stored Passage is still true; only the derived labels are unknown.
                 shown[asset_id] = None
         pages = shown[asset_id] if current else None
         if pages is not None and pages.version[0] != str(item["source_sha256"]):
             # The file was replaced after the Passage was read.
             item["source_state"], pages = "replaced", None
-        labels = [] if pages is None else pages.labels
         for edge in ("start", "end"):
-            index = item["page_index_" + edge]
-            item["current_page_label_" + edge] = labels[index] if index < len(labels) else ""
+            item["current_page_label_" + edge] = "" if pages is None else pages.label(item["page_index_" + edge])
     return rows
 
 
@@ -81,17 +80,23 @@ def pages(db: Database, ctx: RequestContext, storage: StorageBackend,
           asset_id: Optional[str]) -> Optional[dict[str, Any]]:
     """What a capture on the file reads first; None when the Asset is absent."""
     aid = _id(asset_id)
-    if not passages.usable(aid) or library_query(db, ctx, lambda scope: page_labels.pages_version(scope, aid)) is None:
+
+    def held() -> bool:
+        return library_query(db, ctx, lambda scope: page_labels.pages_version(scope, aid)) is not None
+
+    if not passages.usable(aid) or not held():
         return None
     try:
         seen = page_labels.of_asset(db, ctx, storage, aid)
     except StorageObjectError:
         seen = None
     if seen is None:
+        # The read answers None for a deleted Asset too.
+        if not held():
+            return None
         raise passages.refuse(passages.SOURCE_UNREADABLE)
-    listed = sum(map(len, seen.labels)) <= rules.LISTED_LABEL_CHARS_MAX
     return {"asset_id": aid, "document_version": seen.version[1], "page_count": seen.page_count,
-            "page_labels": seen.labels if listed else []}
+            "page_labels": seen.listed(rules.LISTED_LABEL_CHARS_MAX) or []}
 
 
 def create(db: Database, ctx: RequestContext, storage: StorageBackend, body: dict[str, Any],
@@ -109,7 +114,7 @@ def create(db: Database, ctx: RequestContext, storage: StorageBackend, body: dic
             seen = None
 
         def run(scope: LibraryScope, seen: Optional[page_labels.AssetPages] = seen) -> dict[str, Any]:
-            pages, version = (None, None) if seen is None else ((seen.page_count, seen.labels), seen.version)
+            pages, version = (None, None) if seen is None else ((seen.page_count, seen.label), seen.version)
             item = passages.create(scope, passage_id, body, pages, version,
                                    lambda scope: page_labels.pages_version(scope, asset_id))
             # At capture the pages show the labels captured.

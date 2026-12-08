@@ -125,10 +125,17 @@ class AssetPages:
     """One Asset's pages as one read saw them."""
 
     page_count: int
-    #: The label each page shows, by page index.
-    labels: list[str]
+    #: The mapping in force. A label is made only when asked for: a whole document's can be too long to hold.
+    ranges: rules.Ranges
     #: What :func:`pages_version` answers while the document and its mapping are these.
     version: tuple[str, str, int]
+
+    def label(self, page: int) -> str:
+        return rules.label(self.ranges, page) if 0 <= page < self.page_count else ""
+
+    def listed(self, chars: int) -> Optional[list[str]]:
+        """The label of each page; None when they together pass ``chars`` characters."""
+        return rules.listed(self.ranges, self.page_count, chars)
 
 
 def _version(asset: store.Asset, labels: Optional[store.Labels]) -> tuple[str, str, int]:
@@ -166,8 +173,7 @@ def of_asset(db: Database, ctx: RequestContext, storage: StorageBackend, asset_i
         answer = _answer(asset, labels, native)
         if answer["page_count"] is None:
             return None
-        return AssetPages(answer["page_count"], rules.labels(rules.parse(answer["ranges"]), answer["page_count"]),
-                          _version(asset, labels))
+        return AssetPages(answer["page_count"], rules.parse(answer["ranges"]), _version(asset, labels))
     raise AssertionError("unreachable")  # pragma: no cover
 
 
