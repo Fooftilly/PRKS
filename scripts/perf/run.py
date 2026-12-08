@@ -508,6 +508,7 @@ def ab(baseline_tree: Path, candidate_tree: Path, *, tier: str, rounds: int, rep
         print(text, file=sys.stderr)
         return 2
     sides: dict[str, dict[str, list[float]]] = {"baseline": {}, "candidate": {}}
+    workloads: dict[str, set[str]] = {"baseline": set(), "candidate": set()}
     failures = []
     for index in range(rounds):
         for side, tree in (("baseline", baseline_tree), ("candidate", candidate_tree)):
@@ -521,8 +522,20 @@ def ab(baseline_tree: Path, candidate_tree: Path, *, tier: str, rounds: int, rep
                 continue
             data = json.loads(out.read_text(encoding="utf-8"))
             failures += data["failures"]
+            try:
+                workloads[side].add(workload_of(data, tier))
+            except (KeyError, TypeError):
+                workloads[side].add("unknown")
             for name, stat in data["metrics"].items():
                 sides[side].setdefault(name, []).append(stat["median"])
+    measured = workloads["baseline"] | workloads["candidate"]
+    if len(measured) > 1 or "unknown" in measured:
+        text = ("## Same-runner A/B\n\nRefused: the sides measured different workloads (protocol, fixture or "
+                "configuration): baseline " + ", ".join(sorted(workloads["baseline"])) + ", candidate "
+                + ", ".join(sorted(workloads["candidate"])) + ".\n")
+        (output / "ab.md").write_text(text, encoding="utf-8")
+        print(text, file=sys.stderr)
+        return 2
     rows = ["## Same-runner A/B", "", f"{rounds} alternating rounds of tier {tier}.", "",
             "| Metric | Baseline | Candidate | Verdict |", "|---|---:|---:|---|"]
     regressed = 0

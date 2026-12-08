@@ -406,6 +406,28 @@ class ABTests(unittest.TestCase):
             self.assertIn("requirements.txt", Path(tmp, "ab.md").read_text())
 
 
+    def test_sides_with_different_workloads_are_refused(self):
+        from unittest import mock
+
+        from scripts.perf import run
+
+        older = {key: value for key, value in _result(BASE).items() if key != "protocol"}
+        with tempfile.TemporaryDirectory() as tmp:
+            base, cand = self._trees(tmp, "a==1\n")
+
+            def fake(command, *, cwd, env, check):
+                Path(command[command.index("--output") + 1]).write_text(
+                    json.dumps(older if cwd == base else _result(BASE)))
+                return mock.Mock(returncode=0)
+
+            with mock.patch.object(run.subprocess, "run", side_effect=fake), \
+                    mock.patch.object(run, "_git", return_value="0" * 40):
+                status = run.ab(base, cand, tier="small", rounds=2, repetitions=3, output=Path(tmp))
+            self.assertEqual(status, 2)
+            self.assertIn("different workloads", Path(tmp, "ab.md").read_text())
+            self.assertFalse(Path(tmp, "ab.json").exists())
+
+
 class WorkloadTests(unittest.TestCase):
     def test_accept_refuses_one_tier_with_two_fixture_shapes(self):
         from scripts.perf import run
