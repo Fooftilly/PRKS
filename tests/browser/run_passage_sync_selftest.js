@@ -168,6 +168,59 @@ async function aCaptureWaitsForWhatItNames() {
     assert.deepEqual(from.depends_on, [made.op_id], "and after the annotation it was made from");
 }
 
+/* ---- a capture from a text selection ---- */
+
+const SOURCE = { asset_id: ASSET, document_version: "0123456789abcdef", page_count: 4, page_labels: ["i", "ii", "1", "2"] };
+
+async function aSelectionBecomesACapture() {
+    const made = globalThis.prksPassageCaptureFromSelection(WORK, SOURCE, {
+        text: ["end of one page", "start of the next"],
+        pages: [{ pageIndex: 2, rects: [[20, 30, 5, 40], [10, 20, 110, 32]] }, { pageIndex: 1, rects: [[1, 2, 3, 4]] }],
+    });
+    assert.deepEqual(made, {
+        work_id: WORK, asset_id: ASSET, base_document_version: "0123456789abcdef",
+        page_index_start: 1, page_index_end: 2, quote: "end of one page start of the next",
+        geometry: [{ page_index: 1, rects: [[1, 2, 3, 4]] },
+            { page_index: 2, rects: [[5, 30, 20, 40], [10, 20, 110, 32]] }],
+        capture_method: "pdf_text", page_label_start: "ii", page_label_end: "1",
+    });
+    const store = newStore();
+    const op = await store.createPassage(made);
+    assert.deepEqual(op.local_context, { work_id: WORK, page_label_start: "ii", page_label_end: "1" });
+}
+
+async function aSelectionWithoutTextOrPlaceIsNoCapture() {
+    const from = selection => globalThis.prksPassageCaptureFromSelection(WORK, SOURCE, selection);
+    assert.equal(from({ text: ["  ", ""], pages: [{ pageIndex: 0, rects: [[1, 2, 3, 4]] }] }), null);
+    assert.equal(from({ text: ["words"], pages: [] }), null);
+    assert.equal(from({ text: ["words"], pages: [{ pageIndex: 0, rects: [] }] }), null);
+    assert.equal(from({ text: ["words"], pages: [{ pageIndex: 4, rects: [[1, 2, 3, 4]] }] }), null,
+        "a page the document does not have");
+    assert.equal(from(null), null);
+    assert.equal(globalThis.prksPassageCaptureFromSelection(WORK, null,
+        { text: ["words"], pages: [{ pageIndex: 0, rects: [[1, 2, 3, 4]] }] }), null);
+    const unlabelled = globalThis.prksPassageCaptureFromSelection(WORK,
+        Object.assign({}, SOURCE, { page_labels: [] }),
+        { text: ["words"], pages: [{ pageIndex: 3, rects: [[1, 2, 3, 4]] }] });
+    assert.equal(unlabelled.page_label_start, "");
+}
+
+async function theDocumentOfAFileIsReadThroughTheCache() {
+    const calls = [];
+    const before = globalThis.prksOfflineReadEntity;
+    globalThis.prksOfflineReadEntity = (kind, id, path, options) => { calls.push([kind, id, path]); return options.validate; };
+    try {
+        const validate = globalThis.prksReadAssetPages(ASSET);
+        assert.deepEqual(calls, [["asset-pages", ASSET, "/api/assets/" + ASSET + "/pages"]]);
+        assert.equal(validate(SOURCE), true);
+        assert.equal(validate(Object.assign({}, SOURCE, { document_version: "" })), false);
+        assert.equal(validate(Object.assign({}, SOURCE, { page_labels: null })), false);
+        assert.equal(validate([]), false);
+    } finally {
+        globalThis.prksOfflineReadEntity = before;
+    }
+}
+
 /* ---- title ---- */
 
 async function aTitleIsOneFieldOnTheRevision() {
@@ -487,6 +540,7 @@ async function aWorkThatGoesTakesItsCachedPassages() {
     const cases = [
         aCaptureIsOneOperationWithEveryKey, aCaptureTheServerWouldRefuseIsNotQueued,
         aCaptureIsSentAtTheServersPrecision, aRefusedCaptureEndsWhatWaitsOnIt, aCaptureWaitsForWhatItNames,
+        aSelectionBecomesACapture, aSelectionWithoutTextOrPlaceIsNoCapture, theDocumentOfAFileIsReadThroughTheCache,
         aTitleIsOneFieldOnTheRevision, aTitleOfAWaitingCaptureFollowsIt, aTitleSavedOnAnOlderRevisionIsKeptForADecision,
         deletingACaptureThatWasNeverSentSendsNothing, aDeletionHidesThePassageUntilTheServerAnswers,
         theListKeepsTheServerOrder, everyAnswerIsRecognized, aRefusedChangeSaysWhatAndWhy,

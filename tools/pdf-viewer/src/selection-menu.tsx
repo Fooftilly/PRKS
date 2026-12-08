@@ -5,6 +5,7 @@ import { useCallback, useRef } from 'react';
 import { PRKS_MARKUP } from './markup';
 import { FloatingMenu, MenuButton } from './floating-menu';
 import { Icon, ICONS } from './icons';
+import { passageSelection, type PrksPassageSelection } from './passage-selection';
 
 export function SelectionMenu({
     documentId,
@@ -12,7 +13,11 @@ export function SelectionMenu({
     menuWrapperProps,
     rect,
     placement,
-}: SelectionSelectionMenuProps & { documentId: string }) {
+    onPassageCaptureRequest,
+}: SelectionSelectionMenuProps & {
+    documentId: string;
+    onPassageCaptureRequest?: (selection: PrksPassageSelection) => void;
+}) {
     const { provides: annotation } = useAnnotation(documentId);
     const { provides: selectionCap } = useSelectionCapability();
     const formattedRef = useRef(selectionCap?.forDocument(documentId)?.getFormattedSelection() || []);
@@ -51,6 +56,22 @@ export function SelectionMenu({
         scope?.clear();
     };
 
+    const capture = () => {
+        const scope = selectionCap?.forDocument(documentId);
+        if (!scope || !onPassageCaptureRequest) return;
+        const live = scope.getFormattedSelection() || [];
+        const formatted = live.length ? live : formattedRef.current;
+        scope.getSelectedText().wait(
+            (text) => {
+                const selection = passageSelection(formatted, text);
+                if (!selection) return;
+                onPassageCaptureRequest(selection);
+                scope.clear();
+            },
+            () => undefined,
+        );
+    };
+
     return (
         <FloatingMenu
             menuWrapperProps={menuWrapperProps}
@@ -65,6 +86,11 @@ export function SelectionMenu({
             <MenuButton title="Underline" aria-label="Underline" onActivate={() => apply('underline')}>
                 <Icon d={ICONS.underline} size={18} />
             </MenuButton>
+            {onPassageCaptureRequest ? (
+                <MenuButton title="Save as Passage" aria-label="Save as Passage" onActivate={capture}>
+                    <Icon d={ICONS.passage} size={18} />
+                </MenuButton>
+            ) : null}
             <MenuButton
                 title="Copy"
                 aria-label="Copy"

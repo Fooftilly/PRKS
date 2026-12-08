@@ -5,6 +5,7 @@ import { SearchLayer } from '@embedpdf/plugin-search/react';
 import { SelectionLayer } from '@embedpdf/plugin-selection/react';
 import { AnnotationLayer } from '@embedpdf/plugin-annotation/react';
 import type { PageLayout } from '@embedpdf/plugin-scroll';
+import type { PrksPassageSelection } from './passage-selection';
 import { SelectionMenu } from './selection-menu';
 import { AnnotationMenu } from './annotation-menu';
 
@@ -15,6 +16,7 @@ export function PageView({
     onCommentRequest,
     onCommentDismiss,
     onDeleteRequest,
+    onPassageCaptureRequest,
 }: {
     documentId: string;
     layout: PageLayout;
@@ -26,6 +28,7 @@ export function PageView({
     }) => void;
     onCommentDismiss?: (info: { annotationId: string }) => void;
     onDeleteRequest?: (info: { annotationId: string; pageIndex: number }) => void;
+    onPassageCaptureRequest?: (selection: PrksPassageSelection) => void;
 }) {
     const box: CSSProperties = {
         width: layout.width,
@@ -71,7 +74,13 @@ export function PageView({
                     pageIndex={layout.pageIndex}
                     selectionMenu={
                         workMode
-                            ? (props) => <SelectionMenu {...props} documentId={documentId} />
+                            ? (props) => (
+                                  <SelectionMenu
+                                      {...props}
+                                      documentId={documentId}
+                                      onPassageCaptureRequest={onPassageCaptureRequest}
+                                  />
+                              )
                             : undefined
                     }
                 />

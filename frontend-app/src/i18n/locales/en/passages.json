@@ -1,0 +1,35 @@
+{
+  "title": "Passages",
+  "hint": "Select text in the PDF and choose Save as Passage.",
+  "unread": "PRKS could not read the saved Passages.",
+  "waiting": "Waiting to sync",
+  "transcription": "Transcription",
+  "replaced": "The file was replaced after this capture",
+  "page": "Page {{label}} (PDF {{page}})",
+  "pages": "Pages {{first}}–{{last}} (PDF {{page}}–{{lastPage}})",
+  "pdfPage": "PDF page {{page}}",
+  "pdfPages": "PDF pages {{page}}–{{lastPage}}",
+  "goTo": "Go to page",
+  "goToNamed": "Go to the page of {{name}}",
+  "rename": "Title",
+  "renameNamed": "Edit the title of {{name}}",
+  "titleLabel": "Title",
+  "save": "Save",
+  "saving": "Saving…",
+  "cancel": "Cancel",
+  "delete": "Delete",
+  "deleteNamed": "Delete {{name}}",
+  "untitled": "the Passage “{{quote}}”",
+  "notSaved": "The title was not saved.",
+  "notDeleted": "The Passage was not deleted.",
+  "deleteDialog": {
+    "title": "Delete this Passage?",
+    "message": "PRKS deletes the Passage “{{quote}}”. The PDF and its annotations do not change.",
+    "confirm": "Delete Passage"
+  },
+  "capture": {
+    "failed": "The Passage was not saved",
+    "nothing": "The selection has no text that PRKS can save.",
+    "noDocument": "PRKS has not read this file yet. Connect to the server and open the Work again."
+  }
+}

@@ -589,6 +589,9 @@ function ViewerTree({
                                                                 onDeleteRequest={
                                                                     options.onAnnotationDeleteRequest
                                                                 }
+                                                                onPassageCaptureRequest={
+                                                                    options.onPassageCaptureRequest
+                                                                }
                                                             />
                                                         )}
                                                     />
