@@ -145,3 +145,14 @@ export async function deletePassage(row: PassageRow, workId: string): Promise<vo
 export function showPage(ownerTabId: string, ownerGeneration: number, workId: string, row: PassageRow): boolean {
   return window.prksShowWorkPdfPage?.(ownerTabId, ownerGeneration, workId, row.asset_id, row.page_index_start) === true
 }
+
+/** The next capture in the owning pane's reader corrects `row`. `null` ends that. False when the reader does not show the file. */
+export function setCorrection(ownerTabId: string, ownerGeneration: number, workId: string, assetId: string, row: PassageRow | null): boolean {
+  return window.prksSetPdfPassageCorrection?.(ownerTabId, ownerGeneration, workId, assetId, row ? row.id : '') === true
+}
+
+/** The Passage that the next capture in the owning pane's reader corrects, or ''. */
+export function correctionOf(ownerTabId: string, ownerGeneration: number, workId: string): string {
+  const id = window.prksPdfPassageCorrection?.(ownerTabId, ownerGeneration, workId)
+  return typeof id === 'string' ? id : ''
+}

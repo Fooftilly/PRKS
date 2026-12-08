@@ -18,6 +18,10 @@ export interface PassageRow {
   capture_method: string
   title: string
   revision: number
+  /** The earlier Passage that this capture corrects. */
+  corrects_passage_id?: string | null
+  /** The later captures that correct this Passage. */
+  corrected_by?: string[]
   /** True for a capture the server has not recorded yet. */
   pending?: boolean
 }

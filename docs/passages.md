@@ -181,6 +181,14 @@ Work. Delete asks first.
 The capture, the title and the deletion are the three sync operations, so
 they work without a connection and stay after a reload.
 
+**Capture again** on a Passage of the file that the reader shows starts a
+correction. The reader holds the Passage's id
+(`prksSetPdfPassageCorrection`), and the next capture on that file carries it
+as `corrects_passage_id`. The earlier Passage stays. Its row says that a later
+capture corrects it, and the new row says that it corrects an earlier
+capture. Cancel, or a reader that loads another file, ends the correction
+without a capture.
+
 A capture that the server refuses stays in the queue with its text. The
 Passages card shows it above the list with the reason, **Copy text** and
 **Discard**. Discard asks first and removes the operation from this device.

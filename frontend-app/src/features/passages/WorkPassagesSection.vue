@@ -5,12 +5,14 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { t } from '../../i18n'
 import { currentReference, excerpt, pageReference, passageName, type PassageRow } from './model'
 import {
+  correctionOf,
   deletePassage,
   discardRefused,
   panelShows,
   readWorkPassages,
   refusedOf,
   saveTitle,
+  setCorrection,
   showPage,
   unsettledOf,
   watchQueue,
@@ -36,6 +38,8 @@ const TITLE_MAX = 240
 const rows = ref<PassageRow[]>([])
 const unread = ref(false)
 const refused = ref<RefusedCapture[]>([])
+/** The Passage that the reader's next capture corrects. The reader owns it. */
+const correcting = ref('')
 const copied = ref<{ id: string; ok: boolean } | null>(null)
 const editing = ref<string | null>(null)
 const draft = ref('')
@@ -76,6 +80,7 @@ async function refresh(full: boolean): Promise<void> {
   rows.value = answer.rows
   unread.value = answer.unread
   refused.value = refusedOf(answer.operations, workId)
+  correcting.value = correctionOf(props.ownerTabId, props.ownerGeneration, workId)
   if (editing.value && !answer.rows.some((row) => row.id === editing.value)) editing.value = null
 }
 
@@ -96,6 +101,7 @@ watch(
     waiting = []
     rows.value = []
     refused.value = []
+    correcting.value = ''
     copied.value = null
     editing.value = null
     failure.value = null
@@ -118,6 +124,8 @@ function meta(row: PassageRow): string[] {
   if (now) parts.push(now)
   if (row.capture_method === 'transcription') parts.push(t('passages.transcription'))
   if (row.source_state === 'replaced') parts.push(t('passages.replaced'))
+  if (row.corrects_passage_id) parts.push(t('passages.corrects'))
+  if (row.corrected_by?.length) parts.push(t('passages.corrected'))
   if (row.pending) parts.push(t('passages.waiting'))
   return parts
 }
@@ -163,6 +171,12 @@ async function discard(capture: RefusedCapture): Promise<void> {
 function goTo(row: PassageRow): void {
   const shown = showPage(props.ownerTabId, props.ownerGeneration, props.workId, row)
   failure.value = shown ? null : { id: row.id, message: t('passages.notShown') }
+}
+
+function correct(row: PassageRow | null, target: PassageRow): void {
+  const held = setCorrection(props.ownerTabId, props.ownerGeneration, props.workId, target.asset_id, row)
+  correcting.value = correctionOf(props.ownerTabId, props.ownerGeneration, props.workId)
+  failure.value = held ? null : { id: target.id, message: t('passages.notShown') }
 }
 
 async function startEdit(row: PassageRow): Promise<void> {
@@ -283,6 +297,15 @@ async function remove(row: PassageRow): Promise<void> {
             {{ t('passages.goTo') }}
           </PrksButton>
           <PrksButton
+            v-if="row.asset_id === pdfAssetId && row.source_state === 'current' && correcting !== row.id"
+            variant="ghost"
+            size="sm"
+            :aria-label="t('passages.correctNamed', { name: passageName(row) })"
+            @click="correct(row, row)"
+          >
+            {{ t('passages.correct') }}
+          </PrksButton>
+          <PrksButton
             variant="ghost"
             size="sm"
             :aria-label="t('passages.renameNamed', { name: passageName(row) })"
@@ -298,6 +321,12 @@ async function remove(row: PassageRow): Promise<void> {
             @click="remove(row)"
           >
             {{ t('passages.delete') }}
+          </PrksButton>
+        </div>
+        <div v-if="correcting === row.id" class="prks-work-passages__correction">
+          <PrksInlineMessage status>{{ t('passages.correcting') }}</PrksInlineMessage>
+          <PrksButton variant="ghost" size="sm" data-prks-role="work-passage-correction-cancel" @click="correct(null, row)">
+            {{ t('passages.cancel') }}
           </PrksButton>
         </div>
         <PrksInlineMessage v-if="failure && failure.id === row.id" tone="error" status>{{ failure.message }}</PrksInlineMessage>
@@ -338,6 +367,13 @@ async function remove(row: PassageRow): Promise<void> {
 .prks-work-passages__edit {
   display: grid;
   gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}
+
+.prks-work-passages__correction {
+  display: grid;
+  gap: var(--space-xs);
+  justify-items: start;
   margin-top: var(--space-xs);
 }
 

@@ -166,6 +166,29 @@ class PassageViewerTests(unittest.TestCase):
         refused.wait_for(state="detached")
         self.assertEqual(page.evaluate("(" + _WAITING + ")()"), 0)
 
+    def test_a_capture_made_again_corrects_the_first_and_keeps_it(self):
+        server, page, _context = self.start()
+        self.capture(page)
+        first = page.locator(_ROW)
+        first.wait_for()
+        self.settled(page)
+
+        first.get_by_role("button", name="Capture the Passage").click()
+        page.get_by_text("Select the right text in the PDF and choose Save as Passage.").wait_for()
+        self.capture(page)
+        page.wait_for_function("sel => document.querySelectorAll(sel).length === 2", arg=_ROW)
+        self.settled(page)
+
+        stored = page.evaluate(_SERVER_ROWS, server.ids["work_a"])
+        self.assertEqual(len(stored), 2)
+        earlier = next(entry for entry in stored if entry["corrected_by"])
+        later = next(entry for entry in stored if entry["corrects_passage_id"])
+        self.assertEqual(later["corrects_passage_id"], earlier["id"])
+        self.assertEqual(earlier["corrected_by"], [later["id"]])
+        page.get_by_text("A later capture corrects this one").wait_for()
+        page.get_by_text("Corrects an earlier capture").wait_for()
+        self.assertEqual(page.get_by_text("Select the right text in the PDF").count(), 0)
+
     def test_a_highlight_is_saved_as_a_passage_that_names_it(self):
         server, page, _context = self.start()
         work_id = server.ids["work_a"]

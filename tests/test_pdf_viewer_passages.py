@@ -73,6 +73,21 @@ class PdfViewerPassageTests(unittest.TestCase):
         self.assertLess(stored, quote.index("pdf.viewer !== viewer"))
         self.assertLess(stored, quote.index("prksSavePdfPassage("))
 
+    def test_a_capture_takes_the_correction_the_reader_holds_for_its_file_once(self):
+        source = WORKS_PDF.read_text(encoding="utf-8")
+        save = source[source.index("function prksSavePdfPassage("):]
+        save = save[: save.index("\n}\n")]
+        self.assertIn("target.assetId === capture.asset_id", save)
+        self.assertIn("capture.corrects_passage_id = target.passageId", save)
+        self.assertLess(save.index("runtime.passageCorrection = null"), save.index("prksCreatePassageDurably(capture)"))
+        setter = source[source.index("window.prksSetPdfPassageCorrection = function"):]
+        setter = setter[: setter.index("\n};\n")]
+        self.assertIn("prksPdfRuntimeShowing(tabId, generation, workId, assetId || '')", setter)
+        shows = source[source.index("function prksPdfRuntimeShowing("):]
+        shows = shows[: shows.index("\n}\n")]
+        self.assertIn("ctx.isCurrent(generation)", shows)
+        self.assertIn("prksPdfAssetId(runtime.viewerFilePath) !== String(assetId)", shows)
+
 
 if __name__ == "__main__":
     unittest.main()

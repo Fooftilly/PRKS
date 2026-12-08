@@ -4312,7 +4312,16 @@ function prksSavePdfPassage(workId, runtime, selection, annotationId) {
         if (!held) prksReadPdfPassageSource(runtime.filePath, runtime);
         return;
     }
+    const target = runtime.passageCorrection;
+    if (target && target.assetId === capture.asset_id) {
+        capture.corrects_passage_id = target.passageId;
+        // The queue tells the Work panel about the capture before the write settles.
+        runtime.passageCorrection = null;
+    }
     window.prksCreatePassageDurably(capture).catch(function (err) {
+        if (capture.corrects_passage_id && !runtime.passageCorrection && !runtime._destroyed) {
+            runtime.passageCorrection = target;
+        }
         refuse((err && err.message) || '');
     });
 }
@@ -4360,6 +4369,34 @@ window.savePdfAnnotationAsPassage = async function (ctx, captured) {
 };
 
 /** Shows a page of one file of the Work in the pane that owns it. False when that pane does not show the file. */
+/** The live reader of the pane, when it shows `assetId` of `workId`. */
+function prksPdfRuntimeShowing(tabId, generation, workId, assetId) {
+    const ctx = typeof prksGetTabContext === 'function' ? prksGetTabContext(tabId) : null;
+    if (!ctx || (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation))) return null;
+    const runtime = typeof ctx.getResource === 'function' ? ctx.getResource('pdf') : null;
+    if (!runtime || runtime._destroyed || !runtime.viewer || String(runtime.workId) !== String(workId)) return null;
+    if (assetId != null && (!assetId || prksPdfAssetId(runtime.viewerFilePath) !== String(assetId))) return null;
+    return runtime;
+}
+
+/**
+ * The next capture in the pane's reader corrects `passageId`. An empty id
+ * ends that. False when the reader does not show the file.
+ */
+window.prksSetPdfPassageCorrection = function (tabId, generation, workId, assetId, passageId) {
+    const runtime = prksPdfRuntimeShowing(tabId, generation, workId, assetId || '');
+    if (!runtime) return false;
+    runtime.passageCorrection = passageId ? { passageId: String(passageId), assetId: String(assetId) } : null;
+    return true;
+};
+
+/** The Passage that the next capture in the pane's reader corrects, or ''. */
+window.prksPdfPassageCorrection = function (tabId, generation, workId) {
+    const runtime = prksPdfRuntimeShowing(tabId, generation, workId, null);
+    const target = runtime && runtime.passageCorrection;
+    return target && prksPdfAssetId(runtime.viewerFilePath) === target.assetId ? target.passageId : '';
+};
+
 window.prksShowWorkPdfPage = function (tabId, generation, workId, assetId, pageIndex) {
     const ctx = typeof prksGetTabContext === 'function' ? prksGetTabContext(tabId) : null;
     if (!ctx || (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation))) return false;

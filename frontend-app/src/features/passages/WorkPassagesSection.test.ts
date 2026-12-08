@@ -73,6 +73,8 @@ afterEach(() => {
   delete window.prksSavePassageTitleDurably
   delete window.prksDeletePassageDurably
   delete window.prksShowWorkPdfPage
+  delete window.prksSetPdfPassageCorrection
+  delete window.prksPdfPassageCorrection
   delete window.prksConfirmDestructive
   delete window.prksCapturedWorkPanelStill
   delete window.prksWatchPassageSources
@@ -251,6 +253,50 @@ describe('Passages in the Work panel', () => {
     await flushPromises()
     expect(state.reads).toBe(2)
     expect(view.text()).toContain('Page iv (PDF 6) · Now page v')
+  })
+
+  it('asks the reader for a correction of one Passage and says what to do until the reader took it', async () => {
+    const state = world([row()])
+    let target = ''
+    window.prksSetPdfPassageCorrection = vi.fn((_tab, _generation, _work, _asset, passageId) => {
+      target = passageId
+      return true
+    })
+    window.prksPdfPassageCorrection = () => target
+    const view = open()
+    await flushPromises()
+    await view.get('button[aria-label="Capture the Passage “the quoted text” again"]').trigger('click')
+    await flushPromises()
+    expect(window.prksSetPdfPassageCorrection).toHaveBeenCalledWith('main', 3, WORK, 'AS-1', 'PS-1')
+    expect(view.text()).toContain('Select the right text in the PDF and choose Save as Passage.')
+
+    target = ''
+    state.server = [row({ corrected_by: ['PS-2'] }), row({ id: 'PS-2', quote: 'the right text', corrects_passage_id: 'PS-1' })]
+    state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
+    await flushPromises()
+    expect(view.text()).not.toContain('Select the right text in the PDF')
+    const lines = view.findAll('[data-prks-role="work-passage"]').map((item) => item.text())
+    expect(lines[0]).toContain('A later capture corrects this one')
+    expect(lines[1]).toContain('Corrects an earlier capture')
+  })
+
+  it('stops a correction on Cancel and offers one only for the file the reader shows', async () => {
+    world([row(), row({ id: 'PS-2', asset_id: 'AS-2', quote: 'other file' })])
+    let target = ''
+    window.prksSetPdfPassageCorrection = vi.fn((_tab, _generation, _work, _asset, passageId) => {
+      target = passageId
+      return true
+    })
+    window.prksPdfPassageCorrection = () => target
+    const view = open()
+    await flushPromises()
+    expect(view.find('button[aria-label="Capture the Passage “other file” again"]').exists()).toBe(false)
+    await view.get('button[aria-label="Capture the Passage “the quoted text” again"]').trigger('click')
+    await flushPromises()
+    await view.get('[data-prks-role="work-passage-correction-cancel"]').trigger('click')
+    await flushPromises()
+    expect(window.prksSetPdfPassageCorrection).toHaveBeenLastCalledWith('main', 3, WORK, 'AS-1', '')
+    expect(view.text()).not.toContain('Select the right text in the PDF')
   })
 
   it('shows the page in the pane that owns the Work', async () => {

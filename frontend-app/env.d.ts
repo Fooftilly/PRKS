@@ -420,6 +420,8 @@ interface PrksClassicGlobals {
   prksWatchPassageSources?: (listener: (workId: string) => void) => () => void
   prksPassageSourceChanged?: (workId: string, assetId?: string) => void
   prksShowWorkPdfPage?: (tabId: string, generation: number, workId: string, assetId: string, pageIndex: number) => boolean
+  prksSetPdfPassageCorrection?: (tabId: string, generation: number, workId: string, assetId: string, passageId: string) => boolean
+  prksPdfPassageCorrection?: (tabId: string, generation: number, workId: string) => string
   prksRefusedChange?: (op: unknown) => { what: string; why: string }
   prksRefusedRename?: (op: unknown) => boolean
   prksServerRuleRefusal?: (operation: string, payload: Record<string, unknown>) => string | null

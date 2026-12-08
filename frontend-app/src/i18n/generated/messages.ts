@@ -1191,6 +1191,11 @@ export interface MessageParams {
   'passages.capture.failed': never
   'passages.capture.noDocument': never
   'passages.capture.nothing': never
+  'passages.correct': never
+  'passages.correctNamed': { name: string | number }
+  'passages.corrected': never
+  'passages.correcting': never
+  'passages.corrects': never
   'passages.delete': never
   'passages.deleteDialog.confirm': never
   'passages.deleteDialog.message': { quote: string | number }
