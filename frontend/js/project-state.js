@@ -465,7 +465,7 @@
             case 'SET_PROJECT_QUESTION_FIELDS':
             case 'SET_PROJECT_LINK_FIELDS':
                 if (!record) return keep;
-                if (isNewer(record, answer)) return Object.assign({ superseded: true }, keep);
+                if (isNewer(record, answer)) return keep;
                 return follows(record, answer) ? write() : unproven();
             case 'DELETE_PROJECT_QUESTION':
                 /* The server deletes what is under the question when it runs
@@ -547,7 +547,7 @@
         const counted = op.operation === 'CREATE_PROJECT_QUESTION' || op.operation === 'DELETE_PROJECT_QUESTION' ||
             op.operation === 'CREATE_PROJECT_LINK' || op.operation === 'DELETE_PROJECT_LINK' ||
             (op.operation === 'SET_PROJECT_QUESTION_FIELDS' && ('kind' in fields || 'state' in fields));
-        if (!counted || answer.changed !== true || plan.superseded) return keep;
+        if (!counted || answer.changed !== true) return keep;
         /* A Project that already shows the change, and a row that counts the same. */
         if (plan.action === KEEP && plan.value) {
             const shown = summaryOf(plan.value);

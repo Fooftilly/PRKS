@@ -264,6 +264,20 @@ function unprovenCopies() {
         { ...ACK, question_id: 'RQ-1', server_revision: 2 }, true, reopened);
     assert.deepEqual([shared.action, shared.value[0].open_question_count], ['write', 1]);
 
+    /* A detail read after a later edit keeps its state. A list read before the
+     * acknowledged change still counts the question as open. */
+    const resolve = queued('SET_PROJECT_QUESTION_FIELDS', 'project-question', 'RQ-1',
+        { project_id: ID, fields: { state: 'resolved' } });
+    const resolvedAnswer = { ...ACK, question_id: 'RQ-1', server_revision: 1 };
+    const later = project(3, 'Held', [Object.assign(question('RQ-1', 2, 'Open?'), { state: 'resolved' })]);
+    const superseded = state.prksPlanProjectAcknowledgement(later, resolve, resolvedAnswer, true);
+    assert.equal(superseded.action, 'keep');
+    const stale = state.prksPlanProjectIndexAcknowledgement([earlier], resolve, resolvedAnswer, true, superseded);
+    assert.equal(stale.action, 'drop', 'a list that counts differently from the kept detail is read again');
+    const level = state.prksPlanProjectIndexAcknowledgement([state.prksProjectSummaryOf(later)], resolve,
+        resolvedAnswer, true, superseded);
+    assert.equal(level.action, 'keep', 'a list that counts as the kept detail does stays');
+
     /* A question named again names the links to it. */
     const linked = Object.assign(project(1, 'Held', [question('RQ-1', 0, 'Old?')]), { links: [{ id: 'RL-1',
         question_id: null, role: 'related', target: { type: 'question', id: 'RQ-1', label: 'Old?', kind: 'question',
