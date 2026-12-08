@@ -1187,6 +1187,7 @@ export interface MessageParams {
   'panel.roles.unlinkTitle': never
   'panel.useDetails': never
   'passages.cancel': never
+  'passages.capture.action': never
   'passages.capture.failed': never
   'passages.capture.noDocument': never
   'passages.capture.nothing': never

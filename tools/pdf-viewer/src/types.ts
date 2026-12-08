@@ -37,6 +37,8 @@ export interface PrksPdfViewerOptions {
     onAnnotationDeleteRequest?: (info: { annotationId: string; pageIndex: number }) => void;
     /** The reader asked to save the selected text as a Passage. The host owns the save. */
     onPassageCaptureRequest?: (selection: PrksPassageSelection) => void;
+    /** The name of that control, in the interface language. Without it the control is absent. */
+    passageCaptureLabel?: string;
     /** Toolbar control. Does not own the drawer session. */
     onAnnotationDrawerToggle?: () => void;
     /** Toolbar control. The host owns the page numbering editor. */

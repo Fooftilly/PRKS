@@ -34,10 +34,22 @@ async function readRows(workId: string): Promise<PassageRow[] | null> {
   }
 }
 
+/** True while the Work is a creation that the server has not recorded: the server answers 404 for its list. */
+function unrecorded(waiting: readonly unknown[], workId: string): boolean {
+  return waiting.some((entry) => {
+    const op = entry as { operation?: unknown; entity_id?: unknown; status?: unknown }
+    return op?.operation === 'CREATE_WORK' && op.entity_id === workId && op.status !== 'acknowledged'
+  })
+}
+
 /** The Work's Passages as the user should see them. `held` skips the read of the list. */
 export async function readWorkPassages(workId: string, held?: PassageRow[] | null): Promise<WorkPassages> {
-  const read = held === undefined ? await readRows(workId) : held
-  const waiting = await operations()
+  let waiting = await operations()
+  let read = held
+  if (read === undefined) {
+    read = unrecorded(waiting, workId) ? [] : await readRows(workId)
+    waiting = await operations()
+  }
   const shown = window.prksEffectiveWorkPassages?.(read ?? [], waiting, workId)
   return { rows: Array.isArray(shown) ? (shown as PassageRow[]) : (read ?? []), unread: read === null, read, operations: waiting }
 }
