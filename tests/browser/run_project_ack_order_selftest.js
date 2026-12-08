@@ -203,6 +203,28 @@ async function linkedQuestions() {
     }
 }
 
+/* A list can count the links of a Project whose detail was never read here:
+ * a deletion that can remove such a link leaves no list to trust. */
+async function listedProjectsWithoutACopy() {
+    const row = (id, links) => Object.assign(state.prksProjectSummaryOf(Object.assign(project(1, id), { id })),
+        { link_count: links });
+    const cases = [
+        [queued('DELETE_PROJECT', 'project', ID, {}), { project_id: ID }, 1, true],
+        [queued('DELETE_PROJECT_QUESTION', 'project-question', 'RQ-1', { project_id: ID }), { question_id: 'RQ-1' }, 1, true],
+        [queued('DELETE_PROJECT', 'project', ID, {}), { project_id: ID }, 0, false],
+    ];
+    for (const [op, result, links, dropped] of cases) {
+        const { cache, offline } = setup();
+        await cache.putEntity('project', ID, project(1, 'Held', [question('RQ-1', 0, 'Old?')]), '');
+        await cache.putEntity(...INDEX, [row(ID, 0), row('RP-2', links)], '');
+        await later();
+        assert(await offline.reconcileProjectOperation({ ...ACK, ...result }, op));
+        await later();
+        const rows = await held(cache, ...INDEX);
+        assert.equal(rows === null, dropped, op.operation + ' with ' + links + ' links listed elsewhere');
+    }
+}
+
 /* What a live page shows for an unproven copy keeps the revision it was read at. */
 function unprovenCopies() {
     const read = project(0, 'A');
@@ -223,11 +245,39 @@ function unprovenCopies() {
     { ...ACK, question_id: 'RQ-1', server_revision: 1 }, true);
     assert.deepEqual([renamed.action, renamed.value.links[0].target.label, renamed.value.links[0].target.kind],
         ['write', 'New?', 'open_problem']);
+
+    /* A Project named again names itself beside the links to its own questions. */
+    const titled = state.prksPlanProjectAcknowledgement(linked, queued('SET_PROJECT_FIELDS', 'project', ID,
+        { fields: { title: 'Named again' } }), { ...ACK, project_id: ID, server_revision: 2 }, true);
+    assert.deepEqual([titled.action, titled.value.links[0].target.project_title], ['write', 'Named again']);
+
+    /* The server kept another device's equal link, and this copy has not read it:
+     * the page shows no link under the id the server discarded. */
+    const twin = queued('CREATE_PROJECT_LINK', 'project-link', 'RL-local',
+        { project_id: ID, target: { type: 'work', id: 'W-00000001' }, role: 'related' });
+    for (const first of [true, false]) {
+        const kept = state.prksPlanProjectAcknowledgement(read, twin,
+            { ...ACK, changed: false, link_id: 'RL-local', stored_link_id: 'RL-kept' }, first);
+        assert.deepEqual([kept.action, kept.value.links], ['drop', []]);
+    }
+
+    /* A creation whose Project the server no longer holds shows no Project and no list row. */
+    const born = queued('CREATE_PROJECT', 'project', ID, { title: 'Short-lived' });
+    const gone = { ...ACK, project_id: ID, project_absent: true };
+    assert.deepEqual(state.prksPlanProjectAcknowledgement(null, born, gone, false),
+        { action: 'keep', value: null, before: null });
+    assert.deepEqual(state.prksPlanProjectIndexAcknowledgement([], born, gone, false, null),
+        { action: 'drop', value: [] });
+    /* The server's answer decides, not an older note on the operation. */
+    const there = state.prksPlanProjectAcknowledgement(null, { ...born, read_absent: true },
+        { ...ACK, project_id: ID, project_absent: false }, false);
+    assert.deepEqual([there.action, there.value.title], ['write', 'Short-lived']);
 }
 
 async function main() {
     unprovenCopies();
     await linkedQuestions();
+    await listedProjectsWithoutACopy();
     await linkedRecords();
     await edits();
     await creates();

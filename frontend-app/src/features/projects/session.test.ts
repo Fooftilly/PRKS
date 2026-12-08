@@ -693,6 +693,27 @@ describe('Research Projects session', () => {
     expect(queue.rows).toHaveLength(2)
   })
 
+  it('shows no Project and no list row when a creation is answered after the Project went', async () => {
+    let fail = false
+    fakeServer({
+      'GET /api/projects': () => (fail ? { status: 503, body: { error: 'Unavailable.' } } : { status: 200, body: [] }),
+    })
+    const queue = fakeQueue()
+    const store = window.prksSync!.store as unknown as { createProject(fields: object): Promise<QueuedOperation> }
+    const create = await store.createProject({ title: 'Short-lived' })
+    const el = host()
+    presentProjectsIndex({ owner: owner('projects'), host: el, generation: 1 })
+    await flush()
+    expect(el.querySelector('[data-prks-role="project-row"]')?.textContent).toContain('Short-lived')
+    const key = prksQueryKeys.projects.detail(create.entity_id)
+    prksQueryClient().setQueryData(key, null)
+    fail = true
+    queue.acknowledge(create, { project_id: create.entity_id, project_absent: true })
+    await flush()
+    expect(prksQueryClient().getQueryData(key)).toBeNull()
+    expect(el.querySelector('[data-prks-role="project-row"]')).toBeNull()
+  })
+
   it('paints the copy this device kept when PRKS does not answer, and a load error when it has none', async () => {
     fakeQueue()
     const kept = detail(4)

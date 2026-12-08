@@ -332,6 +332,7 @@ function createDevice(server, seed) {
         /* A page load: the queue is durable, the runtime is new. */
         reload() { runtime.stop(); open(); bind(); },
         loseResponses(count) { lose = count; },
+        subscribe(listener) { return runtime.subscribe(listener); },
         async drain() {
             bind();
             /* Each pass is past the longest retry delay. */
@@ -642,9 +643,18 @@ async function aCreationAnsweredAfterTheProjectWentLeavesNoCopy() {
     await other.drain();
     await device.read(id);
     device.loseResponses(0);
+    const answers = [];
+    const stop = device.subscribe(event => { if (event && event.acknowledged) answers.push(event); });
     await device.drain();
+    stop();
     assert.deepEqual(await device.operations(), []);
     assert.equal(device.cached(id), null, 'the late answer does not cache the deleted Project');
+    /* An open page plans with the operation and the answer the runtime emits. */
+    assert.equal(answers.length, 1);
+    const live = state.prksPlanProjectAcknowledgement(null, answers[0].op, answers[0].acknowledged, false);
+    assert.equal(live.value, null, 'an open page does not show the deleted Project');
+    assert.deepEqual(state.prksPlanProjectIndexAcknowledgement([], answers[0].op, answers[0].acknowledged, false, live),
+        { action: 'drop', value: [] }, 'an open list gains no row for it');
     assert.equal(device.cache.has('project-index:all'), false, 'the list is read again, not given the deleted Project');
 
     /* The same read can come before the server applies the creation: the server then holds the Project. */
@@ -794,6 +804,25 @@ async function referencesShowPendingLinks() {
     assert.deepEqual(state.prksEffectiveProjectReferences(rows, { type: 'work', id: 'W-1' }, [reworded], known)
         .map(row => [row.question_statement, row.question_kind]), [['Quoted?', 'open_problem']],
     'a pending edit of the question shows on the record page');
+    /* Deleting a question deletes the links under its subquestions. */
+    const tree = { get: projectId => (projectId === id ? { title: 'Refs', state: 'active', questions: [
+        { id: 'RQ-top', parent_question_id: null }, { id: question.entity_id, parent_question_id: 'RQ-top' }] } : null) };
+    const felled = { operation: 'DELETE_PROJECT_QUESTION', entity_type: 'project-question', entity_id: 'RQ-top',
+        status: 'pending', sequence: 99, payload: { project_id: id } };
+    assert.deepEqual(state.prksEffectiveProjectReferences(rows, { type: 'work', id: 'W-1' }, [felled], tree), []);
+    /* A creation that adopted the server's link shows under that id, once. */
+    const canonical = [{ ...rows[0], link_id: 'RL-kept' }];
+    const adopted = { operation: 'CREATE_PROJECT_LINK', entity_type: 'project-link', entity_id: 'RL-local',
+        stored_link_id: 'RL-kept', status: 'syncing', sequence: 98,
+        payload: { project_id: id, target: { type: 'work', id: 'W-1' }, role: 'supports' } };
+    assert.deepEqual(state.prksEffectiveProjectReferences(canonical, { type: 'work', id: 'W-1' }, [adopted], known),
+        canonical);
+    assert.deepEqual(state.prksEffectiveProjectReferences([], { type: 'work', id: 'W-1' }, [adopted], known)
+        .map(row => row.link_id), ['RL-kept']);
+    const removed = { operation: 'DELETE_PROJECT_LINK', entity_type: 'project-link', entity_id: 'RL-kept',
+        status: 'pending', sequence: 99, payload: { project_id: id } };
+    assert.deepEqual(state.prksEffectiveProjectReferences(canonical, { type: 'work', id: 'W-1' },
+        [adopted, removed], known), []);
     await device.store.deleteProjectRecord('project', id, id, 'Refs');
     assert.deepEqual(state.prksEffectiveProjectReferences(rows, { type: 'work', id: 'W-1' },
         await device.operations(), known), rows, 'cancelled creations leave the read rows as they are');

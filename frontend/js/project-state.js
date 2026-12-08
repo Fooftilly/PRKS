@@ -138,18 +138,24 @@
         return rows.map(row => (row.id === id ? change(row) : row));
     }
 
-    /* A question, its subquestions and every link under or to them. */
-    function withoutQuestion(detail, questionId) {
+    /* The ids of a question and its subquestions. */
+    function subtree(questions, questionId) {
         const gone = new Set([questionId]);
         for (let grew = true; grew;) {
             grew = false;
-            detail.questions.forEach(function (q) {
+            questions.forEach(function (q) {
                 if (q.parent_question_id && gone.has(q.parent_question_id) && !gone.has(q.id)) {
                     gone.add(q.id);
                     grew = true;
                 }
             });
         }
+        return gone;
+    }
+
+    /* A question, its subquestions and every link under or to them. */
+    function withoutQuestion(detail, questionId) {
+        const gone = subtree(detail.questions, questionId);
         return Object.assign({}, detail, {
             questions: detail.questions.filter(q => !gone.has(q.id)),
             links: detail.links.filter(link => !(link.question_id && gone.has(link.question_id)) &&
@@ -191,8 +197,14 @@
         if (op.operation === 'CREATE_PROJECT') return detail || createdProject(op);
         if (!detail || projectIdOf(op) !== detail.id) return detail;
         switch (op.operation) {
-            case 'SET_PROJECT_FIELDS':
-                return withFields(detail, p.fields, answer.server_revision);
+            case 'SET_PROJECT_FIELDS': {
+                const next = withFields(detail, p.fields, answer.server_revision);
+                const own = link => link.target && link.target.type === 'question' &&
+                    link.target.project_id === detail.id && link.target.project_title !== next.title;
+                return next.links.some(own) ? Object.assign(next, { links: next.links.map(link => (own(link)
+                    ? Object.assign({}, link, { target: Object.assign({}, link.target, { project_title: next.title }) })
+                    : link)) }) : next;
+            }
             case 'DELETE_PROJECT':
                 return null;
             case 'CREATE_PROJECT_QUESTION': {
@@ -325,7 +337,9 @@
             if (op.operation === 'DELETE_PROJECT') out = out.filter(row => row.project_id !== op.entity_id);
             else if (op.operation === 'DELETE_PROJECT_LINK') out = out.filter(row => row.link_id !== op.entity_id);
             else if (op.operation === 'DELETE_PROJECT_QUESTION') {
-                out = out.filter(row => row.question_id !== op.entity_id);
+                const known = titles && titles.get(p.project_id);
+                const gone = subtree((known && known.questions) || [], op.entity_id);
+                out = out.filter(row => !gone.has(row.question_id));
             } else if (op.operation === 'SET_PROJECT_LINK_FIELDS' && p.fields && typeof p.fields.role === 'string') {
                 out = out.map(row => (row.link_id === op.entity_id ? Object.assign({}, row, { role: p.fields.role }) : row));
             } else if (op.operation === 'SET_PROJECT_QUESTION_FIELDS' && p.fields) {
@@ -337,13 +351,13 @@
                     typeof p.fields.title === 'string' ? { project_title: p.fields.title } : {},
                     typeof p.fields.state === 'string' ? { project_state: p.fields.state } : {})));
             } else if (op.operation === 'CREATE_PROJECT_LINK' && p.target && p.target.type === target.type &&
-                p.target.id === target.id && !out.some(row => row.link_id === op.entity_id)) {
+                p.target.id === target.id && !out.some(row => row.link_id === keptLinkId(op, {}))) {
                 const known = titles && titles.get(p.project_id);
                 if (!known) return;
                 const question = p.question_id == null ? null
                     : (known.questions || []).find(q => q.id === p.question_id) || null;
                 out.push({
-                    link_id: op.entity_id, role: text(p.role) || 'related',
+                    link_id: keptLinkId(op, {}), role: text(p.role) || 'related',
                     question_id: p.question_id == null ? null : p.question_id,
                     question_statement: question ? question.statement : null,
                     question_kind: question ? question.kind : null,
@@ -387,6 +401,13 @@
         return !!value && value.id === id && Array.isArray(value.questions) && Array.isArray(value.links);
     }
 
+    /* Whether a creation's Project was gone when its answer came. The
+     * answer carries what `reconcile` found (`project_absent`), for this tab
+     * and for the tabs the answer is relayed to. */
+    function absentAtAnswer(op, answer) {
+        return typeof answer.project_absent === 'boolean' ? answer.project_absent : op.read_absent === true;
+    }
+
     const KEEP = 'keep';
     const WRITE = 'write';
     const DROP = 'drop';
@@ -420,15 +441,15 @@
      *
      * An edit is ordered by the revision its record carries. A create and a
      * move carry none: they apply only to a copy read before the operation
-     * was queued (`readFirst`). A creation that recorded a read with no
-     * Project (`read_absent`) writes nothing: the Project may be gone.
+     * was queued (`readFirst`). A creation whose Project the server no
+     * longer holds (`absentAtAnswer`) writes nothing.
      */
     function planAcknowledged(held, op, ack, readFirst) {
         const answer = ack && typeof ack === 'object' ? ack : {};
         const keep = { action: KEEP, value: held, before: null };
         if (!isProjectOperation(op)) return keep;
         if (op.operation === 'CREATE_PROJECT') {
-            return held || answer.changed !== true || op.read_absent === true
+            return held || answer.changed !== true || absentAtAnswer(op, answer)
                 ? keep : { action: WRITE, value: createdProject(op), before: null };
         }
         if (!held || projectIdOf(op) !== held.id) return keep;
@@ -455,6 +476,9 @@
             case 'CREATE_PROJECT_LINK': {
                 const id = keptLinkId(op, answer);
                 if (held.links.some(link => link.id === id)) return keep;
+                /* The server kept an equal link this copy has not read: its
+                 * note and revision are unknown, so the page shows none. */
+                if (answer.changed !== true) return { action: DROP, value: held, before: null };
                 break;
             }
             case 'MOVE_PROJECT_QUESTION': {
@@ -491,9 +515,9 @@
         }
         if (op.operation === 'CREATE_PROJECT') {
             if (at !== -1) return keep;
+            if (absentAtAnswer(op, answer)) return { action: DROP, value: rows };
             const row = summaryOf(createdProject(op));
-            return answer.changed === true && readFirst && op.read_absent !== true
-                ? withRow(row) : { action: DROP, value: withRow(row).value };
+            return answer.changed === true && readFirst ? withRow(row) : { action: DROP, value: withRow(row).value };
         }
         if (at === -1) return keep;
         if (op.operation === 'SET_PROJECT_FIELDS') {
@@ -552,10 +576,10 @@
 
     /* A read found no Project while its creation waited. The queue row holds
      * that; the operation in hand can be older. The read may also be older
-     * than the creation on the server, so the server is asked once more: the
-     * creation carries `read_absent` unless the server holds the Project now. */
-    async function withReadAbsence(op) {
-        if (op.operation !== 'CREATE_PROJECT') return op;
+     * than the creation on the server, so the server is asked once more. The
+     * answer then says whether the Project was gone (`project_absent`). */
+    async function noteAbsence(data, op) {
+        if (op.operation !== 'CREATE_PROJECT') return;
         let noted = op.read_absent === true;
         try {
             const stored = await sync().store.getOperation(op.op_id);
@@ -563,14 +587,14 @@
         } catch (_e) {
             // The operation in hand is all there is.
         }
-        return Object.assign({}, op, { read_absent: noted && await projectIsThere(op.entity_id) !== true });
+        data.project_absent = noted && await projectIsThere(op.entity_id) !== true;
     }
 
     /** Apply an acknowledged operation to the cached detail and list. */
     async function reconcile(data, op) {
         if (projectIdOf(op) === null) return true;
-        return await adoptStoredLink(data, op) &&
-            root.prksOfflineReconcileProjectOperation(data, await withReadAbsence(op));
+        await noteAbsence(data, op);
+        return await adoptStoredLink(data, op) && root.prksOfflineReconcileProjectOperation(data, op);
     }
 
     /* ---- sync handlers ---- */
