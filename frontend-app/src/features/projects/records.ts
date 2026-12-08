@@ -55,6 +55,8 @@ export interface ProjectStore {
     link: Record<string, unknown>,
     context: Record<string, unknown>,
   ): Promise<ProjectOperation>
+  /** What a Save would store for one typed field; null when a Save would refuse it. */
+  projectFieldReading(kind: 'project' | 'question' | 'link', field: string, value: unknown): string | null
   /** `null` when the record was never sent: its creation is cancelled instead. */
   deleteProjectRecord(
     kind: 'project' | 'question' | 'link',

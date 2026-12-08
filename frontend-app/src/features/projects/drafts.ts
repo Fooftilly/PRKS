@@ -53,6 +53,14 @@ export interface ProjectDrafts {
   close(saving?: ReadonlySet<string>): void
 }
 
+/** The open pages of each Project that list recovered drafts. */
+const lists = new Map<string, Set<() => void>>()
+
+/** A draft of `projectId` became recoverable while its pages stayed open. */
+function listAgain(projectId: string): void {
+  for (const load of [...(lists.get(projectId) ?? [])]) load()
+}
+
 function pageRuntime(): EditorRecoveryRuntime | null {
   try {
     return window.prksEditorRecovery?.runtime?.() ?? null
@@ -109,7 +117,10 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
       .catch(() => undefined)
   }
 
-  return {
+  const listed = (): void => void drafts.load()
+  lists.set(projectId, (lists.get(projectId) ?? new Set()).add(listed))
+
+  const drafts: ProjectDrafts = {
     recovered,
 
     hold(key, text) {
@@ -223,11 +234,18 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
       if (!writer) return
       leaving.delete(key)
       if (saved) letGo(writer)
-      else void writer.release().catch(() => undefined)
+      else {
+        // A page opened while the Save waited skipped this live writer.
+        void writer
+          .release()
+          .catch(() => undefined)
+          .then(() => listAgain(projectId))
+      }
     },
 
     close(saving = new Set()) {
       closed = true
+      lists.get(projectId)?.delete(listed)
       for (const [key, entry] of held) {
         if (saving.has(key)) leaving.set(key, entry.writer)
         else letGo(entry.writer)
@@ -235,4 +253,5 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
       held.clear()
     },
   }
+  return drafts
 }
