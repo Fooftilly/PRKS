@@ -2686,6 +2686,8 @@ export interface MessageParams {
   'work.delete.confirm': never
   'work.delete.failed': never
   'work.delete.message': never
+  'work.delete.passages': { count: number }
+  'work.delete.passagesUnknown': never
   'work.delete.title': never
   'work.lookup.busy': never
   'work.lookup.conflict': { date: string | number; year: string | number }

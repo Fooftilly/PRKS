@@ -140,7 +140,10 @@ to Passages.
 | The Asset or its Work is deleted | Deleted |
 
 A confirmation for a permanent delete of a Work MUST state how many
-Passages the delete removes. `GET /api/works/{work_id}/passages` gives them.
+Passages the delete removes. `GET /api/works/{work_id}/passages` gives them;
+captures that wait are added and deletions that wait are taken away. When
+only a cached list or no list can be read, the confirmation says that any
+Passages on the Work's files go too.
 
 ## API
 

@@ -3546,6 +3546,9 @@ var prksI18nEnglish = (function() {
 			"delete": {
 				"title": "Delete file?",
 				"message": "This permanently deletes the file and cannot be undone, and unsaved Research Notes and Reminders text for it can be lost. Once the deletion is confirmed, drafts this browser kept for the file are removed where that is safe; a draft another open or unresponsive tab still holds stays until it can be removed safely.",
+				"passages_one": "It also deletes {{count}} Passage on its files.",
+				"passages_other": "It also deletes {{count}} Passages on its files.",
+				"passagesUnknown": "It also deletes any Passages on its files.",
 				"confirm": "Delete file",
 				"failed": "Error deleting file!"
 			},
