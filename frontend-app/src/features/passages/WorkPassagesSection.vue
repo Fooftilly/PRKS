@@ -31,6 +31,8 @@ const titleField = ref<HTMLInputElement[]>([])
 let held: PassageRow[] | null = null
 let waiting: string[] = []
 let reads = 0
+/** A whole read is due until one shows: a later queue change must not replace it with the held list. */
+let owed = true
 let stop: (() => void) | null = null
 let mounted = true
 let base: TitleBase | null = null
@@ -42,15 +44,18 @@ function owned(workId: string): boolean {
 
 /** Reads the list again when it was never read or when the server answered one of the Work's operations. */
 async function refresh(full: boolean): Promise<void> {
+  if (full) owed = true
   const mine = ++reads
   const workId = props.workId
-  let answer = await readWorkPassages(workId, full || held === null ? undefined : held)
+  const whole = owed || held === null
+  let answer = await readWorkPassages(workId, whole ? undefined : (held ?? undefined))
   if (mine !== reads) return
   const now = unsettledOf(answer.operations, workId)
-  if (!full && held !== null && waiting.some((id) => !now.includes(id))) {
+  if (!whole && waiting.some((id) => !now.includes(id))) {
     answer = await readWorkPassages(workId)
     if (mine !== reads) return
   }
+  if (whole && !answer.unread) owed = false
   held = answer.read
   waiting = unsettledOf(answer.operations, workId)
   rows.value = answer.rows

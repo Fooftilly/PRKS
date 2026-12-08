@@ -150,6 +150,20 @@ describe('Passages in the Work panel', () => {
     expect(state.reads).toBe(2)
   })
 
+  it('still reads the list when a queue change arrives before the read that an answer in another tab asked for', async () => {
+    const state = world([row()])
+    const view = open()
+    await flushPromises()
+    state.server = [row({ title: 'Named elsewhere' })]
+    state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
+    state.wake()
+    await flushPromises()
+    expect(view.text()).toContain('Named elsewhere')
+    state.wake()
+    await flushPromises()
+    expect(state.reads).toBe(3)
+  })
+
   it('saves on the title and the revision the editor opened on, also after the row changed', async () => {
     const state = world([row({ title: 'Old' })])
     window.prksSavePassageTitleDurably = vi.fn(async () => null)
