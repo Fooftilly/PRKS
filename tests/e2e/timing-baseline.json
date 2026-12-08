@@ -713,7 +713,6 @@
   "tests.e2e.test_playlists_offline.PlaylistsOfflineTests.test_cached_work_playlist_card_does_not_reach_for_a_catalogue": 5.542,
   "tests.e2e.test_playlists_offline.PlaylistsOfflineTests.test_corrupted_cached_detail_is_discarded_before_rendering": 4.797,
   "tests.e2e.test_playlists_offline.PlaylistsOfflineTests.test_detail_http_errors_keep_their_normal_meaning": 4.104,
-  "tests.e2e.test_playlists_offline.PlaylistsOfflineTests.test_durable_playlist_operations_fence_only_the_playlists_domain": 12.919,
   "tests.e2e.test_playlists_offline.PlaylistsOfflineTests.test_failed_work_deletion_retains_the_playlist_cache": 3.133,
   "tests.e2e.test_playlists_offline.PlaylistsOfflineTests.test_legitimately_empty_index_renders_its_empty_state": 4.328,
   "tests.e2e.test_playlists_offline.PlaylistsOfflineTests.test_malformed_authoritative_detail_preserves_the_cache": 5.664,

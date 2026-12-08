@@ -113,6 +113,12 @@ Per-family KEEP / SPLIT / MOVE decisions (rule in `tests/e2e/AGENTS.md`): which 
 | --- | --- | --- |
 | `FoldersOfflineTests.test_canonical_folder_wrappers_enqueue_expected_intents_without_network` | Node `theCanonicalWrappersQueueTheirIntentAndSendNothing` in `run_folder_sync_selftest.js`: the shipped `createFolder`, `patchFolder`, `deleteFolderCanonical`, `addWorkToFolder`, `patchWorkFolder`, `addTagToFolder` and `removeTagFromFolder` from `api.js` against a fake IndexedDB each queue exactly one intent with its payload and cached base revision, and send nothing. A Work without a filing base is refused. The E2E also accepted "unprepared" Tag outcomes; the Node test requires both Tag intents. UI paths stay in `test_folders_durable.py` (create, rename, filing, delete offline) | MOVE |
 
+## Playlist ACK domain fence
+
+| Removed E2E | Replacement | Decision |
+| --- | --- | --- |
+| `PlaylistsOfflineTests.test_durable_playlist_operations_fence_only_the_playlists_domain` | Node `eachPlaylistAckMovesOnlyThePlaylistDomain` in `run_playlist_ack_dispatch_selftest.js`: the shipped `createPlaylist`, `reorderPlaylist`, `addWorkToPlaylist` and `removeWorkFromPlaylist` queue one operation each; the production handlers reconcile the server's ACK shape (pinned in `tests/pg/test_playlists_sync.py`). Each moves the Playlist generation and none of the twelve others, keeps cached Concept, Position, Argument, People and Person Group data, and a creation patches its row into the catalogue | MOVE |
+
 ## Work-role and biography cache-domain helpers
 
 | Removed browser test | Fast replacement contract |

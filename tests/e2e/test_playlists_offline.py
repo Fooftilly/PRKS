@@ -81,32 +81,6 @@ class PlaylistsOfflineTests(unittest.TestCase):
         return {d: o._domain_generation(page, d) for d in
                 ('concepts', 'positions', 'arguments', 'people', 'person-groups', 'playlists')}
 
-    def assert_non_playlist_caches_present(self, page, ids):
-        """Keep cached control domains observable across successive mutations.
-
-        A Playlist ACK must not evict unrelated domains. Re-warming them
-        before every operation would conceal an unintended eviction.
-        """
-        for domain, kind, entity_id in (
-            ("concepts", "concept", ids["concept_child"]),
-            ("positions", "position", ids["position_a"]),
-            ("arguments", "argument", ids["argument_a"]),
-        ):
-            with self.subTest(cached_domain=domain):
-                self.assertIsNotNone(
-                    o._cached_entity(page, kind, entity_id),
-                    "Playlist mutation unexpectedly evicted " + domain,
-                )
-        for domain, key in (
-            ("people", "people:index"),
-            ("person-groups", "person-groups:index"),
-        ):
-            with self.subTest(cached_domain=domain):
-                self.assertIsNotNone(
-                    o._cached_list(page, key),
-                    "Playlist mutation unexpectedly evicted " + domain,
-                )
-
     def changed(self, page, before, expected):
         for domain, generation in before.items():
             with self.subTest(domain=domain):
@@ -757,56 +731,6 @@ class PlaylistsOfflineTests(unittest.TestCase):
             page,
             "() => prksSync.store.listOperations().then(rows => rows.length === 0)",
             timeout=30000, message='a durable operation never retired')
-
-    def test_durable_playlist_operations_fence_only_the_playlists_domain(self):
-        """Coherence now happens on ACKNOWLEDGEMENT, not at the call.
-
-        A durable write changes nothing cached until the server answers -- the
-        overlay is what the user sees meanwhile -- so the fence belongs to the
-        reconciler. Two things must stay true either way: the fence is narrow
-        (no other domain names a Playlist), and it drops only what this device
-        cannot state exactly.
-
-        `keeps_index` says whether the catalogue survives. It does for a
-        creation, whose answer carries the stored row. It does NOT for a
-        membership: the item counts of up to two playlists changed, and this
-        device does not know which playlist the video left -- the answer names
-        only where it landed.
-        """
-        server, page, context = self.start()
-        ids = server.ids
-        actions = [
-            ("createPlaylist('Unassigned playlist', '')", True),
-            ("reorderPlaylist(ids.playlist_a, [ids.playlist_video_two, ids.playlist_video_one])",
-             False),
-            ("addWorkToPlaylist(ids.playlist_a, ids.work_b)", False),
-            ("removeWorkFromPlaylist(ids.playlist_a, ids.work_b)", False),
-        ]
-        # Warm unrelated control-domain snapshots only once. Retain the
-        # original per-operation Playlist refresh, baselines and ACK fence
-        # assertions; an unrelated cache eviction now fails explicitly.
-        self.cache(page, ids, all_domains=True)
-        for index, (expression, keeps_index) in enumerate(actions):
-            with self.subTest(expression=expression):
-                if index:
-                    self.cache(page, ids)
-                self.assert_non_playlist_caches_present(page, ids)
-                self.prepare_bases(page, ids)
-                before = self.generations(page)
-                page.evaluate('async ids => { await ' + expression + '; }', ids)
-                self.drained(page)
-                for domain, generation in before.items():
-                    with self.subTest(domain=domain):
-                        now = o._domain_generation(page, domain)
-                        if domain == 'playlists':
-                            self.assertGreater(now, generation, domain)
-                        else:
-                            self.assertEqual(now, generation, domain)
-                self.assert_non_playlist_caches_present(page, ids)
-                if keeps_index:
-                    self.assertIsNotNone(o._cached_list(page, 'playlists:index'),
-                                         'the answer carries the stored row, so the '
-                                         'catalogue is patched rather than dropped')
 
     def prepare_bases(self, page, ids):
         """Every revision a durable Playlist write measures itself against."""
