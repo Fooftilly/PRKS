@@ -123,7 +123,7 @@ The report job has a 20-minute limit. The timing section adds at most 60 annotat
 - **Browser** (small tier, optional): the B5 browser scenarios and JavaScript heap growth.
 - **Calibration**: a fixed CPU loop and a fixed SQL `generate_series` query. They are the control: when they slowed as much as a metric, the verdict is `infrastructure`.
 
-Each scenario runs once to warm up and then `--repetitions` times (default 7). The result is a median, a MAD and the samples. A failed scenario is listed under failures; the result is then incomplete, and every metric it lacks is `missing`.
+After the seed jobs settle, the runner runs `ANALYZE`, so query plans do not depend on whether autovacuum reached the new tables first. Without it, the small tier's search took 80 ms against 24 ms on the medium tier. Each scenario runs once to warm up and then `--repetitions` times (default 7). The result is a median, a MAD and the samples. A failed scenario is listed under failures; the result is then incomplete, and every metric it lacks is `missing`.
 
 ### Running
 

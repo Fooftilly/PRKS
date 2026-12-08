@@ -147,6 +147,10 @@ class Statements:
         row: Mapping[str, Any] = self._conn.execute(_ROLLUP_SQL).fetchone() or {}
         return int(row.get("total_sql_calls") or 0), float(row.get("total_exec_time") or 0.0)
 
+    def analyze(self) -> None:
+        # Plans must not depend on whether autovacuum reached the new tables before the scenarios ran.
+        self._conn.execute("ANALYZE")
+
     def timed_sql(self) -> float:
         began = time.perf_counter()
         self._conn.execute("SELECT sum(i) FROM generate_series(1, 2000000) AS i")
@@ -380,6 +384,7 @@ def run_tier(tier: str, *, repetitions: int, browser: bool, nonce: str) -> dict[
                 for value in values:
                     rec.add("jobs:import_500:ms", value * 1000)
         rec.add("jobs:seed_backlog:ms", settle(server.origin) * 1000)
+        stats.analyze()
         for _ in range(STARTUPS):
             server._release_process()
             b5._LIBRARY_EPOCH = None
