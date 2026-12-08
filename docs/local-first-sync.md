@@ -2973,7 +2973,9 @@ live copies and then reads again.
 | A list row's counts | They move by what the cached detail took, in a list read before the operation was queued. A list that cannot state its counts is dropped. |
 
 The reconcile marks the references domain changed when the operation adds,
-removes or moves a link, or deletes a question or Project.
+removes or moves a link, or deletes a question or Project. A Work merge and a
+Person merge mark it too: the links of the record that goes move to the
+record that stays.
 
 A Project detail holds the label and kind of each linked record. An
 acknowledged delete, merge or label change of such a record

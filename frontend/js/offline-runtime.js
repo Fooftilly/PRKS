@@ -2470,6 +2470,7 @@
                 // or any Work showed is served until it is dropped and read again.
                 const swept = sweepWorkDomains();
                 markProjectsChanged();
+                markProjectReferencesChanged();
                 [source, target].forEach(function (id) {
                     PERSON_MERGE_KINDS.forEach(function (kind) { fenceEntity(kind, id); });
                 });
@@ -4022,6 +4023,7 @@
                     WORK_KINDS.forEach(function (kind) { fenceEntity(kind, id); });
                 });
                 markProjectsChanged();
+                markProjectReferencesChanged();
                 const gone = await reconcileDeletedWork({ work_id: source });
                 if (!store || !await store.isAvailable()) return false;
                 const kept = await dropStaleEntities(WORK_KINDS.map(kind => [kind, target]));

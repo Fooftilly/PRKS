@@ -159,6 +159,19 @@ async function linkedRecords() {
         assert.equal(await held(cache, 'project', ID), null);
         assert.equal(await held(cache, ...INDEX), null);
     }
+    /* A merge moves the links of the record that goes to the record that stays. */
+    const merges = [
+        [o => o.reconcileMergedWork, { work_id: 'W-00000001', target_work_id: 'W-00000002' }, 'work:W-00000002'],
+        [o => o.reconcileMergedPerson, { person_id: 'P-00000001', target_person_id: 'P-00000002' }, 'person:P-00000002'],
+    ];
+    for (const [pick, result, key] of merges) {
+        const { cache, offline } = setup();
+        await cache.putEntity('project-references', key, [], '');
+        await later();
+        await pick(offline)(result);
+        await later();
+        assert.equal(await held(cache, 'project-references', key), null, key);
+    }
     /* A field that no link shows keeps the copies. */
     const { cache, offline } = setup();
     await cache.putEntity('project', ID, project(1, 'Held'), '');
