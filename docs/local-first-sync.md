@@ -3031,9 +3031,12 @@ holds the pending overlay, the durable writers and the sync handlers.
   edit replaces an unsent annotation write. A correction depends on the
   unsent capture it corrects.
 - `savePassageTitle(passageId, title, observed, workId)` is one operation for
-  each Passage. A second Save before the first is sent replaces it and keeps
-  its base revision. A title equal to the stored title removes it. The title
-  of an unsent capture depends on the capture and has base revision 0.
+  each Passage. A second Save before the first is sent replaces it. The
+  operation carries the oldest base revision of the Saves it replaced, so a
+  Save from a stale editor is still refused by a record that moved on. A Save
+  of the waiting title changes nothing. A title equal to the stored title, on
+  the same revision, removes the operation. The title of an unsent capture
+  depends on the capture and has base revision 0.
 - `deletePassage(passageId, {work_id, label})` removes an unsent capture and
   its unsent title. For a recorded Passage it queues `DELETE_PASSAGE`. The
   deletion depends only on an unsent capture of that Passage. It is sent

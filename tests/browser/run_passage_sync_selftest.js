@@ -228,6 +228,26 @@ async function aTitleIsOneFieldOnTheRevision() {
         error => error.prksLocalStoreCode === "invalid_base");
 }
 
+async function aTitleSavedAgainKeepsTheOldestRevisionAnyEditorRead() {
+    const store = newStore();
+    const id = "PS-" + "C".repeat(32);
+    await store.savePassageTitle(id, "Newer editor", { value: "Stored", revision: 2 }, WORK);
+    const stale = await store.savePassageTitle(id, "Stale editor", { value: "Before", revision: 1 }, WORK);
+    assert.equal(stale.base_revision, 1, "a stale editor does not borrow the revision another editor read");
+    const again = await store.savePassageTitle(id, "Third", { value: "Stale editor", revision: 2 }, WORK);
+    assert.equal(again.base_revision, 1, "the waiting title was never shown the newer record");
+    assert.equal((await rowsFor(store, "SET_PASSAGE_FIELDS")).length, 1);
+
+    // The list shows the waiting title: saving it again changes nothing.
+    const kept = await store.savePassageTitle(id, "Third", { value: "Third", revision: 1 }, WORK);
+    assert.equal(kept.op_id, again.op_id);
+    const [row] = await rowsFor(store, "SET_PASSAGE_FIELDS");
+    assert.equal(row.payload.fields.title, "Third");
+
+    assert.equal(await store.savePassageTitle(id, "Stored", { value: "Stored", revision: 2 }, WORK) === null, false,
+        "back to a title that another revision held is still a write for the server to judge");
+}
+
 async function aTitleOfAWaitingCaptureFollowsIt() {
     const store = newStore();
     const made = await store.createPassage(capture({ title: "First" }));
@@ -522,7 +542,8 @@ async function aWorkThatGoesTakesItsCachedPassages() {
     const cases = [
         aCaptureIsOneOperationWithEveryKey, aCaptureTheServerWouldRefuseIsNotQueued,
         aCaptureIsSentAtTheServersPrecision, aRefusedCaptureEndsWhatWaitsOnIt, aCaptureWaitsForWhatItNames, aDeletionIsSentAfterARefusedTitle,
-        aTitleIsOneFieldOnTheRevision, aTitleOfAWaitingCaptureFollowsIt, aTitleSavedOnAnOlderRevisionIsKeptForADecision,
+        aTitleIsOneFieldOnTheRevision, aTitleSavedAgainKeepsTheOldestRevisionAnyEditorRead,
+        aTitleOfAWaitingCaptureFollowsIt, aTitleSavedOnAnOlderRevisionIsKeptForADecision,
         deletingACaptureThatWasNeverSentSendsNothing, aDeletionHidesThePassageUntilTheServerAnswers,
         theListKeepsTheServerOrder, everyAnswerIsRecognized, aRefusedChangeSaysWhatAndWhy,
         aRecordedCaptureJoinsAListReadBeforeIt, aRecordedCorrectionIsNamedOnThePassageItCorrects,
