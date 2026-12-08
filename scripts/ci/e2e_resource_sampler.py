@@ -187,6 +187,8 @@ class PostgresProbe:
         except Exception as exc:  # noqa: BLE001 - a probe failure must not stop sampling
             self.error = type(exc).__name__
             return None
+        if row is None:
+            return None
         return dict(zip(PG_FIELDS, (int(v) for v in row)))
 
 

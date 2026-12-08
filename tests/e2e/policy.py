@@ -1577,7 +1577,7 @@ def aggregate_ci_gate_outcome(
     plan_result,
     e2e_result,
     pointer_result,
-    plan_benchmark_shards="",
+    plan_benchmark_shards: str = "",
 ):
     """Pure aggregator decision for ``e2e-gate.yml`` ``e2e-result``.
 

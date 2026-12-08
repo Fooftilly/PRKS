@@ -242,18 +242,19 @@ class FrontendCISelectionTests(unittest.TestCase):
         self.assertIn("PRKS_E2E_SHARD_JOBS: ${{ matrix.jobs }}", packaged)
 
     def test_a_benchmark_subset_never_passes_the_gate(self):
-        passing = dict(
-            plan_run=True,
-            plan_mode="full",
-            plan_pointer=True,
-            plan_result="success",
-            e2e_result="success",
-            pointer_result="success",
-        )
-        self.assertTrue(policy.aggregate_ci_gate_outcome(**passing)[0])
-        ok, reason = policy.aggregate_ci_gate_outcome(
-            **passing, plan_benchmark_shards="2,7"
-        )
+        def outcome(subset):
+            return policy.aggregate_ci_gate_outcome(
+                plan_run=True,
+                plan_mode="full",
+                plan_pointer=True,
+                plan_result="success",
+                e2e_result="success",
+                pointer_result="success",
+                plan_benchmark_shards=subset,
+            )
+
+        self.assertTrue(outcome("")[0])
+        ok, reason = outcome("2,7")
         self.assertFalse(ok)
         self.assertIn("not a gate result", reason)
         source = WORKFLOW.read_text(encoding="utf-8")
