@@ -119,7 +119,10 @@ jobs:
         run: |
           set -euo pipefail
           unset PRKS_TEST_DATABASE_URL PRKS_DATABASE_URL PRKS_DATABASE_URL_FILE
-          baseline="$(git rev-parse --verify --end-of-options "${BASELINE_REF}^{commit}")"
+          # Checkout fetches other branches only as origin/<branch>.
+          if ! baseline="$(git rev-parse --verify --quiet --end-of-options "${BASELINE_REF}^{commit}")"; then
+            baseline="$(git rev-parse --verify --end-of-options "refs/remotes/origin/${BASELINE_REF}^{commit}")"
+          fi
           git worktree add --detach "$RUNNER_TEMP/baseline" "$baseline"
           args=(ab --baseline-tree "$RUNNER_TEMP/baseline" --candidate-tree "$PWD" \
             --tier "$AB_TIER" --rounds "$AB_ROUNDS" --output "$RUNNER_TEMP/perf")

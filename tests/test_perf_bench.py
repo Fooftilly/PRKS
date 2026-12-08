@@ -537,6 +537,19 @@ class WorkloadTests(unittest.TestCase):
         self.assertEqual(part.notices, [])
 
 
+    def test_context_metrics_keep_no_history(self):
+        from scripts.ci import ci_timing
+
+        workload = results.baseline_from([_result(BASE)], "small", "")["workload"]
+        week = report.BenchWeek("https://github.com/o/r/actions/runs/1", "a" * 12, {
+            "small": {"sha": "a" * 12, "complete": True, "workload": workload, "metrics": _stats(_result(BASE))}})
+        refs = ci_timing.fingerprints({"app:" + name: stat for name, stat in _stats(_result(BASE)).items()}, {})
+        part = report.perf_part([], {"perf": {"h": {}, "c": {}, "r": refs}}, {}, {}, "2026-W50", week,
+                                _stats(_result(BASE)), {"small": workload})
+        self.assertIn("app:small:api:works_catalog:ms", part.state["h"])
+        self.assertFalse(any("calibration" in name or name.endswith(":kb") for name in part.state["h"]))
+
+
 class ImportTrialTests(unittest.TestCase):
     def test_a_planted_import_slowdown_is_a_regression(self):
         from unittest import mock

@@ -29,7 +29,7 @@ All findings are advisory. No check is required and no threshold blocks a pull r
 | unverified | A suspected or confirmed metric was not measured, or the runner was slow | None; the count is kept |
 | resolved | A measured report inside the band | None |
 
-The CI timing section judges the last whole ISO week (master runs created Monday to Sunday, UTC), whatever day the report runs. Two reports never judge the same runs as two different weeks. The state block records that week and the metrics it already notified. A second report for the same week (a manual dispatch) starts from the state before that week. It advances no finding again and never notifies a metric the week already notified. A week with no published report (a failed report job) is a gap in each metric's history, also across a year boundary, so two weeks apart never read as adjacent points of a creep.
+The CI timing section judges the last whole ISO week (master runs created Monday to Sunday, UTC), whatever day the report runs. Two reports never judge the same runs as two different weeks. The state block records that week and the metrics it already notified. A second report for the same week (a manual dispatch) starts from the state before that week. It advances no finding again and never notifies a metric the week already notified. A metric that the second report cannot measure keeps the week's last count, so a confirmed finding is not rewound. When the report comment would pass its size limit, each metric keeps only the last three points that drift detection reads. Counts and the notified metrics stay. A week with no published report (a failed report job) is a gap in each metric's history, also across a year boundary, so two weeks apart never read as adjacent points of a creep.
 
 A same-runner A/B (`perf_signal.same_runner_ab`) can also confirm a regression. It alternates baseline and candidate runs on one machine. It needs a ratio outside the band and more than half of the candidate samples above the baseline median.
 
@@ -63,7 +63,7 @@ Each test job writes one notice annotation, titled `PRKS timing record`, at its 
 - `tests/e2e/run.py` (suite `e2e`, also in the packaged gate);
 - `scripts/ci/pg_workers.py` (CI shards) and `scripts/ci/timed_unittest.py` (other `scripts/test-postgres` runs), suite `pg`.
 
-Records are written on master runs only (`GITHUB_REF` is `refs/heads/master` and the event is not `pull_request`), so pull request and branch checks stay clean. An E2E run in a benchmark mode writes its record with a `config` list, which keeps the run out of comparisons. A record also names its test processes per job (`workers`) when there are more than one. They are part of the suite's name (`e2e-w3`), because contention changes every test's time: a suite run with three workers never compares with one run serially. Each run must prove its test processes per job. The E2E and packaged gates prove them in the default-options step's name, so an E2E run whose records were not read still gives workflow metrics, but no suite metric. Another test workflow proves them only with its records (each suite and its workers). A workflow without test jobs proves none are needed. A run that proves nothing has an unknown configuration and is left out of every metric of its workflow, wall and runner time included. The reference records each workflow's widths and workers. A workflow it has no workers for is not judged at all until a new reference: an input at its default names a policy, not the worker count that policy had when the reference was measured. The report reads records from the check-run annotations of the newest 5 master full runs of the E2E and packaged gates that match the reference's widths and workers, and of every master full run with the reference widths of other workflows, at most 60 reads per workflow. A reference candidate reads every configuration first and chooses after. Records need no artifact download and no log download. A test job without a record is listed as missing. A run whose records are not all read gives no suite measurement: a suite is never judged on some of its shards. Each suite's control is the setup and install time of the runs that gave records.
+Records are written on master runs only (`GITHUB_REF` is `refs/heads/master` and the event is not `pull_request`), so pull request and branch checks stay clean. An E2E run in a benchmark mode writes its record with a `config` list, which keeps the run out of comparisons. A record also names its test processes per job (`workers`) when there are more than one. They are part of the suite's name (`e2e-w3`), because contention changes every test's time: a suite run with three workers never compares with one run serially. Each run must prove its test processes per job. The E2E and packaged gates prove them in the default-options step's name, so an E2E run whose records were not read still gives workflow metrics, but no suite metric. Another test workflow proves them only with its records (each suite and its workers). A workflow without test jobs proves none are needed. A master Test Gate run measures coverage, so its tests run instrumented: a run whose coverage set-up failed uploaded no coverage and is left out. A run that proves nothing has an unknown configuration and is left out of every metric of its workflow, wall and runner time included. The reference records each workflow's widths and workers. A workflow it has no workers for is not judged at all until a new reference: an input at its default names a policy, not the worker count that policy had when the reference was measured. The report reads records from the check-run annotations of the newest 5 master full runs of the E2E and packaged gates that match the reference's widths and workers, and of every master full run with the reference widths of other workflows, at most 60 reads per workflow. A reference candidate reads every configuration first and chooses after. Records need no artifact download and no log download. A test job without a record is listed as missing. A run whose records are not all read gives no suite measurement: a suite is never judged on some of its shards. Each suite's control is the setup and install time of the runs that gave records.
 
 ### Reference baseline
 
@@ -103,11 +103,11 @@ The report job has a 20-minute limit. The timing section adds at most 60 annotat
 
 ### Tiers
 
-| Tier | Works | Also |
-| --- | ---: | --- |
-| small | 150 | browser scenarios |
-| medium | 1,000 | |
-| large | 10,000 | |
+| Tier | Works |
+| --- | ---: |
+| small | 150 |
+| medium | 1,000 |
+| large | 10,000 |
 
 `scripts/perf/library.py` generates every title, author, DOI, tag, folder, concept, person, note and project. A tier always builds the same shape. The Works come from the B5 seed (`scripts/b5_browser_baselines.py`) plus generated BibTeX imported in chunks of 500.
 
@@ -120,7 +120,7 @@ The report job has a 20-minute limit. The timing section adds at most 60 annotat
 - **Jobs**: three imports of one fixed 500-entry batch, each until its jobs settle, and the seed backlog. The imports run last, so the Works they add change no other metric; each run of a tier adds the same Works in the same order.
 - **Backup and restore**: backup, download, archive size, restore staging, restore, and the job backlog after a restore.
 - **Memory**: server RSS at start and after the API scenarios, growth over 600 repeated requests, and peak.
-- **Browser** (small tier, optional): the B5 browser scenarios and JavaScript heap growth.
+- **Browser** (optional, on by default): the B5 browser scenarios and JavaScript heap growth, in every tier the run measures. The `browser` option is part of the workload, so a run without it is never judged against a baseline measured with it.
 - **Calibration**: a fixed CPU loop and a fixed SQL `generate_series` query. They are the control: when they slowed as much as a metric, the verdict is `infrastructure`.
 
 After the seed jobs settle, the runner runs `ANALYZE`, so query plans do not depend on whether autovacuum reached the new tables first. Without it, the small tier's search took 80 ms (70 ms in SQL); with it, 12 ms (1.7 ms in SQL). Each scenario runs once to warm up and then `--repetitions` times (default 7). The result is a median, a MAD and the samples. A failed scenario is listed under failures; the result is then incomplete, and every metric it lacks is `missing`.
@@ -156,7 +156,7 @@ On master the job writes one notice annotation per tier, titled `PRKS benchmark 
 
 ### Same-runner A/B
 
-Dispatch the workflow with `baseline_ref` set. The job checks out both commits and alternates baseline and candidate runs of one tier on the same runner (`run.py ab`). With `browser` (the default) both sides also run the browser scenarios. Both sides run in one Python environment, so the tool refuses two commits that pin different dependencies. It compares each metric with `perf_signal.same_runner_ab`. Its rounds write no benchmark record, and the weekly report never takes an A/B run as the week's measurement. This controls runner variation, which separate dispatches cannot. It does not control noise inside one machine; repeat with more rounds when a verdict is close to the band.
+Dispatch the workflow with `baseline_ref` set to a commit, a tag or a branch name such as `master`. The job checks out both commits and alternates baseline and candidate runs of one tier on the same runner (`run.py ab`). With `browser` (the default) both sides also run the browser scenarios. Both sides run in one Python environment, so the tool refuses two commits that pin different dependencies. It also refuses rounds that measured different workloads. It compares each metric with `perf_signal.same_runner_ab`. Its rounds write no benchmark record, and the weekly report never takes an A/B run as the week's measurement. This controls runner variation, which separate dispatches cannot. It does not control noise inside one machine; repeat with more rounds when a verdict is close to the band.
 
 ### Budget
 
