@@ -39,6 +39,8 @@ READ_TOKEN_ENV = "PRKS_CI_READ_TOKEN"
 SECONDARY_HINTS = ("secondary rate limit", "abuse detection")
 # GitHub asks for at least one minute when a secondary limit names no time.
 SECONDARY_DEFAULT_WAIT = 60.0
+# ASCII only: str.isdigit() also accepts digits such as "²" that int() refuses.
+_DIGITS = re.compile(r"[0-9]+")
 _ROUTE_ID = re.compile(r"^(?:\d+|[0-9a-f]{40}|[0-9a-f]{64})$")
 
 
@@ -56,7 +58,7 @@ class Quota:
     def from_headers(cls, headers: Mapping[str, str] | Any) -> Quota:
         def number(name: str) -> int | None:
             raw = _header(headers, name)
-            if raw is None or not raw.strip().isdigit():
+            if raw is None or not _DIGITS.fullmatch(raw.strip()):
                 return None
             return int(raw.strip())
 
@@ -149,7 +151,7 @@ def classify(status: int, headers: Any, body: bytes | str | None, now: float) ->
     quota = Quota.from_headers(headers)
     text = body.decode("utf-8", "replace") if isinstance(body, bytes) else (body or "")
     retry_after = _header(headers, "retry-after")
-    if retry_after is not None and retry_after.strip().isdigit():
+    if retry_after is not None and _DIGITS.fullmatch(retry_after.strip()):
         return "secondary-rate-limit", now + float(retry_after.strip())
     if quota.remaining == 0:
         return "primary-rate-limit", quota.reset
@@ -208,6 +210,8 @@ class Usage:
     deferred: Counter[str] = field(default_factory=Counter)
     avoided: Counter[str] = field(default_factory=Counter)
     quota: dict[tuple[str, str], Quota] = field(default_factory=dict)
+    # The newest answer per key: a renewed quota window replaces a spent one.
+    latest: dict[tuple[str, str], Quota] = field(default_factory=dict)
 
     @property
     def total(self) -> int:
@@ -219,6 +223,7 @@ class Usage:
         self.statuses[str(status)] += 1
         if quota.remaining is not None:
             key = (credential, quota.resource or kind)
+            self.latest[key] = quota
             old = self.quota.get(key)
             if old is None or old.remaining is None or quota.remaining <= old.remaining:
                 self.quota[key] = quota
@@ -315,11 +320,11 @@ class Transport:
         return path if path.startswith("https://") else "%s/%s" % (self.api_url, path.lstrip("/"))
 
     def quota(self, resource: str = "core") -> Quota | None:
-        """The lowest quota seen for ``resource`` in this run, from answer headers (no request)."""
-        return self.usage.quota.get((self.credential, resource))
+        """The quota of the newest answer for ``resource``, from its headers (no request)."""
+        return self.usage.latest.get((self.credential, resource))
 
     def low(self, reserve: int, resource: str = "core") -> bool:
-        """True when the last answers left fewer than ``reserve`` requests: skip optional work."""
+        """True when the newest answer left fewer than ``reserve`` requests: skip optional work."""
         seen = self.quota(resource)
         return seen is not None and seen.remaining is not None and seen.remaining < reserve
 

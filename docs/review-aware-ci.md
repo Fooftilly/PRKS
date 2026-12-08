@@ -57,7 +57,7 @@ The ruleset needs no change. Do not make **Review-aware CI** a required check: i
 
 It also checks every open pull request on a 15-minute schedule, and by hand (one pull request or all, with an optional dry run). The schedule is a backstop only: from 2026-12-04 to 2026-12-07 GitHub started the two hourly schedules of this repository 8 times each instead of 72. A thread resolved without a reply or review waits for the next event on the pull request, the late schedule or a manual run.
 
-The schedule first lists the failed pull request runs of the last 30 days in one request, and reads only the open pull requests whose current head has one. When that list is incomplete, it reads every open pull request. For each pull request, one run list of its current head gives the newest run of each gated workflow. In `enforce` mode, the schedule reads the threads before any job list: while a thread is open, the run is `waiting` (deferral not checked) and its jobs are not read. An event run reads the job lists first, and reads or waits for the threads only when a run was deferred. It re-runs the failed jobs of a run only when all of these hold:
+The schedule first lists the failed pull request runs of the last 30 days in one request, and reads only the open pull requests whose current head has one. When that list is incomplete, it reads every open pull request. For each pull request, one run list of its current head gives the newest run of each gated workflow. In `enforce` mode, every check reads the threads before any job list. Without a wait (the schedule, a failed gated run), an open thread makes the run `waiting` (deferral not checked) and its jobs are not read. Only a check with a wait (a thread reply) then reads the job lists, and keeps reading the threads while one is open only when the lists confirm a deferral. It re-runs the failed jobs of a run only when all of these hold:
 
 - the run belongs to this repository, a gated workflow, the `pull_request` event, this pull request and its current head;
 - the run completed with `failure`, the gate job failed only at "Defer expensive tests", and every other failed job failed only at that step, so a real failure is never retried;
@@ -69,7 +69,7 @@ A re-run of failed jobs also re-runs the jobs that depend on the gate, and the g
 
 The summary of each resume run lists each pull request, workflow, run and action: `resumed`, `would-resume`, `waiting`, `stuck`, `skipped`, `deferred` or `error`. It writes no comment. The resume run fails when an action is `error`, after it has tried every other run. When the API quota is spent past the run's wait budget, the resume stops at once: the pull requests it did not check are `deferred`, and the run fails with the reset time. The next run checks them.
 
-The same run also re-runs a Dependency Review job that the API quota stopped (see [GitHub API usage](github-api-usage.md)). That re-run waits for no thread.
+While `PRKS_REVIEW_AWARE_CI` is `observe` or `enforce`, the same run also re-runs a Dependency Review job that the API quota stopped (see [GitHub API usage](github-api-usage.md)). That re-run waits for no thread. With the switch off, a person re-runs the job.
 
 ### Override
 

@@ -76,7 +76,7 @@ jobs:
       - name: Name why the scan did not complete
         id: incomplete
         if: >-
-          !cancelled() && steps.scope.outputs.scan != 'false' &&
+          !cancelled() && steps.scope.outcome == 'success' && steps.scope.outputs.scan != 'false' &&
           (steps.quota.outputs.enough != 'true' || steps.review.outcome == 'failure')
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -86,7 +86,7 @@ jobs:
       - name: Retry after the API quota resets
         if: ${{ !cancelled() && steps.incomplete.outputs.reason == 'quota' }}
         run: |
-          echo "::error title=Dependency review did not complete::The GitHub API quota is spent. The resume sweep re-runs this job after the reset; a re-run by hand works too."
+          echo "::error title=Dependency review did not complete::The GitHub API quota is spent. Re-run this job after the reset. While review-aware CI is on, its resume sweep does that."
           exit 1
 
       - name: Dependency review could not complete

@@ -123,7 +123,7 @@ When the scan did not complete, "Name why the scan did not complete" names the c
 - The scan failed and the quota is spent now.
 - The scan failed on its first attempt with quota left. A secondary rate limit leaves no trace in the core quota, and the step outcome carries no error text, so the first failure gets one re-run.
 
-These fail the step "Retry after the API quota resets", which the resume sweep re-runs. A failure on a later attempt with quota left fails "Dependency review could not complete".
+These fail the step "Retry after the API quota resets". While `PRKS_REVIEW_AWARE_CI` is `observe` or `enforce`, the resume sweep re-runs it; otherwise a person re-runs the job. A failure on a later attempt with quota left fails "Dependency review could not complete".
 
 Recovery: the review-aware CI resume re-runs a job that failed only at the quota step, once the job token has at least 100 core requests left, under the same attempt and age limits as deferred runs. Its run summary shows such runs as `waiting` until then. The resume runs while `PRKS_REVIEW_AWARE_CI` is `observe` or `enforce`. Any time, "Re-run failed jobs" on the run page works too.
 
@@ -138,7 +138,7 @@ The weekly CI report (`scheduled_report.py ci`) has a "GitHub API" section (`scr
 - Measured: the sum of the sampled records, every attempt of a run included. A run counts as unread, never as zero, when its job list is incomplete, a read fails, or a job that ran has no valid record (for example a run of older code). A rate limit stops the reading. The records read before it stay, the runs it did not finish count as unread, and the workflows not yet read show as not read. The reading also stops while the job token has fewer than 200 requests left, so the report can still publish. When the reads use the job token, a rate limit fails the report run before any write: the next run publishes.
 - Estimated: the sampled mean per run times the workflow's run count in the window. A workflow with no sample has no estimate.
 - The lowest quota seen per credential, and the work deferred or avoided.
-- Not measured: third-party actions (Dependency Review, CodeQL, zizmor online audits, the App token action, artifact actions), `actions/github-script` steps and `gh` CLI steps. Their use shows only as the quota they leave.
+- Not measured: third-party actions (Dependency Review, CodeQL, zizmor online audits, the App token action, artifact actions), `actions/github-script` steps, `gh` CLI steps and the E2E selection accuracy report. Their use shows only as the quota they leave. SonarCloud is sampled from its dispatched runs only: its pull request runs print no record.
 
 The section costs about 130 requests a week.
 

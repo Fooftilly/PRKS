@@ -31,6 +31,8 @@ Request = Callable[..., Any]
 class Source:
     workflow: str
     jobs: tuple[str, ...]
+    # Only runs of this event can print a record: the sample and the run count both keep to it.
+    event: str | None = None
 
 
 SOURCES = (
@@ -41,7 +43,7 @@ SOURCES = (
     Source("deployment-validation.yml", ("Review-aware CI",)),
     Source("e2e-classic-distribution-gate.yml", ("Review-aware CI",)),
     Source("master-ci.yml", ("Run the full workflows on master",)),
-    Source("sonarcloud.yml", ("SonarCloud scan",)),
+    Source("sonarcloud.yml", ("SonarCloud scan",), event="workflow_dispatch"),
     Source("scheduled-report.yml", ("Weekly CI report", "Report scheduled result")),
     Source("mutation-testing.yml", ("Update the mutation report issue",)),
 )
@@ -54,6 +56,7 @@ UNMEASURED = (
     "artifact actions (upload-artifact, download-artifact)",
     "actions/github-script steps (noisy bot comment minimizer, Project #3 automation, issue dependency writer)",
     "gh CLI steps (release, wiki publishing)",
+    "scripts/ci/e2e_selection_accuracy.py (E2E selection accuracy report)",
 )
 # Runs read per workflow. Each costs a jobs read and, where the job ran, an annotations read.
 SAMPLE = 6
@@ -139,8 +142,9 @@ def read_source(request: Request, source: Source, since: datetime, sample: int =
     """
     usage = SourceUsage(source.workflow)
     created = quote(">=" + since.strftime("%Y-%m-%dT%H:%M:%SZ"))
+    event = f"&event={source.event}" if source.event else ""
     try:
-        page = request("GET", f"actions/workflows/{source.workflow}/runs?created={created}&per_page={sample}")
+        page = request("GET", f"actions/workflows/{source.workflow}/runs?created={created}&per_page={sample}{event}")
     except github_api.RateLimited as error:
         raise Stopped(error.kind, error) from error
     except github_api.ApiError as error:

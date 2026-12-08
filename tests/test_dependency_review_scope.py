@@ -199,6 +199,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("steps.quota.outputs.enough == 'true'", review["if"])
         named = " ".join(self.steps["Name why the scan did not complete"]["if"].split())
         self.assertIn("steps.quota.outputs.enough != 'true' || steps.review.outcome == 'failure'", named)
+        # A failed scope step is its own failure, never a spent quota.
+        self.assertIn("steps.scope.outcome == 'success'", named)
         for name in (review_gate.QUOTA_STEP, "Dependency review could not complete"):
             self.assertIn("exit 1", self.steps[name]["run"])
 

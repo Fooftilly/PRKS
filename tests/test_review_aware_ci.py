@@ -950,6 +950,14 @@ class RequestCountTests(unittest.TestCase):
                 self.assertEqual([o.action for o in outcomes], ["waiting"])
                 self.assertEqual(client.posts(), [])
 
+    def test_a_spent_quota_on_the_quota_read_stops_the_resume(self):
+        scan = _run(id=301, path=SCAN)
+        client = FakeGitHub(runs={"dependency-review.yml": [scan]}, jobs={301: _scan_jobs()},
+                            quota=rg.QuotaExhausted("GitHub API core quota exhausted"))
+        with self.assertRaises(rg.QuotaExhausted):
+            rg.resume_pull_request(client, client.pr, mode="off", dry_run=False, now=NOW)
+        self.assertEqual(client.posts(), [])
+
     def test_only_a_scan_stopped_by_the_quota_is_rerun(self):
         scan = _run(id=301, path=SCAN)
         for steps in (("Review dependency changes",), ("Dependency review could not complete",),

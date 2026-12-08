@@ -472,7 +472,9 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
                 pending[workflow] = dict(run, status="completed", conclusion=f"unknown ({error})")
             if pending[workflow].get("status") == "completed":
                 finish(workflow, pending[workflow])
-        release_held()
+        if not limited:
+            # Starting a held workflow reads master's head: not before the reset.
+            release_held()
     messages += [finished[workflow] for workflow in pending]
     return passed, messages
 

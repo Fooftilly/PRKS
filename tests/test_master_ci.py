@@ -393,6 +393,35 @@ class RunAllTests(unittest.TestCase):
         first_poll = gh.events.index("poll")
         self.assertEqual(gh.events[:first_poll], ["dispatch"] * len(independent))
 
+    def test_a_rate_limited_read_starts_no_held_workflow_before_the_reset(self):
+        from scripts.ci.github_api import RateLimited
+
+        gh = Several({name: [_run(i, OLD)] for i, name in enumerate(("test-gate.yml", "e2e-gate.yml", "sonarcloud.yml"))})
+        original = gh.request
+        sent: list[str] = []
+
+        def request(method, path, body=None):
+            sent.append(path)
+            if method == "GET" and path.startswith("actions/runs/") and "/artifacts" not in path:
+                raise RateLimited(403, "GET", path, kind="primary-rate-limit", retry_at=4_000_003_000.0)
+            return original(method, path, body)
+
+        def poll(client, runs):
+            # The test gate run completes in the list; the other run needs its own read.
+            first = gh.by_workflow["test-gate.yml"][0]
+            return {int(first["id"]): dict(first, status="completed", conclusion="success")}
+
+        gh.request = request  # type: ignore[method-assign]
+        with mock.patch.object(master_ci, "poll_runs", side_effect=poll), \
+                mock.patch.object(master_ci.time, "time", return_value=4_000_000_000.0), \
+                mock.patch.object(master_ci, "annotate"):
+            passed, messages = master_ci.run_all(gh, ("test-gate.yml", "e2e-gate.yml", "sonarcloud.yml"),
+                                                 sleep=_no_sleep)
+        self.assertFalse(passed)
+        limited = next(i for i, path in enumerate(sent) if path.startswith("actions/runs/"))
+        self.assertNotIn("branches/master", sent[limited:])
+        self.assertTrue(any("sonarcloud.yml: not started, because the API quota resets" in m for m in messages))
+
     def test_sonarcloud_starts_only_after_the_test_gate_run_passed(self):
         gh = Several({"test-gate.yml": [_run(1, OLD)], "sonarcloud.yml": [_run(2, OLD)]})
         passed, messages = master_ci.run_all(gh, ("test-gate.yml", "sonarcloud.yml"), sleep=_no_sleep)

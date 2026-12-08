@@ -535,9 +535,8 @@ def resume_pull_request(
     if not failed:
         return outcomes
     # Outside enforce mode a re-run runs its tests, so every deferral resumes.
-    # In enforce mode a sweep reads the threads first: while one is open it
-    # needs no job list. An event waits for the threads only after the job
-    # lists confirm a deferral.
+    # In enforce mode the threads come first: without a wait, an open thread
+    # needs no job list. A wait happens only after the job lists confirm a deferral.
     threads: Threads | None = None
     lookup: ReviewLookupError | None = None
     if mode == "enforce":
@@ -617,6 +616,8 @@ def _retry_stopped_scans(
     why = ""
     try:
         left = client.job_quota()
+    except QuotaExhausted:
+        raise
     except ReviewLookupError as exc:
         left = None
         why = "the job token's quota could not be read (%s)" % exc

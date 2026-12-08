@@ -99,6 +99,9 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(api.classify(403, _headers(), b'{"message": "API rate limit exceeded"}', NOW),
                          ("primary-rate-limit", None))
         self.assertEqual(api.classify(403, _headers(retry_after="later"), b"", NOW), ("forbidden", None))
+        # Non-ASCII digits pass str.isdigit() but are no number.
+        self.assertEqual(api.Quota.from_headers(_headers(x_ratelimit_remaining="\u00b2")), api.Quota())
+        self.assertEqual(api.classify(403, _headers(retry_after="\u00b2"), b"", NOW), ("forbidden", None))
 
     def test_graphql_rate_limit_comes_with_status_200(self):
         self.assertTrue(api.graphql_rate_limited({"errors": [{"type": "RATE_LIMITED", "message": "x"}]}))
@@ -226,6 +229,16 @@ class TransportTests(unittest.TestCase):
         transport.call("GET", "repos/o/r/pulls")
         self.assertTrue(transport.low(50))
         self.assertFalse(transport.low(10))
+
+    def test_a_renewed_quota_window_is_no_longer_low(self):
+        transport = _transport(Server(_ok(x_ratelimit_remaining=0, x_ratelimit_limit=5000, x_ratelimit_resource="core"),
+                                      _ok(x_ratelimit_remaining=4999, x_ratelimit_limit=5000, x_ratelimit_resource="core")), Clock())
+        transport.call("GET", "repos/o/r/pulls")
+        self.assertTrue(transport.low(200))
+        transport.call("GET", "repos/o/r/pulls")
+        self.assertFalse(transport.low(200))
+        # The usage record still names the lowest quota of the run.
+        self.assertEqual(transport.usage.record("x")["quota"]["job:core"]["remaining"], 0)
 
     def test_a_redirect_can_be_returned_instead_of_followed(self):
         redirect = _error(302, Location="https://storage.example/zip")
