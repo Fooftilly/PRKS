@@ -231,9 +231,16 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         self.pending(page, 0)
         state = self.server_fields(server, work)
         self.assertEqual(state['doi'], {'value': '10.1234/offline', 'revision': 1})
-        cached = page.evaluate(
-            "id => window.createPrksOfflineStore().getEntity('work', id).then(r => r.value.doi)", work)
-        self.assertEqual(cached, '10.1234/offline', 'the acknowledgement reconciled the cached Work')
+        cached = o._cached_entity(page, 'work', work)
+        if cached is None:
+            # The ACK drops a cached Work whose read it cannot order before the
+            # operation (a reconnect refresh); the next read restores it.
+            page.reload()
+            page.wait_for_selector('#sidebar')
+            o._wait_entity_cached(page, 'work', work)
+            cached = o._cached_entity(page, 'work', work)
+        self.assertEqual(cached['value']['doi'], '10.1234/offline',
+                         'the cached Work never keeps the pre-ACK value')
 
     def test_one_save_across_several_fields_is_one_durable_unit(self):
         server, page, context = self.start()

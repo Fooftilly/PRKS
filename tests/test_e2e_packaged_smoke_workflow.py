@@ -63,7 +63,7 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
         self.assertIn("PRKS_E2E_SHARD_INDEX: ${{ matrix.shard }}", full)
         self.assertIn("PRKS_E2E_SHARD_TOTAL: ${{ matrix.total }}", full)
         self.assertIn(
-            'python tests/e2e/run.py --jobs 1 --shard "${PRKS_E2E_SHARD_INDEX}/${PRKS_E2E_SHARD_TOTAL}"',
+            'python tests/e2e/run.py --jobs "${PRKS_E2E_SHARD_JOBS}" --shard "${PRKS_E2E_SHARD_INDEX}/${PRKS_E2E_SHARD_TOTAL}"',
             full,
         )
         self.assertNotIn("--packaged-routine", workflow)
