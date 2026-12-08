@@ -168,11 +168,25 @@
         return () => { sourceWatchers.delete(listener); };
     }
 
-    /** Where the Passages on one file are, for the reader: one mark for each page of a Passage. */
-    function markersOf(rows, assetId) {
+    /**
+     * True when `shown`, the `readAssetPages` answer for the bytes a reader
+     * shows, is the document the Passage was captured on. A replacement keeps
+     * the Asset and changes the pages.
+     */
+    function onDocument(row, shown) {
+        if (!row || !shown || shown.asset_id !== row.asset_id) return false;
+        const recorded = typeof row.source_sha256 === 'string' && row.source_sha256 !== '';
+        const named = recorded ? row.source_sha256 : row.base_document_version;
+        return typeof named === 'string' && named !== '' &&
+            named === (recorded ? shown.source_sha256 : shown.document_version);
+    }
+
+    /** Where the Passages on the document a reader shows are: one mark for each page of a Passage. */
+    function markersOf(rows, assetId, shown) {
         const marks = [];
         (Array.isArray(rows) ? rows : []).forEach(function (row) {
-            if (!row || row.asset_id !== assetId || row.source_state !== 'current' || !Array.isArray(row.geometry)) return;
+            if (!row || row.asset_id !== assetId || row.source_state !== 'current' || !Array.isArray(row.geometry) ||
+                !onDocument(row, shown)) return;
             row.geometry.forEach(function (page) {
                 if (!page || !Number.isSafeInteger(page.page_index) || !Array.isArray(page.rects)) return;
                 marks.push({ id: row.id, pageIndex: page.page_index, rects: page.rects });
@@ -185,8 +199,10 @@
      * Gives `show` the marks of the Work's Passages on one file, and again
      * when they change. The list is read from the server once, then only
      * when the server answered a Passage operation or a file changed.
+     * `shown()` gives the document of the reader; call `repaint` on the
+     * returned stop function when it changes.
      */
-    function watchPassageMarkers(workId, assetId, show) {
+    function watchPassageMarkers(workId, assetId, show, shown) {
         let held = null;
         let waiting = [];
         let run = 0;
@@ -220,7 +236,8 @@
                 if (stopped || mine !== run) return;
             }
             waiting = unsettledIds(queue);
-            show(markersOf(effectiveWorkPassages(held || [], queue, workId), assetId));
+            show(markersOf(effectiveWorkPassages(held || [], queue, workId), assetId,
+                typeof shown === 'function' ? shown() : null));
         }
         const stops = [watchPassageSources(function (changed) { if (changed === workId) void refresh(true); })];
         if (root.prksSync && typeof root.prksSync.subscribe === 'function') {
@@ -231,10 +248,12 @@
             }));
         }
         void refresh(true);
-        return function () {
+        const stop = function () {
             stopped = true;
-            stops.forEach(function (stop) { if (typeof stop === 'function') stop(); });
+            stops.forEach(function (each) { if (typeof each === 'function') each(); });
         };
+        stop.repaint = function () { if (!stopped) void refresh(false); };
+        return stop;
     }
 
     /* A rectangle with its first corner before its second, as the server asks. */

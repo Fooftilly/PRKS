@@ -4291,7 +4291,12 @@ function prksWatchPdfPassageMarkers(runtime, filePath) {
     if (typeof window.prksWatchPassageMarkers !== 'function') return;
     runtime._stopPassageMarkers = window.prksWatchPassageMarkers(String(runtime.workId), assetId, function (marks) {
         if (!runtime._destroyed && runtime.viewer === viewer) viewer.setPassageMarkers(marks);
-    });
+    }, function () { return runtime.passageSource || null; });
+}
+
+function prksRepaintPdfPassageMarkers(runtime) {
+    const stop = runtime._stopPassageMarkers;
+    if (typeof stop === 'function' && typeof stop.repaint === 'function') stop.repaint();
 }
 
 function prksReadPdfPassageSource(filePath, runtime, sameBytes) {
@@ -4306,6 +4311,7 @@ function prksReadPdfPassageSource(filePath, runtime, sameBytes) {
         // The answer describes the bytes the server holds now. Another upload
         // can land after the viewer loaded its own bytes.
         runtime.passageSource = pages && prksViewerBoundToManagedPath(runtime, pages.content_url) ? pages : proven;
+        prksRepaintPdfPassageMarkers(runtime);
     }).catch(function () {});
 }
 

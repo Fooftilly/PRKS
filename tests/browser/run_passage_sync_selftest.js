@@ -224,18 +224,28 @@ async function aSelectionBecomesACapture() {
 }
 
 async function thePassagesOfTheShownFileAreItsMarks() {
+    const shown = { asset_id: ASSET, source_sha256: "hash-b", document_version: "doc-b" };
     const row = (id, extra) => Object.assign({
-        id: id, asset_id: ASSET, source_state: "current",
+        id: id, asset_id: ASSET, source_state: "current", source_sha256: "hash-b",
         geometry: [{ page_index: 1, rects: [[1, 2, 3, 4]] }, { page_index: 2, rects: [[5, 6, 7, 8], [9, 10, 11, 12]] }],
     }, extra || {});
     const marks = globalThis.prksPassageMarkersOf(
         [row("PS-1"), row("PS-2", { asset_id: "AS-other" }), row("PS-3", { source_state: "replaced" }),
-            row("PS-4", { geometry: null }), null], ASSET);
+            row("PS-4", { geometry: null }), null], ASSET, shown);
     assert.deepEqual(marks, [
         { id: "PS-1", pageIndex: 1, rects: [[1, 2, 3, 4]] },
         { id: "PS-1", pageIndex: 2, rects: [[5, 6, 7, 8], [9, 10, 11, 12]] },
     ]);
-    assert.deepEqual(globalThis.prksPassageMarkersOf(null, ASSET), []);
+    assert.deepEqual(globalThis.prksPassageMarkersOf(null, ASSET, shown), []);
+    // A replacement keeps the Asset and changes the pages: only the document shown gets marks.
+    const waiting = (id, version) => row(id, { source_sha256: null, base_document_version: version });
+    const ids = rows => globalThis.prksPassageMarkersOf(rows, ASSET, shown).map(mark => mark.id);
+    assert.deepEqual(ids([row("PS-5", { source_sha256: "hash-a" }), waiting("PS-6", "doc-a"),
+        waiting("PS-7", "doc-b"), row("PS-8", { source_sha256: null })]), ["PS-7", "PS-7"]);
+    assert.deepEqual(globalThis.prksPassageMarkersOf([row("PS-1")], ASSET, null), [],
+        "no marks while the document of the reader is unknown");
+    assert.deepEqual(globalThis.prksPassageMarkersOf([row("PS-1")], ASSET,
+        Object.assign({}, shown, { asset_id: "AS-other" })), []);
 }
 
 async function aMarkupAnnotationBecomesACaptureThatNamesIt() {
@@ -471,15 +481,25 @@ async function theMarksFollowAnAnswerOfThisTab() {
     globalThis.prksSync = { store: { listOperations: async () => [] }, subscribe: heard => { listener = heard; return () => {}; } };
     try {
         const shown = [];
-        const stop = globalThis.prksWatchPassageMarkers(WORK, ASSET, marks => shown.push(marks.map(mark => mark.id)));
+        let reader = null;
+        const stop = globalThis.prksWatchPassageMarkers(WORK, ASSET, marks => shown.push(marks.map(mark => mark.id)),
+            () => reader);
         await later();
         assert.deepEqual([reads, shown.at(-1)], [1, []]);
         server = [stored(NEW, { asset_id: ASSET })];
         listener({ acknowledged: { code: "ACKNOWLEDGED" }, operation: "CREATE_PASSAGE",
             op: { entity_type: "passage", entity_id: NEW, local_context: { work_id: WORK } } });
         await later();
-        assert.deepEqual([reads, shown.at(-1)], [2, [NEW]],
-            "an answer that the queue no longer shows still reads the list");
+        assert.deepEqual([reads, shown.at(-1)], [2, []],
+            "an answer that the queue no longer shows still reads the list; no marks before the reader knows its document");
+        reader = { asset_id: ASSET, source_sha256: "ab", document_version: "doc-1" };
+        stop.repaint();
+        await later();
+        assert.deepEqual([reads, shown.at(-1)], [2, [NEW]], "the document of the reader repaints the marks");
+        reader = { asset_id: ASSET, source_sha256: "cd", document_version: "doc-2" };
+        stop.repaint();
+        await later();
+        assert.deepEqual([reads, shown.at(-1)], [2, []], "a replacement document shows no marks of the old one");
         listener({ changed: true });
         await later();
         assert.equal(reads, 2, "a queue change alone reads nothing");
