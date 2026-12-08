@@ -3244,14 +3244,23 @@ def _wait_pdf_annotation_durable(page):
     page.wait_for_function(_WAIT_PDF_DURABLE_JS, timeout=30000)
 
 
+_PDF_ANNOTATION_OPS_JS = """(workId) => prksSync.store.listOperations().then(rows => rows
+    .filter(r => r && r.entity_id === workId && /_PDF_ANNOTATION$/.test(r.operation || ''))
+    .map(r => ({operation: r.operation, status: r.status, attempts: r.attempt_count,
+                error: r.last_error})))"""
+
+
 def _wait_pdf_annotation_ops_drained(page, work_id):
-    wait_for_async(
-        page,
-        """(workId) => prksSync.store.listOperations().then(rows => !rows.some(
-            r => r && r.entity_id === workId && /_PDF_ANNOTATION$/.test(r.operation || '')))""",
-        arg=work_id,
-        timeout=30000,
-    )
+    try:
+        wait_for_async(
+            page,
+            "(workId) => (%s)(workId).then(rows => rows.length === 0)" % _PDF_ANNOTATION_OPS_JS,
+            arg=work_id,
+            timeout=30000,
+        )
+    except AssertionError as error:
+        left = page.evaluate(_PDF_ANNOTATION_OPS_JS, work_id)
+        raise AssertionError("PDF annotation operations still queued: %r" % (left,)) from error
 
 
 _SERVER_ANNOTATION_JS = """async ([workId, annId]) => {
