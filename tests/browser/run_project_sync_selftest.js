@@ -1089,6 +1089,24 @@ async function aMovedLinkIsListedWithoutItsProjectAndANewLinkToTheOldPassageIsQu
 
 /* A Save after a waiting move names the revision the move makes, so this
  * device's own move is no change elsewhere. */
+async function aRepeatedMoveIsQueuedOnce() {
+    const server = createServer(new Set(['PS-A', 'PS-B']), [], [['PS-B', 'PS-A']]);
+    const device = createDevice(server, 48);
+    const id = (await device.store.createProject({ title: 'Two panes' })).entity_id;
+    const link = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, { passage: PLACE });
+    await device.drain();
+    await device.read(id);
+    const move = await device.store.moveProjectLink(id, link.entity_id, 'PS-B', { label: 'B', passage: PLACE });
+    const again = await device.store.moveProjectLink(id, link.entity_id, 'PS-B', { label: 'B', passage: PLACE });
+    assert.equal(again.op_id, move.op_id, 'the same waiting move is not queued twice');
+    const edit = await device.store.saveProjectRecord('link', id, link.entity_id, { note: 'After one move' }, 0);
+    assert.equal(edit.base_revision, 1);
+    await device.drain();
+    assert.deepEqual(await device.operations(), [], 'nothing is refused');
+    assert.deepEqual(server.detail(id).links.map(row => [row.target.id, row.note, row.revision]),
+        [['PS-B', 'After one move', 2]]);
+}
+
 async function anEditAfterAWaitingMoveAppliesAfterIt() {
     const server = createServer(new Set(['PS-A', 'PS-B', 'PS-C']), [], [['PS-B', 'PS-A'], ['PS-C', 'PS-B']]);
     const device = createDevice(server, 47);
@@ -1387,6 +1405,7 @@ async function main() {
     await aLinkMovesToACorrectingPassage();
     await aMovedLinkIsListedWithoutItsProjectAndANewLinkToTheOldPassageIsQueued();
     await anEditAfterAWaitingMoveAppliesAfterIt();
+    await aRepeatedMoveIsQueuedOnce();
     await aLinkToAWorkMergedAwayIsRefusedWithItsText();
     await aLinkEditMadeBeforeAMergeConflictsAndAppliesToTheMovedLink();
     await changesToALinkOfADeletedRecordKeepTheirText();

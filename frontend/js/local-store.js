@@ -4969,6 +4969,12 @@
                 const rows = await request(STORE_OPERATIONS, s => s.getAll());
                 const recordId = keptProjectLink(rows, linkId);
                 assertProjectRecordsLive(rows, projectId, [], 'changed');
+                const waiting = rows.filter(r => r.operation === 'MOVE_PROJECT_LINK' && r.entity_id === recordId &&
+                    r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT)
+                    .sort((a, b) => (a.sequence || 0) - (b.sequence || 0));
+                const last = waiting[waiting.length - 1];
+                // The server answers a repeated move without a new revision; a later edit counts one per move.
+                if (last && last.payload.passage_id === passageId) { setResult(last); return; }
                 const waitFor = projectDependencies(rows, projectId, []);
                 const made = [
                     creationDependency(rows, 'CREATE_PROJECT_LINK', 'project-link', recordId,
