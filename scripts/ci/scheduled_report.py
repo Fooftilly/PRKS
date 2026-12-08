@@ -1085,13 +1085,21 @@ def master_week(client: Client, workflow: str, repo: str, completed: list[dict[s
         timing.master.append(timed)
     chosen_widths = ci_timing.usual_widths(timing.master) if widths is None else widths
 
-    def judged(configuration: Mapping[str, ci_timing.Workers] | None = None) -> list[ci_timing.RunTiming]:
-        inside = [timed for timed in timing.master if window is None
-                  or ((created := _time(timed.created)) is not None and window[0] <= created < window[1])]
-        return ci_timing.comparable(inside, chosen_widths, configuration)
+    def inside() -> list[ci_timing.RunTiming]:
+        return [timed for timed in timing.master if window is None
+                or ((created := _time(timed.created)) is not None and window[0] <= created < window[1])]
 
+    def judged(configuration: Mapping[str, ci_timing.Workers] | None = None) -> list[ci_timing.RunTiming]:
+        return ci_timing.comparable(inside(), chosen_widths, configuration)
+
+    # Reads go to runs that can be judged: a reference candidate reads every configuration and
+    # chooses after; a weekly run whose steps prove its workers must already match the reference.
+    if widths is None:
+        readable = ci_timing.candidates(inside())
+    else:
+        readable = judged(workers if workflow in ci_timing.DEFAULT_OPTIONS_STEPS else None)
     budget = [record_reads]
-    newest = sorted(judged(), key=lambda timed: timed.created, reverse=True)
+    newest = sorted(readable, key=lambda timed: timed.created, reverse=True)
     limit = record_runs if workflow in ci_timing.DEFAULT_OPTIONS_STEPS else len(newest)
     chosen = {timed.run_id for timed in newest[:limit]}
     for index, timed in enumerate(timing.master):

@@ -63,8 +63,8 @@ def _master(run_id: int, hours: float, now: datetime = NOW) -> dict[str, Any]:
             "pull_requests": []}
 
 
-def _record(suite: str, tests: int, seconds: float) -> dict[str, Any]:
-    message = json.dumps(timing_record.record(suite, tests=tests, seconds=seconds,
+def _record(suite: str, tests: int, seconds: float, workers: int = 1) -> dict[str, Any]:
+    message = json.dumps(timing_record.record(suite, tests=tests, seconds=seconds, workers=workers,
                                               modules={"tests.e2e.test_slow": seconds / 2},
                                               cases={"tests.e2e.test_slow.Case.test_one": seconds / 4}))
     return {"title": timing_record.TITLE, "message": message, "annotation_level": "notice"}
@@ -579,6 +579,36 @@ class ReportFlowTests(unittest.TestCase):
         work = perf_signal.Stat(6, 672.0, 0.0)
         reference = perf_signal.Stat(6, 600.0, 3.0)
         self.assertEqual(perf_signal.assess(work, reference, [600.0, 624.0, 648.0]).status, perf_signal.DRIFTING)
+
+    def _cohort(self, specs: list[tuple[int, float, int, int]]) -> None:
+        """Master E2E runs as (id, hours ago, shards, workers), each with complete records."""
+        self.gh.runs = {workflow: [] for workflow in report.CI_WORKFLOWS}
+        self.gh.run_jobs, self.gh.annotations = {}, {}
+        for run_id, hours, count, workers in specs:
+            self.gh.runs["e2e-gate.yml"].append(_master(run_id, hours))
+            jobs = _e2e_jobs(run_id, NOW - timedelta(hours=hours), work=300, shards=(1.0,) * count, workers=workers)
+            self.gh.run_jobs[run_id] = jobs
+            for job in jobs:
+                if job["name"].startswith("E2E ("):
+                    self.gh.annotations[job["id"]] = [_record("e2e", 400, 300, workers)]
+
+    def test_record_reads_go_to_runs_of_the_reference_configuration(self):
+        self._cohort([*[(n, 100.0 + n, 2, 1) for n in (1, 2, 3)], *[(n, 10.0 + n, 2, 3) for n in (4, 5, 6, 7, 8)]])
+        timing = ci_timing.WeekTiming("e2e-gate.yml")
+        report.master_week(self.gh, "e2e-gate.yml", REPO, self.gh.runs["e2e-gate.yml"], report._Jobs(self.gh), timing,
+                           widths=TWO, workers={"e2e-gate.yml": (("E2E", 1),)})
+        samples = ci_timing.collect(timing.judged)
+        self.assertEqual(len(samples["e2e-gate.yml:suite:e2e:ms_per_test"]), 3)
+        self.assertEqual(sum(1 for call in self.gh.calls if call == ("GET", "annotations")), 6)
+
+    def test_a_reference_reads_every_configuration_before_it_chooses(self):
+        self._cohort([(1, 30, 2, 1), (2, 31, 2, 1), (3, 32, 2, 3), (4, 33, 2, 3),
+                      (5, 34, 3, 3), (6, 35, 3, 3), (7, 36, 3, 3)])
+        timings = report.master_timings(self.gh, REPO, NOW - timedelta(days=7), NOW)
+        built = ci_timing.build_reference(timings, since="a", until="b")
+        self.assertEqual(built["shards"], {"e2e-gate.yml": [["E2E", 3]]})
+        self.assertEqual(built["workers"], {"e2e-gate.yml": [["E2E", 3]]})
+        self.assertEqual(built["metrics"]["e2e-gate.yml:suite:e2e-w3:ms_per_test"]["n"], 3)
 
     def test_an_unavailable_reference_keeps_findings_and_fingerprints(self):
         self._week(0, work=300)
