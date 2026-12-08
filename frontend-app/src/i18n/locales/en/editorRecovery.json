@@ -142,12 +142,15 @@
       "researchNotes": "Research Notes",
       "workReminders": "Work Reminders",
       "folderReminders": "Folder Reminders",
+      "projectRecord": "Research Project draft",
       "folderDraft": "Folder draft",
       "editorDraft": "Editor draft"
     },
     "entity": {
       "work": "Work {{id}}",
       "folder": "Folder {{id}}",
+      "project": "Research Project {{id}}",
+      "projectUnknown": "Research Project unknown",
       "item": "Item {{id}}",
       "workUnknown": "Work unknown",
       "folderUnknown": "Folder unknown",

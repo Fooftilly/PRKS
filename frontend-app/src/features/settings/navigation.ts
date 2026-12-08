@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { activatePerformanceDiagnostics } from '../performance-diagnostics/activation'
 import {
   SETTINGS_NARROW_MEDIA_QUERY,
@@ -66,13 +66,15 @@ export function activateSettingsCategory(
   const tab = document.getElementById('prks-settings-tab-' + resolved)
   if (tab instanceof HTMLElement) {
     if (options?.focusTab) tab.focus()
-    if (typeof tab.scrollIntoView === 'function') {
+    // The active tab is bold, so it is wider only after the next render.
+    void nextTick(() => {
+      if (typeof tab.scrollIntoView !== 'function') return
       try {
         tab.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       } catch {
         /* A detached tab can reject scrolling. The category still changes. */
       }
-    }
+    })
   }
   if (resolved === 'diagnostics' && !diagnosticsActivated) {
     diagnosticsActivated = true

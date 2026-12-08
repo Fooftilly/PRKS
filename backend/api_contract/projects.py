@@ -121,6 +121,47 @@ class ProjectReference(BaseModel):
     project_state: ProjectState
 
 
+class ProjectGraphNode(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(description="``<type>:<record id>``.")
+    record_id: str
+    type: Literal["project", "work", "person", "concept", "position", "argument"]
+    label: str
+    route: str = Field(description="The record's app route, ``#/<plural>/<id>``.")
+    state: ProjectState = omittable("A Project's state.")
+    kind: Literal["argument", "stance"] = omittable("An Argument's kind.")
+    doc_type: str = omittable("A Work's document type, when it has one.")
+
+
+class ProjectGraphEdge(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(description="``project_link:<source>><target>``.")
+    type: Literal["project_link"]
+    source: str = Field(description="The Project's node.")
+    target: str = Field(description="The linked record's node.")
+    roles: list[LinkRole] = Field(description="The distinct roles of the Project's links to the record.")
+    count: int = Field(description="The number of those links.")
+
+
+class ProjectGraphMeta(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    node_count: int
+    edge_count: int
+
+
+class ProjectGraphLayer(BaseModel):
+    """``GET /api/projects/graph``: every Project, the records its links name, and one edge per pair."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    nodes: list[ProjectGraphNode]
+    edges: list[ProjectGraphEdge]
+    meta: ProjectGraphMeta
+
+
 class ProjectCreateRequest(BaseModel):
     """``POST /api/projects``. Omitted text is empty; the state defaults to ``active``."""
 

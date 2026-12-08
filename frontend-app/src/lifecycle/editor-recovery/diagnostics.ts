@@ -20,6 +20,7 @@ import type { LineageClass } from './lineage'
 import type { EditorRecoveryRuntime, ReviewedRecord } from './runtime'
 import {
   entityKeyOf,
+  entityTypeOf,
   isDraftKind,
   isEarlierLibrary,
   isSupportedRecord,
@@ -258,7 +259,7 @@ function isIntactRecord(row: unknown): row is DraftRecord {
 function hasIntactShape(row: unknown): row is DraftRecord {
   if (!isSupportedRecord(row)) return false
   const r = row as unknown as Record<string, unknown>
-  const entityType = row.kind === 'folder-private-note' ? 'folder' : 'work'
+  const entityType = entityTypeOf(row.kind)
   return (
     (r.status === 'active' || r.status === 'tail-missing' || r.status === 'discarded') &&
     r.entityType === entityType &&

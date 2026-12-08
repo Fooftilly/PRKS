@@ -440,7 +440,8 @@ class RunTests(BackupTestCase):
 
     def test_the_backup_connection_keeps_no_lock_afterwards(self) -> None:
         self.backup()
-        held = self.sql("SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory'")[0]["n"]
+        held = self.sql("SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory'"
+                        " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())")[0]["n"]
         self.assertEqual(held, 0)
 
     def test_a_database_error_fails_the_run(self) -> None:

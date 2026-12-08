@@ -193,6 +193,16 @@ var prksEditorRecovery = (function(exports) {
 	var CLAIM_WAIT_MS = 250;
 	var RETRY_FIRST_MS = 2e3;
 	var RETRY_MAX_MS = 3e4;
+	var ENTITY_TYPE_OF = {
+		"work-research-note": "work",
+		"work-private-note": "work",
+		"folder-private-note": "folder",
+		"project-record": "project"
+	};
+	/** The entity type a record of `kind` names. */
+	function entityTypeOf(kind) {
+		return ENTITY_TYPE_OF[kind];
+	}
 	var UNKNOWN_BASE = Object.freeze({
 		revision: null,
 		length: null,
@@ -242,11 +252,7 @@ var prksEditorRecovery = (function(exports) {
 		for (let i = 0; i < bytes.length; i++) hex += bytes[i].toString(16).padStart(2, "0");
 		return prefix + "-" + hex;
 	}
-	var KINDS = [
-		"work-research-note",
-		"work-private-note",
-		"folder-private-note"
-	];
+	var KINDS = Object.keys(ENTITY_TYPE_OF);
 	function isDraftKind(value) {
 		return typeof value === "string" && KINDS.includes(value);
 	}
@@ -910,9 +916,17 @@ var prksEditorRecovery = (function(exports) {
 		};
 	}
 	async function mergeEmergencyEntries(env) {
+		const keys = readEmergencyKeys(env.storage, env.names);
 		const reports = [];
-		for (const stored of readEmergencyKeys(env.storage, env.names)) {
-			if (!await mergeable(env, stored)) continue;
+		if (!(env.pageLocks ? await env.pageLocks() : null)) {
+			for (const stored of keys) if (await mergeable(env, stored)) reports.push(await mergeKey(env, stored, stored.payload));
+			return reports;
+		}
+		const verdicts = await Promise.all(keys.map((stored) => mergeable(env, stored)));
+		for (const [i, stored] of keys.entries()) {
+			if (!verdicts[i]) continue;
+			const held = await env.pageLocks();
+			if (held ? held(stored.pageInstanceId) : !await mergeable(env, stored)) continue;
 			reports.push(await mergeKey(env, stored, stored.payload));
 		}
 		return reports;
@@ -1044,7 +1058,7 @@ var prksEditorRecovery = (function(exports) {
 	function hasIntactShape(row) {
 		if (!isSupportedRecord(row)) return false;
 		const r = row;
-		const entityType = row.kind === "folder-private-note" ? "folder" : "work";
+		const entityType = entityTypeOf(row.kind);
 		return (r.status === "active" || r.status === "tail-missing" || r.status === "discarded") && r.entityType === entityType && typeof r.entityId === "string" && r.entityId !== "" && r.entityKey === entityKeyOf(row.kind, r.entityId) && Number.isInteger(r.generation) && finiteAtLeastZero(r.generation) && isIntactOwner(r.owner) && isIntactBase(r.base) && isIntactPipeline(r.pipeline) && finiteAtLeastZero(r.bodyLength) && finiteAtLeastZero(r.createdAt) && finiteAtLeastZero(r.updatedAt) && (r.emergencySource === void 0 || typeof r.emergencySource === "string");
 	}
 	/**
@@ -1525,8 +1539,8 @@ var prksEditorRecovery = (function(exports) {
 	*   window; a holder answers `taken`; two simultaneous claimants keep the
 	*   lower `pageInstanceId`;
 	* - with neither, the candidate is used `unverified`.
-	* A loser mints a new candidate and claims again. Liveness questions about
-	* other pages use held locks where available and channel pings otherwise.
+	* A loser mints a new candidate and claims again. A page reads as alive
+	* while it holds its page lock or answers a channel ping.
 	*
 	* A missed ping never proves a page is gone. What does: a page lock no
 	* longer held, or the page's own record of its final `pagehide` in
@@ -1840,17 +1854,23 @@ var prksEditorRecovery = (function(exports) {
 			async isPageAlive(id) {
 				if (id === pageInstanceId) return true;
 				const held = await heldLockNames();
-				if (held) return held.has(names.pageLockPrefix + id);
-				return ask({
+				if (held && held.has(names.pageLockPrefix + id)) return true;
+				const answered = await ask({
 					t: "page?",
 					page: id,
 					q: queryId()
 				});
+				return held && answered === null ? false : answered;
 			},
 			async isPageGone(id) {
 				if (id === pageInstanceId) return false;
 				const held = await heldLockNames();
 				return held ? !held.has(names.pageLockPrefix + id) : false;
+			},
+			async pageLocks() {
+				const held = await heldLockNames();
+				if (!held) return null;
+				return (id) => id === pageInstanceId || held.has(names.pageLockPrefix + id);
 			},
 			async isRuntimeAlive(id) {
 				if (settled && settled.runtimeId === id) return true;
@@ -2940,6 +2960,7 @@ var prksEditorRecovery = (function(exports) {
 				store,
 				pageInstanceId: identity.pageInstanceId,
 				isPageAlive: (id) => identity.isPageAlive(id),
+				pageLocks: () => identity.pageLocks(),
 				wasPageClosed: (id) => identity.wasPageClosed(id),
 				definiteOnly
 			};
@@ -3531,6 +3552,7 @@ var prksEditorRecovery = (function(exports) {
 	exports.diagnostics = diagnostics;
 	exports.emergencyKeyOf = emergencyKeyOf;
 	exports.entityKeyOf = entityKeyOf;
+	exports.entityTypeOf = entityTypeOf;
 	exports.fingerprintText = fingerprintText;
 	exports.forkedDraftId = forkedDraftId;
 	exports.isAdoptable = isAdoptable;

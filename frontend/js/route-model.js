@@ -529,7 +529,7 @@ var prksRouteModel = (function(exports) {
 	function progressCanonicalHash(status) {
 		return "#/progress?status=" + encodePathSegment(status);
 	}
-	var GRAPH_FOCUS_RE = /^(concept|position|argument|work|person):[A-Za-z0-9][A-Za-z0-9._-]*$/;
+	var GRAPH_FOCUS_RE = /^(concept|position|argument|work|person|project):[A-Za-z0-9][A-Za-z0-9._-]*$/;
 	/** Graph focus from a `#/graph` query, or '' when absent or malformed. */
 	function parseGraphFocus(query) {
 		if (!query) return "";

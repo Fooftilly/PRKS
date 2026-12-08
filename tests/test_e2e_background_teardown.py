@@ -21,6 +21,9 @@ class _FakeServer:
         self._release = release
         self._error = error
 
+    def _report_early_exit(self):
+        pass
+
     def _finish_stop(self, *, drop=True):
         self.thread_name = threading.current_thread().name
         if self._release is not None:
