@@ -7,8 +7,11 @@
   * ``SET_PASSAGE_FIELDS`` changes ``title`` on the Passage's one revision.
   * ``DELETE_PASSAGE`` is destruction and carries no base revision.
 
-A create of an id this Library holds acknowledges the stored Passage
-(``changed: false``): a captured Passage never takes other text.
+A recorded capture answers with the Passage as stored (``passage``), so a
+device shows what the server derived without a second read. A create of an
+id this Library holds acknowledges the stored Passage (``changed: false``,
+no ``passage``): a captured Passage never takes other text, and its
+current page labels are a read's to give.
 """
 
 from __future__ import annotations
@@ -116,7 +119,11 @@ def apply_create(scope: LibraryScope, passage_id: str, payload: dict[str, Any],
         # A page the file does not have is a state of the file, not a malformed operation.
         status = 409 if refusal.http_status == 400 else refusal.http_status
         return status, {"passage_id": passage_id, "code": refusal.code.upper()}
-    return _acknowledged(passage_id, True, int(item["revision"]))
+    status, result = _acknowledged(passage_id, True, int(item["revision"]))
+    # At capture the pages show the labels captured.
+    result["passage"] = {**item, "current_page_label_start": item["page_label_start"],
+                         "current_page_label_end": item["page_label_end"]}
+    return status, result
 
 
 def apply_fields(scope: LibraryScope, passage_id: str, fields: dict[str, Any], base_revision: int) -> Result:

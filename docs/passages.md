@@ -169,8 +169,8 @@ at that time, not the labels the device showed. The answers:
 
 | Case | Answer |
 | --- | --- |
-| The capture is recorded | `ACKNOWLEDGED`, `changed: true`, `server_revision: 0` |
-| The Library holds a Passage with this id | `ACKNOWLEDGED`, `changed: false`, its `server_revision`. The stored Passage keeps its text. |
+| The capture is recorded | `ACKNOWLEDGED`, `changed: true`, `server_revision: 0`, and `passage`: the Passage as `GET /api/passages/{id}` gives it |
+| The Library holds a Passage with this id | `ACKNOWLEDGED`, `changed: false`, its `server_revision`, no `passage`. The stored Passage keeps its text. |
 | Another Library holds the id | Refused as forbidden. Not recorded. |
 | A check of the table in "Server checks" fails on the state of the file | The code of that table in upper case: `SOURCE_NOT_FOUND` (404), `SOURCE_UNAVAILABLE`, `SOURCE_UNREADABLE`, `SOURCE_CHANGED`, `PAGE_OUT_OF_RANGE`, `TOO_MANY_PASSAGES` (409), `CORRECTED_PASSAGE_NOT_FOUND`, `ANNOTATION_NOT_FOUND` (404). Recorded. |
 | The page labels changed at each of three reads | `SOURCE_CHANGED` (409). Not recorded: the same operation can be sent again. |

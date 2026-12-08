@@ -42,8 +42,10 @@ class PassageSyncTestCase(PassageTestCase):
 
     def captured(self, asset_id: str, **more: Any) -> str:
         data = self.capture_op(asset_id, **more)
-        self.assertEqual(self.send(data), (200, {"passage_id": data["entity_id"], "code": "ACKNOWLEDGED",
-                                                 "changed": True, "server_revision": 0}))
+        status, answer = self.send(data)
+        self.assertEqual((status, answer), (200, {"passage_id": data["entity_id"], "code": "ACKNOWLEDGED",
+                                                  "changed": True, "server_revision": 0,
+                                                  "passage": self.passage(data["entity_id"])}))
         return data["entity_id"]
 
     def ledgered(self) -> int:
@@ -133,8 +135,9 @@ class CreateTests(PassageSyncTestCase):
         with mock.patch.object(page_label_commands, "of_asset", side_effect=[
                 self.reading(stale)(self.db, self.ctx, self.objects, asset_id),
                 page_label_commands.of_asset(self.db, self.ctx, self.objects, asset_id)]) as read:
-            passage_id = self.captured(asset_id)
-        self.assertEqual((read.call_count, self.passage(passage_id)["page_label_start"]), (2, "1"))
+            _status, answer = self.send(self.capture_op(asset_id))
+        self.assertEqual((read.call_count, answer["code"], answer["passage"]["page_label_start"]),
+                         (2, "ACKNOWLEDGED", "1"))
 
     def test_a_file_that_changes_at_every_read_refuses_the_capture_and_keeps_the_operation(self) -> None:
         _work_id, asset_id = self.book()
