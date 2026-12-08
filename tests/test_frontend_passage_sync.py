@@ -19,7 +19,8 @@ class PassageSyncFrontendTests(unittest.TestCase):
 
     def constant(self, name):
         found = re.search(r'const %s = ([0-9_ *]+);' % name, self.store)
-        self.assertIsNotNone(found, name)
+        if found is None:
+            self.fail(name)
         value = 1
         for factor in found.group(1).split('*'):
             value *= int(factor.strip())
