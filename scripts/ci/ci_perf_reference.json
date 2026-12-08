@@ -1,5 +1,5 @@
 {
- "accepted": "2026-12-07",
+ "accepted": "2026-12-08",
  "configuration": "master full-gate runs that passed (workflow_dispatch by master-ci.yml); GitHub-hosted ubuntu runners as each workflow names them",
  "metrics": {
   "deployment-validation.yml:control": {
@@ -316,6 +316,34 @@
   ]
  },
  "schema": "prks-ci-perf-reference/v1",
+ "shards": {
+  "deployment-validation.yml": [],
+  "e2e-classic-distribution-gate.yml": [
+   [
+    "Packaged classic bundles",
+    8
+   ]
+  ],
+  "e2e-gate.yml": [
+   [
+    "E2E",
+    8
+   ]
+  ],
+  "sonarcloud.yml": [
+   [
+    "Coverage - PostgreSQL helpers",
+    4
+   ]
+  ],
+  "static-analysis.yml": [],
+  "test-gate.yml": [
+   [
+    "PostgreSQL helpers",
+    4
+   ]
+  ]
+ },
  "shas": [
   "12021ab215aa",
   "42622aa7cfdd",

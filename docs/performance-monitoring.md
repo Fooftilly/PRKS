@@ -15,7 +15,7 @@ All findings are advisory. No check is required and no threshold blocks a pull r
 - The report compares the current median with an **accepted reference**, not with last week. A slow creep cannot become the new normal.
 - The noise band is `max(15 %, 3 × 1.4826 × MAD / median)` of the reference. A change inside the band is noise.
 - A **control metric**, measured in the same runs, tells a slow runner from slow code. In CI the control is the setup and install time of the same jobs. In the benchmarks it is a fixed CPU and SQL calibration loop. When the control rose as much as the metric, the verdict is `infrastructure`, not `regressed`.
-- When both sides have at least 10 samples, the 90th percentile is judged too. A slower tail is `regressed` even when the median improved.
+- When the reference has at least 10 samples, the 90th percentile gets its own verdict, as metric `<metric>:p90`. A slower tail is `regressed` even when the median improved. A current side with fewer than 10 samples gives the tail no verdict, so a short week cannot resolve a tail finding.
 - Four reports in a row that never improve and rise 10 % or more in total are `drifting`. Only a week with enough samples on a normal runner is a point; any other week is a gap, and a gap breaks the run.
 - A missing, short (fewer than 3 samples on either side, the reference included), failed or reference-less measurement is `missing`, `insufficient` or `no-baseline`. It is never a pass. The report lists these metrics under "No verdict this week".
 
@@ -29,7 +29,7 @@ All findings are advisory. No check is required and no threshold blocks a pull r
 | unverified | A suspected or confirmed metric was not measured, or the runner was slow | None; the count is kept |
 | resolved | A measured report inside the band | None |
 
-The state block records the report's ISO week. A second report for the same week (a manual dispatch) starts from the state before that week. It advances no finding again and sends no notice the first report sent.
+The CI timing section judges the last whole ISO week (master runs created Monday to Sunday, UTC), whatever day the report runs. Two reports never judge the same runs as two different weeks. The state block records that week and the metrics it already notified. A second report for the same week (a manual dispatch) starts from the state before that week. It advances no finding again and never notifies a metric the week already notified.
 
 A same-runner A/B (`perf_signal.same_runner_ab`) can also confirm a regression. It alternates baseline and candidate runs on one machine. It needs a ratio outside the band and more than half of the candidate samples above the baseline median.
 
@@ -51,7 +51,7 @@ The Monday CI report (`scripts/ci/scheduled_report.py ci`, issue "CI cost and fa
 
 ### Equivalent configurations only
 
-Only master runs that ran the full gate in one attempt and passed are compared with the reference. A re-run of failed jobs measures only those jobs, so it is left out. A run whose timing records name non-default options (an E2E profile or pilot), or whose shard width differs from the workflow's usual width, is left out too. Pull request runs run a plan (docs-only, affected, smoke). They are counted by kind but never judged. The scheduled nightly unit repetition is its own kind.
+Only master runs that ran the full gate in one attempt and passed are compared with the reference. A re-run of failed jobs measures only those jobs, so it is left out. A workflow with test options on manual dispatch needs positive evidence of the defaults: each test job ran a step that runs only with every option at its default (`ci_timing.DEFAULT_OPTIONS_STEPS`). A run without that evidence, or whose timing records name non-default options, is left out. The reference records each workflow's shard widths. A run with other widths is left out, however many such runs the week has; a workflow without recorded widths is not judged. Pull request runs run a plan (docs-only, affected, smoke). They are counted by kind but never judged. The scheduled nightly unit repetition is its own kind.
 
 Test counts grow with the code. The report judges milliseconds per test, not suite seconds, so new tests are not a regression.
 
@@ -67,7 +67,7 @@ Records are written on master runs only (`GITHUB_REF` is `refs/heads/master` and
 
 ### Reference baseline
 
-The accepted reference is `scripts/ci/ci_perf_reference.json`. It records the window, the runs, the commit SHAs, the configuration and, per metric, `n`, median, MAD and (from 10 samples) p90.
+The accepted reference is `scripts/ci/ci_perf_reference.json`. It records the window, the runs, the commit SHAs, the configuration, each workflow's shard widths and, per metric, `n`, median, MAD and (from 10 samples) p90. The builder takes each workflow's most common widths in the window; a tie leaves the workflow out. Check the widths before you accept a candidate.
 
 Build a candidate:
 
@@ -94,7 +94,7 @@ The report job has a 20-minute limit. The timing section adds at most 60 annotat
 2. Check "Missing or unreliable measurements". An `unverified` finding has no new evidence.
 3. Compare the phases. A rise in `work` with flat `setup` and `install` points at the code or the tests.
 4. Find the first slow run in the rolling history. List the commits merged between it and the last fast run.
-5. Confirm with a same-runner A/B before a fix. For CI, dispatch the workflow on the baseline and candidate SHAs in alternation. For the application, use the benchmark A/B mode once the benchmark suite has merged.
+5. Confirm with a same-runner A/B before a fix: alternate baseline and candidate samples on one machine. Separate CI dispatches land on different hosted runners, so dispatches in alternation do not control runner variation; treat them as more evidence, not as an A/B. For the application, use the benchmark A/B mode once the benchmark suite has merged.
 6. Record the result on the owning issue (#740 for E2E cost, #765 for application performance, #651 for CI policy).
 
 ## Maintenance

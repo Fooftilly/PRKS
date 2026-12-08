@@ -63,7 +63,7 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -928,12 +928,21 @@ class WorkflowCost:
     escapes: tuple[int, ...] = ()
 
 
-def workflow_cost(client: Client, workflow: str, repo: str, since: datetime) -> WorkflowCost:
-    """Every run of the week, pull requests included, by class; job-minutes from a spread sample."""
-    stamp = quote(">=" + since.strftime("%Y-%m-%dT%H:%M:%SZ"), safe="")
-    runs = _paged(client, f"actions/workflows/{workflow}/runs?created={stamp}", "workflow_runs")
-    capped = len(runs) >= RUN_CAP
-    runs = [run for run in runs if (_time(run.get("created_at")) or since) >= since]
+def workflow_cost(client: Client, workflow: str, repo: str, since: datetime, *,
+                  widths: Mapping[str, ci_timing.Widths] | None = None,
+                  window: tuple[datetime, datetime] | None = None) -> WorkflowCost:
+    """Every run of the week, pull requests included, by class; job-minutes from a spread sample.
+
+    ``window`` is the fixed week whose master runs the timing section judges, against
+    the reference's shard ``widths``; its runs before ``since`` are read for timing only.
+    """
+    start = min(since, window[0]) if window else since
+    stamp = quote(">=" + start.strftime("%Y-%m-%dT%H:%M:%SZ"), safe="")
+    fetched = _paged(client, f"actions/workflows/{workflow}/runs?created={stamp}", "workflow_runs")
+    capped = len(fetched) >= RUN_CAP
+    runs = [run for run in fetched if (_time(run.get("created_at")) or since) >= since]
+    earlier = [run for run in fetched if run.get("status") == "completed" and on_master(run, repo)
+               and (created := _time(run.get("created_at"))) is not None and start <= created < since]
     completed = sorted((run for run in runs if run.get("status") == "completed"),
                        key=lambda run: str(run.get("created_at", "")), reverse=True)
     jobs = _Jobs(client)
@@ -992,7 +1001,7 @@ def workflow_cost(client: Client, workflow: str, repo: str, since: datetime) -> 
             timed = _run_timing(workflow, repo, run, jobs)
             if timed is not None:
                 timing.sampled.append(timed)
-    master_week(client, workflow, repo, completed, jobs, timing)
+    master_week(client, workflow, repo, completed, jobs, timing, widths=widths, window=window, earlier=earlier)
     review: list[review_gate.Attempt] = []
     review_runs = 0
     if workflow in DEFERRING:
@@ -1049,20 +1058,34 @@ def _records(client: Client, timed: ci_timing.RunTiming, listed: list[dict[str, 
 
 def master_week(client: Client, workflow: str, repo: str, completed: list[dict[str, Any]], jobs: Jobs,
                 timing: ci_timing.WeekTiming, *, record_runs: int = ci_timing.RECORD_RUNS,
-                record_reads: int = ci_timing.RECORD_READS) -> None:
-    """The week's master runs: their timing, runner-minutes, and the newest full runs' timing records."""
-    for run in completed:
+                record_reads: int = ci_timing.RECORD_READS, widths: Mapping[str, ci_timing.Widths] | None = None,
+                window: tuple[datetime, datetime] | None = None, earlier: Sequence[dict[str, Any]] = ()) -> None:
+    """The week's master runs: their timing, runner-minutes, and the newest judged runs' timing records.
+
+    Without ``widths`` (a new reference) each workflow's usual widths are used.
+    ``earlier`` runs count only towards the judged ``window``, not the week's totals.
+    """
+    week_ids = {int(run["id"]) for run in completed}
+    for run in [*completed, *earlier]:
         if not on_master(run, repo):
             continue
         timed = _run_timing(workflow, repo, run, jobs)
         if timed is None:
             timing.notes.append(f"jobs of master run {int(run['id'])} unread")
             continue
-        timing.master_runs += 1
-        timing.master_minutes += timed.runner / 60
+        if int(run["id"]) in week_ids:
+            timing.master_runs += 1
+            timing.master_minutes += timed.runner / 60
         timing.master.append(timed)
+    chosen_widths = ci_timing.usual_widths(timing.master) if widths is None else widths
+
+    def judged() -> list[ci_timing.RunTiming]:
+        inside = [timed for timed in timing.master if window is None
+                  or ((created := _time(timed.created)) is not None and window[0] <= created < window[1])]
+        return ci_timing.comparable(inside, chosen_widths)
+
     budget = [record_reads]
-    newest = sorted(ci_timing.comparable(timing.master), key=lambda timed: timed.created, reverse=True)
+    newest = sorted(judged(), key=lambda timed: timed.created, reverse=True)
     chosen = {timed.run_id for timed in newest[:record_runs]}
     for index, timed in enumerate(timing.master):
         if timed.run_id not in chosen:
@@ -1075,6 +1098,8 @@ def master_week(client: Client, workflow: str, repo: str, completed: list[dict[s
         if spent:
             timing.notes.append("timing record read budget spent")
             break
+    # Records may name a non-default option the run's steps did not show.
+    timing.judged = judged()
 
 
 def master_timings(client: Client, repo: str, since: datetime, until: datetime) -> list[ci_timing.RunTiming]:
@@ -1253,37 +1278,40 @@ def perf_part(costs: list[WorkflowCost], previous: dict[str, Any] | None,
               reference: dict[str, perf_signal.Stat], reference_meta: dict[str, Any], period: str = "") -> PerfPart:
     """Judge the week's master full runs against the accepted reference; a regression notifies once, confirmed.
 
-    ``period`` names the report's week: a second report for the same week
-    starts from the state before that week, and notifies nothing the first one did.
+    ``period`` names the judged week: a second report for the same week starts
+    from the state before that week, and notifies no metric the week already notified.
     """
     weeks = [cost.timing for cost in costs if cost.timing is not None]
     stored = (previous or {}).get("perf")
     history, before = ci_timing.read_state(stored, period)
-    _, published = ci_timing.read_state(stored)
-    samples = ci_timing.collect(timed for week in weeks for timed in ci_timing.comparable(week.master))
+    repeat = bool(period) and isinstance(stored, dict) and stored.get("p") == period
+    notified = {str(metric) for metric in stored.get("n") or ()} if repeat and isinstance(stored, dict) else set()
+    samples = ci_timing.collect(timed for week in weeks for timed in week.judged)
     verdicts = ci_timing.assess_week(samples, reference, history)
     counts, findings = perf_signal.advance(before, verdicts.assessments)
-    repeat = bool(period) and (stored or {}).get("p") == period
     attempts = [attempt for cost in costs for attempt in cost.review]
     review = review_gate.summarize_attempts(attempts) if attempts else None
     runs = {cost.workflow: sum(cost.counts.values()) for cost in costs}
     escapes = [f"run {run_id}" for cost in costs for run_id in cost.escapes]
     lines = ci_timing.render(weeks, verdicts, findings, reference, reference_meta, runs, review,
                              sum(cost.review_runs for cost in costs), escapes)
+    if period:
+        lines.insert(4, f"Judged week: {period} (master runs created Monday to Sunday, UTC).")
     unmeasured = sorted(metric for metric, verdict in verdicts.assessments.items()
                         if verdict.status in (perf_signal.MISSING, perf_signal.INSUFFICIENT, perf_signal.NO_BASELINE))
     if unmeasured:
         lines += ["", f"No verdict this week: missing, too few samples or no reference ({len(unmeasured)} metrics): "
                   + ", ".join(f"`{metric}`" for metric in unmeasured[:12])
                   + (" …" if len(unmeasured) > 12 else "") + "."]
+    fresh = [finding for finding in perf_signal.notices(findings) if finding.metric not in notified]
     notices = [(f"perf:{finding.metric}",
                 f"| confirmed slowdown | {finding.metric} | "
                 f"{'-' if finding.assessment.ratio is None else f'{finding.assessment.ratio - 1:+.0%}'} | "
                 f"band {'-' if finding.assessment.band is None else f'±{finding.assessment.band:.0%}'} |")
-               for finding in perf_signal.notices(findings)
-               if not (repeat and published.get(finding.metric, 0) >= perf_signal.CONFIRM_AFTER)]
+               for finding in fresh]
     return PerfPart(lines, ci_timing.next_state(history, verdicts.current, counts, verdicts.assessments,
-                                                period=period, before=before), notices)
+                                                period=period, before=before,
+                                                notified=notified | {finding.metric for finding in fresh}), notices)
 
 
 def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: dict[str, Any] | None,
@@ -1441,8 +1469,15 @@ def report_ci(client: ArtifactClient, run_url: str, server: str, repo: str, *, d
               now: datetime | None = None, key: bytes | None = None,
               reference_path: Path = ci_timing.REFERENCE) -> str:
     """Build the week's report; edit the standing comment, and notify for what is new."""
-    since = (now or datetime.now(UTC)) - timedelta(days=CI_DAYS)
-    costs = [workflow_cost(client, workflow, repo, since) for workflow in CI_WORKFLOWS]
+    moment = now or datetime.now(UTC)
+    since = moment - timedelta(days=CI_DAYS)
+    # Timing judges the last whole ISO week: reports in one week share its evidence and its period.
+    end = datetime(moment.year, moment.month, moment.day, tzinfo=UTC) - timedelta(days=moment.weekday())
+    start = end - timedelta(days=7)
+    reference, reference_meta = ci_timing.load_reference(reference_path)
+    widths = ci_timing.reference_widths(reference_meta)
+    costs = [workflow_cost(client, workflow, repo, since, widths=widths, window=(start, end))
+             for workflow in CI_WORKFLOWS]
     reads = [read_advisory(client, advisory, server, repo, since) for advisory in ADVISORIES]
     issue = _open_issue(client, CI_LABEL, CI_TITLE)
     ours: list[dict[str, Any]] = []
@@ -1451,8 +1486,7 @@ def report_ci(client: ArtifactClient, run_url: str, server: str, repo: str, *, d
                 if (c.get("user") or {}).get("login") == REPORTER_LOGIN]
     sticky = next((c for c in ours if str(c.get("body", "")).startswith(_CI_MARKER)), None)
     previous = ci_state(sticky["body"]) if sticky else None
-    reference, reference_meta = ci_timing.load_reference(reference_path)
-    week = (now or datetime.now(UTC)).isocalendar()
+    week = start.isocalendar()
     perf = perf_part(costs, previous, reference, reference_meta, f"{week.year}-W{week.week:02d}")
     body, notices = ci_comment(costs, reads, previous, run_url, since, key, perf)
     notice = ""

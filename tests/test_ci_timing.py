@@ -40,12 +40,14 @@ def _job(job_id: int, name: str, start: datetime, steps: list[tuple[str, float]]
 
 
 def _e2e_jobs(run_id: int, start: datetime, *, work: float, setup: float = 10, install: float = 30,
-              shards: tuple[float, ...] = (1.0, 1.0)) -> list[dict[str, Any]]:
+              shards: tuple[float, ...] = (1.0, 1.0), defaults: bool = True) -> list[dict[str, Any]]:
     jobs = [_job(run_id * 10, "E2E plan", start, [("Set up job", 2), ("Decide E2E gate mode", 3)])]
+    marker = [ci_timing.DEFAULT_OPTIONS_STEPS["e2e-gate.yml"][1]] if defaults else []
     for index, weight in enumerate(shards, 1):
         jobs.append(_job(run_id * 10 + index, f"E2E ({index}/{len(shards)})", start + timedelta(seconds=10), [
             ("Set up job", setup), ("Install runtime and E2E dependencies", install),
-            ("Run E2E selection shard", work * weight), ("Post Checkout repository", 2), ("Complete job", 1)]))
+            ("Run E2E selection shard", work * weight), *[(step, 0) for step in marker],
+            ("Post Checkout repository", 2), ("Complete job", 1)]))
     return jobs
 
 
@@ -234,31 +236,69 @@ class TimingRecordTests(unittest.TestCase):
 
 
 def _timed(run_id: int, *, attempt: int = 1, shards: tuple[float, ...] = (1.0, 1.0), config: tuple[str, ...] = (),
-           records: bool = True, setup: float = 10) -> ci_timing.RunTiming:
+           records: bool = True, setup: float = 10, work: float = 300, tests: int = 400,
+           defaults: bool = True) -> ci_timing.RunTiming:
     run = dict(_master(run_id, 24), run_attempt=attempt)
-    jobs = [dict(job, run_attempt=attempt) for job in _e2e_jobs(run_id, NOW, work=300, shards=shards, setup=setup)]
+    jobs = [dict(job, run_attempt=attempt)
+            for job in _e2e_jobs(run_id, NOW, work=work, shards=shards, setup=setup, defaults=defaults)]
     timed = ci_timing.run_timing("e2e-gate.yml", run, jobs, kind="full", master=True)
-    message = json.dumps(timing_record.record("e2e", tests=400, seconds=300, config=config))
+    message = json.dumps(timing_record.record("e2e", tests=tests, seconds=work, config=config))
     found = timing_record.parse([{"title": timing_record.TITLE, "message": message}] * len(shards)) if records else []
     return ci_timing.with_records(timed, found)
 
 
+TWO = {"e2e-gate.yml": (("E2E", 2),)}
+
+
 class ComparableTests(unittest.TestCase):
-    def test_only_first_attempts_with_the_usual_shards_and_options_compare(self):
+    def test_only_first_attempts_with_the_reference_shards_and_default_options_compare(self):
         usual = [_timed(1), _timed(2), _timed(3)]
         rerun = _timed(4, attempt=2)
         wider = _timed(5, shards=(1.0, 1.0, 1.0))
         profiled = _timed(6, config=("profile",))
-        chosen = ci_timing.comparable([*usual, rerun, wider, profiled])
+        chosen = ci_timing.comparable([*usual, rerun, wider, profiled], TWO)
         self.assertEqual([timed.run_id for timed in chosen], [1, 2, 3])
+        self.assertEqual(ci_timing.comparable(usual, {}), [])
+
+    def test_a_run_without_evidence_of_default_options_is_left_out(self):
+        # Outside the annotation window, or with unread records: the steps still tell.
+        unread = _timed(7, defaults=False, records=False)
+        self.assertFalse(unread.defaults)
+        self.assertEqual(ci_timing.comparable([_timed(1), unread], TWO), [_timed(1)])
+        self.assertTrue(ci_timing.run_timing("test-gate.yml", _master(8, 24), [], kind="full", master=True).defaults)
+
+    def test_a_majority_of_other_widths_does_not_replace_the_reference_widths(self):
+        runs = [_timed(1), _timed(2), *[_timed(n, shards=(1.0, 1.0, 1.0)) for n in (3, 4, 5)]]
+        self.assertEqual([timed.run_id for timed in ci_timing.comparable(runs, TWO)], [1, 2])
+        self.assertEqual(ci_timing.usual_widths(runs), {"e2e-gate.yml": (("E2E", 3),)})
+        self.assertEqual(ci_timing.usual_widths(runs[:4]), {})
+        built = ci_timing.build_reference(runs, since="a", until="b")
+        self.assertEqual(built["shards"], {"e2e-gate.yml": [["E2E", 3]]})
+        self.assertEqual(ci_timing.reference_widths(built), {"e2e-gate.yml": (("E2E", 3),)})
 
     def test_a_suite_is_judged_by_the_control_of_its_own_runs(self):
         runs = [_timed(1, setup=100), _timed(2, setup=100), _timed(3, setup=300, records=False),
-                _timed(4, setup=300, records=False)]
+                _timed(4, setup=300, records=False), _timed(5, setup=300, tests=0)]
         samples = ci_timing.collect(runs)
         self.assertEqual(samples["e2e-gate.yml:suite:e2e:control"], [runs[0].control, runs[1].control])
-        self.assertLess(runs[0].control, runs[2].control)
-        self.assertEqual(len(samples["e2e-gate.yml:control"]), 4)
+        self.assertEqual(len(samples["e2e-gate.yml:control"]), 5)
+        reference = {metric: stat for metric, values in ci_timing.collect([_timed(n, setup=100) for n in (6, 7, 8)]).items()
+                     if (stat := perf_signal.Stat.of(values)) is not None}
+        slow = [_timed(n, setup=100, work=450) for n in (1, 2, 9)] + [
+            _timed(n, setup=900, records=False) for n in (3, 4, 10, 11)] + [_timed(5, setup=900, tests=0)]
+        verdicts = ci_timing.assess_week(ci_timing.collect(slow), reference, {})
+        self.assertGreater(verdicts.current["e2e-gate.yml:control"].median, 2 * reference["e2e-gate.yml:control"].median)
+        self.assertEqual(verdicts.assessments["e2e-gate.yml:suite:e2e:ms_per_test"].status, perf_signal.REGRESSED)
+
+    def test_a_tail_is_judged_apart_from_the_median(self):
+        stat = perf_signal.Stat.of([100] * 9 + [105] * 3)
+        assert stat is not None
+        reference = {"w:work": stat}
+        verdicts = ci_timing.assess_week({"w:work": [70] * 9 + [200] * 3}, reference, {})
+        self.assertEqual(verdicts.assessments["w:work"].status, perf_signal.IMPROVED)
+        self.assertEqual(verdicts.assessments["w:work:p90"].status, perf_signal.REGRESSED)
+        verdicts = ci_timing.assess_week({"w:work": [100] * 3}, reference, {})
+        self.assertEqual(verdicts.assessments["w:work:p90"].status, perf_signal.INSUFFICIENT)
 
     def test_a_short_or_noisy_week_leaves_a_gap_in_the_drift_history(self):
         stat = perf_signal.Stat(1, 101.0, 0.0)
@@ -406,6 +446,32 @@ class ReportFlowTests(unittest.TestCase):
         self._week(2, work=450)
         self.assertIn("confirmed (regressed)", self._sticky())
         self._week(2, work=450)
+        self.assertEqual(len(self._notices()), 1)
+
+    def test_reports_on_either_side_of_a_week_boundary_never_reuse_runs(self):
+        self._week(0, work=300)
+        self._week(1, work=450)
+        self.assertIn("suspected (regressed)", self._sticky())
+        sunday = NOW + timedelta(days=14) - timedelta(hours=6, minutes=5)
+        for moment in (sunday, sunday + timedelta(minutes=10)):
+            report.report_ci(self.gh, "https://github.com/o/r/actions/runs/9", "https://github.com", REPO,
+                             now=moment, reference_path=self.reference)
+            self.assertNotIn("confirmed", self._sticky())
+        self.assertIn("unverified (missing)", self._sticky())
+        self.assertEqual(self._notices(), [])
+
+    def test_a_confirmation_that_comes_back_in_the_same_week_notifies_once(self):
+        self._week(0, work=300)
+        self._week(1, work=450)
+        self._week(2, work=450)
+        self.assertEqual(len(self._notices()), 1)
+        runs = self.gh.runs
+        self.gh.runs = {workflow: [] for workflow in report.CI_WORKFLOWS}
+        self._report(2)
+        self.assertIn("unverified (missing)", self._sticky())
+        self.gh.runs = runs
+        self._report(2)
+        self.assertIn("confirmed (regressed)", self._sticky())
         self.assertEqual(len(self._notices()), 1)
 
     def test_a_run_with_a_missing_shard_record_is_not_judged_by_its_suite(self):

@@ -146,16 +146,36 @@ def assess(current: Stat | None, reference: Stat | None, history: Sequence[float
         if control is not None and control - 1 > policy.floor and ratio <= control * (1 + policy.floor):
             return Assessment(INFRASTRUCTURE, ratio, band, f"control metric also x{control:.2f}")
         return Assessment(REGRESSED, ratio, band)
-    if (current.p90 is not None and reference.p90 is not None and reference.p90 > 0
-            and current.n >= policy.tail_samples and reference.n >= policy.tail_samples):
-        tail = current.p90 / reference.p90
-        if (tail - 1 if policy.higher_is_worse else 1 - tail) > 2 * band:
-            return Assessment(REGRESSED, ratio, band, f"p90 x{tail:.2f}")
     if worse < -band:
         return Assessment(IMPROVED, ratio, band)
     if drifting([*history, current.median], policy):
         return Assessment(DRIFTING, ratio, band, f"rose over {policy.drift_points} reports")
     return Assessment(OK, ratio, band)
+
+
+def assess_tail(current: Stat | None, reference: Stat | None, *, control: float | None = None,
+                policy: Policy = DEFAULT_POLICY) -> Assessment | None:
+    """The tail's (p90) verdict, kept apart from the median's.
+
+    None when the reference has no tail. A current side too short for a tail
+    is insufficient, never a pass, so it cannot resolve a tail finding.
+    """
+    if reference is None or reference.p90 is None or reference.p90 <= 0 or reference.n < policy.tail_samples:
+        return None
+    if current is None or current.n == 0:
+        return Assessment(MISSING, note="no measurement")
+    if current.p90 is None or current.n < policy.tail_samples:
+        return Assessment(INSUFFICIENT, note=f"{current.n} of {policy.tail_samples} samples for a tail")
+    band = 2 * noise_band(reference, policy)
+    ratio = current.p90 / reference.p90
+    worse = ratio - 1 if policy.higher_is_worse else 1 - ratio
+    if worse > band:
+        if control is not None and control - 1 > policy.floor and ratio <= control * (1 + band):
+            return Assessment(INFRASTRUCTURE, ratio, band, f"control metric also x{control:.2f}")
+        return Assessment(REGRESSED, ratio, band, "p90")
+    if worse < -band:
+        return Assessment(IMPROVED, ratio, band, "p90")
+    return Assessment(OK, ratio, band, "p90")
 
 
 def drifting(points: Sequence[float | None], policy: Policy = DEFAULT_POLICY) -> bool:

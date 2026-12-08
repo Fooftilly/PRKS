@@ -32,6 +32,12 @@ class StatTests(unittest.TestCase):
                 ps.Stat.from_json(bad)
 
 
+def _tail(current: ps.Stat | None, reference: ps.Stat | None) -> ps.Assessment:
+    verdict = ps.assess_tail(current, reference)
+    assert verdict is not None
+    return verdict
+
+
 class AssessTests(unittest.TestCase):
     def test_a_short_reference_gives_no_verdict(self):
         for samples in ([100], [100, 100]):
@@ -40,12 +46,32 @@ class AssessTests(unittest.TestCase):
                 with self.subTest(reference=samples, current=current):
                     self.assertEqual(ps.assess(ps.Stat.of(current), short).status, ps.INSUFFICIENT)
 
-    def test_a_slower_tail_wins_over_a_faster_median(self):
+    def test_the_tail_has_its_own_verdict(self):
         reference = ps.Stat.of([100] * 9 + [105] * 3)
-        verdict = ps.assess(ps.Stat.of([70] * 9 + [200] * 3), reference)
-        self.assertEqual(verdict.status, ps.REGRESSED)
-        self.assertIn("p90", verdict.note)
-        self.assertEqual(ps.assess(ps.Stat.of([70] * 12), reference).status, ps.IMPROVED)
+        current = ps.Stat.of([70] * 9 + [200] * 3)
+        self.assertEqual(ps.assess(current, reference).status, ps.IMPROVED)
+        self.assertEqual(_tail(current, reference).status, ps.REGRESSED)
+        self.assertEqual(_tail(ps.Stat.of([70] * 12), reference).status, ps.IMPROVED)
+        self.assertEqual(_tail(ps.Stat.of([100] * 12), reference).status, ps.OK)
+
+    def test_a_tail_without_enough_samples_is_never_a_pass(self):
+        reference = ps.Stat.of([100] * 9 + [105] * 3)
+        self.assertIsNone(ps.assess_tail(ps.Stat.of([100] * 12), ps.Stat.of([100] * 5)))
+        self.assertEqual(_tail(ps.Stat.of([100, 100, 100]), reference).status, ps.INSUFFICIENT)
+        self.assertEqual(_tail(None, reference).status, ps.MISSING)
+
+    def test_a_tail_finding_survives_a_week_too_short_for_a_tail(self):
+        reference = ps.Stat.of([100] * 9 + [105] * 3)
+        slow = ps.Stat.of([100] * 9 + [200] * 3)
+        state: dict[str, int] = {}
+        findings: list[ps.Finding] = []
+        for _ in range(2):
+            state, findings = ps.advance(state, {"m:p90": _tail(slow, reference)})
+        self.assertEqual(findings[0].stage, ps.CONFIRMED)
+        state, findings = ps.advance(state, {"m:p90": _tail(ps.Stat.of([100] * 3), reference)})
+        self.assertEqual((findings[0].stage, state), (ps.UNVERIFIED, {"m:p90": 2}))
+        state, findings = ps.advance(state, {"m:p90": _tail(ps.Stat.of([100] * 12), reference)})
+        self.assertEqual((findings[0].stage, state), (ps.RESOLVED, {}))
 
     def test_a_gap_breaks_a_drift(self):
         self.assertTrue(ps.drifting([100, 104, 108, 112]))
@@ -91,12 +117,6 @@ class AssessTests(unittest.TestCase):
         self.assertEqual(ps.assess(current, REFERENCE, [100, 109, 104]).status, ps.OK)
         # A creep past the band is a regression, history or not.
         self.assertEqual(ps.assess(ps.Stat.of([130, 130, 130]), REFERENCE, [100, 110, 120]).status, ps.REGRESSED)
-
-    def test_the_tail_is_judged_when_both_sides_have_enough_samples(self):
-        reference = ps.Stat.of([100] * 9 + [105] * 3)
-        current = ps.Stat.of([100] * 9 + [200] * 3)
-        self.assertEqual(ps.assess(current, reference).status, ps.REGRESSED)
-        self.assertIn("p90", ps.assess(current, reference).note)
 
     def test_an_improvement_is_reported_as_such(self):
         self.assertEqual(ps.assess(ps.Stat.of([60, 61, 59]), REFERENCE).status, ps.IMPROVED)

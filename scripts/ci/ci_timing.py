@@ -30,6 +30,7 @@ import os
 import re
 import statistics
 import sys
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -62,6 +63,11 @@ HISTORY = 12
 SHARD_RATIO_HINT = 1.20
 QUEUE_HINT_S = 60.0
 INSTALL_SHARE_HINT = 0.20
+# A workflow whose manual dispatch has test options: a step that runs only with every option
+# at its default, in each test job of the family. Without it ran, a run's options are unknown.
+DEFAULT_OPTIONS_STEPS = {"e2e-gate.yml": ("E2E", "Export exact test timings (manual full benchmark only)")}
+# Suffix of a metric's tail (p90) verdict, which is judged and tracked apart from its median.
+TAIL = ":p90"
 # Metrics a slower runner moves as much as the code: they get the control ratio.
 CONTROLLED = ("wall", "runner", "work")
 
@@ -201,6 +207,17 @@ class RunTiming:
     jobs: int = 0
     records: tuple[dict[str, Any], ...] = ()
     scope: str = ""
+    defaults: bool = True
+
+
+def default_options(workflow: str, jobs: Sequence[Mapping[str, Any]]) -> bool:
+    """Positive evidence that the run used every test option's default; absent evidence is not."""
+    if workflow not in DEFAULT_OPTIONS_STEPS:
+        return True
+    name, step = DEFAULT_OPTIONS_STEPS[workflow]
+    tests = [job for job in jobs if ran(job) and family(str(job.get("name"))) == name]
+    return bool(tests) and all(any(item.get("name") == step and item.get("conclusion") == "success"
+                                   for item in job.get("steps") or []) for job in tests)
 
 
 def run_timing(workflow: str, run: Mapping[str, Any], jobs: Sequence[Mapping[str, Any]], *,
@@ -221,7 +238,8 @@ def run_timing(workflow: str, run: Mapping[str, Any], jobs: Sequence[Mapping[str
                 for number in range(2, attempt + 1) for job in attempt_jobs(jobs, number) if ran(job))
     return RunTiming(workflow, int(run["id"]), str(run.get("head_sha") or ""), master, kind,
                      str(run.get("created_at") or ""), wall, runner, phases, shard_spread(own), attempt, rerun,
-                     control=phases["setup"] + phases["install"], jobs=sum(1 for job in own if ran(job)), scope=scope)
+                     control=phases["setup"] + phases["install"], jobs=sum(1 for job in own if ran(job)), scope=scope,
+                     defaults=default_options(workflow, own))
 
 
 def with_records(timing: RunTiming, records: Sequence[dict[str, Any]]) -> RunTiming:
@@ -234,9 +252,21 @@ def experimental(timing: RunTiming) -> bool:
     return any(record.get("config") for record in timing.records)
 
 
-def shard_widths(timing: RunTiming) -> tuple[tuple[str, int], ...]:
+Widths = tuple[tuple[str, int], ...]
+
+
+def shard_widths(timing: RunTiming) -> Widths:
     """Each matrix family and its shard count: a manual dispatch may choose another width."""
     return tuple(sorted((name, int(spread["shards"])) for name, spread in timing.shards.items()))
+
+
+def reference_widths(meta: Mapping[str, Any]) -> dict[str, Widths]:
+    """The shard widths the reference was measured with, per workflow; none when unreadable."""
+    try:
+        return {str(workflow): tuple(sorted((str(name), int(count)) for name, count in widths))
+                for workflow, widths in (meta.get("shards") or {}).items()}
+    except (TypeError, ValueError, AttributeError):
+        return {}
 
 
 # --- metrics ---------------------------------------------------------------
@@ -267,10 +297,10 @@ def run_metrics(timing: RunTiming) -> dict[str, float]:
             found[f"{key}:shards:{name}"] = float(spread["ratio"])
     for suite, totals in suite_totals(timing.records).items():
         found[f"{key}:suite:{suite}:tests"] = totals["tests"]
-        # The control of the runs that have records: a suite is judged against those runs only.
-        found[f"{key}:suite:{suite}:control"] = timing.control
         if totals["tests"]:
             found[f"{key}:suite:{suite}:ms_per_test"] = 1000 * totals["seconds"] / totals["tests"]
+            # The control of exactly the runs that gave this suite a sample.
+            found[f"{key}:suite:{suite}:control"] = timing.control
     return found
 
 
@@ -282,20 +312,33 @@ def collect(timings: Iterable[RunTiming]) -> dict[str, list[float]]:
     return samples
 
 
-def comparable(timings: Iterable[RunTiming]) -> list[RunTiming]:
-    """Master runs that ran the full gate in one attempt with default options and passed.
+def candidates(timings: Iterable[RunTiming]) -> list[RunTiming]:
+    """Master runs that ran the full gate in one attempt, passed, and show default options.
 
     A re-run of failed jobs measures only those jobs, and a manual dispatch may
-    choose another shard width or a pilot option: neither is the reference's configuration.
-    Each workflow's usual shard widths are the most common among its candidate runs.
+    choose a pilot or profile option: neither is the reference's configuration.
     """
-    candidates = [timing for timing in timings if timing.master and timing.kind == "full"
-                  and timing.attempts == 1 and not experimental(timing)]
-    usual: dict[str, tuple[tuple[str, int], ...]] = {}
-    for workflow in {timing.workflow for timing in candidates}:
-        widths = [shard_widths(timing) for timing in candidates if timing.workflow == workflow]
-        usual[workflow] = max(sorted(set(widths)), key=widths.count)
-    return [timing for timing in candidates if shard_widths(timing) == usual[timing.workflow]]
+    return [timing for timing in timings if timing.master and timing.kind == "full"
+            and timing.attempts == 1 and timing.defaults and not experimental(timing)]
+
+
+def comparable(timings: Iterable[RunTiming], widths: Mapping[str, Widths]) -> list[RunTiming]:
+    """The candidates measured with the reference's shard widths; a workflow without widths has none."""
+    return [timing for timing in candidates(timings)
+            if timing.workflow in widths and shard_widths(timing) == widths[timing.workflow]]
+
+
+def usual_widths(timings: Iterable[RunTiming]) -> dict[str, Widths]:
+    """Each workflow's most common shard widths among the candidates; a tie leaves the workflow out."""
+    counts: dict[str, Counter[Widths]] = {}
+    for timing in candidates(timings):
+        counts.setdefault(timing.workflow, Counter())[shard_widths(timing)] += 1
+    found: dict[str, Widths] = {}
+    for workflow, seen in counts.items():
+        ranked = seen.most_common()
+        if len(ranked) == 1 or ranked[0][1] > ranked[1][1]:
+            found[workflow] = ranked[0][0]
+    return found
 
 
 def judged(metric: str) -> bool:
@@ -331,6 +374,9 @@ def assess_week(samples: Mapping[str, Sequence[float]], reference: Mapping[str, 
                 control = now.median / ref.median
         assessments[metric] = perf_signal.assess(current.get(metric), reference.get(metric),
                                                  history.get(metric, ()), control=control)
+        tail = perf_signal.assess_tail(current.get(metric), reference.get(metric), control=control)
+        if tail is not None:
+            assessments[f"{metric}{TAIL}"] = tail
     return Verdicts(current, assessments)
 
 
@@ -351,7 +397,9 @@ def load_reference(path: Path = REFERENCE) -> tuple[dict[str, perf_signal.Stat],
 
 
 def build_reference(timings: Iterable[RunTiming], *, since: str, until: str, note: str = "") -> dict[str, Any]:
-    chosen = comparable(timings)
+    timings = list(timings)
+    widths = usual_widths(timings)
+    chosen = comparable(timings, widths)
     samples = collect(chosen)
     runs: dict[str, list[int]] = {}
     for timing in chosen:
@@ -364,6 +412,7 @@ def build_reference(timings: Iterable[RunTiming], *, since: str, until: str, not
                          "GitHub-hosted ubuntu runners as each workflow names them",
         "note": note,
         "runs": {workflow: sorted(ids) for workflow, ids in sorted(runs.items())},
+        "shards": {workflow: [list(width) for width in found] for workflow, found in sorted(widths.items())},
         "shas": sorted({timing.head_sha[:12] for timing in chosen}),
         "metrics": {metric: stat.to_json() for metric, values in sorted(samples.items())
                     if (stat := perf_signal.Stat.of(values))},
@@ -393,7 +442,8 @@ def read_state(data: Any, period: str = "") -> tuple[dict[str, list[float | None
 
 def next_state(history: Mapping[str, Sequence[float | None]], current: Mapping[str, perf_signal.Stat],
                counts: Mapping[str, int], assessments: Mapping[str, perf_signal.Assessment] | None = None,
-               *, period: str = "", before: Mapping[str, int] | None = None) -> dict[str, Any]:
+               *, period: str = "", before: Mapping[str, int] | None = None,
+               notified: Iterable[str] = ()) -> dict[str, Any]:
     """The state for the next report. A metric whose week was not eligible gets a gap, never a point."""
     merged: dict[str, list[float | None]] = {metric: list(values) for metric, values in history.items()}
     for metric in sorted(set(current) | set(assessments or {})):
@@ -405,6 +455,7 @@ def next_state(history: Mapping[str, Sequence[float | None]], current: Mapping[s
     state: dict[str, Any] = {"h": trimmed, "c": dict(sorted(counts.items()))}
     if period:
         state["p"] = period
+        state["n"] = sorted(set(notified))
         state["b"] = {"h": {metric: list(values) for metric, values in sorted(history.items())},
                       "c": dict(sorted((before or {}).items()))}
     return state
@@ -448,6 +499,8 @@ class WeekTiming:
     workflow: str
     sampled: list[RunTiming] = field(default_factory=list)
     master: list[RunTiming] = field(default_factory=list)
+    # The master runs the report judges: comparable, and inside the judged week.
+    judged: list[RunTiming] = field(default_factory=list)
     # Master runs of the week (any result), and the runner-minutes they used.
     master_runs: int = 0
     master_minutes: float = 0.0
@@ -486,7 +539,7 @@ def phase_rows(weeks: Sequence[WeekTiming]) -> list[str]:
     lines = ["| Workflow (master full runs) | Runs | Wall | Runner | " + " | ".join(p.capitalize() for p in PHASES)
              + " | Slowest shard / median |", "| --- |" + " ---: |" * (len(PHASES) + 4)]
     for week in weeks:
-        chosen = comparable(week.master)
+        chosen = week.judged
         if not chosen:
             lines.append(f"| {week.workflow} | 0 | missing |" + " - |" * (len(PHASES) + 2))
             continue
@@ -505,7 +558,7 @@ def suite_rows(weeks: Sequence[WeekTiming], reference: Mapping[str, perf_signal.
     lines = ["| Suite | Runs | Tests (ref) | Seconds | ms per test (ref) |", "| --- | ---: | ---: | ---: | ---: |"]
     tops: dict[str, dict[str, list[float]]] = {"modules": {}, "cases": {}}
     for week in weeks:
-        chosen = [timing for timing in comparable(week.master) if timing.records]
+        chosen = [timing for timing in week.judged if timing.records]
         suites = sorted({record["suite"] for timing in chosen for record in timing.records})
         for suite in suites:
             per_run = [suite_totals(timing.records)[suite] for timing in chosen if suite in suite_totals(timing.records)]
@@ -595,13 +648,20 @@ def nightly_line(weeks: Sequence[WeekTiming]) -> list[str]:
     return [f"Master (nightly) validation, coverage included: {total:,.0f} runner-min. " + "; ".join(parts) + "."]
 
 
+def _tail_of(stat: perf_signal.Stat | None) -> perf_signal.Stat | None:
+    return None if stat is None or stat.p90 is None else perf_signal.Stat(stat.n, stat.p90, 0.0)
+
+
 def finding_rows(findings: Sequence[perf_signal.Finding], verdicts: Verdicts,
                  reference: Mapping[str, perf_signal.Stat]) -> list[str]:
     lines = ["| Stage | Metric | Now | Reference | Change | Band | Note |", "| --- | --- | ---: | ---: | ---: | ---: | --- |"]
     order = {perf_signal.CONFIRMED: 0, perf_signal.PERSISTENT: 1, perf_signal.SUSPECTED: 2,
              perf_signal.UNVERIFIED: 3, perf_signal.RESOLVED: 4}
     for finding in sorted(findings, key=lambda f: (order.get(f.stage, 9), f.metric)):
-        now, ref, verdict = verdicts.current.get(finding.metric), reference.get(finding.metric), finding.assessment
+        base = finding.metric.removesuffix(TAIL)
+        now, ref, verdict = verdicts.current.get(base), reference.get(base), finding.assessment
+        if base != finding.metric:
+            now, ref = _tail_of(now), _tail_of(ref)
         change = "-" if verdict.ratio is None else f"{verdict.ratio - 1:+.0%}"
         band = "-" if verdict.band is None else f"±{verdict.band:.0%}"
         lines.append(f"| {finding.stage} ({verdict.status}) | `{_short(finding.metric)}` | "
@@ -617,7 +677,7 @@ def recommendations(weeks: Sequence[WeekTiming], findings: Sequence[perf_signal.
             found.append(f"Investigate `{_short(finding.metric)}` with a same-runner A/B "
                          "(performance monitoring guide in docs).")
     for week in weeks:
-        chosen = comparable(week.master)
+        chosen = candidates(week.master)
         for name in sorted({name for timing in chosen for name in timing.shards}):
             ratio = _median(timing.shards[name]["ratio"] for timing in chosen if name in timing.shards)
             if ratio and ratio >= SHARD_RATIO_HINT:
