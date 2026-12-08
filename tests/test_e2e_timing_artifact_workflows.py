@@ -100,7 +100,7 @@ class E2ETimingArtifactWorkflowTests(unittest.TestCase):
         )
         self.assertIn(
             "        if: >-\n"
-            "          github.event_name == 'workflow_dispatch' &&\n"
+            "          github.event_name == 'workflow_dispatch' && inputs.local_jobs == 'policy' &&\n"
             "          (inputs.packaged_mode == 'full' || inputs.packaged_mode == 'compare') && success()\n",
             step,
         )

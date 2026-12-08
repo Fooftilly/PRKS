@@ -282,11 +282,14 @@ class ComparableTests(unittest.TestCase):
         self.assertFalse(unread.defaults)
         self.assertEqual(ci_timing.comparable([_timed(1), unread], TWO), [_timed(1)])
         self.assertTrue(ci_timing.run_timing("test-gate.yml", _master(8, 24), [], kind="full", master=True).defaults)
-        full = [_job(90 + n, f"{ci_timing.PACKAGED_FULL} ({n}/2)", NOW, [("Run", 60)]) for n in (1, 2)]
+        marker = ci_timing.DEFAULT_OPTIONS_STEPS[report.CLASSIC][1]
+        full = [_job(90 + n, f"{ci_timing.PACKAGED_FULL} ({n}/2)", NOW, [("Run", 60), (marker, 0)]) for n in (1, 2)]
+        # Another local_jobs value skips the export step: the shard width alone cannot tell.
+        other_workers = [_job(90 + n, f"{ci_timing.PACKAGED_FULL} ({n}/2)", NOW, [("Run", 60)]) for n in (1, 2)]
         smoke = _job(99, ci_timing.PACKAGED_SMOKE, NOW, [("Run", 60)])
         packaged = [ci_timing.run_timing(report.CLASSIC, _master(9, 24), jobs, kind="full", master=True)
-                    for jobs in (full, [*full, smoke])]
-        self.assertEqual([timed.defaults for timed in packaged], [True, False])
+                    for jobs in (full, other_workers, [*full, smoke])]
+        self.assertEqual([timed.defaults for timed in packaged], [True, False, False])
 
     def test_a_majority_of_other_widths_does_not_replace_the_reference_widths(self):
         runs = [_timed(1), _timed(2), *[_timed(n, shards=(1.0, 1.0, 1.0)) for n in (3, 4, 5)]]

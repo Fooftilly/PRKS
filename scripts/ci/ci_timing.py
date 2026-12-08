@@ -66,7 +66,10 @@ QUEUE_HINT_S = 60.0
 INSTALL_SHARE_HINT = 0.20
 # A workflow whose manual dispatch has test options: a step that runs only with every option
 # at its default, in each test job of the family. Without it ran, a run's options are unknown.
-DEFAULT_OPTIONS_STEPS = {"e2e-gate.yml": ("E2E", "Export exact test timings (manual full benchmark only)")}
+DEFAULT_OPTIONS_STEPS = {
+    "e2e-gate.yml": ("E2E", "Export exact test timings (manual full benchmark only)"),
+    "e2e-classic-distribution-gate.yml": (PACKAGED_FULL, "Export packaged test timings (manual full benchmark only)"),
+}
 # Suffix of a metric's tail (p90) verdict, which is judged and tracked apart from its median.
 TAIL = ":p90"
 # Metrics a slower runner moves as much as the code: they get the control ratio.
