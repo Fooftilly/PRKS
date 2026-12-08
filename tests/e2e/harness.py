@@ -11,6 +11,7 @@ import json
 import math
 import os
 import random
+import re
 import shutil
 import socket
 import subprocess
@@ -24,7 +25,7 @@ import urllib.request
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from urllib.parse import urlparse
-from typing import Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from tests.e2e.install_browser import (
     INSTALL_HINT,
@@ -37,15 +38,43 @@ from tests.e2e.install_browser import (
 )
 from tests.e2e.policy import (
     PROFILE_ENV,
-    ROUTE_FASTPATH_ENV,
     env_flag_enabled,
 )
-from tests.e2e import coverage_map
+from tests.e2e import coverage_map, server_zygote
 from tests.e2e.postgres_identity import provision_library, provision_unconfigured, seed_postgres_library
 from backend.runtime.startup_profile import PROFILE_ENV as CHILD_STARTUP_PROFILE_ENV, parse_records
 
+if TYPE_CHECKING:
+    from playwright.sync_api import ProxySettings
+
 REPO = Path(__file__).resolve().parents[2]
 HOST = "127.0.0.1"
+LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "[::1]")
+# Nothing serves this port, so a proxied request fails inside the browser.
+_DEAD_PROXY = "http://127.0.0.1:9"
+
+
+_LOOPBACK_HOST_PATTERN = r"(?:127\.0\.0\.1|localhost|\[::1\])"
+
+
+def other_loopback_origin_pattern(origin: str) -> re.Pattern[str]:
+    """Loopback URLs that are not ``origin``: another port, or another scheme."""
+    allowed = urlparse(origin)
+    own = re.escape("%s://" % allowed.scheme) + _LOOPBACK_HOST_PATTERN + ":%d" % allowed.port
+    return re.compile(
+        r"^(?!%s(?:[/?#]|$))https?://%s(?::\d+)?(?:[/?#]|$)" % (own, _LOOPBACK_HOST_PATTERN)
+    )
+
+
+def network_guard_proxy() -> "ProxySettings":
+    """A Playwright launch ``proxy`` that lets the browser reach only loopback.
+
+    Every other request, service-worker fetches and redirects included, fails
+    before it leaves the browser. Playwright proxies loopback too
+    ("<-loopback>"), so the bypass names it. A request to another loopback
+    port is not stopped here; ``PageCollector`` fails the test that made it.
+    """
+    return {"server": _DEAD_PROXY, "bypass": ",".join(LOOPBACK_HOSTS)}
 READY_TIMEOUT_S = 25.0
 STOP_TIMEOUT_S = 8.0
 
@@ -448,7 +477,7 @@ def require_chromium():
     coverage_map.install_browser_hooks()
     pw = sync_playwright().start()
     try:
-        browser = pw.chromium.launch(headless=True)
+        browser = pw.chromium.launch(headless=True, proxy=network_guard_proxy())
     except Exception as exc:
         try:
             pw.stop()
@@ -464,6 +493,10 @@ def require_chromium():
 # to a server that has not finished starting. Remembering them closes that gap
 # within a worker; PRKS_E2E_PORT_BASE closes it across workers.
 _CLAIMED_PORTS: set[int] = set()
+
+# Prefix of the lines a worker log carries for a server that exited on its own;
+# tests/e2e/run.py prints them with the worker's failures.
+SERVER_EXIT_MARKER = "[e2e-server-exit] "
 
 PORT_ATTEMPTS = 40
 SERVER_START_ATTEMPTS = 4
@@ -713,7 +746,14 @@ def wait_http(url: str, timeout: float = READY_TIMEOUT_S) -> None:
     raise RuntimeError("server did not become ready at %s: %s" % (url, last))
 
 
-def _terminate(proc: subprocess.Popen, timeout: float = STOP_TIMEOUT_S) -> None:
+class _Process(Protocol):
+    def poll(self) -> int | None: ...
+    def terminate(self) -> None: ...
+    def kill(self) -> None: ...
+    def wait(self, timeout: float | None = None) -> int: ...
+
+
+def _terminate(proc: _Process, timeout: float = STOP_TIMEOUT_S) -> None:
     """SIGTERM, wait ``timeout``, then SIGKILL and wait ``timeout`` again."""
     if proc.poll() is not None:
         return
@@ -723,6 +763,22 @@ def _terminate(proc: subprocess.Popen, timeout: float = STOP_TIMEOUT_S) -> None:
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait(timeout=timeout)
+
+
+_ZYGOTE: server_zygote.ZygoteClient | None = None
+_ZYGOTE_LOCK = threading.Lock()
+
+
+def _server_zygote() -> server_zygote.ZygoteClient | None:
+    """This process's server zygote, started on first use; None where Linux pidfds are missing."""
+    global _ZYGOTE
+    if not server_zygote.available():
+        return None
+    with _ZYGOTE_LOCK:
+        if _ZYGOTE is None or not _ZYGOTE.alive():
+            _ZYGOTE = server_zygote.ZygoteClient(python_for_subprocess())
+            atexit.register(_ZYGOTE.close)
+        return _ZYGOTE
 
 
 # Every AppServer that has started and not yet stopped, in this process. A
@@ -854,7 +910,10 @@ class PageCollector:
     """Fail the scenario on unexpected page errors, console errors, 5xx, and off-origin HTTP."""
 
     def __init__(self, page, origin: str, *, allow_webkit_resize_notices: bool = False,
-                 allow_webkit_select_style_notices: bool = False):
+                 allow_webkit_select_style_notices: bool = False, route_external: bool = False):
+        """A request to another loopback origin is aborted before it is sent.
+        ``route_external`` blocks every off-origin request instead, for a
+        browser launched without ``network_guard_proxy``."""
         self.origin = origin.rstrip("/")
         # Only the synthetic WebKit pilot opts in; see WEBKIT_SELECT_STYLE_NOTICE.
         self._allow_webkit_select_style_notices = allow_webkit_select_style_notices
@@ -878,8 +937,6 @@ class PageCollector:
         self.failed_requests = []
         self.http_5xx = []
         self.external = []
-        # Same-origin fast-path is opt-in; all requests remain intercepted.
-        self._fast_local_route = _env_enabled(ROUTE_FASTPATH_ENV)
         self._pdf_posts = []
         self._ann_posts = []
         self._stale_pdf_paths = []
@@ -887,7 +944,12 @@ class PageCollector:
         page.on("console", self._on_console)
         page.on("requestfailed", self._on_failed)
         page.on("response", self._on_response)
-        page.route("**/*", self._on_route)
+        if route_external:
+            page.route("**/*", self._on_route)
+        else:
+            # The pattern is matched in the Playwright driver, so the test
+            # process sees only the requests it blocks.
+            page.route(other_loopback_origin_pattern(self.origin), self._on_other_loopback)
 
     def _on_page_error(self, err):
         message = str(err)
@@ -939,6 +1001,8 @@ class PageCollector:
             return
         failure = req.failure or {}
         err = failure.get("errorText") if isinstance(failure, dict) else str(failure)
+        if "ERR_PROXY_CONNECTION_FAILED" in str(err) and self._is_external(url):
+            self.external.append(url)
         if err and "net::ERR_ABORTED" in str(err):
             return
         self.failed_requests.append("%s %s" % (req.method, url))
@@ -955,6 +1019,10 @@ class PageCollector:
                 self._stale_pdf_paths.append(path)
         if method == "POST" and path.endswith("/annotations"):
             self._ann_posts.append(status)
+        # A test's own route may answer another origin; only a reply that came
+        # over the network has a server address.
+        if self._is_external(url) and res.server_addr() is not None:
+            self.external.append(url)
         if status >= 500:
             self.http_5xx.append("%s %s -> %s" % (method, path, status))
 
@@ -978,53 +1046,18 @@ class PageCollector:
         loopback = {"127.0.0.1", "localhost", "::1"}
         return req_host in loopback and allow_host in loopback
 
+    def _is_external(self, url: str) -> bool:
+        return urlparse(url).scheme in ("http", "https") and not self._allowed_http_origin(url)
+
+    def _on_other_loopback(self, route):
+        self.external.append(route.request.url)
+        route.abort()
+
     def _on_route(self, route):
-        started = time.perf_counter()
-        url = route.request.url
-        blocked_external = False
-        try:
-            if url.startswith("blob:") or url.startswith("data:") or url.startswith("about:"):
-                route.continue_()
-                return
-            # This prefix has an authority/path boundary, so an attacker-controlled
-            # host such as 127.0.0.1:<port>.evil.test cannot match. Aliases and
-            # unusual URL forms still use the original parsed-origin validator.
-            # Critically, page.route("**/*") is retained, preserving the
-            # interception patterns and redirect behavior of the default path.
-            if self._fast_local_route and (
-                url == self.origin
-                or url.startswith(self.origin + "/")
-                or url.startswith(self.origin + "?")
-            ):
-                _profile_phase("routing_decision", time.perf_counter() - started)
-                route.continue_()
-                return
-            parsed = urlparse(url)
-            if parsed.scheme in ("http", "https"):
-                if self._allowed_http_origin(url):
-                    _profile_phase("routing_decision", time.perf_counter() - started)
-                    route.continue_()
-                    return
-                self.external.append(url)
-                blocked_external = True
-                _profile_phase("routing_decision", time.perf_counter() - started)
-                route.abort()
-                return
-            route.continue_()
-        except Exception:
-            if blocked_external:
-                # An abort error must never turn into an external request.
-                # Let the scenario fail rather than accidentally fail open.
-                raise
-            try:
-                route.continue_()
-            except Exception:
-                try:
-                    route.abort()
-                except Exception:
-                    pass
-        finally:
-            _profile_phase("request_routing", time.perf_counter() - started)
+        if self._is_external(route.request.url):
+            route.abort()
+            return
+        route.continue_()
 
     def reset_handshake(self) -> None:
         self._pdf_posts.clear()
@@ -1291,6 +1324,18 @@ class AppServer:
         # the server is still starting still tears it down.
         if self not in _LIVE_SERVERS:
             _LIVE_SERVERS.append(self)
+        argv = [
+            str(REPO / "prks_app.py"),
+            *(() if self._choosable else ("--testing",)),
+            "--host",
+            HOST,
+            "--port",
+            str(self.port),
+        ]
+        zygote = None if coverage_map.enabled() else _server_zygote()
+        if zygote is not None:
+            self.proc = zygote.spawn(argv, env, self._stdout_path, self._stderr_path, str(REPO))
+            return
         self._stdout = open(self._stdout_path, "w", encoding="utf-8")
         self._stderr = open(self._stderr_path, "w", encoding="utf-8")
         # A coverage-map recording run (tests/e2e/coverage_map.py) runs the
@@ -1301,15 +1346,7 @@ class AppServer:
             else [python_for_subprocess()]
         )
         self.proc = subprocess.Popen(
-            [
-                *interpreter,
-                str(REPO / "prks_app.py"),
-                *(() if self._choosable else ("--testing",)),
-                "--host",
-                HOST,
-                "--port",
-                str(self.port),
-            ],
+            [*interpreter, *argv],
             cwd=str(REPO),
             env=env,
             stdout=self._stdout,
@@ -1342,9 +1379,30 @@ class AppServer:
             _read_file(self._stderr_path),
         )
 
+    def _report_early_exit(self):
+        """Print why the process already exited, before its logs are deleted."""
+        proc = self.proc
+        if proc is None:
+            return
+        code = proc.poll()
+        if code is None:
+            ended_without_report = getattr(proc, "ended_without_report", None)
+            if ended_without_report is None:
+                return
+            if ended_without_report():
+                code = "an unknown status"
+            else:
+                code = proc.poll()
+                if code is None:
+                    return
+        lines = ["%s (pid %s) exited with %s before it was stopped; stderr:" % (self.origin, proc.pid, code)]
+        lines += _read_file(self._stderr_path)[-4000:].splitlines()
+        print("\n".join(SERVER_EXIT_MARKER + line for line in lines), file=sys.stderr, flush=True)
+
     def stop(self):
         """Stop the server, drop its database and delete its storage, then return."""
         started = time.perf_counter()
+        self._report_early_exit()
         try:
             with profile_e2e_phase("server_stop_process"):
                 self._finish_stop(drop=False)
@@ -1372,6 +1430,7 @@ class AppServer:
         drains it, naming the test it belonged to.
         """
         started = time.perf_counter()
+        self._report_early_exit()
         try:
             previous_failure = None
             try:
@@ -1693,7 +1752,8 @@ def _profile_browser_navigation(page) -> None:
 
 
 def open_app_page(browser, origin: str, service_workers: str = "block", *, install_clock: bool = False,
-                  allow_webkit_resize_notices: bool = False, allow_webkit_select_style_notices: bool = False):
+                  allow_webkit_resize_notices: bool = False, allow_webkit_select_style_notices: bool = False,
+                  route_external: bool = False):
     started = time.perf_counter()
     # Prefer-reduced-motion is opt-in (`PRKS_E2E_REDUCED_MOTION=1`). Emulating
     # it by default breaks layout/scroll assertions that measure real overflow
@@ -1713,6 +1773,7 @@ def open_app_page(browser, origin: str, service_workers: str = "block", *, insta
     collector = PageCollector(
         page, origin, allow_webkit_resize_notices=allow_webkit_resize_notices,
         allow_webkit_select_style_notices=allow_webkit_select_style_notices,
+        route_external=route_external,
     )
     _profile_phase("browser_context", time.perf_counter() - started)
     e2e_heartbeat("CONTEXT_READY")

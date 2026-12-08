@@ -10,10 +10,6 @@ on:
         description: "Collect per-test infrastructure phase timings (diagnostic only)"
         type: boolean
         default: false
-      route_fastpath:
-        description: "Benchmark same-origin routing fast path (experimental)"
-        type: boolean
-        default: false
       module_affinity:
         description: "Manual soft module-affinity scheduling pilot (default gates unchanged)"
         type: boolean
@@ -344,7 +340,6 @@ jobs:
           PRKS_JUNIT_REPORT_DIR: test-reports/e2e
           # Manual benchmark only. Normal PR/master gates still persist timing history.
           PRKS_E2E_PROFILE: ${{ github.event_name == 'workflow_dispatch' && inputs.profile && '1' || '0' }}
-          PRKS_E2E_ROUTE_FASTPATH: ${{ github.event_name == 'workflow_dispatch' && inputs.route_fastpath && '1' || '0' }}
           PRKS_E2E_MODULE_AFFINITY_PILOT: ${{ github.event_name == 'workflow_dispatch' && inputs.module_affinity && '1' || '0' }}
           PRKS_E2E_MODE: ${{ needs.e2e-plan.outputs.mode }}
           PRKS_E2E_FEATURES: ${{ needs.e2e-plan.outputs.features }}
@@ -460,7 +455,7 @@ jobs:
       - name: Export exact test timings (manual full benchmark only, ${{ matrix.jobs }} workers per shard)
         if: >-
           github.event_name == 'workflow_dispatch' &&
-          !inputs.profile && !inputs.route_fastpath &&
+          !inputs.profile &&
           !inputs.module_affinity && !inputs.resource_metrics &&
           inputs.local_jobs == 'policy' &&
           needs.e2e-plan.outputs.benchmark_shards == '' &&

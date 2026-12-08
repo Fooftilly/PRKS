@@ -808,7 +808,7 @@
   "tests.e2e.test_wait_for_async.WaitForAsyncParityTests.test_offline_metadata_settled_conflicts_fails_promptly_on_never_settling_store": 0.456,
   "tests.e2e.test_wait_for_async.WaitForAsyncParityTests.test_profiles_async_wait_phase": 0.076,
   "tests.e2e.test_wait_for_async.WaitForAsyncParityTests.test_returns_truthy_resolved_value_and_arg": 0.052,
-  "tests.e2e.test_wait_for_async.WaitForAsyncParityTests.test_route_fastpath_still_blocks_external_http_before_network": 0.621,
+  "tests.e2e.test_wait_for_async.WaitForAsyncParityTests.test_the_network_guard_fails_every_other_origin": 0.621,
   "tests.e2e.test_wait_for_async.WaitForAsyncParityTests.test_single_evaluate_round_trip_for_delayed_ready": 0.395,
   "tests.e2e.test_wait_for_async.WaitForAsyncParityTests.test_timeout_message_names_expression_and_last_value": 0.252,
   "tests.e2e.test_wait_for_async.WaitForAsyncParityTests.test_void_navigate_evaluate_returns_when_navigation_promise_hangs": 0.08,
