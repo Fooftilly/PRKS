@@ -10,7 +10,7 @@ import os
 import unittest
 
 from tests.e2e.fixtures import seed_library
-from tests.e2e.harness import AppServer, open_app_page, require_chromium
+from tests.e2e.harness import wait_for_async, AppServer, open_app_page, require_chromium
 
 
 def load_tests(loader, standard_tests, pattern):
@@ -116,6 +116,83 @@ class ProjectsRouteSurfaceTests(unittest.TestCase):
         page.locator("#prks-modal-confirm-ok").click()
         page.wait_for_function("() => location.hash === '#/projects'")
         page.wait_for_selector(f"{MAIN} #prks-project-new-empty", timeout=15000)
+
+    def test_a_project_shows_in_the_research_graph_with_its_linked_records(self):
+        server, page = self.start()
+        page.evaluate("() => prksNavigate('#/projects')")
+        page.wait_for_selector(f"{MAIN} #prks-project-new", timeout=15000)
+        page.locator(f"{MAIN} #prks-project-new").click()
+        self.answer_prompt(page, "Late style")
+        page.wait_for_function("() => /^#\\/projects\\/RP-[0-9A-F]{32}$/.test(location.hash)")
+        project_id = page.evaluate("() => location.hash.slice('#/projects/'.length)")
+        page.locator(f"{MAIN} #prks-project-link-record").click()
+        self.pick(page, "E2E Author")
+        page.wait_for_selector(f"{MAIN} [data-prks-link-group='person']:has-text('E2E Author')")
+        wait_for_async(
+            page, "() => prksSync.store.listOperations().then(rows => rows.length === 0)",
+            timeout=40000, message="the Project operations never retired")
+
+        page.locator(f"{MAIN} #prks-project-view-graph").click()
+        page.wait_for_function("() => { const d = prksGetResearchGraphDebug(); return !!(d && d.cy); }")
+        shown = """([project, person]) => {
+            const d = prksGetResearchGraphDebug();
+            const el = id => d && d.cy && d.cy.getElementById(id);
+            const visible = id => { const n = el(id); return !!n && n.length > 0 && n.style('display') !== 'none'; };
+            return [visible('project:' + project), visible('person:' + person),
+                visible('project_link:project:' + project + '>person:' + person)];
+        }"""
+        ids = [project_id, server.ids["person"]]
+        page.wait_for_function(f"ids => ({shown})(ids).every(Boolean)", arg=ids, timeout=30000)
+        toggle = page.locator(f"{MAIN} [data-graph-filter='projects']")
+        self.assertTrue(toggle.is_checked())
+        self.assertTrue(toggle.is_enabled())
+
+        page.evaluate("() => { window.__graphShown = prksGetResearchGraphDebug().cy; }")
+        page.locator(f"{MAIN} [data-prks-role='graph-filters-toggle']").click()
+        toggle.uncheck()
+        page.wait_for_function(f"ids => !({shown})(ids).some(Boolean)", arg=ids, timeout=15000)
+        self.assertTrue(page.evaluate(
+            """() => {
+                const cy = prksGetResearchGraphDebug().cy;
+                return cy === window.__graphShown && !cy.destroyed() && cy.nodes().length > 0;
+            }"""), "the graph did not stay mounted with the Projects hidden")
+
+    def test_a_person_only_a_project_links_is_shown_when_the_graph_opens_on_them(self):
+        server, page = self.start()
+        person_id = page.evaluate(
+            """async () => {
+                const res = await prksRequest('/api/persons', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ first_name: 'Linked', last_name: 'Only', aliases: '' }),
+                });
+                return (await res.json()).id;
+            }"""
+        )
+        page.evaluate("() => prksNavigate('#/projects')")
+        page.wait_for_selector(f"{MAIN} #prks-project-new", timeout=15000)
+        page.locator(f"{MAIN} #prks-project-new").click()
+        self.answer_prompt(page, "Late style")
+        page.wait_for_function("() => /^#\\/projects\\/RP-[0-9A-F]{32}$/.test(location.hash)")
+        page.locator(f"{MAIN} #prks-project-link-record").click()
+        self.pick(page, "Linked Only")
+        page.wait_for_selector(f"{MAIN} [data-prks-link-group='person']:has-text('Linked Only')")
+        wait_for_async(
+            page, "() => prksSync.store.listOperations().then(rows => rows.length === 0)",
+            timeout=40000, message="the Project operations never retired")
+
+        page.evaluate("id => prksNavigate('#/people/' + id)", person_id)
+        page.wait_for_function(
+            "id => { const p = prksFocusedEntity('person'); return !!p && p.id === id; }", arg=person_id)
+        page.evaluate("() => prksPersonViewInGraph()")
+        page.wait_for_function(
+            """id => {
+                const d = prksGetResearchGraphDebug();
+                const n = d && d.cy && d.cy.getElementById('person:' + id);
+                return !!n && n.length > 0 && n.style('display') !== 'none' && n.selected();
+            }""",
+            arg=person_id, timeout=30000)
+        self.assertTrue(page.locator(f"{MAIN} [data-graph-filter='projects']").is_checked())
 
 
 if __name__ == "__main__":

@@ -618,6 +618,24 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
             ]
             page_b.close()
 
+    def test_a_refocused_group_search_keeps_its_results_open(self):
+        server, page, _collector = self._start_app(seed_fn=seed_person_profile_draft_library)
+        person_a = server.ids["person_a"]
+        tab_a, _tab_b = _open_two_person_split(page, server)
+        _focus_workspace_tab(page, tab_a)
+        _open_focused_person_editor(page, person_a)
+        page.locator("#pd-group-search").fill("Group Gamma")
+        page.locator("#pd-group-results .result-item", has_text="Group Gamma").wait_for()
+        # The later timer fires after the 200 ms blur timer that it follows.
+        still_open = page.evaluate("""async () => {
+            const search = document.getElementById('pd-group-search');
+            document.getElementById('pd-first-name').focus();
+            search.focus();
+            await new Promise(resolve => setTimeout(resolve, 250));
+            return document.getElementById('pd-group-results').classList.contains('is-open');
+        }""")
+        self.assertTrue(still_open, "the stale blur closed the reopened list")
+
     def test_focus_round_trip_and_cross_person_groups_use_independent_drafts(self):
         server, page, _collector = self._start_app(seed_fn=seed_person_profile_draft_library)
         person_a = server.ids["person_a"]
@@ -3038,9 +3056,9 @@ class PdfPersistenceTests(_BrowserE2E):
             self.assertNotIn("edited while a delete is pending", recorded["cachedComments"])
             _wait_annotation_list_rendered(page, 1)
         finally:
-            page.unroute("**/api/sync/operations", hold_sync)
             for route in held:
                 route.continue_()
+            page.unroute("**/api/sync/operations", hold_sync)
         _wait_pdf_annotation_ops_drained(page, work_id)
         self.assertIsNone(_server_annotation(page, work_id, ann_id))
         self.assertEqual(
@@ -3226,14 +3244,30 @@ def _wait_pdf_annotation_durable(page):
     page.wait_for_function(_WAIT_PDF_DURABLE_JS, timeout=30000)
 
 
+_PDF_ANNOTATION_OPS_JS = """(workId) => prksSync.store.listOperations().then(rows => rows
+    .filter(r => r && r.entity_id === workId && /_PDF_ANNOTATION$/.test(r.operation || ''))
+    .map(r => ({operation: r.operation, status: r.status, attempts: r.attempt_count,
+                error: r.last_error})))"""
+
+
 def _wait_pdf_annotation_ops_drained(page, work_id):
-    wait_for_async(
-        page,
-        """(workId) => prksSync.store.listOperations().then(rows => !rows.some(
-            r => r && r.entity_id === workId && /_PDF_ANNOTATION$/.test(r.operation || '')))""",
-        arg=work_id,
-        timeout=30000,
-    )
+    try:
+        wait_for_async(
+            page,
+            "(workId) => (%s)(workId).then(rows => rows.length === 0)" % _PDF_ANNOTATION_OPS_JS,
+            arg=work_id,
+            timeout=30000,
+        )
+    except AssertionError as error:
+        try:
+            left = page.evaluate(
+                "(workId) => Promise.race([(%s)(workId), new Promise(resolve =>"
+                " setTimeout(() => resolve('the read did not settle'), 5000))])" % _PDF_ANNOTATION_OPS_JS,
+                work_id,
+            )
+        except Exception as read_error:
+            left = "the read failed: %s" % (read_error,)
+        raise AssertionError("PDF annotation operations still queued: %r" % (left,)) from error
 
 
 _SERVER_ANNOTATION_JS = """async ([workId, annId]) => {
@@ -4327,9 +4361,9 @@ class PdfAnnotationCommentEditTests(_BrowserE2E):
             self.assertEqual(_popup_comment(page, ann_id), "unacknowledged first")
             _close_annotation_popup(page)
         finally:
-            page.unroute("**/api/sync/operations", hold_sync)
             for route in held:
                 route.continue_()
+            page.unroute("**/api/sync/operations", hold_sync)
         _wait_server_comment(page, work_id, ann_id, "unacknowledged first", timeout=60000)
         # No unsaved annotation is held on the page, so the acknowledged
         # generation still reaches the managed PDF.
@@ -6190,9 +6224,9 @@ class TabContextHostRootTests(_BrowserE2E):
             self.assertEqual(page.locator(".prks-folder-library").count(), 1)
             self.assertEqual(page.locator(".prks-playlist-detail").count(), 0)
             # The Save outlived its route: once the base reads answer, the description reaches the server.
-            page.unroute("**/api/playlists/**", hold_playlist_base)
             _continue_held_routes(held)
             held.clear()
+            page.unroute("**/api/playlists/**", hold_playlist_base)
             wait_for_async(
                 page,
                 "id => fetch('/api/playlists/' + encodeURIComponent(id))"
@@ -8082,9 +8116,18 @@ class WorkspaceTilingTests(_BrowserE2E):
         )
         page.route("**/api/works/**", hold_pdf_save)
         try:
-            page.evaluate(
+            # A materialization pass that finds the gate taken exports nothing,
+            # and a catch-up can take it at any time. Check and flush in one
+            # task: the pass takes the gate before its first await.
+            page.wait_for_function(
                 """(id) => {
                     const pdf = window.prksGetTabContext(id).getResource('pdf');
+                    if (pdf._annotationMaterializing || pdf._annotationMaterializationHandoff ||
+                        pdf._annotationMaterializationGate || pdf._annotationDurableWriteChain ||
+                        pdf._annotationCatchUpBlocksMutation || pdf._annotationCatchUpsWaiting > 0 ||
+                        pdf.syncState.inFlight) {
+                        return false;
+                    }
                     pdf.viewer.saveCopy = async function () {
                         return new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55]).buffer;
                     };
@@ -8096,8 +8139,10 @@ class WorkspaceTilingTests(_BrowserE2E):
                         held.claim = Number.isSafeInteger(held.coherent) ? held.coherent : 0;
                     }
                     window.__prksSurvivingPdfPromise = pdf.flushAnnotations();
+                    return !pdf.annotationMutationDurable || pdf._annotationMaterializing === true;
                 }""",
                 arg=tree["d_id"],
+                timeout=20000,
             )
             deadline = time.time() + 12
             while time.time() < deadline and not held:
@@ -14260,9 +14305,9 @@ class WorkCreateWorkflowTests(_BrowserE2E):
             )
             self.assertEqual(tag_drafts, [])
         finally:
-            page.unroute("**/api/sync/operations", hold_sync)
             for route in held:
                 route.continue_()
+            page.unroute("**/api/sync/operations", hold_sync)
         work = self._work_detail(page, self._created_work_id(page))
         self.assertEqual([t.get("name") for t in work.get("tags") or []], ["racetag"])
         self.assertEqual(len(tag_drafts), 1)

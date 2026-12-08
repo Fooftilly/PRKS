@@ -273,6 +273,25 @@ class LinkTests(ProjectTestCase):
         self.assertEqual(self.ok("GET", f"/api/projects/references?type=concept&id={position}"), [])
         self.assertEqual(self.call("GET", "/api/projects/references?type=tag&id=x")[0], 400)
 
+        layer = self.ok("GET", "/api/projects/graph")
+        self.assertEqual(layer["meta"], {"node_count": len(layer["nodes"]), "edge_count": len(layer["edges"])})
+        self.assertEqual([(n["type"], n["label"]) for n in layer["nodes"]], [
+            ("argument", "From mixed acts"), ("concept", "Voluntariness"), ("person", "Sarah Broadie"),
+            ("position", "Ignorance excuses"), ("project", "Other"), ("project", "Voluntary action"),
+            ("work", "Nicomachean Ethics")])
+        by_id = {n["id"]: n for n in layer["nodes"]}
+        self.assertEqual(by_id[f"project:{pid}"], {
+            "id": f"project:{pid}", "record_id": pid, "type": "project", "label": "Voluntary action",
+            "route": f"#/projects/{pid}", "state": "active"})
+        self.assertEqual(by_id[f"argument:{argument}"]["kind"], "stance")
+        self.assertEqual(by_id[f"work:{work}"]["route"], f"#/works/{work}")
+        self.assertEqual({(e["target"], tuple(e["roles"]), e["count"]) for e in layer["edges"]}, {
+            (f"work:{work}", ("related", "supports"), 2), (f"person:{person}", ("related",), 1),
+            (f"concept:{concept}", ("related",), 1), (f"position:{position}", ("supports",), 1),
+            (f"argument:{argument}", ("contrary",), 1)})
+        self.assertTrue(all(e["source"] == f"project:{pid}" and e["type"] == "project_link" and
+                            e["id"] == f"project_link:{e['source']}>{e['target']}" for e in layer["edges"]))
+
     def test_an_add_is_idempotent_and_links_are_edited_and_removed(self) -> None:
         pid = self.project()["id"]
         q = self.question(pid, "Q")

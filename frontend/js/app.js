@@ -156,6 +156,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (typeof initModalCloseUi === 'function') initModalCloseUi();
     if (typeof initMobileShell === 'function') initMobileShell();
     if (typeof prksWorkspaceInit === 'function') prksWorkspaceInit();
+    if (typeof prksWatchProjectTitles === 'function') prksWatchProjectTitles();
     if (typeof prksBindWorkspaceOverviewChrome === 'function') prksBindWorkspaceOverviewChrome();
     initPrksNavAttentionBadges();
     initRouter();
@@ -917,21 +918,57 @@ async function prksOfflineResearchGraphFetch(includePeople, signal) {
      *
      * The pending map is hydrated by the ROUTE, which is where staleness is
      * re-checked after awaiting; this helper only reads it. */
-    const withFields = typeof prksEffectiveWorkReferences === 'function'
-        ? prksEffectiveWorkReferences(kind, result.value) : result.value;
+    const withFields = value => (typeof prksEffectiveWorkReferences === 'function'
+        ? prksEffectiveWorkReferences(kind, value) : value);
     /* Pending Work-Person links are the Graph's other pending truth: a link
      * made offline has to draw its edge, and an unlink has to hide one. Only
      * the Author role produces edges, and only where the node data to draw
      * them exactly is available -- see `effectiveResearchGraph`. */
-    const withRoles = typeof prksEffectiveResearchGraphRoles === 'function'
-        ? prksEffectiveResearchGraphRoles(withFields) : withFields;
+    const withRoles = value => (typeof prksEffectiveResearchGraphRoles === 'function'
+        ? prksEffectiveResearchGraphRoles(value) : value);
     /* And pending Concept and Position NAMES, which are node labels. Only
      * labels: a node the snapshot does not contain is one the server did not
      * put there, and a Concept or Position created offline is never invented
      * into a projection nobody computed. Edges are structure the projection
      * decides, so a pending reparent moves none of them either. */
-    const snapshot = prksEffectiveResearchGraphLabels(withRoles);
-    return { snapshot, source: result.source, cachedAt: result.cachedAt };
+    const withValues = value => prksEffectiveResearchGraphLabels(withFields(value));
+    if (!result.value || result.source === 'unavailable') {
+        return { snapshot: withValues(withRoles(result.value)), source: result.source, cachedAt: result.cachedAt };
+    }
+    /* The role overlay adds nodes and edges, so it reads the graph alone: a
+     * Work that only a Project brings adds no Person to the graph without
+     * Projects. The field and name overlays run after the layer joins, so
+     * such a record shows its pending values. */
+    const layer = await prksResearchGraphProjectsLayer(signal);
+    const merged = prksWithProjectsGraphLayer(withRoles(result.value), layer ? layer.value : null,
+        { nodes: PRKS_RESEARCH_GRAPH_MAX_NODES, edges: PRKS_RESEARCH_GRAPH_MAX_EDGES });
+    const joined = !!layer && !!merged.meta && merged.meta.projects_included === true;
+    /* A cached part makes the graph cached data, as old as its oldest read. */
+    const ages = [result.source === 'cache' ? result.cachedAt : null, joined && layer.source === 'cache'
+        ? layer.cachedAt : null].filter(age => typeof age === 'number');
+    const cached = result.source === 'cache' || (joined && layer.source === 'cache');
+    return { snapshot: withValues(merged), source: cached ? 'cache' : result.source,
+        cachedAt: ages.length ? Math.min.apply(null, ages) : result.cachedAt };
+}
+
+/** The Research Projects layer for the Graph with where it was read from, or null: the Graph then shows without Projects. */
+async function prksResearchGraphProjectsLayer(signal) {
+    const kind = PRKS_OFFLINE_DOMAIN_RESEARCH_GRAPH_PROJECTS;
+    try {
+        const result = await prksOfflineDetailFetch(kind, 'snapshot', '/api/projects/graph', signal, {
+            domain: kind, validate: prksIsProjectsGraphLayer, preferCacheWhenOffline: true });
+        if (result.source === 'unavailable') return null;
+        if (prksIsProjectsGraphLayer(result.value)) {
+            return { value: result.value, source: result.source, cachedAt: result.cachedAt };
+        }
+        if (result.source !== 'server' && typeof prksOfflineInvalidateEntity === 'function') {
+            void prksOfflineInvalidateEntity(kind, 'snapshot');
+        }
+        return null;
+    } catch (err) {
+        if (typeof prksIsAbortError === 'function' && prksIsAbortError(err)) throw err;
+        return null;
+    }
 }
 
 /**
@@ -3647,24 +3684,14 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 break;
             }
             case 'projects': {
-                if (typeof prksOfflineRuntimeState === 'function' &&
-                    prksOfflineRuntimeState() !== 'online') {
-                    prksOfflineRenderUnavailable(contentDiv, prksI18n.t('projects.error.offline'));
-                    titleOpts = { notFound: true, notFoundTitle: prksI18n.t('projects.error.offline') };
-                    break;
-                }
-                // Vue reads and writes Research Projects through its records.
+                // Vue reads Research Projects through the offline cache and writes them to the durable queue.
                 prksPresentVueRoute(ctx, contentDiv, 'projects', { generation: generation });
                 break;
             }
             case 'project-detail': {
-                if (typeof prksOfflineRuntimeState === 'function' &&
-                    prksOfflineRuntimeState() !== 'online') {
-                    prksOfflineRenderUnavailable(contentDiv, prksI18n.t('projects.error.offline'));
-                    titleOpts = { notFound: true, notFoundTitle: prksI18n.t('projects.error.offline') };
-                    break;
-                }
                 const projectId = route.params.projectId;
+                // The Vue bundle can register its records after the page loaded.
+                prksWatchProjectTitles();
                 let projectTitle = null;
                 let projectReadFailed = false;
                 try {

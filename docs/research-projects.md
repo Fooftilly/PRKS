@@ -98,27 +98,123 @@ links, never a record.
 - `#/projects` lists Projects with their state and counts. `#/projects/<id>`
   shows one Project. The sidebar item sits above People.
 - The Vue feature is `frontend-app/src/features/projects/`. It reads through
-  TanStack Query (`prksQueryKeys.projects`) and writes through the typed client
-  in `frontend-app/src/api/projects.ts`. Each sent write invalidates the whole
-  Projects domain.
-- Creates send a fresh `PRKS-Request-Key` per user action. Edits send the
-  revision the user saw. A `revision_conflict` shows the conflict status and the
-  page reloads the Project.
-- The coordinator gates both routes offline and reads the Project title for the
-  tab through `prksReadProjectTitle`.
+  TanStack Query (`prksQueryKeys.projects`) over the offline entity cache, and
+  shows each read with the pending operations applied (`records.ts`).
+- Every write is a durable operation (`window.prksSync.store`). The page shows
+  it at once and the queue sends it. Each sync event refreshes the Projects
+  domain.
+- An editor that is open when its record changes elsewhere shows "Saved in
+  another place" and keeps the typed text.
+- A change the server refused is listed on the Project page with the typed
+  text. The user applies it again on the current values, copies the text, or
+  discards it. The Projects list names a refused creation or deletion.
+- Both routes open offline from the cache. The coordinator reads the Project
+  title for the tab through `prksReadProjectTitle`.
+- The command palette finds a Project by its title. It reads
+  `window.prksProjectRecords`: the cached list with the pending operations
+  applied, so a Project made offline is found before it syncs. The palette
+  reads again after each Project change. A list with no server answer and no
+  cached copy rejects with `ProjectCatalogUnavailable`: the palette reports
+  the failed read and still matches the Projects made on this device. A
+  pending queue that cannot be read rejects the same way with the Projects
+  as read: an unread queue does not prove that nothing waits. When the
+  queue reads again, the change listeners hear an empty list: the palette
+  reads again and no Project tab does.
+- Global search (`/api/search`) covers Works only and feeds Saved Views. It
+  does not list Projects.
+- The Research Graph shows Projects as an optional layer
+  (`GET /api/projects/graph`, `backend/domain/projects/graph.py`). A Project
+  is a node. One `project_link` edge joins it to each linked Work, Person,
+  Concept, Position or Argument, with the roles and the count of the links.
+  A link to a question is no edge. The page merges the layer into the graph
+  snapshot (`prksWithProjectsGraphLayer`) and shows it with the Research
+  Projects filter. A record that only the layer holds shows with that
+  filter alone: the filter of its own type does not hide it. The filter is
+  off by default. It starts on when the graph opens on a Project or on a
+  record that only the layer holds. The layer is
+  cached as `research-graph-projects` / `snapshot`. A Project operation that
+  changes a node or an edge, and each change to a linked record that its
+  node shows (label, kind, a Work's document type), drops the cached layer.
+  The layer holds no pending Project operation: a Project made offline is in
+  the graph after it syncs. Pending field and name edits of the linked
+  records apply to the merged graph, so a Work that only a Project brings
+  shows its queued title. Pending Work-Person links apply to the graph
+  without the layer: such a Work adds no Person. A graph with a cached
+  layer reports cached data, as old as its oldest cached part.
+- A Saved View stores a Work search. A Project does not link to a Saved View:
+  the link between a saved search and a Project belongs to the discovery
+  trail (#59), with its include and dismiss decisions.
+- The coordinator owns the tab titles (`prksWatchProjectTitles` in
+  `navigation.js`). The records service names the Projects that changed
+  (`onChange`): a Project whose queued operations changed, or whose change
+  the server acknowledged, here or in another tab. The operations that a
+  session finds in its queue are no change. The coordinator reads the
+  title of each such Project that a tab shows, parked tabs included. An
+  acknowledgement of another family and a queue notice name no Project and
+  cause no request. Each read of a Project also gives its title (`onTitle`):
+  the coordinator names that Project's tabs from it and reads nothing, so a
+  restored workspace does not load its parked Projects, and a Project that
+  loads after a failed read takes its title again. The tabs and the document
+  (when Main shows the Project) are named by `prksRetitleRecordRoute`. A
+  Project that is gone titles its tabs "Research Project not found.". A read
+  with no answer leaves the titles as they are.
+- The palette keeps a failed read per source. A source that reads again
+  clears its own failure while the palette stays open.
+- The link picker lists Works and People through the offline readers
+  (`prksOfflineWorksBrowseFetch`, `prksOfflinePeopleFetch`). Without a
+  connection it lists the records this device holds. A catalog the device
+  cannot read lists nothing.
 - Link and evidence buttons open the shared research picker
   (`prksOpenResearchPicker`) over Works, People, Concepts, Positions, Arguments
   and the Project's own questions. A Project-level link is `related`; an open
   problem offers Supporting and Contrary.
 - Concept, Position, Argument and Person pages and the Work panel show
-  "In Research Projects" from `/api/projects/references`. The section stays
-  hidden offline and when the read fails.
+  "In Research Projects" from `/api/projects/references`, with pending link
+  changes applied. Offline the section shows the cached answer. It stays
+  hidden when no answer is available.
 
 ## Local-first status
 
-Projects are connection-required. No durable sync family writes them yet
-(`docs/local-first-rollout-status.md`). Durable offline editing is planned
-work in #315.
+Projects, questions and links are durable local-first records
+(*Research Projects (3K)* in `docs/local-first-sync.md`). The browser sends
+ten sync operations and calls no write route. The HTTP write routes stay for
+API clients; both paths name the same `revision`. A stale HTTP edit
+conflicts. A stale sync edit conflicts only when a submitted field differs
+from the stored value; otherwise it acknowledges `changed: false`. A move
+(`MOVE_PROJECT_QUESTION`) puts one question after another of its list and
+needs no base.
+
+An open editor keeps its unsaved text in the browser's editor recovery
+storage (kind `project-record`, `features/projects/drafts.ts`). The draft
+goes when the editor saves, cancels or the researcher confirms leaving. A
+Save that has not ended when the page closes keeps its draft until the queue
+holds the change; a failed queue write leaves the draft stored, and each
+page of the Project open in the same tab lists it at once. A page in another
+tab lists it on its next load. After a
+reload, a closed tab or a crash, the Project page lists the text under
+"Unsaved text from an earlier session": Continue editing opens the form on
+the current values with the text typed in. Copy text and Discard are always
+offered, also when the Project cannot be read. A draft is dropped when a queued operation of this
+device sets every changed field to the draft's value. It is also dropped when
+the server's own answer to this page holds those values and no queued
+operation changes them. The page reads the durable queue again before it
+drops a draft: a new page has not read the queue yet, and another tab can
+replace a waiting Save. A cached copy does not drop a draft on any revision:
+the draft can reverse a queued change that the server refused. For the same
+reason, every recovered field stays a change of the resumed draft until a
+Save or a Cancel, also while the shown copy holds the same text. The comparison
+uses the value the durable queue would store (`projectFieldReading`) for the
+text as the editor sends it, not another whitespace rule. Text typed before a Library restore is shown for
+copying only and is never dropped as saved. The same applies to a draft
+whose last edit was too large for the emergency copy: the page shows the
+older stored text and says that the last edit is missing. An editor does not
+open on a draft while the deletion of its record is being queued.
+The draft keeps the values its changes were typed on. Continue editing shows
+the value saved elsewhere under each field that the draft changed and that
+changed since, as an open editor does. The list names every changed field,
+also a changed state or role and a cleared text field. A draft that
+Continue editing cannot take stays listed, and so does a draft whose Discard
+the browser storage refused.
 
 ## Backup and restore
 

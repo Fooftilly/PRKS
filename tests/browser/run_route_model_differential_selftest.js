@@ -38,6 +38,15 @@ const POST_PORT_EXPECTED = {
     },
 };
 
+// Graph focus kinds added after the port. The oracle reads them as the bare graph.
+const POST_PORT_FOCUS = {
+    '#/graph?focus=project%3ARP-1': {
+        name: 'research-graph', hash: '#/graph?focus=project%3ARP-1',
+        canonicalHash: '#/graph?focus=project%3ARP-1', params: { focus: 'project:RP-1' },
+        parentSection: '#/graph', detail: false, canonicalize: false,
+    },
+};
+
 function record(name, ok, detail) {
     if (ok) passed += 1;
     else failed += 1;
@@ -100,7 +109,7 @@ function generate(corpus) {
 const corpus = new Set();
 harvest(corpus);
 generate(corpus);
-Object.keys(POST_PORT_EXPECTED).forEach(function (input) {
+Object.keys(POST_PORT_EXPECTED).concat(Object.keys(POST_PORT_FOCUS)).forEach(function (input) {
     corpus.add(input);
 });
 
@@ -113,6 +122,14 @@ corpus.forEach(function (input) {
     const expected = POST_PORT_EXPECTED[input];
     if (expected || (viaModel && POST_PORT_ROUTES.has(viaModel.name))) {
         record('post-port route ' + label, want.name === 'unknown' && (!expected || sameRecord(viaModel, expected)),
+            'got=' + JSON.stringify(viaModel));
+        record('navigation alias ' + label, sameRecord(viaNav, viaModel));
+        record('isRecognized ' + label, nav.prksIsRecognizedRoute(viaNav) === true);
+        return;
+    }
+    const focused = POST_PORT_FOCUS[input];
+    if (focused) {
+        record('post-port focus ' + label, want.canonicalHash === '#/graph' && sameRecord(viaModel, focused),
             'got=' + JSON.stringify(viaModel));
         record('navigation alias ' + label, sameRecord(viaNav, viaModel));
         record('isRecognized ' + label, nav.prksIsRecognizedRoute(viaNav) === true);

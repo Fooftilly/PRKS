@@ -6,10 +6,9 @@ Shards balance the measured seconds of each module in
 Refresh the measures from the downloaded logs of all shards of several Test
 Gate runs: ``cat run*/job*.log | python scripts/ci/pg_test_shards.py --refresh``.
 Each module takes the median of the logs that ran it, so one slow runner does
-not move it.
+not move it. ``pg_workers.py`` prints each module's time.
 """
 import argparse
-import datetime
 import json
 import re
 import statistics
@@ -19,10 +18,7 @@ from pathlib import Path
 TESTS = Path(__file__).resolve().parents[2] / "tests" / "pg"
 SECONDS = Path(__file__).with_name("pg_module_seconds.json")
 SHARD = re.compile(r"^([1-9][0-9]*)/([1-9][0-9]*)$")
-LOG_LINE = re.compile(r"^\ufeff?(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{1,6})\d*Z (.*)$")
-CASE = re.compile(r"^\w+ \((tests\.pg\.[\w.]+)\.\w+\.\w+\)")
-RESULT = re.compile(r"(?:^| \.\.\. )(?:ok|FAIL|ERROR|expected failure|unexpected success|skipped(?: .*)?)$")
-RAN = re.compile(r"^Ran \d+ tests? in ")
+TIMED = re.compile(r"^(?:\ufeff?\S+Z )?PostgreSQL module (tests\.pg\.[\w.]+) took ([0-9]+\.[0-9]+) s$")
 
 
 def discover_modules(root=TESTS):
@@ -68,49 +64,13 @@ def shard_modules(modules, index, total, seconds=None):
     return sorted(shards[index - 1])
 
 
-def module_seconds(lines):
-    """Seconds per module from timestamped ``unittest -v`` lines.
-
-    A case's time runs from the previous case's result to its own, so a
-    module also carries its class setup. A case with a docstring prints its
-    name on one line and its result on the next. Output a case writes after
-    the `` ... `` prefix pushes its result to a later line. A ``Ran N tests``
-    line ends one log; the first case of a log has no measured time.
-    """
-    return {name: sum(samples) for name, samples in module_samples(lines).items()}
-
-
 def module_samples(lines):
-    """Seconds per module and log, as :func:`module_seconds` measures them.
-
-    A ``Ran N tests`` line ends one log, so each log that ran a module gives
-    that module one sample.
-    """
+    """Seconds per module, one sample for each ``PostgreSQL module X took S s`` line."""
     samples = {}
-    seconds = {}
-    previous = None
-    module = None
     for line in lines:
-        stamped = LOG_LINE.match(line)
-        if stamped is None:
-            continue
-        if RAN.match(stamped[2]):
-            for name, value in seconds.items():
-                samples.setdefault(name, []).append(value)
-            seconds = {}
-            previous = None
-            continue
-        case = CASE.match(stamped[2])
-        if case is not None:
-            module = case[1]
-        if module is None or RESULT.search(stamped[2].rstrip()) is None:
-            continue
-        at = datetime.datetime.fromisoformat(stamped[1])
-        elapsed = 0.0 if previous is None else (at - previous).total_seconds()
-        seconds[module] = seconds.get(module, 0.0) + elapsed
-        previous, module = at, None
-    for name, value in seconds.items():
-        samples.setdefault(name, []).append(value)
+        timed = TIMED.match(line.rstrip("\n"))
+        if timed is not None:
+            samples.setdefault(timed[1], []).append(float(timed[2]))
     return samples
 
 

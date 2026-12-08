@@ -100,7 +100,8 @@
     "deleteConfirm": {
       "title": "Delete this question?",
       "message": "This deletes the question, its subquestions and their links. The linked records stay."
-    }
+    },
+    "kind": "Kind"
   },
   "link": {
     "note": "Your note",
@@ -124,13 +125,12 @@
     "textRequired": "Type some text. Spaces only are not enough."
   },
   "error": {
-    "offline": "Research Projects require a connection to PRKS.",
     "create": "Could not create the Research Project.",
     "save": "Could not save the change.",
     "delete": "Could not delete.",
     "load": "Could not load Research Projects.",
     "refresh": "Could not refresh Research Projects. The list shows the last copy read.",
-    "conflict": "This Project changed in another place. Your changes are kept. Save again to apply them, or cancel to see the saved copy."
+    "unavailable": "This device has no copy, and PRKS did not answer."
   },
   "references": {
     "title": "In Research Projects"
@@ -152,5 +152,19 @@
       "title": "Discard this unsaved text?",
       "message": "The text is not saved in any other place."
     }
+  },
+  "recovered": {
+    "title": "Unsaved text from an earlier session",
+    "note": "You typed this text and did not save it. Continue editing to put it back in its form.",
+    "noEditor": "You typed this text and did not save it. Its item is not on this page or its form is open. Copy the text before you discard it.",
+    "earlierLibrary": "You typed this text before the Library was restored. Copy the text before you discard it.",
+    "cleared": "No text",
+    "tailMissing": "Your last edit is not in this text. PRKS could not keep it. Copy the text before you discard it.",
+    "resume": "Continue editing"
+  },
+  "refused": {
+    "title": "Changes PRKS did not save",
+    "unexplained": "PRKS refused this change.",
+    "apply": "Apply my change"
   }
 }

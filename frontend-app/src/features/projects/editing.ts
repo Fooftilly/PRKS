@@ -1,30 +1,29 @@
 import { t } from '../../i18n'
-import { effectScope, reactive, shallowReactive, watch, type InjectionKey } from 'vue'
+import { effectScope, getCurrentScope, nextTick, onScopeDispose, reactive, shallowReactive, watch, type InjectionKey } from 'vue'
 import type { EditStatus } from '../../components/edit-status'
-import { newRequestId } from '../../api/request-id'
-import {
-  addLink,
-  createQuestion,
-  deleteLink,
-  deleteQuestion,
-  reorderQuestions,
-  updateLink,
-  updateProject,
-  updateQuestion,
-  type LinkFields,
-  type LinkRole,
-  type ProjectDetail,
-  type ProjectFields,
-  type ProjectLink,
-  type ProjectQuestion,
-  type QuestionFields,
-  type QuestionKind,
+import type {
+  LinkFields,
+  LinkRole,
+  ProjectDetail,
+  ProjectFields,
+  ProjectLink,
+  ProjectQuestion,
+  QuestionFields,
+  QuestionKind,
 } from '../../api/projects'
+import { projectDrafts, type DraftSubject, type RecoveredDraft } from './drafts'
 import type { ProjectIntents } from './intents'
 import type { ProjectDraftGuard } from './leave'
-import { isRevisionConflict, ProjectOfflineRefusal, projectActionMessage, projectWrite, type ProjectReadMarks } from './records'
+import {
+  projectActionMessage,
+  projectOperations,
+  projectServerRead,
+  projectWrite,
+  refreshProjectOperations,
+  type ProjectStore,
+} from './records'
 import { loadPickerCatalogs, pickerTitle, pickRecord, projectPickerItems } from './picker'
-import { movedOrder } from './view'
+import { linkLabel, movedOrder } from './view'
 
 /** `null` when the write landed; otherwise what the editor shows. */
 export type EditOutcome = EditStatus | null
@@ -57,6 +56,13 @@ export interface ProjectEditing {
   strandedDrafts(): StrandedDraft[]
   /** Drops a stranded draft and its leave guard. */
   discardStranded(key: string): void
+  /** Unsaved text an earlier page of this browser left for this Project. */
+  recoveredDrafts(): readonly RecoveredDraft[]
+  /** Whether `draft` can open its editor again: its record is here and no editor of it is open. */
+  canResume(draft: RecoveredDraft): boolean
+  /** Opens the record's editor on the recovered text. */
+  resumeDraft(draft: RecoveredDraft): Promise<void>
+  discardRecovered(draft: RecoveredDraft): Promise<void>
   /** Releases every leave guard; the page is gone. */
   close(): void
 }
@@ -71,9 +77,18 @@ export interface RecordEditorSpec<T> {
   create(): T
   /** Whether a leave would lose the draft. */
   dirty(state: T): boolean
-  /** What a stranded draft shows: the record's name and the draft's text fields. */
-  describe(state: T): { title: string; fields: { label: string; value: string }[] }
+  /** The record's name and every field of the draft as the form shows it; `choice` marks a picked value. */
+  describe(state: T): { title: string; fields: { name: string; label: string; value: string; choice?: boolean }[] }
+  /** The fields the draft changed, by name. */
+  changes(state: T): Record<string, string>
+  /** The revision the editor opened on. */
+  baseRevision(state: T): number
+  /** The fields of the copy the editor opened on, by name. */
+  opened(state: T): Record<string, string>
+  /** Opens the editor on the current record with `changes` typed in; `opened` holds the values they were typed on. */
+  resume(state: T, changes: Record<string, string>, opened: Record<string, string>): void
 }
+
 
 export interface StrandedDraft extends EditedRecord {
   key: string
@@ -85,33 +100,32 @@ interface Tracked {
   record: EditedRecord
   state: { open: boolean; busy: boolean }
   dirty(): boolean
-  describe(): { title: string; fields: { label: string; value: string }[] }
+  describe(): { title: string; fields: { name: string; label: string; value: string; choice?: boolean }[] }
+  /** Set by each instance that registers: it reads the record that instance shows. Null while no instance is mounted. */
+  resume: ((changes: Record<string, string>, opened: Record<string, string>) => void) | null
   guard: ProjectDraftGuard
 }
 
+/** The field of each record whose editor removes surrounding white space before a Save. */
+const TRIMMED_BY_EDITOR: Record<DraftSubject['kind'], string> = { project: 'title', question: 'statement', link: 'locator' }
+
 export const projectEditingKey: InjectionKey<ProjectEditing> = Symbol('prks-project-editing')
 
-function refused(err: unknown, fallback: string): EditStatus {
-  if (isRevisionConflict(err)) return { kind: 'conflict', message: () => t('projects.error.conflict') }
-  if (err instanceof ProjectOfflineRefusal) return { kind: 'error', message: err.message }
-  return { kind: 'error', message: projectActionMessage(err, fallback) }
-}
-
 /**
- * Project edits for one painted Project. A write refreshes the Project through
- * the invalidation that follows it. Editors send the revision they opened on,
- * so a change saved elsewhere meanwhile answers a conflict.
+ * Project edits for one painted Project. Each edit is one durable operation:
+ * the page shows it at once, and sync sends it when PRKS answers. Editors
+ * name the revision they opened on, so the server refuses an edit of a field
+ * that changed elsewhere meanwhile, and the page lists the refusal.
  */
-export function projectEditing(
-  current: () => ProjectDetail,
-  reads: ProjectReadMarks,
-  intents: ProjectIntents,
-): ProjectEditing {
-  // A move is computed from the painted order. A sent move may have landed even when its answer was lost,
-  // so the next one waits for a read that was sent after this one settled.
+export function projectEditing(projectId: string, current: () => ProjectDetail, intents: ProjectIntents): ProjectEditing {
   let moving = false
-  let lastMoveSettledAt = -1
   const editors = shallowReactive(new Map<string, Tracked>())
+  const drafts = projectDrafts(projectId, intents.paneId)
+  /** Recovered text waiting for its editor to mount. */
+  const resuming = shallowReactive(new Map<string, Pick<RecoveredDraft, 'changes' | 'opened'>>())
+  /** Editor keys of records whose removal is being queued: their recovered text stays for copy. */
+  const removing = shallowReactive(new Map<string, number>())
+  void drafts.load()
   // Editors register from their own setup; their guard watchers must outlive that component.
   const scope = effectScope(true)
 
@@ -140,31 +154,150 @@ export function projectEditing(
     return [...[...ids].map((id) => `question:${id}`), ...links.map((link) => `link:${link.id}`)]
   }
 
+  async function whileRemoving<T>(keys: readonly string[], write: () => Promise<T>): Promise<T> {
+    keys.forEach((key) => removing.set(key, (removing.get(key) ?? 0) + 1))
+    try {
+      return await write()
+    } finally {
+      for (const key of keys) {
+        const left = (removing.get(key) ?? 1) - 1
+        if (left) removing.set(key, left)
+        else removing.delete(key)
+      }
+    }
+  }
+
   function editedRecordIn(project: ProjectDetail, key: string): boolean {
     const id = key.slice(key.indexOf(':') + 1)
     return key.startsWith('link:') ? project.links.some((link) => link.id === id) : project.questions.some((q) => q.id === id)
   }
+
+  /** What the durable queue would store for a typed field; null when it would refuse it or cannot say. */
+  function storedReading(kind: DraftSubject['kind'], name: string, typed: string): string | null {
+    const store = window.prksSync?.store as Partial<ProjectStore> | undefined
+    const sent = TRIMMED_BY_EDITOR[kind] === name ? typed.trim() : typed
+    return typeof store?.projectFieldReading === 'function' ? store.projectFieldReading(kind, name, sent) : null
+  }
+
+  /** Whether an operation that still awaits the server sets every changed field of the draft to its value. */
+  function queuedSave(draft: RecoveredDraft, readings: Record<string, string>): boolean {
+    const type = { project: 'project', question: 'project-question', link: 'project-link' }[draft.record.kind]
+    return projectOperations().value.some((op) => {
+      if (op.entity_type !== type || op.entity_id !== draft.record.id) return false
+      if (op.status === 'acknowledged' || op.status === 'conflict') return false
+      const fields = op.payload?.fields
+      if (!fields || typeof fields !== 'object') return false
+      return Object.entries(readings).every(([name, reading]) => (fields as Record<string, unknown>)[name] === reading)
+    })
+  }
+
+  function recordOf(project: ProjectDetail, { kind, id }: DraftSubject): Record<string, unknown> | undefined {
+    const record =
+      kind === 'project'
+        ? project.id === id
+          ? project
+          : undefined
+        : kind === 'link'
+          ? project.links.find((link) => link.id === id)
+          : project.questions.find((question) => question.id === id)
+    return record as Record<string, unknown> | undefined
+  }
+
+  /**
+   * Whether the draft holds nothing to save. The proof is a queued operation
+   * with its values, or the server's own answer with them while no queued
+   * operation changes them. A cached copy proves nothing on any revision: the
+   * draft can reverse a queued change that the server then refused.
+   */
+  function alreadySaved(draft: RecoveredDraft): boolean {
+    const project: ProjectDetail | null = current()
+    // Records of an earlier Library are not these records.
+    if (!project || draft.baseRevision === null || draft.reviewOnly) return false
+    const names = Object.keys(draft.changes)
+    if (!names.length) return false
+    const readings: Record<string, string> = {}
+    for (const name of names) {
+      const reading = storedReading(draft.record.kind, name, draft.changes[name])
+      if (reading === null) return false
+      readings[name] = reading
+    }
+    if (queuedSave(draft, readings)) return true
+    const answered = projectServerRead(projectId)
+    const holds = (record: Record<string, unknown> | undefined) => !!record && names.every((name) => record[name] === readings[name])
+    const read = answered ? recordOf(answered, draft.record) : undefined
+    // An answer older than the draft is not the record the draft was typed on.
+    if (!read || (read.revision as number) < draft.baseRevision) return false
+    return holds(read) && holds(recordOf(project, draft.record))
+  }
+  /** Drafts whose proof is being confirmed, or was acted on once. */
+  const dropping = new Set<string>()
+
+  async function dropSaved(draft: RecoveredDraft): Promise<void> {
+    if (dropping.has(draft.draftId)) return
+    dropping.add(draft.draftId)
+    let listed: RecoveredDraft | undefined
+    try {
+      // The queue as this page last read it proves nothing: a new page has not read it, and another tab can have replaced a waiting Save.
+      if (!(await refreshProjectOperations())) return
+      await nextTick()
+      // A listing meanwhile made new objects for the same stored drafts.
+      const { generation, status } = draft.source
+      listed = drafts.recovered.value.find(
+        (other) => other.draftId === draft.draftId && other.source.generation === generation && other.source.status === status,
+      )
+      if (listed && !alreadySaved(listed)) listed = undefined
+    } finally {
+      // A Discard that storage refuses lists the draft again: it is not tried twice.
+      if (!listed) dropping.delete(draft.draftId)
+    }
+    if (listed) await drafts.discard(listed)
+  }
+  scope.run(() =>
+    watch([() => drafts.recovered.value, current, () => projectOperations().value, () => projectServerRead(projectId)], ([recovered]) => {
+      for (const draft of recovered) if (alreadySaved(draft)) void dropSaved(draft)
+    }),
+  )
 
   function forget(key: string): void {
     const tracked = editors.get(key)
     if (!tracked) return
     editors.delete(key)
     tracked.guard.release()
+    drafts.hold(key, null)
   }
 
-  async function run(write: () => Promise<unknown>, fallback = t('projects.error.save')): Promise<EditOutcome> {
+  const saving = new Set<string>()
+
+  /** A Save of the editor `key`. Its draft stays stored until the queue holds the change, also when the page closes first. */
+  async function save(key: string, write: (store: ProjectStore) => Promise<unknown>): Promise<EditOutcome> {
+    saving.add(key)
+    try {
+      const outcome = await run(write)
+      drafts.settle(key, outcome === null)
+      return outcome
+    } finally {
+      saving.delete(key)
+    }
+  }
+
+  async function run(
+    write: (store: ProjectStore) => Promise<unknown>,
+    fallback = t('projects.error.save'),
+  ): Promise<EditOutcome> {
     try {
       await projectWrite(write)
       return null
     } catch (err) {
-      return refused(err, fallback)
+      return { kind: 'error', message: projectActionMessage(err, fallback) }
     }
   }
 
   return {
     saveProject(fields, baseRevision) {
       const projectId = current().id
-      return run(() => updateProject(projectId, fields, baseRevision))
+      return save(`project:${projectId}`, (store) =>
+        store.saveProjectRecord('project', projectId, projectId, { ...fields }, baseRevision),
+      )
     },
 
     async addQuestion(kind, parent) {
@@ -183,38 +316,40 @@ export function projectEditing(
         okLabel: t('projects.index.create'),
       })
       if (!statement || !statement.trim() || !intents.owned()) return null
-      const key = newRequestId()
-      return run(() =>
-        createQuestion(
-          project.id,
-          { statement: statement.trim(), kind, parent_question_id: parent ? parent.id : null },
-          key,
-        ),
+      return run((store) =>
+        store.createProjectQuestion(project.id, {
+          statement: statement.trim(),
+          kind,
+          parent_question_id: parent ? parent.id : null,
+        }),
       )
     },
 
     saveQuestion(question, fields) {
-      return run(() => updateQuestion(current().id, question.id, fields, question.revision))
+      const projectId = current().id
+      return save(`question:${question.id}`, (store) =>
+        store.saveProjectRecord('question', projectId, question.id, { ...fields }, question.revision),
+      )
     },
 
     async moveQuestion(siblings, questionId, step) {
       if (moving) return null
-      if (reads.landed() <= lastMoveSettledAt) return { kind: 'error', message: () => t('projects.detail.refreshError') }
       const project = current()
       const next = movedOrder(siblings, questionId, step)
       const moved = project.questions.find((q) => q.id === questionId)
       if (!next || !moved) return null
+      const at = next.indexOf(questionId)
       moving = true
       try {
-        return await run(async () => {
-          try {
-            // The page lists top-level questions and open problems apart.
-            const parentId = moved.parent_question_id
-            return await reorderQuestions(project.id, { parentId, kind: parentId ? null : moved.kind }, next, siblings)
-          } finally {
-            lastMoveSettledAt = reads.started()
-          }
-        })
+        // The page lists top-level questions and open problems apart.
+        return await run((store) =>
+          store.moveProjectQuestion(
+            project.id,
+            questionId,
+            at > 0 ? next[at - 1] : null,
+            moved.parent_question_id ? null : moved.kind,
+          ),
+        )
       } finally {
         moving = false
       }
@@ -230,11 +365,14 @@ export function projectEditing(
       const project: ProjectDetail | null = current()
       if (!confirmed || !project) return null
       const confirmedLoss = deletedWith(project, question.id)
-      let after = null as ProjectDetail | null
-      const outcome = await run(async () => {
-        after = await deleteQuestion(project.id, question.id)
-      }, t('projects.error.delete'))
-      // The researcher confirmed losing these drafts. Their editors stay tracked: a failed refresh still paints the rows.
+      const outcome = await whileRemoving(confirmedLoss, () =>
+        run(
+          (store) => store.deleteProjectRecord('question', project.id, question.id, question.statement),
+          t('projects.error.delete'),
+        ),
+      )
+      const after: ProjectDetail | null = current()
+      // The researcher confirmed losing these drafts.
       if (!outcome && after) {
         for (const key of confirmedLoss) {
           const tracked = editors.get(key)
@@ -257,18 +395,43 @@ export function projectEditing(
       if (!project) return null
       const items = projectPickerItems(catalogs, project, question ? question.id : null)
       const picked = await pickRecord(pickerTitle(role), items)
-      if (!picked || !stillThere()) return null
-      return run(() =>
-        addLink(projectId, { target: picked, question_id: question ? question.id : null, role }),
+      const shown = picked && stillThere()
+      if (!picked || !shown) return null
+      // The Project keeps one link per question, role and record.
+      const questionId = question ? question.id : null
+      const held = shown.links.some(
+        (link) =>
+          link.question_id === questionId &&
+          link.role === role &&
+          link.locator === '' &&
+          link.target.type === picked.type &&
+          link.target.id === picked.id,
+      )
+      if (held) return null
+      return run((store) =>
+        store.createProjectLink(
+          projectId,
+          { target: { type: picked.type, id: picked.id }, question_id: question ? question.id : null, role },
+          { label: picked.label },
+        ),
       )
     },
 
     saveLink(link, fields) {
-      return run(() => updateLink(current().id, link.id, fields, link.revision))
+      const projectId = current().id
+      return save(`link:${link.id}`, (store) =>
+        store.saveProjectRecord('link', projectId, link.id, { ...fields }, link.revision),
+      )
     },
 
     removeLink(link) {
-      return run(() => deleteLink(current().id, link.id), t('projects.error.delete'))
+      const projectId = current().id
+      return whileRemoving([`link:${link.id}`], () =>
+        run(
+          (store) => store.deleteProjectRecord('link', projectId, link.id, linkLabel(link)),
+          t('projects.error.delete'),
+        ),
+      )
     },
 
     trackDraft(changed) {
@@ -278,17 +441,61 @@ export function projectEditing(
     recordEditor<T extends { open: boolean; busy: boolean }>(record: EditedRecord, spec: RecordEditorSpec<T>): T {
       const key = `${record.kind}:${record.id}`
       const known = editors.get(key)
-      if (known) return known.state as T
-      const state = reactive(spec.create()) as T
+      const state = known ? (known.state as T) : (reactive(spec.create()) as T)
+      const resume = (changes: Record<string, string>, opened: Record<string, string>) => spec.resume(state, changes, opened)
+      // An unmounted instance would open the editor on the record it last showed.
+      if (getCurrentScope()) {
+        onScopeDispose(() => {
+          const tracked = editors.get(key)
+          if (tracked?.resume === resume) tracked.resume = null
+        })
+      }
+      const waiting = resuming.get(key)
+      if (waiting) {
+        resuming.delete(key)
+        resume(waiting.changes, waiting.opened)
+      }
+      if (known) {
+        known.resume = resume
+        return state
+      }
       const dirty = () => spec.dirty(state)
       const guard = intents.trackDraft(dirty)
-      editors.set(key, { record, state, dirty, describe: () => spec.describe(state), guard })
-      scope.run(() => watch(dirty, () => guard.sync()))
+      editors.set(key, { record, state, dirty, describe: () => spec.describe(state), resume, guard })
+      // A pending Save keeps its draft: the text goes only when the editor closes.
+      const typed = () => {
+        if (!state.open) return null
+        const changes = spec.changes(state)
+        return Object.keys(changes).length ? JSON.stringify([spec.baseRevision(state), changes]) : null
+      }
+      scope.run(() => {
+        watch(dirty, () => guard.sync())
+        watch(
+          typed,
+          (now) => {
+            if (now === null) {
+              drafts.hold(key, null)
+              return
+            }
+            const changes = spec.changes(state)
+            const { title, fields } = spec.describe(state)
+            // The draft lists what the researcher changed, not every field of the form.
+            const changed = fields
+              .filter((field) => field.name in changes)
+              .map(({ label, value }) => ({ label, value: value.trim() ? value : t('projects.recovered.cleared') }))
+            const all = spec.opened(state)
+            const opened = Object.fromEntries(Object.keys(changes).map((name) => [name, all[name]]))
+            drafts.hold(key, { record, title, fields: changed, changes, opened, baseRevision: spec.baseRevision(state) })
+          },
+          { immediate: true },
+        )
+      })
       return state
     },
 
     isOpen(record) {
-      return editors.get(`${record.kind}:${record.id}`)?.state.open ?? false
+      const key = `${record.kind}:${record.id}`
+      return resuming.has(key) || (editors.get(key)?.state.open ?? false)
     },
 
     strandedDrafts() {
@@ -296,14 +503,46 @@ export function projectEditing(
       for (const [key, tracked] of editors) {
         // A write of the editor itself, such as its own Remove, is still in flight.
         if (tracked.state.busy || !tracked.dirty() || present(tracked.record)) continue
-        stranded.push({ key, ...tracked.record, ...tracked.describe() })
+        const { title, fields } = tracked.describe()
+        const text = fields.filter((field) => !field.choice && field.value.trim()).map(({ label, value }) => ({ label, value }))
+        stranded.push({ key, ...tracked.record, title, fields: text })
       }
       return stranded
     },
 
     discardStranded: forget,
 
+    recoveredDrafts() {
+      return drafts.recovered.value
+    },
+
+    canResume(draft) {
+      const key = `${draft.record.kind}:${draft.record.id}`
+      return (
+        !draft.reviewOnly &&
+        present(draft.record) &&
+        !removing.has(key) &&
+        !resuming.has(key) &&
+        !editors.get(key)?.state.open
+      )
+    },
+
+    async resumeDraft(draft) {
+      const key = `${draft.record.kind}:${draft.record.id}`
+      // A read during the adoption may have removed the record or opened its editor, and a removal may have started.
+      const usable = () => present(draft.record) && !removing.has(key) && !editors.get(key)?.state.open
+      if (!this.canResume(draft) || !(await drafts.take(key, draft, usable))) return
+      const tracked = editors.get(key)
+      if (tracked?.resume) tracked.resume(draft.changes, draft.opened)
+      else resuming.set(key, { changes: draft.changes, opened: draft.opened })
+    },
+
+    discardRecovered(draft) {
+      return drafts.discard(draft)
+    },
+
     close() {
+      drafts.close(saving)
       scope.stop()
       for (const tracked of editors.values()) tracked.guard.release()
       editors.clear()

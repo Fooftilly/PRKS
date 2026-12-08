@@ -18,6 +18,8 @@
 #   scripts/test-postgres tests.pg.test_harness [more unittest ids]
 #   scripts/test-postgres --profile [--sizes 12,48,128] [--repetitions 8]
 #       opt-in, synthetic pg_stat_statements profile on a new disposable server
+#   scripts/test-postgres --bench run --tiers small [--browser] --output FILE
+#       application benchmarks on synthetic libraries (scripts/perf/run.py)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -30,13 +32,16 @@ MIN_MAJOR=18
 # caller-supplied server, even one accepted by the ordinary test harness.
 PROFILE=false
 PROFILE_NONCE=""
-if [[ "${1:-}" == "--profile" ]]; then
+PROFILE_MODULE=""
+if [[ "${1:-}" == "--profile" || "${1:-}" == "--bench" ]]; then
   PROFILE=true
-  shift
+  PROFILE_MODULE="scripts.pg_stat_profile"
+  [[ "$1" == "--bench" ]] && PROFILE_MODULE="scripts.perf.run"
   if [[ -n "${PRKS_TEST_DATABASE_URL:-}" ]]; then
-    echo "test-postgres: --profile refuses PRKS_TEST_DATABASE_URL; use a disposable server" >&2
+    echo "test-postgres: $1 refuses PRKS_TEST_DATABASE_URL; use a disposable server" >&2
     exit 2
   fi
+  shift
   # A fresh, unpredictable cluster marker allows the profiler to verify
   # that it reached THIS wrapper-created server before resetting statistics.
   PROFILE_NONCE="$("$PY" -c 'import secrets; print(secrets.token_hex(16))')"
@@ -178,7 +183,7 @@ fi
 }
 
 if [[ "$PROFILE" == true ]]; then
-  PRKS_PG_PROFILE_NONCE="$PROFILE_NONCE" "$PY" -m scripts.pg_stat_profile "$@"
+  PRKS_PG_PROFILE_NONCE="$PROFILE_NONCE" "$PY" -m "$PROFILE_MODULE" "$@"
 elif [[ -n "${PRKS_PG_SHARD:-}" ]]; then
   # Preserve the exact reviewed CI entrypoint while splitting only helper
   # modules between independent disposable PostgreSQL containers. Never
@@ -198,9 +203,9 @@ elif [[ -n "${PRKS_PG_SHARD:-}" ]]; then
     echo "test-postgres: PostgreSQL helper shard is empty" >&2
     exit 2
   fi
-  "$PY" -m unittest -v "${modules[@]}"
+  "$PY" -m scripts.ci.pg_workers "${modules[@]}"
 elif [[ $# -gt 0 ]]; then
-  "$PY" -m unittest -v "$@"
+  "$PY" -m scripts.ci.timed_unittest -v "$@"
 else
-  "$PY" -m unittest discover -v -s tests/pg -t .
+  "$PY" -m scripts.ci.timed_unittest discover -v -s tests/pg -t .
 fi
