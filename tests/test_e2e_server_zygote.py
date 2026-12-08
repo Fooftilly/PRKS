@@ -36,6 +36,11 @@ if mode == "wait":
     threading.Event().wait()
 if mode == "message":
     raise SystemExit("refused")
+if mode == "ctypes":
+    import ctypes, socket
+    held = [socket.socket() for _ in range(4)]
+    callbacks = [ctypes.CFUNCTYPE(ctypes.c_int)(lambda: 1) for _ in range(3000)]
+    raise SystemExit(0 if all(cb() == 1 for cb in callbacks) else 5)
 raise SystemExit(int(mode))
 """
 
@@ -81,13 +86,19 @@ class ServerZygoteTests(unittest.TestCase):
         self.assertFalse(one["other_env"], "the child sees only the environment it was given")
         self.assertEqual(one["stdin"], "")
         self.assertEqual(
-            [link for link in one["fds"] if not link.startswith("/dev/")], [],
+            [link for link in one["fds"] if link.startswith(("pipe:", "socket:", "anon_inode:"))], [],
             "no zygote pipe, socket or poller reaches the child",
         )
         self.assertEqual(one["threads"], 1)
         self.assertNotEqual(one["random"], two["random"])
         self.assertEqual(Path(first_err).read_text(encoding="utf-8"), "to stderr\n")
         self.assertEqual(first.poll(), 3)
+
+    def test_a_child_keeps_the_descriptors_its_preloaded_libraries_hold(self):
+        # libffi maps ctypes trampolines from a descriptor it opened at
+        # preload; sockets that reuse a closed number make that fail.
+        proc, _out, err = self.spawn("ctypes", "ctypes")
+        self.assertEqual(proc.wait(timeout=60), 0, Path(err).read_text(encoding="utf-8"))
 
     def test_terminate_and_kill_reach_the_child_and_report_the_signal(self):
         proc, out, _ = self.spawn("wait", "term")

@@ -40,7 +40,15 @@ def available() -> bool:
     return hasattr(os, "pidfd_open") and hasattr(signal, "pidfd_send_signal")
 
 
-def _run_child(request: dict[str, Any]) -> None:
+def _is_open(fd: int) -> bool:
+    try:
+        os.fstat(fd)
+    except OSError:
+        return False
+    return True
+
+
+def _run_child(request: dict[str, Any], keep: frozenset[int]) -> None:
     for sig in (signal.SIGCHLD, signal.SIGINT, signal.SIGTERM, signal.SIGPIPE):
         signal.signal(sig, signal.SIG_DFL)
     signal.set_wakeup_fd(-1)
@@ -50,7 +58,14 @@ def _run_child(request: dict[str, Any]) -> None:
     os.dup2(null, 0)
     os.dup2(out, 1)
     os.dup2(err, 2)
-    os.closerange(3, os.sysconf("SC_OPEN_MAX"))
+    # The descriptors the preloaded libraries opened stay: they cache them
+    # (libffi maps its trampolines from one), and a socket that reused the
+    # number would break them.
+    low = 3
+    for fd in sorted(keep):
+        os.closerange(low, fd)
+        low = fd + 1
+    os.closerange(low, os.sysconf("SC_OPEN_MAX"))
     sys.stdin = io.TextIOWrapper(io.FileIO(0, "r", closefd=False))
     sys.stdout = io.TextIOWrapper(io.FileIO(1, "w", closefd=False), write_through=True)
     sys.stderr = io.TextIOWrapper(io.FileIO(2, "w", closefd=False), write_through=True)
@@ -87,6 +102,7 @@ def serve() -> None:
         __import__(name)
     if threading.active_count() != 1:
         raise SystemExit("server_zygote: preloading started a thread; forking is unsafe")
+    keep = frozenset(fd for fd in map(int, os.listdir("/proc/self/fd")) if fd > 2 and _is_open(fd))
     wake_r, wake_w = os.pipe()
     os.set_blocking(wake_r, False)
     os.set_blocking(wake_w, False)
@@ -141,7 +157,7 @@ def serve() -> None:
                         continue
                     pid = os.fork()
                     if pid == 0:
-                        _run_child(message)
+                        _run_child(message, keep)
                     children.add(pid)
                     reply({"pid": pid})
     finally:
