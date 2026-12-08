@@ -527,6 +527,19 @@ class CIReportTests(unittest.TestCase):
     def _counts(self, **counts: int) -> dict[str, int]:
         return {name: counts.get(name, 0) for name in report.CI_CLASSES}
 
+    def test_the_report_has_a_github_api_section_from_usage_notices(self):
+        gh = FakeCI()
+        gh.runs["review-aware-ci-resume.yml"] = [_run(70, "success", branch="master", event="schedule", hours=2)]
+        gh.run_jobs[70] = [dict(_job(1, name="Resume deferred tests"), id=71)]
+        record = github_api.Usage().record("review_gate resume")
+        record.update(requests=9, rest=9)
+        gh.annotations[71] = [{"title": github_api.USAGE_TITLE, "message": json.dumps(record)}]
+        _ci(gh)
+        body = _sticky(gh)
+        self.assertIn("#### GitHub API", body)
+        self.assertIn("| review-aware-ci-resume.yml | - | 1 | 9 | 9.0 | - |", body)
+        self.assertIn("Not measured:", body)
+
     def test_a_superseded_run_is_never_counted_as_a_failure(self):
         gh = FakeCI()
         gh.runs["static-analysis.yml"] = [

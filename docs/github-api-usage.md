@@ -133,7 +133,14 @@ Dependency Review does not use the App: its job runs on `pull_request`, where a 
 
 Each script run prints one notice `PRKS API usage` with a JSON record: requests by REST and GraphQL and by credential, the 12 busiest routes, status counts, retries and wait seconds, primary and secondary rate-limit answers, failures, unknown write results, deferred and avoided work, and the lowest quota seen per credential and resource. It holds no token, header value or answer body. The step summary has a one-line version.
 
-Third-party actions print no record: their use counts only as the quota they leave.
+The weekly CI report (`scheduled_report.py ci`) has a "GitHub API" section (`scripts/ci/api_usage.py`). For each instrumented job it reads the records of up to 6 newest runs in the window:
+
+- Measured: the sum of the sampled records. A run whose jobs or annotations could not be read counts as unread, never as zero.
+- Estimated: the sampled mean per run times the workflow's run count in the window. A workflow with no sample has no estimate.
+- The lowest quota seen per credential, and the work deferred or avoided.
+- Not measured: third-party actions (Dependency Review, CodeQL, zizmor online audits, the App token action, artifact actions), `actions/github-script` steps and `gh` CLI steps. Their use shows only as the quota they leave.
+
+The section costs about 130 requests a week.
 
 ## Troubleshooting
 

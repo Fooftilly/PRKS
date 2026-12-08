@@ -74,7 +74,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts.ci import ci_timing, github_api, perf_signal, review_gate, timing_record  # noqa: E402
+from scripts.ci import api_usage, ci_timing, github_api, perf_signal, review_gate, timing_record  # noqa: E402
 from scripts.ci.github_api import API_VERSION, ApiError  # noqa: E402,F401
 FAILURE_LABEL = "scheduled-check"
 MUTATION_LABEL = "mutation-report"
@@ -1310,7 +1310,7 @@ def perf_part(costs: list[WorkflowCost], previous: dict[str, Any] | None,
 
 def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: dict[str, Any] | None,
                run_url: str, since: datetime, key: bytes | None = None,
-               perf: PerfPart | None = None) -> tuple[str, list[tuple[str, str]]]:
+               perf: PerfPart | None = None, api: list[str] | None = None) -> tuple[str, list[tuple[str, str]]]:
     """The standing comment, and the notifying comment's rows as (change, row) (empty: no notice).
 
     A change names what is new: a scan's fingerprints, or a gate that newly fails.
@@ -1323,7 +1323,8 @@ def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: d
     """
     unavailable: set[str] = set()
     while True:
-        body, notices, sizes = _ci_comment(costs, reads, previous, run_url, since, key, frozenset(unavailable), perf)
+        body, notices, sizes = _ci_comment(costs, reads, previous, run_url, since, key, frozenset(unavailable), perf,
+                                           api)
         if len(body) <= MAX_COMMENT:
             return body, notices
         if perf is not None and not unavailable:
@@ -1374,7 +1375,8 @@ def _public_scan(read: AdvisoryRead, before: set[str], old_texts: dict[str, Find
 
 def _ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: dict[str, Any] | None,
                 run_url: str, since: datetime, key: bytes | None,
-                unavailable: frozenset[str], perf: PerfPart | None = None) -> tuple[str, list[tuple[str, str]], dict[str, int]]:
+                unavailable: frozenset[str], perf: PerfPart | None = None,
+                api: list[str] | None = None) -> tuple[str, list[tuple[str, str]], dict[str, int]]:
     private = {advisory.tool for advisory in ADVISORIES if advisory.private}
     version = key_version(key)
     old = _baseline(previous, version, private, unavailable)
@@ -1429,6 +1431,7 @@ def _ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: 
         "",
         *_cost_tables(costs),
         *(perf.lines if perf is not None else []),
+        *(api or []),
         "",
         "| Advisory scan | State | Newest master run | Job-min | Findings | New | Persistent | Resolved |",
         "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |",
@@ -1489,7 +1492,8 @@ def report_ci(client: ArtifactClient, run_url: str, server: str, repo: str, *, d
     previous = ci_state(sticky["body"]) if sticky else None
     week = start.isocalendar()
     perf = perf_part(costs, previous, reference, reference_meta, f"{week.year}-W{week.week:02d}")
-    body, notices = ci_comment(costs, reads, previous, run_url, since, key, perf)
+    api = api_usage.section(client.request, since, CI_DAYS)
+    body, notices = ci_comment(costs, reads, previous, run_url, since, key, perf, api)
     notice = ""
     posted = False
     if notices:
