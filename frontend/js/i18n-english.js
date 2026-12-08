@@ -1549,6 +1549,8 @@ var prksI18nEnglish = (function() {
 			},
 			capture: {
 				"action": "Save as Passage",
+				"toProject": "Add to Project",
+				"noProject": "There is no Research Project yet. Create one, then add the Passage to it.",
 				"failed": "The Passage was not saved",
 				"refused": "PRKS could not save this Passage.",
 				"nothing": "The selection has no text that PRKS can save.",
@@ -2211,6 +2213,7 @@ var prksI18nEnglish = (function() {
 				"addContrary": "Add contrary",
 				"linkRecord": "Link record"
 			},
+			addPassage: { "pick": "Add the Passage to a Research Project" },
 			edit: {
 				"savedElsewhere": "Saved in another place: {{value}}",
 				"clearedElsewhere": "Cleared in another place.",

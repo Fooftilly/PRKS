@@ -1206,8 +1206,10 @@ export interface MessageParams {
   'passages.capture.action': never
   'passages.capture.failed': never
   'passages.capture.noDocument': never
+  'passages.capture.noProject': never
   'passages.capture.nothing': never
   'passages.capture.refused': never
+  'passages.capture.toProject': never
   'passages.correct': never
   'passages.correctNamed': { name: string | number }
   'passages.corrected': never
@@ -1673,6 +1675,7 @@ export interface MessageParams {
   'progress.empty': never
   'progress.files': { count: number }
   'progress.pageTitle': { status: string | number }
+  'projects.addPassage.pick': never
   'projects.detail.addOpenProblem': never
   'projects.detail.addQuestion': never
   'projects.detail.back': never

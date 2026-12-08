@@ -135,10 +135,10 @@ export async function loadPickerCatalogs(): Promise<PickerCatalogs> {
 }
 
 /** Opens the shared research picker; resolves with the pick, or null on close. */
-export function pickRecord(
+export function pickRecord<T extends { id: string; label: string; kind: string; pickType: string; haystack: string }>(
   title: string,
-  items: readonly PickerItem[],
-): Promise<PickerItem | null> {
+  items: readonly T[],
+): Promise<T | null> {
   const open = window.prksOpenResearchPicker
   if (typeof open !== 'function') return Promise.resolve(null)
   return new Promise((resolve) => {

@@ -2406,6 +2406,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 onPageLabelsRequest: prksPdfPageLabelsRequest(work, runtime),
                 onPassageCaptureRequest: prksPdfPassageCaptureRequest(ctx, work, runtime, ctx.generation),
                 passageCaptureLabel: prksI18n.t('passages.capture.action'),
+                onPassageProjectRequest: prksPdfPassageProjectRequest(ctx, work, runtime, ctx.generation),
+                passageProjectLabel: prksI18n.t('passages.capture.toProject'),
                 onError: (err) => console.error('PDF viewer failed', err),
             });
             popupViewer.current = newViewer;
@@ -4320,7 +4322,7 @@ function prksReadPdfPassageSource(filePath, runtime, sameBytes) {
  * Saves text of the file the viewer shows as a Passage. `selection` holds the
  * text and its rectangles. `annotationId` names the annotation that marks it.
  */
-function prksSavePdfPassage(workId, runtime, selection, annotationId, method) {
+function prksSavePdfPassage(workId, runtime, selection, annotationId, method, save) {
     const refuse = function (message) {
         void prksAlertDialog({ title: prksI18n.t('passages.capture.failed'), message: message });
     };
@@ -4335,13 +4337,16 @@ function prksSavePdfPassage(workId, runtime, selection, annotationId, method) {
     }
     if (method) capture.capture_method = method;
     const target = runtime.passageCorrection;
-    if (target && target.assetId === capture.asset_id) {
+    // Only Save as Passage takes the correction that Capture again started.
+    if (target && !save && target.assetId === capture.asset_id) {
         capture.corrects_passage_id = target.passageId;
         // The queue tells the Work panel about the capture before the write settles.
         // A refused write does not bring the correction back: its Passage can be the reason.
         runtime.passageCorrection = null;
     }
-    window.prksCreatePassageDurably(capture).catch(function (err) {
+    Promise.resolve().then(function () {
+        return typeof save === 'function' ? save(capture) : window.prksCreatePassageDurably(capture);
+    }).catch(function (err) {
         refuse(prksI18n.t(window.prksPassageRefusalKey(err, 'passages.capture.refused')));
     });
 }
@@ -4352,6 +4357,23 @@ function prksPdfPassageCaptureRequest(ctx, work, runtime, generation) {
         if (!runtime || runtime._destroyed || runtime.mode !== 'work') return;
         if (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation)) return;
         prksSavePdfPassage(work.id, runtime, selection);
+    };
+}
+
+/** "Add to Project": the capture waits for the choice of Project, and a link to it waits for the capture. */
+function prksPdfPassageProjectRequest(ctx, work, runtime, generation) {
+    return function (selection) {
+        if (!runtime || runtime._destroyed || runtime.mode !== 'work') return;
+        if (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation)) return;
+        if (typeof window.prksAddPassageToProject !== 'function') return;
+        prksSavePdfPassage(work.id, runtime, selection, null, null, function (capture) {
+            return window.prksAddPassageToProject(capture, String(work.title || '')).then(function (answer) {
+                if (answer === 'none') {
+                    void prksAlertDialog({ title: prksI18n.t('passages.capture.toProject'),
+                        message: prksI18n.t('passages.capture.noProject') });
+                }
+            });
+        });
     };
 }
 
@@ -4546,6 +4568,8 @@ async function prksMountPdfViewer(ctx, work, runtime, targetNode, initialPage, m
         onPageLabelsRequest: prksPdfPageLabelsRequest(work, runtime),
         onPassageCaptureRequest: prksPdfPassageCaptureRequest(ctx, work, runtime, generation),
         passageCaptureLabel: prksI18n.t('passages.capture.action'),
+        onPassageProjectRequest: prksPdfPassageProjectRequest(ctx, work, runtime, generation),
+        passageProjectLabel: prksI18n.t('passages.capture.toProject'),
         onError: (err) => console.error('PDF viewer failed', err),
     });
     popupViewer.current = viewer;

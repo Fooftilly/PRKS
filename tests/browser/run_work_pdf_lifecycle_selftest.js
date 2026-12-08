@@ -985,6 +985,51 @@ async function scenarioAJumpFromAnotherPageShowsThePassageOnceItsDocumentIsKnown
     }
 }
 
+async function scenarioAddToProjectSavesThroughTheProjectChoice() {
+    resetWorld();
+    const saved = { alerts: [], added: [], created: 0 };
+    const before = {
+        capture: window.prksPassageCaptureFromSelection, add: window.prksAddPassageToProject,
+        create: window.prksCreatePassageDurably, alert: global.prksAlertDialog,
+    };
+    let options = null;
+    viewerFactory = function (opts) { options = opts; return defaultViewerFactory(opts); };
+    window.prksPassageCaptureFromSelection = function (workId, source) {
+        return source ? { work_id: workId, asset_id: source.asset_id, quote: 'the text' } : null;
+    };
+    window.prksCreatePassageDurably = function () { saved.created += 1; return Promise.resolve({}); };
+    global.prksAlertDialog = function (dialog) { saved.alerts.push(dialog.message); return Promise.resolve(); };
+    let answer = 'linked';
+    window.prksAddPassageToProject = function (capture, title) {
+        saved.added.push([capture.quote, capture.corrects_passage_id || '', title]);
+        return Promise.resolve(answer);
+    };
+    try {
+        const pane = openTab('to-project');
+        initPdfViewerForWork(pane.ctx, { id: 'work-project', title: 'Prisms', file_path: '/api/assets/AS-p/content' });
+        flushLiveTimers();
+        await settle();
+        const runtime = pane.ctx.getResource('pdf');
+        runtime.passageSource = { asset_id: 'AS-p', document_version: 'doc-1', source_sha256: 'hash-1' };
+        runtime.passageCorrection = { passageId: 'PS-old', assetId: 'AS-p' };
+        assertEq('the reader names the control', options.passageProjectLabel, 'passages.capture.toProject');
+        options.onPassageProjectRequest({ text: ['the text'], pages: [] });
+        await settle();
+        assertEq('the capture goes through the Project choice', JSON.stringify(saved.added), JSON.stringify([['the text', '', 'Prisms']]));
+        assertEq('no capture of its own', saved.created, 0);
+        assertEq('Capture again still waits', runtime.passageCorrection && runtime.passageCorrection.passageId, 'PS-old');
+        answer = 'none';
+        options.onPassageProjectRequest({ text: ['the text'], pages: [] });
+        await settle();
+        assertEq('without a Project the reader says so', saved.alerts.join(','), 'passages.capture.noProject');
+    } finally {
+        window.prksPassageCaptureFromSelection = before.capture;
+        window.prksAddPassageToProject = before.add;
+        window.prksCreatePassageDurably = before.create;
+        global.prksAlertDialog = before.alert;
+    }
+}
+
 async function main() {
     assertPdfSourceContract();
     const app = fs.readFileSync(path.join(rootDir, 'frontend/js/app.js'), 'utf8');
@@ -1009,6 +1054,7 @@ async function main() {
     await scenarioPassagePageNeedsTheDocumentOfThePassage();
     await scenarioPassageMarksFollowTheDocumentOfTheReader();
     await scenarioAJumpFromAnotherPageShowsThePassageOnceItsDocumentIsKnown();
+    await scenarioAddToProjectSavesThroughTheProjectChoice();
     console.log((failed ? 'FAILED ' : 'OK ') + passed + ' passed, ' + failed + ' failed');
     process.exit(failed ? 1 : 0);
 }

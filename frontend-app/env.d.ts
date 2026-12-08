@@ -425,6 +425,7 @@ interface PrksClassicGlobals {
     tabId: string, generation: number, workId: string, assetId: string, pageIndex: number,
     source: { source_sha256?: string | null; base_document_version?: string },
   ) => boolean
+  prksCreatePassageDurably?: (capture: object) => Promise<{ entity_id: string }>
   prksOpenPassagePage?: (workId: string, assetId: string, pageIndex: number, source: { source_sha256: string }) => void
   prksSetPdfPassageCorrection?: (tabId: string, generation: number, workId: string, assetId: string, passageId: string) => boolean
   prksPdfPassageCorrection?: (tabId: string, generation: number, workId: string) => string
@@ -871,6 +872,8 @@ interface PrksVueGlobals {
   /** A Research Project's title for the coordinator's tab title; `null` when there is none. Owned by frontend-app. */
   prksReadProjectTitle?: (projectId: string, signal?: AbortSignal) => Promise<string | null>
   prksProjectRecords?: import('./src/features/projects/records').ProjectRecords
+  /** "Add to Project" in the reader: the capture and its link, after a choice of Project. */
+  prksAddPassageToProject?: (capture: import('./src/features/projects/add-passage').ReaderCapture, workTitle: string) => Promise<'linked' | 'cancelled' | 'none'>
   /** Installed by the Vue Workspaces dialog (`features/workspaces/WorkspacesForm.vue`) for the palette. */
   prksOpenWorkspacesDialog?: () => void
   /** Installed by the Vue merge dialog (`features/work-merge/WorkMergeForm.vue`) for Work detail and the Processing duplicate warning. */

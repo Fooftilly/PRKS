@@ -21,6 +21,8 @@ export function PageView({
     onDeleteRequest,
     onPassageCaptureRequest,
     passageCaptureLabel,
+    onPassageProjectRequest,
+    passageProjectLabel,
 }: {
     documentId: string;
     layout: PageLayout;
@@ -34,6 +36,8 @@ export function PageView({
     onDeleteRequest?: (info: { annotationId: string; pageIndex: number }) => void;
     onPassageCaptureRequest?: (selection: PrksPassageSelection) => void;
     passageCaptureLabel?: string;
+    onPassageProjectRequest?: (selection: PrksPassageSelection) => void;
+    passageProjectLabel?: string;
 }) {
     const pageSize = useDocumentState(documentId)?.document?.pages[layout.pageIndex]?.size;
     const marks = markerBoxes(usePassageMarkers(), layout.pageIndex, pageSize);
@@ -87,6 +91,8 @@ export function PageView({
                                       documentId={documentId}
                                       onPassageCaptureRequest={onPassageCaptureRequest}
                                       passageCaptureLabel={passageCaptureLabel}
+                                      onPassageProjectRequest={onPassageProjectRequest}
+                                      passageProjectLabel={passageProjectLabel}
                                   />
                               )
                             : undefined

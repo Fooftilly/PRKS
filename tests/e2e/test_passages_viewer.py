@@ -62,8 +62,8 @@ class PassageViewerTests(unittest.TestCase):
             "() => { const pdf = prksGetFocusedTabContext().getResource('pdf'); return !!(pdf && pdf.passageSource); }")
         return server, page, context
 
-    def capture(self, page):
-        """Real mouse text selection, then Save as Passage in the selection menu."""
+    def capture(self, page, action="Save as Passage"):
+        """Real mouse text selection, then `action` in the selection menu."""
         pointer = page.locator('[data-prks-role="pdf-viewer"] .prks-pdf-toolbar [aria-label="Pointer"]')
         pointer.click()
         geo = _pdf_selection_geometry(page)
@@ -71,13 +71,31 @@ class PassageViewerTests(unittest.TestCase):
         page.mouse.down()
         page.mouse.move(geo["ex"], geo["ey"], steps=12)
         page.mouse.up()
-        save = page.locator(".prks-pdf-selection-popup [aria-label='Save as Passage']")
+        save = page.locator(".prks-pdf-selection-popup [aria-label='%s']" % action)
         save.wait_for(state="visible", timeout=8000)
         save.click()
 
     def settled(self, page):
         wait_for_async(page, "() => (" + _WAITING + ")().then(n => n === 0)", timeout=20000,
                        message="The Passage operations did not settle")
+
+    def test_add_to_project_saves_the_capture_and_links_it_to_the_chosen_project(self):
+        _server, page, _context = self.start()
+        project_id = page.evaluate("""() => prksSync.store.createProject({ title: 'Late style' })
+            .then(op => { prksSync.changed(); return op.entity_id; })""")
+        self.capture(page, "Add to Project")
+        picker = page.locator("#prks-research-picker")
+        picker.get_by_text("Add the Passage to a Research Project").wait_for()
+        picker.locator(".prks-research-picker__item", has_text="Late style").click()
+        page.locator(_ROW).wait_for()
+        wait_for_async(page, """() => prksSync.store.listOperations()
+            .then(rows => rows.every(r => r.status === 'acknowledged'))""", timeout=20000,
+                       message="The capture and its link did not settle")
+        detail = page.evaluate("""id => fetch('/api/projects/' + encodeURIComponent(id)).then(r => r.json())""",
+                               project_id)
+        self.assertEqual([(link["question_id"], link["role"], link["target"]["type"]) for link in detail["links"]],
+                         [(None, "related", "passage")])
+        self.assertEqual(detail["links"][0]["target"]["passage"]["work_title"], WORK_A_TITLE)
 
     def test_capture_rename_show_and_delete_a_passage(self):
         server, page, _context = self.start()

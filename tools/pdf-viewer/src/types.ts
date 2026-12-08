@@ -39,6 +39,10 @@ export interface PrksPdfViewerOptions {
     onPassageCaptureRequest?: (selection: PrksPassageSelection) => void;
     /** The name of that control, in the interface language. Without it the control is absent. */
     passageCaptureLabel?: string;
+    /** The reader asked to add the selected text to a Research Project. The host owns the choice and the saves. */
+    onPassageProjectRequest?: (selection: PrksPassageSelection) => void;
+    /** The name of that control, in the interface language. Without it the control is absent. */
+    passageProjectLabel?: string;
     /** Toolbar control. Does not own the drawer session. */
     onAnnotationDrawerToggle?: () => void;
     /** Toolbar control. The host owns the page numbering editor. */

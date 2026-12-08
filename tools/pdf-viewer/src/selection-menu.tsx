@@ -15,10 +15,14 @@ export function SelectionMenu({
     placement,
     onPassageCaptureRequest,
     passageCaptureLabel,
+    onPassageProjectRequest,
+    passageProjectLabel,
 }: SelectionSelectionMenuProps & {
     documentId: string;
     onPassageCaptureRequest?: (selection: PrksPassageSelection) => void;
     passageCaptureLabel?: string;
+    onPassageProjectRequest?: (selection: PrksPassageSelection) => void;
+    passageProjectLabel?: string;
 }) {
     const { provides: annotation } = useAnnotation(documentId);
     const { provides: selectionCap } = useSelectionCapability();
@@ -58,16 +62,16 @@ export function SelectionMenu({
         scope?.clear();
     };
 
-    const capture = () => {
+    const capture = (request: ((selection: PrksPassageSelection) => void) | undefined) => {
         const scope = selectionCap?.forDocument(documentId);
-        if (!scope || !onPassageCaptureRequest) return;
+        if (!scope || !request) return;
         const live = scope.getFormattedSelection() || [];
         const formatted = live.length ? live : formattedRef.current;
         scope.getSelectedText().wait(
             (text) => {
                 const selection = passageSelection(formatted, text);
                 if (!selection) return;
-                onPassageCaptureRequest(selection);
+                request(selection);
                 scope.clear();
             },
             () => undefined,
@@ -89,8 +93,21 @@ export function SelectionMenu({
                 <Icon d={ICONS.underline} size={18} />
             </MenuButton>
             {onPassageCaptureRequest && passageCaptureLabel ? (
-                <MenuButton title={passageCaptureLabel} aria-label={passageCaptureLabel} onActivate={capture}>
+                <MenuButton
+                    title={passageCaptureLabel}
+                    aria-label={passageCaptureLabel}
+                    onActivate={() => capture(onPassageCaptureRequest)}
+                >
                     <Icon d={ICONS.passage} size={18} />
+                </MenuButton>
+            ) : null}
+            {onPassageProjectRequest && passageProjectLabel ? (
+                <MenuButton
+                    title={passageProjectLabel}
+                    aria-label={passageProjectLabel}
+                    onActivate={() => capture(onPassageProjectRequest)}
+                >
+                    <Icon d={ICONS.project} size={18} />
                 </MenuButton>
             ) : null}
             <MenuButton
