@@ -108,10 +108,39 @@ class RecordTests(unittest.TestCase):
         good = self._annotations(_result(BASE))[0]
         bad = [{"title": results.RECORD_TITLE, "message": "{"},
                {"title": results.RECORD_TITLE, "message": json.dumps({"schema": results.RECORD_SCHEMA, "tier": "huge"})},
-               {"title": results.RECORD_TITLE, "message": good["message"].replace('"m":{', '"m":{"x:ms":[3,1e309,0],')},
-               {"title": results.RECORD_TITLE, "message": good["message"].replace('"m":{', '"m":{"x:ms":[3,-1,0],')},
                {"title": "other", "message": good["message"]}]
         self.assertEqual(results.parse_records(bad), {})
+
+    def test_a_malformed_metric_leaves_the_rest_of_its_tier(self):
+        good = self._annotations(_result(BASE))[0]
+        for value in ("[3,1e309,0]", "[3,-1,0]", "[3]", '"x"'):
+            message = good["message"].replace('"m":{', '"m":{"x:ms":%s,' % value)
+            parsed = results.parse_records([{"title": results.RECORD_TITLE, "message": message}])["small"]
+            self.assertNotIn("small:x:ms", parsed["metrics"])
+            self.assertIn("small:api:works_catalog:ms", parsed["metrics"])
+
+
+class RecorderTests(unittest.TestCase):
+    def test_a_failed_scenario_keeps_no_samples(self):
+        from scripts.perf import run
+
+        rec = run.Recorder("small")
+
+        class Stats:
+            def reset(self) -> None:
+                pass
+
+            def rollup(self) -> tuple[int, float]:
+                return 3, 1.0
+
+        def action(index: int) -> None:
+            if index == 5:
+                raise RuntimeError("HTTP 500")
+
+        run.scenario(rec, Stats(), "api:works_catalog", action, repetitions=7)  # type: ignore[arg-type]
+        run.scenario(rec, Stats(), "api:tags", lambda index: None, repetitions=3)  # type: ignore[arg-type]
+        self.assertEqual(sorted(rec.samples), ["small:api:tags:db_ms", "small:api:tags:ms", "small:api:tags:sql_calls"])
+        self.assertEqual(len(rec.failures), 1)
 
 
 class ReportTests(unittest.TestCase):

@@ -193,8 +193,17 @@ class Recorder:
     def add(self, name: str, value: float) -> None:
         self.samples.setdefault(f"{self.prefix}:{name}", []).append(round(float(value), 3))
 
-    def fail(self, name: str, exc: BaseException) -> None:
+    def fail(self, name: str, exc: BaseException, *, drop: Sequence[str] = ()) -> None:
+        """Record the failure and drop the scenario's samples: a failed scenario is missing, never measured.
+
+        ``drop`` adds metric name prefixes the scenario also wrote.
+        """
         self.failures.append(f"{self.prefix}:{name}: {type(exc).__name__}: {str(exc)[:200]}")
+        scenario = f"{self.prefix}:{name}"
+        prefixes = tuple(f"{self.prefix}:{item}" for item in drop)
+        for metric in [metric for metric in self.samples
+                       if metric == scenario or metric.startswith((scenario + ":", *prefixes))]:
+            del self.samples[metric]
 
 
 def scenario(rec: Recorder, stats: Statements, name: str, action: Callable[[int], Any], *,
@@ -307,7 +316,7 @@ def backup_cycle(rec: Recorder, base: str, repetitions: int) -> None:
             b5._LIBRARY_EPOCH = None
             rec.add("jobs:restore_backlog:ms", settle(base) * 1000)
     except Exception as exc:  # noqa: BLE001
-        rec.fail("jobs:backup", exc)
+        rec.fail("jobs:backup", exc, drop=("jobs:backup", "jobs:restore"))
 
 
 def browser_part(rec: Recorder, base: str, ids: Mapping[str, Any]) -> None:
@@ -339,7 +348,8 @@ def browser_part(rec: Recorder, base: str, ids: Mapping[str, Any]) -> None:
             before = heap()
             measured = b5.measure(page, base, dict(ids), tap)
             cdp.send("HeapProfiler.collectGarbage")
-            rec.add("browser:js_heap_growth:mb", heap() - before)
+            # A heap that shrank after the collection grew by nothing.
+            rec.add("browser:js_heap_growth:mb", max(0.0, heap() - before))
             for name, found in (measured.get("scenarios") or {}).items():
                 for value in found.get("samplesMs") or []:
                     rec.add(f"browser:{name}:ms", value)
@@ -392,7 +402,7 @@ def run_tier(tier: str, *, repetitions: int, browser: bool, nonce: str) -> dict[
         for i in range(GROWTH_REQUESTS):
             _request("GET", f"{server.origin}/api/works/{urllib.parse.quote(ids['imported'][i % len(ids['imported'])])}")
             _request("GET", f"{server.origin}/api/search?q={urllib.parse.quote(library.word(i))}")
-        rec.add("memory:server_rss_growth:mb", rss_mb(pid).get("VmRSS", 0.0) - before)
+        rec.add("memory:server_rss_growth:mb", max(0.0, rss_mb(pid).get("VmRSS", 0.0) - before))
         rec.context["server_routes"] = _route_summary(_json("GET", f"{server.origin}/api/diagnostics/performance"))
         if browser:
             browser_part(rec, server.origin, ids)

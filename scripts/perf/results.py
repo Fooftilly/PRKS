@@ -124,8 +124,14 @@ def parse_records(annotations: Sequence[Mapping[str, Any]]) -> dict[str, dict[st
             if data.get("schema") != RECORD_SCHEMA or data.get("tier") not in TIERS:
                 continue
             metrics = {}
-            for name, (n, median, mad) in (data.get("m") or {}).items():
-                metrics[f"{data['tier']}:{name}"] = perf_signal.Stat.from_json({"n": n, "median": median, "mad": mad})
+            for name, values in (data.get("m") or {}).items():
+                # One malformed metric is missing; the tier's other metrics still count.
+                try:
+                    n, median, mad = values
+                    metrics[f"{data['tier']}:{name}"] = perf_signal.Stat.from_json(
+                        {"n": n, "median": median, "mad": mad})
+                except (ValueError, TypeError, KeyError, OverflowError):
+                    continue
         except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
             continue
         found[data["tier"]] = {"sha": str(data.get("sha") or "")[:12], "complete": data.get("complete") is True,
