@@ -75,6 +75,10 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # The App key lives only in this environment, which admits master alone.
+    environment:
+      name: prks-ci-app
+      deployment: false
     permissions:
       contents: read
       issues: write # edit the standing report comment, post a notice for what is new
@@ -86,9 +90,24 @@ jobs:
         with:
           persist-credentials: false
 
+      # Reads use the PRKS CI GitHub App's own API quota when the maintainer
+      # configured it; writes keep the job token. docs/github-api-usage.md.
+      - name: Mint a read-only PRKS CI App token
+        id: app
+        if: vars.PRKS_CI_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.PRKS_CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.PRKS_CI_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-actions: read
+          permission-checks: read
+          permission-issues: read
+          permission-pull-requests: read
       - name: Edit the weekly CI report
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          PRKS_CI_READ_TOKEN: ${{ steps.app.outputs.token }}
           RUN_ID: ${{ github.run_id }}
           # Keys the Grype and Schemathesis fingerprints in the public state block.
           CI_REPORT_KEY: ${{ secrets.CI_REPORT_KEY }}

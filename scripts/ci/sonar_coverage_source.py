@@ -29,11 +29,12 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts.ci import github_api  # noqa: E402
 from scripts.ci.scheduled_report import Client, GitHubClient  # noqa: E402
 
 WORKFLOW = "test-gate.yml"
 ARTIFACTS = frozenset({"sonar-coverage-unit", *(f"sonar-coverage-pg-{shard}" for shard in range(1, 5))})
-POLL_SECONDS = 30
+POLL_SECONDS = 60
 # The Test Gate's master run takes about 10 minutes.
 WAIT_SECONDS = 45 * 60
 # How long a pass with expired coverage waits for the run that replaces it to appear.
@@ -64,10 +65,22 @@ def _passed(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [run for run in runs if run.get("status") == "completed" and run.get("conclusion") == "success"]
 
 
-def _first_covered(client: Client, passed: list[dict[str, Any]]) -> int | None:
+def _first_covered(client: Client, passed: list[dict[str, Any]],
+                   lacking: set[tuple[int, int]] | None = None) -> int | None:
+    """``lacking`` keeps the attempts already read without coverage: a finished attempt gains no artifact.
+
+    A re-run keeps the run ID, so the key is the attempt.
+    """
     for run in passed:
-        if has_coverage(client, int(run["id"])):
-            return int(run["id"])
+        run_id = int(run["id"])
+        attempt = run.get("run_attempt")
+        key = (run_id, attempt) if isinstance(attempt, int) else None
+        if lacking is not None and key in lacking:
+            continue
+        if has_coverage(client, run_id):
+            return run_id
+        if lacking is not None and key is not None:
+            lacking.add(key)
     return None
 
 
@@ -83,10 +96,11 @@ def find(client: Client, sha: str, *, sleep: Callable[[float], None] = time.slee
     if not _SHA.match(sha):
         raise NoCoverage(f"not a commit: {sha!r}")
     start = clock()
+    lacking: set[tuple[int, int]] = set()
     while True:
         runs = runs_of(client, sha)
         passed = _passed(runs)
-        covered = _first_covered(client, passed)
+        covered = _first_covered(client, passed, lacking)
         if covered is not None:
             return covered
         waited = clock() - start
@@ -112,6 +126,8 @@ def main(argv: list[str] | None = None) -> int:
     except NoCoverage as error:
         print(f"::error title=SonarCloud coverage::{error}")
         return 1
+    finally:
+        github_api.emit_usage(client.usage, "sonar_coverage_source")
     print(f"Coverage from Test Gate run {run_id}")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
         fh.write(f"run_id={run_id}\n")
