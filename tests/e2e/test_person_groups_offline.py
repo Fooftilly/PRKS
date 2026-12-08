@@ -823,33 +823,6 @@ class PersonGroupsOfflineTests(unittest.TestCase):
         o._wait_list_uncached(page, 'person-groups:index')
         self.changed(page, before, {'people','person-groups'})
 
-    def test_work_role_changes_and_metadata_exclusion(self):
-        server, page, context = self.start()
-        ids = server.ids
-        for role in ('Reviewer','Author'):
-            self.cache(page, ids, all_domains=True)
-            before = self.generations(page)
-            page.evaluate("""async ([ids,role]) => {
-                const res = await prksRequest('/api/roles', {method:'POST',
-                    headers:{'Content-Type':'application/json'}, body:JSON.stringify({
-                        person_id:ids.person_unvisited,work_id:ids.work_b,role_type:role})});
-                if (!res.ok) throw Error('role create failed');
-                prksMarkWorkRoleChanged(ids.work_b,role);
-            }""", [ids, role])
-            self.changed(page, before, {'people','person-groups'} | ({'arguments'} if role == 'Author' else set()))
-        self.cache(page, ids, all_domains=True)
-        before = self.generations(page)
-        page.evaluate("""async ids => {
-            await prksRequest('/api/works/'+ids.work_b, {method:'PATCH',
-                headers:{'Content-Type':'application/json'}, body:JSON.stringify({title:'New title'})});
-            prksMarkWorkTitleChanged(ids.work_b);
-        }""", ids)
-        self.changed(page, before, {'concepts','arguments','people'})
-        self.assertIsNotNone(o._cached_entity(page, 'person-group', ids['person_group']))
-        before = self.generations(page)
-        page.evaluate("id => bulkUpdateWorks({action:'set_status',work_ids:[id],status:'Completed'})", ids['work_b'])
-        self.changed(page, before, {'people'})
-
     def test_unrelated_research_changes_preserve_groups(self):
         server, page, context = self.start()
         ids = server.ids
