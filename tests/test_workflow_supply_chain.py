@@ -8,6 +8,8 @@ from pathlib import Path
 
 import yaml
 
+from tests.test_advisory_checks import PULL_REQUEST_ONLY
+
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = sorted((ROOT / ".github/workflows").glob("*.yml"))
 PINNED_ACTION = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
@@ -222,7 +224,7 @@ class WorkflowSupplyChainTests(unittest.TestCase):
                         key, value = advisory[action]
                         with self.subTest(workflow=name, action=action):
                             self.assertIs((step.get("with") or {}).get(key), value)
-                            self.assertNotIn("continue-on-error", step)
+                            self.assertEqual(step.get("continue-on-error", PULL_REQUEST_ONLY), PULL_REQUEST_ONLY)
         self.assertEqual(seen, set(advisory))
 
     def test_jobs_that_write_or_release_restore_no_cache(self):
