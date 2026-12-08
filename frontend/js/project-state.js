@@ -115,6 +115,32 @@
         return out;
     }
 
+    function referenceOf(link, known, linkId, projectId) {
+        const question = link.question_id == null ? null
+            : (known.questions || []).find(q => q.id === link.question_id) || null;
+        return {
+            link_id: linkId, role: link.role, question_id: link.question_id == null ? null : link.question_id,
+            question_statement: question ? question.statement : null,
+            question_kind: question ? question.kind : null,
+            project_id: projectId, project_title: text(known.title), project_state: text(known.state) || 'active',
+        };
+    }
+
+    /* The reference the page chose to move, kept with the move: this page
+     * need not have read the link's Project. */
+    function movedReference(op) {
+        const shown = op.local_context && typeof op.local_context === 'object' ? op.local_context.reference : null;
+        if (!shown || typeof shown !== 'object' || typeof shown.role !== 'string') return null;
+        const asked = typeof shown.question_id === 'string' && shown.question_id ? shown.question_id : null;
+        return {
+            link_id: op.entity_id, role: shown.role, question_id: asked,
+            question_statement: asked && typeof shown.question_statement === 'string' ? shown.question_statement : null,
+            question_kind: asked && typeof shown.question_kind === 'string' ? shown.question_kind : null,
+            project_id: op.payload.project_id, project_title: text(shown.project_title),
+            project_state: text(shown.project_state) || 'active',
+        };
+    }
+
     /* The server keeps one link per question, role, record and locator. */
     function sameLink(link, payload) {
         const target = payload.target || {};
@@ -374,17 +400,11 @@
                     out = out.filter(row => row.link_id !== op.entity_id);
                     return;
                 }
+                if (out.some(row => row.link_id === op.entity_id)) return;
                 const known = titles && titles.get(p.project_id);
                 const link = known && (known.links || []).find(held => held.id === op.entity_id);
-                if (!link || out.some(row => row.link_id === op.entity_id)) return;
-                const question = link.question_id == null ? null
-                    : (known.questions || []).find(q => q.id === link.question_id) || null;
-                out.push({
-                    link_id: op.entity_id, role: link.role, question_id: link.question_id == null ? null : link.question_id,
-                    question_statement: question ? question.statement : null,
-                    question_kind: question ? question.kind : null,
-                    project_id: p.project_id, project_title: text(known.title), project_state: text(known.state) || 'active',
-                });
+                const row = link ? referenceOf(link, known, op.entity_id, p.project_id) : movedReference(op);
+                if (row) out.push(row);
             } else if (op.operation === 'CREATE_PROJECT_LINK' && p.target && p.target.type === target.type &&
                 p.target.id === target.id && !out.some(row => row.link_id === keptLinkId(op, {}))) {
                 const known = titles && titles.get(p.project_id);
@@ -538,9 +558,9 @@
             case 'DELETE_PROJECT_LINK':
                 return record ? write() : keep;
             case 'MOVE_PROJECT_LINK':
+                if (!record || isNewer(record, answer)) return keep;
                 /* The answer names no field of the Passage the link now shows. */
-                return record && record.target && record.target.id !== (op.payload || {}).passage_id
-                    ? unproven() : keep;
+                return record.target && record.target.id !== (op.payload || {}).passage_id ? unproven() : keep;
             case 'CREATE_PROJECT_QUESTION':
                 if (record) return keep;
                 break;

@@ -6,6 +6,7 @@ import { t } from '../../i18n'
 import type { ProjectReference } from '../../api/projects'
 import { passageLabel, passagePlace } from '../projects/picker'
 import { countLinkingProjects, moveLinksToCorrection, passageLinks } from '../projects/records'
+import { linkRoleLabel } from '../projects/view'
 import { currentReference, excerpt, pageReference, passageName, refusalMessage, type PassageRow } from './model'
 import {
   captureRegion,
@@ -252,7 +253,7 @@ async function chooseLinks(row: PassageRow): Promise<void> {
   moving.value = null
   let links: ProjectReference[] | null
   try {
-    links = await passageLinks(row.id)
+    links = await passageLinks(row.id, row.pending === true)
   } catch {
     links = null
   } finally {
@@ -286,7 +287,7 @@ async function moveLinks(row: PassageRow): Promise<void> {
 }
 
 function linkName(link: ProjectReference): string {
-  return link.question_statement ? `${link.project_title} · ${link.question_statement}` : link.project_title
+  return [link.project_title, link.question_statement, linkRoleLabel(link.role)].filter(Boolean).join(' · ')
 }
 
 /** The delete confirmation names how many Research Projects lose a link; without a server answer it says that links go too. */

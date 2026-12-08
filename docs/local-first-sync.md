@@ -2893,7 +2893,11 @@ lock. A link to another record kind is `INVALID_TARGET` (400). Any other
 Passage is `NOT_A_CORRECTION` (400). A link to that Passage with the same
 question, role and locator is `DUPLICATE_LINK` (409). A link that names the
 Passage already acknowledges `changed: false`. The operation waits for the
-link's creation and for the correcting Passage's creation.
+link's creation and for the correcting Passage's creation. Its local context
+keeps the reference the page moved (role, question, Project title and
+state), so the correction lists the link before this page reads its Project.
+A waiting link creation is compared by the Passage its queued moves name: a
+new link to the earlier Passage is queued, not merged into the moved one.
 
 ### Ids are permanent, and dependencies are the generic DAG
 
@@ -2980,7 +2984,7 @@ live copies and then reads again.
 | `DELETE_PROJECT_QUESTION` | The server deletes the question with what is under it when it runs the deletion. The answer names the question only, so a copy cannot prove which subquestions and links went with it. A copy that holds the question is dropped, and the list with it. An open page shows the copy without the question and what it held under it until it reads again. |
 | A create | It applies to a copy read before the operation was queued. A copy that already shows it is kept. Any other copy is dropped. |
 | `MOVE_PROJECT_QUESTION` | The server moves the question among the siblings it holds when it runs the move, and the answer carries no order. A copy that already shows the order is kept. Any other copy is dropped. An open page shows the move until it reads again. |
-| `MOVE_PROJECT_LINK` | The answer names no field of the Passage the link now shows. A copy whose link already names the Passage is kept. Any other copy that holds the link is dropped. An open page shows the Passage the page offered until it reads again. |
+| `MOVE_PROJECT_LINK` | The answer names no field of the Passage the link now shows. A copy whose link already names the Passage, or holds a newer revision of the link, is kept. Any other copy that holds the link is dropped. An open page shows the Passage the page offered until it reads again. |
 | `CREATE_PROJECT` with no cached detail | The detail is made from the payload. Its read order is the operation's. |
 | `CREATE_PROJECT` after a read found no Project | A server read that finds no Project while its creation waits records `read_absent` on the queued creation (`noteProjectReadAbsent`). The read cannot tell "not created yet" from "created, then deleted elsewhere". The acknowledgement then asks the server once and carries the answer as `project_absent`, for the cache, for the open pages of this tab and for the tabs it is relayed to. Only a Project the server holds is made from the payload. Otherwise no detail and no list row is written, and the list is dropped. |
 | `CREATE_PROJECT_LINK` answered `changed: false` | The server kept an equal link of another device. A copy that has not read that link is dropped and shows no link until it reads again: the kept link's note and revision are unknown. A pending reference on a record page shows under the kept id (`stored_link_id`). |

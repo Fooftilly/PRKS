@@ -520,20 +520,37 @@ export async function readProjectReferences(
 }
 
 /** The links to a Passage as this device shows them: the read answer with the pending changes applied. */
-export async function passageLinks(passageId: string): Promise<ProjectReference[]> {
-  const rows = await readProjectReferences('passage', passageId)
+export async function passageLinks(passageId: string, unsent = false): Promise<ProjectReference[]> {
+  let rows: ProjectReference[]
+  try {
+    rows = await readProjectReferences('passage', passageId)
+  } catch (error) {
+    // A capture the server has not stored has no link but those this device sends.
+    if (!unsent || !(error instanceof ProjectUnavailable)) throw error
+    rows = []
+  }
   await refreshProjectOperations()
   return effectiveProjectReferences(rows, 'passage', passageId, operations.value)
 }
 
-/** Queue the move of each chosen link to `passageId`, a Passage that corrects the Passage the links name. */
+/**
+ * Queue the move of each chosen link to `passageId`, a Passage that corrects
+ * the Passage the links name. Each move keeps the reference it moves, so the
+ * correction lists it without a read of its Project.
+ */
 export async function moveLinksToCorrection(
   links: readonly ProjectReference[],
   passageId: string,
   context: Record<string, unknown>,
 ): Promise<void> {
   await projectWrite(async (store) => {
-    for (const link of links) await store.moveProjectLink(link.project_id, link.link_id, passageId, context)
+    for (const link of links) {
+      const reference = {
+        role: link.role, question_id: link.question_id, question_statement: link.question_statement,
+        question_kind: link.question_kind, project_title: link.project_title, project_state: link.project_state,
+      }
+      await store.moveProjectLink(link.project_id, link.link_id, passageId, { ...context, reference })
+    }
   })
 }
 

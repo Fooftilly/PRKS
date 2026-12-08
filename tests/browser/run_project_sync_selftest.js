@@ -1059,6 +1059,26 @@ async function aLinkMovesToACorrectingPassage() {
     await assert.rejects(device.store.moveProjectLink(id, '', 'PS-B', {}), /Invalid move/);
 }
 
+async function aMovedLinkIsListedWithoutItsProjectAndANewLinkToTheOldPassageIsQueued() {
+    const server = createServer(new Set(['PS-A', 'PS-B', 'PS-C']), [], [['PS-B', 'PS-A'], ['PS-C', 'PS-B']]);
+    const device = createDevice(server, 43);
+    const id = (await device.store.createProject({ title: 'Unread' })).entity_id;
+    const sent = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, {});
+    const reference = { role: 'related', question_id: null, question_statement: null, question_kind: null,
+        project_title: 'Unread', project_state: 'active' };
+    await device.store.moveProjectLink(id, sent.entity_id, 'PS-B', { label: 'B', reference: reference });
+    const ops = await device.operations();
+    const nobody = { get: () => null };
+    assert.deepEqual(state.prksEffectiveProjectReferences([], { type: 'passage', id: 'PS-B' }, ops, nobody)
+        .map(row => [row.link_id, row.role, row.project_id, row.project_title, row.project_state]),
+    [[sent.entity_id, 'related', id, 'Unread', 'active']], 'the move carries what the correction lists');
+
+    const again = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, {});
+    assert.notEqual(again.op_id, sent.op_id, 'the moved link no longer names the first Passage');
+    const onward = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-B' } }, {});
+    assert.equal(onward.op_id, sent.op_id, 'the moved link already names the correction');
+}
+
 async function aLinkToAWorkMergedAwayIsRefusedWithItsText() {
     const server = createServer(RECORDS);
     const device = createDevice(server, 31);
@@ -1328,6 +1348,7 @@ async function main() {
     await theListFollowsAcknowledgements();
     await referencesShowPendingLinks();
     await aLinkMovesToACorrectingPassage();
+    await aMovedLinkIsListedWithoutItsProjectAndANewLinkToTheOldPassageIsQueued();
     await aLinkToAWorkMergedAwayIsRefusedWithItsText();
     await aLinkEditMadeBeforeAMergeConflictsAndAppliesToTheMovedLink();
     await changesToALinkOfADeletedRecordKeepTheirText();

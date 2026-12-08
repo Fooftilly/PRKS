@@ -9,6 +9,7 @@ import { projectEditing } from './editing'
 import type { ProjectIntents } from './intents'
 import {
   ProjectCatalogUnavailable,
+  ProjectUnavailable,
   countLinkingProjects,
   moveLinksToCorrection,
   passageLinks,
@@ -594,13 +595,29 @@ describe('Research Projects session', () => {
     })
     await moveLinksToCorrection([reference('RP-1')], 'PS-2', { label: 'Right', kind: null })
     expect(queue.last('MOVE_PROJECT_LINK')).toMatchObject({
-      entity_id: 'RL-RP-1', payload: { project_id: 'RP-1', passage_id: 'PS-2' }, local_context: { label: 'Right' },
+      entity_id: 'RL-RP-1', payload: { project_id: 'RP-1', passage_id: 'PS-2' },
+      local_context: { label: 'Right', reference: { role: 'related', question_id: null, project_title: 'RP-1', project_state: 'active' } },
     })
     await expect(passageLinks('PS-1')).resolves.toEqual([reference('RP-2')])
     expect((await passageLinks('PS-2')).map((row) => [row.link_id, row.project_id])).toEqual([['RL-RP-1', 'RP-1']])
     // A move in a Project this device has not read counts too.
     await moveLinksToCorrection([reference('RP-9')], 'PS-2', { label: 'Right', kind: null })
     await expect(countLinkingProjects('passage', 'PS-2')).resolves.toBe(2)
+    expect((await passageLinks('PS-2')).map((row) => [row.link_id, row.project_title]))
+      .toEqual([['RL-RP-1', 'RP-1'], ['RL-RP-9', 'RP-9']])
+  })
+
+  it('lists the waiting links of a capture that was never read, and refuses an unread Passage the server holds', async () => {
+    fakeQueue()
+    window.prksOfflineReadEntity = vi.fn(async () => ({ value: null, source: 'unavailable' as const }))
+    const reference: ProjectReference = {
+      link_id: 'RL-1', role: 'supports', question_id: 'RQ-1', question_statement: 'Said?', question_kind: 'question',
+      project_id: 'RP-1', project_title: 'Unread', project_state: 'active',
+    }
+    await moveLinksToCorrection([reference], 'PS-NEW', { label: 'New', kind: null })
+    expect((await passageLinks('PS-NEW', true)).map((row) => [row.link_id, row.role, row.question_statement]))
+      .toEqual([['RL-1', 'supports', 'Said?']])
+    await expect(passageLinks('PS-NEW')).rejects.toBeInstanceOf(ProjectUnavailable)
   })
 
   it('reads references again on reconnect and drops a read sent before the disconnect', async () => {

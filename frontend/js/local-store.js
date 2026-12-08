@@ -5018,10 +5018,10 @@
                     if (r.operation !== 'CREATE_PROJECT_LINK' || r.status === STATUS_ACKNOWLEDGED ||
                         r.status === STATUS_CONFLICT || removed.has(keptProjectLink(rows, r.entity_id)) ||
                         r.payload.project_id !== projectId || r.payload.question_id !== questionId ||
-                        !isPlainObject(r.payload.target) || r.payload.target.type !== targetType ||
-                        r.payload.target.id !== payload.target.id) return false;
+                        !isPlainObject(r.payload.target) || r.payload.target.type !== targetType) return false;
                     const now = queuedLinkIdentity(rows, r);
-                    return now.role === payload.role && now.locator === payload.locator;
+                    return now.target === payload.target.id && now.role === payload.role &&
+                        now.locator === payload.locator;
                 });
                 if (same) { setResult(same); return; }
                 const waitFor = projectDependencies(rows, projectId, [questionId]);
@@ -5078,19 +5078,24 @@
         }
 
         /**
-         * The role and locator a waiting link creation has once the edits
-         * queued after it apply.
+         * The record, role and locator a waiting link creation has once the
+         * edits and moves queued after it apply.
          * @param {readonly PrksStoredOperation[]} rows
          * @param {PrksStoredOperation} creation
-         * @returns {{ role: unknown, locator: unknown }}
+         * @returns {{ target: unknown, role: unknown, locator: unknown }}
          */
         function queuedLinkIdentity(rows, creation) {
             const ids = [creation.entity_id, keptProjectLink(rows, creation.entity_id)];
-            const now = { role: creation.payload.role, locator: creation.payload.locator };
-            rows.filter(r => r && r.operation === 'SET_PROJECT_LINK_FIELDS' && r.status !== STATUS_ACKNOWLEDGED &&
-                    r.status !== STATUS_CONFLICT && ids.indexOf(r.entity_id) !== -1)
+            const target = isPlainObject(creation.payload.target) ? creation.payload.target.id : null;
+            const now = { target: target, role: creation.payload.role, locator: creation.payload.locator };
+            rows.filter(r => r && (r.operation === 'SET_PROJECT_LINK_FIELDS' || r.operation === 'MOVE_PROJECT_LINK') &&
+                    r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT && ids.indexOf(r.entity_id) !== -1)
                 .sort((a, b) => a.sequence - b.sequence)
                 .forEach(function (edit) {
+                    if (edit.operation === 'MOVE_PROJECT_LINK') {
+                        now.target = edit.payload.passage_id;
+                        return;
+                    }
                     const fields = isPlainObject(edit.payload.fields) ? edit.payload.fields : {};
                     if ('role' in fields) now.role = fields.role;
                     if ('locator' in fields) now.locator = fields.locator;

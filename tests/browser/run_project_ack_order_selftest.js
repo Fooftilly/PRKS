@@ -345,6 +345,20 @@ function unprovenCopies() {
         assert.deepEqual([kept.action, kept.value.links], ['drop', []]);
     }
 
+    /* A move answered late keeps a copy whose link already holds a later move. */
+    const passageLink = (target, revision) => ({ id: 'RL-1', question_id: null, role: 'related',
+        target: { type: 'passage', id: target, label: target, kind: null, project_id: null, project_title: null },
+        locator: '', note: '', revision, created_at: STAMP, updated_at: STAMP });
+    const movedOn = Object.assign(project(4, 'Moved'), { links: [passageLink('PS-C', 2)] });
+    const move = queued('MOVE_PROJECT_LINK', 'project-link', 'RL-1', { project_id: ID, passage_id: 'PS-B' });
+    const lateMove = state.prksPlanProjectAcknowledgement(movedOn, move,
+        { ...ACK, link_id: 'RL-1', project_id: ID, server_revision: 1 }, true);
+    assert.deepEqual([lateMove.action, lateMove.value.links[0].target.id], ['keep', 'PS-C']);
+    const movedFrom = Object.assign(project(4, 'Moved'), { links: [passageLink('PS-A', 0)] });
+    const current = state.prksPlanProjectAcknowledgement(movedFrom, move,
+        { ...ACK, link_id: 'RL-1', project_id: ID, server_revision: 1 }, true);
+    assert.deepEqual([current.action, current.value.links[0].target.id], ['drop', 'PS-B']);
+
     /* A creation whose Project the server no longer holds shows no Project and no list row. */
     const born = queued('CREATE_PROJECT', 'project', ID, { title: 'Short-lived' });
     const gone = { ...ACK, project_id: ID, project_absent: true };

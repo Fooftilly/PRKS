@@ -572,9 +572,9 @@ describe('Passages in the Work panel', () => {
       expect(rows[1].find('[data-prks-role="work-passage-move-links"]').exists()).toBe(false)
       await rows[0].get('button[aria-label="Move Research Project links of the Passage “the quoted text” to its correction"]').trigger('click')
       await flushPromises()
-      expect(passageLinks).toHaveBeenCalledWith('PS-1')
+      expect(passageLinks).toHaveBeenCalledWith('PS-1', false)
       const choices = view.findAll('[data-prks-role="work-passage-move-choice"]')
-      expect(choices.map((choice) => choice.text())).toEqual(['Benjamin', 'Kafka · Said?'])
+      expect(choices.map((choice) => choice.text())).toEqual(['Benjamin · Supports', 'Kafka · Said? · Supports'])
       expect(view.text()).toContain('Choose the Research Project links that move to the correction “Right”.')
       const confirm = view.get('[data-prks-role="work-passage-move-confirm"]')
       expect(confirm.attributes('disabled')).toBeDefined()
@@ -587,6 +587,18 @@ describe('Passages in the Work panel', () => {
       })
       expect(view.find('[data-prks-role="work-passage-move"]').exists()).toBe(false)
       expect(view.text()).toContain('1 Research Project link moves to the correction.')
+    })
+
+    it('reads the links of a capture that waits from the queue alone', async () => {
+      world([row({ corrected_by: ['PS-2'], pending: true }),
+        row({ id: 'PS-2', title: 'Right', quote: 'the right text', corrects_passage_id: 'PS-1' })])
+      vi.mocked(passageLinks).mockClear()
+      vi.mocked(passageLinks).mockResolvedValueOnce([reference('RL-1', 'Benjamin')])
+      const view = open()
+      await flushPromises()
+      await view.get('[data-prks-role="work-passage-move-links"]').trigger('click')
+      await flushPromises()
+      expect(passageLinks).toHaveBeenCalledWith('PS-1', true)
     })
 
     it('moves nothing on Cancel', async () => {
