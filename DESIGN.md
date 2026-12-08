@@ -695,6 +695,8 @@ Do not add a third in-pane title row. Right-panel Details may still show the Tit
 
 **Find in document:** The toolbar Find control (search icon, tooltip naming Ctrl+F) and Ctrl/Cmd+F anywhere in the PDF pane, including the focused pane itself, open the find bar and focus its field. The first match of each query, and each Next or Previous, scrolls into view and keeps the active-match highlight. Closing the bar returns focus to the pages.
 
+**Passages:** The selection menu of the reader has Save as Passage, after Highlight and Underline. It is present in Work mode only. A saved Passage appears in the Passages card of Work Details; the reader shows no dialog for a save. A capture that PRKS cannot save opens the alert dialog, because the reader has no inline surface for it. The Passages card lists each Passage with its quote, its page and its state. Go to page moves the reading position of the pane that owns the Work and keeps the zoom. The title editor opens in the row. Delete asks with `Delete Passage`.
+
 ### Research Notes presentation
 
 Research Notes remain TabContext-owned (drafts, sync, EasyMDE). Presentation only:

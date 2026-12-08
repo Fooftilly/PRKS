@@ -166,6 +166,7 @@ DEFAULT_E2E_MODULES = (
     "tests.e2e.test_work_people_offline",
     "tests.e2e.test_pdf_viewer_navigation",
     "tests.e2e.test_pdf_page_labels",
+    "tests.e2e.test_passages_viewer",
     "tests.e2e.test_person_create_offline",
     "tests.e2e.test_person_edit_offline",
     "tests.e2e.test_modal_lifecycle",

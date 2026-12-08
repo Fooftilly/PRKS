@@ -3043,6 +3043,11 @@ holds the pending overlay, the durable writers and the sync handlers.
   operation changes nothing in the list. A list that was never read stays
   unread.
 
+The cache kind `asset-pages` holds the answer of `GET /api/assets/{id}/pages`
+by Asset id (`prksReadAssetPages`). The reader takes `base_document_version`
+from it, so a capture is possible without a connection after one read. An old
+answer is safe: the server refuses a capture that names another document.
+
 The cache kind `work-passages` holds the answer of `GET /api/works/{id}/passages`
 by Work id (`prksReadWorkPassages`). It is one of the Work kinds, so a deleted
 or merged Work drops it.
