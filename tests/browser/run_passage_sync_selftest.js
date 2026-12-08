@@ -12,6 +12,7 @@ const { createPrksOfflineRuntime } = require("../../frontend/js/offline-runtime.
 globalThis.prksSyncReconcile = require("../../frontend/js/sync-reconcile.js");
 require("../../frontend/js/sync-runtime.js");
 require("../../frontend/js/passage-state.js");
+require("../../frontend/js/project-state.js");
 require("../../frontend/js/i18n.js");
 require("../../frontend/js/sync-diagnostics.js");
 const readOrder = require("./lib/read_order.js");
@@ -101,6 +102,36 @@ async function aCaptureIsOneOperationWithEveryKey() {
         "a waiting capture shows the labels the device showed");
     assert.deepEqual(globalThis.prksEffectiveWorkPassages([], await store.listOperations(), "W-OTHER"), [],
         "and only on its own Work");
+}
+
+const PLACE = {
+    title: "", quote: "the quoted text", work_id: WORK, work_title: "A Work", asset_id: "A-1",
+    page_index_start: 2, page_index_end: 2, page_label_start: "3", page_label_end: "3",
+};
+
+async function aProjectLinkToAPassageCarriesThePlaceItShows() {
+    const store = newStore();
+    const project = "RP-" + "3".repeat(32);
+    const passage = "PS-" + "F".repeat(32);
+    await assert.rejects(() => store.createProjectLink(project,
+        { target: { type: "passage", id: passage } }, { label: "the quoted text" }),
+    error => error.prksLocalStoreCode === "invalid_envelope", "a Project page cannot show a Passage link without its place");
+    const link = await store.createProjectLink(project,
+        { target: { type: "passage", id: passage } }, { label: "the quoted text", passage: PLACE });
+    const detail = {
+        id: project, title: "P", purpose: "", description: "", scope: "", state: "active", revision: 1,
+        created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", questions: [], links: [],
+    };
+    const shown = globalThis.prksApplyProjectOperation(detail, link);
+    assert.deepEqual(shown.links[0].target.passage, PLACE, "the queued link shows the place");
+}
+
+async function aPassageChangeStalesTheProjectsThatLinkIt() {
+    const changes = globalThis.prksChangesProjectLinkTargets;
+    assert.equal(changes({ operation: "DELETE_PASSAGE", payload: {} }), true, "its links go with it");
+    assert.equal(changes({ operation: "SET_PASSAGE_FIELDS", payload: { fields: { title: "x" } } }), true,
+        "a link shows its title");
+    assert.equal(changes({ operation: "CREATE_PASSAGE", payload: {} }), false, "nothing links a new Passage yet");
 }
 
 async function aCaptureTheServerWouldRefuseIsNotQueued() {
@@ -782,7 +813,8 @@ async function aWorkThatGoesTakesItsCachedPassages() {
 
 (async () => {
     const cases = [
-        aCaptureIsOneOperationWithEveryKey, aCaptureTheServerWouldRefuseIsNotQueued,
+        aCaptureIsOneOperationWithEveryKey, aProjectLinkToAPassageCarriesThePlaceItShows,
+        aPassageChangeStalesTheProjectsThatLinkIt, aCaptureTheServerWouldRefuseIsNotQueued,
         aCaptureOfAWorkThatIsBeingDeletedIsNotQueued, aWorkDeleteCountsThePassagesItRemoves,
         aCaptureIsSentAtTheServersPrecision, aRefusedCaptureEndsWhatWaitsOnIt, aCaptureWaitsForWhatItNames,
         aDeletionIsSentAfterARefusedTitle,

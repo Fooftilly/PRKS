@@ -100,6 +100,9 @@
                 out.project_title = shown.project_title == null ? null : text(shown.project_title);
             }
         }
+        if (out.type === 'passage' && shown.passage && typeof shown.passage === 'object') {
+            out.passage = Object.assign({}, shown.passage);
+        }
         return out;
     }
 
@@ -379,7 +382,7 @@
 
     /* Operations that remove a record a Project link names: the server cascades or moves the links. */
     const LINK_TARGET_REMOVALS = Object.freeze(['DELETE_WORK', 'DELETE_PERSON', 'DELETE_CONCEPT', 'DELETE_POSITION',
-        'DELETE_ARGUMENT', 'MERGE_WORKS']);
+        'DELETE_ARGUMENT', 'MERGE_WORKS', 'DELETE_PASSAGE']);
     /* Field operations that change the label or kind a Project link shows for its record. */
     const LINK_LABEL_FIELDS = Object.freeze({
         SET_WORK_METADATA_FIELD: ['title'],
@@ -402,6 +405,8 @@
     function changesLinkTargets(op) {
         const name = op && op.operation;
         if (LINK_TARGET_REMOVALS.indexOf(name) !== -1 || name === 'SET_CONCEPT_IDENTITY') return true;
+        /* A Passage link shows the Passage's title. */
+        if (name === 'SET_PASSAGE_FIELDS') return !!(op.payload && op.payload.fields && 'title' in op.payload.fields);
         const fields = Object.prototype.hasOwnProperty.call(LINK_LABEL_FIELDS, name) ? LINK_LABEL_FIELDS[name] : null;
         return !!fields && fields.indexOf(op.payload && op.payload.field) !== -1;
     }
