@@ -129,7 +129,9 @@ links, never a record.
   A link to a question is no edge. The page merges the layer into the graph
   snapshot (`prksWithProjectsGraphLayer`) and shows it with the Research
   Projects filter. A record that only the layer holds shows with that
-  filter alone: the filter of its own type does not hide it. The layer is
+  filter alone: the filter of its own type does not hide it. The filter is
+  off by default. It starts on when the graph opens on a Project or on a
+  record that only the layer holds. The layer is
   cached as `research-graph-projects` / `snapshot`. A Project operation that
   changes a node or an edge, and each change to a linked record that its
   node shows (label, kind, a Work's document type), drops the cached layer.

@@ -38,8 +38,12 @@
         return String(focus || '').startsWith('person:');
     }
 
-    function projectsRequiredForFocus(focus) {
-        return String(focus || '').startsWith('project:');
+    /** A Project, or a record that only the Projects bring into `snapshot`. */
+    function projectsRequiredForFocus(focus, snapshot) {
+        const id = String(focus || '');
+        if (id.startsWith('project:')) return true;
+        const nodes = snapshot && Array.isArray(snapshot.nodes) ? snapshot.nodes : [];
+        return nodes.some(n => n.id === id && !!n.via_projects);
     }
 
     const LAYER_ROUTES = { project: 'projects', work: 'works', person: 'people', concept: 'concepts',
@@ -1742,6 +1746,7 @@
                 if (destroyed || gen !== reloadGeneration) return;
                 if (!claimMount()) return;
                 snapshot = data;
+                filters.projects = projectsRequiredForFocus(focus, data);
                 const htmlOpts = {
                     derivedOff: data.meta && data.meta.derived_note_edges_available === false,
                 };

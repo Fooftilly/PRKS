@@ -287,6 +287,10 @@ async function run() {
         same(g.visibleGraph(merged,{...on,projects:false}).edges.map(x=>x.type),['mentions_concept']);
         assert.equal(g.projectsRequiredForFocus('project:RP-1'),true);
         assert.equal(g.projectsRequiredForFocus('work:W'),false);
+        assert.equal(g.projectsRequiredForFocus('person:P-1',merged),true,'a focus only the Projects bring needs them');
+        assert.equal(g.projectsRequiredForFocus('work:W2',more),true);
+        assert.equal(g.projectsRequiredForFocus('work:W',merged),false,'a focus the graph holds itself needs no Projects');
+        assert.equal(g.projectsRequiredForFocus('person:P-9',merged),false);
     }
     {
         const e=environment();e.setLayer(async()=>({ok:true,status:200,json:async()=>copy(layer)}));
