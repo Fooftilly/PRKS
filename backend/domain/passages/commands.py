@@ -18,6 +18,7 @@ from backend.domain.entity_ids import generate
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
+from backend.domain.objects.content_url import asset_content_url
 from backend.domain.page_labels import commands as page_labels
 from backend.domain.passages import passages
 from backend.domain.request_outcomes import RequestKey
@@ -89,7 +90,8 @@ def pages(db: Database, ctx: RequestContext, storage: StorageBackend,
         seen = None
     if seen is None:
         raise passages.refuse(passages.SOURCE_UNREADABLE)
-    return {"asset_id": aid, "document_version": seen.version[1], "page_count": seen.page_count,
+    return {"asset_id": aid, "document_version": seen.version[1],
+            "content_url": asset_content_url(aid, seen.content_sha256), "page_count": seen.page_count,
             "page_labels": seen.labels}
 
 

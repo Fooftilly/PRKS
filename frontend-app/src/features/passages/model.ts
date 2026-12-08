@@ -46,3 +46,8 @@ export function pageReference(row: PassageRow): string {
 export function passageName(row: PassageRow): string {
   return row.title || t('passages.untitled', { quote: excerpt(row.quote, 60) })
 }
+
+/** The Asset that a managed PDF path names; empty for any other path. */
+export function assetIdOf(filePath: string): string {
+  return /^\/api\/assets\/(AS-[0-9A-Za-z-]+)\/content/.exec(filePath)?.[1] ?? ''
+}

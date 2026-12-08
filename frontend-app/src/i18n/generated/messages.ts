@@ -1200,6 +1200,7 @@ export interface MessageParams {
   'passages.hint': never
   'passages.notDeleted': never
   'passages.notSaved': never
+  'passages.notShown': never
   'passages.page': { label: string | number; page: string | number }
   'passages.pages': { first: string | number; last: string | number; lastPage: string | number; page: string | number }
   'passages.pdfPage': { page: string | number }

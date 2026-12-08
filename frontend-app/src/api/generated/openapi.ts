@@ -2843,6 +2843,11 @@ export interface components {
             /** Asset Id */
             asset_id: string;
             /**
+             * Content Url
+             * @description Serves the bytes that hold this document now. A reader that shows other bytes MUST NOT capture with this `document_version`.
+             */
+            content_url: string;
+            /**
              * Document Version
              * @description Names the document the file holds now; a capture sends it back as `base_document_version`.
              */

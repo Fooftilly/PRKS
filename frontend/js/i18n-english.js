@@ -1513,6 +1513,7 @@ var prksI18nEnglish = (function() {
 			untitled: "the Passage “{{quote}}”",
 			notSaved: "The title was not saved.",
 			notDeleted: "The Passage was not deleted.",
+			notShown: "The reader does not show this file now.",
 			deleteDialog: {
 				"title": "Delete this Passage?",
 				"message": "PRKS deletes the Passage “{{quote}}”. The PDF and its annotations do not change.",

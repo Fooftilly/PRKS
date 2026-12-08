@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { excerpt, pageReference, passageName, type PassageRow } from './model'
+import { assetIdOf, excerpt, pageReference, passageName, type PassageRow } from './model'
 
 function row(extra: Partial<PassageRow> = {}): PassageRow {
   return {
@@ -30,5 +30,12 @@ describe('Passage model', () => {
     expect(excerpt('one two three four', 9)).toBe('one two…')
     expect(excerpt('one  two\nthree', 40)).toBe('one two three')
     expect(excerpt('abcdefghijkl', 5)).toBe('abcde…')
+  })
+
+  it('reads the Asset from a managed PDF path only', () => {
+    expect(assetIdOf('/api/assets/AS-0A1B/content?v=0123456789abcdef')).toBe('AS-0A1B')
+    expect(assetIdOf('/api/assets/AS-0A1B/content')).toBe('AS-0A1B')
+    expect(assetIdOf('https://example.org/a.pdf')).toBe('')
+    expect(assetIdOf('')).toBe('')
   })
 })

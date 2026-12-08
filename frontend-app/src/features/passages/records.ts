@@ -83,7 +83,7 @@ export async function deletePassage(row: PassageRow, workId: string): Promise<vo
   await window.prksDeletePassageDurably(row.id, { work_id: workId, label: row.title || excerpt(row.quote, 60) })
 }
 
-/** Shows the page in the pane that owns the Work. False when that pane no longer shows it. */
-export function showPage(ownerTabId: string, ownerGeneration: number, workId: string, pageIndex: number): boolean {
-  return window.prksShowWorkPdfPage?.(ownerTabId, ownerGeneration, workId, pageIndex) === true
+/** Shows the Passage's first page in the pane that owns the Work. False when that pane does not show the Passage's file. */
+export function showPage(ownerTabId: string, ownerGeneration: number, workId: string, row: PassageRow): boolean {
+  return window.prksShowWorkPdfPage?.(ownerTabId, ownerGeneration, workId, row.asset_id, row.page_index_start) === true
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import WorkPassagesSection from '../passages/WorkPassagesSection.vue'
+import { assetIdOf } from '../passages/model'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
@@ -180,7 +181,7 @@ function publisherHref(value: string): string {
       :work-id="model.workId"
       :owner-tab-id="model.ownerTabId"
       :owner-generation="model.ownerGeneration"
-      :has-pdf="model.editor.filePath.startsWith('/api/assets/')"
+      :pdf-asset-id="assetIdOf(model.editor.filePath)"
     />
   </Teleport>
 

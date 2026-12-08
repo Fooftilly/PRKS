@@ -52,9 +52,9 @@ function world(server: PassageRow[] | null, operations: unknown[] = []): World {
 const capture = (id: string, status = 'pending') =>
   ({ op_id: `op-${id}`, entity_id: id, entity_type: 'passage', status, local_context: { work_id: WORK } })
 
-function open(hasPdf = true) {
+function open(pdfAssetId = 'AS-1') {
   return mount(WorkPassagesSection, {
-    props: { workId: WORK, ownerTabId: 'main', ownerGeneration: 3, hasPdf },
+    props: { workId: WORK, ownerTabId: 'main', ownerGeneration: 3, pdfAssetId },
     attachTo: document.body,
   })
 }
@@ -91,7 +91,7 @@ describe('Passages in the Work panel', () => {
     const pdf = open()
     await flushPromises()
     expect(pdf.text()).toContain('Select text in the PDF and choose Save as Passage.')
-    const other = open(false)
+    const other = open('')
     await flushPromises()
     expect(other.find('[data-prks-work-passages]').exists()).toBe(false)
   })
@@ -199,7 +199,25 @@ describe('Passages in the Work panel', () => {
     const view = open()
     await flushPromises()
     await view.get('button[aria-label="Go to the page of the Passage “the quoted text”"]').trigger('click')
-    expect(window.prksShowWorkPdfPage).toHaveBeenCalledWith('main', 3, WORK, 5)
+    expect(window.prksShowWorkPdfPage).toHaveBeenCalledWith('main', 3, WORK, 'AS-1', 5)
+    expect(view.find('[role="status"]').exists()).toBe(false)
+  })
+
+  it('offers the page only for a Passage of the file the reader shows', async () => {
+    world([row(), row({ id: 'PS-2', asset_id: 'AS-2', quote: 'from the other file' })])
+    const view = open()
+    await flushPromises()
+    expect(view.find('button[aria-label="Go to the page of the Passage “the quoted text”"]').exists()).toBe(true)
+    expect(view.find('button[aria-label="Go to the page of the Passage “from the other file”"]').exists()).toBe(false)
+  })
+
+  it('says so when the reader cannot show the page', async () => {
+    world([row()])
+    window.prksShowWorkPdfPage = vi.fn(() => false)
+    const view = open()
+    await flushPromises()
+    await view.get('button[aria-label="Go to the page of the Passage “the quoted text”"]').trigger('click')
+    expect(view.get('[role="status"]').text()).toBe('The reader does not show this file now.')
   })
 
   it('saves a title on the revision the row showed and closes the editor', async () => {

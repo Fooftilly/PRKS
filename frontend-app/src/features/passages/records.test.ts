@@ -80,10 +80,11 @@ describe('Passage records', () => {
   })
 
   it('asks the pane that owns the Work for the page', () => {
-    expect(showPage('tab-1', 4, WORK, 6)).toBe(false)
+    const passage = row({ asset_id: 'AS-2', page_index_start: 6 })
+    expect(showPage('tab-1', 4, WORK, passage)).toBe(false)
     window.prksShowWorkPdfPage = vi.fn(() => true)
-    expect(showPage('tab-1', 4, WORK, 6)).toBe(true)
-    expect(window.prksShowWorkPdfPage).toHaveBeenCalledWith('tab-1', 4, WORK, 6)
+    expect(showPage('tab-1', 4, WORK, passage)).toBe(true)
+    expect(window.prksShowWorkPdfPage).toHaveBeenCalledWith('tab-1', 4, WORK, 'AS-2', 6)
   })
 
   it('hears the queue until it is stopped', () => {

@@ -125,6 +125,7 @@
         return !!value && typeof value === 'object' && !Array.isArray(value) &&
             typeof value.asset_id === 'string' &&
             typeof value.document_version === 'string' && value.document_version !== '' &&
+            typeof value.content_url === 'string' &&
             Array.isArray(value.page_labels) && value.page_labels.every(label => typeof label === 'string');
     }
 

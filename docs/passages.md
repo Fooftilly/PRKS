@@ -154,15 +154,18 @@ selected text as the quote, with `capture_method` `pdf_text`. The geometry is
 the rectangles of the selection on each page, in the space that annotations
 use. `prefix` and `suffix` stay empty. The reader reads
 `GET /api/assets/{asset_id}/pages` when it opens the file, and each capture
-names that `document_version`. A capture made on a file that PRKS never read
-is refused with a message.
+names that `document_version`. The answer also carries `content_url`, which
+serves the bytes that hold that document. The reader MUST use the answer only
+when it shows those bytes. A capture made on a file that PRKS never read, or
+on bytes that the answer does not describe, is refused with a message.
 
 The Work panel lists the Work's Passages under **Passages**: the title, the
 quote, the captured page label with the PDF position, and whether the text is
 a transcription, the file was replaced, or the capture waits for the server.
 Each Passage has **Go to page**, **Title** and **Delete**. Go to page shows
-`page_index_start` in the pane that owns the Work. A Passage whose file was
-replaced has no Go to page. Delete asks first.
+`page_index_start` in the pane that owns the Work. A Passage has no Go to
+page when its file was replaced or when the reader shows another file of the
+Work. Delete asks first.
 
 The capture, the title and the deletion are the three sync operations, so
 they work without a connection and stay after a reload.

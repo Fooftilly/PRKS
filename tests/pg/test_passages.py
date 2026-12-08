@@ -124,6 +124,7 @@ class CaptureTests(PassageTestCase):
         work_id, asset_id = self.book()
         self.assertEqual(self.ok("GET", f"/api/assets/{asset_id}/pages"), {
             "asset_id": asset_id, "document_version": self.read_labels(work_id)["document_version"],
+            "content_url": self.ok("GET", f"/api/works/{work_id}")["file_path"],
             "page_count": 7, "page_labels": ["i", "ii", "iii", "1", "2", "3", "4"]})
         self.refused(404, "not_found", "GET", "/api/assets/AS-" + "0" * 32 + "/pages")
         with mock.patch.object(page_label_commands, "_native", side_effect=StorageObjectError("gone")):

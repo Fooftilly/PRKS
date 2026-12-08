@@ -159,11 +159,11 @@
       "runtime_files": [
         {
           "path": "/js/i18n.js",
-          "sha256": "56f43e490a251c6e201176013e378dab3ce7c82d246360ad965840077137a405"
+          "sha256": "272d5aa37ac97cf2cb0e7c6240e93a4d08e2a65e698e8cf96306d91b9797ac2d"
         },
         {
           "path": "/js/i18n-english.js",
-          "sha256": "42d7296619b2820928b7a67f0081a769c190acb9cbcdb34621c9751b3173c22c"
+          "sha256": "c611aebaae2f57f1ad2b6bcf50a96fe31700aef7d6efe3e5498119c3848cf8e9"
         }
       ],
       "source_category": "frontend-app:i18n",
@@ -259,7 +259,7 @@
       "runtime_files": [
         {
           "path": "/vue/prks-vue.js",
-          "sha256": "3c1591b488e210a16d385686b801d729be53ea1ffbdb0fe249476dbc68322b08"
+          "sha256": "33bc14975cdb3562fbf51f0f917d146bbad97b8d1256d355e848652461ed819c"
         }
       ],
       "source_category": "npm:frontend-app",

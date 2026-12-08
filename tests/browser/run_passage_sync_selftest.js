@@ -203,7 +203,8 @@ async function aDeletionIsSentAfterARefusedTitle() {
 
 /* ---- a capture from a text selection ---- */
 
-const SOURCE = { asset_id: ASSET, document_version: "0123456789abcdef", page_count: 4, page_labels: ["i", "ii", "1", "2"] };
+const SOURCE = { asset_id: ASSET, document_version: "0123456789abcdef", content_url: "/api/assets/" + ASSET + "/content?v=0123456789abcdef",
+    page_count: 4, page_labels: ["i", "ii", "1", "2"] };
 
 async function aSelectionBecomesACapture() {
     const made = globalThis.prksPassageCaptureFromSelection(WORK, SOURCE, {
@@ -247,6 +248,7 @@ async function theDocumentOfAFileIsReadThroughTheCache() {
         assert.deepEqual(calls, [["asset-pages", ASSET, "/api/assets/" + ASSET + "/pages"]]);
         assert.equal(validate(SOURCE), true);
         assert.equal(validate(Object.assign({}, SOURCE, { document_version: "" })), false);
+        assert.equal(validate(Object.assign({}, SOURCE, { content_url: undefined })), false);
         assert.equal(validate(Object.assign({}, SOURCE, { page_labels: null })), false);
         assert.equal(validate([]), false);
     } finally {

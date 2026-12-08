@@ -38,7 +38,7 @@ _WAITING = """() => prksSync.store.listOperations().then(rows =>
 
 
 class PassageViewerTests(unittest.TestCase):
-    def start(self):
+    def start(self, before_open=None):
         server = AppServer(seed_fn=seed_library)
         self.addCleanup(server.stop_later)
         server.start()
@@ -46,6 +46,11 @@ class PassageViewerTests(unittest.TestCase):
         self.addCleanup(context.close)
         self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
         o._wait_sw_active(page)
+        if before_open is not None:
+            before_open(page)
+            o._open_work_from_home(page, WORK_A_TITLE)
+            _wait_pdf_viewer(page)
+            return server, page, context
         o._open_work_from_home(page, WORK_A_TITLE)
         _wait_pdf_viewer(page)
         _open_details_drawer_if_tiled(page)
@@ -110,6 +115,33 @@ class PassageViewerTests(unittest.TestCase):
         row.wait_for(state="detached")
         self.settled(page)
         self.assertEqual(page.evaluate(_SERVER_ROWS, work_id), [])
+
+    def test_a_capture_is_refused_when_the_file_changed_after_the_reader_loaded_it(self):
+        # Another upload lands between the reader's bytes and its read of the document:
+        # the answer then describes bytes that the reader does not show.
+        answers = []
+
+        def other_bytes(route):
+            answer = route.fetch()
+            body = answer.json()
+            body["content_url"] = body["content_url"].split("?v=")[0] + "?v=" + "0" * 16
+            answers.append(body)
+            route.fulfill(response=answer, json=body)
+
+        _server, page, _context = self.start(
+            lambda page: page.route("**/api/assets/*/pages", other_bytes))
+        for _ in range(100):
+            if answers:
+                break
+            page.wait_for_timeout(100)
+        self.assertTrue(answers, "the reader never read the document")
+        # The reader's own read settles before this second one does.
+        page.evaluate("id => prksReadAssetPages(id).then(() => new Promise(done => setTimeout(done, 0)))",
+                      answers[0]["asset_id"])
+
+        self.capture(page)
+        page.get_by_text("PRKS has not read this file yet.").wait_for()
+        self.assertEqual(page.evaluate("(" + _WAITING + ")()"), 0)
 
     def test_a_capture_made_offline_survives_a_reload_and_reaches_the_server(self):
         server, page, context = self.start()

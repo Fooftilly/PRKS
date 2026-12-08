@@ -15418,6 +15418,11 @@
             "title": "Document Version",
             "type": "string"
           },
+          "content_url": {
+            "description": "Serves the bytes that hold this document now. A reader that shows other bytes MUST NOT capture with this `document_version`.",
+            "title": "Content Url",
+            "type": "string"
+          },
           "page_count": {
             "minimum": 1,
             "title": "Page Count",
@@ -15435,6 +15440,7 @@
         "required": [
           "asset_id",
           "document_version",
+          "content_url",
           "page_count",
           "page_labels"
         ],

@@ -14,8 +14,8 @@ const props = defineProps<{
   workId: string
   ownerTabId: string
   ownerGeneration: number
-  /** The owning pane shows a PDF, so a Passage can be captured and a page shown. */
-  hasPdf: boolean
+  /** The file the owning pane's reader shows: a Passage can be captured on it and its pages shown. Empty without a PDF. */
+  pdfAssetId: string
 }>()
 
 const TITLE_MAX = 240
@@ -81,7 +81,7 @@ onBeforeUnmount(() => {
   stop?.()
 })
 
-const visible = computed(() => rows.value.length > 0 || props.hasPdf)
+const visible = computed(() => rows.value.length > 0 || props.pdfAssetId !== '')
 const headingId = computed(() => `prks-work-passages-h-${props.ownerTabId}`)
 
 function meta(row: PassageRow): string[] {
@@ -93,7 +93,8 @@ function meta(row: PassageRow): string[] {
 }
 
 function goTo(row: PassageRow): void {
-  showPage(props.ownerTabId, props.ownerGeneration, props.workId, row.page_index_start)
+  const shown = showPage(props.ownerTabId, props.ownerGeneration, props.workId, row)
+  failure.value = shown ? null : { id: row.id, message: t('passages.notShown') }
 }
 
 async function startEdit(row: PassageRow): Promise<void> {
@@ -181,7 +182,7 @@ async function remove(row: PassageRow): Promise<void> {
         </form>
         <div v-else class="prks-work-passages__actions">
           <PrksButton
-            v-if="hasPdf && row.source_state === 'current'"
+            v-if="row.asset_id === pdfAssetId && row.source_state === 'current'"
             variant="ghost"
             size="sm"
             :aria-label="t('passages.goToNamed', { name: passageName(row) })"

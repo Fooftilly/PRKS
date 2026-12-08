@@ -4278,7 +4278,10 @@ function prksReadPdfPassageSource(filePath, runtime) {
     if (!assetId || typeof window.prksReadAssetPages !== 'function') return;
     Promise.resolve(window.prksReadAssetPages(assetId)).then(function (result) {
         if (runtime._destroyed || runtime.viewer !== viewer) return;
-        runtime.passageSource = result && result.value ? result.value : null;
+        const pages = result && result.value ? result.value : null;
+        // The answer describes the bytes the server holds now. Another upload
+        // can land after the viewer loaded its own bytes.
+        runtime.passageSource = pages && prksViewerBoundToManagedPath(runtime, pages.content_url) ? pages : null;
     }).catch(function () {});
 }
 
@@ -4296,6 +4299,7 @@ function prksPdfPassageCaptureRequest(ctx, work, runtime, generation) {
         const capture = window.prksPassageCaptureFromSelection(String(work.id), source, selection);
         if (!capture) {
             refuse(prksI18n.t(held ? 'passages.capture.nothing' : 'passages.capture.noDocument'));
+            if (!held) prksReadPdfPassageSource(runtime.filePath || work.file_path, runtime);
             return;
         }
         window.prksCreatePassageDurably(capture).catch(function (err) {
@@ -4304,13 +4308,14 @@ function prksPdfPassageCaptureRequest(ctx, work, runtime, generation) {
     };
 }
 
-/** Shows a page of the Work's PDF in the pane that owns it. False when that pane no longer shows the Work. */
-window.prksShowWorkPdfPage = function (tabId, generation, workId, pageIndex) {
+/** Shows a page of one file of the Work in the pane that owns it. False when that pane does not show the file. */
+window.prksShowWorkPdfPage = function (tabId, generation, workId, assetId, pageIndex) {
     const ctx = typeof prksGetTabContext === 'function' ? prksGetTabContext(tabId) : null;
     if (!ctx || (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation))) return false;
     const runtime = typeof ctx.getResource === 'function' ? ctx.getResource('pdf') : null;
     const viewer = runtime && !runtime._destroyed ? runtime.viewer : null;
     if (!viewer || String(runtime.workId) !== String(workId) || typeof viewer.goToPage !== 'function') return false;
+    if (!assetId || prksPdfAssetId(runtime.viewerFilePath) !== String(assetId)) return false;
     if (!Number.isSafeInteger(pageIndex) || pageIndex < 0) return false;
     viewer.goToPage(pageIndex + 1);
     return true;
