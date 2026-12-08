@@ -695,6 +695,26 @@ class ResumeTests(unittest.TestCase):
         self.assertEqual([o.action for o in self.resume(client)], ["error"])
         self.assertEqual(client.posts(), [])
 
+    def test_a_real_test_failure_is_neither_awaited_nor_an_error(self):
+        failed = [_job(rg.GATE_JOB, "success"), _job("Unit / API / contract tests", "failure",
+                                                     [_step("Run unit tests", "failure")])]
+        sleeps = []
+        for threads in (rg.Threads(2, 1, 0), rg.ReviewLookupError("GraphQL answered 502")):
+            with self.subTest(threads=threads):
+                client = self.client(jobs={101: failed}, threads=threads)
+                outcomes = rg.resume_pull_request(client, client.pr, mode="enforce", dry_run=False, now=NOW,
+                                                  wait_seconds=120, sleep=sleeps.append)
+                self.assertEqual([o.action for o in outcomes], [])
+                self.assertEqual(client.posts(), [])
+        self.assertEqual(sleeps, [])
+
+    def test_a_sweep_names_an_unchecked_run_while_threads_are_open(self):
+        client = self.client(threads=rg.Threads(2, 1, 0))
+        (outcome,) = self.resume(client)
+        self.assertEqual(outcome.action, "waiting")
+        self.assertIn("deferral not checked", outcome.detail)
+        self.assertNotIn(("GET", "actions/runs/101/jobs"), client.calls)
+
     def test_dry_run_resumes_nothing(self):
         client = self.client()
         self.assertEqual(

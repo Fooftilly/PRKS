@@ -184,7 +184,8 @@ class Policy:
     """Limits of one script run. The defaults keep a runner from idling for a quota reset."""
 
     max_attempts: int = 4
-    # Seconds a run may sleep for retries in total, rate limits included.
+    # Seconds a run may sleep for rate limits in total. A transient failure's
+    # backoff is bounded per request by max_attempts and max_delay instead.
     wait_budget: float = 90.0
     base_delay: float = 2.0
     max_delay: float = 30.0
@@ -369,9 +370,6 @@ class Transport:
                                       resource=failure.resource)
             elif failure.transient and safe and attempt < self.policy.max_attempts:
                 wait = self._backoff(attempt)
-                if wait is None:
-                    self.usage.failed += 1
-                    raise failure
             else:
                 self.usage.failed += 1
                 if failure.transient and not safe:
@@ -380,7 +378,8 @@ class Transport:
                 raise failure
             self.usage.retries += 1
             self.usage.wait_seconds += wait
-            self._waited += wait
+            if failure.rate_limited:
+                self._waited += wait
             self._sleep(wait)
 
     def _graphql_limited(self, raw: bytes) -> bool:
@@ -395,10 +394,9 @@ class Transport:
         wait = max(1.0, retry_at - self._clock()) + self._rng.uniform(0, 1)
         return wait if self._waited + wait <= self.policy.wait_budget else None
 
-    def _backoff(self, attempt: int) -> float | None:
+    def _backoff(self, attempt: int) -> float:
         ceiling = min(self.policy.max_delay, self.policy.base_delay * 2 ** (attempt - 1))
-        wait = ceiling / 2 + self._rng.uniform(0, ceiling / 2)
-        return wait if self._waited + wait <= self.policy.wait_budget else None
+        return ceiling / 2 + self._rng.uniform(0, ceiling / 2)
 
     def _send(self, method: str, url: str, data: bytes | None,
               redirect: bool) -> tuple[int, Any, bytes, str | None]:

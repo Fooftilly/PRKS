@@ -153,6 +153,14 @@ class TransportTests(unittest.TestCase):
             _transport(server, clock, max_attempts=3).call("GET", "repos/o/r/pulls")
         self.assertEqual(len(server.sent), 3)
 
+    def test_spent_rate_limit_waits_leave_later_reads_their_retries(self):
+        clock = Clock()
+        server = Server(_error(403, retry_after=86), _ok(), _error(502), _error(503), _ok())
+        transport = _transport(server, clock, wait_budget=90)
+        transport.call("GET", "repos/o/r/pulls")
+        self.assertEqual(transport.call("GET", "repos/o/r/pulls").status, 200)
+        self.assertEqual(len(server.sent), 5)
+
     def test_permanent_failures_are_not_repeated(self):
         for status, kind in ((401, "auth"), (403, "forbidden"), (404, "not-found"), (422, "invalid")):
             with self.subTest(status=status):

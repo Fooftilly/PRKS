@@ -535,42 +535,23 @@ def resume_pull_request(
     if not failed:
         return outcomes
     # Outside enforce mode a re-run runs its tests, so every deferral resumes.
-    # In enforce mode the threads come first: while one is open, no job list
-    # is needed.
+    # In enforce mode a sweep reads the threads first: while one is open it
+    # needs no job list. An event waits for the threads only after the job
+    # lists confirm a deferral.
+    threads: Threads | None = None
+    lookup: ReviewLookupError | None = None
     if mode == "enforce":
         try:
             threads = client.threads(number)
-            waited = 0.0
-            while threads.unresolved and waited < wait_seconds:
-                sleep(POLL_SECONDS)
-                waited += POLL_SECONDS
-                threads = client.threads(number)
         except QuotaExhausted:
             raise
         except ReviewLookupError as exc:
-            for run in failed:
-                outcomes.append(
-                    Outcome(
-                        number,
-                        workflow_path(run),
-                        run["id"],
-                        "error",
-                        "thread lookup: %s" % exc,
-                    )
-                )
-            return outcomes
-        if threads.unresolved:
+            lookup = exc
+        if threads is not None and threads.unresolved and wait_seconds <= 0:
             client.usage.avoid("job lists while threads are open", len(failed))
             for run in failed:
-                outcomes.append(
-                    Outcome(
-                        number,
-                        workflow_path(run),
-                        run["id"],
-                        "waiting",
-                        "%d unresolved review threads" % threads.unresolved,
-                    )
-                )
+                outcomes.append(Outcome(number, workflow_path(run), run["id"], "waiting",
+                                        "%d unresolved review threads; deferral not checked" % threads.unresolved))
             return outcomes
     deferred: list[dict] = []
     for run in failed:
@@ -586,6 +567,26 @@ def resume_pull_request(
             deferred.append(run)
         elif state == "stuck":
             outcomes.append(Outcome(number, workflow, run["id"], "stuck", detail))
+    if mode == "enforce" and deferred:
+        try:
+            if threads is None:
+                raise lookup or ReviewLookupError("no thread state")
+            waited = 0.0
+            while threads.unresolved and waited < wait_seconds:
+                sleep(POLL_SECONDS)
+                waited += POLL_SECONDS
+                threads = client.threads(number)
+        except QuotaExhausted:
+            raise
+        except ReviewLookupError as exc:
+            for run in deferred:
+                outcomes.append(Outcome(number, workflow_path(run), run["id"], "error", "thread lookup: %s" % exc))
+            return outcomes
+        if threads.unresolved:
+            for run in deferred:
+                outcomes.append(Outcome(number, workflow_path(run), run["id"], "waiting",
+                                        "%d unresolved review threads" % threads.unresolved))
+            return outcomes
     for run in deferred:
         outcomes.append(_resume(client, pr, run, dry_run=dry_run))
     return outcomes
