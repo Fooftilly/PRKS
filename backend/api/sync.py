@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 
+from backend.api import common
 from backend.api_contract.operation import Operation, body, error, ok
 from backend.api_contract.sync import RequestOutcome, SyncOperation, SyncResult
 from backend.domain.works import note_rules
@@ -23,14 +24,12 @@ LOGGER = logging.getLogger("prks.server")
 
 
 def post_operation(req: Request) -> Response:
-    from backend.storage.objects import LocalFilesystemStorage
     from backend.sync.families import Environment
     from backend.sync.protocol import process_operation
 
     data = req.data
     database, ctx = req.actor
-    storage = req.library.storage
-    env = Environment(storage=None if storage is None else LocalFilesystemStorage.for_config(storage))
+    env = Environment(storage=None if req.library.storage is None else common.objects(req))
     status, result = process_operation(database, ctx, data, env)
     acknowledged = status == 200 and result.get("code") == "ACKNOWLEDGED"
     operation = data.get("operation")
