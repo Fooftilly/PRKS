@@ -3056,9 +3056,9 @@ class PdfPersistenceTests(_BrowserE2E):
             self.assertNotIn("edited while a delete is pending", recorded["cachedComments"])
             _wait_annotation_list_rendered(page, 1)
         finally:
-            page.unroute("**/api/sync/operations", hold_sync)
             for route in held:
                 route.continue_()
+            page.unroute("**/api/sync/operations", hold_sync)
         _wait_pdf_annotation_ops_drained(page, work_id)
         self.assertIsNone(_server_annotation(page, work_id, ann_id))
         self.assertEqual(
@@ -4345,9 +4345,9 @@ class PdfAnnotationCommentEditTests(_BrowserE2E):
             self.assertEqual(_popup_comment(page, ann_id), "unacknowledged first")
             _close_annotation_popup(page)
         finally:
-            page.unroute("**/api/sync/operations", hold_sync)
             for route in held:
                 route.continue_()
+            page.unroute("**/api/sync/operations", hold_sync)
         _wait_server_comment(page, work_id, ann_id, "unacknowledged first", timeout=60000)
         # No unsaved annotation is held on the page, so the acknowledged
         # generation still reaches the managed PDF.
@@ -6208,9 +6208,9 @@ class TabContextHostRootTests(_BrowserE2E):
             self.assertEqual(page.locator(".prks-folder-library").count(), 1)
             self.assertEqual(page.locator(".prks-playlist-detail").count(), 0)
             # The Save outlived its route: once the base reads answer, the description reaches the server.
-            page.unroute("**/api/playlists/**", hold_playlist_base)
             _continue_held_routes(held)
             held.clear()
+            page.unroute("**/api/playlists/**", hold_playlist_base)
             wait_for_async(
                 page,
                 "id => fetch('/api/playlists/' + encodeURIComponent(id))"
@@ -14289,9 +14289,9 @@ class WorkCreateWorkflowTests(_BrowserE2E):
             )
             self.assertEqual(tag_drafts, [])
         finally:
-            page.unroute("**/api/sync/operations", hold_sync)
             for route in held:
                 route.continue_()
+            page.unroute("**/api/sync/operations", hold_sync)
         work = self._work_detail(page, self._created_work_id(page))
         self.assertEqual([t.get("name") for t in work.get("tags") or []], ["racetag"])
         self.assertEqual(len(tag_drafts), 1)

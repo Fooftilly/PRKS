@@ -45,19 +45,27 @@ class NetworkGuardProxyTests(unittest.TestCase):
 
 
 class CollectorTests(unittest.TestCase):
-    def test_the_collector_listens_and_never_routes_by_default(self):
+    def test_the_collector_never_routes_by_default(self):
         _collector_, page = _collector()
         page.route.assert_not_called()
-        events = [call.args[0] for call in page.on.call_args_list]
-        self.assertIn("request", events)
 
-    def test_requests_to_another_origin_are_recorded(self):
+    def test_a_network_reply_from_another_origin_is_recorded(self):
         collector, _page = _collector()
         for url in LOCAL + OTHER:
-            request = mock.Mock()
-            request.url = url
-            collector._on_request(request)
-        self.assertEqual(collector.external, list(OTHER))
+            for address in (None, {"ipAddress": "192.0.2.1", "port": 80}):
+                response = mock.Mock(url=url, status=200)
+                response.request.method = "GET"
+                response.server_addr.return_value = address
+                collector._on_response(response)
+        self.assertEqual(collector.external, list(OTHER), "a routed reply has no server address")
+
+    def test_only_a_request_the_guard_proxy_refused_counts_as_external(self):
+        collector, _page = _collector()
+        for url in LOCAL + OTHER:
+            for error in ("net::ERR_PROXY_CONNECTION_FAILED", "net::ERR_FAILED"):
+                request = mock.Mock(url=url, method="GET", failure={"errorText": error})
+                collector._on_failed(request)
+        self.assertEqual(collector.external, [u for u in OTHER if not u.startswith("blob:")])
 
     def test_the_route_aborts_other_origins_and_continues_local_ones(self):
         collector, page = _collector(route_external=True)

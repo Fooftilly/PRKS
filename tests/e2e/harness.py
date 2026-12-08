@@ -901,7 +901,6 @@ class PageCollector:
         self._stale_pdf_paths = []
         page.on("pageerror", self._on_page_error)
         page.on("console", self._on_console)
-        page.on("request", self._on_request)
         page.on("requestfailed", self._on_failed)
         page.on("response", self._on_response)
         if route_external:
@@ -957,6 +956,8 @@ class PageCollector:
             return
         failure = req.failure or {}
         err = failure.get("errorText") if isinstance(failure, dict) else str(failure)
+        if "ERR_PROXY_CONNECTION_FAILED" in str(err) and self._is_external(url):
+            self.external.append(url)
         if err and "net::ERR_ABORTED" in str(err):
             return
         self.failed_requests.append("%s %s" % (req.method, url))
@@ -973,6 +974,10 @@ class PageCollector:
                 self._stale_pdf_paths.append(path)
         if method == "POST" and path.endswith("/annotations"):
             self._ann_posts.append(status)
+        # A test's own route may answer another origin; only a reply that came
+        # over the network has a server address.
+        if self._is_external(url) and res.server_addr() is not None:
+            self.external.append(url)
         if status >= 500:
             self.http_5xx.append("%s %s -> %s" % (method, path, status))
 
@@ -996,14 +1001,11 @@ class PageCollector:
         loopback = {"127.0.0.1", "localhost", "::1"}
         return req_host in loopback and allow_host in loopback
 
-    def _on_request(self, req):
-        url = req.url
-        if urlparse(url).scheme in ("http", "https") and not self._allowed_http_origin(url):
-            self.external.append(url)
+    def _is_external(self, url: str) -> bool:
+        return urlparse(url).scheme in ("http", "https") and not self._allowed_http_origin(url)
 
     def _on_route(self, route):
-        url = route.request.url
-        if urlparse(url).scheme in ("http", "https") and not self._allowed_http_origin(url):
+        if self._is_external(route.request.url):
             route.abort()
             return
         route.continue_()
