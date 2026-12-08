@@ -60,7 +60,7 @@ def control_ratio(current: Mapping[str, perf_signal.Stat], reference: Mapping[st
 
 def compare(current: Mapping[str, perf_signal.Stat], reference: Mapping[str, perf_signal.Stat],
             history: Mapping[str, Sequence[float | None]] | None = None) -> dict[str, perf_signal.Assessment]:
-    """Each judged metric of the reference against the current run; a metric the run lacks is missing."""
+    """Each judged metric against its reference: one the run lacks is missing, one the reference lacks has no baseline."""
     found = {}
     tiers = {name.split(":", 1)[0] for name in reference}
     controls = {tier: control_ratio(current, reference, tier) for tier in tiers}
@@ -73,6 +73,9 @@ def compare(current: Mapping[str, perf_signal.Stat], reference: Mapping[str, per
         tail = perf_signal.assess_tail(current.get(name), ref, control=control)
         if tail is not None:
             found[name + perf_signal.TAIL] = tail
+    for name in sorted(set(current) - set(reference)):
+        if judged(name) and current[name].n >= perf_signal.DEFAULT_POLICY.min_samples:
+            found[name] = perf_signal.assess(current[name], None)
     return found
 
 

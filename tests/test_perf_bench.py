@@ -76,6 +76,13 @@ class CompareTests(unittest.TestCase):
         partial = _stats(_result({k: v for k, v in BASE.items() if k != "api:search_any:ms"}))
         self.assertEqual(results.compare(partial, reference)["small:api:search_any:ms"].status, perf_signal.MISSING)
 
+    def test_a_metric_without_a_baseline_is_no_baseline_not_a_pass(self):
+        reference = _stats(_result({k: v for k, v in BASE.items() if k != "api:search_any:ms"}))
+        verdicts = results.compare(_stats(_result(BASE)), reference)
+        self.assertEqual(verdicts["small:api:search_any:ms"].status, perf_signal.NO_BASELINE)
+        self.assertTrue(all(v.status == perf_signal.NO_BASELINE for v in results.compare(_stats(_result(BASE)), {}).values()))
+        self.assertNotIn("small:calibration:cpu:ms", results.compare(_stats(_result(BASE)), {}))
+
     def test_calibration_and_sizes_are_context(self):
         verdicts = results.compare(_stats(_result(BASE)), _stats(_result(BASE)))
         self.assertNotIn("small:calibration:cpu:ms", verdicts)
