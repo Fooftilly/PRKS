@@ -70,12 +70,12 @@ class WeekCI(FakeCI):
     """Three master E2E runs a week, each with two shard jobs that wrote a timing record."""
 
     def week(self, now: datetime, *, work: float, setup: float = 10, install: float = 30,
-             records: bool = True, first_id: int = 100) -> None:
+             records: bool = True, first_id: int = 100, count: int = 3) -> None:
         self.runs = {workflow: [] for workflow in report.CI_WORKFLOWS}
         self.run_jobs, self.annotations = {}, {}
-        for offset, run_id in enumerate(range(first_id, first_id + 3)):
-            start = now - timedelta(hours=10 + offset * 24)
-            self.runs["e2e-gate.yml"].append(_master(run_id, 10 + offset * 24, now))
+        for offset, run_id in enumerate(range(first_id, first_id + count)):
+            start = now - timedelta(hours=10 + offset * 12)
+            self.runs["e2e-gate.yml"].append(_master(run_id, 10 + offset * 12, now))
             self.run_jobs[run_id] = _e2e_jobs(run_id, start, work=work, setup=setup, install=install)
             for job in self.run_jobs[run_id]:
                 if job["name"].startswith("E2E ("):
@@ -258,8 +258,9 @@ def _timed(run_id: int, *, attempt: int = 1, shards: tuple[float, ...] = (1.0, 1
             for job in _e2e_jobs(run_id, NOW, work=work, shards=shards, setup=setup, defaults=defaults)]
     timed = ci_timing.run_timing("e2e-gate.yml", run, jobs, kind="full", master=True)
     message = json.dumps(timing_record.record("e2e", tests=tests, seconds=work, config=config, workers=workers))
-    found = timing_record.parse([{"title": timing_record.TITLE, "message": message}] * len(shards)) if records else []
-    return ci_timing.with_records(timed, found)
+    if not records:
+        return timed
+    return ci_timing.with_records(timed, timing_record.parse([{"title": timing_record.TITLE, "message": message}] * len(shards)))
 
 
 TWO = {"e2e-gate.yml": (("E2E", 2),)}
@@ -299,11 +300,28 @@ class ComparableTests(unittest.TestCase):
     def test_a_same_width_run_with_another_worker_count_does_not_compare(self):
         suites = {"e2e-gate.yml": ("e2e",)}
         runs = [_timed(1), _timed(2, workers=3), _timed(3, records=False)]
-        self.assertEqual([timed.run_id for timed in ci_timing.comparable(runs, TWO, suites)], [1])
-        self.assertEqual([timed.run_id for timed in ci_timing.comparable(runs, TWO, {})], [])
-        built = ci_timing.build_reference([_timed(n, workers=3) for n in (4, 5)] + [_timed(6)], since="a", until="b")
+        # An unread run's configuration rests on its widths and default-options steps; it gives no suite samples.
+        self.assertEqual([timed.run_id for timed in ci_timing.comparable(runs, TWO, suites)], [1, 3])
+        self.assertNotIn("e2e-gate.yml:suite:e2e:ms_per_test", ci_timing.run_metrics(runs[2]))
+        built = ci_timing.build_reference([_timed(n, workers=3) for n in (4, 5)] + [_timed(6), _timed(7, records=False)],
+                                          since="a", until="b")
         self.assertEqual(ci_timing.reference_suites(built), {"e2e-gate.yml": ("e2e-w3",)})
-        self.assertEqual(built["runs"], {"e2e-gate.yml": [4, 5]})
+        self.assertEqual(built["runs"], {"e2e-gate.yml": [4, 5, 7]})
+
+    def test_unknown_suites_never_select_or_match_an_empty_configuration(self):
+        unread = [_timed(n, records=False) for n in (1, 2, 3)]
+        self.assertEqual(ci_timing.usual_suites([*unread, _timed(4, workers=3)]), {"e2e-gate.yml": ("e2e-w3",)})
+        self.assertEqual(ci_timing.usual_suites(unread), {})
+        self.assertFalse(unread[0].records_read)
+
+    def test_the_shipped_reference_without_suites_admits_runs_with_complete_records(self):
+        meta = ci_timing.load_reference()[1]
+        suites = ci_timing.reference_suites(meta)
+        self.assertEqual(suites.get("e2e-gate.yml"), ())
+        width = {"e2e-gate.yml": ci_timing.reference_widths(meta)["e2e-gate.yml"]}
+        shards = tuple(1.0 for _ in range(dict(width["e2e-gate.yml"])["E2E"]))
+        runs = [_timed(1, shards=shards, workers=3), _timed(2, shards=shards, records=False)]
+        self.assertEqual([timed.run_id for timed in ci_timing.comparable(runs, width, suites)], [1, 2])
 
     def test_a_suite_is_judged_by_the_control_of_its_own_runs(self):
         runs = [_timed(1, setup=100), _timed(2, setup=100), _timed(3, setup=300, records=False),
@@ -532,6 +550,40 @@ class ReportFlowTests(unittest.TestCase):
         work = perf_signal.Stat(6, 672.0, 0.0)
         reference = perf_signal.Stat(6, 600.0, 3.0)
         self.assertEqual(perf_signal.assess(work, reference, [600.0, 624.0, 648.0]).status, perf_signal.DRIFTING)
+
+    def test_an_unavailable_reference_keeps_findings_and_fingerprints(self):
+        self._week(0, work=300)
+        self._week(1, work=450)
+        self._week(2, work=450)
+        self.assertEqual(len(self._notices()), 1)
+        valid = self.reference.read_text()
+        self.reference.write_text("{")
+        self._week(3, work=450)
+        body = self._sticky()
+        self.assertIn("No reference to judge against (unreadable reference file)", body)
+        self.assertNotIn("New accepted reference", body)
+        state = report.ci_state(body)
+        assert state is not None
+        self.assertEqual(state["perf"]["c"]["e2e-gate.yml:work"], 2)
+        self.assertEqual(state["perf"]["h"]["e2e-gate.yml:work"][-1], None)
+        self.reference.write_text(valid)
+        self._week(4, work=450)
+        body = self._sticky()
+        self.assertNotIn("New accepted reference", body)
+        self.assertIn("persistent (regressed)", body)
+        self.assertEqual(len(self._notices()), 1)
+
+    def test_workflow_samples_are_not_limited_by_the_record_reads(self):
+        self.gh.week(NOW, work=300, count=12)
+        timing = ci_timing.WeekTiming("e2e-gate.yml")
+        completed = self.gh.runs["e2e-gate.yml"]
+        widths = ci_timing.reference_widths(ci_timing.load_reference(self.reference)[1])
+        suites = ci_timing.reference_suites(ci_timing.load_reference(self.reference)[1])
+        report.master_week(self.gh, "e2e-gate.yml", REPO, completed, report._Jobs(self.gh), timing,
+                           widths=widths, suites=suites)
+        samples = ci_timing.collect(timing.judged)
+        self.assertEqual(len(samples["e2e-gate.yml:work"]), 12)
+        self.assertEqual(len(samples["e2e-gate.yml:suite:e2e:ms_per_test"]), ci_timing.RECORD_RUNS)
 
     def test_a_run_with_a_missing_shard_record_is_not_judged_by_its_suite(self):
         self._week(0, work=300)

@@ -460,6 +460,7 @@ jobs:
           github.event_name == 'workflow_dispatch' &&
           !inputs.profile && !inputs.route_fastpath &&
           !inputs.module_affinity && !inputs.resource_metrics &&
+          inputs.local_jobs == 'policy' &&
           needs.e2e-plan.outputs.benchmark_shards == '' &&
           needs.e2e-plan.outputs.mode == 'full' &&
           steps.tests.outcome == 'success'

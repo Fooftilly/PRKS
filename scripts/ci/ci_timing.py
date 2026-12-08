@@ -209,6 +209,8 @@ class RunTiming:
     records: tuple[dict[str, Any], ...] = ()
     scope: str = ""
     defaults: bool = True
+    #: Every test job's records were read; without them the run's suites are unknown, not empty.
+    records_read: bool = False
 
 
 def default_options(workflow: str, jobs: Sequence[Mapping[str, Any]]) -> bool:
@@ -249,7 +251,7 @@ def run_timing(workflow: str, run: Mapping[str, Any], jobs: Sequence[Mapping[str
 
 def with_records(timing: RunTiming, records: Sequence[dict[str, Any]]) -> RunTiming:
     """Attach the run's records; only a complete set, read from every test job, is attached."""
-    return RunTiming(**{**timing.__dict__, "records": tuple(records)})
+    return RunTiming(**{**timing.__dict__, "records": tuple(records), "records_read": True})
 
 
 def experimental(timing: RunTiming) -> bool:
@@ -348,16 +350,23 @@ def suites_of(timing: RunTiming) -> Suites:
     return tuple(sorted({suite_name(record) for record in timing.records}))
 
 
+def suites_match(timing: RunTiming, suites: Mapping[str, Suites]) -> bool:
+    """A run whose records were read must show the reference's suites and worker counts.
+
+    A run without read records has unknown suites: its widths and default-options
+    evidence verify its configuration, and it gives no suite samples. A reference
+    without suites has none to match.
+    """
+    expected = suites.get(timing.workflow) or ()
+    return not timing.records_read or not expected or suites_of(timing) == expected
+
+
 def comparable(timings: Iterable[RunTiming], widths: Mapping[str, Widths],
                suites: Mapping[str, Suites] | None = None) -> list[RunTiming]:
-    """The candidates measured with the reference's shard widths; a workflow without widths has none.
-
-    With ``suites``, a run must also show the reference's suites and worker counts in
-    its records. A run without records shows none, so it never matches a reference that has them.
-    """
+    """The candidates measured with the reference's shard widths and, with ``suites``, its suites."""
     return [timing for timing in candidates(timings)
             if timing.workflow in widths and shard_widths(timing) == widths[timing.workflow]
-            and (suites is None or (timing.workflow in suites and suites_of(timing) == suites[timing.workflow]))]
+            and (suites is None or suites_match(timing, suites))]
 
 
 def usual_widths(timings: Iterable[RunTiming]) -> dict[str, Widths]:
@@ -374,9 +383,11 @@ def usual_widths(timings: Iterable[RunTiming]) -> dict[str, Widths]:
 
 
 def usual_suites(timings: Iterable[RunTiming]) -> dict[str, Suites]:
-    """Each workflow's most common suites (none for a workflow without records); a tie leaves the workflow out."""
+    """Each workflow's most common suites among runs whose records were read; a tie leaves the workflow out."""
     counts: dict[str, Counter[Suites]] = {}
     for timing in timings:
+        if not timing.records_read:
+            continue
         counts.setdefault(timing.workflow, Counter())[suites_of(timing)] += 1
     found: dict[str, Suites] = {}
     for workflow, seen in counts.items():
@@ -499,6 +510,8 @@ class State:
     counts: dict[str, int]
     #: Scopes whose accepted reference changed: their history and findings start over.
     superseded: tuple[str, ...] = ()
+    #: The fingerprints of the references the state was measured against.
+    refs: dict[str, str] = field(default_factory=dict)
 
 
 def read_state(data: Any, period: str = "", refs: Mapping[str, str] | None = None) -> State:
@@ -531,15 +544,22 @@ def read_state(data: Any, period: str = "", refs: Mapping[str, str] | None = Non
         superseded = tuple(sorted(stale))
         history = {metric: values for metric, values in history.items() if scope_of(metric) not in stale}
         counts = {metric: count for metric, count in counts.items() if scope_of(metric) not in stale}
-    return State(history, counts, superseded)
+    return State(history, counts, superseded, stored_refs)
 
 
 def next_state(history: Mapping[str, Sequence[float | None]], current: Mapping[str, perf_signal.Stat],
                counts: Mapping[str, int], assessments: Mapping[str, perf_signal.Assessment] | None = None,
                *, period: str = "", before: Mapping[str, int] | None = None,
-               notified: Iterable[str] = (), refs: Mapping[str, str] | None = None) -> dict[str, Any]:
-    """The state for the next report. A metric whose week was not eligible gets a gap, never a point."""
+               notified: Iterable[str] = (), refs: Mapping[str, str] | None = None,
+               unjudged: bool = False) -> dict[str, Any]:
+    """The state for the next report. A metric whose week was not eligible gets a gap, never a point.
+
+    An ``unjudged`` week (no reference to judge against) gives every kept metric a gap.
+    """
     merged: dict[str, list[float | None]] = {metric: list(values) for metric, values in history.items()}
+    if unjudged:
+        for values in merged.values():
+            values.append(None)
     for metric in sorted(set(current) | set(assessments or {})):
         verdict = (assessments or {}).get(metric)
         usable = metric in current and (verdict is None or verdict.status in _ELIGIBLE)

@@ -1287,13 +1287,15 @@ def perf_part(costs: list[WorkflowCost], previous: dict[str, Any] | None,
     """
     weeks = [cost.timing for cost in costs if cost.timing is not None]
     stored = (previous or {}).get("perf")
-    refs = ci_timing.fingerprints(reference, reference_meta)
+    # An unavailable reference replaces nothing: its scopes keep their fingerprints and findings.
+    available = bool(reference)
+    refs = ci_timing.fingerprints(reference, reference_meta) if available else None
     state = ci_timing.read_state(stored, period, refs)
     history, before = state.history, state.counts
     repeat = bool(period) and isinstance(stored, dict) and stored.get("p") == period
     notified = {str(metric) for metric in stored.get("n") or ()
                 if ci_timing.scope_of(str(metric)) not in state.superseded} if repeat and isinstance(stored, dict) else set()
-    samples = ci_timing.collect(timed for week in weeks for timed in week.judged)
+    samples = ci_timing.collect(timed for week in weeks for timed in week.judged) if available else {}
     verdicts = ci_timing.assess_week(samples, reference, history)
     counts, findings = perf_signal.advance(before, verdicts.assessments)
     attempts = [attempt for cost in costs for attempt in cost.review]
@@ -1304,6 +1306,9 @@ def perf_part(costs: list[WorkflowCost], previous: dict[str, Any] | None,
                              sum(cost.review_runs for cost in costs), escapes)
     if period:
         lines.insert(4, f"Judged week: {period} (master runs created Monday to Sunday, UTC).")
+    if not available:
+        lines += ["", f"No reference to judge against ({reference_meta.get('note') or 'empty reference'}): "
+                  "no verdicts this week. Earlier findings are kept, unverified."]
     if state.superseded:
         lines += ["", "New accepted reference for " + ", ".join(f"`{scope}`" for scope in state.superseded)
                   + ": their history and findings start over. Earlier findings there are unverified, not resolved."]
@@ -1320,8 +1325,9 @@ def perf_part(costs: list[WorkflowCost], previous: dict[str, Any] | None,
                 f"band {'-' if finding.assessment.band is None else f'±{finding.assessment.band:.0%}'} |")
                for finding in fresh]
     return PerfPart(lines, ci_timing.next_state(history, verdicts.current, counts, verdicts.assessments,
-                                                period=period, before=before, refs=refs,
-                                                notified=notified | {finding.metric for finding in fresh}), notices)
+                                                period=period, before=before, refs=state.refs if refs is None else refs,
+                                                notified=notified | {finding.metric for finding in fresh},
+                                                unjudged=not available), notices)
 
 
 def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: dict[str, Any] | None,
