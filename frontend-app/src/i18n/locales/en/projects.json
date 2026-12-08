@@ -158,6 +158,7 @@
     "note": "You typed this text and did not save it. Continue editing to put it back in its form.",
     "noEditor": "You typed this text and did not save it. Its item is not on this page or its form is open. Copy the text before you discard it.",
     "earlierLibrary": "You typed this text before the Library was restored. Copy the text before you discard it.",
+    "tailMissing": "Your last edit is not in this text. PRKS could not keep it. Copy the text before you discard it.",
     "resume": "Continue editing"
   },
   "refused": {

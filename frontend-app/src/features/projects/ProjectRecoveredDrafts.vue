@@ -21,6 +21,7 @@ function heading(draft: RecoveredDraft): string {
 }
 
 function note(draft: RecoveredDraft): string {
+  if (draft.tailMissing) return t('projects.recovered.tailMissing')
   if (draft.reviewOnly) return t('projects.recovered.earlierLibrary')
   return editing?.canResume(draft) ? t('projects.recovered.note') : t('projects.recovered.noEditor')
 }

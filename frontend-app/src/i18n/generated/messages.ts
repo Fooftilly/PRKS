@@ -1697,6 +1697,7 @@ export interface MessageParams {
   'projects.recovered.noEditor': never
   'projects.recovered.note': never
   'projects.recovered.resume': never
+  'projects.recovered.tailMissing': never
   'projects.recovered.title': never
   'projects.references.title': never
   'projects.refused.apply': never

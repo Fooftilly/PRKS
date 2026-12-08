@@ -29,8 +29,10 @@ export interface DraftText {
 export interface RecoveredDraft extends DraftText {
   draftId: string
   updatedAt: number
-  /** Typed against an earlier Library: read and copy only. */
+  /** Read and copy only: typed against an earlier Library, or its last edit is missing. */
   reviewOnly: boolean
+  /** The stored text is older than the last edit, which was too large to keep. */
+  tailMissing: boolean
   source: DraftRecord
 }
 
@@ -169,7 +171,7 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
         await runtime.scanEmergency()
         const found: RecoveredDraft[] = []
         for (const record of await runtime.store.listByEntity(KIND, projectId)) {
-          if (record.status !== 'active' || !isAdoptable(await runtime.classify(record))) continue
+          if (record.status === 'discarded' || !isAdoptable(await runtime.classify(record))) continue
           const row = await runtime.store.getBody(record.draftId)
           const text = row && row.generation === record.generation ? parseDraftText(row.body) : null
           if (!text) continue
@@ -177,7 +179,8 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
             ...text,
             draftId: record.draftId,
             updatedAt: record.updatedAt,
-            reviewOnly: isEarlierLibrary(record.base, runtime.epoch),
+            tailMissing: record.status === 'tail-missing',
+            reviewOnly: record.status === 'tail-missing' || isEarlierLibrary(record.base, runtime.epoch),
             source: record,
           })
         }

@@ -397,6 +397,106 @@ describe('Research Project editor drafts', () => {
     drafts.close()
   })
 
+  it('keeps a recovered draft for copy while the removal of its link is being queued and after it', async () => {
+    const first = await openDetail()
+    const link = first.el.querySelector('[data-prks-project-link="RL-1"]') as HTMLElement
+    ;(link.querySelector('button') as HTMLButtonElement).click()
+    await flush()
+    type(link.querySelector('textarea[id$="-note"]'), 'Check the autograph')
+    await flush()
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    startPage()
+    const { el, queue } = await openDetail(() => detail(5))
+    await recoveredDraft(el)
+    const store = window.prksSync!.store as unknown as { deleteProjectRecord: (...args: unknown[]) => Promise<unknown> }
+    const write = store.deleteProjectRecord
+    let release: () => void = () => {}
+    store.deleteProjectRecord = (...args) => new Promise<void>((resolve) => (release = resolve)).then(() => write(...args))
+    ;(el.querySelector('[data-prks-project-link="RL-1"] [data-prks-role=project-link-remove]') as HTMLButtonElement).click()
+    await flush()
+    const during = await recoveredDraft(el)
+    expect(during.querySelector('[data-prks-role=project-recovered-resume]')).toBeNull()
+    expect(during.querySelector('[data-prks-role=project-recovered-copy]')).not.toBeNull()
+
+    release()
+    await flush()
+    await settle()
+    await flush()
+    expect(queue.last('DELETE_PROJECT_LINK').entity_id).toBe('RL-1')
+    expect(el.querySelector('[data-prks-project-link="RL-1"]')).toBeNull()
+    const after = await recoveredDraft(el)
+    expect(after.textContent).toContain('Check the autograph')
+    expect(after.querySelector('[data-prks-role=project-recovered-resume]')).toBeNull()
+    expect(await stored()).toHaveLength(1)
+  })
+
+  it('offers no Continue editing for a link draft while the deletion of its question is being queued', async () => {
+    const first = await openDetail()
+    const link = first.el.querySelector('[data-prks-project-link="RL-1"]') as HTMLElement
+    ;(link.querySelector('button') as HTMLButtonElement).click()
+    await flush()
+    type(link.querySelector('textarea[id$="-note"]'), 'Check the autograph')
+    await flush()
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    startPage()
+    window.prksConfirmDestructive = vi.fn(async () => true)
+    const { el } = await openDetail(() => detail(5))
+    await recoveredDraft(el)
+    const store = window.prksSync!.store as unknown as { deleteProjectRecord: (...args: unknown[]) => Promise<unknown> }
+    const write = store.deleteProjectRecord
+    let release: () => void = () => {}
+    store.deleteProjectRecord = (...args) => new Promise<void>((resolve) => (release = resolve)).then(() => write(...args))
+    const question = el.querySelector('[data-prks-project-question="RQ-2"]') as HTMLElement
+    ;(question.querySelector('[data-prks-role=project-question-delete]') as HTMLButtonElement).click()
+    await flush()
+    await flush()
+    expect((await recoveredDraft(el)).querySelector('[data-prks-role=project-recovered-resume]')).toBeNull()
+
+    release()
+    await flush()
+    await settle()
+    await flush()
+    const after = await recoveredDraft(el)
+    expect(after.textContent).toContain('Check the autograph')
+    expect(after.querySelector('[data-prks-role=project-recovered-resume]')).toBeNull()
+  })
+
+  it('lists the older text for copy and discard when the last edit was too large to keep', async () => {
+    const first = await openDetail()
+    await typePurpose(first.el, 'Typed before the long edit')
+    expect(await stored()).toHaveLength(1)
+    const [record] = await page!.rt.store.listByEntity('project-record', 'RP-1')
+    endPage()
+
+    startPage()
+    const merged = await page!.rt.store.applyEmergencyEntry({ pageInstanceId: record!.owner.pageInstanceId } as never, {
+      draftId: record!.draftId,
+      kind: 'project-record',
+      entityType: 'project',
+      entityId: 'RP-1',
+      generation: record!.generation + 1,
+      committedGeneration: record!.generation,
+      body: null,
+    })
+    expect(merged).toBe('tail-missing')
+    window.prksConfirmDestructive = vi.fn(async () => true)
+    const { el } = await openDetail()
+    const draft = await recoveredDraft(el)
+    expect(draft.textContent).toContain('Typed before the long edit')
+    expect(draft.textContent).toContain('Your last edit is not in this text.')
+    expect(draft.querySelector('[data-prks-role=project-recovered-resume]')).toBeNull()
+    expect(draft.querySelector('[data-prks-role=project-recovered-copy]')).not.toBeNull()
+    ;(draft.querySelector('[data-prks-role=project-recovered-discard]') as HTMLButtonElement).click()
+    await flush()
+    await settle()
+    expect(el.querySelector('[data-prks-recovered-draft]')).toBeNull()
+    expect((await page!.rt.store.listByEntity('project-record', 'RP-1')).filter((r) => r.status !== 'discarded')).toEqual([])
+  })
+
   it('offers copy and discard only for a draft whose question is gone', async () => {
     const first = await openDetail()
     const question = first.el.querySelector('[data-prks-project-question]') as HTMLElement

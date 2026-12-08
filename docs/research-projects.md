@@ -149,7 +149,10 @@ device's queued operation) or on a later revision (an acknowledged write). A
 copy of the Project older than the draft does not drop it. The comparison
 uses the value the durable queue would store (`projectFieldReading`), not
 another whitespace rule. Text typed before a Library restore is shown for
-copying only and is never dropped as saved.
+copying only and is never dropped as saved. The same applies to a draft
+whose last edit was too large for the emergency copy: the page shows the
+older stored text and says that the last edit is missing. An editor does not
+open on a draft while the deletion of its record is being queued.
 
 ## Backup and restore
 

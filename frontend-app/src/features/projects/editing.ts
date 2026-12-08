@@ -111,6 +111,8 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
   const drafts = projectDrafts(projectId, intents.paneId)
   /** Recovered text waiting for its editor to mount. */
   const resuming = shallowReactive(new Map<string, Record<string, string>>())
+  /** Editor keys of records whose removal is being queued: their recovered text stays for copy. */
+  const removing = shallowReactive(new Set<string>())
   void drafts.load()
   // Editors register from their own setup; their guard watchers must outlive that component.
   const scope = effectScope(true)
@@ -138,6 +140,16 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
     }
     const links = project.links.filter((link) => link.question_id && ids.has(link.question_id))
     return [...[...ids].map((id) => `question:${id}`), ...links.map((link) => `link:${link.id}`)]
+  }
+
+  async function whileRemoving<T>(keys: readonly string[], write: () => Promise<T>): Promise<T> {
+    const added = keys.filter((key) => !removing.has(key))
+    added.forEach((key) => removing.add(key))
+    try {
+      return await write()
+    } finally {
+      added.forEach((key) => removing.delete(key))
+    }
   }
 
   function editedRecordIn(project: ProjectDetail, key: string): boolean {
@@ -294,9 +306,11 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
       const project: ProjectDetail | null = current()
       if (!confirmed || !project) return null
       const confirmedLoss = deletedWith(project, question.id)
-      const outcome = await run(
-        (store) => store.deleteProjectRecord('question', project.id, question.id, question.statement),
-        t('projects.error.delete'),
+      const outcome = await whileRemoving(confirmedLoss, () =>
+        run(
+          (store) => store.deleteProjectRecord('question', project.id, question.id, question.statement),
+          t('projects.error.delete'),
+        ),
       )
       const after: ProjectDetail | null = current()
       // The researcher confirmed losing these drafts.
@@ -353,9 +367,11 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
 
     removeLink(link) {
       const projectId = current().id
-      return run(
-        (store) => store.deleteProjectRecord('link', projectId, link.id, linkLabel(link)),
-        t('projects.error.delete'),
+      return whileRemoving([`link:${link.id}`], () =>
+        run(
+          (store) => store.deleteProjectRecord('link', projectId, link.id, linkLabel(link)),
+          t('projects.error.delete'),
+        ),
       )
     },
 
@@ -431,13 +447,19 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
 
     canResume(draft) {
       const key = `${draft.record.kind}:${draft.record.id}`
-      return !draft.reviewOnly && present(draft.record) && !resuming.has(key) && !editors.get(key)?.state.open
+      return (
+        !draft.reviewOnly &&
+        present(draft.record) &&
+        !removing.has(key) &&
+        !resuming.has(key) &&
+        !editors.get(key)?.state.open
+      )
     },
 
     async resumeDraft(draft) {
       const key = `${draft.record.kind}:${draft.record.id}`
-      // A read during the adoption may have removed the record or opened its editor.
-      const usable = () => present(draft.record) && !editors.get(key)?.state.open
+      // A read during the adoption may have removed the record or opened its editor, and a removal may have started.
+      const usable = () => present(draft.record) && !removing.has(key) && !editors.get(key)?.state.open
       if (!this.canResume(draft) || !(await drafts.take(key, draft, usable))) return
       const tracked = editors.get(key)
       if (tracked) tracked.resume(draft.changes)
