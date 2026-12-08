@@ -494,6 +494,10 @@ def require_chromium():
 # within a worker; PRKS_E2E_PORT_BASE closes it across workers.
 _CLAIMED_PORTS: set[int] = set()
 
+# Prefix of the lines a worker log carries for a server that exited on its own;
+# tests/e2e/run.py prints them with the worker's failures.
+SERVER_EXIT_MARKER = "[e2e-server-exit] "
+
 PORT_ATTEMPTS = 40
 SERVER_START_ATTEMPTS = 4
 
@@ -1375,9 +1379,19 @@ class AppServer:
             _read_file(self._stderr_path),
         )
 
+    def _report_early_exit(self):
+        """Print why the process already exited, before its logs are deleted."""
+        code = self.proc.poll() if self.proc is not None else None
+        if code is None:
+            return
+        lines = ["%s (pid %s) exited with %s before it was stopped; stderr:" % (self.origin, self.proc.pid, code)]
+        lines += _read_file(self._stderr_path)[-4000:].splitlines()
+        print("\n".join(SERVER_EXIT_MARKER + line for line in lines), file=sys.stderr, flush=True)
+
     def stop(self):
         """Stop the server, drop its database and delete its storage, then return."""
         started = time.perf_counter()
+        self._report_early_exit()
         try:
             with profile_e2e_phase("server_stop_process"):
                 self._finish_stop(drop=False)
@@ -1405,6 +1419,7 @@ class AppServer:
         drains it, naming the test it belonged to.
         """
         started = time.perf_counter()
+        self._report_early_exit()
         try:
             previous_failure = None
             try:

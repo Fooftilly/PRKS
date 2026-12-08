@@ -44,6 +44,7 @@ from tests.e2e.harness import (
     e2e_heartbeat,
     finish_test_profile,
     get_e2e_heartbeat,
+    SERVER_EXIT_MARKER,
     python_for_subprocess,
     set_heartbeat_file,
     start_test_profile,
@@ -1704,7 +1705,17 @@ def _print_worker_failure(worker, jobs, report):
         print(detail, file=sys.stderr)
     else:
         print(report.get("output") or _tail(worker["log_file"]), file=sys.stderr)
+    for line in _server_exit_lines(worker["log_file"]):
+        print(line, file=sys.stderr)
     sys.stderr.flush()
+
+
+def _server_exit_lines(log_file) -> list[str]:
+    try:
+        with open(log_file, encoding="utf-8", errors="replace") as handle:
+            return [line.rstrip("\n") for line in handle if line.startswith(SERVER_EXIT_MARKER)]
+    except OSError:
+        return []
 
 
 def _profile_infrastructure_total(phases: dict) -> float:

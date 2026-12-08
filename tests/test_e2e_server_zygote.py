@@ -137,3 +137,35 @@ class ServerZygoteTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EarlyExitReportTests(unittest.TestCase):
+    def test_a_server_that_exited_on_its_own_reaches_the_worker_failure_output(self):
+        import contextlib
+        import io
+
+        from tests.e2e import harness, run
+
+        class Exited:
+            pid = 42
+
+            def poll(self):
+                return 3
+
+        server = harness.AppServer.__new__(harness.AppServer)
+        server.proc = Exited()
+        server.origin = "http://127.0.0.1:1"
+        with tempfile.TemporaryDirectory() as folder:
+            server._stderr_path = os.path.join(folder, "server.stderr")
+            Path(server._stderr_path).write_text("Traceback: boom\n", encoding="utf-8")
+            log = os.path.join(folder, "worker.log")
+            with open(log, "w", encoding="utf-8") as handle, contextlib.redirect_stderr(handle):
+                print("unrelated worker output", file=sys.stderr)
+                server._report_early_exit()
+                server.proc = None
+                server._report_early_exit()
+            lines = run._server_exit_lines(log)
+        self.assertEqual(lines, [
+            "[e2e-server-exit] http://127.0.0.1:1 (pid 42) exited with 3 before it was stopped; stderr:",
+            "[e2e-server-exit] Traceback: boom",
+        ])
