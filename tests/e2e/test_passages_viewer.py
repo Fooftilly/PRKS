@@ -143,6 +143,35 @@ class PassageViewerTests(unittest.TestCase):
         page.get_by_text("PRKS has not read this file yet.").wait_for()
         self.assertEqual(page.evaluate("(" + _WAITING + ")()"), 0)
 
+    def test_a_highlight_is_saved_as_a_passage_that_names_it(self):
+        server, page, _context = self.start()
+        work_id = server.ids["work_a"]
+        page.locator('[data-prks-role="pdf-viewer"] .prks-pdf-toolbar [aria-label="Pointer"]').click()
+        geo = _pdf_selection_geometry(page)
+        page.mouse.move(geo["sx"], geo["sy"])
+        page.mouse.down()
+        page.mouse.move(geo["ex"], geo["ey"], steps=12)
+        page.mouse.up()
+        mark = page.locator(".prks-pdf-selection-popup [aria-label='Highlight']")
+        mark.wait_for(state="visible", timeout=8000)
+        mark.click()
+
+        popup = page.locator('[data-prks-role="pdf-annotation-popup"]')
+        popup.wait_for(state="visible", timeout=8000)
+        annotation_id = popup.get_attribute("data-prks-annotation-id")
+        popup.locator('[data-prks-role="pdf-annotation-popup-passage"]').click()
+
+        row = page.locator(_ROW)
+        row.wait_for()
+        self.settled(page)
+        stored = page.evaluate(_SERVER_ROWS, work_id)
+        self.assertEqual(len(stored), 1)
+        self.assertEqual(stored[0]["annotation_id"], annotation_id)
+        self.assertEqual(stored[0]["capture_method"], "pdf_text")
+        self.assertTrue(stored[0]["quote"].strip())
+        self.assertIn(stored[0]["quote"].split()[0], row.locator("blockquote").inner_text())
+        self.assertTrue(popup.is_visible(), "saving a Passage keeps the comment popup")
+
     def test_a_passage_keeps_its_captured_label_and_names_the_label_the_page_shows_now(self):
         server, page, _context = self.start()
         work_id = server.ids["work_a"]

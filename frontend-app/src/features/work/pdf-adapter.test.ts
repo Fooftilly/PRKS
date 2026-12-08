@@ -22,6 +22,7 @@ import {
   readWorkPdfAnnotationDrawer,
   readWorkPdfAnnotationPopup,
   readWorkPdfSearch,
+  intentQuoteWorkPdfAnnotationPopup,
   workPdfLeaveNeedsConfirm,
   type WorkPdfOwner,
   type WorkPdfRuntime,
@@ -570,5 +571,35 @@ describe('work PDF adapter', () => {
     await nextTick()
     expect(row()?.getAttribute('data-selected')).toBe('false')
     resetWorkPdfAnnotationDrawerForTests()
+  })
+})
+
+describe('Passage from the annotation popup', () => {
+  const host = window as unknown as { savePdfAnnotationAsPassage?: unknown }
+  const ticket = { generation: 4, annId: 'ann-a', epoch: 2 }
+
+  function owner(still: boolean): WorkPdfOwner {
+    const runtime = { annotationPopupStill: () => still } as unknown as WorkPdfRuntime
+    return { tabId: 'quote', generation: 4, isCurrent: (generation: number) => generation === 4, getResource: () => runtime } as unknown as WorkPdfOwner
+  }
+
+  afterEach(() => {
+    delete host.savePdfAnnotationAsPassage
+  })
+
+  it('hands the popup ticket to the classic writer', () => {
+    const calls: unknown[][] = []
+    host.savePdfAnnotationAsPassage = (...args: unknown[]) => calls.push(args)
+    const ctx = owner(true)
+    expect(intentQuoteWorkPdfAnnotationPopup(ctx, ticket)).toBe(true)
+    expect(calls).toEqual([[ctx, ticket]])
+  })
+
+  it('does nothing for a popup that is gone or another generation', () => {
+    const calls: unknown[][] = []
+    host.savePdfAnnotationAsPassage = (...args: unknown[]) => calls.push(args)
+    expect(intentQuoteWorkPdfAnnotationPopup(owner(false), ticket)).toBe(false)
+    expect(intentQuoteWorkPdfAnnotationPopup(owner(true), { ...ticket, generation: 3 })).toBe(false)
+    expect(calls).toEqual([])
   })
 })

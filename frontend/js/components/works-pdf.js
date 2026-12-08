@@ -4295,28 +4295,62 @@ function prksReadPdfPassageSource(filePath, runtime, sameBytes) {
     }).catch(function () {});
 }
 
+/**
+ * Saves text of the file the viewer shows as a Passage. `selection` holds the
+ * text and its rectangles. `annotationId` names the annotation that marks it.
+ */
+function prksSavePdfPassage(workId, runtime, selection, annotationId) {
+    const refuse = function (message) {
+        void prksAlertDialog({ title: prksI18n.t('passages.capture.failed'), message: message });
+    };
+    const held = runtime.passageSource;
+    const source = held && Array.isArray(runtime.pageLabels)
+        ? Object.assign({}, held, { page_labels: runtime.pageLabels }) : held;
+    const capture = window.prksPassageCaptureFromSelection(String(workId), source, selection, annotationId);
+    if (!capture) {
+        refuse(prksI18n.t(held ? 'passages.capture.nothing' : 'passages.capture.noDocument'));
+        if (!held) prksReadPdfPassageSource(runtime.filePath, runtime);
+        return;
+    }
+    window.prksCreatePassageDurably(capture).catch(function (err) {
+        refuse((err && err.message) || '');
+    });
+}
+
 /** Saves the reader's text selection as a Passage of the file the viewer shows. */
 function prksPdfPassageCaptureRequest(ctx, work, runtime, generation) {
     return function (selection) {
         if (!runtime || runtime._destroyed || runtime.mode !== 'work') return;
         if (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation)) return;
-        const refuse = function (message) {
-            void prksAlertDialog({ title: prksI18n.t('passages.capture.failed'), message: message });
-        };
-        const held = runtime.passageSource;
-        const source = held && Array.isArray(runtime.pageLabels)
-            ? Object.assign({}, held, { page_labels: runtime.pageLabels }) : held;
-        const capture = window.prksPassageCaptureFromSelection(String(work.id), source, selection);
-        if (!capture) {
-            refuse(prksI18n.t(held ? 'passages.capture.nothing' : 'passages.capture.noDocument'));
-            if (!held) prksReadPdfPassageSource(runtime.filePath || work.file_path, runtime);
-            return;
-        }
-        window.prksCreatePassageDurably(capture).catch(function (err) {
-            refuse((err && err.message) || '');
-        });
+        prksSavePdfPassage(work.id, runtime, selection);
     };
 }
+
+/** Saves the text under the annotation of the comment popup as a Passage that names the annotation. */
+window.savePdfAnnotationAsPassage = async function (ctx, captured) {
+    const owner = prksPdfOwnerOrFocused(ctx);
+    const pdf = prksPdfRuntime(owner);
+    if (!pdf || pdf._destroyed || pdf.mode !== 'work' || typeof pdf.captureAnnotationPopupTicket !== 'function') return;
+    const ticket = pdf.captureAnnotationPopupTicket(captured);
+    const viewer = pdf.viewer;
+    if (!ticket || !ticket.annId || !viewer || typeof viewer.readTextUnder !== 'function') return;
+    const found = (viewer.getAnnotations() || []).find(function (item) {
+        return item && String(item.id) === String(ticket.annId);
+    });
+    const rects = window.prksPassageRectsOfAnnotation(found && found.raw);
+    const pageIndex = found ? Number(found.pageIndex) : NaN;
+    let text = [];
+    if (rects.length && Number.isSafeInteger(pageIndex)) {
+        try {
+            text = await viewer.readTextUnder(pageIndex, rects);
+        } catch (_e) {
+            text = [];
+        }
+    }
+    if ((owner && owner.destroyed) || pdf._destroyed || pdf.viewer !== viewer) return;
+    if (!prksAnnotationPopupGenerationCurrent(owner, ticket)) return;
+    prksSavePdfPassage(pdf.workId, pdf, { text: text, pages: [{ pageIndex: pageIndex, rects: rects }] }, ticket.annId);
+};
 
 /** Shows a page of one file of the Work in the pane that owns it. False when that pane does not show the file. */
 window.prksShowWorkPdfPage = function (tabId, generation, workId, assetId, pageIndex) {

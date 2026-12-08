@@ -362,6 +362,7 @@ type AnnotationPopupWindow = PdfWindow & {
     options: { annId: string; generation: number; reason: string },
   ) => void
   deletePdfAnnotationFromEditor?: (ctx: WorkPdfOwner, captured: WorkPdfAnnotationPopupCapture) => void
+  savePdfAnnotationAsPassage?: (ctx: WorkPdfOwner, captured: WorkPdfAnnotationPopupCapture) => void
 }
 
 export function intentSaveWorkPdfAnnotationComment(
@@ -395,6 +396,18 @@ export function intentDeleteWorkPdfAnnotationPopup(
   const remove = (globalThis as AnnotationPopupWindow).deletePdfAnnotationFromEditor
   if (typeof remove !== 'function') return false
   void remove(ctx, captured)
+  return true
+}
+
+/** Saves the text under the popup's annotation as a Passage. The popup stays open. */
+export function intentQuoteWorkPdfAnnotationPopup(
+  ctx: WorkPdfOwner | null | undefined,
+  captured: WorkPdfAnnotationPopupCapture | null | undefined,
+): boolean {
+  if (!ctx || !popupRuntime(ctx, captured) || !captured) return false
+  const quote = (globalThis as AnnotationPopupWindow).savePdfAnnotationAsPassage
+  if (typeof quote !== 'function') return false
+  void quote(ctx, captured)
   return true
 }
 

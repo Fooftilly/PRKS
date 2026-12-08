@@ -49,8 +49,21 @@ class PdfViewerPassageTests(unittest.TestCase):
         capture = source[source.index("function prksPdfPassageCaptureRequest("):]
         capture = capture[: capture.index("\n}\n")]
         self.assertIn("runtime.mode !== 'work'", capture)
-        self.assertIn("window.prksCreatePassageDurably(capture)", capture)
-        self.assertNotIn("prksRequest(", capture)
+        self.assertIn("prksSavePdfPassage(work.id, runtime, selection);", capture)
+        save = source[source.index("function prksSavePdfPassage("):]
+        save = save[: save.index("\n}\n")]
+        self.assertIn("window.prksCreatePassageDurably(capture)", save)
+        self.assertNotIn("prksRequest(", save)
+
+    def test_an_annotation_is_quoted_through_the_same_writer_and_named(self):
+        source = WORKS_PDF.read_text(encoding="utf-8")
+        quote = source[source.index("window.savePdfAnnotationAsPassage = async function"):]
+        quote = quote[: quote.index("\n};\n")]
+        self.assertIn("pdf.mode !== 'work'", quote)
+        self.assertIn("pdf.viewer !== viewer", quote)
+        self.assertIn("prksAnnotationPopupGenerationCurrent(owner, ticket)", quote)
+        self.assertIn("}, ticket.annId);", quote)
+        self.assertNotIn("prksRequest(", quote)
 
 
 if __name__ == "__main__":

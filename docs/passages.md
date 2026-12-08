@@ -159,6 +159,12 @@ serves the bytes that hold that document. The reader MUST use the answer only
 when it shows those bytes. A capture made on a file that PRKS never read, or
 on bytes that the answer does not describe, is refused with a message.
 
+The comment popup of a highlight or another text markup has **Save as
+Passage** too. The quote is the text of the page under the rectangles of the
+annotation (`readTextUnder` of the viewer), the geometry is those rectangles,
+and `annotation_id` names the annotation. The popup stays open. An annotation
+that PRKS has not sent yet is sent before the capture.
+
 The Work panel lists the Work's Passages under **Passages**: the title, the
 quote, the captured page label with the PDF position, and whether the text is
 a transcription, the file was replaced, or the capture waits for the server.

@@ -143,3 +143,33 @@ describe('annotation popup escape', () => {
     expect(wrapperB.find('[data-prks-role="pdf-annotation-popup"]').exists()).toBe(true)
   })
 })
+
+describe('annotation popup Passage action', () => {
+  it('asks the host to save the marked text as a Passage, with the ticket of this popup', async () => {
+    const asked: unknown[] = []
+    const wrapper = mount(WorkPdfAnnotationPopup, {
+      props: {
+        state, tabId: 'tab-a', anchor: () => null, boundary: () => null,
+        onSave: () => {}, onClose: () => {}, onDelete: () => {},
+        onPassage: (ticket: unknown) => asked.push(ticket),
+      },
+    })
+    await flushPromises()
+    await wrapper.get('[data-prks-role="pdf-annotation-popup-passage"]').trigger('click')
+    expect(asked).toEqual([{ generation: 1, annId: 'A', epoch: 1 }])
+    expect(wrapper.get('[data-prks-role="pdf-annotation-popup-passage"]').text()).toBe('Save as Passage')
+    wrapper.unmount()
+  })
+
+  it('has no Passage action when the host cannot save Passages', async () => {
+    const wrapper = mount(WorkPdfAnnotationPopup, {
+      props: {
+        state, tabId: 'tab-a', anchor: () => null, boundary: () => null,
+        onSave: () => {}, onClose: () => {}, onDelete: () => {},
+      },
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-prks-role="pdf-annotation-popup-passage"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})

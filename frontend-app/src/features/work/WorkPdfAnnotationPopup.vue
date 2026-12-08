@@ -30,6 +30,8 @@ const props = defineProps<{
   onSave: (text: string, ticket: { generation: number; annId: string; epoch: number }) => void
   onClose: (ticket: { generation: number; annId: string; epoch: number }) => void
   onDelete: (ticket: { generation: number; annId: string; epoch: number }) => void
+  /** Saves the text the annotation marks as a Passage. Absent when the host cannot save Passages. */
+  onPassage?: (ticket: { generation: number; annId: string; epoch: number }) => void
 }>()
 
 const draft = ref('')
@@ -229,6 +231,7 @@ onBeforeUnmount(() => {
     </label>
     <div class="pdf-annotation-popup__actions">
       <PrksButton @click="onClose(ticket())">{{ t('common.action.cancel') }}</PrksButton>
+      <PrksButton v-if="onPassage" data-prks-role="pdf-annotation-popup-passage" @click="onPassage(ticket())">{{ t('passages.capture.action') }}</PrksButton>
       <PrksButton v-if="state.deletable" variant="danger" @click="onDelete(ticket())">{{ t('work.annotations.deleteAnnotation') }}</PrksButton>
       <PrksButton variant="primary" @click="onSave(draft, ticket())">{{ t('work.annotations.saveComment') }}</PrksButton>
     </div>
