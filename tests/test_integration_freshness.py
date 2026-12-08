@@ -381,6 +381,42 @@ class CheckTests(GitRepoCase):
         fresh.check(client, self.repo, None, "")
         self.assertEqual([body["state"] for _, body in client.statuses], ["error", "success"])
 
+    def test_master_moving_during_the_sweep_rejudges_heads_skipped_as_unchanged(self):
+        prs = {7: self._pr(self.t1), 8: self._pr(self.t1, 8)}
+        files = {7: [{"filename": "backend/jobs/worker.py"}], 8: [{"filename": "backend/api/folders.py"}]}
+        client = FakeClient([self.t1], prs, files, {"backend/api/folders.py": "import json\n"})
+        fresh.check(client, self.repo, None, "")
+        self.assertEqual([body["state"] for _, body in client.statuses], ["success", "success"])
+        self._write("backend/jobs/worker.py", "y = 2\n")
+        t2 = self._commit()
+        client.statuses.clear()
+        # The sweep reads t1 and skips both; master then moves to t2.
+        client.tips = [self.t1, t2]
+        fresh.check(client, self.repo, None, "")
+        self.assertEqual([(path[-1], body["state"]) for path, body in client.statuses],
+                         [("7", "failure"), ("8", "success")])
+        self.assertIn(f"..{t2[:7]}/", client.statuses[0][1]["description"])
+
+    def test_a_skipped_head_that_master_never_confirms_is_an_error(self):
+        client = FakeClient([self.t1], {7: self._pr(self.t1)}, {7: []})
+        fresh.check(client, self.repo, None, "")
+        client.statuses.clear()
+        client.tips = [self.t1, "a" * 40]
+        with mock.patch.object(fresh, "SWEEPS", 1):
+            fresh.check(client, self.repo, None, "")
+        self.assertEqual([body["state"] for _, body in client.statuses], ["error"])
+
+    def test_a_failed_tip_read_after_the_sweep_fails_closed(self):
+        client = FakeClient([self.t1], {7: self._pr(self.t1)}, {7: []})
+        fresh.check(client, self.repo, None, "")
+        client.statuses.clear()
+        client.tips = [self.t1]
+        original = fresh.master_tip
+        reads = iter([original, lambda c: (_ for _ in ()).throw(RuntimeError("tip"))])
+        with mock.patch.object(fresh, "master_tip", lambda c: next(reads)(c)):
+            fresh.check(client, self.repo, None, "")
+        self.assertEqual([body["state"] for _, body in client.statuses], ["error"])
+
     def test_the_tested_merge_is_the_baseline(self):
         head, merge = self._merge(self.t0, "backend/api/folders.py")
         files = {7: [{"filename": "backend/api/folders.py"}]}
@@ -470,8 +506,8 @@ class RequestReductionTests(GitRepoCase):
         client.paths.clear()
         fresh.check(client, self.repo, None, "")
         self.assertEqual(len(client.statuses), 3)
-        # Unchanged verdicts: one tip read, no pull request list, no per-head status read.
-        self.assertEqual(client.paths, ["branches/master"])
+        # Unchanged verdicts: a tip read before and after, no pull request list, no per-head status read.
+        self.assertEqual(client.paths, ["branches/master", "branches/master"])
         self.assertEqual(client.queries, 2)
 
     def test_a_malformed_query_answer_falls_back_to_the_rest_list(self):

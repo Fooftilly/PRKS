@@ -478,6 +478,10 @@ def publish(client: Client, pr: dict[str, Any], verdict: Verdict, stamp: str, ru
     client.request("POST", f"statuses/{head}", body)
 
 
+# Sweeps over the heads skipped as unchanged while master moves under them.
+SWEEPS = 3
+
+
 def master_tip(client: Client) -> str:
     sha = (client.request("GET", f"branches/{BRANCH}") or {}).get("commit", {}).get("sha", "")
     if not isinstance(sha, str) or not _SHA.fullmatch(sha):
@@ -511,42 +515,71 @@ def check(client: Client, repo: Repo, numbers: list[int] | None, run_url: str, *
     errors = 0
     # Master's tip, read once and again only after an evaluation, which takes time.
     known_tip: str | None = None
-    for pr in prs:
-        if not pr or pr.get("state") != "open" or (pr.get("base") or {}).get("ref") != BRANCH:
-            continue
-        verdict: Verdict | None = Verdict("error", "Master kept moving during the check")
-        stamp = _stamp("", "", "")
-        for _ in range(3):
-            try:
-                tip = known_tip or master_tip(client)
-                known_tip = tip
-                number = int(pr["number"])
-                last = lasts[number] if number in lasts else last_status(client, str(pr["head"]["sha"]))
-                repo.refresh(tip)
-                base = tested_base(repo, pr, (tested or {}).get(number), last, tip)
-                stamp = _stamp(base, tip, revision)
-                if unchanged(last, stamp):
-                    verdict = None
-                    break
-                current = evaluate(client, repo, pr, base, tip)
-                known_tip = master_tip(client)
-                settled = known_tip == tip
-            except (ApiError, KeyError, RuntimeError, TypeError, ValueError) as error:
-                known_tip = None
-                verdict = Verdict("error", f"Freshness check failed: {type(error).__name__}")
-                break
-            if settled:
-                verdict = current
-                break
-        if verdict is None:
-            print(f"#{pr['number']}: unchanged since the last verdict")
-            continue
+    pending = [pr for pr in prs
+               if pr and pr.get("state") == "open" and (pr.get("base") or {}).get("ref") == BRANCH]
+    for sweep in range(SWEEPS):
+        # Heads skipped as unchanged, by the tip they were compared with.
+        skipped: list[tuple[dict[str, Any], str]] = []
+        for pr in pending:
+            verdict, stamp, known_tip = _check_one(client, repo, pr, lasts, tested, revision, known_tip)
+            if verdict is None:
+                print(f"#{pr['number']}: unchanged since the last verdict")
+                skipped.append((pr, str(known_tip)))
+                continue
+            errors += _publish(client, pr, verdict, stamp, run_url, dry_run)
+        if not skipped:
+            break
         try:
-            publish(client, pr, verdict, stamp, run_url, dry_run)
-        except ApiError as error:
-            print(f"#{pr.get('number')}: status not written: {error}", file=sys.stderr)
-            errors += 1
+            known_tip = master_tip(client)
+        except (ApiError, RuntimeError) as error:
+            pending, failure = [pr for pr, _ in skipped], f"Freshness check failed: {type(error).__name__}"
+        else:
+            pending = [pr for pr, tip in skipped if tip != known_tip]
+            failure = "Master kept moving during the check" if sweep == SWEEPS - 1 else ""
+        if failure:
+            # A skip that the live tip no longer confirms never stays green.
+            for pr in pending:
+                errors += _publish(client, pr, Verdict("error", failure), _stamp("", "", ""), run_url, dry_run)
+            break
+        if not pending:
+            break
     return errors
+
+
+def _check_one(client: Client, repo: Repo, pr: dict[str, Any], lasts: dict[int, dict[str, Any] | None],
+           tested: dict[int, str] | None, revision: str,
+           known_tip: str | None) -> tuple[Verdict | None, str, str | None]:
+    """The pull request's verdict (None: unchanged), its stamp, and master's tip as last read."""
+    verdict = Verdict("error", "Master kept moving during the check")
+    stamp = _stamp("", "", "")
+    for _ in range(3):
+        try:
+            tip = known_tip or master_tip(client)
+            known_tip = tip
+            number = int(pr["number"])
+            last = lasts[number] if number in lasts else last_status(client, str(pr["head"]["sha"]))
+            repo.refresh(tip)
+            base = tested_base(repo, pr, (tested or {}).get(number), last, tip)
+            stamp = _stamp(base, tip, revision)
+            if unchanged(last, stamp):
+                return None, stamp, tip
+            current = evaluate(client, repo, pr, base, tip)
+            known_tip = master_tip(client)
+        except (ApiError, KeyError, RuntimeError, TypeError, ValueError) as error:
+            return Verdict("error", f"Freshness check failed: {type(error).__name__}"), stamp, None
+        if known_tip == tip:
+            return current, stamp, known_tip
+    return verdict, stamp, known_tip
+
+
+def _publish(client: Client, pr: dict[str, Any], verdict: Verdict, stamp: str, run_url: str,
+             dry_run: bool) -> int:
+    try:
+        publish(client, pr, verdict, stamp, run_url, dry_run)
+    except ApiError as error:
+        print(f"#{pr.get('number')}: status not written: {error}", file=sys.stderr)
+        return 1
+    return 0
 
 
 OPEN_PULLS_QUERY = """
