@@ -118,6 +118,8 @@ Per-family KEEP / SPLIT / MOVE decisions (rule in `tests/e2e/AGENTS.md`): which 
 | Removed E2E | Replacement | Decision |
 | --- | --- | --- |
 | `PlaylistsOfflineTests.test_durable_playlist_operations_fence_only_the_playlists_domain` | Node `eachPlaylistAckMovesOnlyThePlaylistDomain` in `run_playlist_ack_dispatch_selftest.js`: the shipped `createPlaylist`, `reorderPlaylist`, `addWorkToPlaylist` and `removeWorkFromPlaylist` queue one operation each; the production handlers reconcile the server's ACK shape (pinned in `tests/pg/test_playlists_sync.py`). Each moves the Playlist generation and none of the twelve others, keeps cached Concept, Position, Argument, People and Person Group data, and a creation patches its row into the catalogue | MOVE |
+| `PlaylistsOfflineTests.test_membership_changes_patch_the_affected_work` | The same Node scenario: an add patches the video's cached snapshot with the Playlist id and title from the ACK; a removal patches it to no Playlist | MOVE |
+| `PlaylistsOfflineTests.test_moving_a_work_between_playlists_fences_the_whole_domain` | The same Node scenario: moving a video between Playlists drops both cached details and patches the video | MOVE |
 
 ## Work-role and biography cache-domain helpers
 

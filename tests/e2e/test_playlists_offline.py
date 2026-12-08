@@ -745,57 +745,6 @@ class PlaylistsOfflineTests(unittest.TestCase):
 
 
 
-    def test_membership_changes_patch_the_affected_work(self):
-        """The acknowledgement states the playlist and its title exactly, so
-        the video's own snapshot is corrected in place rather than thrown
-        away -- an offline device keeps the page it is looking at."""
-        server, page, context = self.start()
-        ids = server.ids
-        self.cache(page, ids)
-        self.prepare_bases(page, ids)
-        o._open_work_from_home(page, o.WORK_B_TITLE)
-        o._wait_entity_cached(page, 'work', ids['work_b'])
-        page.evaluate(
-            'async ids => { await addWorkToPlaylist(ids.playlist_a, ids.work_b); }', ids)
-        self.drained(page)
-        cached = o._cached_entity(page, 'work', ids['work_b'])
-        self.assertIsNotNone(cached, 'the snapshot survives')
-        self.assertEqual(cached['value']['playlist_id'], ids['playlist_a'])
-        self.assertEqual(cached['value']['playlist_title'], PLAYLIST_A_TITLE)
-
-        page.evaluate(
-            'async ids => { await removeWorkFromPlaylist(ids.playlist_a, ids.work_b); }', ids)
-        self.drained(page)
-        cached = o._cached_entity(page, 'work', ids['work_b'])
-        self.assertIsNotNone(cached)
-        self.assertIsNone(cached['value']['playlist_id'])
-
-    def test_moving_a_work_between_playlists_fences_the_whole_domain(self):
-        """One Playlist per Work: an add is also a remove from the old one, and
-        this device does not know which playlist the video left -- the answer
-        names only where it landed -- so both playlists' contents go stale
-        together."""
-        server, page, context = self.start()
-        ids = server.ids
-        self.cache(page, ids)
-        self.detail(page, ids['playlist_b'])
-        o._wait_entity_cached(page, 'playlist', ids['playlist_b'])
-        self.cache_member_work(page, ids)
-        self.prepare_bases(page, ids)
-        before = self.generations(page)
-        page.evaluate(
-            'async ids => { await addWorkToPlaylist(ids.playlist_b, ids.playlist_video_one); }',
-            ids)
-        self.drained(page)
-        self.assertGreater(o._domain_generation(page, 'playlists'), before['playlists'])
-        o._wait_entity_uncached(page, 'playlist', ids['playlist_a'])
-        o._wait_entity_uncached(page, 'playlist', ids['playlist_b'])
-        # The video itself is patched rather than dropped.
-        cached = o._cached_entity(page, 'work', ids['playlist_video_one'])
-        self.assertIsNotNone(cached)
-        self.assertEqual(cached['value']['playlist_id'], ids['playlist_b'])
-
-
     def test_a_refused_playlist_operation_retains_good_caches(self):
         """A durable operation that the server rejects is retried, not lost --
         and until it is acknowledged, nothing cached is touched."""
