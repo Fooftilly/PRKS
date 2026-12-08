@@ -157,6 +157,7 @@
                 typeof data.passage.work_id === 'string');
         },
         terminal: data => ({ conflict: { code: data.code } }),
+        failDependentsOnConflict: true,
         reconcile: (data, op) => root.prksOfflineReconcileCreatedPassage(data, op),
     };
 

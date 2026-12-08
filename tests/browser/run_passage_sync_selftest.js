@@ -113,12 +113,41 @@ async function aCaptureTheServerWouldRefuseIsNotQueued() {
         capture({ page_index_end: 1 }), capture({ page_index_end: 52 }), capture({ geometry: [] }),
         capture({ geometry: [{ page_index: 3, rects: [[0, 0, 1, 1]] }] }),
         capture({ geometry: [{ page_index: 2, rects: [[5, 0, 1, 1]] }] }),
+        capture({ geometry: [{ page_index: 2, rects: [[10.0001, 20, 10.0004, 21]] }] }),
     ];
     for (const fields of refused) {
         await assert.rejects(() => store.createPassage(fields),
             error => error.prksLocalStoreCode === "invalid_envelope");
     }
     assert.equal((await store.listOperations()).length, 0);
+}
+
+async function aCaptureIsSentAtTheServersPrecision() {
+    const store = newStore();
+    const op = await store.createPassage(capture({
+        geometry: [{ page_index: 2, rects: [[10.00049, 20.0006, 110.12345, 32]] }] }));
+    assert.deepEqual(op.payload.geometry, [{ page_index: 2, rects: [[10, 20.001, 110.123, 32]] }]);
+}
+
+async function aRefusedCaptureEndsWhatWaitsOnIt() {
+    const store = newStore();
+    const made = await store.createPassage(capture());
+    const title = await store.savePassageTitle(made.entity_id, "Named", { value: "", revision: 0 }, WORK);
+    const correction = await store.createPassage(capture({ corrects_passage_id: made.entity_id }));
+    const sent = await send(store, body => [409, { passage_id: body.entity_id, code: "SOURCE_CHANGED" }]);
+    assert.deepEqual(sent.map(body => body.op_id), [made.op_id], "nothing that names the refused capture is sent");
+    const rows = await store.listOperations();
+    const by = id => rows.find(row => row.op_id === id);
+    assert.deepEqual(by(made.op_id).server_result, { code: "SOURCE_CHANGED" });
+    for (const waiting of [title, correction]) {
+        assert.equal(by(waiting.op_id).status, "conflict");
+        assert.deepEqual(by(waiting.op_id).server_result, { code: "DEPENDENCY_FAILED" });
+    }
+    assert.deepEqual(globalThis.prksEffectiveWorkPassages([], rows, WORK), [],
+        "a capture that can never be recorded is not listed");
+
+    await assert.rejects(() => store.createPassage(capture({ corrects_passage_id: made.entity_id })),
+        error => error.prksLocalStoreCode === "dependency_failed", "nothing new waits on the refused capture");
 }
 
 async function aCaptureWaitsForWhatItNames() {
@@ -456,7 +485,8 @@ async function aWorkThatGoesTakesItsCachedPassages() {
 
 (async () => {
     const cases = [
-        aCaptureIsOneOperationWithEveryKey, aCaptureTheServerWouldRefuseIsNotQueued, aCaptureWaitsForWhatItNames,
+        aCaptureIsOneOperationWithEveryKey, aCaptureTheServerWouldRefuseIsNotQueued,
+        aCaptureIsSentAtTheServersPrecision, aRefusedCaptureEndsWhatWaitsOnIt, aCaptureWaitsForWhatItNames,
         aTitleIsOneFieldOnTheRevision, aTitleOfAWaitingCaptureFollowsIt, aTitleSavedOnAnOlderRevisionIsKeptForADecision,
         deletingACaptureThatWasNeverSentSendsNothing, aDeletionHidesThePassageUntilTheServerAnswers,
         theListKeepsTheServerOrder, everyAnswerIsRecognized, aRefusedChangeSaysWhatAndWhy,

@@ -3061,3 +3061,9 @@ and not with a Passage operation. A cached list shows them as last read.
 Every refusal is kept in the queue with its payload. Diagnostics names it and
 gives the reason. `SOURCE_CHANGED` needs a new capture on the document the
 file holds now, so the device does not send the operation again by itself.
+A refused capture is never recorded. Each waiting operation that names it ends
+with `DEPENDENCY_FAILED`, and the store refuses a new one.
+
+The store rounds each rectangle coordinate to three decimal places, as the
+server does, before it checks the corners. The payload carries the rounded
+values.

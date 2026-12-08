@@ -360,7 +360,8 @@
     /* Creations whose conflict only a discard ends: the entity will never
      * exist, so nothing may wait on it. Keep in sync with the families'
      * `failDependentsOnConflict`. */
-    const TERMINAL_CREATE_CONFLICTS = Object.freeze(['CREATE_ARGUMENT', 'CREATE_FOLDER', 'CREATE_PERSON']);
+    const TERMINAL_CREATE_CONFLICTS = Object.freeze([
+        'CREATE_ARGUMENT', 'CREATE_FOLDER', 'CREATE_PASSAGE', 'CREATE_PERSON']);
 
     /** An unsent or refused row changed nothing on the server, so a delete
      * of an entity made only of such rows folds it away locally.
@@ -4357,9 +4358,11 @@
                 return { page_index: page, rects: rects.map(function (rect) {
                     if (!Array.isArray(rect) || rect.length !== 4 || !rect.every(value =>
                         typeof value === 'number' && Number.isFinite(value) &&
-                        Math.abs(value) <= PASSAGE_COORDINATE_MAX) ||
-                        rect[0] >= rect[2] || rect[1] >= rect[3]) throw refusal;
-                    return rect.slice();
+                        Math.abs(value) <= PASSAGE_COORDINATE_MAX)) throw refusal;
+                    // The server compares the corners after it rounds them.
+                    const sent = rect.map(value => Math.round(value * 1000) / 1000 + 0);
+                    if (sent[0] >= sent[2] || sent[1] >= sent[3]) throw refusal;
+                    return sent;
                 }) };
             });
             if (out[0].page_index !== first || out[out.length - 1].page_index !== last) throw refusal;
