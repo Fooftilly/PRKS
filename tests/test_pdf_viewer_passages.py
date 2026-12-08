@@ -27,8 +27,15 @@ class PdfViewerPassageTests(unittest.TestCase):
         menu = (SRC / "selection-menu.tsx").read_text(encoding="utf-8")
         self.assertIn("{onPassageCaptureRequest && passageCaptureLabel ? (", menu)
         # The host gives the words from the message catalog.
-        self.assertIn("<MenuButton title={passageCaptureLabel} aria-label={passageCaptureLabel} onActivate={capture}>", menu)
+        for request, label in (
+            ("onPassageCaptureRequest", "passageCaptureLabel"),
+            ("onPassageProjectRequest", "passageProjectLabel"),
+        ):
+            self.assertIn("{%s && %s ? (" % (request, label), menu)
+            self.assertIn("title={%s}\n                    aria-label={%s}" % (label, label), menu)
+            self.assertIn("onActivate={() => capture(%s)}" % request, menu)
         self.assertNotIn("Save as Passage", menu)
+        self.assertNotIn("Add to Project", menu)
         # The viewer hands over the selection; it never writes a Passage.
         for name in ("selection-menu.tsx", "viewer.tsx", "controller.ts"):
             self.assertNotIn("/api/passages", (SRC / name).read_text(encoding="utf-8"), name)
