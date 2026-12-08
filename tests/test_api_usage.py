@@ -160,6 +160,15 @@ class ReadTests(unittest.TestCase):
         self.assertIn(f"| {RESUME.workflow} | 2 | 1 (1 unread, stopped: quota reserve) | 7 |", lines)
         self.assertIn(f"| {api_usage.SOURCES[1].workflow} | - | - | not read: quota reserve |", lines)
 
+    def test_a_source_with_an_event_lists_only_that_events_runs(self):
+        sonar = next(source for source in api_usage.SOURCES if source.workflow == "sonarcloud.yml")
+        self.assertEqual(sonar.event, "workflow_dispatch")
+        fake = Fake()
+        api_usage.read_source(fake.request, sonar, SINCE)
+        api_usage.read_source(fake.request, RESUME, SINCE)
+        self.assertIn("&event=workflow_dispatch", fake.paths[0])
+        self.assertNotIn("event=", fake.paths[1])
+
     def test_runs_in_progress_and_foreign_notices_are_left_out(self):
         fake = Fake()
         fake.add(RESUME.workflow, 2, {1: [(11, "Resume deferred tests", "success", [_record(4)])]})
