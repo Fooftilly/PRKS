@@ -325,6 +325,10 @@ class DurablePersonGroupTests(unittest.TestCase):
             page,
             "() => prksSync.store.listOperations().then(rows => rows.length === 0)",
             timeout=40000, message='the other groups were never created')
+        # The offline move names its parent from the cached catalogue, which
+        # the creations' acknowledgements swept.
+        self.index(page)
+        o._wait_list_cached(page, 'person-groups:index')
         self.prepare_group(page, group)
         self.prepare_group(page, child)
         self.offline(page, context)
