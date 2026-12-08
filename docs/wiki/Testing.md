@@ -131,10 +131,10 @@ python scripts/ci/mutation_testing.py show docs-only-ci scripts.ci.wiki_links.x_
 
 ### Planted PostgreSQL defects (#1512)
 
-mutmut and Stryker run without a database, so authorization, the Library scope, Library isolation, the Asset lifecycle and backup get no mutation signal from them. The third runner, `pg-planted`, applies the hand-written defects in `scripts/ci/planted_defects.py`. Each defect names one file, the exact text it replaces, the replacement and one test module. The runner copies the checkout's files into a temporary directory and commits them there as a git repository. It changes only that copy, one defect at a time:
+mutmut and Stryker run without a database, so authorization, the Library scope, Library isolation, the Asset lifecycle and backup get no mutation signal from them. The third runner, `pg-planted`, applies the hand-written defects in `scripts/ci/planted_defects.py`. Each defect names one file, the exact text it replaces, the replacement and one test module. The runner copies the checkout's files into a temporary directory and commits them there as a git repository. It makes one copy per worker (`--max-children`, default one per CPU). Each worker changes only its own copy, one defect at a time, with its own bytecode cache. Each test run makes its own harness run, so its databases and role are its own too:
 
 1. It checks that each defect's text occurs exactly once and that the changed file compiles.
-2. It runs each test module once unmutated (the baseline).
+2. It runs each test module once unmutated (the baseline). The workers run the baselines in parallel, then the defects.
 3. For each defect, it writes the change, runs the module with fail-fast against `PRKS_TEST_DATABASE_URL` (each run migrates its own template database), restores the file and checks that `git status` did not change.
 
 Each defect gets one outcome: `killed_assertion`, `killed_error`, `survived`, `infrastructure`, `timeout`, `invalid_not_applied`, `invalid_syntax` or `baseline_failed`. Only `killed_*` and `survived` are results. Any other outcome fails the run, so a defect whose text no longer matches the code fails it too: update its text in `planted_defects.py`. A defect that no test can kill records the reason in `equivalent`. The report lists it apart, and it does not count as a survivor.
