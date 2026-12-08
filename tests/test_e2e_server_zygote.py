@@ -494,7 +494,7 @@ class SpawnIdentityTests(unittest.TestCase):
         held = []
         stdin = mock.Mock(closed=False)
         client = self.reader_client(stdin, [{"pid": 50, "id": 1}])
-        stdin.write.side_effect = lambda text: held.append(client._changed._is_owned())
+        stdin.write.side_effect = lambda text: held.append(cast(Any, client._changed)._is_owned())
         client._read()
         self.assertEqual(held, [False])
 
