@@ -2857,9 +2857,14 @@
                     markEntityChanged('project', String(detail.id));
                     linked = true;
                 }
-                if (linked && deletes) {
-                    markEntityChanged(String(root.PRKS_PROJECT_INDEX_KIND), String(root.PRKS_PROJECT_INDEX_ID));
-                }
+                if (!deletes) return true;
+                const index = [String(root.PRKS_PROJECT_INDEX_KIND), String(root.PRKS_PROJECT_INDEX_ID)];
+                /* A listed Project with links and no cached detail may link the deleted question too. */
+                const read = new Set(cached.map(row => row && row.value && String(row.value.id)));
+                const listed = await db.getEntity(index[0], index[1]).catch(function () { return null; });
+                const rows = listed && Array.isArray(listed.value) ? listed.value : [];
+                if (linked || rows.some(row => row && row.id !== projectId && row.link_count > 0 &&
+                        !read.has(String(row.id)))) markEntityChanged(index[0], index[1]);
                 return true;
             }
 
