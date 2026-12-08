@@ -608,13 +608,14 @@ def main(argv: list[str] | None = None) -> int:
         args.output.write_text(text, encoding="utf-8")  # NOSONAR pythonsecurity:S8707 -- operator's file
         emit_records(data)
         if args.summary:
-            args.summary.write_text(summary(data, *_verdicts(data)), encoding="utf-8")
+            text = summary(data, *_verdicts(data))
+            args.summary.write_text(text, encoding="utf-8")  # NOSONAR pythonsecurity:S8707 -- operator's file
         return 0 if data["complete"] else 1
     if args.command == "compare":
         data = json.loads(args.result.read_text(encoding="utf-8"))  # NOSONAR pythonsecurity:S8707 -- operator's file
         text = summary(data, *_verdicts(data))
         if args.summary:
-            args.summary.write_text(text, encoding="utf-8")
+            args.summary.write_text(text, encoding="utf-8")  # NOSONAR pythonsecurity:S8707 -- operator's file
         print(text)
         return 0
     if args.command == "accept":
