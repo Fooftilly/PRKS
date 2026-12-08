@@ -165,7 +165,40 @@ async function aCaptureWaitsForWhatItNames() {
         payload: { annotation_id: annotation, annotation: { kind: "highlight" } }, base_revision: null,
     });
     const from = await store.createPassage(capture({ annotation_id: annotation }));
-    assert.deepEqual(from.depends_on, [made.op_id], "and after the annotation it was made from");
+    assert.deepEqual(from.depends_on || [], [], "an annotation write can be replaced, so no operation id is kept");
+    const ready = rows => globalThis.prksPassageCreateSyncHandler.readyToSend(from, new Map(rows.map(row => [row.op_id, row])));
+    assert.equal(ready([from, made]), false, "a capture is sent after the annotation it was made from");
+    const replaced = Object.assign({}, made, { op_id: uuid(), operation: "UPDATE_PDF_ANNOTATION", status: "syncing" });
+    assert.equal(ready([from, replaced]), false, "also when a later edit replaced that write");
+    assert.equal(ready([from, Object.assign({}, made, { status: "acknowledged" })]), true);
+    assert.equal(ready([from, Object.assign({}, made, { status: "conflict" })]), true,
+        "a refused annotation write lets the server answer the capture");
+    const other = Object.assign({}, made, { payload: { annotation_id: "AN-" + "4".repeat(32) } });
+    assert.equal(ready([from, other]), true);
+    assert.equal(globalThis.prksPassageCreateSyncHandler.readyToSend(first, new Map([[made.op_id, made]])), true,
+        "a capture made from no annotation waits for none");
+}
+
+async function aDeletionIsSentAfterARefusedTitle() {
+    const store = newStore();
+    const id = "PS-" + "E".repeat(32);
+    const title = await store.savePassageTitle(id, "Mine", { value: "Before", revision: 1 }, WORK);
+    await send(store, body => [409, { passage_id: body.entity_id, code: "REVISION_CONFLICT", current_revision: 3 }]);
+    const op = await store.deletePassage(id, { work_id: WORK, label: "stored" });
+    assert.deepEqual(op.depends_on || [], [], "a deletion does not need the title to succeed");
+    const sent = await send(store, body => [200, { passage_id: body.entity_id, code: "ACKNOWLEDGED", changed: true }]);
+    assert.deepEqual(sent.map(body => body.operation), ["DELETE_PASSAGE"]);
+
+    const ready = rows => globalThis.prksPassageDeleteSyncHandler.readyToSend(op, new Map(rows.map(row => [row.op_id, row])));
+    const sentTitle = Object.assign({}, title, { status: "syncing" });
+    assert.equal(ready([op, sentTitle]), false, "a title that was sent is answered first");
+    assert.equal(ready([op, Object.assign({}, title, { status: "conflict" })]), true);
+    const correction = { op_id: uuid(), operation: "CREATE_PASSAGE", entity_type: "passage",
+        entity_id: "PS-" + "F".repeat(32), status: "pending", payload: { corrects_passage_id: id } };
+    assert.equal(ready([op, correction]), false, "a waiting correction is recorded first");
+    assert.equal(ready([op, Object.assign({}, correction, { status: "conflict" })]), true,
+        "a refused correction does not hold the deletion");
+    assert.equal(ready([op, Object.assign({}, sentTitle, { entity_id: "PS-OTHER" })]), true);
 }
 
 /* ---- a capture from a text selection ---- */
@@ -300,7 +333,9 @@ async function aDeletionHidesThePassageUntilTheServerAnswers() {
     assert.equal(op.base_revision, null);
     assert.deepEqual(op.local_context, { work_id: WORK, label: "stored" });
     assert.equal((await rowsFor(store, "SET_PASSAGE_FIELDS")).length, 0, "an unsent title of a deleted Passage is not sent");
-    assert.deepEqual(op.depends_on, [correction.op_id], "a waiting correction is recorded first");
+    assert.deepEqual(op.depends_on || [], [], "the deletion waits for the correction to settle, not to succeed");
+    assert.equal(globalThis.prksPassageDeleteSyncHandler.readyToSend(op,
+        new Map([[correction.op_id, correction]])), false);
     assert.equal(await store.deletePassage(id, { work_id: WORK }).then(again => again.op_id), op.op_id);
 
     await assert.rejects(() => store.savePassageTitle(id, "x", { value: "", revision: 0 }, WORK),
@@ -540,6 +575,7 @@ async function aWorkThatGoesTakesItsCachedPassages() {
     const cases = [
         aCaptureIsOneOperationWithEveryKey, aCaptureTheServerWouldRefuseIsNotQueued,
         aCaptureIsSentAtTheServersPrecision, aRefusedCaptureEndsWhatWaitsOnIt, aCaptureWaitsForWhatItNames,
+        aDeletionIsSentAfterARefusedTitle,
         aSelectionBecomesACapture, aSelectionWithoutTextOrPlaceIsNoCapture, theDocumentOfAFileIsReadThroughTheCache,
         aTitleIsOneFieldOnTheRevision, aTitleOfAWaitingCaptureFollowsIt, aTitleSavedOnAnOlderRevisionIsKeptForADecision,
         deletingACaptureThatWasNeverSentSendsNothing, aDeletionHidesThePassageUntilTheServerAnswers,

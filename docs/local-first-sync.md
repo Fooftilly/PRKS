@@ -3026,15 +3026,19 @@ holds the pending overlay, the durable writers and the sync handlers.
   (`work_id`, `page_label_start`, `page_label_end`); the server derives its
   own. The store refuses a capture that the server text, page and geometry
   rules refuse.
-- A capture made from an annotation depends on the unsent writes of that
-  annotation. A correction depends on the unsent capture it corrects.
+- A capture made from an annotation is sent after each waiting write of that
+  annotation settles (`readyToSend`). It names no operation id, because an
+  edit replaces an unsent annotation write. A correction depends on the
+  unsent capture it corrects.
 - `savePassageTitle(passageId, title, observed, workId)` is one operation for
   each Passage. A second Save before the first is sent replaces it and keeps
   its base revision. A title equal to the stored title removes it. The title
   of an unsent capture depends on the capture and has base revision 0.
 - `deletePassage(passageId, {work_id, label})` removes an unsent capture and
-  its unsent title. For a recorded Passage it queues `DELETE_PASSAGE`, which
-  depends on each waiting correction of that Passage.
+  its unsent title. For a recorded Passage it queues `DELETE_PASSAGE`. The
+  deletion depends only on an unsent capture of that Passage. It is sent
+  after each waiting title and correction of the Passage settles
+  (`readyToSend`); a refused one does not hold it.
 - `prksEffectiveWorkPassages(rows, operations, workId)` is the list a page
   shows: the rows last read, the waiting captures (`pending: true`), the
   waiting titles, without the Passages whose deletion waits. A waiting capture
