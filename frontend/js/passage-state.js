@@ -225,8 +225,9 @@
         const stops = [watchPassageSources(function (changed) { if (changed === workId) void refresh(true); })];
         if (root.prksSync && typeof root.prksSync.subscribe === 'function') {
             stops.push(root.prksSync.subscribe(function (event) {
-                const relayed = event && event.relayed;
-                void refresh(!!(relayed && relayed.op && relayed.op.entity_type === 'passage'));
+                /* An answer from this tab or another one: a queue read that raced it may never have seen the operation. */
+                const answer = event && (event.relayed || event);
+                void refresh(!!(answer && answer.acknowledged && answer.op && answer.op.entity_type === 'passage'));
             }));
         }
         void refresh(true);

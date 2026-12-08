@@ -461,6 +461,35 @@ async function aRefusalOfTheStoreIsNamedByACatalogKey() {
     assert.equal(globalThis.prksPassageRefusalKey(null, "passages.capture.refused"), "passages.capture.refused");
 }
 
+async function theMarksFollowAnAnswerOfThisTab() {
+    const beforeRead = globalThis.prksOfflineReadEntity;
+    const beforeSync = globalThis.prksSync;
+    let server = [];
+    let reads = 0;
+    let listener = null;
+    globalThis.prksOfflineReadEntity = async () => { reads += 1; return { value: server }; };
+    globalThis.prksSync = { store: { listOperations: async () => [] }, subscribe: heard => { listener = heard; return () => {}; } };
+    try {
+        const shown = [];
+        const stop = globalThis.prksWatchPassageMarkers(WORK, ASSET, marks => shown.push(marks.map(mark => mark.id)));
+        await later();
+        assert.deepEqual([reads, shown.at(-1)], [1, []]);
+        server = [stored(NEW, { asset_id: ASSET })];
+        listener({ acknowledged: { code: "ACKNOWLEDGED" }, operation: "CREATE_PASSAGE",
+            op: { entity_type: "passage", entity_id: NEW, local_context: { work_id: WORK } } });
+        await later();
+        assert.deepEqual([reads, shown.at(-1)], [2, [NEW]],
+            "an answer that the queue no longer shows still reads the list");
+        listener({ changed: true });
+        await later();
+        assert.equal(reads, 2, "a queue change alone reads nothing");
+        stop();
+    } finally {
+        globalThis.prksOfflineReadEntity = beforeRead;
+        globalThis.prksSync = beforeSync;
+    }
+}
+
 async function theListKeepsTheServerOrder() {
     const store = newStore();
     const late = await store.createPassage(capture({ page_index_start: 5, page_index_end: 5,
@@ -715,7 +744,7 @@ async function aWorkThatGoesTakesItsCachedPassages() {
         aTitleIsOneFieldOnTheRevision, aTitleSavedAgainKeepsTheOldestRevisionAnyEditorRead,
         aTitleOfAWaitingCaptureFollowsIt, aTitleSavedOnAnOlderRevisionIsKeptForADecision,
         deletingACaptureThatWasNeverSentSendsNothing, aDeletionHidesThePassageUntilTheServerAnswers,
-        aWaitingDeletionAlsoHidesWhatNamedThePassage, aRefusalOfTheStoreIsNamedByACatalogKey, theListKeepsTheServerOrder, everyAnswerIsRecognized, aRefusedChangeSaysWhatAndWhy,
+        aWaitingDeletionAlsoHidesWhatNamedThePassage, aRefusalOfTheStoreIsNamedByACatalogKey, theMarksFollowAnAnswerOfThisTab, theListKeepsTheServerOrder, everyAnswerIsRecognized, aRefusedChangeSaysWhatAndWhy,
         aRecordedCaptureJoinsAListReadBeforeIt, aRecordedCorrectionIsNamedOnThePassageItCorrects,
         aListReadAfterTheCaptureIsNotGuessed,
         anAcknowledgedTitleIsWrittenOnlyOverTheRevisionBeforeIt, aDeletedPassageLeavesTheList,
