@@ -4990,7 +4990,8 @@
             const questionId = src.question_id == null ? null : src.question_id;
             if (!isNonBlankString(projectId) || !isNonBlankString(targetId) || typeof targetType !== 'string' ||
                 !Object.prototype.hasOwnProperty.call(LINK_TARGET_CREATES, targetType) ||
-                (questionId !== null && !isNonBlankString(questionId)) || targetId === questionId) {
+                (questionId !== null && !isNonBlankString(questionId)) || targetId === questionId ||
+                (targetType === 'passage' && !(isPlainObject(context) && isPlainObject(context.passage)))) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid link.'));
             }
             /** @type {Record<string, string>} */
