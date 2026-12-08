@@ -156,12 +156,14 @@ export function startRecoveryPage(options: {
   withoutLocks: boolean
   /** Another live page of the origin: this test page keeps its own runtime. */
   background?: boolean
+  /** The Library epoch the page loads; the test epoch when omitted. */
+  epoch?: string
 }): RecoveryPage {
   const locks = options.browser.locksFor(options.name)
   const pageWindow = new EventTarget()
   const rt = recoveryApi.createEditorRecoveryRuntime({
     names: TEST_NAMES,
-    epoch: TEST_EPOCH,
+    epoch: options.epoch ?? TEST_EPOCH,
     store: { indexedDB: options.idb.factory },
     identity: {
       sessionStorage: options.session,

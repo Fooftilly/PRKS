@@ -590,6 +590,8 @@ export interface MessageParams {
   'editorRecovery.diagnostics.entity.folderUnknown': never
   'editorRecovery.diagnostics.entity.item': { id: string | number }
   'editorRecovery.diagnostics.entity.itemUnknown': never
+  'editorRecovery.diagnostics.entity.project': { id: string | number }
+  'editorRecovery.diagnostics.entity.projectUnknown': never
   'editorRecovery.diagnostics.entity.work': { id: string | number }
   'editorRecovery.diagnostics.entity.workUnknown': never
   'editorRecovery.diagnostics.flag.deletedHere': never
@@ -603,6 +605,7 @@ export interface MessageParams {
   'editorRecovery.diagnostics.kind.editorDraft': never
   'editorRecovery.diagnostics.kind.folderDraft': never
   'editorRecovery.diagnostics.kind.folderReminders': never
+  'editorRecovery.diagnostics.kind.projectRecord': never
   'editorRecovery.diagnostics.kind.researchNotes': never
   'editorRecovery.diagnostics.kind.workReminders': never
   'editorRecovery.diagnostics.lastTyped': { time: string | number }
@@ -917,6 +920,7 @@ export interface MessageParams {
   'folders.tree.subfolders': { count: number }
   'graph.canvas': never
   'graph.derivedOff': never
+  'graph.edge.linkedInProject': never
   'graph.edge.madeIn': never
   'graph.edge.mentionCount': { count: string | number }
   'graph.edge.mentionedInNotes': never
@@ -935,6 +939,7 @@ export interface MessageParams {
   'graph.filter.mentions': never
   'graph.filter.people': never
   'graph.filter.positions': never
+  'graph.filter.projects': never
   'graph.filter.responses': never
   'graph.filter.sources': never
   'graph.filter.works': never
@@ -946,15 +951,19 @@ export interface MessageParams {
   'graph.inspector.authoredWorks': never
   'graph.inspector.authors': never
   'graph.inspector.clearSelection': never
+  'graph.inspector.linkedRecords': never
+  'graph.inspector.links': never
   'graph.inspector.mentionedArguments': never
   'graph.inspector.mentionedConcepts': never
   'graph.inspector.noteLinkedWorks': never
   'graph.inspector.occurrences': never
   'graph.inspector.pages': never
   'graph.inspector.parents': never
+  'graph.inspector.projects': never
   'graph.inspector.relation': never
   'graph.inspector.researchConnections': never
   'graph.inspector.responses': never
+  'graph.inspector.roles': never
   'graph.inspector.sources': never
   'graph.inspector.subconcepts': never
   'graph.inspector.targets': never
@@ -962,6 +971,7 @@ export interface MessageParams {
   'graph.kind.concept': never
   'graph.kind.person': never
   'graph.kind.position': never
+  'graph.kind.project': never
   'graph.kind.record': never
   'graph.kind.stance': never
   'graph.kind.work': never
@@ -970,9 +980,11 @@ export interface MessageParams {
   'graph.noMatches': never
   'graph.nodes': never
   'graph.open': { kind: string | number }
+  'graph.projectsUnavailable': never
   'graph.relation.author': never
   'graph.relation.hierarchy': never
   'graph.relation.mention': never
+  'graph.relation.project': never
   'graph.relation.response': never
   'graph.relation.source': never
   'graph.relations': never
@@ -1679,13 +1691,12 @@ export interface MessageParams {
   'projects.edit.clearedElsewhere': never
   'projects.edit.savedElsewhere': { value: string | number }
   'projects.edit.textRequired': never
-  'projects.error.conflict': never
   'projects.error.create': never
   'projects.error.delete': never
   'projects.error.load': never
-  'projects.error.offline': never
   'projects.error.refresh': never
   'projects.error.save': never
+  'projects.error.unavailable': never
   'projects.index.create': never
   'projects.index.empty': never
   'projects.index.emptyHint': never
@@ -1722,6 +1733,7 @@ export interface MessageParams {
   'projects.question.contrary': never
   'projects.question.deleteConfirm.message': never
   'projects.question.deleteConfirm.title': never
+  'projects.question.kind': never
   'projects.question.moveDown': never
   'projects.question.moveUp': never
   'projects.question.noEvidence': never
@@ -1741,7 +1753,17 @@ export interface MessageParams {
   'projects.questionState.open': never
   'projects.questionState.partlyAnswered': never
   'projects.questionState.resolved': never
+  'projects.recovered.cleared': never
+  'projects.recovered.earlierLibrary': never
+  'projects.recovered.noEditor': never
+  'projects.recovered.note': never
+  'projects.recovered.resume': never
+  'projects.recovered.tailMissing': never
+  'projects.recovered.title': never
   'projects.references.title': never
+  'projects.refused.apply': never
+  'projects.refused.title': never
+  'projects.refused.unexplained': never
   'projects.role.answer': never
   'projects.role.contrary': never
   'projects.role.related': never
@@ -2447,10 +2469,15 @@ export interface MessageParams {
   'sync.op.createConcept': { name: string | number }
   'sync.op.createFolder': { name: string | number }
   'sync.op.createGroup': { name: string | number }
+  'sync.op.createOpenProblem': { name: string | number }
   'sync.op.createPassage': { quote: string | number }
   'sync.op.createPerson': { who: string | number }
   'sync.op.createPlaylist': { name: string | number }
   'sync.op.createPosition': { name: string | number }
+  'sync.op.createProject': { name: string | number }
+  'sync.op.createProjectLink': { name: string | number }
+  'sync.op.createProjectLinkUnnamed': never
+  'sync.op.createProjectQuestion': { name: string | number }
   'sync.op.createStance': { name: string | number; sources: string | number; targets: string | number }
   'sync.op.createTag': { name: string | number }
   'sync.op.createWork': { name: string | number }
@@ -2472,10 +2499,19 @@ export interface MessageParams {
   'sync.op.deletePlaylistUnnamed': never
   'sync.op.deletePosition': { name: string | number }
   'sync.op.deletePositionUnnamed': never
+  'sync.op.deleteProject': { name: string | number }
+  'sync.op.deleteProjectLink': { name: string | number }
+  'sync.op.deleteProjectLinkUnnamed': never
+  'sync.op.deleteProjectQuestion': { name: string | number }
+  'sync.op.deleteProjectQuestionUnnamed': never
+  'sync.op.deleteProjectUnnamed': never
   'sync.op.deleteTag': { name: string | number }
   'sync.op.deleteTagUnnamed': never
   'sync.op.deleteWork': never
   'sync.op.editAnnotation': { id: string | number }
+  'sync.op.editProject': { fields: string | number }
+  'sync.op.editProjectLink': { fields: string | number }
+  'sync.op.editProjectQuestion': { fields: string | number }
   'sync.op.fieldValue': { field: string | number; value: string | number }
   'sync.op.fileIn': { where: string | number }
   'sync.op.link': { role: string | number; who: string | number }
@@ -2484,6 +2520,7 @@ export interface MessageParams {
   'sync.op.moveFolderTop': never
   'sync.op.moveGroupInto': { id: string | number }
   'sync.op.moveGroupTop': never
+  'sync.op.moveProjectQuestion': never
   'sync.op.opened': { title: string | number }
   'sync.op.openedUnnamed': never
   'sync.op.passageTitle': never
@@ -2534,6 +2571,17 @@ export interface MessageParams {
   'sync.refusal.playlistReordered': never
   'sync.refusal.positionInUse': never
   'sync.refusal.positionNotFound': never
+  'sync.refusal.project.changed': never
+  'sync.refusal.project.duplicateLink': never
+  'sync.refusal.project.fieldsChanged': { fields: string | number }
+  'sync.refusal.project.gone': never
+  'sync.refusal.project.orderChanged': never
+  'sync.refusal.project.parentNotFound': never
+  'sync.refusal.project.projectNotFound': never
+  'sync.refusal.project.questionNotFound': never
+  'sync.refusal.project.targetNotFound': never
+  'sync.refusal.project.tooManyLinks': never
+  'sync.refusal.project.tooManyQuestions': never
   'sync.refusal.relationshipAbsent': never
   'sync.refusal.relationshipPresent': never
   'sync.refusal.remindersChanged': { bytes: string | number; revision: string | number }

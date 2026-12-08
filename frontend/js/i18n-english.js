@@ -837,12 +837,15 @@ var prksI18nEnglish = (function() {
 					"researchNotes": "Research Notes",
 					"workReminders": "Work Reminders",
 					"folderReminders": "Folder Reminders",
+					"projectRecord": "Research Project draft",
 					"folderDraft": "Folder draft",
 					"editorDraft": "Editor draft"
 				},
 				"entity": {
 					"work": "Work {{id}}",
 					"folder": "Folder {{id}}",
+					"project": "Research Project {{id}}",
+					"projectUnknown": "Research Project unknown",
 					"item": "Item {{id}}",
 					"workUnknown": "Work unknown",
 					"folderUnknown": "Folder unknown",
@@ -1169,6 +1172,7 @@ var prksI18nEnglish = (function() {
 				"arguments": "Arguments",
 				"works": "Works",
 				"people": "People",
+				"projects": "Research Projects",
 				"hierarchy": "Hierarchy",
 				"responses": "Responses",
 				"sources": "Sources",
@@ -1181,6 +1185,7 @@ var prksI18nEnglish = (function() {
 				"stance": "Stance",
 				"work": "Work",
 				"person": "Person",
+				"project": "Research Project",
 				"record": "Record"
 			},
 			relation: {
@@ -1188,17 +1193,20 @@ var prksI18nEnglish = (function() {
 				"response": "Response",
 				"source": "Source",
 				"mention": "Note mention",
-				"author": "Author"
+				"author": "Author",
+				"project": "Project link"
 			},
 			legendLabel: "Graph legend",
 			unavailable: "Graph UI unavailable.",
 			canvas: "Research relationship graph",
 			derivedOff: "Note-mention edges unavailable. Canonical relationships still shown.",
+			projectsUnavailable: "Research Projects are not available for this graph on this device.",
 			edge: {
 				"subconceptOf": "Subconcept of",
 				"respondsTo": "Responds to",
 				"madeIn": "Made/taken in",
 				"mentionedInNotes": "Mentioned in research notes",
+				"linkedInProject": "Linked in Research Project",
 				"subconcept": "Subconcept",
 				"mentionCount": "Note mention ×{{count}}"
 			},
@@ -1216,9 +1224,13 @@ var prksI18nEnglish = (function() {
 				"mentionedConcepts": "Mentioned concepts",
 				"mentionedArguments": "Mentioned arguments",
 				"authors": "Authors",
+				"projects": "Research Projects",
+				"linkedRecords": "Linked records",
 				"relation": "Relation",
 				"occurrences": "Occurrences",
 				"pages": "Pages",
+				"roles": "Roles",
+				"links": "Links",
 				"clearSelection": "Clear selection"
 			},
 			failure: {
@@ -2161,7 +2173,8 @@ var prksI18nEnglish = (function() {
 				"deleteConfirm": {
 					"title": "Delete this question?",
 					"message": "This deletes the question, its subquestions and their links. The linked records stay."
-				}
+				},
+				"kind": "Kind"
 			},
 			link: {
 				"note": "Your note",
@@ -2185,13 +2198,12 @@ var prksI18nEnglish = (function() {
 				"textRequired": "Type some text. Spaces only are not enough."
 			},
 			error: {
-				"offline": "Research Projects require a connection to PRKS.",
 				"create": "Could not create the Research Project.",
 				"save": "Could not save the change.",
 				"delete": "Could not delete.",
 				"load": "Could not load Research Projects.",
 				"refresh": "Could not refresh Research Projects. The list shows the last copy read.",
-				"conflict": "This Project changed in another place. Your changes are kept. Save again to apply them, or cancel to see the saved copy."
+				"unavailable": "This device has no copy, and PRKS did not answer."
 			},
 			references: { "title": "In Research Projects" },
 			leave: {
@@ -2211,6 +2223,20 @@ var prksI18nEnglish = (function() {
 					"title": "Discard this unsaved text?",
 					"message": "The text is not saved in any other place."
 				}
+			},
+			recovered: {
+				"title": "Unsaved text from an earlier session",
+				"note": "You typed this text and did not save it. Continue editing to put it back in its form.",
+				"noEditor": "You typed this text and did not save it. Its item is not on this page or its form is open. Copy the text before you discard it.",
+				"earlierLibrary": "You typed this text before the Library was restored. Copy the text before you discard it.",
+				"cleared": "No text",
+				"tailMissing": "Your last edit is not in this text. PRKS could not keep it. Copy the text before you discard it.",
+				"resume": "Continue editing"
+			},
+			refused: {
+				"title": "Changes PRKS did not save",
+				"unexplained": "PRKS refused this change.",
+				"apply": "Apply my change"
 			}
 		},
 		"./locales/en/publishers.json": {
@@ -3112,7 +3138,22 @@ var prksI18nEnglish = (function() {
 				"deletePerson": "Delete person \"{{name}}\"",
 				"deletePersonUnnamed": "Delete a person",
 				"deleteGroup": "Delete group \"{{name}}\"",
-				"deleteGroupUnnamed": "Delete a group"
+				"deleteGroupUnnamed": "Delete a group",
+				"createProject": "Create Research Project \"{{name}}\"",
+				"editProject": "Edit Research Project: {{fields}}",
+				"deleteProject": "Delete Research Project \"{{name}}\"",
+				"deleteProjectUnnamed": "Delete a Research Project",
+				"createProjectQuestion": "Add question \"{{name}}\"",
+				"createOpenProblem": "Add open problem \"{{name}}\"",
+				"editProjectQuestion": "Edit a question: {{fields}}",
+				"moveProjectQuestion": "Move a question",
+				"deleteProjectQuestion": "Delete question \"{{name}}\"",
+				"deleteProjectQuestionUnnamed": "Delete a question",
+				"createProjectLink": "Link \"{{name}}\"",
+				"createProjectLinkUnnamed": "Link a record",
+				"editProjectLink": "Edit a link: {{fields}}",
+				"deleteProjectLink": "Remove link to \"{{name}}\"",
+				"deleteProjectLinkUnnamed": "Remove a link"
 			},
 			refusal: {
 				"nameTaken": "Something else already has that name.",
@@ -3170,7 +3211,20 @@ var prksI18nEnglish = (function() {
 				"relationshipPresent": "The server already has this relationship.",
 				"relationshipAbsent": "The server does not have this relationship.",
 				"serverPreview": "Server currently has \"{{value}}\" ({{size}} KB).",
-				"serverValue": "Server currently has \"{{value}}\"."
+				"serverValue": "Server currently has \"{{value}}\".",
+				"project": {
+					"gone": "It no longer exists on the server.",
+					"projectNotFound": "The Research Project no longer exists on the server.",
+					"questionNotFound": "The question no longer exists on the server.",
+					"parentNotFound": "The parent question no longer exists on the server.",
+					"targetNotFound": "The linked record no longer exists on the server.",
+					"duplicateLink": "The Research Project already has that link with another note.",
+					"orderChanged": "The questions changed in another place, so the move does not apply.",
+					"tooManyQuestions": "The Research Project has the maximum number of questions.",
+					"tooManyLinks": "The Research Project has the maximum number of links.",
+					"changed": "It changed in another place.",
+					"fieldsChanged": "Changed in another place: {{fields}}."
+				}
 			},
 			copyText: "Copy text",
 			copyRetry: "Could not copy; retry",

@@ -420,7 +420,7 @@ export function progressCanonicalHash(status: WorkStatus): string {
   return '#/progress?status=' + encodePathSegment(status)
 }
 
-const GRAPH_FOCUS_RE = /^(concept|position|argument|work|person):[A-Za-z0-9][A-Za-z0-9._-]*$/
+const GRAPH_FOCUS_RE = /^(concept|position|argument|work|person|project):[A-Za-z0-9][A-Za-z0-9._-]*$/
 
 /** Graph focus from a `#/graph` query, or '' when absent or malformed. */
 export function parseGraphFocus(query: string): string {

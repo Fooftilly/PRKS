@@ -4,16 +4,23 @@ import { useQuery } from '@tanstack/vue-query'
 import PrksResearchRow from '../../components/PrksResearchRow.vue'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
 import { t } from '../../i18n'
-import { listProjectReferences, type LinkTargetType, type ProjectReference } from '../../api/projects'
+import type { LinkTargetType, ProjectReference } from '../../api/projects'
 import { prksQueryClient } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
 import { useConnected } from './connected'
-import { PROJECTS_READ_META, watchLinkTargets } from './records'
+import {
+  effectiveProjectReferences,
+  projectOperations,
+  PROJECTS_READ_META,
+  readProjectReferences,
+  watchProjects,
+} from './records'
 import { linkRoleLabel, projectHref, projectStateLabel, questionKindLabel } from './view'
 
 /**
- * "In Research Projects" on a record page. Projects need a connection, so
- * the section stays hidden while the read fails, for example offline.
+ * "In Research Projects" on a record page: the Projects that link to the
+ * record, with this device's pending links. Without a connection it shows the
+ * copy this device read last, and nothing when it has none.
  */
 const props = defineProps<{
   targetType: LinkTargetType
@@ -22,34 +29,39 @@ const props = defineProps<{
   variant?: 'section' | 'card'
 }>()
 
-// Projects need a connection: offline the section neither asks nor shows.
-// A reconnect reads again: re-enabling a fresh query sends nothing, and a read
-// sent before the disconnect is cancelled so its answer cannot paint.
-const online = useConnected(() => void readAgain())
 const client = prksQueryClient()
 const queryKey = computed(() => prksQueryKeys.projects.references(`${props.targetType}:${props.targetId}`))
+
+// A reconnect reads again: a read sent before the disconnect is cancelled so its answer cannot paint.
+useConnected(() => void readAgain())
 
 async function readAgain(): Promise<void> {
   await client.cancelQueries({ queryKey: queryKey.value, exact: true })
   await query.refetch()
 }
 
-watchLinkTargets()
+watchProjects()
 
 const query = useQuery(
   {
     queryKey,
-    queryFn: ({ signal }) => listProjectReferences(props.targetType, props.targetId, signal),
-    enabled: computed(() => online.value && !!props.targetId),
+    queryFn: ({ signal }) => readProjectReferences(props.targetType, props.targetId, signal),
+    enabled: computed(() => !!props.targetId),
     retry: false,
     meta: PROJECTS_READ_META,
   },
   client,
 )
 
-// A cached copy stays hidden offline or after a failed read: a write may have removed its links.
+const pending = projectOperations()
 const references = computed<ProjectReference[]>(() =>
-  online.value && !query.isError.value ? (query.data.value ?? []) : [],
+  effectiveProjectReferences(
+    query.isError.value ? [] : (query.data.value ?? []),
+    props.targetType,
+    props.targetId,
+    pending.value,
+    client,
+  ),
 )
 const headingId = computed(() => `prks-project-refs-${props.targetType}-h`)
 

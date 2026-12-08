@@ -10,7 +10,7 @@ import ProjectDetailRoute from './ProjectDetailRoute.vue'
 import ProjectsIndexRoute from './ProjectsIndexRoute.vue'
 import type { ProjectDetailRouteInstance, ProjectsIndexRouteInstance } from './route'
 import { registerProjectDraftLeave } from './leave'
-import { readProjectTitle } from './records'
+import { projectRecords, readProjectTitle } from './records'
 import { projectHref } from './view'
 
 const PROJECTS_FEATURE = 'projects'
@@ -92,6 +92,7 @@ function isRequest(value: unknown, feature: string): value is ProjectDetailPrese
 export function registerProjectsBridge(target: Window = window): void {
   registerRouteWindowBridge(target)
   target.prksReadProjectTitle = (projectId, signal) => readProjectTitle(projectId, signal)
+  target.prksProjectRecords = projectRecords()
   registerProjectDraftLeave(target)
   registerEarlyRoutePresenter(
     PROJECTS_FEATURE,

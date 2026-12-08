@@ -2825,6 +2825,228 @@ edges. Pending deletes stay tombstoned through transport failure, while named
 canonical refusals such as `ARGUMENT_IN_USE` and `ARGUMENT_TARGETED` restore the
 acknowledged record and remain visible in Diagnostics.
 
+## Research Projects (3K)
+
+Three record kinds. Each is one aggregate on the revision its detail carries.
+
+| Operation | Shape | Conflict unit | Base revision |
+| --- | --- | --- | --- |
+| `CREATE_PROJECT` | construction | the Project | none |
+| `SET_PROJECT_FIELDS` | aggregate | the Project's fields | `research_projects.revision` |
+| `DELETE_PROJECT` | destruction | the identity | none |
+| `CREATE_PROJECT_QUESTION` | construction | the question | none |
+| `SET_PROJECT_QUESTION_FIELDS` | aggregate | the question's fields and parent | `research_questions.revision` |
+| `MOVE_PROJECT_QUESTION` | relationship element | one question's place | none |
+| `DELETE_PROJECT_QUESTION` | destruction | the identity | none |
+| `CREATE_PROJECT_LINK` | construction | the link | none |
+| `SET_PROJECT_LINK_FIELDS` | aggregate | the link's role, locator and note | `research_project_links.revision` |
+| `DELETE_PROJECT_LINK` | destruction | the identity | none |
+
+The entity types are `project`, `project-question` and `project-link`. A
+question or link operation names its Project as `payload.project_id`. The
+rules are `backend/domain/projects/sync_rules.py`; the decisions are
+`backend/domain/projects/operations.py`.
+
+### Why each record is one aggregate
+
+One Save of a form is one judgement. A link's role and locator are one
+identity: the Project holds one link per question, role, record and locator.
+A question's state and its resolution are read together. The Project detail
+carries each record's values and its `revision` in one read, so an edit takes
+its base from the read that showed the form. No second read can pair newer
+revisions with older values.
+
+An edit sends only the fields the user changed, as `payload.fields`.
+The decision table is the shared one:
+
+- A base above the stored revision is `FUTURE_REVISION` (400).
+- A base below it is `REVISION_CONFLICT` (409) when a sent field differs from
+  the stored value. The result names those fields as `fields` and the stored
+  revision as `current_revision`. It carries no value.
+- Otherwise the edit acknowledges with `changed` and `server_revision`. An
+  edit whose values are already stored acknowledges `changed: false` at any
+  older base.
+
+The record's revision is a table column, not an `entity_revisions` scope.
+The HTTP edit names the same column as `base_revision`, so both paths
+advance one counter and an edit on one path conflicts with a stale edit on
+the other.
+
+### A move names its neighbour, and needs no base
+
+`MOVE_PROJECT_QUESTION` puts one question after `after_question_id` in its
+list, or first when that is null. The list is the questions under the
+question's parent, of `kind` when the payload names one. The server reads the
+list under the Project lock. Moves of different questions from two devices
+both apply. `ORDER_CHANGED` (409) refuses a move when the list does not hold
+both questions: the neighbour was deleted, or one of the two has another
+parent or kind now. The moved questions keep the places their list holds in
+the Project's order.
+
+### Ids are permanent, and dependencies are the generic DAG
+
+A device mints `RP-`, `RQ-` and `RL-` ids. A question made offline names a
+Project made offline, a subquestion names its parent, and a link names its
+question; each operation lists the creates it needs in `depends_on`. A create
+of an id the Project holds acknowledges `changed: false`. An id held by
+another Project or Library is refused unledgered (`FORBIDDEN`).
+
+A link create for an identity the Project already holds acknowledges
+`changed: false` and names the stored link as `stored_link_id`. The server
+finds the identity before it checks the id, so this also holds for an id
+that another Project holds. The same identity with a note that is not empty
+and differs from the stored note is `DUPLICATE_LINK` (409). An empty note
+acknowledges and keeps the stored note.
+
+### Deletes, cascades and merges
+
+A delete of a record that is gone acknowledges `changed: false`, also when
+its Project is gone. Deleting a Project deletes its questions and links.
+Deleting a question deletes its subquestions and their links. Deleting a
+linked record deletes the link.
+
+An operation that arrives after its record was deleted answers by kind:
+
+| Operation | Answer |
+| --- | --- |
+| an edit or a move | `ENTITY_NOT_FOUND` (404) |
+| a question or link create in a deleted Project | `PROJECT_NOT_FOUND` (404) |
+| a link create under a deleted question | `QUESTION_NOT_FOUND` (404) |
+| a link create to a deleted record | `TARGET_NOT_FOUND` (404) |
+| a delete | acknowledged, `changed: false` |
+
+A Work merge moves the links of the Work merged away onto the Work kept and
+advances each link's revision. A link edit made before the merge is then
+`REVISION_CONFLICT` when a submitted field differs from the stored value,
+and acknowledges `changed: false` when none does. A link that equals a link
+of the Work kept is removed by the merge; an edit of it is
+`ENTITY_NOT_FOUND`. A link create that names a Work merged away is
+`WORK_MERGED` (409) with `target_work_id`, never a link to the Work kept.
+The protocol decides this before it checks the dependencies of the
+operation, and after the Project lock, the order the HTTP add takes the two
+locks.
+
+The other refusals are the domain's own codes in upper case:
+`PARENT_NOT_FOUND`, `PARENT_CYCLE`, `TOO_MANY_QUESTIONS`, `TOO_MANY_LINKS`,
+`INVALID_ROLE` and `INVALID_LOCATOR`. Each is decided before the first
+write, so a ledgered refusal stores nothing.
+
+### The browser: one write path, a cache that is never optimistic
+
+The Project pages write only through the durable store
+(`createProject`, `createProjectQuestion`, `saveProjectRecord`,
+`moveProjectQuestion`, `createProjectLink`, `deleteProjectRecord` in
+`frontend/js/local-store.js`). No page calls a write route. A change made
+online and a change made offline take the same path.
+
+The offline entity cache holds what the server acknowledged:
+
+| Cache entry | Value |
+| --- | --- |
+| `project` / `<project id>` | the Project detail |
+| `project-index` / `all` | the list rows |
+| `project-references` / `<type>:<id>` | the links that name one record |
+| `research-graph-projects` / `snapshot` | the Research Projects layer of the Research Graph |
+
+`frontend/js/project-state.js` applies the unacknowledged operations to those
+values for display (`prksEffectiveProjectDetail`, `prksEffectiveProjects`,
+`prksEffectiveProjectReferences`). The cache never holds a pending change. A
+refused operation is no part of what a page shows: the Project page lists it
+with the text the user typed.
+
+An acknowledgement goes through the shared ordering rule
+(`prksSyncReconcile`). `prksPlanProjectAcknowledgement` and
+`prksPlanProjectIndexAcknowledgement` decide for one held copy.
+`reconcileProjectOperation` in `offline-runtime.js` applies the decision to
+the cache as one ACK unit. The Project page applies the same plans to its
+live copies and then reads again.
+
+| Operation | Rule |
+| --- | --- |
+| An edit | The record's own `revision` orders it. A copy with a newer revision keeps its fields. A copy at the acknowledged revision, or one revision behind an answer with `changed: true`, takes the fields. Any other copy missed a write of another device and is dropped. |
+| A delete of a Project or a link | It always applies. An id is never used again. |
+| `DELETE_PROJECT_QUESTION` | The server deletes the question with what is under it when it runs the deletion. The answer names the question only, so a copy cannot prove which subquestions and links went with it. A copy that holds the question is dropped, and the list with it. An open page shows the copy without the question and what it held under it until it reads again. |
+| A create | It applies to a copy read before the operation was queued. A copy that already shows it is kept. Any other copy is dropped. |
+| `MOVE_PROJECT_QUESTION` | The server moves the question among the siblings it holds when it runs the move, and the answer carries no order. A copy that already shows the order is kept. Any other copy is dropped. An open page shows the move until it reads again. |
+| `CREATE_PROJECT` with no cached detail | The detail is made from the payload. Its read order is the operation's. |
+| `CREATE_PROJECT` after a read found no Project | A server read that finds no Project while its creation waits records `read_absent` on the queued creation (`noteProjectReadAbsent`). The read cannot tell "not created yet" from "created, then deleted elsewhere". The acknowledgement then asks the server once and carries the answer as `project_absent`, for the cache, for the open pages of this tab and for the tabs it is relayed to. Only a Project the server holds is made from the payload. Otherwise no detail and no list row is written, and the list is dropped. |
+| `CREATE_PROJECT_LINK` answered `changed: false` | The server kept an equal link of another device. A copy that has not read that link is dropped and shows no link until it reads again: the kept link's note and revision are unknown. A pending reference on a record page shows under the kept id (`stored_link_id`). |
+| `DELETE_PROJECT`, `DELETE_PROJECT_QUESTION` | The server deletes the links that other Projects hold to the deleted questions. Every cached Project and the cached list are dropped, and a read begun before the change is refused. |
+| A list row's counts | An answer to an operation that changes counts checks the row against the cached detail. A row that counts as the detail does after the answer is kept. A row that counted as the detail did before the change takes the new counts, in a list read before the operation was queued. Any other row shares no baseline with the detail: the list is dropped. The list is also dropped when the same answer dropped the detail, and when no detail is cached and the answer says something changed. |
+
+The reconcile marks the references domain changed when the operation adds,
+removes or moves a link, or deletes a question or Project. A Work merge and a
+Person merge mark it too: the links of the record that goes move to the
+record that stays.
+
+A Project detail holds the label and kind of each linked record. An
+acknowledged delete, merge or label change of such a record
+(`prksChangesProjectLinkTargets`) marks the `projects` domain changed in the
+same ACK unit. A Work or Person merge that the page learns of marks it too.
+The sweep drops every cached `project` and `project-index` entry that was
+read before the change, and the cached Research Graph layer.
+
+The Research Graph layer is its own domain (`research-graph-projects`). The
+reconcile also marks it changed for each operation in
+`prksProjectGraphChanges`: a Project create, edit or delete, a question
+delete, and each link operation.
+
+A Project can link a question of another Project. When a question or
+Project is deleted, or a linked question or its Project is named again, the
+reconcile marks the `projects` domain in the same ACK unit
+(`fenceProjectsLinkingInto`). The cache cannot name the Projects that hold
+such a link: the read of one can be on its way, in this page or in another.
+The sweep drops every other cached `project` entry and refuses a read begun
+before the change. The copy that the acknowledgement proved stays. A delete
+also drops the list, because link counts changed.
+
+A live page shows a dropped copy with the fields of the operation and the
+revision the copy was read at, until it reads again. An edit from that copy
+names a base the server can refuse.
+
+A read that the server answers with not-found removes the cached Project.
+
+`CREATE_PROJECT_LINK` can answer with another `stored_link_id`. Before the
+operation is marked acknowledged, the reconcile calls
+`renameProjectLink(from, to)`. The unsent edits and deletes of that link
+then name the link the server kept. The same store transaction records
+`stored_link_id` on the creation. An edit or delete queued while the
+creation is still in the queue names the recorded id, and the pending
+projection shows the link under it.
+
+Store rules:
+
+- A Save joins an unsent Save of the same record. It is refused
+  (`scope_busy`) while a Save of that record is sent and unanswered.
+- A record whose creation was never sent is cancelled with everything that
+  waits for it. Nothing reaches the server.
+- A delete carries no dependency. The queue sends in order, and a delete of a
+  record that is gone acknowledges.
+- A refused creation fails each operation that waits for it
+  (`DEPENDENCY_FAILED`). Each keeps its payload.
+- `REVISION_CONFLICT` stores the field names as `changed_fields`.
+  `resolveConflict(op_id, true)` sends the same fields on
+  `current_revision`.
+- The store applies the server's text limits and counts code points
+  (`tests/test_frontend_project_sync.py`).
+
+Editor drafts use the editor recovery runtime (`prks-editor-recovery-v2`),
+not the queue. Each open Project, question or link form is one lineage of
+kind `project-record` on entity type `project`, entity id the Project id.
+Its body is JSON: the record, its name, the typed text and the changed
+fields. A Save puts the change in the durable queue, so the lineage is
+discarded when its editor closes. The Project page lists only lineages
+whose owner page is proven gone (`isAdoptable`), adopts one by
+compare-and-set before it opens the form, and never restores a draft of an
+earlier Library epoch.
+
+`tests/browser/run_project_sync_selftest.js` runs the real store, runtime and
+handlers against a model of `operations.py`: named cases, then generated
+operation sequences with lost responses, reloads, a second device, and
+linked records that are deleted or merged while operations wait.
+`tests/browser/run_project_ack_order_selftest.js` checks the acknowledgement
+rules on the real offline cache.
+
 ## Adding a family: the four shapes and what each must declare
 
 The families that exist fall into a small number of shapes. New work should

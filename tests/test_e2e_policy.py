@@ -228,7 +228,7 @@ class PackagedGatePlanTests(unittest.TestCase):
                 self.assertIn(path, plan["reason"])
                 self.assertEqual(
                     plan["matrix"]["include"],
-                    [{"shard": i, "total": policy.PACKAGED_FULL_SHARDS} for i in range(1, 9)],
+                    policy.ci_matrix_include(policy.PACKAGED_FULL_SHARDS, policy.FULL_GATE_SHARD_JOBS),
                 )
 
     @staticmethod
@@ -1570,7 +1570,7 @@ class AffectedMappingTests(unittest.TestCase):
         self.assertEqual(refined["mode"], "affected")
         self.assertGreater(refined["test_count"], 0)
         self.assertEqual(refined["external_shards"], 1)
-        self.assertEqual(refined["local_jobs"], policy.CI_AFFECTED_LOCAL_JOBS)
+        self.assertEqual(refined["local_jobs"], policy.FULL_GATE_SHARD_JOBS)
         self.assertFalse(refined["pointer_capture"])
 
     def test_ci_pointer_capture_for_tiling_affected(self):
@@ -2626,19 +2626,16 @@ class BenchmarkModeTests(unittest.TestCase):
 
     def test_default_environment_is_representative(self):
         self.assertEqual(policy.benchmark_modes({}), ())
-        self.assertEqual(policy.benchmark_modes({"PRKS_E2E_ROUTE_FASTPATH": "0"}), ())
+        self.assertEqual(policy.benchmark_modes({"PRKS_E2E_MODULE_AFFINITY_PILOT": "0"}), ())
         self.assertEqual(policy.benchmark_modes({"PRKS_E2E_PROFILE": "0"}), ())
 
-    def test_profile_and_route_fastpath_are_benchmark_modes(self):
+    def test_profile_and_module_affinity_are_benchmark_modes(self):
         self.assertEqual(policy.benchmark_modes({"PRKS_E2E_PROFILE": "1"}), ("profile",))
         self.assertEqual(
-            policy.benchmark_modes({"PRKS_E2E_ROUTE_FASTPATH": "on"}), ("route-fastpath",)
-        )
-        self.assertEqual(
             policy.benchmark_modes(
-                {"PRKS_E2E_PROFILE": "yes", "PRKS_E2E_ROUTE_FASTPATH": "true"}
+                {"PRKS_E2E_PROFILE": "yes", "PRKS_E2E_MODULE_AFFINITY_PILOT": "true"}
             ),
-            ("profile", "route-fastpath"),
+            ("profile", "module-affinity"),
         )
 
     def test_the_retired_seed_cache_switch_is_not_a_benchmark_mode(self):
@@ -2646,19 +2643,6 @@ class BenchmarkModeTests(unittest.TestCase):
         for value in ("0", "off", "false", "1"):
             self.assertEqual(policy.benchmark_modes({"PRKS_E2E_SEED_CACHE": value}), ())
         self.assertFalse(hasattr(policy, "SEED_CACHE_ENV"))
-
-    def test_fastpath_is_opt_in_and_never_trains_timing_history(self):
-        self.assertEqual(policy.benchmark_modes({"PRKS_E2E_ROUTE_FASTPATH": "0"}), ())
-        self.assertEqual(
-            policy.benchmark_modes({"PRKS_E2E_ROUTE_FASTPATH": "1"}),
-            ("route-fastpath",),
-        )
-        self.assertEqual(
-            policy.benchmark_modes(
-                {"PRKS_E2E_PROFILE": "1", "PRKS_E2E_ROUTE_FASTPATH": "yes"}
-            ),
-            ("profile", "route-fastpath"),
-        )
 
     def test_module_affinity_pilot_does_not_train_default_history(self):
         self.assertEqual(policy.benchmark_modes({"PRKS_E2E_MODULE_AFFINITY_PILOT": "0"}), ())
@@ -3406,25 +3390,25 @@ class RunnerSelectionIntegrationTests(unittest.TestCase):
         result.skipped = []
         result.phase_timings = {
             "case.one": {
-                "routing_decision": 0.015, "app_ready": 0.20,
+                "seed_build": 0.015, "app_ready": 0.20,
                 "nav_timing_attempts": 2.0, "nav_timing_samples": 2.0,
                 "nav_response_wait": 0.01,
             },
             "case.two": {
-                "routing_decision": 0.025, "app_ready": 0.30,
+                "seed_build": 0.025, "app_ready": 0.30,
                 "nav_timing_attempts": 1.0,
             },
         }
         with tempfile.TemporaryDirectory() as raw:
             destination = Path(raw) / "benchmark.json"
-            for fastpath in ("0", "1"):
+            for affinity in ("0", "1"):
                 destination.unlink(missing_ok=True)
                 with mock.patch.dict(
                     os.environ,
                     {
                         "PRKS_E2E_BENCHMARK_RESULT": str(destination),
                         "PRKS_E2E_PROFILE": "1",
-                        "PRKS_E2E_ROUTE_FASTPATH": fastpath,
+                        "PRKS_E2E_MODULE_AFFINITY_PILOT": affinity,
                     },
                 ):
                     runner._write_serial_benchmark_result(result, 4.5678)
@@ -3437,7 +3421,7 @@ class RunnerSelectionIntegrationTests(unittest.TestCase):
                 self.assertNotIn("nav_timing_samples", data["phase_seconds"])
                 self.assertEqual(data["phase_seconds"]["nav_response_wait"], 0.01)
                 self.assertEqual(data["benchmark_modes"], (
-                    ["profile", "route-fastpath"] if fastpath == "1" else ["profile"]
+                    ["profile", "module-affinity"] if affinity == "1" else ["profile"]
                 ))
                 self.assertEqual(data["workers"], 1)
                 self.assertEqual(data["tests"], 2)
@@ -3445,7 +3429,7 @@ class RunnerSelectionIntegrationTests(unittest.TestCase):
                 self.assertEqual(data["errors"], 0)
                 self.assertEqual(data["skipped"], 0)
                 self.assertEqual(data["wall_seconds"], 4.568)
-                self.assertAlmostEqual(data["phase_seconds"]["routing_decision"], 0.04)
+                self.assertAlmostEqual(data["phase_seconds"]["seed_build"], 0.04)
                 self.assertAlmostEqual(data["phase_seconds"]["app_ready"], 0.5)
 
     def test_serial_benchmark_json_is_opt_in_and_rejects_unprofiled_runs(self):
@@ -3464,7 +3448,7 @@ class RunnerSelectionIntegrationTests(unittest.TestCase):
             with mock.patch.dict(os.environ, {
                 "PRKS_E2E_BENCHMARK_RESULT": str(destination),
                 "PRKS_E2E_PROFILE": "0",
-                "PRKS_E2E_ROUTE_FASTPATH": "0",
+                "PRKS_E2E_MODULE_AFFINITY_PILOT": "0",
             }):
                 with self.assertRaisesRegex(ValueError, "requires E2E profiling"):
                     runner._write_serial_benchmark_result(result, 1.0)
@@ -3476,8 +3460,8 @@ class RunnerSelectionIntegrationTests(unittest.TestCase):
 
         test_id = "tests.e2e.fake.BenchTests.test_hung"
         for environment in (
-            {"PRKS_E2E_PROFILE": "1", "PRKS_E2E_ROUTE_FASTPATH": "0"},
-            {"PRKS_E2E_PROFILE": "1", "PRKS_E2E_ROUTE_FASTPATH": "1"},
+            {"PRKS_E2E_PROFILE": "1", "PRKS_E2E_MODULE_AFFINITY_PILOT": "0"},
+            {"PRKS_E2E_PROFILE": "1", "PRKS_E2E_MODULE_AFFINITY_PILOT": "1"},
         ):
             with self.subTest(environment=environment):
                 with mock.patch.dict(os.environ, environment, clear=True):
@@ -3488,7 +3472,7 @@ class RunnerSelectionIntegrationTests(unittest.TestCase):
                 load.assert_not_called()
 
     def test_env_only_benchmark_modes_do_not_persist_history(self):
-        """PRKS_E2E_PROFILE / PRKS_E2E_ROUTE_FASTPATH are benchmark runs without a flag."""
+        """PRKS_E2E_PROFILE / PRKS_E2E_MODULE_AFFINITY_PILOT are benchmark runs without a flag."""
         from tests.e2e.sharding import load_timings, save_timings
 
         test_id = "tests.e2e.fake.BenchTests.test_x"
@@ -3511,7 +3495,7 @@ class RunnerSelectionIntegrationTests(unittest.TestCase):
                 last_path.write_bytes(prior_last_bytes)
                 with mock.patch.dict(os.environ, {"PRKS_E2E": "1"}, clear=False):
                     os.environ.pop("PRKS_E2E_PROFILE", None)
-                    os.environ.pop("PRKS_E2E_ROUTE_FASTPATH", None)
+                    os.environ.pop("PRKS_E2E_MODULE_AFFINITY_PILOT", None)
                     os.environ.update(env)
                     return self._invoke_runner_history_case(
                         repo,
@@ -3523,8 +3507,8 @@ class RunnerSelectionIntegrationTests(unittest.TestCase):
 
             for env in (
                 {"PRKS_E2E_PROFILE": "1"},
-                {"PRKS_E2E_PROFILE": "1", "PRKS_E2E_ROUTE_FASTPATH": "1"},
-                {"PRKS_E2E_ROUTE_FASTPATH": "1"},
+                {"PRKS_E2E_PROFILE": "1", "PRKS_E2E_MODULE_AFFINITY_PILOT": "1"},
+                {"PRKS_E2E_MODULE_AFFINITY_PILOT": "1"},
             ):
                 code, print_slow = _run(env)
                 self.assertEqual(code, 0)
@@ -3540,8 +3524,8 @@ class RunnerSelectionIntegrationTests(unittest.TestCase):
                     "env=%s must leave last-failed untouched" % env,
                 )
 
-            # An explicitly-off route fast path is a representative run: it persists.
-            code, _ = _run({"PRKS_E2E_ROUTE_FASTPATH": "0"})
+            # An explicitly-off affinity pilot is a representative run: it persists.
+            code, _ = _run({"PRKS_E2E_MODULE_AFFINITY_PILOT": "0"})
             self.assertEqual(code, 0)
             self.assertEqual(load_timings(timings_path)[test_id], 99.0)
 

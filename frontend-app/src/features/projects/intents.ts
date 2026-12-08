@@ -1,8 +1,6 @@
 import { t } from '../../i18n'
-import { newRequestId } from '../../api/request-id'
-import { createProject, deleteProject } from '../../api/projects'
 import { projectHref } from './view'
-import { ProjectOfflineRefusal, projectActionMessage, projectWrite } from './records'
+import { projectActionMessage, projectWrite } from './records'
 import { releaseProjectDrafts, trackProjectDraft, type ProjectDraftGuard } from './leave'
 
 /** Owning TabContext fields Project intents need. Not a second route model. */
@@ -15,10 +13,12 @@ export interface ProjectIntentOwner {
 }
 
 export interface ProjectIntents {
+  /** The workspace tab that shows the page; a hint for editor recovery, not an identity. */
+  readonly paneId: string
   /** Asks for a title, creates the Project, then opens it in this owner. */
   create(): Promise<void>
   /** Confirms, deletes, then sends this owner back to `#/projects`. Answers whether the Project was deleted. */
-  remove(projectId: string): Promise<boolean>
+  remove(projectId: string, title: string): Promise<boolean>
   /** Confirms a destructive step while this owner still shows the Project. */
   confirm(title: string, message: string, confirmLabel: string): Promise<boolean>
   /** Shows a refusal the page has no place for. */
@@ -46,11 +46,12 @@ export function browserProjectIntents(owner: ProjectIntentOwner | null, generati
   }
 
   async function alert(title: string, err: unknown, fallback: string): Promise<void> {
-    if (err instanceof ProjectOfflineRefusal) return
     await window.prksAlertDialog?.({ title, message: projectActionMessage(err, fallback) })
   }
 
   return {
+    paneId: String(owner?.tabId ?? ''),
+
     async create() {
       const still = () => owns(owner, generation, 'projects')
       const title = await window.prksPromptTextDialog?.({
@@ -61,16 +62,15 @@ export function browserProjectIntents(owner: ProjectIntentOwner | null, generati
       if (!title || !title.trim() || !still()) return
       let created
       try {
-        const key = newRequestId()
-        created = await projectWrite(() => createProject({ title: title.trim() }, key))
+        created = await projectWrite((store) => store.createProject({ title: title.trim() }))
       } catch (err) {
         if (still()) await alert(t('projects.error.create'), err, t('projects.error.create'))
         return
       }
-      if (still()) navigate(projectHref(created.id))
+      if (still()) navigate(projectHref(created.entity_id))
     },
 
-    async remove(projectId) {
+    async remove(projectId, title) {
       const still = () => owns(owner, generation, 'project-detail')
       const confirmed = await this.confirm(
         t('projects.detail.deleteConfirm.title'),
@@ -79,7 +79,7 @@ export function browserProjectIntents(owner: ProjectIntentOwner | null, generati
       )
       if (!confirmed || !still()) return false
       try {
-        await projectWrite(() => deleteProject(projectId))
+        await projectWrite((store) => store.deleteProjectRecord('project', projectId, projectId, title))
       } catch (err) {
         if (still()) await alert(t('projects.error.delete'), err, t('projects.error.delete'))
         return false

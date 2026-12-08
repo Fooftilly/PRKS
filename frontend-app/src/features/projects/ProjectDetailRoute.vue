@@ -12,10 +12,12 @@ import { t } from '../../i18n'
 import type { ProjectDetail, QuestionKind } from '../../api/projects'
 import { projectEditing, projectEditingKey } from './editing'
 import type { ProjectIntents } from './intents'
-import { useConnected } from './connected'
 import ProjectLinkItem from './ProjectLinkItem.vue'
+import { useConnected } from './connected'
 import ProjectOverviewEditor from './ProjectOverviewEditor.vue'
 import ProjectQuestionNode from './ProjectQuestionNode.vue'
+import ProjectRecoveredDrafts from './ProjectRecoveredDrafts.vue'
+import ProjectRefusedChanges from './ProjectRefusedChanges.vue'
 import ProjectStrandedDrafts from './ProjectStrandedDrafts.vue'
 import { useProjectDetail } from './records'
 import { projectLinkGroups, projectStateLabel, questionForest, targetTypeLabel } from './view'
@@ -25,24 +27,31 @@ const props = defineProps<{
   intents: ProjectIntents
 }>()
 
-const { project, reads, loaded, loading, loadFailed, refreshFailed, retry } = useProjectDetail(() => props.projectId)
-// Going offline hides the editors. Their drafts and leave guards stay with `editing`.
-const connected = useConnected(retry)
+const { project, loaded, loading, loadFailed, refreshFailed, retry } = useProjectDetail(() => props.projectId)
+// The page does not refetch on reconnect by itself: a copy read from this device's cache is replaced then.
+useConnected(retry)
 
 const rootEl = ref<HTMLElement | null>(null)
+
+function onViewGraph(): void {
+  const hash = window.prksGraphFocusHash?.('project', props.projectId)
+  if (hash) window.prksNavigate?.(hash)
+}
 const editingOverview = ref(false)
 const deleting = ref(false)
 const adding = ref(false)
 const addStatus = ref<EditStatus | null>(null)
 
-const editing = projectEditing(() => project.value as ProjectDetail, reads, props.intents)
+const editing = projectEditing(props.projectId, () => project.value as ProjectDetail, props.intents)
 provide(projectEditingKey, editing)
 onBeforeUnmount(() => editing.close())
-// A save can finish while the editor is unmounted offline, so its `done` event never arrives.
+// A save can finish while the editor is unmounted, so its `done` event never arrives.
+// Recovered text opens the editor from the drafts list.
 watch(
   () => editing.isOpen({ kind: 'project', id: props.projectId }),
   (open, was) => {
-    if (was && !open) editingOverview.value = false
+    if (open) editingOverview.value = true
+    else if (was) editingOverview.value = false
   },
 )
 
@@ -92,7 +101,7 @@ async function onDelete(): Promise<void> {
   if (deleting.value || !project.value) return
   deleting.value = true
   try {
-    if (await props.intents.remove(project.value.id)) editing.close()
+    if (await props.intents.remove(project.value.id, project.value.title)) editing.close()
   } finally {
     deleting.value = false
   }
@@ -108,16 +117,14 @@ watch(project, refreshIcons, { flush: 'post' })
 
 <template>
   <div ref="rootEl" data-prks-project-detail-view>
-    <template v-if="!connected">
-      <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('projects.error.offline') }}</h2>
-      </div>
-      <PrksInlineMessage data-prks-role="offline-unavailable">{{ t('common.offline.itemUnavailable') }}</PrksInlineMessage>
+    <PrksState v-if="loading" kind="loading" :message="t('projects.detail.loading')" />
+    <template v-else-if="loadFailed">
+      <PrksState kind="error" :message="t('projects.detail.loadError')">
+        <PrksButton variant="secondary" size="sm" @click="retry">{{ t('projects.index.tryAgain') }}</PrksButton>
+      </PrksState>
+      <ProjectRefusedChanges :project-id="projectId" :intents="intents" />
+      <ProjectRecoveredDrafts :intents="intents" />
     </template>
-    <PrksState v-else-if="loading" kind="loading" :message="t('projects.detail.loading')" />
-    <PrksState v-else-if="loadFailed" kind="error" :message="t('projects.detail.loadError')">
-      <PrksButton variant="secondary" size="sm" @click="retry">{{ t('projects.index.tryAgain') }}</PrksButton>
-    </PrksState>
     <template v-else-if="loaded && !project">
       <div class="prks-page-header page-header">
         <h2 class="prks-page-title">{{ t('projects.detail.notFound') }}</h2>
@@ -125,6 +132,8 @@ watch(project, refreshIcons, { flush: 'post' })
       <p class="meta-row">
         <PrksLinkButton href="#/projects">{{ t('projects.detail.back') }}</PrksLinkButton>
       </p>
+      <ProjectRefusedChanges :project-id="projectId" :intents="intents" />
+      <ProjectRecoveredDrafts v-if="!deleting" :intents="intents" />
       <ProjectStrandedDrafts v-if="!deleting" :intents="intents" />
     </template>
     <template v-else-if="project">
@@ -139,6 +148,9 @@ watch(project, refreshIcons, { flush: 'post' })
             <PrksRelSummary :parts="summaryParts" />
           </div>
           <div class="page-header__actions">
+            <PrksButton id="prks-project-view-graph" @click="onViewGraph">
+              {{ t('common.action.viewGraph') }}
+            </PrksButton>
             <PrksButton
               id="prks-project-delete"
               variant="quiet-danger"
@@ -159,7 +171,9 @@ watch(project, refreshIcons, { flush: 'post' })
       </PrksInlineMessage>
 
       <div class="research-entity prks-project">
-        <ProjectStrandedDrafts v-if="!deleting" :intents="intents" />
+        <ProjectRefusedChanges :project-id="projectId" :intents="intents" />
+        <ProjectRecoveredDrafts v-if="!deleting" :intents="intents" />
+      <ProjectStrandedDrafts v-if="!deleting" :intents="intents" />
         <section class="research-entity__section" aria-labelledby="prks-project-overview-h">
           <PrksResearchSectionHead
             :title="t('projects.detail.overview')"
