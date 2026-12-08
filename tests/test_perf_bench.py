@@ -164,6 +164,19 @@ class RecordTests(unittest.TestCase):
             self.assertIn("small:api:works_catalog:ms", parsed["metrics"])
 
 
+class SettleTests(unittest.TestCase):
+    def test_a_failed_job_fails_the_measurement(self):
+        from unittest import mock
+
+        from scripts.perf import run
+
+        failed = {"queue": [{"kind": "pdf.page_labels", "state": "failed", "count": 1}]}
+        with mock.patch.object(run, "_json", return_value=failed), self.assertRaisesRegex(RuntimeError, "pdf.page_labels"):
+            run.settle("http://x")
+        with mock.patch.object(run, "_json", return_value={"queue": []}):
+            self.assertGreaterEqual(run.settle("http://x"), 0.0)
+
+
 class RecorderTests(unittest.TestCase):
     def test_a_failed_scenario_keeps_no_samples(self):
         from scripts.perf import run

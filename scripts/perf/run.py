@@ -284,10 +284,16 @@ def api_scenarios(base: str, ids: Mapping[str, Any], repetitions: int) -> list[t
 
 
 def settle(base: str, timeout: float = 600.0) -> float:
-    """Wait until the job queue holds nothing queued or running; the seconds it took."""
+    """Wait until the job queue holds nothing queued or running; the seconds it took.
+
+    A failed job means the library is not what the scenarios expect, so it fails the measurement.
+    """
     began = time.perf_counter()
     while True:
         queue = (_json("GET", f"{base}/api/diagnostics/jobs") or {}).get("queue") or []
+        failed = sorted(str(row.get("kind")) for row in queue if row.get("state") == "failed" and row.get("count"))
+        if failed:
+            raise RuntimeError("background jobs failed: " + ", ".join(failed))
         if not any(row.get("state") in ("queued", "running") and row.get("count") for row in queue):
             return time.perf_counter() - began
         if time.perf_counter() - began > timeout:
