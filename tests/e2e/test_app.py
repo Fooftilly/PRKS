@@ -618,6 +618,24 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
             ]
             page_b.close()
 
+    def test_a_refocused_group_search_keeps_its_results_open(self):
+        server, page, _collector = self._start_app(seed_fn=seed_person_profile_draft_library)
+        person_a = server.ids["person_a"]
+        tab_a, _tab_b = _open_two_person_split(page, server)
+        _focus_workspace_tab(page, tab_a)
+        _open_focused_person_editor(page, person_a)
+        page.locator("#pd-group-search").fill("Group Gamma")
+        page.locator("#pd-group-results .result-item", has_text="Group Gamma").wait_for()
+        # The later timer fires after the 200 ms blur timer that it follows.
+        still_open = page.evaluate("""async () => {
+            const search = document.getElementById('pd-group-search');
+            document.getElementById('pd-first-name').focus();
+            search.focus();
+            await new Promise(resolve => setTimeout(resolve, 250));
+            return document.getElementById('pd-group-results').classList.contains('is-open');
+        }""")
+        self.assertTrue(still_open, "the stale blur closed the reopened list")
+
     def test_focus_round_trip_and_cross_person_groups_use_independent_drafts(self):
         server, page, _collector = self._start_app(seed_fn=seed_person_profile_draft_library)
         person_a = server.ids["person_a"]
