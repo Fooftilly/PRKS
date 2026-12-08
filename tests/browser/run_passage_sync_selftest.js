@@ -237,7 +237,7 @@ async function aTitleIsOneFieldOnTheRevision() {
     const op = await store.savePassageTitle(id, " After  that ", observed, WORK);
     assert.deepEqual(op.payload, { fields: { title: "After that" } });
     assert.equal(op.base_revision, 4);
-    assert.deepEqual(op.local_context, { work_id: WORK });
+    assert.deepEqual(op.local_context, { work_id: WORK, stored_title: observed });
 
     await store.savePassageTitle(id, "Again", observed, WORK);
     const rows = await rowsFor(store, "SET_PASSAGE_FIELDS");
@@ -272,6 +272,24 @@ async function aTitleSavedAgainKeepsTheOldestRevisionAnyEditorRead() {
 
     assert.equal(await store.savePassageTitle(id, "Stored", { value: "Stored", revision: 2 }, WORK) === null, false,
         "back to a title that another revision held is still a write for the server to judge");
+}
+
+async function aTitleBackToAShownWaitingTitleStaysAWrite() {
+    const store = newStore();
+    const id = "PS-" + "E".repeat(32);
+    await store.savePassageTitle(id, "B", { value: "A", revision: 0 }, WORK);
+    const shown = { value: "B", revision: 0 };
+    await store.savePassageTitle(id, "C", shown, WORK);
+    const op = await store.savePassageTitle(id, "B", shown, WORK);
+    assert.notEqual(op, null, "the editor read the waiting title, not the stored one");
+    const rows = await rowsFor(store, "SET_PASSAGE_FIELDS");
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].payload.fields.title, "B");
+    assert.equal(rows[0].base_revision, 0);
+
+    assert.equal(await store.savePassageTitle(id, "A", shown, WORK), null,
+        "the title the first Save read is the stored one");
+    assert.equal((await rowsFor(store, "SET_PASSAGE_FIELDS")).length, 0);
 }
 
 async function aTitleOfAWaitingCaptureFollowsIt() {
@@ -614,6 +632,7 @@ async function aWorkThatGoesTakesItsCachedPassages() {
         aCaptureOfAWorkThatIsBeingDeletedIsNotQueued, aWorkDeleteCountsThePassagesItRemoves,
         aCaptureIsSentAtTheServersPrecision, aRefusedCaptureEndsWhatWaitsOnIt, aCaptureWaitsForWhatItNames, aDeletionIsSentAfterARefusedTitle,
         aTitleIsOneFieldOnTheRevision, aTitleSavedAgainKeepsTheOldestRevisionAnyEditorRead,
+        aTitleBackToAShownWaitingTitleStaysAWrite,
         aTitleOfAWaitingCaptureFollowsIt, aTitleSavedOnAnOlderRevisionIsKeptForADecision,
         deletingACaptureThatWasNeverSentSendsNothing, aDeletionHidesThePassageUntilTheServerAnswers,
         aWaitingDeletionAlsoHidesWhatNamedThePassage, theListKeepsTheServerOrder, everyAnswerIsRecognized, aRefusedChangeSaysWhatAndWhy,

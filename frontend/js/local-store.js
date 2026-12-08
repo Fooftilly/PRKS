@@ -4577,6 +4577,10 @@
                     const existing = operationsNamingPassage(rows, passageId)
                         .find(row => row.operation === 'SET_PASSAGE_FIELDS');
                     let revision = base.revision;
+                    /* The editor may show the waiting title, so only the
+                     * first Save's read proves the stored one. */
+                    /** @type {{value: string, revision: number} | null} */
+                    let stored = base;
                     if (existing) {
                         if (existing.status !== STATUS_PENDING || existing.attempt_count > 0) {
                             throw localStoreError('scope_busy',
@@ -4591,8 +4595,11 @@
                             setResult(existing);
                             return;
                         }
+                        const held = existing.local_context && existing.local_context.stored_title;
+                        stored = isPlainObject(held) && typeof held.value === 'string' &&
+                            held.revision === revision ? { value: held.value, revision: revision } : null;
                         await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
-                        if (desired === base.value && base.revision === waiting) {
+                        if (stored && desired === stored.value && base.revision === revision) {
                             setResult(null);
                             return;
                         }
@@ -4600,11 +4607,14 @@
                         setResult(null);
                         return;
                     }
+                    /** @type {Record<string, unknown>} */
+                    const context = { work_id: workId };
+                    if (stored) context.stored_title = stored;
                     setResult(await insertEnvelopeIn(request, {
                         operation: 'SET_PASSAGE_FIELDS', entity_type: 'passage',
                         entity_id: passageId, payload: { fields: { title: desired } },
                         base_revision: revision, depends_on: made ? [made.op_id] : [],
-                    }, { work_id: workId }));
+                    }, context));
                 });
         }
 
