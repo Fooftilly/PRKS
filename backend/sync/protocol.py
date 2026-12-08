@@ -33,6 +33,8 @@ single writer:
    is not applied: it is ledgered ``WORK_MERGED`` with the target
    (:func:`backend.domain.works.lifecycle.guard`), whatever its family, and
    so is a playlist reorder or a citation list naming one, or a merge into one.
+   A Project link to one is ledgered the same way by its handler, which
+   takes the Project lock first.
 4. When a constraint the family names (``retry_constraints``) refuses the
    transaction, a concurrent writer won a race the index or key arbitrates
    (§7.1). The whole operation runs once more: its claim was rolled back,
@@ -271,6 +273,8 @@ def _claim_and_apply(scope: LibraryScope, ctx: RequestContext, op: dict[str, Any
             merged = lifecycle.guard(scope, work_id, op["operation"])
             if merged is not None:
                 break
+    if merged is None and op["operation"] == "CREATE_PROJECT_LINK":
+        merged = project.merged_link_target(scope, op)
     if merged is None and not _dependencies_satisfied(scope, ctx, op):
         raise _NotLedgered(400, {"code": "UNSATISFIED_DEPENDENCY"})
     if merged is not None:
@@ -303,7 +307,7 @@ def _dependencies_satisfied(scope: LibraryScope, ctx: RequestContext, op: dict[s
 # Registration is explicit: the families the server accepts are readable in
 # one place.
 from backend.sync.handlers import (  # noqa: E402
-    argument, concept, folder, pdf_annotation, person, person_group, playlist, position, tag, tag_link,
+    argument, concept, folder, pdf_annotation, person, person_group, playlist, position, project, tag, tag_link,
     work_lifecycle, work_metadata, work_notes, work_open, work_role, work_source,
 )
 
@@ -355,6 +359,16 @@ register("SET_ARGUMENT_FIELD", argument.FIELD_HANDLER)
 register("SET_ARGUMENT_SOURCES", argument.SOURCES_HANDLER)
 register("SET_ARGUMENT_TARGETS", argument.TARGETS_HANDLER)
 register("DELETE_ARGUMENT", argument.DELETE_HANDLER)
+register("CREATE_PROJECT", project.CREATE_PROJECT)
+register("SET_PROJECT_FIELDS", project.SET_PROJECT)
+register("DELETE_PROJECT", project.DELETE_PROJECT)
+register("CREATE_PROJECT_QUESTION", project.CREATE_QUESTION)
+register("SET_PROJECT_QUESTION_FIELDS", project.SET_QUESTION)
+register("MOVE_PROJECT_QUESTION", project.MOVE_QUESTION)
+register("DELETE_PROJECT_QUESTION", project.DELETE_QUESTION)
+register("CREATE_PROJECT_LINK", project.CREATE_LINK)
+register("SET_PROJECT_LINK_FIELDS", project.SET_LINK)
+register("DELETE_PROJECT_LINK", project.DELETE_LINK)
 register("CREATE_PDF_ANNOTATION", pdf_annotation.CREATE_HANDLER)
 register("SET_PDF_ANNOTATION", pdf_annotation.SET_HANDLER)
 register("DELETE_PDF_ANNOTATION", pdf_annotation.DELETE_HANDLER)
