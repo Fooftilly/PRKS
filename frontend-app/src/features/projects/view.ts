@@ -194,7 +194,7 @@ export function changedFields<T extends Fields>(draft: T, opened: T): Partial<T>
 }
 
 /**
- * A draft moved onto the current copy after a conflict. Fields the researcher did not change take the
+ * A draft moved onto the copy saved in another place. Fields the researcher did not change take the
  * current value, so the next Save sends only the researcher's own changes.
  */
 export function rebasedDraft<T extends Fields>(draft: T, opened: T, current: T): T {
@@ -202,7 +202,7 @@ export function rebasedDraft<T extends Fields>(draft: T, opened: T, current: T):
 }
 
 /**
- * The values saved in another place for fields the draft disagrees with after a conflict: fields both
+ * The values saved in another place for fields the draft disagrees with: fields both
  * changed, and fields `shown` already lists. The editor shows them so a Save does not replace them unseen.
  */
 export function clashedFields<T extends Fields>(shown: Partial<T>, draft: T, opened: T, current: T): Partial<T> {

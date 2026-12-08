@@ -3647,23 +3647,11 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 break;
             }
             case 'projects': {
-                if (typeof prksOfflineRuntimeState === 'function' &&
-                    prksOfflineRuntimeState() !== 'online') {
-                    prksOfflineRenderUnavailable(contentDiv, prksI18n.t('projects.error.offline'));
-                    titleOpts = { notFound: true, notFoundTitle: prksI18n.t('projects.error.offline') };
-                    break;
-                }
-                // Vue reads and writes Research Projects through its records.
+                // Vue reads Research Projects through the offline cache and writes them to the durable queue.
                 prksPresentVueRoute(ctx, contentDiv, 'projects', { generation: generation });
                 break;
             }
             case 'project-detail': {
-                if (typeof prksOfflineRuntimeState === 'function' &&
-                    prksOfflineRuntimeState() !== 'online') {
-                    prksOfflineRenderUnavailable(contentDiv, prksI18n.t('projects.error.offline'));
-                    titleOpts = { notFound: true, notFoundTitle: prksI18n.t('projects.error.offline') };
-                    break;
-                }
                 const projectId = route.params.projectId;
                 let projectTitle = null;
                 let projectReadFailed = false;

@@ -1,8 +1,19 @@
 import { t } from '../../i18n'
-import { computed, toValue, type MaybeRefOrGetter } from 'vue'
-import { isCancelledError, MutationObserver, useQuery, type QueryClient } from '@tanstack/vue-query'
-import { isAbortError, PrksApiError, serverExplanation } from '../../api/http'
-import { getProject, listProjects, PROJECT_REVISION_CONFLICT, type ProjectDetail } from '../../api/projects'
+import { computed, shallowRef, toValue, type MaybeRefOrGetter, type ShallowRef } from 'vue'
+import { isCancelledError, useQuery, type QueryClient } from '@tanstack/vue-query'
+import { isAbortError, PrksApiError } from '../../api/http'
+import {
+  getProject,
+  listProjectReferences,
+  listProjects,
+  parseProjectDetail,
+  parseProjectReference,
+  parseProjectSummary,
+  type LinkTargetType,
+  type ProjectDetail,
+  type ProjectReference,
+  type ProjectSummary,
+} from '../../api/projects'
 import { prksQueryClient, type PrksQueryMeta } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
 
@@ -10,52 +21,109 @@ const DETAIL_FRESH_MS = 2_000
 
 export const PROJECTS_READ_META: PrksQueryMeta = { clientErrorSource: 'projects.fetch' }
 
-/** The offline runtime refused a write and already told the user. Nothing was sent. */
-export class ProjectOfflineRefusal extends Error {
-  readonly prksOfflineRefused = true
+/** The fields of a durable operation the Projects pages read. */
+export interface ProjectOperation {
+  readonly op_id: string
+  readonly operation: string
+  readonly entity_type: string
+  readonly entity_id: string
+  readonly status: string
+  readonly sequence?: number
+  readonly payload?: Readonly<Record<string, unknown>> | null
+  readonly server_result?: Readonly<Record<string, unknown>> | null
+  readonly local_context?: Readonly<Record<string, unknown>> | null
+}
 
+/** The durable store's Research Project writers. Each answers the queued operation. */
+export interface ProjectStore {
+  createProject(fields: Record<string, unknown>): Promise<ProjectOperation>
+  createProjectQuestion(projectId: string, fields: Record<string, unknown>): Promise<ProjectOperation>
+  saveProjectRecord(
+    kind: 'project' | 'question' | 'link',
+    projectId: string,
+    entityId: string,
+    changes: Record<string, unknown>,
+    baseRevision: number,
+  ): Promise<ProjectOperation>
+  moveProjectQuestion(
+    projectId: string,
+    questionId: string,
+    afterQuestionId: string | null,
+    kind: string | null,
+  ): Promise<ProjectOperation>
+  createProjectLink(
+    projectId: string,
+    link: Record<string, unknown>,
+    context: Record<string, unknown>,
+  ): Promise<ProjectOperation>
+  /** `null` when the record was never sent: its creation is cancelled instead. */
+  deleteProjectRecord(
+    kind: 'project' | 'question' | 'link',
+    projectId: string,
+    entityId: string,
+    label: string,
+  ): Promise<ProjectOperation | null>
+  resolveConflict(opId: string, apply: boolean): Promise<unknown>
+  /** A server read found no such Project: a creation that waits for its answer records it. */
+  noteProjectReadAbsent?(projectId: string): Promise<boolean>
+}
+
+/** No copy of the record is on this device and the server did not answer. */
+export class ProjectUnavailable extends Error {
   constructor() {
-    super(t('projects.error.offline'))
-    this.name = 'ProjectOfflineRefusal'
+    super(t('projects.error.unavailable'))
+    this.name = 'ProjectUnavailable'
   }
 }
 
-export function isRevisionConflict(err: unknown): boolean {
-  return err instanceof PrksApiError && err.status === 409 && err.code === PROJECT_REVISION_CONFLICT
+/** The durable store's explanation when it gave one, otherwise `fallback`. */
+export function projectActionMessage(err: unknown, fallback: string): string {
+  const refusal = err as { prksLocalStoreCode?: unknown; message?: unknown } | null
+  return refusal && typeof refusal.prksLocalStoreCode === 'string' && typeof refusal.message === 'string' && refusal.message
+    ? refusal.message
+    : fallback
 }
 
-/** The server's explanation when it sent one, otherwise `fallback`. */
-export function projectActionMessage(err: unknown, fallback: string): string {
-  if (err instanceof ProjectOfflineRefusal) return err.message
-  return serverExplanation(err) || fallback
+const operations = shallowRef<readonly ProjectOperation[]>([])
+let operationReads = 0
+
+/** The Research Project operations this device has not settled, in queue order. */
+export function projectOperations(): Readonly<ShallowRef<readonly ProjectOperation[]>> {
+  return operations
+}
+
+/** Reads the durable queue again. A newer read wins. */
+export async function refreshProjectOperations(): Promise<void> {
+  const read = window.prksProjectOperations
+  if (typeof read !== 'function') return
+  const mine = ++operationReads
+  const rows = await read()
+  if (mine === operationReads) operations.value = rows
 }
 
 /**
- * Send one Research Project write. Writes are online-only mutations without
- * retry. Every sent write invalidates the whole Projects domain, failed or
- * not, because a lost reply cannot prove the server did not commit.
+ * Queue one Research Project change. The durable queue is the only write
+ * path: the same operation is sent now when connected and later when not.
  */
-export async function projectWrite<T>(run: () => Promise<T>, queryClient: QueryClient = prksQueryClient()): Promise<T> {
-  if (window.prksOfflineGuardMutation?.(t('projects.error.offline')) === true) throw new ProjectOfflineRefusal()
-  const mutation = new MutationObserver(queryClient, { mutationFn: run })
+export async function projectWrite<T>(run: (store: ProjectStore) => Promise<T>): Promise<T> {
+  const sync = window.prksSync
+  const store = sync?.store as Partial<ProjectStore> | undefined
+  if (!sync || !store || typeof store.createProject !== 'function') throw new Error(t('projects.error.save'))
   try {
-    return await mutation.mutate()
+    return await run(store as ProjectStore)
   } finally {
-    mutation.reset()
-    await refreshProjects(queryClient)
+    await refreshProjectOperations()
+    sync.changed?.()
   }
 }
 
-/** Operations that remove a record a Project link names: the server cascades or moves the links. */
-const LINK_TARGET_REMOVALS = new Set([
-  'DELETE_WORK', 'DELETE_PERSON', 'DELETE_CONCEPT', 'DELETE_POSITION', 'DELETE_ARGUMENT', 'MERGE_WORKS',
-])
-/** Field operations that change the label or kind a Project link shows for its record. */
-const LINK_LABEL_FIELDS: Readonly<Record<string, readonly string[]>> = {
-  SET_WORK_METADATA_FIELD: ['title'],
-  SET_PERSON_METADATA_FIELD: ['first_name', 'last_name'],
-  SET_POSITION_FIELD: ['name'],
-  SET_ARGUMENT_FIELD: ['name', 'kind'],
+export function effectiveProjectDetail(
+  detail: ProjectDetail | null,
+  projectId: string,
+  pending: readonly ProjectOperation[],
+): ProjectDetail | null {
+  const project = window.prksEffectiveProjectDetail
+  return typeof project === 'function' ? project(detail, projectId, pending) : detail
 }
 
 let watchedClient: QueryClient | null = null
@@ -71,33 +139,75 @@ export async function refreshProjects(queryClient: QueryClient = prksQueryClient
   await queryClient.invalidateQueries({ queryKey: prksQueryKeys.projects.all() })
 }
 
+interface Acknowledgement {
+  acknowledged: Record<string, unknown>
+  operation: string
+  op?: ProjectOperation & { payload?: { field?: unknown } }
+}
+
 /** An ACK carries the server's reply as `acknowledged`; another tab's ACK arrives as `relayed`. */
-export function changesLinkTargets(event: unknown): boolean {
-  if (!event || typeof event !== 'object') return false
+function acknowledgementOf(event: unknown): Acknowledgement | null {
+  if (!event || typeof event !== 'object') return null
   const record = event as { relayed?: unknown }
-  const ack = (record.relayed && typeof record.relayed === 'object' ? record.relayed : event) as {
-    acknowledged?: unknown
-    operation?: unknown
-    op?: { payload?: { field?: unknown } }
-  }
-  if (!ack.acknowledged || typeof ack.operation !== 'string') return false
-  if (LINK_TARGET_REMOVALS.has(ack.operation) || ack.operation === 'SET_CONCEPT_IDENTITY') return true
-  const field = ack.op?.payload?.field
-  return typeof field === 'string' && !!LINK_LABEL_FIELDS[ack.operation]?.includes(field)
+  const ack = (record.relayed && typeof record.relayed === 'object' ? record.relayed : event) as Partial<Acknowledgement>
+  return ack.acknowledged && typeof ack.operation === 'string' ? (ack as Acknowledgement) : null
+}
+
+export function changesLinkTargets(event: unknown): boolean {
+  const ack = acknowledgementOf(event)
+  const changes = window.prksChangesProjectLinkTargets
+  return !!ack && typeof changes === 'function' && changes({ operation: ack.operation, payload: ack.op?.payload })
+}
+
+/** Whether sync reports a Project change the server refused: the copy it was made on is out of date. */
+function refusesProjectChange(event: unknown): boolean {
+  const refused = event && typeof event === 'object' ? (event as { refused?: unknown }).refused : null
+  return !!refused && typeof refused === 'object' && !!window.prksProjectIdOfOperation?.(refused)
 }
 
 /**
- * Refresh every Projects read once sync acknowledges a change to a record a
- * link names, in this tab or another, and after a merge another tab made.
- * Subscribes once per QueryClient.
+ * Put an acknowledged Project operation into the read copies before the queue
+ * drops it, so the page never paints the Project without the change. A copy
+ * that holds a newer revision keeps it. The page reads again after every
+ * acknowledgement, so a change whose order is not proven still shows until then.
  */
-export function watchLinkTargets(queryClient: QueryClient = prksQueryClient()): void {
+function applyAcknowledged(queryClient: QueryClient, ack: Acknowledgement): boolean {
+  const op = ack.op
+  const projectId = op ? window.prksProjectIdOfOperation?.(op) : null
+  const plan = window.prksPlanProjectAcknowledgement
+  const planIndex = window.prksPlanProjectIndexAcknowledgement
+  if (!op || !projectId || typeof plan !== 'function' || typeof planIndex !== 'function') return false
+  let detail: ReturnType<typeof plan> | null = null
+  queryClient.setQueryData<ProjectDetail | null>(prksQueryKeys.projects.detail(projectId), (held) => {
+    if (held === undefined) return undefined
+    detail = plan(held, op, ack.acknowledged, false)
+    return detail.value
+  })
+  queryClient.setQueryData<ProjectSummary[]>(prksQueryKeys.projects.list(), (rows) =>
+    rows ? planIndex(rows, op, ack.acknowledged, false, detail).value : undefined,
+  )
+  return true
+}
+
+/**
+ * Keeps the Projects reads current, once per QueryClient: the pending
+ * operations after every queue change, and every read after sync
+ * acknowledges or refuses a Project change, or acknowledges a change to a
+ * record a link names, in
+ * this tab or another, and after a merge another tab made.
+ */
+export function watchProjects(queryClient: QueryClient = prksQueryClient()): void {
   const sync = window.prksSync
   if (watchedClient !== queryClient && typeof sync?.subscribe === 'function') {
     watchedClient = queryClient
     sync.subscribe((event) => {
-      if (changesLinkTargets(event)) void refreshProjects(queryClient)
+      const ack = acknowledgementOf(event)
+      const mine = !!ack && applyAcknowledged(queryClient, ack)
+      void refreshProjectOperations().then(() => {
+        if (mine || refusesProjectChange(event) || changesLinkTargets(event)) return refreshProjects(queryClient)
+      })
     })
+    void refreshProjectOperations()
   }
   const onMerged = window.prksOfflineOnMergeLearned
   if (mergeWatchedClient !== queryClient && typeof onMerged === 'function') {
@@ -106,60 +216,170 @@ export function watchLinkTargets(queryClient: QueryClient = prksQueryClient()): 
   }
 }
 
-function readState<T>(query: {
-  data: { value: T | undefined }
-  isError: { value: boolean }
-  error: { value: unknown }
-}) {
-  const loaded = computed(() => query.data.value !== undefined)
-  const failed = computed(() => query.isError.value && !isAbortError(query.error.value))
-  return {
-    loaded,
-    loading: computed(() => !loaded.value && !failed.value),
-    loadFailed: computed(() => failed.value && !loaded.value),
-    refreshFailed: computed(() => failed.value && loaded.value),
+/**
+ * Read one answer through the offline cache: the server when it answers, the
+ * cached copy when it does not. A page without the offline runtime asks the
+ * server. `null` is the server's not-found.
+ */
+async function cachedRead<T>(
+  kind: string,
+  id: string,
+  path: string,
+  parse: (value: unknown) => T,
+  direct: () => Promise<T | null>,
+  signal?: AbortSignal,
+  domain?: string,
+): Promise<T | null> {
+  const read = window.prksOfflineReadEntity
+  if (typeof read !== 'function') return direct()
+  const validate = (value: unknown): boolean => {
+    try {
+      parse(value)
+      return true
+    } catch {
+      return false
+    }
+  }
+  const answer = await read(kind, id, path, { signal, preferCacheWhenOffline: true, validate, ...(domain ? { domain } : {}) })
+  if (answer.source === 'unavailable') throw new ProjectUnavailable()
+  if (answer.value === null) {
+    if (answer.source === 'server') {
+      void window.prksOfflineInvalidateEntity?.(kind, id)
+      if (kind === 'project') {
+        const store = window.prksSync?.store as Partial<ProjectStore> | undefined
+        void store?.noteProjectReadAbsent?.(id).catch(() => undefined)
+      }
+    }
+    return null
+  }
+  return parse(answer.value)
+}
+
+/** The offline domain a change to a linked record sweeps. */
+const PROJECTS_DOMAIN = (): string => window.PRKS_OFFLINE_DOMAIN_PROJECTS ?? 'projects'
+
+function parseList<T>(item: (entry: unknown) => T): (value: unknown) => T[] {
+  return (value) => {
+    if (!Array.isArray(value)) throw new PrksApiError('PRKS answered in an unexpected shape.', 200, 'invalid_response')
+    return value.map(item)
   }
 }
 
-/** The Projects list. Each mount refetches; the cached list paints at once. */
+async function readProjects(signal?: AbortSignal): Promise<ProjectSummary[]> {
+  const rows = await cachedRead(
+    window.PRKS_PROJECT_INDEX_KIND ?? 'project-index',
+    window.PRKS_PROJECT_INDEX_ID ?? 'all',
+    '/api/projects',
+    parseList(parseProjectSummary),
+    () => listProjects(signal),
+    signal,
+  PROJECTS_DOMAIN(),
+  )
+  return rows ?? []
+}
+
+function readProject(projectId: string, signal?: AbortSignal): Promise<ProjectDetail | null> {
+  return cachedRead(
+    'project',
+    projectId,
+    `/api/projects/${encodeURIComponent(projectId)}`,
+    parseProjectDetail,
+    () => getProject(projectId, signal),
+    signal,
+  PROJECTS_DOMAIN(),
+  )
+}
+
+/** The Projects that link to one record. */
+export async function readProjectReferences(
+  targetType: LinkTargetType,
+  targetId: string,
+  signal?: AbortSignal,
+): Promise<ProjectReference[]> {
+  const rows = await cachedRead(
+    'project-references',
+    `${targetType}:${targetId}`,
+    `/api/projects/references?type=${encodeURIComponent(targetType)}&id=${encodeURIComponent(targetId)}`,
+    parseList(parseProjectReference),
+    () => listProjectReferences(targetType, targetId, signal),
+    signal,
+    window.PRKS_OFFLINE_DOMAIN_PROJECT_REFERENCES ?? 'project-references',
+  )
+  return rows ?? []
+}
+
+/**
+ * The references a record page shows: the read answer with this device's
+ * pending links added and its pending removals taken out.
+ */
+export function effectiveProjectReferences(
+  rows: readonly ProjectReference[],
+  targetType: LinkTargetType,
+  targetId: string,
+  pending: readonly ProjectOperation[],
+  queryClient: QueryClient = prksQueryClient(),
+): ProjectReference[] {
+  const project = window.prksEffectiveProjectReferences
+  if (typeof project !== 'function') return [...rows]
+  const held = (projectId: string) =>
+    queryClient.getQueryData<ProjectDetail | null>(prksQueryKeys.projects.detail(projectId)) ?? null
+  const known = {
+    get: (projectId: string) =>
+      effectiveProjectDetail(held(projectId), projectId, pending) ??
+      queryClient.getQueryData<ProjectSummary[]>(prksQueryKeys.projects.list())?.find((row) => row.id === projectId) ??
+      null,
+    /* A deleted question takes what is under it when the deletion runs, not after it. */
+    before: (projectId: string, op: unknown) => {
+      const at = (op as ProjectOperation).sequence
+      const earlier = pending.filter((other) => at !== undefined && other.sequence !== undefined && other.sequence < at)
+      return effectiveProjectDetail(held(projectId), projectId, earlier)
+    },
+  }
+  return project(rows, { type: targetType, id: targetId }, pending, known)
+}
+
+function readState(loaded: () => boolean, query: { isError: { value: boolean }; error: { value: unknown } }) {
+  const failed = computed(() => query.isError.value && !isAbortError(query.error.value))
+  const isLoaded = computed(loaded)
+  return {
+    loaded: isLoaded,
+    loading: computed(() => !isLoaded.value && !failed.value),
+    loadFailed: computed(() => failed.value && !isLoaded.value),
+    refreshFailed: computed(() => failed.value && isLoaded.value),
+  }
+}
+
+/** The Projects list with this device's pending changes. Each mount refetches; the cached list paints at once. */
 export function useProjectsList(queryClient: QueryClient = prksQueryClient()) {
-  watchLinkTargets(queryClient)
+  watchProjects(queryClient)
   const query = useQuery(
     {
       queryKey: prksQueryKeys.projects.list(),
-      queryFn: ({ signal }) => listProjects(signal),
+      queryFn: ({ signal }) => readProjects(signal),
       refetchOnMount: 'always',
       meta: PROJECTS_READ_META,
     },
     queryClient,
   )
+  const projects = computed<ProjectSummary[]>(() => {
+    const rows = query.data.value ?? []
+    const project = window.prksEffectiveProjects
+    return typeof project === 'function' ? project(rows, operations.value) : rows
+  })
   return {
-    projects: computed(() => query.data.value ?? []),
-    ...readState(query),
+    projects,
+    // A Project made on this device shows before any list was read.
+    ...readState(() => query.data.value !== undefined || projects.value.length > 0, query),
     retry: () => void query.refetch(),
   }
 }
 
-let readsStarted = 0
-const landedReadStart = new Map<string, number>()
-
-/** Reads one Project and notes when the read started, so a write can wait for a read that began after it. */
-async function readProject(projectId: string, signal?: AbortSignal): Promise<ProjectDetail | null> {
-  const started = ++readsStarted
-  const project = await getProject(projectId, signal)
-  landedReadStart.set(projectId, Math.max(landedReadStart.get(projectId) ?? 0, started))
-  return project
-}
-
-/** Marks for Project reads: `started` names the latest read sent, `landed` the latest sent read that answered. */
-export interface ProjectReadMarks {
-  started(): number
-  landed(): number
-}
-
-/** One Project. `project` is `null` when the server has none with that id. */
+/**
+ * One Project with this device's pending changes. `project` is `null` when
+ * neither the server nor the queue has one with that id.
+ */
 export function useProjectDetail(projectId: MaybeRefOrGetter<string>, queryClient: QueryClient = prksQueryClient()) {
-  watchLinkTargets(queryClient)
+  watchProjects(queryClient)
   const query = useQuery(
     {
       queryKey: computed(() => prksQueryKeys.projects.detail(toValue(projectId))),
@@ -171,13 +391,14 @@ export function useProjectDetail(projectId: MaybeRefOrGetter<string>, queryClien
     },
     queryClient,
   )
+  const project = computed<ProjectDetail | null | undefined>(() => {
+    const read = query.data.value
+    const effective = effectiveProjectDetail(read ?? null, toValue(projectId), operations.value)
+    return effective ?? (read === undefined ? undefined : null)
+  })
   return {
-    project: computed<ProjectDetail | null | undefined>(() => query.data.value),
-    reads: {
-      started: () => readsStarted,
-      landed: () => landedReadStart.get(toValue(projectId)) ?? 0,
-    } satisfies ProjectReadMarks,
-    ...readState(query),
+    project,
+    ...readState(() => project.value !== undefined, query),
     retry: () => void query.refetch(),
   }
 }
@@ -187,8 +408,9 @@ function abortError(): DOMException {
 }
 
 /**
- * The title of one Project for the coordinator's tab title, or `null` when
- * the server has none. The detail page reuses this read.
+ * The title of one Project for the coordinator's tab title, with this
+ * device's pending changes, or `null` when there is no such Project. The
+ * detail page reuses this read.
  *
  * Two panes can share the request, so `signal` ends only this caller's wait.
  */
@@ -198,9 +420,9 @@ export function readProjectTitle(
   queryClient: QueryClient = prksQueryClient(),
 ): Promise<string | null> {
   if (signal?.aborted) return Promise.reject(abortError())
-  // A route that opens a Project reads its title before the page mounts: a merge in that gap must still refresh it.
-  watchLinkTargets(queryClient)
-  const fetchTitle = (): Promise<string | null> =>
+  // A route that opens a Project reads its title before the page mounts: a change in that gap must still refresh it.
+  watchProjects(queryClient)
+  const fetchDetail = (): Promise<ProjectDetail | null> =>
     queryClient
       .fetchQuery({
         queryKey: prksQueryKeys.projects.detail(projectId),
@@ -208,15 +430,25 @@ export function readProjectTitle(
         staleTime: 0,
         meta: PROJECTS_READ_META,
       })
-      .then(
-        (project) => (project ? project.title : null),
+      .catch((err: unknown) => {
         // A pane that leaves can cancel the shared request; this caller still waits.
-        (err: unknown) => {
-          if (isCancelledError(err) && !signal?.aborted) return fetchTitle()
-          throw err
-        },
-      )
-  const read = fetchTitle()
+        if (isCancelledError(err) && !signal?.aborted) return fetchDetail()
+        throw err
+      })
+  const title = async (): Promise<string | null> => {
+    await refreshProjectOperations()
+    let read: ProjectDetail | null
+    try {
+      read = await fetchDetail()
+    } catch (err) {
+      // A Project made on this device has a title before the server has the Project.
+      const pending = effectiveProjectDetail(null, projectId, operations.value)
+      if (!pending || isAbortError(err)) throw err
+      return pending.title
+    }
+    return effectiveProjectDetail(read, projectId, operations.value)?.title ?? null
+  }
+  const read = title()
   if (!signal) return read
   return new Promise((resolve, reject) => {
     const onAbort = () => reject(abortError())

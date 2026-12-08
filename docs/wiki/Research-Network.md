@@ -31,6 +31,19 @@ Positions represent claims or positions that a researcher wants to track explici
 
 Arguments/Stances connect sources and targets in the research model and support structured reasoning relationships.
 
+## Research Projects
+
+A Research Project holds one inquiry: its purpose and scope, its questions and
+subquestions, its open problems, and the records it uses. A link attaches a
+Work, Person, Concept, Position, Argument or question to the Project or to one
+question, as related, supporting, contrary or answering material. A Work link
+can name pages or a section.
+
+Projects work without a connection. A change shows at once and is sent when
+PRKS is reachable again. If another device changed the same fields first, the
+Project page lists your change with the text you typed. You can apply it again,
+copy the text, or discard it.
+
 ## Research Graph
 
 `#/graph` is a read-only map of existing research relationships. It does not store edges of its own.

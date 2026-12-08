@@ -145,6 +145,16 @@
         'SET_ARGUMENT_SOURCES',
         'SET_ARGUMENT_TARGETS',
         'DELETE_ARGUMENT',
+        'CREATE_PROJECT',
+        'SET_PROJECT_FIELDS',
+        'DELETE_PROJECT',
+        'CREATE_PROJECT_QUESTION',
+        'SET_PROJECT_QUESTION_FIELDS',
+        'MOVE_PROJECT_QUESTION',
+        'DELETE_PROJECT_QUESTION',
+        'CREATE_PROJECT_LINK',
+        'SET_PROJECT_LINK_FIELDS',
+        'DELETE_PROJECT_LINK',
         'SET_WORK_RESEARCH_NOTE',
         'SET_WORK_PRIVATE_NOTE',
         'CREATE_PDF_ANNOTATION',
@@ -184,6 +194,13 @@
      * on the VALUE, not its JSON encoding, for the same reason abstracts are. */
     const WORK_RESEARCH_NOTE_BYTES = 32 * 1024 * 1024;
     const WORK_PRIVATE_NOTE_BYTES = 64 * 1024;
+    /* A Research Project record holds several long texts in one operation.
+     * FIELD_LIMITS bounds each text; this bounds their JSON encoding. */
+    const PROJECT_RECORD_PAYLOAD_BYTES = 2 * 1024 * 1024;
+    const PROJECT_RECORD_OPERATIONS = Object.freeze([
+        'CREATE_PROJECT', 'SET_PROJECT_FIELDS', 'CREATE_PROJECT_QUESTION', 'SET_PROJECT_QUESTION_FIELDS',
+        'CREATE_PROJECT_LINK', 'SET_PROJECT_LINK_FIELDS',
+    ]);
     /* Mirrors `backend/domain/organization/playlist_rules.MAX_ITEMS`. An order travels as ONE
      * payload -- that is what makes it an aggregate -- so the number of videos
      * it can name is bounded by what an envelope may carry. */
@@ -357,7 +374,8 @@
     /* Creations whose conflict only a discard ends: the entity will never
      * exist, so nothing may wait on it. Keep in sync with the families'
      * `failDependentsOnConflict`. */
-    const TERMINAL_CREATE_CONFLICTS = Object.freeze(['CREATE_ARGUMENT', 'CREATE_FOLDER', 'CREATE_PERSON']);
+    const TERMINAL_CREATE_CONFLICTS = Object.freeze(['CREATE_ARGUMENT', 'CREATE_FOLDER', 'CREATE_PERSON',
+        'CREATE_PROJECT', 'CREATE_PROJECT_QUESTION', 'CREATE_PROJECT_LINK']);
 
     /** An unsent or refused row changed nothing on the server, so a delete
      * of an entity made only of such rows folds it away locally.
@@ -857,6 +875,8 @@
         'work_id', 'target_work_id',
         // PERSON_MERGED: the same for a Person.
         'person_id', 'target_person_id',
+        // A Research Project REVISION_CONFLICT: the field names, joined by commas.
+        'changed_fields',
     ]);
     const MAX_RESULT_BYTES = 2048;
 
@@ -938,6 +958,9 @@
                 return utf8ByteLength(JSON.stringify(payload.annotation)) <= PDF_ANNOTATION_PAYLOAD_BYTES;
             }
         }
+        if (PROJECT_RECORD_OPERATIONS.indexOf(operation) !== -1) {
+            return jsonByteLength(payload) <= PROJECT_RECORD_PAYLOAD_BYTES;
+        }
         return jsonByteLength(payload) <= MAX_PAYLOAD_BYTES;
     }
 
@@ -980,6 +1003,8 @@
     const nameRule = (max, read) => Object.freeze({ max, unit: 'chars', read, required: true, plain: true });
     /** @type {(max: number, plain: boolean) => PrksFieldRule} */
     const textRule = (max, plain) => Object.freeze({ max, unit: 'chars', read: 'raw', required: false, plain });
+    /** @type {(max: number) => PrksFieldRule} */
+    const lineRule = max => Object.freeze({ max, unit: 'chars', read: 'words', required: false, plain: true });
     /** @type {Readonly<Record<string, Readonly<Record<string, PrksFieldRule>>>>} */
     const FIELD_LIMITS = Object.freeze({
         folder: { title: bytesRule(200), description: bytesRule(4000), private_notes: bytesRule(4000) },
@@ -990,6 +1015,14 @@
         'concept-field': { description: textRule(100000, false) },
         position: { name: nameRule(240, 'words'), description: textRule(100000, true) },
         argument: { name: nameRule(200, 'words'), main_text: textRule(100000, true) },
+        project: {
+            title: nameRule(240, 'words'), purpose: textRule(4000, true), description: textRule(100000, true),
+            scope: textRule(20000, true),
+        },
+        'project-question': {
+            statement: nameRule(2000, 'words'), notes: textRule(100000, true), resolution: textRule(100000, true),
+        },
+        'project-link': { locator: lineRule(100), note: textRule(20000, true) },
         work: {
             title: bytesRule(64 * 1024), abstract: bytesRule(1024 * 1024), author_text: bytesRule(64 * 1024),
             year: charsRule(50), published_date: charsRule(40), thumb_url: rawBytesRule(2048),
@@ -1005,6 +1038,9 @@
         CREATE_CONCEPT: 'concept', SET_CONCEPT_IDENTITY: 'concept', SET_CONCEPT_FIELD: 'concept-field',
         CREATE_POSITION: 'position', SET_POSITION_FIELD: 'position',
         CREATE_ARGUMENT: 'argument', SET_ARGUMENT_FIELD: 'argument',
+        CREATE_PROJECT: 'project', SET_PROJECT_FIELDS: 'project',
+        CREATE_PROJECT_QUESTION: 'project-question', SET_PROJECT_QUESTION_FIELDS: 'project-question',
+        CREATE_PROJECT_LINK: 'project-link', SET_PROJECT_LINK_FIELDS: 'project-link',
         CREATE_WORK: 'work',
     });
 
@@ -1045,6 +1081,10 @@
         if (operation === 'SET_CONCEPT_IDENTITY') {
             const aliases = Array.isArray(payload.aliases) ? payload.aliases : [];
             return [['name', payload.name], ...aliases.map(/** @returns {[string, unknown]} */ alias => ['name', alias])];
+        }
+        if (PROJECT_RECORD_OPERATIONS.indexOf(operation) !== -1 && operation.indexOf('SET_') === 0) {
+            const changed = isPlainObject(payload.fields) ? payload.fields : {};
+            return Object.keys(changed).map(/** @returns {[unknown, unknown]} */ field => [field, changed[field]]);
         }
         if (operation.indexOf('SET_') === 0) return [[payload.field, payload.value]];
         const fields = Object.keys(payload).map(/** @returns {[unknown, unknown]} */ field => [field, payload[field]]);
@@ -1513,6 +1553,8 @@
         for (const [field, value] of limitedValues(operation, payload)) {
             if (typeof field !== 'string' || typeof value !== 'string' ||
                 !Object.prototype.hasOwnProperty.call(rules, field)) continue;
+            // A link locator is one line: the server refuses a tab or a line break in it.
+            if (family === 'project-link' && field === 'locator' && /[\t\n\r]/.test(value)) return TEXT_UNSAVABLE;
             const refusal = fieldRefusal(field, value, rules[field]);
             if (refusal) return refusal;
         }
@@ -1547,6 +1589,9 @@
         SET_WORK_SOURCE: Object.freeze(['SOURCE_REVISION_CONFLICT']),
         SET_WORK_RESEARCH_NOTE: Object.freeze(['REVISION_CONFLICT']),
         SET_WORK_PRIVATE_NOTE: Object.freeze(['REVISION_CONFLICT']),
+        SET_PROJECT_FIELDS: Object.freeze(['REVISION_CONFLICT']),
+        SET_PROJECT_QUESTION_FIELDS: Object.freeze(['REVISION_CONFLICT']),
+        SET_PROJECT_LINK_FIELDS: Object.freeze(['REVISION_CONFLICT']),
         CREATE_PDF_ANNOTATION: Object.freeze(['REVISION_CONFLICT']),
         SET_PDF_ANNOTATION: Object.freeze(['REVISION_CONFLICT']),
         DELETE_PDF_ANNOTATION: Object.freeze(['REVISION_CONFLICT']),
@@ -4283,6 +4328,455 @@
                 });
         }
 
+        /* ---- Research Projects: Projects, questions and links ---- */
+
+        /** @typedef {{create: string, set: string, remove: string, type: string, noun: string}} PrksProjectRecordKind */
+        /** @type {Readonly<Record<'project' | 'question' | 'link', PrksProjectRecordKind>>} */
+        const PROJECT_RECORDS = Object.freeze({
+            project: Object.freeze({ create: 'CREATE_PROJECT', set: 'SET_PROJECT_FIELDS', remove: 'DELETE_PROJECT',
+                type: 'project', noun: 'Research Project' }),
+            question: Object.freeze({ create: 'CREATE_PROJECT_QUESTION', set: 'SET_PROJECT_QUESTION_FIELDS',
+                remove: 'DELETE_PROJECT_QUESTION', type: 'project-question', noun: 'question' }),
+            link: Object.freeze({ create: 'CREATE_PROJECT_LINK', set: 'SET_PROJECT_LINK_FIELDS',
+                remove: 'DELETE_PROJECT_LINK', type: 'project-link', noun: 'link' }),
+        });
+        const PROJECT_STATES = Object.freeze(['active', 'paused', 'completed', 'archived']);
+        const QUESTION_KINDS = Object.freeze(['question', 'open_problem']);
+        const QUESTION_STATES = Object.freeze(['open', 'partly_answered', 'resolved', 'deferred']);
+        const LINK_ROLES = Object.freeze(['related', 'supports', 'contrary', 'answer']);
+        /** The editable fields of each record: `line` is stored as words, `text` as typed. */
+        /** @type {Readonly<Record<string, Readonly<Record<string, 'line' | 'text' | readonly string[]>>>>} */
+        const PROJECT_RECORD_FIELDS = Object.freeze({
+            project: Object.freeze({ title: 'line', purpose: 'text', description: 'text', scope: 'text',
+                state: PROJECT_STATES }),
+            'project-question': Object.freeze({ statement: 'line', notes: 'text', state: QUESTION_STATES,
+                resolution: 'text', kind: QUESTION_KINDS }),
+            'project-link': Object.freeze({ role: LINK_ROLES, locator: 'line', note: 'text' }),
+        });
+        /* The creation each link target type waits for when this device made the record. */
+        /** @type {Readonly<Record<string, readonly [string, string]>>} */
+        const LINK_TARGET_CREATES = Object.freeze({
+            work: ['CREATE_WORK', 'work'], person: ['CREATE_PERSON', 'person'],
+            concept: ['CREATE_CONCEPT', 'concept'], position: ['CREATE_POSITION', 'position'],
+            argument: ['CREATE_ARGUMENT', 'argument'], question: ['CREATE_PROJECT_QUESTION', 'project-question'],
+        });
+
+        /** @param {PrksStoredOperation} row */
+        const neverSent = row => row.status === STATUS_PENDING && !row.attempt_count;
+
+        /**
+         * The canonical value of one field, as the server stores it.
+         * @param {string} entityType
+         * @param {string} field
+         * @param {unknown} value
+         * @returns {string}
+         */
+        function projectFieldValue(entityType, field, value) {
+            const rules = PROJECT_RECORD_FIELDS[entityType];
+            if (!Object.prototype.hasOwnProperty.call(rules, field)) {
+                throw localStoreError('unknown_field', 'Not an editable field: ' + field);
+            }
+            const rule = rules[field];
+            if (typeof value !== 'string') throw localStoreError('invalid_envelope', 'Invalid value for ' + field + '.');
+            if (typeof rule !== 'string') {
+                if (rule.indexOf(value) === -1) throw localStoreError('invalid_envelope', 'Invalid value for ' + field + '.');
+                return value;
+            }
+            // The server refuses a line break in a locator; it does not read one as a space.
+            if (field === 'locator' && /[\t\n\r]/.test(value)) throw localStoreError('invalid_text', TEXT_UNSAVABLE);
+            return rule === 'line' ? serverReading(value, 'words') : value;
+        }
+
+        /**
+         * @param {string} entityType
+         * @param {unknown} changes
+         * @returns {Record<string, string>}
+         */
+        function projectFieldValues(entityType, changes) {
+            if (!isPlainObject(changes) || !Object.keys(changes).length) {
+                throw localStoreError('invalid_envelope', 'Nothing to save.');
+            }
+            /** @type {Record<string, string>} */
+            const out = {};
+            for (const field of Object.keys(changes)) out[field] = projectFieldValue(entityType, field, changes[field]);
+            return out;
+        }
+
+        /**
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} projectId
+         * @param {ReadonlyArray<string | null | undefined>} questionIds
+         * @param {string} verb
+         * @returns {void}
+         */
+        function assertProjectRecordsLive(rows, projectId, questionIds, verb) {
+            for (const row of rows) {
+                if (!row || row.status === STATUS_ACKNOWLEDGED) continue;
+                if (row.operation === 'DELETE_PROJECT' && row.entity_id === projectId) {
+                    throw localStoreError('entity_deleted',
+                        'This Research Project is being deleted, so it cannot be ' + verb + '.');
+                }
+                if (row.operation === 'DELETE_PROJECT_QUESTION' && questionIds.indexOf(row.entity_id) !== -1) {
+                    throw localStoreError('entity_deleted',
+                        'This question is being deleted, so it cannot be ' + verb + '.');
+                }
+            }
+        }
+
+        /**
+         * The unacknowledged creations a Project record waits for.
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} projectId
+         * @param {ReadonlyArray<string | null | undefined>} questionIds
+         * @returns {string[]}
+         */
+        function projectDependencies(rows, projectId, questionIds) {
+            const waitFor = [];
+            const project = creationDependency(rows, 'CREATE_PROJECT', 'project', projectId,
+                'This Research Project could not be created on the server, so nothing can change it.');
+            if (project) waitFor.push(project.op_id);
+            for (const questionId of questionIds) {
+                if (!questionId) continue;
+                const question = creationDependency(rows, 'CREATE_PROJECT_QUESTION', 'project-question', questionId,
+                    'This question could not be created on the server, so nothing can change it.');
+                if (question && waitFor.indexOf(question.op_id) === -1) waitFor.push(question.op_id);
+            }
+            return waitFor;
+        }
+
+        /**
+         * Construct a Research Project under an id this device mints.
+         * @param {unknown} fields
+         * @returns {Promise<PrksStoredOperation>}
+         */
+        function createProject(fields) {
+            const src = isPlainObject(fields) ? fields : {};
+            /** @type {Record<string, string>} */
+            let payload;
+            try {
+                payload = projectFieldValues('project', Object.assign(
+                    { title: '', purpose: '', description: '', scope: '', state: 'active' }, src));
+            } catch (err) { return Promise.reject(err); }
+            if (!payload.title) {
+                return Promise.reject(localStoreError('invalid_envelope', 'A Research Project needs a title.'));
+            }
+            return runIntent(async (request, setResult) => {
+                setResult(await insertEnvelopeIn(request, {
+                    operation: 'CREATE_PROJECT', entity_type: 'project',
+                    entity_id: generateEntityId('RP', uuid), payload: payload, base_revision: null,
+                }, null));
+            });
+        }
+
+        /**
+         * A question or open problem at the end of the Project's list.
+         * @param {unknown} projectId
+         * @param {unknown} fields
+         * @returns {Promise<PrksStoredOperation>}
+         */
+        function createProjectQuestion(projectId, fields) {
+            const src = isPlainObject(fields) ? fields : {};
+            if (!isNonBlankString(projectId)) {
+                return Promise.reject(localStoreError('invalid_envelope', 'Invalid Research Project.'));
+            }
+            const parentId = src.parent_question_id == null ? null : src.parent_question_id;
+            if (parentId !== null && !isNonBlankString(parentId)) {
+                return Promise.reject(localStoreError('invalid_envelope', 'Invalid parent question.'));
+            }
+            /** @type {Record<string, string>} */
+            let values;
+            try {
+                const given = Object.assign({}, src);
+                delete given.parent_question_id;
+                values = projectFieldValues('project-question', Object.assign(
+                    { statement: '', notes: '', state: 'open', resolution: '', kind: 'question' }, given));
+            } catch (err) { return Promise.reject(err); }
+            if (!values.statement) {
+                return Promise.reject(localStoreError('invalid_envelope', 'A question needs a statement.'));
+            }
+            return runIntent(async (request, setResult) => {
+                const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                assertProjectRecordsLive(rows, projectId, [parentId], 'added to');
+                setResult(await insertEnvelopeIn(request, {
+                    operation: 'CREATE_PROJECT_QUESTION', entity_type: 'project-question',
+                    entity_id: generateEntityId('RQ', uuid),
+                    payload: Object.assign({ project_id: projectId, parent_question_id: parentId }, values),
+                    base_revision: null,
+                    depends_on: projectDependencies(rows, projectId, [parentId]),
+                }, null));
+            });
+        }
+
+        /**
+         * One Save of a Project, question or link form: the fields it changed, on the revision it read.
+         *
+         * An earlier Save of the record that was never sent takes the new
+         * fields in place, so it keeps its base and its place in the queue.
+         * @param {'project' | 'question' | 'link'} kind
+         * @param {unknown} projectId
+         * @param {unknown} entityId
+         * @param {unknown} changes
+         * @param {unknown} baseRevision
+         * @returns {Promise<PrksStoredOperation>}
+         */
+        function saveProjectRecord(kind, projectId, entityId, changes, baseRevision) {
+            const spec = PROJECT_RECORDS[kind];
+            if (!isNonBlankString(projectId) || !isNonBlankString(entityId) ||
+                typeof baseRevision !== 'number' || !Number.isSafeInteger(baseRevision) || baseRevision < 0) {
+                return Promise.reject(localStoreError('invalid_envelope', 'Invalid ' + spec.noun + ' save.'));
+            }
+            /** @type {Record<string, string>} */
+            let fields;
+            try { fields = projectFieldValues(spec.type, changes); } catch (err) { return Promise.reject(err); }
+            if (fields.title === '' || fields.statement === '') {
+                return Promise.reject(localStoreError('invalid_envelope', NAME_REQUIRED));
+            }
+            return runIntent(async (request, setResult) => {
+                const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                const recordId = kind === 'link' ? keptProjectLink(rows, entityId) : entityId;
+                assertProjectRecordsLive(rows, projectId, kind === 'question' ? [recordId] : [], 'edited');
+                const existing = rows.find(r => r.operation === spec.set && r.entity_id === recordId &&
+                    r.status !== STATUS_ACKNOWLEDGED);
+                if (existing) {
+                    if (!neverSent(existing)) {
+                        throw localStoreError('scope_busy', 'This ' + spec.noun + ' is syncing or needs resolution.');
+                    }
+                    const earlier = isPlainObject(existing.payload.fields) ? existing.payload.fields : {};
+                    const payload = Object.assign({}, existing.payload, { fields: Object.assign({}, earlier, fields) });
+                    const refusal = serverRuleRefusal(spec.set, payload);
+                    if (refusal) throw localStoreError('invalid_envelope', refusal);
+                    if (!payloadWithinLimit(spec.set, payload)) {
+                        throw localStoreError('payload_too_large', 'Operation payload exceeds the local limit.');
+                    }
+                    const merged = Object.assign({}, existing, { payload });
+                    await request(STORE_OPERATIONS, s => s.put(merged));
+                    setResult(merged);
+                    return;
+                }
+                const waitFor = projectDependencies(rows, projectId, kind === 'question' ? [recordId] : []);
+                if (kind === 'link') {
+                    const created = creationDependency(rows, spec.create, spec.type, recordId,
+                        'This link could not be created on the server, so it cannot be edited.');
+                    if (created && waitFor.indexOf(created.op_id) === -1) waitFor.push(created.op_id);
+                }
+                setResult(await insertEnvelopeIn(request, {
+                    operation: spec.set, entity_type: spec.type, entity_id: recordId,
+                    payload: kind === 'project' ? { fields } : { project_id: projectId, fields },
+                    base_revision: baseRevision, depends_on: waitFor,
+                }, null));
+            });
+        }
+
+        /**
+         * Put a question after another of its list, or first.
+         * @param {unknown} projectId
+         * @param {unknown} questionId
+         * @param {unknown} afterQuestionId
+         * @param {unknown} kind the kind the list holds, or null for every kind under the parent
+         * @returns {Promise<PrksStoredOperation>}
+         */
+        function moveProjectQuestion(projectId, questionId, afterQuestionId, kind) {
+            const after = afterQuestionId == null ? null : afterQuestionId;
+            const listKind = kind == null ? null : kind;
+            if (!isNonBlankString(projectId) || !isNonBlankString(questionId) ||
+                (after !== null && (!isNonBlankString(after) || after === questionId)) ||
+                (listKind !== null && (typeof listKind !== 'string' || QUESTION_KINDS.indexOf(listKind) === -1))) {
+                return Promise.reject(localStoreError('invalid_envelope', 'Invalid move.'));
+            }
+            return runIntent(async (request, setResult) => {
+                const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                assertProjectRecordsLive(rows, projectId, [questionId, after], 'moved');
+                setResult(await insertEnvelopeIn(request, {
+                    operation: 'MOVE_PROJECT_QUESTION', entity_type: 'project-question', entity_id: questionId,
+                    payload: { project_id: projectId, after_question_id: after, kind: listKind },
+                    base_revision: null, depends_on: projectDependencies(rows, projectId, [questionId, after]),
+                }, null));
+            });
+        }
+
+        /**
+         * A link from a Project or one of its questions to a record.
+         * @param {unknown} projectId
+         * @param {unknown} link `{question_id, role, target: {type, id}, locator, note}`
+         * @param {unknown} [context] what the page showed for the record: its label and kind
+         * @returns {Promise<PrksStoredOperation>}
+         */
+        function createProjectLink(projectId, link, context) {
+            const src = isPlainObject(link) ? link : {};
+            const target = isPlainObject(src.target) ? src.target : {};
+            const targetType = target.type;
+            const targetId = target.id;
+            const questionId = src.question_id == null ? null : src.question_id;
+            if (!isNonBlankString(projectId) || !isNonBlankString(targetId) || typeof targetType !== 'string' ||
+                !Object.prototype.hasOwnProperty.call(LINK_TARGET_CREATES, targetType) ||
+                (questionId !== null && !isNonBlankString(questionId)) || targetId === questionId) {
+                return Promise.reject(localStoreError('invalid_envelope', 'Invalid link.'));
+            }
+            /** @type {Record<string, string>} */
+            let values;
+            try {
+                values = projectFieldValues('project-link', {
+                    role: src.role == null ? 'related' : src.role,
+                    locator: src.locator == null ? '' : src.locator, note: src.note == null ? '' : src.note,
+                });
+            } catch (err) { return Promise.reject(err); }
+            if ((questionId === null && values.role !== 'related') || (values.locator && targetType !== 'work')) {
+                return Promise.reject(localStoreError('invalid_envelope', 'Invalid link.'));
+            }
+            const payload = {
+                project_id: projectId, question_id: questionId, role: values.role,
+                target: { type: targetType, id: targetId.trim() }, locator: values.locator, note: values.note,
+            };
+            return runIntent(async (request, setResult) => {
+                const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                assertProjectRecordsLive(rows, projectId,
+                    [questionId, targetType === 'question' ? payload.target.id : null], 'linked');
+                const removed = new Set(rows.filter(r => r.operation === 'DELETE_PROJECT_LINK' &&
+                    r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT).map(r => r.entity_id));
+                const same = rows.find(r => {
+                    if (r.operation !== 'CREATE_PROJECT_LINK' || r.status === STATUS_ACKNOWLEDGED ||
+                        r.status === STATUS_CONFLICT || removed.has(keptProjectLink(rows, r.entity_id)) ||
+                        r.payload.project_id !== projectId || r.payload.question_id !== questionId ||
+                        !isPlainObject(r.payload.target) || r.payload.target.type !== targetType ||
+                        r.payload.target.id !== payload.target.id) return false;
+                    const now = queuedLinkIdentity(rows, r);
+                    return now.role === payload.role && now.locator === payload.locator;
+                });
+                if (same) { setResult(same); return; }
+                const waitFor = projectDependencies(rows, projectId, [questionId]);
+                const [operation, entityType] = LINK_TARGET_CREATES[targetType];
+                const made = creationDependency(rows, operation, entityType, payload.target.id,
+                    'The linked record could not be created on the server, so nothing can link to it.');
+                if (made && waitFor.indexOf(made.op_id) === -1) waitFor.push(made.op_id);
+                setResult(await insertEnvelopeIn(request, {
+                    operation: 'CREATE_PROJECT_LINK', entity_type: 'project-link',
+                    entity_id: generateEntityId('RL', uuid), payload: payload, base_revision: null,
+                    depends_on: waitFor,
+                }, isPlainObject(context) ? context : null));
+            });
+        }
+
+        /**
+         * Delete a Project, a question or a link.
+         *
+         * A record this device created and never sent leaves no operation:
+         * its creation and everything that waits for it are cancelled. The
+         * delete names no dependency. The queue sends in order, and a delete
+         * of a record the server never stored changes nothing.
+         * @param {'project' | 'question' | 'link'} kind
+         * @param {unknown} projectId
+         * @param {unknown} entityId
+         * @param {unknown} [label]
+         * @returns {Promise<PrksStoredOperation | null>}
+         */
+        function deleteProjectRecord(kind, projectId, entityId, label) {
+            const spec = PROJECT_RECORDS[kind];
+            if (!isNonBlankString(projectId) || !isNonBlankString(entityId)) {
+                return Promise.reject(localStoreError('invalid_envelope', 'Invalid ' + spec.noun + '.'));
+            }
+            return runIntent(async (request, setResult) => {
+                const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                const recordId = kind === 'link' ? keptProjectLink(rows, entityId) : entityId;
+                const unsettled = rows.filter(r => r && r.status !== STATUS_ACKNOWLEDGED && r.entity_id === recordId);
+                const already = unsettled.find(r => r.operation === spec.remove);
+                if (already) { setResult(already); return; }
+                const creation = unsettled.find(r => r.operation === spec.create);
+                if (creation) {
+                    const doomed = [creation].concat(unresolvedDependentClosure(rows, creation.op_id));
+                    if (doomed.every(neverSent)) {
+                        for (const row of doomed) await request(STORE_OPERATIONS, s => s.delete(row.op_id));
+                        setResult(null);
+                        return;
+                    }
+                }
+                setResult(await insertEnvelopeIn(request, {
+                    operation: spec.remove, entity_type: spec.type, entity_id: recordId,
+                    payload: kind === 'project' ? {} : { project_id: projectId }, base_revision: null,
+                }, deleteContext(label)));
+            });
+        }
+
+        /**
+         * The role and locator a waiting link creation has once the edits
+         * queued after it apply.
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {PrksStoredOperation} creation
+         * @returns {{ role: unknown, locator: unknown }}
+         */
+        function queuedLinkIdentity(rows, creation) {
+            const ids = [creation.entity_id, keptProjectLink(rows, creation.entity_id)];
+            const now = { role: creation.payload.role, locator: creation.payload.locator };
+            rows.filter(r => r && r.operation === 'SET_PROJECT_LINK_FIELDS' && r.status !== STATUS_ACKNOWLEDGED &&
+                    r.status !== STATUS_CONFLICT && ids.indexOf(r.entity_id) !== -1)
+                .sort((a, b) => a.sequence - b.sequence)
+                .forEach(function (edit) {
+                    const fields = isPlainObject(edit.payload.fields) ? edit.payload.fields : {};
+                    if ('role' in fields) now.role = fields.role;
+                    if ('locator' in fields) now.locator = fields.locator;
+                });
+            return now;
+        }
+
+        /**
+         * The id a link operation must name: the server's, once the creation
+         * of `linkId` was answered with an equal link under another id.
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} linkId
+         * @returns {string}
+         */
+        function keptProjectLink(rows, linkId) {
+            const creation = rows.find(r => r && r.operation === 'CREATE_PROJECT_LINK' && r.entity_id === linkId);
+            const kept = creation ? /** @type {{ stored_link_id?: unknown }} */ (creation).stored_link_id : null;
+            return isNonBlankString(kept) ? kept : linkId;
+        }
+
+        /**
+         * Point the unsent link operations that name `fromId` at `toId`: the
+         * server kept an equal link under another id. The creation records
+         * `toId`, so an operation queued before it settles names `toId` too.
+         * @param {unknown} fromId
+         * @param {unknown} toId
+         * @returns {Promise<number>} how many operations changed
+         */
+        function renameProjectLink(fromId, toId) {
+            if (!isNonBlankString(fromId) || !isNonBlankString(toId)) {
+                return Promise.reject(localStoreError('invalid_envelope', 'Invalid link.'));
+            }
+            return runIntent(async (request, setResult) => {
+                const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                const waiting = rows.filter(r => r && r.entity_type === 'project-link' && r.entity_id === fromId &&
+                    r.operation !== 'CREATE_PROJECT_LINK' && neverSent(r));
+                for (const row of waiting) {
+                    await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, { entity_id: toId })));
+                }
+                const creation = rows.find(r => r && r.operation === 'CREATE_PROJECT_LINK' && r.entity_id === fromId);
+                if (creation) {
+                    await request(STORE_OPERATIONS, s => s.put(Object.assign({}, creation, { stored_link_id: toId })));
+                }
+                setResult(waiting.length);
+            });
+        }
+
+        /**
+         * A server read found no Project `projectId` while its creation waits
+         * for an answer. The read cannot tell "not created yet" from "created,
+         * then deleted in another place", so the creation records it and its
+         * answer puts no copy in the offline cache.
+         * @param {unknown} projectId
+         * @returns {Promise<boolean>} whether a waiting creation recorded it
+         */
+        function noteProjectReadAbsent(projectId) {
+            if (!isNonBlankString(projectId)) return Promise.resolve(false);
+            return runIntent(async (request, setResult) => {
+                const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                const creation = rows.find(r => r && r.operation === 'CREATE_PROJECT' && r.entity_id === projectId);
+                if (creation && /** @type {{ read_absent?: unknown }} */ (creation).read_absent !== true) {
+                    await request(STORE_OPERATIONS, s => s.put(Object.assign({}, creation, { read_absent: true })));
+                }
+                setResult(!!creation);
+            });
+        }
+
         /* ---- Concepts: construction, definition, identity, hierarchy, deletion ---- */
 
         /**
@@ -6832,6 +7326,8 @@
             createPosition: createPosition,
             savePositionFields: savePositionFields,
             deletePosition: deletePosition,
+            createProject, createProjectQuestion, saveProjectRecord, moveProjectQuestion, createProjectLink,
+            deleteProjectRecord, renameProjectLink, noteProjectReadAbsent,
             createArgument: createArgument,
             saveArgumentFields: saveArgumentFields,
             setArgumentSources: setArgumentSources,

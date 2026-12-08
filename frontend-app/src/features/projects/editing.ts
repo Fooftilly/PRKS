@@ -1,30 +1,21 @@
 import { t } from '../../i18n'
 import { effectScope, reactive, shallowReactive, watch, type InjectionKey } from 'vue'
 import type { EditStatus } from '../../components/edit-status'
-import { newRequestId } from '../../api/request-id'
-import {
-  addLink,
-  createQuestion,
-  deleteLink,
-  deleteQuestion,
-  reorderQuestions,
-  updateLink,
-  updateProject,
-  updateQuestion,
-  type LinkFields,
-  type LinkRole,
-  type ProjectDetail,
-  type ProjectFields,
-  type ProjectLink,
-  type ProjectQuestion,
-  type QuestionFields,
-  type QuestionKind,
+import type {
+  LinkFields,
+  LinkRole,
+  ProjectDetail,
+  ProjectFields,
+  ProjectLink,
+  ProjectQuestion,
+  QuestionFields,
+  QuestionKind,
 } from '../../api/projects'
 import type { ProjectIntents } from './intents'
 import type { ProjectDraftGuard } from './leave'
-import { isRevisionConflict, ProjectOfflineRefusal, projectActionMessage, projectWrite, type ProjectReadMarks } from './records'
+import { projectActionMessage, projectWrite, type ProjectStore } from './records'
 import { loadPickerCatalogs, pickerTitle, pickRecord, projectPickerItems } from './picker'
-import { movedOrder } from './view'
+import { linkLabel, movedOrder } from './view'
 
 /** `null` when the write landed; otherwise what the editor shows. */
 export type EditOutcome = EditStatus | null
@@ -91,26 +82,14 @@ interface Tracked {
 
 export const projectEditingKey: InjectionKey<ProjectEditing> = Symbol('prks-project-editing')
 
-function refused(err: unknown, fallback: string): EditStatus {
-  if (isRevisionConflict(err)) return { kind: 'conflict', message: () => t('projects.error.conflict') }
-  if (err instanceof ProjectOfflineRefusal) return { kind: 'error', message: err.message }
-  return { kind: 'error', message: projectActionMessage(err, fallback) }
-}
-
 /**
- * Project edits for one painted Project. A write refreshes the Project through
- * the invalidation that follows it. Editors send the revision they opened on,
- * so a change saved elsewhere meanwhile answers a conflict.
+ * Project edits for one painted Project. Each edit is one durable operation:
+ * the page shows it at once, and sync sends it when PRKS answers. Editors
+ * name the revision they opened on, so the server refuses an edit of a field
+ * that changed elsewhere meanwhile, and the page lists the refusal.
  */
-export function projectEditing(
-  current: () => ProjectDetail,
-  reads: ProjectReadMarks,
-  intents: ProjectIntents,
-): ProjectEditing {
-  // A move is computed from the painted order. A sent move may have landed even when its answer was lost,
-  // so the next one waits for a read that was sent after this one settled.
+export function projectEditing(current: () => ProjectDetail, intents: ProjectIntents): ProjectEditing {
   let moving = false
-  let lastMoveSettledAt = -1
   const editors = shallowReactive(new Map<string, Tracked>())
   // Editors register from their own setup; their guard watchers must outlive that component.
   const scope = effectScope(true)
@@ -152,19 +131,22 @@ export function projectEditing(
     tracked.guard.release()
   }
 
-  async function run(write: () => Promise<unknown>, fallback = t('projects.error.save')): Promise<EditOutcome> {
+  async function run(
+    write: (store: ProjectStore) => Promise<unknown>,
+    fallback = t('projects.error.save'),
+  ): Promise<EditOutcome> {
     try {
       await projectWrite(write)
       return null
     } catch (err) {
-      return refused(err, fallback)
+      return { kind: 'error', message: projectActionMessage(err, fallback) }
     }
   }
 
   return {
     saveProject(fields, baseRevision) {
       const projectId = current().id
-      return run(() => updateProject(projectId, fields, baseRevision))
+      return run((store) => store.saveProjectRecord('project', projectId, projectId, { ...fields }, baseRevision))
     },
 
     async addQuestion(kind, parent) {
@@ -183,38 +165,38 @@ export function projectEditing(
         okLabel: t('projects.index.create'),
       })
       if (!statement || !statement.trim() || !intents.owned()) return null
-      const key = newRequestId()
-      return run(() =>
-        createQuestion(
-          project.id,
-          { statement: statement.trim(), kind, parent_question_id: parent ? parent.id : null },
-          key,
-        ),
+      return run((store) =>
+        store.createProjectQuestion(project.id, {
+          statement: statement.trim(),
+          kind,
+          parent_question_id: parent ? parent.id : null,
+        }),
       )
     },
 
     saveQuestion(question, fields) {
-      return run(() => updateQuestion(current().id, question.id, fields, question.revision))
+      const projectId = current().id
+      return run((store) => store.saveProjectRecord('question', projectId, question.id, { ...fields }, question.revision))
     },
 
     async moveQuestion(siblings, questionId, step) {
       if (moving) return null
-      if (reads.landed() <= lastMoveSettledAt) return { kind: 'error', message: () => t('projects.detail.refreshError') }
       const project = current()
       const next = movedOrder(siblings, questionId, step)
       const moved = project.questions.find((q) => q.id === questionId)
       if (!next || !moved) return null
+      const at = next.indexOf(questionId)
       moving = true
       try {
-        return await run(async () => {
-          try {
-            // The page lists top-level questions and open problems apart.
-            const parentId = moved.parent_question_id
-            return await reorderQuestions(project.id, { parentId, kind: parentId ? null : moved.kind }, next, siblings)
-          } finally {
-            lastMoveSettledAt = reads.started()
-          }
-        })
+        // The page lists top-level questions and open problems apart.
+        return await run((store) =>
+          store.moveProjectQuestion(
+            project.id,
+            questionId,
+            at > 0 ? next[at - 1] : null,
+            moved.parent_question_id ? null : moved.kind,
+          ),
+        )
       } finally {
         moving = false
       }
@@ -230,11 +212,12 @@ export function projectEditing(
       const project: ProjectDetail | null = current()
       if (!confirmed || !project) return null
       const confirmedLoss = deletedWith(project, question.id)
-      let after = null as ProjectDetail | null
-      const outcome = await run(async () => {
-        after = await deleteQuestion(project.id, question.id)
-      }, t('projects.error.delete'))
-      // The researcher confirmed losing these drafts. Their editors stay tracked: a failed refresh still paints the rows.
+      const outcome = await run(
+        (store) => store.deleteProjectRecord('question', project.id, question.id, question.statement),
+        t('projects.error.delete'),
+      )
+      const after: ProjectDetail | null = current()
+      // The researcher confirmed losing these drafts.
       if (!outcome && after) {
         for (const key of confirmedLoss) {
           const tracked = editors.get(key)
@@ -257,18 +240,39 @@ export function projectEditing(
       if (!project) return null
       const items = projectPickerItems(catalogs, project, question ? question.id : null)
       const picked = await pickRecord(pickerTitle(role), items)
-      if (!picked || !stillThere()) return null
-      return run(() =>
-        addLink(projectId, { target: picked, question_id: question ? question.id : null, role }),
+      const shown = picked && stillThere()
+      if (!picked || !shown) return null
+      // The Project keeps one link per question, role and record.
+      const questionId = question ? question.id : null
+      const held = shown.links.some(
+        (link) =>
+          link.question_id === questionId &&
+          link.role === role &&
+          link.locator === '' &&
+          link.target.type === picked.type &&
+          link.target.id === picked.id,
+      )
+      if (held) return null
+      return run((store) =>
+        store.createProjectLink(
+          projectId,
+          { target: { type: picked.type, id: picked.id }, question_id: question ? question.id : null, role },
+          { label: picked.label },
+        ),
       )
     },
 
     saveLink(link, fields) {
-      return run(() => updateLink(current().id, link.id, fields, link.revision))
+      const projectId = current().id
+      return run((store) => store.saveProjectRecord('link', projectId, link.id, { ...fields }, link.revision))
     },
 
     removeLink(link) {
-      return run(() => deleteLink(current().id, link.id), t('projects.error.delete'))
+      const projectId = current().id
+      return run(
+        (store) => store.deleteProjectRecord('link', projectId, link.id, linkLabel(link)),
+        t('projects.error.delete'),
+      )
     },
 
     trackDraft(changed) {
