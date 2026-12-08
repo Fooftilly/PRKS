@@ -186,10 +186,12 @@ export function movedOrder(siblings: readonly string[], id: string, step: -1 | 1
 
 type Fields = Record<string, unknown>
 
-/** The fields of `draft` that differ from the copy the editor opened on. */
-export function changedFields<T extends Fields>(draft: T, opened: T): Partial<T> {
+/** The fields of `draft` that differ from the copy the editor opened on, and the `kept` fields of a recovered draft. */
+export function changedFields<T extends Fields>(draft: T, opened: T, kept: readonly string[] = []): Partial<T> {
   const changed: Partial<T> = {}
-  for (const key of Object.keys(opened) as (keyof T)[]) if (draft[key] !== opened[key]) changed[key] = draft[key]
+  for (const key of Object.keys(opened) as (keyof T & string)[]) {
+    if (draft[key] !== opened[key] || kept.includes(key)) changed[key] = draft[key]
+  }
   return changed
 }
 
@@ -204,18 +206,24 @@ export function resumedDraft<T extends Fields>(current: T, changes: Readonly<Rec
  * A draft moved onto the copy saved in another place. Fields the researcher did not change take the
  * current value, so the next Save sends only the researcher's own changes.
  */
-export function rebasedDraft<T extends Fields>(draft: T, opened: T, current: T): T {
-  return { ...current, ...changedFields(draft, opened) }
+export function rebasedDraft<T extends Fields>(draft: T, opened: T, current: T, kept: readonly string[] = []): T {
+  return { ...current, ...changedFields(draft, opened, kept) }
 }
 
 /**
  * The values saved in another place for fields the draft disagrees with: fields both
  * changed, and fields `shown` already lists. The editor shows them so a Save does not replace them unseen.
  */
-export function clashedFields<T extends Fields>(shown: Partial<T>, draft: T, opened: T, current: T): Partial<T> {
+export function clashedFields<T extends Fields>(
+  shown: Partial<T>,
+  draft: T,
+  opened: T,
+  current: T,
+  kept: readonly string[] = [],
+): Partial<T> {
   const clashed: Partial<T> = {}
-  for (const key of Object.keys(opened) as (keyof T)[]) {
-    const both = draft[key] !== opened[key] && current[key] !== opened[key]
+  for (const key of Object.keys(opened) as (keyof T & string)[]) {
+    const both = (draft[key] !== opened[key] || kept.includes(key)) && current[key] !== opened[key]
     if ((both || key in shown) && draft[key] !== current[key]) clashed[key] = current[key]
   }
   return clashed
@@ -239,29 +247,12 @@ export function resumedClashes<T extends Fields>(
 }
 
 /**
- * The values that recovered fields were typed on, for the fields whose recovered text the
- * current copy already holds. The editor counts them as changes: a copy can come from the
- * cache, which does not show that the text was saved.
+ * The fields of the form that a recovered draft changed. The editor counts them as changes
+ * whatever the copy holds, until a Save or a Cancel: a copy can come from the cache, which
+ * does not show that the text was saved.
  */
-export function resumedBaseline<T extends Fields>(
-  current: T,
-  changes: Readonly<Record<string, string>>,
-  opened: Readonly<Record<string, string>>,
-): Partial<T> {
-  const typedOn: Record<string, string> = {}
-  for (const key of Object.keys(current)) {
-    if (changes[key] === current[key] && typeof opened[key] === 'string' && opened[key] !== current[key]) typedOn[key] = opened[key]
-  }
-  return typedOn as Partial<T>
-}
-
-/** The part of `typedOn` that stays after the draft moved onto `current`: the fields that `current` still only matches. */
-export function keptBaseline<T extends Fields>(typedOn: Partial<T>, draft: T, current: T): Partial<T> {
-  const kept: Partial<T> = {}
-  for (const key of Object.keys(typedOn) as (keyof T & string)[]) {
-    if (draft[key] === current[key] && typedOn[key] !== current[key]) kept[key] = typedOn[key]
-  }
-  return kept
+export function resumedFields<T extends Fields>(current: T, changes: Readonly<Record<string, string>>): string[] {
+  return Object.keys(current).filter((key) => typeof changes[key] === 'string')
 }
 
 let editorSeq = 0

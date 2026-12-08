@@ -590,6 +590,41 @@ describe('Research Project editor drafts', () => {
     expect(el.querySelector('[data-project-editor=overview]')!.textContent).toContain('Saved on the server')
   })
 
+  it('keeps a recovered field as a change when a later cached copy first holds its text', async () => {
+    const first = await openDetail()
+    await typePurpose(first.el, 'Typed before the crash')
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    startPage()
+    let answer: { source: string; value: unknown } = { source: 'cache', value: detail(5) }
+    window.prksOfflineReadEntity = (async () => answer) as unknown as typeof window.prksOfflineReadEntity
+    const { el } = await openDetail()
+    const draft = await recoveredDraft(el)
+    ;(draft.querySelector('[data-prks-role=project-recovered-resume]') as HTMLButtonElement).click()
+    await flush()
+    await settle()
+    await flush()
+
+    // Another tab cached a copy that holds the text; the server has moved on since.
+    answer = { source: 'cache', value: { ...detail(6), purpose: 'Typed before the crash' } }
+    await refreshProjects()
+    await flush()
+    await settle()
+    await flush()
+    expect(await stored()).toEqual([{ record: { kind: 'project', id: 'RP-1' }, changes: { purpose: 'Typed before the crash' } }])
+
+    answer = { source: 'server', value: { ...detail(7), purpose: 'Saved on the server' } }
+    await refreshProjects()
+    await flush()
+    await settle()
+    await flush()
+    const purpose = el.querySelector('[data-project-editor=overview] [data-field=purpose]') as HTMLTextAreaElement
+    expect(purpose.value).toBe('Typed before the crash')
+    expect(el.querySelector('[data-project-editor=overview]')!.textContent).toContain('Saved on the server')
+    expect(await stored()).toEqual([{ record: { kind: 'project', id: 'RP-1' }, changes: { purpose: 'Typed before the crash' } }])
+  })
+
   it('lists a draft again when its Discard could not be stored', async () => {
     const first = await openDetail()
     await typePurpose(first.el, 'Not gone')
