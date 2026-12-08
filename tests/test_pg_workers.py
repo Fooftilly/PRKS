@@ -139,9 +139,12 @@ class PostgresWorkersTests(unittest.TestCase):
         for name in [name for name in sys.modules if name.startswith(PACKAGE)]:
             del sys.modules[name]
 
-    def run_modules(self, *names: str, count: int = 2, evidence: str | None = None) -> tuple[bool, str, str]:
+    def run_modules(self, *names: str, count: int = 2, evidence: str | None = None,
+                    master: bool = False) -> tuple[bool, str, str]:
         out, err = io.StringIO(), io.StringIO()
-        environment = {"PRKS_INTERACTION_EVIDENCE": evidence or ""}
+        environment = {"PRKS_INTERACTION_EVIDENCE": evidence or "", "GITHUB_ACTIONS": "true" if master else "",
+                       "GITHUB_EVENT_NAME": "schedule", "GITHUB_REF": "refs/heads/master" if master else "",
+                       "PRKS_PG_SHARD": "2"}
         with mock.patch.dict(os.environ, environment), mock.patch.object(pg_workers, "load_seconds", return_value={}), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             os.environ.pop("PRKS_TEST_DATABASE_URL", None)
@@ -159,6 +162,17 @@ class PostgresWorkersTests(unittest.TestCase):
         lines = [json.loads(line) for line in evidence.read_text(encoding="utf-8").splitlines()]
         self.assertEqual(sorted(line["outcome"] for line in lines), ["expected", "passed"])
         self.assertEqual(list(self.root.glob("evidence.jsonl.*")), [])
+
+    def test_a_master_run_writes_one_timing_record_with_its_workers(self) -> None:
+        from scripts.ci import timing_record
+
+        passed, out, err = self.run_modules("test_a", "test_b", master=True)
+        self.assertTrue(passed, err)
+        (record,) = timing_record.parse([{"title": timing_record.TITLE, "message": line.split("::", 2)[2]}
+                                         for line in out.splitlines() if timing_record.TITLE in line])
+        self.assertEqual((record["suite"], record["tests"], record["workers"], record["shard"]), ("pg", 4, 2, "2"))
+        self.assertEqual(sorted(name for name, _ in record["modules"]), [f"{PACKAGE}.test_a", f"{PACKAGE}.test_b"])
+        self.assertNotIn(timing_record.TITLE, self.run_modules("test_a", "test_b")[1])
 
     def test_a_failure_fails_the_run(self) -> None:
         passed, out, err = self.run_modules("test_b", "test_fails")

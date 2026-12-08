@@ -28,7 +28,9 @@ from multiprocessing.connection import Connection, wait
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
+from scripts.ci import timing_record
 from scripts.ci.pg_test_shards import load_seconds
+from scripts.ci.timed_unittest import case_seconds
 
 MAX_WORKERS = 8
 
@@ -97,6 +99,7 @@ def _run_module(name: str) -> dict[str, Any]:
         "started": result.started,
         "skipped_by_fixture": skipped,
         "run": result.testsRun,
+        "cases": case_seconds(list(getattr(result, "collectedDurations", []))),
         "successful": result.wasSuccessful(),
         "counts": {"failures": len(result.failures), "errors": len(result.errors),
                    "skipped": len(result.skipped), "expected failures": len(result.expectedFailures),
@@ -279,7 +282,12 @@ def run(modules: list[str], count: int) -> bool:
         state.problems.append(f"the server still holds {', '.join(left)}")
     for problem in state.problems:
         print(f"PostgreSQL workers: {problem}", file=sys.stderr, flush=True)
-    print(state.summary(time.perf_counter() - started), flush=True)
+    seconds = time.perf_counter() - started
+    print(state.summary(seconds), flush=True)
+    timing_record.emit("pg", tests=sum(part["run"] for part in state.parts.values()), seconds=seconds,
+                       modules={name: part["seconds"] for name, part in state.parts.items()},
+                       cases={case: value for part in state.parts.values() for case, value in part.get("cases", {}).items()},
+                       shard=os.environ.get("PRKS_PG_SHARD") or None, workers=count)
     return not state.problems
 
 
