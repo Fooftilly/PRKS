@@ -28,7 +28,7 @@ def _result(medians: dict[str, float], *, failures: tuple[str, ...] = (), tier: 
         assert stat is not None
         metrics[f"{tier}:{name}"] = {**stat.to_json(), "samples": samples}
     return {"schema": results.SCHEMA, "created": "2026-12-08T00:00:00Z",
-            "identity": {"sha": "a" * 40}, "configuration": {}, "fixtures": {tier: library.shape(tier).to_json()},
+            "identity": {"sha": "a" * 40}, "protocol": results.PROTOCOL, "configuration": {}, "fixtures": {tier: library.shape(tier).to_json()},
             "complete": not failures, "failures": list(failures), "metrics": metrics, "context": {}}
 
 
@@ -415,6 +415,18 @@ class WorkloadTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             paths = [Path(tmp, name) for name in ("1.json", "2.json")]
             for path, data in zip(paths, (older, newer), strict=True):
+                path.write_text(json.dumps(data))
+            self.assertEqual(run.main(["accept", *map(str, paths)]), 2)
+
+    def test_accept_refuses_results_of_an_older_protocol(self):
+        from scripts.perf import run
+
+        older = {key: value for key, value in _result(BASE).items() if key != "protocol"}
+        self.assertEqual(results.protocol_of(older), 1)
+        self.assertNotEqual(results.workload_of(older, "small"), results.workload_of(_result(BASE), "small"))
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = [Path(tmp, name) for name in ("1.json", "2.json")]
+            for path, data in zip(paths, (older, _result(BASE)), strict=True):
                 path.write_text(json.dumps(data))
             self.assertEqual(run.main(["accept", *map(str, paths)]), 2)
 

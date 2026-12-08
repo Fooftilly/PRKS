@@ -42,7 +42,7 @@ from scripts.ci import perf_signal  # noqa: E402
 from scripts.perf import library  # noqa: E402
 from scripts.perf.results import (  # noqa: E402
     AB_ROUND, BASELINES, SCHEMA, baseline_from, baseline_path, comparable_tiers, compare, emit_records, judged,
-    load_baselines, load_workloads, stats_of, summary, workload)
+    PROTOCOL, load_baselines, load_workloads, protocol_of, stats_of, summary, workload_of)
 
 DEFAULT_REPETITIONS = 7
 STARTUPS = 3
@@ -479,6 +479,7 @@ def result(tiers: Sequence[dict[str, Any]], *, repetitions: int, browser: bool,
         "schema": SCHEMA,
         "created": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "identity": identity(cwd),
+        "protocol": PROTOCOL,
         "configuration": {"repetitions": repetitions, "warmup": 1, "browser": browser,
                           "cache": "warm server process after restart; first call of each scenario dropped",
                           "startups": STARTUPS, "job_repetitions": JOB_REPETITIONS},
@@ -602,6 +603,9 @@ def main(argv: list[str] | None = None) -> int:
         if not all(run.get("complete") for run in runs):
             print("refusing an incomplete result as a baseline", file=sys.stderr)
             return 2
+        if any(protocol_of(run) != PROTOCOL for run in runs):
+            print(f"refusing results measured with another protocol than {PROTOCOL}", file=sys.stderr)
+            return 2
         if any(run["configuration"] != runs[-1]["configuration"] for run in runs):
             print("refusing results of different configurations", file=sys.stderr)
             return 2
@@ -626,7 +630,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _verdicts(data: Mapping[str, Any]) -> dict[str, perf_signal.Assessment]:
     """This run's tiers against their baselines; the weekly report judges the tiers a week lacks."""
-    measured = {tier: workload(data["fixtures"][tier], data["configuration"]) for tier in data["fixtures"]}
+    measured = {tier: workload_of(data, tier) for tier in data["fixtures"]}
     tiers = tuple(f"{tier}:" for tier in comparable_tiers(measured, load_workloads()))
     return compare({name: stat for name, stat in stats_of(data).items() if name.startswith(tiers)},
                    {name: stat for name, stat in load_baselines().items() if name.startswith(tiers)})

@@ -26,10 +26,19 @@ CONTROLS = ("calibration:cpu:ms", "calibration:sql:ms")
 PROTOCOL = 2
 
 
-def workload(fixture: Mapping[str, Any], configuration: Mapping[str, Any]) -> str:
+def workload(fixture: Mapping[str, Any], configuration: Mapping[str, Any], protocol: int = PROTOCOL) -> str:
     """A digest of what a tier measured: its fixture shape, the run configuration and the protocol."""
-    payload = {"fixture": fixture, "configuration": configuration, "protocol": PROTOCOL}
+    payload = {"fixture": fixture, "configuration": configuration, "protocol": protocol}
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:12]
+
+
+def protocol_of(data: Mapping[str, Any]) -> int:
+    """The protocol a result was measured with; a result from before the field is protocol 1."""
+    return int(data.get("protocol") or 1)
+
+
+def workload_of(data: Mapping[str, Any], tier: str) -> str:
+    return workload(data["fixtures"][tier], data["configuration"], protocol_of(data))
 
 
 def load_baseline(path: Path) -> dict[str, perf_signal.Stat]:
@@ -136,7 +145,7 @@ def baseline_from(runs: Sequence[Mapping[str, Any]], tier: str, note: str) -> di
         "runs": [run["identity"]["sha"][:12] for run in runs],
         "configuration": last["configuration"],
         "fixture": last["fixtures"][tier],
-        "workload": workload(last["fixtures"][tier], last["configuration"]),
+        "workload": workload_of(last, tier),
         "metrics": metrics,
     }
 
@@ -145,7 +154,7 @@ def record(data: Mapping[str, Any], tier: str) -> dict[str, Any]:
     """The compact form the weekly report reads back from a notice annotation."""
     prefix = f"{tier}:"
     return {"schema": RECORD_SCHEMA, "tier": tier, "sha": data["identity"]["sha"][:12],
-            "w": workload(data["fixtures"][tier], data["configuration"]),
+            "w": workload_of(data, tier),
             "complete": not any(f.startswith(prefix) for f in data["failures"]),
             "m": {name[len(prefix):]: [stat["n"], stat["median"], stat["mad"]]
                   + ([stat["p90"]] if stat.get("p90") is not None else [])
