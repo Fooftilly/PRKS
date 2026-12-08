@@ -1292,7 +1292,7 @@ def perf_part(costs: list[WorkflowCost], previous: dict[str, Any] | None,
     stored = (previous or {}).get("perf")
     # An unavailable reference replaces nothing: its scopes keep their fingerprints and findings.
     available = bool(reference)
-    refs = ci_timing.fingerprints(reference, reference_meta) if available else None
+    refs = ci_timing.fingerprints(reference, reference_meta) if available else ci_timing.read_state(stored, period).refs
     state = ci_timing.read_state(stored, period, refs)
     history, before = state.history, state.counts
     repeat = bool(period) and isinstance(stored, dict) and stored.get("p") == period
@@ -1328,9 +1328,8 @@ def perf_part(costs: list[WorkflowCost], previous: dict[str, Any] | None,
                 f"band {'-' if finding.assessment.band is None else f'±{finding.assessment.band:.0%}'} |")
                for finding in fresh]
     return PerfPart(lines, ci_timing.next_state(history, verdicts.current, counts, verdicts.assessments,
-                                                period=period, before=before, refs=state.refs if refs is None else refs,
-                                                notified=notified | {finding.metric for finding in fresh},
-                                                unjudged=not available), notices)
+                                                period=period, before=before, refs=refs,
+                                                notified=notified | {finding.metric for finding in fresh}), notices)
 
 
 def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: dict[str, Any] | None,

@@ -581,15 +581,14 @@ def read_state(data: Any, period: str = "", refs: Mapping[str, str] | None = Non
 def next_state(history: Mapping[str, Sequence[float | None]], current: Mapping[str, perf_signal.Stat],
                counts: Mapping[str, int], assessments: Mapping[str, perf_signal.Assessment] | None = None,
                *, period: str = "", before: Mapping[str, int] | None = None,
-               notified: Iterable[str] = (), refs: Mapping[str, str] | None = None,
-               unjudged: bool = False) -> dict[str, Any]:
+               notified: Iterable[str] = (), refs: Mapping[str, str] | None = None) -> dict[str, Any]:
     """The state for the next report. A metric whose week was not eligible gets a gap, never a point.
 
-    An ``unjudged`` week (no reference to judge against) gives every kept metric a gap.
+    So does a kept metric with no verdict at all: its reference was unavailable this week.
     """
     merged: dict[str, list[float | None]] = {metric: list(values) for metric, values in history.items()}
-    if unjudged:
-        for values in merged.values():
+    for metric, values in merged.items():
+        if metric not in current and metric not in (assessments or {}):
             values.append(None)
     for metric in sorted(set(current) | set(assessments or {})):
         verdict = (assessments or {}).get(metric)
