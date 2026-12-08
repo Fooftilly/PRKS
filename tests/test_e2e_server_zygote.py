@@ -512,11 +512,41 @@ class SpawnIdentityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unrelated"):
             client._read()
 
-    @unittest.skipUnless(server_zygote.available(), "needs Linux pidfds")
-    def test_poll_waits_for_the_report_of_a_child_that_has_ended(self):
+    def ended_process(self, client):
         ended = subprocess.Popen([sys.executable, "-c", "pass"])
         pidfd = os.pidfd_open(ended.pid)
         ended.wait()
+        with mock.patch.object(server_zygote.os, "pidfd_open", return_value=pidfd):
+            proc = server_zygote.ZygoteProcess(client, ended.pid, 1)
+        self.addCleanup(lambda: proc._settled(0))
+        return proc
+
+    def early_exit_report(self, proc):
+        from tests.e2e import harness
+
+        server = harness.AppServer.__new__(harness.AppServer)
+        setattr(server, "proc", proc)
+        server.origin = "http://127.0.0.1:1"
+        with tempfile.TemporaryDirectory() as folder:
+            server._stderr_path = os.path.join(folder, "server.stderr")
+            Path(server._stderr_path).write_text("Traceback: boom\n", encoding="utf-8")
+            output = io.StringIO()
+            with contextlib.redirect_stderr(output):
+                server._report_early_exit()
+        return output.getvalue().splitlines()
+
+    @unittest.skipUnless(server_zygote.available(), "needs Linux pidfds")
+    def test_poll_and_signals_do_not_wait_for_a_missing_report(self):
+        client = mock.Mock(closed=False)
+        client.exit_code.return_value = None
+        proc = self.ended_process(client)
+        self.assertIsNone(proc.poll())
+        proc.terminate()
+        proc.kill()
+        client.wait_exit.assert_not_called()
+
+    @unittest.skipUnless(server_zygote.available(), "needs Linux pidfds")
+    def test_the_early_exit_report_waits_for_a_report_in_transit(self):
         exits = {}
 
         class InTransitClient:
@@ -532,39 +562,24 @@ class SpawnIdentityTests(unittest.TestCase):
                 exits[spawn_id] = 3
                 return 3
 
-        with mock.patch.object(server_zygote.os, "pidfd_open", return_value=pidfd):
-            proc = server_zygote.ZygoteProcess(cast(Any, InTransitClient()), ended.pid, 1)
+        proc = self.ended_process(cast(Any, InTransitClient()))
+        self.assertIsNone(proc.poll())
+        self.assertEqual(self.early_exit_report(proc)[0], (
+            "[e2e-server-exit] http://127.0.0.1:1 (pid %d) exited with 3 before it was stopped; stderr:" % proc.pid
+        ))
         self.assertEqual(proc.poll(), 3)
 
     @unittest.skipUnless(server_zygote.available(), "needs Linux pidfds")
     def test_an_ended_child_whose_report_never_arrives_is_reported(self):
-        from tests.e2e import harness
-
-        ended = subprocess.Popen([sys.executable, "-c", "pass"])
-        pidfd = os.pidfd_open(ended.pid)
-        ended.wait()
         client = mock.Mock(closed=False)
         client.exit_code.return_value = None
         client.wait_exit.return_value = None
-        with mock.patch.object(server_zygote.os, "pidfd_open", return_value=pidfd):
-            proc = server_zygote.ZygoteProcess(client, ended.pid, 1)
-        self.addCleanup(lambda: proc._settled(0))
-        with mock.patch.object(server_zygote, "REPORT_TIMEOUT", 0.01):
-            self.assertIsNone(proc.poll())
-            self.assertTrue(proc.ended_without_report())
-            server = harness.AppServer.__new__(harness.AppServer)
-            setattr(server, "proc", proc)
-            server.origin = "http://127.0.0.1:1"
-            with tempfile.TemporaryDirectory() as folder:
-                server._stderr_path = os.path.join(folder, "server.stderr")
-                Path(server._stderr_path).write_text("Traceback: boom\n", encoding="utf-8")
-                output = io.StringIO()
-                with contextlib.redirect_stderr(output):
-                    server._report_early_exit()
-        self.assertEqual(output.getvalue().splitlines(), [
-            "[e2e-server-exit] http://127.0.0.1:1 (pid %d) exited with an unknown status before it was stopped; stderr:" % ended.pid,
+        proc = self.ended_process(client)
+        self.assertEqual(self.early_exit_report(proc), [
+            "[e2e-server-exit] http://127.0.0.1:1 (pid %d) exited with an unknown status before it was stopped; stderr:" % proc.pid,
             "[e2e-server-exit] Traceback: boom",
         ])
+        client.wait_exit.assert_called_once_with(1, server_zygote.REPORT_TIMEOUT)
 
     def test_a_settled_process_keeps_its_own_exit_code(self):
         client = mock.Mock(closed=False)

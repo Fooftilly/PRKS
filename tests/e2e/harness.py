@@ -1387,9 +1387,14 @@ class AppServer:
         code = proc.poll()
         if code is None:
             ended_without_report = getattr(proc, "ended_without_report", None)
-            if ended_without_report is None or not ended_without_report():
+            if ended_without_report is None:
                 return
-            code = "an unknown status"
+            if ended_without_report():
+                code = "an unknown status"
+            else:
+                code = proc.poll()
+                if code is None:
+                    return
         lines = ["%s (pid %s) exited with %s before it was stopped; stderr:" % (self.origin, proc.pid, code)]
         lines += _read_file(self._stderr_path)[-4000:].splitlines()
         print("\n".join(SERVER_EXIT_MARKER + line for line in lines), file=sys.stderr, flush=True)

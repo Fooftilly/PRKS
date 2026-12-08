@@ -289,9 +289,6 @@ class ZygoteProcess:
             return self._code
         # The reader stores every report before it publishes closure.
         ended = self._ended_without_report(0)
-        if not ended and self._client.exit_code(self._spawn_id) is None and self._exited():
-            # The report is on its way.
-            self._client.wait_exit(self._spawn_id, REPORT_TIMEOUT)
         code = self._client.exit_code(self._spawn_id)
         if code is None and ended:
             code = LOST_EXIT
@@ -300,9 +297,12 @@ class ZygoteProcess:
     def poll(self) -> int | None:
         return self.returncode
 
-    def ended_without_report(self) -> bool:
-        """True when the child has exited but its status has not arrived."""
-        return self.returncode is None and self._exited()
+    def ended_without_report(self, timeout: float = REPORT_TIMEOUT) -> bool:
+        """True when the child has exited and its status did not arrive within ``timeout``."""
+        if self.returncode is not None or not self._exited():
+            return False
+        self._client.wait_exit(self._spawn_id, timeout)
+        return self.returncode is None
 
     def _signal(self, sig: int) -> None:
         if self.returncode is not None:
