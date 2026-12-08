@@ -572,7 +572,7 @@ def main(argv: list[str] | None = None) -> int:
     _nonce()
     args.output.mkdir(parents=True, exist_ok=True)
     return ab(args.baseline_tree.resolve(), args.candidate_tree.resolve(), tier=args.tier, rounds=args.rounds,
-              repetitions=args.repetitions, output=args.output)
+              repetitions=args.repetitions, output=args.output.resolve())
 
 
 def _verdicts(data: Mapping[str, Any]) -> dict[str, perf_signal.Assessment]:
