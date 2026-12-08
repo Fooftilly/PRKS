@@ -348,7 +348,7 @@ class DurablePersonGroupTests(unittest.TestCase):
             arg=child, timeout=30000, message='the move was never enqueued')
         parent = """([id, name]) => {
             const link = window.prksGetFocusedTabContext().root
-                .querySelector('a[href="#/people/groups/' + id + '"]');
+                .querySelector('a[href="#/people/groups/' + id + '"]:not(.prks-nav-back)');
             return !!link && link.textContent.indexOf(name) !== -1;
         }"""
         page.wait_for_function(parent, arg=[group, 'Taken Group'], timeout=30000)
