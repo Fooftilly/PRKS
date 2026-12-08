@@ -303,8 +303,10 @@ class ZygoteProcess:
     def wait(self, timeout: float | None = None) -> int:
         if self._code is not None:
             return self._code
+        deadline = None if timeout is None else time.monotonic() + timeout
         self._client.wait_exit(self._spawn_id, timeout)
-        ended = self._ended_without_report(timeout)
+        left = None if deadline is None else max(0.0, deadline - time.monotonic())
+        ended = self._ended_without_report(left)
         code = self._client.exit_code(self._spawn_id)
         if code is None and ended:
             code = LOST_EXIT

@@ -5,7 +5,6 @@ import errno
 import io
 import json
 import os
-import resource
 import select
 import signal
 import subprocess
@@ -297,6 +296,8 @@ class ServerZygoteTests(unittest.TestCase):
         self.assertFalse(waiter.is_alive())
 
     def test_a_lost_zygote_leaves_poll_kill_and_wait_working_without_free_descriptors(self):
+        import resource
+
         proc, out, _ = self.spawn("wait", "exhausted")
         self.report(out)
         os.kill(proc.pid, signal.SIGSTOP)
@@ -316,12 +317,31 @@ class ServerZygoteTests(unittest.TestCase):
         proc.kill()
         self.assertEqual(proc.wait(timeout=30), server_zygote.LOST_EXIT)
 
+    def test_a_zygote_lost_late_in_a_wait_does_not_extend_its_timeout(self):
+        proc, out, _ = self.spawn("wait", "late-loss")
+        self.report(out)
+        self.addCleanup(proc.kill)
+        killer = threading.Timer(0.35, self.client._proc.kill)
+        killer.start()
+        self.addCleanup(killer.cancel)
+        started = time.monotonic()
+        with self.assertRaises(subprocess.TimeoutExpired):
+            proc.wait(timeout=0.5)
+        self.assertLess(time.monotonic() - started, 0.75)
+
     def test_closing_the_zygote_terminates_live_children(self):
         proc, out, _ = self.spawn("wait", "orphan")
         self.report(out)
         pidfd = os.pidfd_open(proc.pid)
         self.client.close()
         self.assert_ends(pidfd, "a child outlived its zygote")
+
+
+class ImportTests(unittest.TestCase):
+    def test_the_tests_import_on_a_platform_without_resource(self):
+        code = "import sys; sys.modules['resource'] = None; import tests.test_e2e_server_zygote"
+        result = subprocess.run([sys.executable, "-c", code], cwd=str(server_zygote.REPO), capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 class AvailabilityTests(unittest.TestCase):
