@@ -246,7 +246,8 @@ class TimingRecordTests(unittest.TestCase):
     def test_the_postgresql_wrapper_runs_tests_through_the_timed_runner(self):
         script = (ROOT / "scripts" / "test-postgres").read_text()
         self.assertNotIn("-m unittest", script)
-        self.assertEqual(script.count("-m scripts.ci.timed_unittest"), 3)
+        self.assertEqual(script.count("-m scripts.ci.timed_unittest"), 2)
+        self.assertIn('-m scripts.ci.pg_workers "${modules[@]}"', script)
 
 
 def _timed(run_id: int, *, attempt: int = 1, shards: tuple[float, ...] = (1.0, 1.0), config: tuple[str, ...] = (),
