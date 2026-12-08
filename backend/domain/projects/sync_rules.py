@@ -7,7 +7,7 @@ Three record kinds, each an AGGREGATE with one revision:
     ``SET_PROJECT_QUESTION_FIELDS``, ``MOVE_PROJECT_QUESTION``,
     ``DELETE_PROJECT_QUESTION``);
   * a link (``CREATE_PROJECT_LINK``, ``SET_PROJECT_LINK_FIELDS``,
-    ``DELETE_PROJECT_LINK``).
+    ``MOVE_PROJECT_LINK``, ``DELETE_PROJECT_LINK``).
 
 One Save of a form is one operation on the record's ``revision``, the one
 the Project's detail carries beside the values, so an edit takes both from
@@ -34,12 +34,14 @@ from backend.domain.projects.rules import ProjectError
 PROJECT_PREFIX = "RP"
 QUESTION_PREFIX = "RQ"
 LINK_PREFIX = "RL"
+PASSAGE_PREFIX = "PS"
 
 _PROJECT_CREATE_KEYS = frozenset(rules.PROJECT_FIELDS)
 _QUESTION_CREATE_KEYS = frozenset(("project_id", *rules.QUESTION_FIELDS))
 _LINK_CREATE_KEYS = frozenset(("project_id", "question_id", "role", "target", "locator", "note"))
 _MOVE_KEYS = frozenset(("project_id", "after_question_id", "kind"))
 _PROJECT_ONLY_KEYS = frozenset(("project_id",))
+_LINK_MOVE_KEYS = frozenset(("project_id", "passage_id"))
 
 
 def _invalid() -> ValueError:
@@ -170,6 +172,16 @@ def validate_set_link(op: dict[str, Any]) -> None:
     _id(op["payload"]["project_id"], PROJECT_PREFIX)
     if not all(isinstance(value, str) for value in fields.values()):
         raise _invalid()
+
+
+def validate_move_link(op: dict[str, Any]) -> None:
+    _no_base(op)
+    _id(op["entity_id"], LINK_PREFIX)
+    payload = op["payload"]
+    if frozenset(payload) != _LINK_MOVE_KEYS:
+        raise _invalid()
+    _id(payload["project_id"], PROJECT_PREFIX)
+    _id(payload["passage_id"], PASSAGE_PREFIX)
 
 
 def validate_delete_link(op: dict[str, Any]) -> None:

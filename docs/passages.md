@@ -120,9 +120,13 @@ with `corrects_passage_id`. The earlier Passage stays and lists the new one
 in `corrected_by`. Deleting the earlier Passage is not required. When it is
 deleted, the correction stays and its `corrects_passage_id` clears.
 
-The move of selected references from the earlier Passage to the correction,
-with the user's confirmation, belongs to the first record type that refers
-to Passages.
+Research Project links to the earlier Passage stay where they are until the
+researcher moves them. **Move links** on the earlier Passage's row in the
+Work panel lists every link to it in a Research Project. The researcher
+chooses the links, and the correction when there are more than one, and
+confirms. PRKS queues one `MOVE_PROJECT_LINK` for each chosen link and moves
+nothing else. The role, the question and the reading (`note`) of a link stay.
+The server moves a link only to a Passage that corrects the link's Passage.
 
 ## What changes around a Passage
 

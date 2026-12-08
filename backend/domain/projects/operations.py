@@ -217,6 +217,19 @@ def set_link(scope: LibraryScope, link_id: str, payload: dict[str, Any], base: i
     return _acknowledged(result, revision, changed)
 
 
+def move_link(scope: LibraryScope, link_id: str, payload: dict[str, Any]) -> Result:
+    project_id = payload["project_id"]
+    result: dict[str, Any] = {"link_id": link_id, "project_id": project_id}
+    current = links.held(scope, project_id, link_id) if _held(scope, project_id) else None
+    if current is None:
+        return _missing(result)
+    try:
+        changed = links.move_to_correction(scope, project_id, current, payload["passage_id"])
+    except ProjectError as exc:
+        return _refused(result, exc)
+    return _acknowledged(result, int(current["revision"]), changed)
+
+
 def delete_link(scope: LibraryScope, link_id: str, payload: dict[str, Any]) -> Result:
     project_id = payload["project_id"]
     removed = _held(scope, project_id) and links.remove(scope, project_id, link_id)

@@ -1225,6 +1225,17 @@ export interface MessageParams {
   'passages.goTo': never
   'passages.goToNamed': { name: string | number }
   'passages.hint': never
+  'passages.moveLinks.action': never
+  'passages.moveLinks.actionNamed': { name: string | number }
+  'passages.moveLinks.confirm': never
+  'passages.moveLinks.done': { count: number }
+  'passages.moveLinks.failed': never
+  'passages.moveLinks.intro': { name: string | number }
+  'passages.moveLinks.moving': never
+  'passages.moveLinks.none': never
+  'passages.moveLinks.reading': never
+  'passages.moveLinks.to': never
+  'passages.moveLinks.unread': never
   'passages.notDeleted': never
   'passages.notSaved': never
   'passages.notShown': never
@@ -2537,6 +2548,8 @@ export interface MessageParams {
   'sync.op.moveFolderTop': never
   'sync.op.moveGroupInto': { id: string | number }
   'sync.op.moveGroupTop': never
+  'sync.op.moveProjectLink': { name: string | number }
+  'sync.op.moveProjectLinkUnnamed': never
   'sync.op.moveProjectQuestion': never
   'sync.op.opened': { title: string | number }
   'sync.op.openedUnnamed': never

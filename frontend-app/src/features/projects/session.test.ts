@@ -10,6 +10,8 @@ import type { ProjectIntents } from './intents'
 import {
   ProjectCatalogUnavailable,
   countLinkingProjects,
+  moveLinksToCorrection,
+  passageLinks,
   projectRecords,
   projectWrite,
   readProjectTitle,
@@ -18,7 +20,7 @@ import {
 } from './records'
 import { NOW, detail, fakeServer, flush, host, owner, type Reply } from './test-support/page'
 import { fakeQueue, installProjectState, type QueuedOperation } from './test-support/queue'
-import type { ProjectDetail } from '../../api/projects'
+import type { ProjectDetail, ProjectReference } from '../../api/projects'
 import { presentProjectDetail, presentProjectsIndex, registerProjectsBridge } from './session'
 
 installProjectState()
@@ -575,6 +577,30 @@ describe('Research Projects session', () => {
     await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(2)
     source = 'cache'
     await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBeNull()
+  })
+
+  it('queues a move of each chosen link and lists the links of both Passages with the moves this device still sends', async () => {
+    const queue = fakeQueue()
+    const reference = (projectId: string): ProjectReference => ({
+      link_id: `RL-${projectId}`, role: 'related', question_id: null, question_statement: null,
+      question_kind: null, project_id: projectId, project_title: projectId, project_state: 'active',
+    })
+    const read: Record<string, unknown[]> = { 'passage:PS-1': [reference('RP-1'), reference('RP-2')], 'passage:PS-2': [] }
+    window.prksOfflineReadEntity = vi.fn(async (_kind: string, id: string) => ({ value: read[id], source: 'server' as const }))
+    const client = prksQueryClient()
+    client.setQueryData(prksQueryKeys.projects.detail('RP-1'), {
+      ...detail(), id: 'RP-1', title: 'RP-1',
+      links: [{ ...detail().links[0], id: 'RL-RP-1', question_id: null, target: { type: 'passage', id: 'PS-1' } }],
+    })
+    await moveLinksToCorrection([reference('RP-1')], 'PS-2', { label: 'Right', kind: null })
+    expect(queue.last('MOVE_PROJECT_LINK')).toMatchObject({
+      entity_id: 'RL-RP-1', payload: { project_id: 'RP-1', passage_id: 'PS-2' }, local_context: { label: 'Right' },
+    })
+    await expect(passageLinks('PS-1')).resolves.toEqual([reference('RP-2')])
+    expect((await passageLinks('PS-2')).map((row) => [row.link_id, row.project_id])).toEqual([['RL-RP-1', 'RP-1']])
+    // A move in a Project this device has not read counts too.
+    await moveLinksToCorrection([reference('RP-9')], 'PS-2', { label: 'Right', kind: null })
+    await expect(countLinkingProjects('passage', 'PS-2')).resolves.toBe(2)
   })
 
   it('reads references again on reconnect and drops a read sent before the disconnect', async () => {

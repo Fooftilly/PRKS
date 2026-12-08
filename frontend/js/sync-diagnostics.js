@@ -115,6 +115,11 @@
             }
             case 'SET_PROJECT_LINK_FIELDS': return t('sync.op.editProjectLink', edited());
             case 'DELETE_PROJECT_LINK': return deletion(op, 'link');
+            case 'MOVE_PROJECT_LINK': {
+                const label = op.local_context && op.local_context.label;
+                return label ? t('sync.op.moveProjectLink', { name: bounded(label) })
+                    : t('sync.op.moveProjectLinkUnnamed');
+            }
             default: return op.operation;
         }
     }

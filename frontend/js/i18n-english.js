@@ -1539,6 +1539,20 @@ var prksI18nEnglish = (function() {
 				"dependency": "A change that this one needs was not saved on the server.",
 				"invalid": "PRKS cannot save this as it is."
 			},
+			moveLinks: {
+				"action": "Move links",
+				"actionNamed": "Move Research Project links of {{name}} to its correction",
+				"intro": "Choose the Research Project links that move to the correction “{{name}}”.",
+				"to": "Correction",
+				"confirm": "Move links",
+				"reading": "Reading links…",
+				"moving": "Moving…",
+				"none": "No Research Project links to this Passage.",
+				"unread": "PRKS could not read the Research Project links of this Passage.",
+				"failed": "PRKS could not move the links.",
+				"done_one": "{{count}} Research Project link moves to the correction.",
+				"done_other": "{{count}} Research Project links move to the correction."
+			},
 			deleteDialog: {
 				"title": "Delete this Passage?",
 				"message": "PRKS deletes the Passage “{{quote}}”. The PDF and its annotations do not change.",
@@ -3175,7 +3189,9 @@ var prksI18nEnglish = (function() {
 				"createProjectLinkUnnamed": "Link a record",
 				"editProjectLink": "Edit a link: {{fields}}",
 				"deleteProjectLink": "Remove link to \"{{name}}\"",
-				"deleteProjectLinkUnnamed": "Remove a link"
+				"deleteProjectLinkUnnamed": "Remove a link",
+				"moveProjectLink": "Move a link to the correction \"{{name}}\"",
+				"moveProjectLinkUnnamed": "Move a link to a correction"
 			},
 			refusal: {
 				"nameTaken": "Something else already has that name.",

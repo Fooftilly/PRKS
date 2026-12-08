@@ -78,6 +78,12 @@ Project, then queues the capture and a Project-level `related` link to it.
 The link waits for the capture, so both work without a connection. Without a
 choice nothing is saved.
 
+A link moves from a Passage to a Passage that corrects it
+(`MOVE_PROJECT_LINK`, chosen in the Work panel). It keeps its id, role,
+question, locator and note. The server refuses any other Passage
+(`not_a_correction`) and a move onto a link the Project already holds
+(`duplicate_link`).
+
 - A link without `question_id` is a Project-level association. Its role is
   always `related`.
 - A question's link has a role: `related`, `supports` (supporting evidence),

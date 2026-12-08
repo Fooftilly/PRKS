@@ -68,5 +68,8 @@ SET_LINK = _family(rules.validate_set_link,
                    lambda scope, op: operations.set_link(scope, op["entity_id"], op["payload"],
                                                          op["base_revision"]),
                    Isolation.SERIALIZABLE)
+MOVE_LINK = _family(rules.validate_move_link,
+                    lambda scope, op: operations.move_link(scope, op["entity_id"], op["payload"]),
+                    Isolation.SERIALIZABLE)
 DELETE_LINK = _family(rules.validate_delete_link,
                       lambda scope, op: operations.delete_link(scope, op["entity_id"], op["payload"]))

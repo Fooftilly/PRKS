@@ -368,6 +368,8 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
                             **{f"payload.target.id({kind})": (404, "TARGET_NOT_FOUND")
                                for kind in project_rules.TARGET_TYPES}},
     "SET_PROJECT_LINK_FIELDS": {"entity_id": (404, "ENTITY_NOT_FOUND"), "payload.project_id": (404, "ENTITY_NOT_FOUND")},
+    "MOVE_PROJECT_LINK": {"entity_id": (404, "ENTITY_NOT_FOUND"), "payload.project_id": (404, "ENTITY_NOT_FOUND"),
+                          "payload.passage_id": (404, "TARGET_NOT_FOUND")},
     "DELETE_PROJECT_LINK": {"entity_id": _UNCHANGED, "payload.project_id": _UNCHANGED},
 }
 

@@ -155,6 +155,7 @@
         'CREATE_PROJECT_LINK',
         'SET_PROJECT_LINK_FIELDS',
         'DELETE_PROJECT_LINK',
+        'MOVE_PROJECT_LINK',
         'SET_WORK_RESEARCH_NOTE',
         'SET_WORK_PRIVATE_NOTE',
         'CREATE_PDF_ANNOTATION',
@@ -4941,6 +4942,39 @@
         }
 
         /**
+         * Point a link to a Passage at the Passage that corrects it. The
+         * server refuses any other Passage.
+         * @param {unknown} projectId
+         * @param {unknown} linkId
+         * @param {unknown} passageId
+         * @param {unknown} [context] what the page showed for the correcting Passage
+         * @returns {Promise<PrksStoredOperation>}
+         */
+        function moveProjectLink(projectId, linkId, passageId, context) {
+            if (!isNonBlankString(projectId) || !isNonBlankString(linkId) || !isNonBlankString(passageId)) {
+                return Promise.reject(localStoreError('invalid_envelope', 'Invalid move.'));
+            }
+            return runIntent(async (request, setResult) => {
+                const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                const recordId = keptProjectLink(rows, linkId);
+                assertProjectRecordsLive(rows, projectId, [], 'changed');
+                const waitFor = projectDependencies(rows, projectId, []);
+                const made = [
+                    creationDependency(rows, 'CREATE_PROJECT_LINK', 'project-link', recordId,
+                        'This link could not be created on the server, so it cannot be moved.'),
+                    creationDependency(rows, 'CREATE_PASSAGE', 'passage', passageId,
+                        'The Passage could not be created on the server, so nothing can move to it.'),
+                ];
+                for (const row of made) if (row && waitFor.indexOf(row.op_id) === -1) waitFor.push(row.op_id);
+                setResult(await insertEnvelopeIn(request, {
+                    operation: 'MOVE_PROJECT_LINK', entity_type: 'project-link', entity_id: recordId,
+                    payload: { project_id: projectId, passage_id: passageId }, base_revision: null,
+                    depends_on: waitFor,
+                }, isPlainObject(context) ? context : null));
+            });
+        }
+
+        /**
          * A link from a Project or one of its questions to a record.
          * @param {unknown} projectId
          * @param {unknown} link `{question_id, role, target: {type, id}, locator, note}`
@@ -7673,7 +7707,7 @@
             savePositionFields: savePositionFields,
             deletePosition: deletePosition,
             createPassage, savePassageTitle, deletePassage,
-            createProject, createProjectQuestion, saveProjectRecord, moveProjectQuestion, createProjectLink,
+            createProject, createProjectQuestion, saveProjectRecord, moveProjectQuestion, createProjectLink, moveProjectLink,
             deleteProjectRecord, renameProjectLink, noteProjectReadAbsent, projectFieldReading,
             createArgument: createArgument,
             saveArgumentFields: saveArgumentFields,

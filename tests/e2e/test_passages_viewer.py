@@ -278,6 +278,45 @@ class PassageViewerTests(unittest.TestCase):
         page.get_by_text("Corrects an earlier capture").wait_for()
         self.assertEqual(page.get_by_text("Select the right text in the PDF").count(), 0)
 
+    def test_chosen_project_links_move_to_the_correction(self):
+        server, page, _context = self.start()
+        self.capture(page)
+        first = page.locator(_ROW).first
+        first.wait_for()
+        self.settled(page)
+        wrong = page.evaluate(_SERVER_ROWS, server.ids["work_a"])[0]["id"]
+        projects = page.evaluate("""async (passageId) => {
+            const ids = [];
+            for (const title of ['Late style', 'Fragments']) {
+                const id = (await prksSync.store.createProject({ title })).entity_id;
+                await prksSync.store.createProjectLink(id, { target: { type: 'passage', id: passageId } }, {});
+                ids.push(id);
+            }
+            prksSync.changed();
+            return ids;
+        }""", wrong)
+        first.get_by_role("button", name="Capture the Passage").click()
+        self.capture(page)
+        page.wait_for_function("sel => document.querySelectorAll(sel).length === 2", arg=_ROW)
+        wait_for_async(page, """() => prksSync.store.listOperations()
+            .then(rows => rows.every(r => r.status === 'acknowledged'))""", timeout=20000,
+                       message="The captures and links did not settle")
+        right = next(entry["id"] for entry in page.evaluate(_SERVER_ROWS, server.ids["work_a"])
+                     if entry["corrects_passage_id"] == wrong)
+
+        page.locator('[data-prks-role="work-passage-move-links"]').click()
+        chooser = page.locator('[data-prks-role="work-passage-move"]')
+        chooser.get_by_text("Choose the Research Project links that move to the correction").wait_for()
+        chooser.get_by_label("Fragments").check()
+        chooser.get_by_role("button", name="Move links").click()
+        page.get_by_text("1 Research Project link moves to the correction.").wait_for()
+        wait_for_async(page, """() => prksSync.store.listOperations()
+            .then(rows => rows.every(r => r.status === 'acknowledged'))""", timeout=20000,
+                       message="The move did not settle")
+        targets = page.evaluate("""ids => Promise.all(ids.map(id => fetch('/api/projects/' + encodeURIComponent(id))
+            .then(r => r.json()).then(detail => detail.links.map(link => link.target.id))))""", projects)
+        self.assertEqual(targets, [[wrong], [right]])
+
     def test_a_highlight_is_saved_as_a_passage_that_names_it(self):
         server, page, _context = self.start()
         work_id = server.ids["work_a"]

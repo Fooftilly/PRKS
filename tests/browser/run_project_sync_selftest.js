@@ -48,9 +48,11 @@ const ENVELOPE = ['op_id', 'device_id', 'operation', 'entity_type', 'entity_id',
 
 /* ---- the server ---- */
 
-function createServer(known, mergedAway) {
+function createServer(known, mergedAway, corrected) {
     const records = new Set(known);
     const merged = new Map(mergedAway || []);
+    /* A correcting Passage id -> the Passage it corrects. */
+    const corrections = new Map(corrected || []);
     const projects = new Map();
     const ledger = new Map();
     const applied = new Map();
@@ -194,6 +196,22 @@ function createServer(known, mergedAway) {
                 }
                 return edited(result, link, differing, p.fields);
             }
+            case 'MOVE_PROJECT_LINK': {
+                const result = { link_id: id, project_id: p.project_id };
+                const link = project && project.links.find(held => held.id === id);
+                if (!link) return refuse(404, result, 'ENTITY_NOT_FOUND');
+                if (link.target.type !== 'passage') return refuse(400, result, 'INVALID_TARGET');
+                if (link.target.id === p.passage_id) return ack(result, false, { server_revision: link.revision });
+                if (!records.has(p.passage_id)) return refuse(404, result, 'TARGET_NOT_FOUND');
+                if (corrections.get(p.passage_id) !== link.target.id) return refuse(400, result, 'NOT_A_CORRECTION');
+                const after = Object.assign({}, link, { target: { type: 'passage', id: p.passage_id } });
+                if (project.links.some(other => other !== link && sameLink(other, after))) {
+                    return refuse(409, result, 'DUPLICATE_LINK');
+                }
+                link.target = after.target;
+                link.revision += 1;
+                return ack(result, true, { server_revision: link.revision });
+            }
             case 'DELETE_PROJECT_LINK': {
                 const result = { link_id: id, project_id: p.project_id };
                 if (!project || !project.links.some(link => link.id === id)) return ack(result, false);
@@ -268,10 +286,10 @@ function createServer(known, mergedAway) {
         });
     }
 
-    return { projects, receive, apply, detail, applied, ledger, records, deleteRecord, mergeWork,
+    return { projects, receive, apply, detail, applied, ledger, records, corrections, deleteRecord, mergeWork,
         /* A copy another sequence of operations can run on. */
         fork() {
-            const copy = createServer(records, merged);
+            const copy = createServer(records, merged, corrections);
             projects.forEach((project, id) => copy.projects.set(id, clone(project)));
             return copy;
         } };
@@ -329,7 +347,7 @@ function createDevice(server, seed) {
                 ['SET_PROJECT_QUESTION_FIELDS', 'prksProjectSyncHandler'],
                 ['MOVE_PROJECT_QUESTION', 'prksProjectSyncHandler'], ['DELETE_PROJECT_QUESTION', 'prksProjectSyncHandler'],
                 ['CREATE_PROJECT_LINK', 'prksProjectCreateSyncHandler'], ['SET_PROJECT_LINK_FIELDS', 'prksProjectSyncHandler'],
-                ['DELETE_PROJECT_LINK', 'prksProjectSyncHandler'],
+                ['DELETE_PROJECT_LINK', 'prksProjectSyncHandler'], ['MOVE_PROJECT_LINK', 'prksProjectSyncHandler'],
             ].map(([operation, name]) => [operation, globalThis[name]])),
         });
         globalThis.prksSync = runtime;
@@ -979,6 +997,68 @@ async function referencesShowPendingLinks() {
         await device.operations(), known), rows, 'cancelled creations leave the read rows as they are');
 }
 
+/* A link to a Passage moves to the Passage that corrects it: at once on the
+ * page, in queue order on the server, and only there. */
+async function aLinkMovesToACorrectingPassage() {
+    const server = createServer(new Set(['PS-A', 'PS-B', 'PS-C']), [], [['PS-B', 'PS-A']]);
+    const device = createDevice(server, 41);
+    const id = (await device.store.createProject({ title: 'Evidence' })).entity_id;
+    const question = await device.store.createProjectQuestion(id, { statement: 'Said?' });
+    const sent = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' },
+        question_id: question.entity_id, role: 'supports', note: 'Mine' }, { label: 'First reading' });
+    await device.drain();
+    await device.read(id);
+    const shownPassage = { title: 'Second reading', quote: 'the law', work_id: 'W-00000001' };
+    const move = await device.store.moveProjectLink(id, sent.entity_id, 'PS-B',
+        { label: 'Second reading', kind: null, passage: shownPassage });
+    assert.equal(move.operation, 'MOVE_PROJECT_LINK');
+    assert.deepEqual(move.payload, { project_id: id, passage_id: 'PS-B' });
+    assert.equal(move.base_revision, null, 'a move has no base');
+    const shown = (await device.shown(id)).links[0];
+    assert.deepEqual([shown.target.type, shown.target.id, shown.target.label, shown.target.passage],
+        ['passage', 'PS-B', 'Second reading', shownPassage], 'the page shows the move before it syncs');
+    assert.deepEqual([shown.role, shown.note, shown.question_id], ['supports', 'Mine', question.entity_id]);
+
+    const titles = { get: projectId => (projectId === id ? device.cached(id) : null) };
+    const ops = await device.operations();
+    assert.deepEqual(state.prksEffectiveProjectReferences([{ link_id: sent.entity_id, role: 'supports',
+        question_id: question.entity_id, question_statement: 'Said?', question_kind: 'question', project_id: id,
+        project_title: 'Evidence', project_state: 'active' }], { type: 'passage', id: 'PS-A' }, ops, titles), [],
+    'the corrected Passage no longer lists the moved link');
+    assert.deepEqual(state.prksEffectiveProjectReferences([], { type: 'passage', id: 'PS-B' }, ops, titles)
+        .map(row => [row.link_id, row.role, row.question_statement, row.project_title]),
+    [[sent.entity_id, 'supports', 'Said?', 'Evidence']], 'the correction lists it');
+    assert(state.prksProjectReferenceChanges.includes('MOVE_PROJECT_LINK'));
+    assert(state.prksProjectGraphChanges.includes('MOVE_PROJECT_LINK'));
+
+    await device.drain();
+    assert.deepEqual(await device.operations(), []);
+    assert.deepEqual(server.detail(id).links.map(link => [link.target.id, link.note]), [['PS-B', 'Mine']]);
+    assert.equal(device.cached(id), null, 'the answer names no Passage fields: the page reads again');
+
+    /* A move waits for the link's creation and for the correcting Passage's creation. */
+    await device.read(id);
+    const waiting = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, {});
+    const twice = await device.store.moveProjectLink(id, waiting.entity_id, 'PS-B', { label: 'B' });
+    assert.deepEqual(twice.depends_on, [waiting.op_id]);
+    await device.drain();
+    assert.deepEqual(server.detail(id).links.map(link => link.target.id).sort(), ['PS-B', 'PS-B']);
+
+    /* The server moves only to a correction of the link's Passage. */
+    await device.read(id);
+    const wrong = await device.store.moveProjectLink(id, sent.entity_id, 'PS-C', { label: 'C' });
+    await device.drain();
+    const [refused] = await device.operations();
+    assert.equal(refused.op_id, wrong.op_id);
+    assert.equal(refused.server_result.code, 'NOT_A_CORRECTION');
+    assert.equal((await device.shown(id)).links.find(link => link.id === sent.entity_id).target.id, 'PS-B',
+        'a refused move shows nothing');
+    await device.store.resolveConflict(wrong.op_id, false);
+
+    await assert.rejects(device.store.moveProjectLink(id, sent.entity_id, '', {}), /Invalid move/);
+    await assert.rejects(device.store.moveProjectLink(id, '', 'PS-B', {}), /Invalid move/);
+}
+
 async function aLinkToAWorkMergedAwayIsRefusedWithItsText() {
     const server = createServer(RECORDS);
     const device = createDevice(server, 31);
@@ -1247,6 +1327,7 @@ async function main() {
     aLateAcknowledgementLeavesNewerRecordsAlone();
     await theListFollowsAcknowledgements();
     await referencesShowPendingLinks();
+    await aLinkMovesToACorrectingPassage();
     await aLinkToAWorkMergedAwayIsRefusedWithItsText();
     await aLinkEditMadeBeforeAMergeConflictsAndAppliesToTheMovedLink();
     await changesToALinkOfADeletedRecordKeepTheirText();

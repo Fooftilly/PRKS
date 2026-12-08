@@ -56,6 +56,13 @@ export interface ProjectStore {
     link: Record<string, unknown>,
     context: Record<string, unknown>,
   ): Promise<ProjectOperation>
+  /** The server moves a link only to a Passage that corrects the link's Passage. */
+  moveProjectLink(
+    projectId: string,
+    linkId: string,
+    passageId: string,
+    context: Record<string, unknown>,
+  ): Promise<ProjectOperation>
   /** What a Save would store for one typed field; null when a Save would refuse it. */
   projectFieldReading(kind: 'project' | 'question' | 'link', field: string, value: unknown): string | null
   /** `null` when the record was never sent: its creation is cancelled instead. */
@@ -512,6 +519,24 @@ export async function readProjectReferences(
   return rows ?? []
 }
 
+/** The links to a Passage as this device shows them: the read answer with the pending changes applied. */
+export async function passageLinks(passageId: string): Promise<ProjectReference[]> {
+  const rows = await readProjectReferences('passage', passageId)
+  await refreshProjectOperations()
+  return effectiveProjectReferences(rows, 'passage', passageId, operations.value)
+}
+
+/** Queue the move of each chosen link to `passageId`, a Passage that corrects the Passage the links name. */
+export async function moveLinksToCorrection(
+  links: readonly ProjectReference[],
+  passageId: string,
+  context: Record<string, unknown>,
+): Promise<void> {
+  await projectWrite(async (store) => {
+    for (const link of links) await store.moveProjectLink(link.project_id, link.link_id, passageId, context)
+  })
+}
+
 /**
  * How many Projects lose a link when the record is deleted, counting the
  * links this device still sends. Null when only a cached copy answered.
@@ -537,6 +562,9 @@ export async function countLinkingProjects(targetType: LinkTargetType, targetId:
     const payload = op.payload as { project_id?: unknown; target?: { type?: unknown; id?: unknown } } | null
     if (op.operation === 'CREATE_PROJECT_LINK' && payload?.target?.type === targetType &&
         payload.target.id === targetId && typeof payload.project_id === 'string') projects.add(payload.project_id)
+    const moved = op.payload as { project_id?: unknown; passage_id?: unknown } | null
+    if (op.operation === 'MOVE_PROJECT_LINK' && targetType === 'passage' && moved?.passage_id === targetId &&
+        typeof moved.project_id === 'string') projects.add(moved.project_id)
   }
   return projects.size
 }

@@ -710,6 +710,21 @@
    "base_revision": null,
    "created_at": "2026-09-11T10:00:00Z",
    "depends_on": [],
+   "device_id": "839a0afe-809f-48b2-83c7-d8cd1a4d523f",
+   "entity_id": "RL-5E4D3C2B1A0F4E9D8C7B6A5F4E3D2C1B",
+   "entity_type": "project-link",
+   "occurred_at": "2026-09-11T10:00:00Z",
+   "op_id": "f9bda572-84d1-4eb4-94ac-f09c31430477",
+   "operation": "MOVE_PROJECT_LINK",
+   "payload": {
+    "passage_id": "PS-0A1B2C3D4E5F40718293A4B5C6D7E8F9",
+    "project_id": "RP-3F0C9D1E5A7B4C2D8E6F0A1B2C3D4E5F"
+   }
+  },
+  {
+   "base_revision": null,
+   "created_at": "2026-09-11T10:00:00Z",
+   "depends_on": [],
    "device_id": "f4d0a1d8-0315-4aac-af16-872a633e87bc",
    "entity_id": "RQ-0D9C8B7A6F5E4D3C2B1A09F8E7D6C5B4",
    "entity_type": "project-question",

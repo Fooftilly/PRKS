@@ -111,6 +111,8 @@ export function fakeQueue() {
     },
     moveProjectQuestion: async (projectId: string, questionId: string, after: string | null, kind: string | null) =>
       add('MOVE_PROJECT_QUESTION', 'project-question', questionId, { project_id: projectId, after_question_id: after, kind }),
+    moveProjectLink: async (projectId: string, linkId: string, passageId: string, context: Record<string, unknown>) =>
+      add('MOVE_PROJECT_LINK', 'project-link', linkId, { project_id: projectId, passage_id: passageId }, null, context),
     createProjectLink: async (projectId: string, link: Record<string, unknown>, context: Record<string, unknown>) =>
       add('CREATE_PROJECT_LINK', 'project-link', `RL-NEW-${made + 1}`, {
         project_id: projectId, question_id: null, role: 'related', locator: '', note: '', ...link,
