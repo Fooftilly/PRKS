@@ -901,6 +901,47 @@ async function scenarioPassagePageNeedsTheDocumentOfThePassage() {
     assertEq('no page when the source read is of another file', show({ source_sha256: 'hash-b' }), false);
 }
 
+async function scenarioPassageMarksFollowTheDocumentOfTheReader() {
+    resetWorld();
+    const watched = [];
+    let pages = null;
+    const beforeWatch = window.prksWatchPassageMarkers;
+    const beforeRead = window.prksReadAssetPages;
+    window.prksReadAssetPages = function () { return new Promise(function (done) { pages = done; }); };
+    window.prksWatchPassageMarkers = function (workId, assetId, show, shown) {
+        const stop = function () {};
+        stop.repaint = function () { watched[watched.length - 1].repaints += 1; };
+        watched.push({ assetId: assetId, show: show, shown: shown, repaints: 0 });
+        return stop;
+    };
+    viewerFactory = function (opts) {
+        return defaultViewerFactory(opts).then(function (viewer) {
+            viewer.marks = null;
+            viewer.setPassageMarkers = function (marks) { viewer.marks = marks; };
+            return viewer;
+        });
+    };
+    try {
+        const pane = openTab('marks');
+        initPdfViewerForWork(pane.ctx, { id: 'work-marks', file_path: '/api/assets/AS-marks/content' });
+        flushLiveTimers();
+        await settle();
+        const watch = watched[watched.length - 1];
+        assertEq('the reader watches the marks of its file', watch && watch.assetId, 'AS-marks');
+        assertEq('no document while the pages read waits', watch.shown(), null);
+        const runtime = pane.ctx.getResource('pdf');
+        const source = { asset_id: 'AS-marks', document_version: 'doc-b', source_sha256: 'hash-b',
+            content_url: runtime.viewerFilePath };
+        pages({ value: source });
+        await settle();
+        assertEq('the marks take the document the reader shows', watch.shown(), source);
+        assertEq('the document of the reader repaints the marks', watch.repaints, 1);
+    } finally {
+        window.prksWatchPassageMarkers = beforeWatch;
+        window.prksReadAssetPages = beforeRead;
+    }
+}
+
 async function main() {
     assertPdfSourceContract();
     const app = fs.readFileSync(path.join(rootDir, 'frontend/js/app.js'), 'utf8');
@@ -923,6 +964,7 @@ async function main() {
     await scenarioStaleCompletion();
     await scenarioWarmPendingLeave();
     await scenarioPassagePageNeedsTheDocumentOfThePassage();
+    await scenarioPassageMarksFollowTheDocumentOfTheReader();
     console.log((failed ? 'FAILED ' : 'OK ') + passed + ' passed, ' + failed + ' failed');
     process.exit(failed ? 1 : 0);
 }
