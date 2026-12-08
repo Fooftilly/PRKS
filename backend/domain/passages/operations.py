@@ -98,7 +98,7 @@ def _acknowledged(passage_id: str, changed: bool, revision: Optional[int] = None
 
 
 def apply_create(scope: LibraryScope, passage_id: str, payload: dict[str, Any],
-                 pages: Optional[tuple[int, list[str]]], seen: Optional[passages.Version],
+                 pages: Optional[tuple[int, Callable[[int], str]]], seen: Optional[passages.Version],
                  version: Callable[[LibraryScope], Optional[passages.Version]]) -> Result:
     """Record the capture; ``pages``, ``seen`` and ``version`` as :func:`passages.create` takes them.
 
