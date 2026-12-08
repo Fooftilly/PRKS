@@ -122,6 +122,32 @@ async function aCaptureTheServerWouldRefuseIsNotQueued() {
     assert.equal((await store.listOperations()).length, 0);
 }
 
+async function aCaptureOfAWorkThatIsBeingDeletedIsNotQueued() {
+    const store = newStore();
+    await store.deleteWork(WORK);
+    await assert.rejects(() => store.createPassage(capture()), error => error.prksLocalStoreCode === "entity_deleted");
+    assert.deepEqual((await store.listOperations()).map(row => row.operation), ["DELETE_WORK"]);
+}
+
+async function aWorkDeleteCountsThePassagesItRemoves() {
+    const store = newStore();
+    globalThis.prksSync = { store };
+    let answer = { value: [stored("PS-" + "3".repeat(32)), stored("PS-" + "4".repeat(32))], source: "server" };
+    globalThis.prksOfflineReadEntity = async () => answer;
+    try {
+        assert.equal(await globalThis.prksCountWorkPassages(WORK), 2);
+        await store.createPassage(capture());
+        assert.equal(await globalThis.prksCountWorkPassages(WORK), 3, "a waiting capture goes too");
+        answer = { value: answer.value, source: "cache" };
+        assert.equal(await globalThis.prksCountWorkPassages(WORK), null, "a cached list proves no count");
+        globalThis.prksOfflineReadEntity = async () => { throw new Error("offline"); };
+        assert.equal(await globalThis.prksCountWorkPassages(WORK), null);
+    } finally {
+        delete globalThis.prksSync;
+        delete globalThis.prksOfflineReadEntity;
+    }
+}
+
 async function aCaptureIsSentAtTheServersPrecision() {
     const store = newStore();
     const op = await store.createPassage(capture({
@@ -652,6 +678,7 @@ async function aWorkThatGoesTakesItsCachedPassages() {
 (async () => {
     const cases = [
         aCaptureIsOneOperationWithEveryKey, aCaptureTheServerWouldRefuseIsNotQueued,
+        aCaptureOfAWorkThatIsBeingDeletedIsNotQueued, aWorkDeleteCountsThePassagesItRemoves,
         aCaptureIsSentAtTheServersPrecision, aRefusedCaptureEndsWhatWaitsOnIt, aCaptureWaitsForWhatItNames,
         aDeletionIsSentAfterARefusedTitle,
         aSelectionBecomesACapture, aSelectionWithoutTextOrPlaceIsNoCapture, theDocumentOfAFileIsReadThroughTheCache,
