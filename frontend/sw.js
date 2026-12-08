@@ -172,6 +172,7 @@
         '/js/concept-state.js',
         '/js/position-state.js',
         '/js/passage-state.js',
+        '/js/project-state.js',
         '/js/argument-state.js',
         '/js/work-open-state.js',
         '/js/work-metadata-state.js',
