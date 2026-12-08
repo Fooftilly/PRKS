@@ -188,7 +188,8 @@ at that time, not the labels the device showed. The answers:
 `DELETE_PASSAGE` answers `ACKNOWLEDGED`. `changed` is `false` when the
 Passage is not there.
 
-No client queues these operations yet.
+The client queue, the pending overlay and the ACK rules are in
+`docs/local-first-sync.md` ("Passages"). No page captures a Passage yet.
 
 ## Backup and restore
 

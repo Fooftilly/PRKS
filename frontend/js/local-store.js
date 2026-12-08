@@ -150,6 +150,9 @@
         'CREATE_PDF_ANNOTATION',
         'SET_PDF_ANNOTATION',
         'DELETE_PDF_ANNOTATION',
+        'CREATE_PASSAGE',
+        'SET_PASSAGE_FIELDS',
+        'DELETE_PASSAGE',
     ]);
 
     /* Bounds the ledger long before text/CRDT operations exist. A payload this
@@ -670,6 +673,20 @@
      * object explicitly so a future kind cannot smuggle PDF bytes. */
     const PDF_ANNOTATION_PAYLOAD_BYTES = 256 * 1024;
 
+    /* Mirrors `backend/domain/passages/rules.py`. A capture is sent after its
+     * dialog closed, so one the server would refuse is refused here. */
+    const PASSAGE_QUOTE_MAX = 10000;
+    const PASSAGE_CONTEXT_MAX = 200;
+    const PASSAGE_TITLE_MAX = 240;
+    const PASSAGE_PAGES_MAX = 50;
+    const PASSAGE_RECTS_MAX = 500;
+    const PASSAGE_COORDINATE_MAX = 1000000;
+    const PASSAGE_DETAIL_BYTES_MAX = 4000;
+    const PASSAGE_CAPTURE_METHODS = Object.freeze(['pdf_text', 'transcription']);
+    /* A quote of the largest size in four-byte characters, with the largest geometry. */
+    const PASSAGE_PAYLOAD_BYTES = 256 * 1024;
+    const PASSAGE_LINE_CONTROL = /[\x00-\x1f\x7f]/;
+
     /** The canonical state an enqueued role operation names.
      * @param {PrksSyncOperation} row
      * @returns {string | null}
@@ -938,6 +955,7 @@
                 return utf8ByteLength(JSON.stringify(payload.annotation)) <= PDF_ANNOTATION_PAYLOAD_BYTES;
             }
         }
+        if (operation === 'CREATE_PASSAGE') return jsonByteLength(payload) <= PASSAGE_PAYLOAD_BYTES;
         return jsonByteLength(payload) <= MAX_PAYLOAD_BYTES;
     }
 
@@ -4283,6 +4301,300 @@
                 });
         }
 
+        /* ---- Passages: capture, title, deletion ---- */
+
+        /** @param {string} message @returns {Error} */
+        const passageRefusal = message => localStoreError('invalid_envelope', message);
+
+        /**
+         * @param {unknown} raw
+         * @param {number} max
+         * @param {string} name
+         * @returns {string}
+         */
+        function passageText(raw, max, name) {
+            const text = raw == null ? '' : raw;
+            if (typeof text !== 'string' || RESEARCH_CONTROL.test(text) || Array.from(text).length > max) {
+                throw passageRefusal('The ' + name + ' cannot be saved as it is.');
+            }
+            return text;
+        }
+
+        /** The title as the server stores it.
+         * @param {unknown} raw
+         * @returns {string}
+         */
+        function passageTitle(raw) {
+            const text = raw == null ? '' : raw;
+            if (typeof text !== 'string' || PASSAGE_LINE_CONTROL.test(text.replace(/[\t\n\r]/g, ' '))) {
+                throw passageRefusal('The title cannot be saved as it is.');
+            }
+            const title = serverReading(text, 'words');
+            if (Array.from(title).length > PASSAGE_TITLE_MAX) throw passageRefusal(NAME_TOO_LONG);
+            return title;
+        }
+
+        /**
+         * @param {unknown} raw
+         * @param {number} first
+         * @param {number} last
+         * @returns {Array<{page_index: number, rects: number[][]}>}
+         */
+        function passageGeometry(raw, first, last) {
+            const refusal = passageRefusal('The marked area of this Passage is not valid.');
+            if (!Array.isArray(raw) || !raw.length) throw refusal;
+            let total = 0;
+            let previous = -1;
+            const out = raw.map(function (entry) {
+                if (!isPlainObject(entry) || Object.keys(entry).length !== 2) throw refusal;
+                const page = entry.page_index;
+                const rects = entry.rects;
+                if (typeof page !== 'number' || !Number.isSafeInteger(page) || page < first || page > last ||
+                    page <= previous || !Array.isArray(rects) || !rects.length) throw refusal;
+                previous = page;
+                total += rects.length;
+                if (total > PASSAGE_RECTS_MAX) throw refusal;
+                return { page_index: page, rects: rects.map(function (rect) {
+                    if (!Array.isArray(rect) || rect.length !== 4 || !rect.every(value =>
+                        typeof value === 'number' && Number.isFinite(value) &&
+                        Math.abs(value) <= PASSAGE_COORDINATE_MAX) ||
+                        rect[0] >= rect[2] || rect[1] >= rect[3]) throw refusal;
+                    return rect.slice();
+                }) };
+            });
+            if (out[0].page_index !== first || out[out.length - 1].page_index !== last) throw refusal;
+            return out;
+        }
+
+        /**
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} passageId
+         * @returns {PrksStoredOperation[]}
+         */
+        function operationsNamingPassage(rows, passageId) {
+            return rows.filter(row => !!row && row.status !== STATUS_ACKNOWLEDGED &&
+                row.entity_type === 'passage' && row.entity_id === passageId);
+        }
+
+        /**
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} passageId
+         * @param {string} verb
+         * @returns {void}
+         */
+        function assertPassageIsNotBeingDeleted(rows, passageId, verb) {
+            if (operationsNamingPassage(rows, passageId).some(row => row.operation === 'DELETE_PASSAGE')) {
+                throw localStoreError('entity_deleted',
+                    'This Passage is being deleted, so it cannot be ' + verb + '.');
+            }
+        }
+
+        /**
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} passageId
+         * @param {string} consequence
+         * @returns {PrksStoredOperation | null}
+         */
+        function passageCreationDependency(rows, passageId, consequence) {
+            return creationDependency(rows, 'CREATE_PASSAGE', 'passage', passageId,
+                'This Passage could not be recorded on the server, so ' + consequence + '.');
+        }
+
+        /** The annotation writes a capture made from the annotation is sent after.
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} workId
+         * @param {string} annotationId
+         * @returns {string[]}
+         */
+        function annotationDependencies(rows, workId, annotationId) {
+            const mine = rows.filter(row => !!row && row.entity_type === 'work' && row.entity_id === workId &&
+                PDF_ANNOTATION_OPERATIONS.indexOf(row.operation) !== -1 &&
+                row.payload.annotation_id === annotationId && !dependencySucceeded(row));
+            if (mine.some(row => row.operation === 'DELETE_PDF_ANNOTATION')) {
+                throw localStoreError('entity_deleted',
+                    'This annotation is being deleted, so no Passage can be made from it.');
+            }
+            if (mine.some(row => row.status === STATUS_CONFLICT || dependencyTerminallyFailed(row))) {
+                throw localStoreError('dependency_failed',
+                    'This annotation could not be saved on the server, so no Passage can be made from it.');
+            }
+            return mine.map(row => row.op_id);
+        }
+
+        /**
+         * Record a capture under an id this device mints.
+         *
+         * The payload is every key the server takes. The Work and the page
+         * labels the device showed stay in the local context: the server
+         * derives its own.
+         * @param {unknown} capture
+         * @returns {Promise<PrksStoredOperation>}
+         */
+        function createPassage(capture) {
+            const src = isPlainObject(capture) ? capture : {};
+            /** @type {Record<string, unknown>} */
+            let payload;
+            /** @type {{work_id: string, page_label_start: string, page_label_end: string}} */
+            let shown;
+            try {
+                const first = src.page_index_start;
+                const last = src.page_index_end;
+                const detail = src.capture_detail == null ? {} : src.capture_detail;
+                const version = src.base_document_version;
+                if (!isNonBlankString(src.work_id) || !isNonBlankString(src.asset_id) ||
+                    typeof version !== 'string' || !version || PASSAGE_LINE_CONTROL.test(version) ||
+                    typeof first !== 'number' || typeof last !== 'number' ||
+                    !Number.isSafeInteger(first) || !Number.isSafeInteger(last) ||
+                    first < 0 || last < first || last - first >= PASSAGE_PAGES_MAX ||
+                    typeof src.capture_method !== 'string' ||
+                    PASSAGE_CAPTURE_METHODS.indexOf(src.capture_method) === -1 ||
+                    !isPlainObject(detail) || Object.keys(detail).length ||
+                    jsonByteLength(detail) > PASSAGE_DETAIL_BYTES_MAX ||
+                    (src.annotation_id != null && !isNonBlankString(src.annotation_id)) ||
+                    (src.corrects_passage_id != null && !isNonBlankString(src.corrects_passage_id))) {
+                    throw passageRefusal('This Passage cannot be saved as it is.');
+                }
+                const quote = passageText(src.quote, PASSAGE_QUOTE_MAX, 'quote');
+                if (!pyStrip(quote)) throw passageRefusal('A Passage needs a quote.');
+                payload = {
+                    asset_id: src.asset_id, base_document_version: version,
+                    page_index_start: first, page_index_end: last, quote: quote,
+                    prefix: passageText(src.prefix, PASSAGE_CONTEXT_MAX, 'text before the quote'),
+                    suffix: passageText(src.suffix, PASSAGE_CONTEXT_MAX, 'text after the quote'),
+                    title: passageTitle(src.title), geometry: passageGeometry(src.geometry, first, last),
+                    capture_method: src.capture_method, capture_detail: {},
+                    annotation_id: src.annotation_id == null ? null : src.annotation_id,
+                    corrects_passage_id: src.corrects_passage_id == null ? null : src.corrects_passage_id,
+                };
+                shown = {
+                    work_id: src.work_id,
+                    page_label_start: src.page_label_start == null ? '' : String(src.page_label_start),
+                    page_label_end: src.page_label_end == null ? '' : String(src.page_label_end),
+                };
+            } catch (error) {
+                return Promise.reject(error);
+            }
+            return runIntent(
+                async (request, setResult) => {
+                    const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                    const waitFor = [];
+                    const corrects = /** @type {string | null} */ (payload.corrects_passage_id);
+                    if (corrects) {
+                        assertPassageIsNotBeingDeleted(rows, corrects, 'corrected');
+                        const made = passageCreationDependency(rows, corrects, 'it cannot be corrected');
+                        if (made) waitFor.push(made.op_id);
+                    }
+                    const annotation = /** @type {string | null} */ (payload.annotation_id);
+                    if (annotation) waitFor.push(...annotationDependencies(rows, shown.work_id, annotation));
+                    setResult(await insertEnvelopeIn(request, {
+                        operation: 'CREATE_PASSAGE', entity_type: 'passage',
+                        entity_id: generateEntityId('PS', uuid), payload: payload,
+                        base_revision: null, depends_on: waitFor,
+                    }, shown));
+                });
+        }
+
+        /**
+         * One Save of a Passage's title, on the revision the editor read.
+         * Resolves null when the title is the stored one and nothing waits.
+         * @param {unknown} passageId
+         * @param {unknown} title
+         * @param {unknown} observed `{value, revision}` as the editor read them
+         * @param {unknown} workId
+         * @returns {Promise<PrksStoredOperation | null>}
+         */
+        function savePassageTitle(passageId, title, observed, workId) {
+            if (!isNonBlankString(passageId) || !isNonBlankString(workId)) {
+                return Promise.reject(passageRefusal('Invalid Passage save.'));
+            }
+            if (!isPlainObject(observed) || typeof observed.value !== 'string' ||
+                typeof observed.revision !== 'number' ||
+                !Number.isSafeInteger(observed.revision) || observed.revision < 0) {
+                return Promise.reject(localStoreError('invalid_base', 'Invalid observed Passage state.'));
+            }
+            const base = { value: observed.value, revision: observed.revision };
+            /** @type {string} */
+            let desired;
+            try {
+                desired = passageTitle(title);
+            } catch (error) {
+                return Promise.reject(error);
+            }
+            return runIntent(
+                async (request, setResult) => {
+                    const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                    assertPassageIsNotBeingDeleted(rows, passageId, 'edited');
+                    const made = passageCreationDependency(rows, passageId, 'it cannot be edited');
+                    const existing = operationsNamingPassage(rows, passageId)
+                        .find(row => row.operation === 'SET_PASSAGE_FIELDS');
+                    let revision = base.revision;
+                    if (existing) {
+                        if (existing.status !== STATUS_PENDING || existing.attempt_count > 0) {
+                            throw localStoreError('scope_busy',
+                                'This title is syncing or needs resolution.');
+                        }
+                        revision = /** @type {number} */ (existing.base_revision);
+                        await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
+                    }
+                    if (desired === base.value && (!existing || revision === base.revision)) {
+                        setResult(null);
+                        return;
+                    }
+                    setResult(await insertEnvelopeIn(request, {
+                        operation: 'SET_PASSAGE_FIELDS', entity_type: 'passage',
+                        entity_id: passageId, payload: { fields: { title: desired } },
+                        base_revision: revision, depends_on: made ? [made.op_id] : [],
+                    }, { work_id: workId }));
+                });
+        }
+
+        /**
+         * Delete a Passage, cancelling what was never sent. Resolves null when
+         * the capture itself was never sent.
+         * @param {unknown} passageId
+         * @param {unknown} [context] `{work_id, label}`
+         * @returns {Promise<PrksStoredOperation | null>}
+         */
+        function deletePassage(passageId, context) {
+            const src = isPlainObject(context) ? context : {};
+            if (!isNonBlankString(passageId) || !isNonBlankString(src.work_id)) {
+                return Promise.reject(passageRefusal('Invalid Passage.'));
+            }
+            const shown = Object.assign({ work_id: src.work_id }, deleteContext(src.label));
+            return runIntent(
+                async (request, setResult) => {
+                    const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                    const mine = operationsNamingPassage(rows, passageId);
+                    const already = mine.find(row => row.operation === 'DELETE_PASSAGE');
+                    if (already) { setResult(already); return; }
+                    const neverSent = (/** @type {PrksStoredOperation} */ row) =>
+                        row.status === STATUS_PENDING && !row.attempt_count;
+                    /* A correction names the Passage; the server refuses one that names a Passage it no longer holds. */
+                    const corrections = rows.filter(row => !!row && row.operation === 'CREATE_PASSAGE' &&
+                        row.status !== STATUS_ACKNOWLEDGED && row.status !== STATUS_CONFLICT &&
+                        row.payload.corrects_passage_id === passageId);
+                    const creation = mine.find(row => row.operation === 'CREATE_PASSAGE');
+                    if (creation && mine.every(neverSent) && !corrections.length) {
+                        for (const row of mine) await request(STORE_OPERATIONS, s => s.delete(row.op_id));
+                        setResult(null);
+                        return;
+                    }
+                    const waitFor = corrections.map(row => row.op_id);
+                    for (const row of mine) {
+                        if (neverSent(row) && row.operation !== 'CREATE_PASSAGE') {
+                            await request(STORE_OPERATIONS, s => s.delete(row.op_id));
+                        } else {
+                            waitFor.push(row.op_id);
+                        }
+                    }
+                    setResult(await insertEnvelopeIn(request, {
+                        operation: 'DELETE_PASSAGE', entity_type: 'passage',
+                        entity_id: passageId, payload: {},
+                        base_revision: null, depends_on: waitFor,
+                    }, shown));
+                });
+        }
+
         /* ---- Concepts: construction, definition, identity, hierarchy, deletion ---- */
 
         /**
@@ -6832,6 +7144,7 @@
             createPosition: createPosition,
             savePositionFields: savePositionFields,
             deletePosition: deletePosition,
+            createPassage, savePassageTitle, deletePassage,
             createArgument: createArgument,
             saveArgumentFields: saveArgumentFields,
             setArgumentSources: setArgumentSources,

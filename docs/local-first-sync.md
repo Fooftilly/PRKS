@@ -3002,11 +3002,11 @@ and without adopting Links/widgets. Full-list
 
 New PDF binary ingestion / replacement stays connection-required.
 
-## Passages (server family)
+## Passages
 
 `CREATE_PASSAGE`, `SET_PASSAGE_FIELDS` and `DELETE_PASSAGE` have a server
 handler (`backend/sync/handlers/passage.py`). `docs/passages.md` gives the
-payloads and the answers. No client queues them yet.
+payloads and the answers.
 
 `CREATE_PASSAGE` is the first family that reads a file. A file with no saved
 page labels is opened to read its page count and its native labels. That
@@ -3015,3 +3015,47 @@ with the Asset under the Asset row lock. When the page labels moved, the
 operation runs again with a new read (`families.Reread`). After three
 overtaken reads the server answers `SOURCE_CHANGED` and records nothing, so
 the device can send the same operation again.
+
+### Client
+
+`frontend/js/local-store.js` queues the three operations. `frontend/js/passage-state.js`
+holds the pending overlay, the durable writers and the sync handlers.
+
+- `createPassage(capture)` mints the `PS-` id and sends every payload key.
+  The Work and the page labels the device showed stay in `local_context`
+  (`work_id`, `page_label_start`, `page_label_end`); the server derives its
+  own. The store refuses a capture that the server text, page and geometry
+  rules refuse.
+- A capture made from an annotation depends on the unsent writes of that
+  annotation. A correction depends on the unsent capture it corrects.
+- `savePassageTitle(passageId, title, observed, workId)` is one operation for
+  each Passage. A second Save before the first is sent replaces it and keeps
+  its base revision. A title equal to the stored title removes it. The title
+  of an unsent capture depends on the capture and has base revision 0.
+- `deletePassage(passageId, {work_id, label})` removes an unsent capture and
+  its unsent title. For a recorded Passage it queues `DELETE_PASSAGE`, which
+  depends on each waiting correction of that Passage.
+- `prksEffectiveWorkPassages(rows, operations, workId)` is the list a page
+  shows: the rows last read, the waiting captures (`pending: true`), the
+  waiting titles, without the Passages whose deletion waits. A refused
+  operation changes nothing in the list. A list that was never read stays
+  unread.
+
+The cache kind `work-passages` holds the answer of `GET /api/works/{id}/passages`
+by Work id (`prksReadWorkPassages`). It is one of the Work kinds, so a deleted
+or merged Work drops it.
+
+| ACK | Cached list |
+| --- | --- |
+| `CREATE_PASSAGE`, `changed: true` | A list read before the operation takes `passage` in the server order. A list read later that lacks the Passage is dropped. |
+| `CREATE_PASSAGE`, `changed: false` | A list that lacks the Passage is dropped. The answer carries no Passage. |
+| `SET_PASSAGE_FIELDS` | A row one revision behind the ACK, read before the operation, takes the title and the revision. A row at or after the ACK revision is kept. Every other list is dropped. |
+| `DELETE_PASSAGE` | The row is removed. No other row names it in `corrects_passage_id` or `corrected_by`. |
+
+The fields that the server derives from the file (`source_state`,
+`asset_state`, the current page labels, `annotation_id`) change with the file
+and not with a Passage operation. A cached list shows them as last read.
+
+Every refusal is kept in the queue with its payload. Diagnostics names it and
+gives the reason. `SOURCE_CHANGED` needs a new capture on the document the
+file holds now, so the device does not send the operation again by itself.
