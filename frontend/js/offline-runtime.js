@@ -2958,6 +2958,27 @@
                 return context && typeof context.work_id === 'string' ? context.work_id : null;
             }
 
+            /**
+             * The Works whose cached list can hold the Passage; null when the
+             * cache cannot be read. A Work merge moves a Passage to another
+             * Work, so the Work the operation was queued on is only one of them.
+             * @param {string} id
+             * @param {string | null} queuedWorkId
+             * @returns {Promise<string[] | null>}
+             */
+            async function passageListOwners(id, queuedWorkId) {
+                const owners = new Set(queuedWorkId ? [queuedWorkId] : []);
+                if (store && typeof store.getEntitiesByKind === 'function') {
+                    const cached = await store.getEntitiesByKind('work-passages').catch(function () { return null; });
+                    if (!Array.isArray(cached)) return null;
+                    cached.forEach(function (envelope) {
+                        const rows = envelope && envelope.value;
+                        if (Array.isArray(rows) && rows.some(row => row && row.id === id)) owners.add(String(envelope.id));
+                    });
+                }
+                return Array.from(owners);
+            }
+
             /** A capture the server has answered.
              * @param {PrksPassageAck} result
              * @param {PrksSyncOperation} op
@@ -2992,26 +3013,31 @@
             async function reconcilePassageFields(result, op) {
                 if (!store || !await store.isAvailable()) return false;
                 const id = result.passage_id;
-                const workId = passageWorkOf(op);
                 const revision = result.server_revision;
                 const fields = op.payload && /** @type {{title?: unknown} | undefined} */ (op.payload.fields);
                 const title = fields && fields.title;
-                if (!workId || typeof revision !== 'number') return true;
+                if (typeof revision !== 'number') return true;
+                const owners = await passageListOwners(id, passageWorkOf(op));
+                if (!owners) return false;
                 /** @param {unknown} rows @returns {PrksRow | undefined} */
                 const held = rows => (Array.isArray(rows) ? rows.find(row => row && row.id === id) : undefined);
-                return patchProvenEntity('work-passages', workId, revision, op,
-                    function (rows) {
-                        const row = held(rows);
-                        return !!row && typeof row.revision === 'number' && row.revision >= revision;
-                    },
-                    function (rows) {
-                        const row = held(rows);
-                        /* A revision between the row and the ACK is a title this device never read. */
-                        if (!row || !result.changed || row.revision !== revision - 1 ||
-                            typeof title !== 'string') return UNSTATED_PATCH;
-                        return /** @type {PrksRow[]} */ (rows).map(each => (each === row
-                            ? Object.assign({}, row, { title: title, revision: revision }) : each));
-                    });
+                let done = true;
+                for (const workId of owners) {
+                    done = await patchProvenEntity('work-passages', workId, revision, op,
+                        function (rows) {
+                            const row = held(rows);
+                            return !!row && typeof row.revision === 'number' && row.revision >= revision;
+                        },
+                        function (rows) {
+                            const row = held(rows);
+                            /* A revision between the row and the ACK is a title this device never read. */
+                            if (!row || !result.changed || row.revision !== revision - 1 ||
+                                typeof title !== 'string') return UNSTATED_PATCH;
+                            return /** @type {PrksRow[]} */ (rows).map(each => (each === row
+                                ? Object.assign({}, row, { title: title, revision: revision }) : each));
+                        }) && done;
+                }
+                return done;
             }
 
             /** A Passage the server has removed.
@@ -3021,18 +3047,22 @@
             async function reconcileDeletedPassage(result, op) {
                 if (!store || !await store.isAvailable()) return false;
                 const id = result.passage_id;
-                const workId = passageWorkOf(op);
-                if (!workId) return true;
-                return patchEntity('work-passages', workId, function (rows) {
-                    if (!Array.isArray(rows)) return null;
-                    return rows.filter(row => row && row.id !== id).map(function (row) {
-                        const by = /** @type {unknown[]} */ (Array.isArray(row.corrected_by) ? row.corrected_by : []);
-                        const corrects = row.corrects_passage_id === id;
-                        if (by.indexOf(id) === -1 && !corrects) return row;
-                        return Object.assign({}, row, { corrected_by: by.filter(other => other !== id) },
-                            corrects ? { corrects_passage_id: null } : {});
-                    });
-                });
+                const owners = await passageListOwners(id, passageWorkOf(op));
+                if (!owners) return false;
+                let done = true;
+                for (const workId of owners) {
+                    done = await patchEntity('work-passages', workId, function (rows) {
+                        if (!Array.isArray(rows)) return null;
+                        return rows.filter(row => row && row.id !== id).map(function (row) {
+                            const by = /** @type {unknown[]} */ (Array.isArray(row.corrected_by) ? row.corrected_by : []);
+                            const corrects = row.corrects_passage_id === id;
+                            if (by.indexOf(id) === -1 && !corrects) return row;
+                            return Object.assign({}, row, { corrected_by: by.filter(other => other !== id) },
+                                corrects ? { corrects_passage_id: null } : {});
+                        });
+                    }) && done;
+                }
+                return done;
             }
 
             /* ---- Arguments and Stances ---------------------------------------- */

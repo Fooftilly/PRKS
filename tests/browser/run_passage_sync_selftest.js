@@ -417,6 +417,35 @@ async function aDeletionHidesThePassageUntilTheServerAnswers() {
 
 /* ---- the order of a Work's list ---- */
 
+async function aWaitingDeletionAlsoHidesWhatNamedThePassage() {
+    const original = "PS-" + "1".repeat(32);
+    const correction = "PS-" + "2".repeat(32);
+    const rows = [stored(original, { corrected_by: [correction] }), stored(correction, { corrects_passage_id: original })];
+    const frozen = JSON.stringify(rows);
+    const deletion = (id, status) => [{ op_id: uuid(), operation: "DELETE_PASSAGE", entity_type: "passage",
+        entity_id: id, status, payload: {}, local_context: { work_id: WORK } }];
+    const shown = operations => globalThis.prksEffectiveWorkPassages(rows, operations, WORK)
+        .map(row => [row.id, row.corrects_passage_id, row.corrected_by]);
+
+    assert.deepEqual(shown(deletion(original, "pending")), [[correction, null, []]]);
+    assert.deepEqual(shown(deletion(correction, "pending")), [[original, null, []]]);
+    assert.deepEqual(shown(deletion(original, "conflict")),
+        [[original, null, [correction]], [correction, original, []]], "a refused deletion shows what the server holds");
+    assert.equal(JSON.stringify(rows), frozen, "the rows read are not changed");
+}
+
+async function aRefusalOfTheStoreIsNamedByACatalogKey() {
+    const catalog = require("../../frontend-app/src/i18n/locales/en/passages.json");
+    const text = key => key.split(".").slice(1).reduce((node, part) => node && node[part], catalog);
+    const key = code => globalThis.prksPassageRefusalKey(
+        Object.assign(new Error("text of the store"), code ? { prksLocalStoreCode: code } : {}), "passages.capture.refused");
+    const keys = ["scope_busy", "entity_deleted", "dependency_failed", "invalid_envelope", "invalid_base", "toString", ""].map(key);
+    assert.deepEqual(keys, ["passages.blocked.busy", "passages.blocked.deleting", "passages.blocked.dependency",
+        "passages.blocked.invalid", "passages.blocked.invalid", "passages.capture.refused", "passages.capture.refused"]);
+    keys.forEach(each => assert.equal(typeof text(each), "string", each));
+    assert.equal(globalThis.prksPassageRefusalKey(null, "passages.capture.refused"), "passages.capture.refused");
+}
+
 async function theListKeepsTheServerOrder() {
     const store = newStore();
     const late = await store.createPassage(capture({ page_index_start: 5, page_index_end: 5,
@@ -626,6 +655,33 @@ async function aDeletedPassageLeavesTheList() {
     assert.deepEqual((await listOf(cache)).map(row => row.id), ["PS-" + "7".repeat(32)]);
 }
 
+async function anAnswerAfterAMergeReachesTheListOfTheWorkThatHoldsThePassageNow() {
+    const SURVIVOR = "W-" + "5".repeat(32);
+    const surviving = async cache => (await cache.getEntity("work-passages", SURVIVOR)).value;
+    {
+        const { cache, offline } = caches();
+        await cache.putEntity("work-passages", SURVIVOR, [stored(OLD, { work_id: SURVIVOR, title: "Before", revision: 1 })]);
+        await later();
+        const op = readOrder.operation({ entity_id: OLD, payload: { fields: { title: "After" } }, ...context });
+        assert.equal(await offline.reconcilePassageFields(
+            { passage_id: OLD, code: "ACKNOWLEDGED", changed: true, server_revision: 2 }, op), true);
+        const [row] = await surviving(cache);
+        assert.deepEqual([row.title, row.revision], ["After", 2], "the queued Work id is the Work before the merge");
+    }
+    {
+        const { cache, offline } = caches();
+        await cache.putEntity("work-passages", SURVIVOR, [stored(OLD, { work_id: SURVIVOR }),
+            stored(NEW, { work_id: SURVIVOR, corrects_passage_id: OLD })]);
+        await cache.putEntity("work-passages", WORK, [stored("PS-" + "7".repeat(32))]);
+        const op = readOrder.operation({ entity_id: OLD, ...context });
+        assert.equal(await offline.reconcileDeletedPassage(
+            { passage_id: OLD, code: "ACKNOWLEDGED", changed: true }, op), true);
+        const rows = await surviving(cache);
+        assert.deepEqual(rows.map(row => [row.id, row.corrects_passage_id]), [[NEW, null]]);
+        assert.deepEqual((await listOf(cache)).map(row => row.id), ["PS-" + "7".repeat(32)]);
+    }
+}
+
 async function aWorkThatGoesTakesItsCachedPassages() {
     const { cache, offline } = caches();
     await cache.putEntity("work-passages", WORK, [stored(OLD)]);
@@ -644,11 +700,11 @@ async function aWorkThatGoesTakesItsCachedPassages() {
         aTitleIsOneFieldOnTheRevision, aTitleSavedAgainKeepsTheOldestRevisionAnyEditorRead,
         aTitleOfAWaitingCaptureFollowsIt, aTitleSavedOnAnOlderRevisionIsKeptForADecision,
         deletingACaptureThatWasNeverSentSendsNothing, aDeletionHidesThePassageUntilTheServerAnswers,
-        theListKeepsTheServerOrder, everyAnswerIsRecognized, aRefusedChangeSaysWhatAndWhy,
+        aWaitingDeletionAlsoHidesWhatNamedThePassage, aRefusalOfTheStoreIsNamedByACatalogKey, theListKeepsTheServerOrder, everyAnswerIsRecognized, aRefusedChangeSaysWhatAndWhy,
         aRecordedCaptureJoinsAListReadBeforeIt, aRecordedCorrectionIsNamedOnThePassageItCorrects,
         aListReadAfterTheCaptureIsNotGuessed,
         anAcknowledgedTitleIsWrittenOnlyOverTheRevisionBeforeIt, aDeletedPassageLeavesTheList,
-        aWorkThatGoesTakesItsCachedPassages,
+        anAnswerAfterAMergeReachesTheListOfTheWorkThatHoldsThePassageNow, aWorkThatGoesTakesItsCachedPassages,
     ];
     for (const run of cases) {
         try { await run(); } catch (error) { console.error(run.name); throw error; }

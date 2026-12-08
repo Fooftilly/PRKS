@@ -1198,11 +1198,16 @@ export interface MessageParams {
   'panel.roles.unlinkMessage': { file: string | number; role: string | number }
   'panel.roles.unlinkTitle': never
   'panel.useDetails': never
+  'passages.blocked.busy': never
+  'passages.blocked.deleting': never
+  'passages.blocked.dependency': never
+  'passages.blocked.invalid': never
   'passages.cancel': never
   'passages.capture.action': never
   'passages.capture.failed': never
   'passages.capture.noDocument': never
   'passages.capture.nothing': never
+  'passages.capture.refused': never
   'passages.correct': never
   'passages.correctNamed': { name: string | number }
   'passages.corrected': never
