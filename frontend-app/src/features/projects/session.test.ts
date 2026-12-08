@@ -1,4 +1,3 @@
-import { nextTick } from 'vue'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { prksQueryClient, resetPrksQueryClientForTests } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
@@ -9,6 +8,7 @@ import ProjectReferencesSection from './ProjectReferencesSection.vue'
 import { projectEditing } from './editing'
 import type { ProjectIntents } from './intents'
 import { refreshProjects, refreshProjectOperations } from './records'
+import { NOW, detail, fakeServer, flush, host, owner, type Reply } from './test-support/page'
 import { fakeQueue, installProjectState, type QueuedOperation } from './test-support/queue'
 import type { ProjectDetail } from '../../api/projects'
 import { presentProjectDetail, presentProjectsIndex, registerProjectsBridge } from './session'
@@ -36,77 +36,6 @@ afterEach(() => {
   delete window.prksOfflineRuntimeState
   delete window.prksOfflineRuntimeSubscribe
 })
-
-async function flush(): Promise<void> {
-  for (let i = 0; i < 6; i += 1) {
-    await nextTick()
-    await new Promise((resolve) => setTimeout(resolve, 0))
-  }
-}
-
-function host(): HTMLElement {
-  const el = document.createElement('div')
-  document.body.appendChild(el)
-  return el
-}
-
-function owner(routeName: string) {
-  return {
-    tabId: 'tab-1',
-    isCurrent: (generation: number) => generation === 1,
-    lastResolvedRoute: { name: routeName },
-  }
-}
-
-const NOW = '2026-12-07T00:00:00Z'
-
-function detail(revision = 0, title = 'Late style') {
-  return {
-    id: 'RP-1',
-    title,
-    purpose: 'Adorno on Beethoven',
-    description: '',
-    scope: '',
-    state: 'active',
-    revision,
-    created_at: NOW,
-    updated_at: NOW,
-    questions: [
-      {
-        id: 'RQ-1', parent_question_id: null, kind: 'question', statement: 'What is late style?', notes: '',
-        state: 'open', resolution: '', order_index: 1, revision: 0, created_at: NOW, updated_at: NOW,
-      },
-      {
-        id: 'RQ-2', parent_question_id: null, kind: 'open_problem', statement: 'No study of the sketches', notes: '',
-        state: 'open', resolution: '', order_index: 2, revision: 0, created_at: NOW, updated_at: NOW,
-      },
-    ],
-    links: [
-      {
-        id: 'RL-1', question_id: 'RQ-2', role: 'contrary', locator: 'p. 12', note: 'Reads the sketches.', revision: 0,
-        target: { type: 'work', id: 'W-1', label: 'Beethoven', kind: null, project_id: null, project_title: null },
-        created_at: NOW, updated_at: NOW,
-      },
-    ],
-  }
-}
-
-type Reply = { status: number; body: unknown }
-
-function fakeServer(routes: Record<string, (init: RequestInit) => Reply>) {
-  const requests: { key: string; init: RequestInit }[] = []
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (url: string, init: RequestInit = {}) => {
-      const key = `${init.method ?? 'GET'} ${new URL(url, location.origin).pathname}`
-      requests.push({ key, init })
-      const route = routes[key]
-      const reply = route ? route(init) : { status: 404, body: { error: 'Not found.' } }
-      return new Response(JSON.stringify(reply.body), { status: reply.status })
-    }),
-  )
-  return requests
-}
 
 describe('Research Projects session', () => {
   it('does not present a detail request without a Project id', async () => {
@@ -197,7 +126,7 @@ describe('Research Projects session', () => {
     const requests = fakeServer({})
     let project: ProjectDetail | null = detail(4) as ProjectDetail
     const intents = { confirm: async () => { project = null; return true } } as unknown as ProjectIntents
-    const editing = projectEditing(() => project as ProjectDetail, intents)
+    const editing = projectEditing(project.id, () => project as ProjectDetail, intents)
     await expect(editing.deleteQuestion((detail(4) as ProjectDetail).questions[0])).resolves.toBeNull()
     expect(requests).toHaveLength(0)
   })
@@ -637,7 +566,7 @@ describe('Research Projects session', () => {
     window.prksOpenResearchPicker = vi.fn()
     let project: ProjectDetail | null = detail() as ProjectDetail
     const intents = { owned: () => true } as unknown as ProjectIntents
-    const editing = projectEditing(() => project as ProjectDetail, intents)
+    const editing = projectEditing(project.id, () => project as ProjectDetail, intents)
     const linking = editing.linkRecord(project.questions[0], 'supports')
     await flush()
     project = null

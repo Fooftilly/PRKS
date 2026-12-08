@@ -2,7 +2,8 @@
 
 The operation rules are covered by tests/browser/run_project_sync_selftest.js.
 This module keeps the browser boundary: the pages open and write offline, the
-queue outlives a reload, and a refused change is shown with its text.
+queue outlives a reload, a refused change is shown with its text, and unsaved
+editor text outlives a reload.
 """
 from __future__ import annotations
 
@@ -148,6 +149,42 @@ class ProjectsOfflineTests(unittest.TestCase):
         refused.wait_for(state="detached")
         other.evaluate("id => prksNavigate('#/projects/' + id)", project_id)
         other.wait_for_selector(f"{MAIN} [data-prks-role='project-purpose']:has-text('Mine')", timeout=15000)
+
+    def test_unsaved_editor_text_survives_a_reload_and_opens_its_form_again(self):
+        _server, page, _context = self.start()
+        self.index(page)
+        self.create(page, "Minima Moralia")
+        self.drained(page)
+        page.on("dialog", lambda dialog: dialog.accept())
+
+        page.locator(f"{MAIN} #prks-project-overview-edit").click()
+        purpose = page.locator(f"{MAIN} [data-project-editor=overview] [data-field=purpose]")
+        purpose.fill("Reflections from damaged life")
+        wait_for_async(
+            page,
+            "() => prksEditorRecovery.runtime().store.listAll()"
+            ".then(rows => rows.some(row => row.kind === 'project-record' && row.status === 'active'))",
+            timeout=15000, message="the typed text never reached editor recovery storage")
+
+        page.reload()
+        page.wait_for_selector(f"{DETAIL} .prks-page-title:has-text('Minima Moralia')", timeout=15000)
+        draft = page.locator(f"{MAIN} [data-prks-recovered-draft]")
+        draft.wait_for(state="visible", timeout=20000)
+        self.assertIn("Reflections from damaged life", draft.inner_text())
+        self.assertEqual(self.operations(page), [])
+
+        draft.locator("[data-prks-role='project-recovered-resume']").click()
+        purpose.wait_for(state="visible")
+        self.assertEqual(purpose.input_value(), "Reflections from damaged life")
+        draft.wait_for(state="detached")
+        page.locator(f"{MAIN} #prks-project-overview-save").click()
+        page.wait_for_selector(f"{MAIN} [data-prks-role='project-purpose']:has-text('Reflections from damaged life')")
+        self.drained(page)
+        wait_for_async(
+            page,
+            "() => prksEditorRecovery.runtime().store.listAll()"
+            ".then(rows => !rows.some(row => row.kind === 'project-record' && row.status === 'active'))",
+            timeout=15000, message="a saved draft stayed in editor recovery storage")
 
 
 if __name__ == "__main__":

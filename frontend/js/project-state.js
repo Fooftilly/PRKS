@@ -661,9 +661,9 @@
         return runtime;
     }
 
+    /** Rejects when the queue cannot be read: an empty answer would read as "nothing waits". */
     async function projectOperations() {
-        let rows;
-        try { rows = await sync().store.listOperations(); } catch (_e) { return []; }
+        const rows = await sync().store.listOperations();
         return (Array.isArray(rows) ? rows : []).filter(isProjectOperation);
     }
 

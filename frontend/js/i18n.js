@@ -858,12 +858,15 @@ var prksI18nRuntime = (function() {
 					"researchNotes": "Research Notes",
 					"workReminders": "Work Reminders",
 					"folderReminders": "Folder Reminders",
+					"projectRecord": "Research Project draft",
 					"folderDraft": "Folder draft",
 					"editorDraft": "Editor draft"
 				},
 				"entity": {
 					"work": "Work {{id}}",
 					"folder": "Folder {{id}}",
+					"project": "Research Project {{id}}",
+					"projectUnknown": "Research Project unknown",
 					"item": "Item {{id}}",
 					"workUnknown": "Work unknown",
 					"folderUnknown": "Folder unknown",
@@ -2171,6 +2174,15 @@ var prksI18nRuntime = (function() {
 					"title": "Discard this unsaved text?",
 					"message": "The text is not saved in any other place."
 				}
+			},
+			recovered: {
+				"title": "Unsaved text from an earlier session",
+				"note": "You typed this text and did not save it. Continue editing to put it back in its form.",
+				"noEditor": "You typed this text and did not save it. Its item is not on this page or its form is open. Copy the text before you discard it.",
+				"earlierLibrary": "You typed this text before the Library was restored. Copy the text before you discard it.",
+				"cleared": "No text",
+				"tailMissing": "Your last edit is not in this text. PRKS could not keep it. Copy the text before you discard it.",
+				"resume": "Continue editing"
 			},
 			refused: {
 				"title": "Changes PRKS did not save",

@@ -111,6 +111,14 @@ class ServerZygoteTests(unittest.TestCase):
         poller.register(pidfd, select.POLLIN)
         self.assertTrue(poller.poll(30000), message)
 
+    def stopped(self, pid):
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            if Path("/proc/%d/stat" % pid).read_text(encoding="utf-8").rpartition(")")[2].split()[0] == "T":
+                return
+            time.sleep(0.01)
+        self.fail("the child did not stop")
+
     def report(self, path):
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
@@ -313,6 +321,7 @@ class ServerZygoteTests(unittest.TestCase):
         proc, out, _ = self.spawn("wait", "stopped")
         self.report(out)
         os.kill(proc.pid, signal.SIGSTOP)
+        self.stopped(proc.pid)
         self.client.close()
         outcome = []
         entered = threading.Event()
@@ -346,6 +355,8 @@ class ServerZygoteTests(unittest.TestCase):
         proc, out, _ = self.spawn("wait", "exhausted")
         self.report(out)
         os.kill(proc.pid, signal.SIGSTOP)
+        # The lost zygote ends its children: one that has not stopped yet would take that signal first.
+        self.stopped(proc.pid)
         self.client.close()
         soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
         held = []

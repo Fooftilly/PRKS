@@ -1,5 +1,6 @@
 import { vi } from 'vitest'
 import * as reconcile from '../../../sync/reconcile-entry'
+import localStore from '../../../../../frontend/js/local-store.js?raw'
 import projectState from '../../../../../frontend/js/project-state.js?raw'
 
 export interface QueuedOperation {
@@ -21,6 +22,21 @@ export interface QueuedOperation {
 export function installProjectState(): void {
   ;(window as unknown as { prksSyncReconcile: typeof reconcile }).prksSyncReconcile = reconcile
   ;(0, eval)(projectState)
+}
+
+type FieldReading = (kind: string, field: string, value: unknown) => string | null
+let fieldReading: FieldReading | null = null
+
+/** The field rule of the real durable store. */
+function realFieldReading(): FieldReading {
+  if (!fieldReading) {
+    new Function(localStore)()
+    const create = (window as unknown as {
+      createPrksLocalStore(deps: object): { projectFieldReading: FieldReading }
+    }).createPrksLocalStore
+    fieldReading = create({ dbName: 'prks-local-v2:field-rules', indexedDB: null }).projectFieldReading
+  }
+  return fieldReading
 }
 
 const KIND = {
@@ -66,6 +82,7 @@ export function fakeQueue() {
     kind === 'project' ? payload : { project_id: projectId, ...payload }
   const store = {
     listOperations: async () => rows.map((row) => ({ ...row })),
+    projectFieldReading: (kind: string, field: string, value: unknown) => realFieldReading()(kind, field, value),
     createProject: async (fields: Record<string, unknown>) =>
       add('CREATE_PROJECT', 'project', `RP-NEW-${made + 1}`, {
         title: '', purpose: '', description: '', scope: '', state: 'active', ...fields,
@@ -118,6 +135,7 @@ export function fakeQueue() {
   window.prksSync = { subscribe: (listener) => (listeners.add(listener), () => listeners.delete(listener)), store, changed }
   return {
     rows,
+    store,
     changed,
     emit,
     /** The newest queued operation of `operation`. */

@@ -4388,6 +4388,19 @@
         }
 
         /**
+         * What a Save would store for one typed field; null when a Save would refuse it.
+         * @param {'project' | 'question' | 'link'} kind
+         * @param {string} field
+         * @param {unknown} value
+         * @returns {string | null}
+         */
+        function projectFieldReading(kind, field, value) {
+            const spec = Object.prototype.hasOwnProperty.call(PROJECT_RECORDS, kind) ? PROJECT_RECORDS[kind] : null;
+            if (!spec) return null;
+            try { return projectFieldValue(spec.type, field, value); } catch (_e) { return null; }
+        }
+
+        /**
          * @param {string} entityType
          * @param {unknown} changes
          * @returns {Record<string, string>}
@@ -7327,7 +7340,7 @@
             savePositionFields: savePositionFields,
             deletePosition: deletePosition,
             createProject, createProjectQuestion, saveProjectRecord, moveProjectQuestion, createProjectLink,
-            deleteProjectRecord, renameProjectLink, noteProjectReadAbsent,
+            deleteProjectRecord, renameProjectLink, noteProjectReadAbsent, projectFieldReading,
             createArgument: createArgument,
             saveArgumentFields: saveArgumentFields,
             setArgumentSources: setArgumentSources,

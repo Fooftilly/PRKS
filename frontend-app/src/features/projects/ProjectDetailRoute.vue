@@ -16,6 +16,7 @@ import ProjectLinkItem from './ProjectLinkItem.vue'
 import { useConnected } from './connected'
 import ProjectOverviewEditor from './ProjectOverviewEditor.vue'
 import ProjectQuestionNode from './ProjectQuestionNode.vue'
+import ProjectRecoveredDrafts from './ProjectRecoveredDrafts.vue'
 import ProjectRefusedChanges from './ProjectRefusedChanges.vue'
 import ProjectStrandedDrafts from './ProjectStrandedDrafts.vue'
 import { useProjectDetail } from './records'
@@ -36,14 +37,16 @@ const deleting = ref(false)
 const adding = ref(false)
 const addStatus = ref<EditStatus | null>(null)
 
-const editing = projectEditing(() => project.value as ProjectDetail, props.intents)
+const editing = projectEditing(props.projectId, () => project.value as ProjectDetail, props.intents)
 provide(projectEditingKey, editing)
 onBeforeUnmount(() => editing.close())
 // A save can finish while the editor is unmounted, so its `done` event never arrives.
+// Recovered text opens the editor from the drafts list.
 watch(
   () => editing.isOpen({ kind: 'project', id: props.projectId }),
   (open, was) => {
-    if (was && !open) editingOverview.value = false
+    if (open) editingOverview.value = true
+    else if (was) editingOverview.value = false
   },
 )
 
@@ -115,6 +118,7 @@ watch(project, refreshIcons, { flush: 'post' })
         <PrksButton variant="secondary" size="sm" @click="retry">{{ t('projects.index.tryAgain') }}</PrksButton>
       </PrksState>
       <ProjectRefusedChanges :project-id="projectId" :intents="intents" />
+      <ProjectRecoveredDrafts :intents="intents" />
     </template>
     <template v-else-if="loaded && !project">
       <div class="prks-page-header page-header">
@@ -124,6 +128,7 @@ watch(project, refreshIcons, { flush: 'post' })
         <PrksLinkButton href="#/projects">{{ t('projects.detail.back') }}</PrksLinkButton>
       </p>
       <ProjectRefusedChanges :project-id="projectId" :intents="intents" />
+      <ProjectRecoveredDrafts v-if="!deleting" :intents="intents" />
       <ProjectStrandedDrafts v-if="!deleting" :intents="intents" />
     </template>
     <template v-else-if="project">
@@ -159,7 +164,8 @@ watch(project, refreshIcons, { flush: 'post' })
 
       <div class="research-entity prks-project">
         <ProjectRefusedChanges :project-id="projectId" :intents="intents" />
-        <ProjectStrandedDrafts v-if="!deleting" :intents="intents" />
+        <ProjectRecoveredDrafts v-if="!deleting" :intents="intents" />
+      <ProjectStrandedDrafts v-if="!deleting" :intents="intents" />
         <section class="research-entity__section" aria-labelledby="prks-project-overview-h">
           <PrksResearchSectionHead
             :title="t('projects.detail.overview')"

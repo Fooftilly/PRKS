@@ -648,7 +648,10 @@ interface PrksClassicGlobals {
     fields: import('./src/features/create-forms/new-file/runtime').DurableWorkFields,
     options: { tags: Array<{ id: string; name: string }> },
   ) => Promise<{ create?: { entity_id?: string } } | null>
-  prksEditorRecovery?: { diagnostics?: () => import('./src/lifecycle/editor-recovery/diagnostics').RecoveryDiagnostics | null }
+  prksEditorRecovery?: {
+    diagnostics?: () => import('./src/lifecycle/editor-recovery/diagnostics').RecoveryDiagnostics | null
+    runtime?: () => import('./src/lifecycle/editor-recovery/runtime').EditorRecoveryRuntime | null
+  }
   prksEffectiveWorkDetailRoles?: unknown
   prksEffectiveWorkSource?: unknown
   prksEnsureAllGroupsCache?: unknown

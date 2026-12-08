@@ -3024,6 +3024,16 @@ Store rules:
 - The store applies the server's text limits and counts code points
   (`tests/test_frontend_project_sync.py`).
 
+Editor drafts use the editor recovery runtime (`prks-editor-recovery-v2`),
+not the queue. Each open Project, question or link form is one lineage of
+kind `project-record` on entity type `project`, entity id the Project id.
+Its body is JSON: the record, its name, the typed text and the changed
+fields. A Save puts the change in the durable queue, so the lineage is
+discarded when its editor closes. The Project page lists only lineages
+whose owner page is proven gone (`isAdoptable`), adopts one by
+compare-and-set before it opens the form, and never restores a draft of an
+earlier Library epoch.
+
 `tests/browser/run_project_sync_selftest.js` runs the real store, runtime and
 handlers against a model of `operations.py`: named cases, then generated
 operation sequences with lost responses, reloads and a second device.

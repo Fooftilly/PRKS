@@ -13,6 +13,8 @@ export interface ProjectIntentOwner {
 }
 
 export interface ProjectIntents {
+  /** The workspace tab that shows the page; a hint for editor recovery, not an identity. */
+  readonly paneId: string
   /** Asks for a title, creates the Project, then opens it in this owner. */
   create(): Promise<void>
   /** Confirms, deletes, then sends this owner back to `#/projects`. Answers whether the Project was deleted. */
@@ -48,6 +50,8 @@ export function browserProjectIntents(owner: ProjectIntentOwner | null, generati
   }
 
   return {
+    paneId: String(owner?.tabId ?? ''),
+
     async create() {
       const still = () => owns(owner, generation, 'projects')
       const title = await window.prksPromptTextDialog?.({

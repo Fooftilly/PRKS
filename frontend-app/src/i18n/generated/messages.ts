@@ -590,6 +590,8 @@ export interface MessageParams {
   'editorRecovery.diagnostics.entity.folderUnknown': never
   'editorRecovery.diagnostics.entity.item': { id: string | number }
   'editorRecovery.diagnostics.entity.itemUnknown': never
+  'editorRecovery.diagnostics.entity.project': { id: string | number }
+  'editorRecovery.diagnostics.entity.projectUnknown': never
   'editorRecovery.diagnostics.entity.work': { id: string | number }
   'editorRecovery.diagnostics.entity.workUnknown': never
   'editorRecovery.diagnostics.flag.deletedHere': never
@@ -603,6 +605,7 @@ export interface MessageParams {
   'editorRecovery.diagnostics.kind.editorDraft': never
   'editorRecovery.diagnostics.kind.folderDraft': never
   'editorRecovery.diagnostics.kind.folderReminders': never
+  'editorRecovery.diagnostics.kind.projectRecord': never
   'editorRecovery.diagnostics.kind.researchNotes': never
   'editorRecovery.diagnostics.kind.workReminders': never
   'editorRecovery.diagnostics.lastTyped': { time: string | number }
@@ -1690,6 +1693,13 @@ export interface MessageParams {
   'projects.questionState.open': never
   'projects.questionState.partlyAnswered': never
   'projects.questionState.resolved': never
+  'projects.recovered.cleared': never
+  'projects.recovered.earlierLibrary': never
+  'projects.recovered.noEditor': never
+  'projects.recovered.note': never
+  'projects.recovered.resume': never
+  'projects.recovered.tailMissing': never
+  'projects.recovered.title': never
   'projects.references.title': never
   'projects.refused.apply': never
   'projects.refused.title': never

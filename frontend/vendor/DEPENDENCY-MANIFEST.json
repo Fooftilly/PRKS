@@ -148,7 +148,7 @@
       "runtime_files": [
         {
           "path": "/js/editor-recovery.js",
-          "sha256": "32e88bca0aab73479dd986735fee18484c51d8c7db157bf38d6f14f7beed81d3"
+          "sha256": "4b2c676631cede71fc32ef4daf883c349aadef9d41e1c7d5402830d7ec53a874"
         }
       ],
       "source_category": "frontend-app:editor-recovery",
@@ -159,11 +159,11 @@
       "runtime_files": [
         {
           "path": "/js/i18n.js",
-          "sha256": "0d8b9fd8dcdd8c0145f27daebacafa099ea35a437aa1a3c86c3e74f7f28ad626"
+          "sha256": "9c6c096189ebdfa694cefad5bce7763e648bac5ed2b448d43cdd9a5d9da54777"
         },
         {
           "path": "/js/i18n-english.js",
-          "sha256": "69a0dec499db21822f07a48a9514505d62ec1a7e70b8691f502c8f2fba0f2ac7"
+          "sha256": "ffede349b740df8fda0871887145de0c15312f2d2384d82d52d4ef65ee465366"
         }
       ],
       "source_category": "frontend-app:i18n",
@@ -259,7 +259,7 @@
       "runtime_files": [
         {
           "path": "/vue/prks-vue.js",
-          "sha256": "903cd559e23a12979ea26b9c02acf6419cfaab8a707c1247f77ffa3777110eb6"
+          "sha256": "99dfabcbcebdbd5e4f7e547616120745f833689bffea270300053033c779fabd"
         }
       ],
       "source_category": "npm:frontend-app",
