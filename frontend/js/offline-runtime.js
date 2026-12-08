@@ -2830,43 +2830,24 @@
                     (held, readFirst) => planIndex(held, op, result, readFirst, detail.plan));
                 if (!index.ok) return false;
                 if ((root.prksProjectReferenceChanges || []).indexOf(op.operation) !== -1) markProjectReferencesChanged();
-                return dropProjectsLinkingInto(projectId, op);
+                fenceProjectsLinkingInto(projectId, op);
+                return true;
             }
 
-            /** Other cached Projects that link a question of `projectId`: the
-             * server deleted those links with the question, or the link shows
-             * the question's or the Project's changed name.
+            /** Other Projects link questions of `projectId`. No scan of the cache
+             * finds a read of one that is on its way, so the whole kind is
+             * fenced; the copy this acknowledgement proved stays. A deletion
+             * also changes link counts in the list.
              * @param {string} projectId
              * @param {PrksSyncOperation} op
              */
-            async function dropProjectsLinkingInto(projectId, op) {
-                const fields = Object.keys(Object(op.payload && op.payload.fields));
+            function fenceProjectsLinkingInto(projectId, op) {
+                if (typeof root.prksChangesLinkedProjectQuestions !== 'function' ||
+                    !root.prksChangesLinkedProjectQuestions(op)) return;
                 const deletes = op.operation === 'DELETE_PROJECT' || op.operation === 'DELETE_PROJECT_QUESTION';
-                const renames = (op.operation === 'SET_PROJECT_QUESTION_FIELDS' &&
-                        (fields.includes('statement') || fields.includes('kind'))) ||
-                    (op.operation === 'SET_PROJECT_FIELDS' && fields.includes('title'));
-                const db = requireStore();
-                if ((!deletes && !renames) || typeof db.getEntitiesByKind !== 'function') return true;
-                const cached = await db.getEntitiesByKind('project').catch(function () { return null; });
-                if (!Array.isArray(cached)) return false;
-                let linked = false;
-                for (const row of cached) {
-                    const detail = row && row.value;
-                    if (!detail || detail.id === projectId || !Array.isArray(detail.links) ||
-                        !detail.links.some(link => link && link.target && link.target.type === 'question' &&
-                            link.target.project_id === projectId)) continue;
-                    markEntityChanged('project', String(detail.id));
-                    linked = true;
-                }
-                if (!deletes) return true;
-                const index = [String(root.PRKS_PROJECT_INDEX_KIND), String(root.PRKS_PROJECT_INDEX_ID)];
-                /* A listed Project with links and no cached detail may link the deleted question too. */
-                const read = new Set(cached.map(row => row && row.value && String(row.value.id)));
-                const listed = await db.getEntity(index[0], index[1]).catch(function () { return null; });
-                const rows = listed && Array.isArray(listed.value) ? listed.value : [];
-                if (linked || rows.some(row => row && row.id !== projectId && row.link_count > 0 &&
-                        !read.has(String(row.id)))) markEntityChanged(index[0], index[1]);
-                return true;
+                markDomainChanged(DOMAIN_PROJECTS, deletes
+                    ? { entityKinds: ['project', String(root.PRKS_PROJECT_INDEX_KIND)] }
+                    : { entityKinds: ['project'], keepEntities: [projectId] });
             }
 
             /** One Position field the server has applied.
@@ -4999,6 +4980,7 @@
                 const cutoff = cutoffs.every(isSafeInteger) ? Math.max(...cutoffs.map(Number)) : null;
                 /** @type {PrksDomainSpec} */
                 const options3 = { entityKinds: kinds, listKeys, since: cutoff };
+                const keep = Array.isArray(given.keepEntities) ? given.keepEntities : [];
                 const next = setDomainGeneration(key, cutoff);
                 const sweep = SWEEP_PREFIX + (sweepCount += 1);
                 latestSweeps.set(key, sweep);
@@ -5019,7 +5001,7 @@
                         return;
                     }
                     jobs.push(
-                        Promise.resolve(store.deleteEntitiesByKind(kind, sweep, cutoff)).catch(function () {
+                        Promise.resolve(store.deleteEntitiesByKind(kind, sweep, cutoff, keep)).catch(function () {
                             return false;
                         })
                     );
