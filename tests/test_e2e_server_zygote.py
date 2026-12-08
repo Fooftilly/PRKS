@@ -1,14 +1,17 @@
 """The E2E server zygote forks a fresh process per request (no Chromium, no PostgreSQL)."""
 
+import io
 import json
 import os
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests.e2e import server_zygote
 
@@ -155,6 +158,26 @@ class ServerZygoteTests(unittest.TestCase):
         self.assertEqual(proc.wait(timeout=30), server_zygote.LOST_EXIT)
         self.assertEqual(proc.poll(), server_zygote.LOST_EXIT)
 
+    def test_a_signal_handler_that_stops_the_child_inside_a_signal_call_does_not_block(self):
+        proc, out, _ = self.spawn("wait", "reentrant")
+        self.report(out)
+        real = signal.pidfd_send_signal
+        entered = []
+
+        def interrupted(pidfd, sig):
+            if not entered:
+                entered.append(sig)
+                proc.poll()
+                proc.terminate()
+            real(pidfd, sig)
+
+        with mock.patch.object(server_zygote.signal, "pidfd_send_signal", interrupted):
+            worker = threading.Thread(target=proc.terminate, daemon=True)
+            worker.start()
+            worker.join(10)
+        self.assertFalse(worker.is_alive(), "a reentrant stop blocked on the process lock")
+        self.assertEqual(proc.wait(timeout=30), -signal.SIGTERM)
+
     def test_closing_the_zygote_terminates_live_children(self):
         proc, out, _ = self.spawn("wait", "orphan")
         self.report(out)
@@ -168,6 +191,31 @@ class ServerZygoteTests(unittest.TestCase):
                 return
             time.sleep(0.02)
         self.fail("a child outlived its zygote")
+
+
+class SpawnIdentityTests(unittest.TestCase):
+    def test_an_exit_of_an_earlier_spawn_with_the_same_pid_is_not_this_spawns(self):
+        client = server_zygote.ZygoteClient.__new__(server_zygote.ZygoteClient)
+        client._changed = threading.Condition()
+        client._spawns = []
+        client._exits = {}
+        client._closed = False
+        replies = [{"pid": 50, "id": 1}, {"exit": 1, "code": 0}, {"pid": 50, "id": 2}]
+        client._proc = mock.Mock(stdout=io.StringIO("".join(json.dumps(r) + "\n" for r in replies)))
+        client._read()
+        self.assertEqual(client._spawns, [(50, 1), (50, 2)])
+        self.assertEqual(client.exit_code(1), 0)
+        self.assertIsNone(client.exit_code(2))
+
+    def test_a_settled_process_keeps_its_own_exit_code(self):
+        client = mock.Mock(closed=False)
+        client.exit_code.return_value = 3
+        with mock.patch.object(server_zygote.os, "pidfd_open", return_value=-1):
+            proc = server_zygote.ZygoteProcess(client, 50, 1)
+        self.assertEqual(proc.poll(), 3)
+        client.exit_code.return_value = None
+        self.assertEqual(proc.poll(), 3)
+        self.assertEqual(proc.wait(timeout=0), 3)
 
 
 class EarlyExitReportTests(unittest.TestCase):

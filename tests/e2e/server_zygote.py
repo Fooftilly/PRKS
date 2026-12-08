@@ -118,20 +118,21 @@ def serve() -> None:
     selector = selectors.DefaultSelector()
     selector.register(0, selectors.EVENT_READ, "command")
     selector.register(wake_r, selectors.EVENT_READ, "signal")
-    children: set[int] = set()
-    watched: set[int] = set()
+    # Keyed by spawn id: a reaped pid can be reused by a later spawn.
+    children: dict[int, int] = {}
+    watched: dict[int, int] = {}
+    spawned = 0
     pending = ""
 
     def reply(message: dict[str, Any]) -> None:
         replies.write(json.dumps(message) + "\n")
 
     def reap() -> None:
-        for pid in list(watched):
+        for spawn_id, pid in list(watched.items()):
             done, status = os.waitpid(pid, os.WNOHANG)
             if done:
-                watched.discard(pid)
-                children.discard(pid)
-                reply({"exit": pid, "code": os.waitstatus_to_exitcode(status)})
+                del watched[spawn_id], children[spawn_id]
+                reply({"exit": spawn_id, "code": os.waitstatus_to_exitcode(status)})
 
     try:
         while True:
@@ -156,16 +157,18 @@ def serve() -> None:
                     line, pending = pending.split("\n", 1)
                     message = json.loads(line)
                     if "watch" in message:
-                        watched.add(int(message["watch"]))
+                        spawn_id = int(message["watch"])
+                        watched[spawn_id] = children[spawn_id]
                         reap()
                         continue
                     pid = os.fork()
                     if pid == 0:
                         _run_child(message, keep)
-                    children.add(pid)
-                    reply({"pid": pid})
+                    spawned += 1
+                    children[spawned] = pid
+                    reply({"pid": pid, "id": spawned})
     finally:
-        for pid in children:
+        for pid in children.values():
             try:
                 os.kill(pid, signal.SIGTERM)
             except ProcessLookupError:
@@ -179,16 +182,23 @@ LOST_EXIT = 255
 class ZygoteProcess:
     """The parts of ``subprocess.Popen`` the harness uses, for a zygote child."""
 
-    def __init__(self, client: "ZygoteClient", pid: int):
+    def __init__(self, client: "ZygoteClient", pid: int, spawn_id: int):
         self._client = client
         self.pid = pid
-        self._lock = threading.Lock()
+        self._spawn_id = spawn_id
+        self._code: int | None = None
+        # Reentrant: the worker's SIGTERM handler stops servers on the thread
+        # it interrupted, possibly inside a call that holds this lock.
+        self._lock = threading.RLock()
         self._pidfd = os.pidfd_open(pid)
-        client.send({"watch": pid})
+        client.send({"watch": spawn_id})
 
     def _settled(self, code: int | None) -> int | None:
-        if code is not None:
-            with self._lock:
+        with self._lock:
+            if self._code is not None:
+                return self._code
+            if code is not None:
+                self._code = code
                 if self._pidfd >= 0:
                     os.close(self._pidfd)
                     self._pidfd = -1
@@ -204,7 +214,9 @@ class ZygoteProcess:
 
     @property
     def returncode(self) -> int | None:
-        code = self._client.exit_code(self.pid)
+        if self._code is not None:
+            return self._code
+        code = self._client.exit_code(self._spawn_id)
         if code is None and self._ended_without_report(0):
             code = LOST_EXIT
         return self._settled(code)
@@ -230,7 +242,9 @@ class ZygoteProcess:
         self._signal(signal.SIGKILL)
 
     def wait(self, timeout: float | None = None) -> int:
-        code = self._client.wait_exit(self.pid, timeout)
+        if self._code is not None:
+            return self._code
+        code = self._client.wait_exit(self._spawn_id, timeout)
         if code is None and self._ended_without_report(timeout):
             code = LOST_EXIT
         code = self._settled(code)
@@ -250,7 +264,7 @@ class ZygoteClient:
         )
         self._lock = threading.Lock()
         self._changed = threading.Condition()
-        self._pids: list[int] = []
+        self._spawns: list[tuple[int, int]] = []
         self._exits: dict[int, int] = {}
         self._closed = False
         self._reader = threading.Thread(target=self._read, name="prks-server-zygote", daemon=True)
@@ -263,7 +277,7 @@ class ZygoteClient:
             message = json.loads(line)
             with self._changed:
                 if "pid" in message:
-                    self._pids.append(int(message["pid"]))
+                    self._spawns.append((int(message["pid"]), int(message["id"])))
                 else:
                     self._exits[int(message["exit"])] = int(message["code"])
                 self._changed.notify_all()
@@ -289,21 +303,21 @@ class ZygoteClient:
         with self._lock:
             self.send({"argv": argv, "env": env, "stdout": stdout, "stderr": stderr, "cwd": cwd})
             with self._changed:
-                if not self._changed.wait_for(lambda: self._pids or self._closed, timeout=30):
+                if not self._changed.wait_for(lambda: self._spawns or self._closed, timeout=30):
                     raise RuntimeError("the E2E server zygote did not answer")
-                if not self._pids:
+                if not self._spawns:
                     raise RuntimeError("the E2E server zygote exited")
-                pid = self._pids.pop(0)
-            return ZygoteProcess(self, pid)
+                pid, spawn_id = self._spawns.pop(0)
+            return ZygoteProcess(self, pid, spawn_id)
 
-    def exit_code(self, pid: int) -> int | None:
+    def exit_code(self, spawn_id: int) -> int | None:
         with self._changed:
-            return self._exits.get(pid)
+            return self._exits.get(spawn_id)
 
-    def wait_exit(self, pid: int, timeout: float | None) -> int | None:
+    def wait_exit(self, spawn_id: int, timeout: float | None) -> int | None:
         with self._changed:
-            self._changed.wait_for(lambda: pid in self._exits or self._closed, timeout=timeout)
-            return self._exits.get(pid)
+            self._changed.wait_for(lambda: spawn_id in self._exits or self._closed, timeout=timeout)
+            return self._exits.get(spawn_id)
 
     def close(self) -> None:
         if self._proc.stdin is not None:
