@@ -194,7 +194,7 @@ def run(project_dir: str, count: int) -> Outcome:
 
     cases = {test_id: elapsed for test_id, _, elapsed in outcome.junit_cases}
     timing_record.emit("unit", tests=outcome.counts["run"], seconds=seconds,
-                       modules=timing_record.by_module(cases), cases=cases)
+                       modules=timing_record.by_module(cases), cases=cases, workers=count)
     return outcome
 
 

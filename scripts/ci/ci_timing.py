@@ -271,11 +271,17 @@ def reference_widths(meta: Mapping[str, Any]) -> dict[str, Widths]:
 
 # --- metrics ---------------------------------------------------------------
 
+def suite_name(record: Mapping[str, Any]) -> str:
+    """The suite and, past one, its test processes per job: ``e2e-w3`` never compares with ``e2e``."""
+    workers = int(record.get("workers") or 1)
+    return str(record["suite"]) if workers == 1 else f"{record['suite']}-w{workers}"
+
+
 def suite_totals(records: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, float]]:
     """Per suite: tests and seconds summed over a run's shards."""
     totals: dict[str, dict[str, float]] = {}
     for record in records:
-        entry = totals.setdefault(str(record["suite"]), {"tests": 0.0, "seconds": 0.0, "shards": 0.0})
+        entry = totals.setdefault(suite_name(record), {"tests": 0.0, "seconds": 0.0, "shards": 0.0})
         entry["tests"] += float(record["tests"])
         entry["seconds"] += float(record["seconds"])
         entry["shards"] += 1
@@ -559,7 +565,7 @@ def suite_rows(weeks: Sequence[WeekTiming], reference: Mapping[str, perf_signal.
     tops: dict[str, dict[str, list[float]]] = {"modules": {}, "cases": {}}
     for week in weeks:
         chosen = [timing for timing in week.judged if timing.records]
-        suites = sorted({record["suite"] for timing in chosen for record in timing.records})
+        suites = sorted({suite_name(record) for timing in chosen for record in timing.records})
         for suite in suites:
             per_run = [suite_totals(timing.records)[suite] for timing in chosen if suite in suite_totals(timing.records)]
             tests = _median(entry["tests"] for entry in per_run)
@@ -576,7 +582,7 @@ def suite_rows(weeks: Sequence[WeekTiming], reference: Mapping[str, perf_signal.
         for record in newest.records if newest else ():
             for key in ("modules", "cases"):
                 for name, value in record[key]:
-                    tops[key].setdefault(f"{record['suite']} {name}", []).append(value)
+                    tops[key].setdefault(f"{suite_name(record)} {name}", []).append(value)
     if len(lines) == 2:
         lines.append("| no timing records | - | - | - | - |")
     for key, title in (("modules", "Slowest modules"), ("cases", "Slowest tests")):
