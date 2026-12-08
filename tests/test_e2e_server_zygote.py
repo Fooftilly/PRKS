@@ -337,10 +337,27 @@ class ServerZygoteTests(unittest.TestCase):
         self.assert_ends(pidfd, "a child outlived its zygote")
 
 
-class ImportTests(unittest.TestCase):
-    def test_the_tests_import_on_a_platform_without_resource(self):
-        code = "import sys; sys.modules['resource'] = None; import tests.test_e2e_server_zygote"
-        result = subprocess.run([sys.executable, "-c", code], cwd=str(server_zygote.REPO), capture_output=True, text=True)
+PLATFORM_WITHOUT_PIDFDS = """
+import os, signal, sys, unittest
+sys.modules["resource"] = None
+for module, name in ((os, "pidfd_open"), (signal, "pidfd_send_signal")):
+    if hasattr(module, name):
+        delattr(module, name)
+names = ["tests.test_e2e_server_zygote." + case for case in sys.argv[1:]]
+program = unittest.main(module=None, argv=["portable"] + names, exit=False)
+sys.exit(0 if program.result.wasSuccessful() else 1)
+"""
+
+
+class PortabilityTests(unittest.TestCase):
+    def test_the_tests_run_on_a_platform_without_resource_or_pidfds(self):
+        cases = ["ServerZygoteTests", "AvailabilityTests", "SpawnIdentityTests", "EarlyExitReportTests"]
+        result = subprocess.run(
+            [sys.executable, "-c", PLATFORM_WITHOUT_PIDFDS, *cases],
+            cwd=str(server_zygote.REPO),
+            capture_output=True,
+            text=True,
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
@@ -399,7 +416,7 @@ class SpawnIdentityTests(unittest.TestCase):
     def test_a_settled_process_keeps_its_own_exit_code(self):
         client = mock.Mock(closed=False)
         client.exit_code.return_value = 3
-        with mock.patch.object(server_zygote.os, "pidfd_open", return_value=-1):
+        with mock.patch.object(server_zygote.os, "pidfd_open", return_value=-1, create=True):
             proc = server_zygote.ZygoteProcess(client, 50, 1)
         self.assertEqual(proc.poll(), 3)
         client.exit_code.return_value = None
