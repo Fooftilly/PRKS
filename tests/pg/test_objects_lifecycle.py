@@ -142,7 +142,7 @@ class ObjectsTestCase(WorksFacadeTestCase):
 
     def lock_waiters(self) -> int:
         return int(self.sql("SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' "
-                            "AND NOT granted")[0]["n"])
+                            "AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())")[0]["n"])
 
 
 class ClaimTests(ObjectsTestCase):
@@ -718,7 +718,7 @@ class InterleavingTests(ObjectsTestCase):
 
     def row_lock_waiters(self) -> int:
         return int(self.sql("SELECT count(*) AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
-                            "AND pid <> pg_backend_pid()")[0]["n"])
+                            "AND pid <> pg_backend_pid() AND datname = current_database()")[0]["n"])
 
     def test_a_rewrite_meeting_a_work_delete_in_flight_strands_nothing(self) -> None:
         old = self.put(b"old bytes")

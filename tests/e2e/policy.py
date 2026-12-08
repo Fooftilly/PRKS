@@ -83,14 +83,11 @@ TIERS = ("targeted", "feature", "smoke", "full", "dev", "agent", "last-failed", 
 # Override with PRKS_E2E_FULL_TIMEOUT; set 0 to disable.
 FULL_GATE_TIMEOUT_S = 1200
 FULL_GATE_DEFAULT_JOBS = 4
-# Authoritative GitHub Actions full E2E matrix width. Prefer this many runners
-# each with --jobs 1 over one runner with FULL_GATE_DEFAULT_JOBS local workers.
-# Raised 4 → 6 after LPT timing-weight measurement on the post-rationalization
-# suite (~747 tests): estimated slowest-shard load ~980s → ~654s with balanced
-# imbalance; do not raise local --jobs on a single runner.
-# Raised 6 → 8 (2026-11) when per-test setup growth pushed the slowest of six
-# balanced shards to ~12.4 min; eight balance to ~9.3 min.
+# Authoritative GitHub Actions full E2E matrix width.
 FULL_GATE_EXTERNAL_SHARDS = 8
+# Local --jobs inside each CI shard (source and packaged). A 4-vCPU hosted
+# runner is CPU-saturated from 3 workers; 4 failed timing-sensitive tests.
+FULL_GATE_SHARD_JOBS = 3
 
 # CI gate modes for ``--ci-plan`` / ``.github/workflows/e2e-gate.yml``.
 # ``run`` alone is not enough — consumers must branch on ``mode``.
@@ -100,7 +97,6 @@ CI_MODES = ("skip", "affected", "full")
 # Prefer one runner + local workers when the selection is small.
 CI_AFFECTED_SINGLE_RUNNER_MAX = 30
 CI_AFFECTED_TWO_SHARD_MAX = 200
-CI_AFFECTED_LOCAL_JOBS = 2
 
 # Pointer capture on affected CI only when the selection justifies the PDF/
 # workspace pointer fixture (full mode always runs it).
@@ -1437,7 +1433,7 @@ def ci_execution_shape(mode: str, test_count: int | None = None, features=None):
     if mode == "full":
         return {
             "external_shards": FULL_GATE_EXTERNAL_SHARDS,
-            "local_jobs": 1,
+            "local_jobs": FULL_GATE_SHARD_JOBS,
             "pointer_capture": True,
         }
     # affected
@@ -1445,53 +1441,96 @@ def ci_execution_shape(mode: str, test_count: int | None = None, features=None):
         # Unknown count → prefer false-positive capacity over under-sharding.
         return {
             "external_shards": FULL_GATE_EXTERNAL_SHARDS,
-            "local_jobs": 1,
+            "local_jobs": FULL_GATE_SHARD_JOBS,
             "pointer_capture": pointer,
         }
     if test_count <= CI_AFFECTED_SINGLE_RUNNER_MAX:
         return {
             "external_shards": 1,
-            "local_jobs": CI_AFFECTED_LOCAL_JOBS,
+            "local_jobs": FULL_GATE_SHARD_JOBS,
             "pointer_capture": pointer,
         }
     if test_count <= CI_AFFECTED_TWO_SHARD_MAX:
         return {
             "external_shards": 2,
-            "local_jobs": 1,
+            "local_jobs": FULL_GATE_SHARD_JOBS,
             "pointer_capture": pointer,
         }
     return {
         "external_shards": FULL_GATE_EXTERNAL_SHARDS,
-        "local_jobs": 1,
+        "local_jobs": FULL_GATE_SHARD_JOBS,
         "pointer_capture": pointer,
     }
 
 
-def ci_matrix_include(external_shards: int, local_jobs: int):
-    """GitHub Actions ``strategy.matrix.include`` rows for the E2E gate."""
+def ci_matrix_include(external_shards: int, local_jobs: int, only=None):
+    """GitHub Actions ``strategy.matrix.include`` rows for the E2E gate.
+
+    ``only`` keeps the listed 1-based shards of the same partition (manual
+    benchmark subsets); ``total`` stays the full width.
+    """
     if external_shards < 1:
         return []
     jobs = max(1, int(local_jobs or 1))
     return [
         {"shard": index, "total": external_shards, "jobs": jobs}
         for index in range(1, external_shards + 1)
+        if not only or index in only
     ]
 
 
-def apply_manual_full_ci_shards(
-    plan: dict, requested: str | None, *, force_full: bool
-) -> dict:
-    """Override only a manually forced complete CI plan for a 6/8-shard pilot.
+MANUAL_CI_SHARD_COUNTS = ("6", "8")
+MANUAL_CI_LOCAL_JOBS = ("1", "2", "3", "4")
+# Dispatch input value that keeps FULL_GATE_SHARD_JOBS.
+MANUAL_CI_POLICY_JOBS = "policy"
 
-    The workflow passes this input *only* on workflow_dispatch. Ordinary
-    pull_request/master jobs use the standard planner width, and a malformed
+
+def _manual_shard_subset(raw: str, external_shards: int) -> list[int]:
+    picked = []
+    for part in raw.split(","):
+        if not part.isdigit():
+            raise ValueError(
+                "manual E2E shard subset must be comma-separated shard numbers"
+            )
+        index = int(part)
+        if index < 1 or index > external_shards or index in picked:
+            raise ValueError(
+                "manual E2E shard subset must name distinct shards in 1..%d"
+                % external_shards
+            )
+        picked.append(index)
+    return sorted(picked)
+
+
+def apply_manual_full_ci_shards(
+    plan: dict,
+    requested: str | None,
+    *,
+    force_full: bool,
+    local_jobs: str | None = None,
+    shard_subset: str | None = None,
+) -> dict:
+    """Apply manual benchmark inputs to a forced complete CI plan.
+
+    ``requested`` is the external width (6 or 8), ``local_jobs`` the
+    ``--jobs`` value inside each shard (1-4), and ``shard_subset`` the shards
+    to run. A subset plan carries ``benchmark_shards``, and the aggregate gate
+    refuses it, so a partial run can never pass as the gate.
+
+    The workflow passes these inputs *only* on workflow_dispatch. Ordinary
+    pull_request/master jobs use the standard planner shape, and a malformed
     or non-full requested plan fails closed rather than losing test coverage.
     No browser is started by this selection helper.
     """
-    if requested is None or requested == "":
+    requested = requested or ""
+    local_jobs = "" if local_jobs == MANUAL_CI_POLICY_JOBS else (local_jobs or "")
+    shard_subset = shard_subset or ""
+    if not (requested or local_jobs or shard_subset):
         return dict(plan)
-    if requested not in ("6", "8"):
+    if requested and requested not in MANUAL_CI_SHARD_COUNTS:
         raise ValueError("manual E2E shard count must be 6 or 8")
+    if local_jobs and local_jobs not in MANUAL_CI_LOCAL_JOBS:
+        raise ValueError("manual E2E local jobs must be 1, 2, 3 or 4")
     if not force_full:
         raise ValueError(
             "manual E2E shard count requires an explicitly forced full CI plan"
@@ -1501,14 +1540,33 @@ def apply_manual_full_ci_shards(
         or plan.get("mode") != "full"
         or plan.get("pointer_capture") is not True
         or plan.get("external_shards") != FULL_GATE_EXTERNAL_SHARDS
-        or plan.get("local_jobs") != 1
+        or plan.get("local_jobs") != FULL_GATE_SHARD_JOBS
     ):
         raise ValueError(
             "manual E2E shard count requires a valid full plan with pointer capture"
         )
     updated = dict(plan)
-    updated["external_shards"] = int(requested)
+    if requested:
+        updated["external_shards"] = int(requested)
+    if local_jobs:
+        updated["local_jobs"] = int(local_jobs)
+    if shard_subset:
+        updated["benchmark_shards"] = _manual_shard_subset(
+            shard_subset, updated["external_shards"]
+        )
     return updated
+
+
+def apply_manual_packaged_jobs(plan: dict, requested: str | None, *, force_full: bool) -> dict:
+    """Set a manual ``--jobs`` on every row of a forced full packaged plan."""
+    if not requested or requested == MANUAL_CI_POLICY_JOBS:
+        return dict(plan)
+    if requested not in MANUAL_CI_LOCAL_JOBS:
+        raise ValueError("manual E2E local jobs must be 1, 2, 3 or 4")
+    if not force_full or plan.get("mode") != "full":
+        raise ValueError("manual E2E local jobs requires a forced full packaged plan")
+    rows = [dict(row, jobs=int(requested)) for row in plan["matrix"]["include"]]
+    return {**plan, "matrix": {"include": rows}}
 
 
 def aggregate_ci_gate_outcome(
@@ -1519,6 +1577,7 @@ def aggregate_ci_gate_outcome(
     plan_result,
     e2e_result,
     pointer_result,
+    plan_benchmark_shards: str = "",
 ):
     """Pure aggregator decision for ``e2e-gate.yml`` ``e2e-result``.
 
@@ -1530,6 +1589,11 @@ def aggregate_ci_gate_outcome(
     """
     if plan_result != "success":
         return False, "E2E plan job failed"
+    if plan_benchmark_shards:
+        return False, (
+            "Manual benchmark ran shards %s only; a partial run is not a gate result"
+            % plan_benchmark_shards
+        )
     # Never turn a missing/invalid plan output into an accepted skip. This job
     # is a required check even when the matrix was not scheduled.
     if (
@@ -1816,7 +1880,7 @@ def plan_packaged_e2e(changed_paths, *, force_full: bool = False, path_diffs=Non
     ]
     if force_full or risky:
         reason = "full packaged run requested" if force_full else "packaging paths changed: " + ", ".join(risky[:8])
-        include = [{"shard": i, "total": PACKAGED_FULL_SHARDS} for i in range(1, PACKAGED_FULL_SHARDS + 1)]
+        include = ci_matrix_include(PACKAGED_FULL_SHARDS, FULL_GATE_SHARD_JOBS)
         return {"mode": "full", "reason": reason, "matrix": {"include": include}}
     reason = "packaged smoke only: no packaging paths changed"
     if stamp_explained:
