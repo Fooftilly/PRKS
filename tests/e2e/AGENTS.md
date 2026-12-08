@@ -315,10 +315,11 @@ fixed ports, shared writable temp files, shared test databases, a shared browser
 context, or cross-worker mutable globals.
 
 Chromium is launched with `network_guard_proxy()`: every request to a host
-other than loopback fails inside the browser. `PageCollector` fails the test
-on any request to another origin, another loopback port included. Do not add
-a catch-all `page.route` for this: it sends every request through the test
-process and turns off the HTTP cache.
+other than loopback fails inside the browser. `PageCollector` aborts a request
+to another loopback origin (another port or scheme) before it is sent, with a
+route that matches only those URLs, and fails the test on it. Do not add a
+catch-all `page.route` for this: it sends every request through the test
+process.
 
 Ports come from `find_free_port()`, which binds and closes before the server
 subprocess binds for real. Each worker gets a disjoint port window below the

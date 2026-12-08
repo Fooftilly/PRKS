@@ -234,7 +234,7 @@ class WaitForAsyncParityTests(unittest.TestCase):
         self.assertGreater(profile["async_wait"], 0.0)
 
     def test_the_network_guard_fails_every_other_origin(self):
-        """A non-loopback host fails inside the browser; another loopback port is recorded."""
+        """A non-loopback host and another loopback port both fail before any request leaves the browser."""
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         from threading import Thread
 
@@ -269,11 +269,12 @@ class WaitForAsyncParityTests(unittest.TestCase):
             page = self.context.new_page()
             try:
                 other = harness.PageCollector(page, "http://127.0.0.1:1")
-                page.goto(own + "/other-port")
+                with self.assertRaises(PlaywrightError):
+                    page.goto(own + "/other-port", timeout=5000)
                 self.assertEqual(other.external, [own + "/other-port"])
             finally:
                 page.close()
-            self.assertEqual(hits, ["/own-origin", "/other-port"])
+            self.assertEqual(hits, ["/own-origin"], "no request reaches another loopback port")
         finally:
             sink.shutdown()
             sink.server_close()

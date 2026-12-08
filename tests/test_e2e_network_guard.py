@@ -1,7 +1,7 @@
 """The E2E network guard, without Chromium.
 
-Chromium-level proof (another port and a non-loopback host fail before a sink
-sees them) is ``tests.e2e.test_wait_for_async``.
+Chromium-level proof (another loopback port and a non-loopback host fail
+before a sink sees them) is ``tests.e2e.test_wait_for_async``.
 """
 from __future__ import annotations
 
@@ -45,9 +45,27 @@ class NetworkGuardProxyTests(unittest.TestCase):
 
 
 class CollectorTests(unittest.TestCase):
-    def test_the_collector_never_routes_by_default(self):
-        _collector_, page = _collector()
-        page.route.assert_not_called()
+    def test_by_default_only_other_loopback_origins_are_routed(self):
+        collector, page = _collector()
+        page.route.assert_called_once()
+        pattern, handler = page.route.call_args.args
+        self.assertEqual(handler, collector._on_other_loopback)
+        routed = [url for url in LOCAL + OTHER if pattern.search(url)]
+        self.assertEqual(routed, [
+            "http://127.0.0.1:43211/api",
+            "https://127.0.0.1:43210/api",
+            "http://localhost:43211/api",
+        ], "the proxy refuses the other hosts")
+        self.assertTrue(pattern.search("http://127.0.0.1/api"), "a default port is another port")
+
+    def test_another_loopback_origin_is_recorded_and_aborted(self):
+        collector, _page = _collector()
+        route = mock.Mock()
+        route.request.url = "http://127.0.0.1:43211/api"
+        collector._on_other_loopback(route)
+        route.abort.assert_called_once_with()
+        route.continue_.assert_not_called()
+        self.assertEqual(collector.external, ["http://127.0.0.1:43211/api"])
 
     def test_a_network_reply_from_another_origin_is_recorded(self):
         collector, _page = _collector()

@@ -11,6 +11,7 @@ import json
 import math
 import os
 import random
+import re
 import shutil
 import socket
 import subprocess
@@ -51,6 +52,18 @@ HOST = "127.0.0.1"
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 # Nothing serves this port, so a proxied request fails inside the browser.
 _DEAD_PROXY = "http://127.0.0.1:9"
+
+
+_LOOPBACK_HOST_PATTERN = r"(?:127\.0\.0\.1|localhost|\[::1\])"
+
+
+def other_loopback_origin_pattern(origin: str) -> re.Pattern[str]:
+    """Loopback URLs that are not ``origin``: another port, or another scheme."""
+    allowed = urlparse(origin)
+    own = re.escape("%s://" % allowed.scheme) + _LOOPBACK_HOST_PATTERN + ":%d" % allowed.port
+    return re.compile(
+        r"^(?!%s(?:[/?#]|$))https?://%s(?::\d+)?(?:[/?#]|$)" % (own, _LOOPBACK_HOST_PATTERN)
+    )
 
 
 def network_guard_proxy() -> "ProxySettings":
@@ -894,8 +907,9 @@ class PageCollector:
 
     def __init__(self, page, origin: str, *, allow_webkit_resize_notices: bool = False,
                  allow_webkit_select_style_notices: bool = False, route_external: bool = False):
-        """``route_external`` blocks off-origin HTTP per request, for a browser
-        launched without ``network_guard_proxy``. It turns off the HTTP cache."""
+        """A request to another loopback origin is aborted before it is sent.
+        ``route_external`` blocks every off-origin request instead, for a
+        browser launched without ``network_guard_proxy``."""
         self.origin = origin.rstrip("/")
         # Only the synthetic WebKit pilot opts in; see WEBKIT_SELECT_STYLE_NOTICE.
         self._allow_webkit_select_style_notices = allow_webkit_select_style_notices
@@ -928,6 +942,10 @@ class PageCollector:
         page.on("response", self._on_response)
         if route_external:
             page.route("**/*", self._on_route)
+        else:
+            # The pattern is matched in the Playwright driver, so the test
+            # process sees only the requests it blocks.
+            page.route(other_loopback_origin_pattern(self.origin), self._on_other_loopback)
 
     def _on_page_error(self, err):
         message = str(err)
@@ -1026,6 +1044,10 @@ class PageCollector:
 
     def _is_external(self, url: str) -> bool:
         return urlparse(url).scheme in ("http", "https") and not self._allowed_http_origin(url)
+
+    def _on_other_loopback(self, route):
+        self.external.append(route.request.url)
+        route.abort()
 
     def _on_route(self, route):
         if self._is_external(route.request.url):
