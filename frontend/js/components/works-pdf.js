@@ -4314,7 +4314,7 @@ function prksReadPdfPassageSource(filePath, runtime, sameBytes) {
         // can land after the viewer loaded its own bytes.
         runtime.passageSource = pages && prksViewerBoundToManagedPath(runtime, pages.content_url) ? pages : proven;
         prksRepaintPdfPassageMarkers(runtime);
-        prksTakePendingPassagePage(runtime);
+        if (typeof runtime.takePassageJump === 'function') runtime.takePassageJump();
     }).catch(function () {});
 }
 
@@ -4494,27 +4494,38 @@ function prksShowPassagePageIn(runtime, assetId, pageIndex, source) {
 
 /* A jump waits this long for the reader of the Work to read its document. */
 const PRKS_PASSAGE_JUMP_MS = 60000;
-let prksPendingPassagePage = null;
 
 /**
  * Opens the Work in the focused pane. Its reader shows the Passage's first
  * page once it proves that it shows the Passage's document. `source` as for
- * `prksShowWorkPdfPage`.
+ * `prksShowWorkPdfPage`. The jump belongs to that pane and that navigation.
  */
 window.prksOpenPassagePage = function (workId, assetId, pageIndex, source) {
-    prksPendingPassagePage = { workId: String(workId), assetId: String(assetId), pageIndex: pageIndex,
-        source: source, at: Date.now() };
-    prksNavigate('#/works/' + encodeURIComponent(String(workId)));
+    const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
+    if (!ctx || !ctx.ui) return;
+    const jump = { workId: String(workId), assetId: String(assetId), pageIndex: pageIndex, source: source,
+        at: Date.now(), after: ctx.generation, generation: null };
+    ctx.ui.passageJump = jump;
+    const end = function () {
+        if (ctx.ui.passageJump === jump) ctx.ui.passageJump = null;
+    };
+    Promise.resolve(prksNavigate('#/works/' + encodeURIComponent(String(workId)), { tabId: ctx.tabId }))
+        .then(function (went) {
+            if (went === false) end();
+            else jump.generation = ctx.generation;
+        }, end);
 };
 
-function prksTakePendingPassagePage(runtime) {
-    const pending = prksPendingPassagePage;
-    if (!pending || pending.workId !== String(runtime.workId)) return;
-    prksPendingPassagePage = null;
-    if (Date.now() - pending.at > PRKS_PASSAGE_JUMP_MS || !runtime.viewer ||
+function prksTakePendingPassagePage(ctx, generation, runtime) {
+    const jump = ctx.ui && ctx.ui.passageJump;
+    if (!jump || jump.workId !== String(runtime.workId) || generation <= jump.after ||
+        (jump.generation !== null && jump.generation !== generation) ||
+        (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation))) return;
+    ctx.ui.passageJump = null;
+    if (Date.now() - jump.at > PRKS_PASSAGE_JUMP_MS || !runtime.viewer ||
         typeof runtime.viewer.goToPage !== 'function' ||
-        prksPdfAssetId(runtime.viewerFilePath) !== pending.assetId) return;
-    prksShowPassagePageIn(runtime, pending.assetId, pending.pageIndex, pending.source);
+        prksPdfAssetId(runtime.viewerFilePath) !== jump.assetId) return;
+    prksShowPassagePageIn(runtime, jump.assetId, jump.pageIndex, jump.source);
 }
 
 function prksPdfPageLabelsRequest(work, runtime) {
@@ -4672,6 +4683,7 @@ export function initPdfViewerForWork(ctx, work) {
         runtime.lastPage = lastPage;
         runtime.work = work;
         runtime.filePath = work.file_path || '';
+        runtime.takePassageJump = function () { prksTakePendingPassagePage(ctx, _pdfGen, runtime); };
         const attached = typeof ctx.registerResource === 'function'
             ? ctx.registerResource(_pdfTicket, {
                 kind: 'pdf',

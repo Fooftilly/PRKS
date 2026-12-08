@@ -39,7 +39,7 @@ def _create(scope: LibraryScope, op: dict[str, Any], received_at: datetime, env:
     del received_at
     seen: Optional[page_labels.AssetPages] = env.reading
     passage_id, asset_id = op["entity_id"], op["payload"]["asset_id"]
-    pages, version = (None, None) if seen is None else ((seen.page_count, seen.labels), seen.version)
+    pages, version = (None, None) if seen is None else ((seen.page_count, seen.label), seen.version)
     try:
         return operations.apply_create(scope, passage_id, op["payload"], pages, version,
                                        lambda scope: page_labels.pages_version(scope, asset_id))

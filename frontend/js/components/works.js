@@ -1261,11 +1261,15 @@ function prksOpenArgumentPicker(cm, work) {
 async function deleteWork(w_id, ownerCtx) {
     const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
     const generation = ctx && ctx.generation;
+    const passages = typeof prksCountWorkPassages === 'function' ? await prksCountWorkPassages(w_id) : null;
+    let message = prksI18n.t('work.delete.message');
+    if (passages == null) message += ' ' + prksI18n.t('work.delete.passagesUnknown');
+    else if (passages > 0) message += ' ' + prksI18n.t('work.delete.passages', { count: passages });
     const confirmed = await prksConfirmDestructive({
         title: prksI18n.t('work.delete.title'),
         /* #533: drafts are removed only once the server confirms the deletion,
          * and only where no tab may still hold them. */
-        message: prksI18n.t('work.delete.message'),
+        message: message,
         confirmLabel: prksI18n.t('work.delete.confirm'),
     });
     if (!confirmed) return;
@@ -2554,5 +2558,6 @@ if (typeof module !== 'undefined' && module.exports) {
         prksConceptPickerOptions,
         prksCopyBibTeXToClipboard,
         copyBibTeX,
+        deleteWork,
     };
 }

@@ -946,42 +946,91 @@ async function scenarioAJumpFromAnotherPageShowsThePassageOnceItsDocumentIsKnown
     resetWorld();
     const beforeNavigate = window.prksNavigate;
     const beforeRead = window.prksReadAssetPages;
+    const beforeSnapshot = global.prksWorkspaceSnapshot;
+    let focused = 'jump-main';
+    global.prksWorkspaceSnapshot = function () { return { mainTabId: 'jump-main', focusedTabId: focused }; };
     const routes = [];
+    const rendered = function (tabId) {
+        prksGetTabContext(tabId).beginRoute({ name: 'work', hash: '#/works/work-jump' });
+        return Promise.resolve(true);
+    };
+    let answer = rendered;
     let pages = null;
-    window.prksNavigate = function (hash) { routes.push(hash); };
+    window.prksNavigate = function (hash, options) {
+        routes.push({ hash: hash, tabId: options && options.tabId });
+        return answer(options && options.tabId);
+    };
     window.prksReadAssetPages = function () { return new Promise(function (done) { pages = done; }); };
-    try {
-        const open = function (sha, document) {
-            window.prksOpenPassagePage('work-jump', 'AS-jump', 6, { source_sha256: sha });
-            const pane = openTab('jump-' + routes.length);
-            initPdfViewerForWork(pane.ctx, { id: 'work-jump', file_path: '/api/assets/AS-jump/content' });
-            flushLiveTimers();
-            return settle().then(function () {
-                const runtime = pane.ctx.getResource('pdf');
-                const went = [];
-                runtime.viewer.goToPage = function (page) { went.push(page); };
-                pages({ value: { asset_id: 'AS-jump', document_version: 'doc-b', source_sha256: document,
-                    content_url: runtime.viewerFilePath } });
-                return settle().then(function () { return went; });
-            });
-        };
-        assertEq('the jump opens the Work', (await open('hash-b', 'hash-b')).join(','), '7');
-        assertEq('the route of the Work', routes[0], '#/works/work-jump');
-        assertEq('no page on another document of the file', (await open('hash-a', 'hash-b')).length, 0);
-        const pane = openTab('jump-later');
+    const show = function (pane, document, navigated) {
+        if (!navigated) pane.ctx.beginRoute({ name: 'work', hash: '#/works/work-jump' });
         initPdfViewerForWork(pane.ctx, { id: 'work-jump', file_path: '/api/assets/AS-jump/content' });
         flushLiveTimers();
+        return settle().then(function () {
+            const runtime = pane.ctx.getResource('pdf');
+            const went = [];
+            runtime.viewer.goToPage = function (page) { went.push(page); };
+            pages({ value: { asset_id: 'AS-jump', document_version: 'doc-b', source_sha256: document,
+                content_url: runtime.viewerFilePath } });
+            return settle().then(function () { return went; });
+        });
+    };
+    const jump = function (sha) {
+        window.prksOpenPassagePage('work-jump', 'AS-jump', 6, { source_sha256: sha });
+    };
+    try {
+        const main = openTab('jump-main');
+        const side = openTab('jump-side');
+
+        jump('hash-b');
         await settle();
-        const runtime = pane.ctx.getResource('pdf');
-        const went = [];
-        runtime.viewer.goToPage = function (page) { went.push(page); };
-        pages({ value: { asset_id: 'AS-jump', document_version: 'doc-b', source_sha256: 'hash-b',
-            content_url: runtime.viewerFilePath } });
+        assertEq('the jump opens the Work in the focused pane', JSON.stringify(routes[0]),
+            JSON.stringify({ hash: '#/works/work-jump', tabId: 'jump-main' }));
+        assertEq('the jump shows the page of the Passage', (await show(main, 'hash-b', true)).join(','), '7');
+        assertEq('a jump is used once', (await show(main, 'hash-b')).length, 0);
+
+        jump('hash-a');
         await settle();
-        assertEq('a jump is used once', went.length, 0);
+        assertEq('no page on another document of the file', (await show(main, 'hash-b', true)).length, 0);
+
+        answer = function () { return Promise.resolve(false); };
+        jump('hash-b');
+        await settle();
+        assertEq('a refused navigation drops the jump', (await show(main, 'hash-b')).length, 0);
+
+        let release = null;
+        answer = function () { return new Promise(function (done) { release = done; }); };
+        jump('hash-b');
+        await settle();
+        assertEq('another pane does not take the jump', (await show(side, 'hash-b')).length, 0);
+        focused = 'jump-side';
+        assertEq('nor does it once it has the focus', (await show(side, 'hash-b')).length, 0);
+        focused = 'jump-main';
+        release(false);
+        await settle();
+        assertEq('the jump ends with its navigation', (await show(main, 'hash-b')).length, 0);
+
+        answer = function (tabId) {
+            rendered(tabId);
+            return new Promise(function (done) { release = done; });
+        };
+        jump('hash-b');
+        await settle();
+        assertEq('the reader may read its document before the navigation ends',
+            (await show(main, 'hash-b', true)).join(','), '7');
+        release(true);
+        await settle();
+
+        answer = function () { return new Promise(function (done) { release = done; }); };
+        jump('hash-b');
+        await settle();
+        main.ctx.beginRoute({ name: 'folders', hash: '#/folders' });
+        release(true);
+        await settle();
+        assertEq('a later navigation of the pane ends the jump', (await show(main, 'hash-b')).length, 0);
     } finally {
         window.prksNavigate = beforeNavigate;
         window.prksReadAssetPages = beforeRead;
+        global.prksWorkspaceSnapshot = beforeSnapshot;
     }
 }
 

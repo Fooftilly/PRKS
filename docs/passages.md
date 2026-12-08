@@ -60,7 +60,9 @@ NOT jump to them or mark them. The Passage keeps every captured value.
 - **Geometry.** A list of `{page_index, rects}` in ascending page order.
   It marks the first and the last page of the Passage. A rectangle is
   `[x0, y0, x1, y1]` in the file's page coordinates, with `x0 < x1` and
-  `y0 < y1`. A Passage holds at most 500 rectangles.
+  `y0 < y1`. A Passage holds at most 500 rectangles. The server stores each
+  coordinate rounded to three decimal places and checks the corner order
+  after rounding.
 
 ## Capture provenance
 
@@ -90,7 +92,8 @@ A capture is refused when:
 | `corrects_passage_id` names no Passage on the same Asset | `corrected_passage_not_found` (404) |
 | `annotation_id` names no annotation on the same Asset | `annotation_not_found` (404) |
 | The Asset holds 5,000 Passages | `too_many_passages` (409) |
-| `base_document_version` is not a non-empty string | `invalid_base_document_version` (400) |
+| `base_document_version` is missing or not a string | `invalid_request` (400) |
+| `base_document_version` is empty | `invalid_base_document_version` (400) |
 | The file holds another document than `base_document_version` names | `source_changed` (409) |
 | The page labels changed at each of three reads during the capture | `source_changed` (409) |
 
@@ -107,8 +110,9 @@ a quote is never stored on a document it was not selected from.
 The server reads the pages before the transaction. The transaction holds
 the Asset row and compares the page-label revision with what that read
 saw. After a change of the labels alone it reads again, so the bounds, the
-labels and `source_sha256` are of one document. A file whose stored object
-cannot be opened is `source_unreadable`. Two captures on one Asset run one
+labels and `source_sha256` are of one document. The read opens the stored
+file only while no page-label row holds the pages of its document; a file
+it cannot open is `source_unreadable`. Two captures on one Asset run one
 after the other, so the 5,000 limit holds.
 
 The server does not open the file to compare the quote with its text.
@@ -141,7 +145,10 @@ The server moves a link only to a Passage that corrects the link's Passage.
 | The Passage is deleted | Its Research Project links are deleted |
 
 A confirmation for a permanent delete of a Work MUST state how many
-Passages the delete removes. `GET /api/works/{work_id}/passages` gives them.
+Passages the delete removes. `GET /api/works/{work_id}/passages` gives them;
+captures that wait are added and deletions that wait are taken away. When
+only a cached list or no list can be read, the confirmation says that any
+Passages on the Work's files go too.
 
 ## API
 

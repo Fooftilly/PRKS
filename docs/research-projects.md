@@ -70,8 +70,10 @@ Work.
 
 The Project page shows the quote of a titled Passage under its title. **Go to
 page** opens the Work and shows the Passage's first page once the reader
-proves that it shows the Passage's document (`prksOpenPassagePage`). A link
-has no Go to page when the file was replaced or is in the trash.
+proves that it shows the Passage's document (`prksOpenPassagePage`). The
+jump belongs to the focused pane and to that navigation: a refused or later
+navigation drops it, and no other pane takes it. A link has no Go to page
+when the file was replaced or is in the trash.
 
 **Add to Project** in the selection menu of the reader asks for a Research
 Project, then queues the capture and a Project-level `related` link to it.
