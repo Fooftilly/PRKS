@@ -2825,6 +2825,112 @@ edges. Pending deletes stay tombstoned through transport failure, while named
 canonical refusals such as `ARGUMENT_IN_USE` and `ARGUMENT_TARGETED` restore the
 acknowledged record and remain visible in Diagnostics.
 
+## Research Projects (3K)
+
+Three record kinds. Each is one aggregate on the revision its detail carries.
+
+| Operation | Shape | Conflict unit | Base revision |
+| --- | --- | --- | --- |
+| `CREATE_PROJECT` | construction | the Project | none |
+| `SET_PROJECT_FIELDS` | aggregate | the Project's fields | `research_projects.revision` |
+| `DELETE_PROJECT` | destruction | the identity | none |
+| `CREATE_PROJECT_QUESTION` | construction | the question | none |
+| `SET_PROJECT_QUESTION_FIELDS` | aggregate | the question's fields and parent | `research_questions.revision` |
+| `MOVE_PROJECT_QUESTION` | relationship element | one question's place | none |
+| `DELETE_PROJECT_QUESTION` | destruction | the identity | none |
+| `CREATE_PROJECT_LINK` | construction | the link | none |
+| `SET_PROJECT_LINK_FIELDS` | aggregate | the link's role, locator and note | `research_project_links.revision` |
+| `DELETE_PROJECT_LINK` | destruction | the identity | none |
+
+The entity types are `project`, `project-question` and `project-link`. A
+question or link operation names its Project as `payload.project_id`. The
+rules are `backend/domain/projects/sync_rules.py`; the decisions are
+`backend/domain/projects/operations.py`.
+
+### Why each record is one aggregate
+
+One Save of a form is one judgement. A link's role and locator are one
+identity: the Project holds one link per question, role, record and locator.
+A question's state and its resolution are read together. The Project detail
+carries each record's values and its `revision` in one read, so an edit takes
+its base from the read that showed the form. No second read can pair newer
+revisions with older values.
+
+An edit sends only the fields the user changed, as `payload.fields`.
+The decision table is the shared one:
+
+- A base above the stored revision is `FUTURE_REVISION` (400).
+- A base below it is `REVISION_CONFLICT` (409) when a sent field differs from
+  the stored value. The result names those fields as `fields` and the stored
+  revision as `current_revision`. It carries no value.
+- Otherwise the edit acknowledges with `changed` and `server_revision`. An
+  edit whose values are already stored acknowledges `changed: false` at any
+  older base.
+
+The record's revision is a table column, not an `entity_revisions` scope.
+The HTTP edit names the same column as `base_revision`, so both paths
+advance one counter and an edit on one path conflicts with a stale edit on
+the other.
+
+### A move names its neighbour, and needs no base
+
+`MOVE_PROJECT_QUESTION` puts one question after `after_question_id` in its
+list, or first when that is null. The list is the questions under the
+question's parent, of `kind` when the payload names one. The server reads the
+list under the Project lock. Moves of different questions from two devices
+both apply. `ORDER_CHANGED` (409) refuses a move when the list does not hold
+both questions: the neighbour was deleted, or one of the two has another
+parent or kind now. The moved questions keep the places their list holds in
+the Project's order.
+
+### Ids are permanent, and dependencies are the generic DAG
+
+A device mints `RP-`, `RQ-` and `RL-` ids. A question made offline names a
+Project made offline, a subquestion names its parent, and a link names its
+question; each operation lists the creates it needs in `depends_on`. A create
+of an id the Project holds acknowledges `changed: false`. An id held by
+another Project or Library is refused unledgered (`FORBIDDEN`).
+
+A link create for an identity the Project already holds acknowledges
+`changed: false` and names the stored link as `stored_link_id`. The server
+finds the identity before it checks the id, so this also holds for an id
+that another Project holds. The same identity with a note that is not empty
+and differs from the stored note is `DUPLICATE_LINK` (409). An empty note
+acknowledges and keeps the stored note.
+
+### Deletes, cascades and merges
+
+A delete of a record that is gone acknowledges `changed: false`, also when
+its Project is gone. Deleting a Project deletes its questions and links.
+Deleting a question deletes its subquestions and their links. Deleting a
+linked record deletes the link.
+
+An operation that arrives after its record was deleted answers by kind:
+
+| Operation | Answer |
+| --- | --- |
+| an edit or a move | `ENTITY_NOT_FOUND` (404) |
+| a question or link create in a deleted Project | `PROJECT_NOT_FOUND` (404) |
+| a link create under a deleted question | `QUESTION_NOT_FOUND` (404) |
+| a link create to a deleted record | `TARGET_NOT_FOUND` (404) |
+| a delete | acknowledged, `changed: false` |
+
+A Work merge moves the links of the Work merged away onto the Work kept and
+advances each link's revision. A link edit made before the merge is then
+`REVISION_CONFLICT` when a submitted field differs from the stored value,
+and acknowledges `changed: false` when none does. A link that equals a link
+of the Work kept is removed by the merge; an edit of it is
+`ENTITY_NOT_FOUND`. A link create that names a Work merged away is
+`WORK_MERGED` (409) with `target_work_id`, never a link to the Work kept.
+The protocol decides this before it checks the dependencies of the
+operation, and after the Project lock, the order the HTTP add takes the two
+locks.
+
+The other refusals are the domain's own codes in upper case:
+`PARENT_NOT_FOUND`, `PARENT_CYCLE`, `TOO_MANY_QUESTIONS`, `TOO_MANY_LINKS`,
+`INVALID_ROLE` and `INVALID_LOCATOR`. Each is decided before the first
+write, so a ledgered refusal stores nothing.
+
 ## Adding a family: the four shapes and what each must declare
 
 The families that exist fall into a small number of shapes. New work should

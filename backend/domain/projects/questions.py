@@ -7,7 +7,9 @@ each. ``order_index`` orders a Project's questions as one list; a client
 draws the tree from it and ``parent_question_id``. A reorder changes the
 order of the questions under one parent and keeps the places they hold in
 the list. A reorder may name a kind: then the list holds only the questions
-of that kind under the parent.
+of that kind under the parent. A move puts one question after another of
+its list, or first, and needs no base: it reads the list under the Project
+lock.
 
 A question's ``revision`` starts at 0 and advances by one on every change of
 its fields. An edit names the revision it opened on; any other is
@@ -66,6 +68,8 @@ INSERT INTO prks.research_questions
   (library_id, id, project_id, parent_question_id, kind, statement, notes, state, resolution, order_index)
 VALUES (%(library_id)s, %(question_id)s, %(project_id)s, %(parent_question_id)s, %(kind)s, %(statement)s,
         %(notes)s, %(state)s, %(resolution)s, %(order_index)s)
+ON CONFLICT (id) DO NOTHING
+RETURNING id
 """
 _UPDATE_SQL: LiteralString = """
 UPDATE prks.research_questions
@@ -120,50 +124,118 @@ def _check_parent(parents: dict[str, Optional[str]], question_id: Optional[str],
         at = parents.get(at)
 
 
+def new_values(fields: dict[str, Any]) -> dict[str, Any]:
+    """The stored fields of a new question from ``fields`` (``statement`` required)."""
+    values = {name: rules.question_field(name, fields[name]) for name in rules.QUESTION_FIELDS if name in fields}
+    if "statement" not in values:
+        raise ProjectError("invalid_statement", "Statement is required.")
+    return {**_DEFAULTS, "kind": "question", **values}
+
+
+def add(scope: LibraryScope, project_id: str, question_id: str, values: dict[str, Any]) -> bool:
+    """Store a new question at the end of the Project's list. The caller holds the Project.
+
+    False when the Project already holds the id. Raises
+    :class:`~backend.domain.projects.projects.ForeignId` for an id held elsewhere.
+    """
+    if one(scope, project_id, question_id) is not None:
+        return False
+    counts = scope.execute(_COUNT_SQL, {"project_id": project_id}).fetchone()
+    assert counts is not None
+    if int(counts["n"]) >= rules.QUESTIONS_MAX:
+        raise projects.refuse(TOO_MANY)
+    _check_parent(_parents(scope, project_id), None, values["parent_question_id"])
+    stored = scope.execute(_INSERT_SQL, {"project_id": project_id, "question_id": question_id,
+                                         "order_index": int(counts["next_index"]), **values}).fetchone()
+    if stored is None:
+        raise projects.ForeignId(question_id)
+    return True
+
+
 def create(scope: LibraryScope, project_id: str, question_id: str, fields: dict[str, Any]) -> dict[str, Any]:
     """A new question at the end of the Project's list; the new question.
 
     The request ledger keeps this answer for a replay, so it holds the
     question only, never the Project.
     """
-    values = {name: rules.question_field(name, fields[name]) for name in rules.QUESTION_FIELDS if name in fields}
-    if "statement" not in values:
-        raise ProjectError("invalid_statement", "Statement is required.")
-    values = {**_DEFAULTS, "kind": "question", **values}
+    values = new_values(fields)
     projects.lock(scope, project_id)
-    counts = scope.execute(_COUNT_SQL, {"project_id": project_id}).fetchone()
-    assert counts is not None
-    if int(counts["n"]) >= rules.QUESTIONS_MAX:
-        raise projects.refuse(TOO_MANY)
-    _check_parent(_parents(scope, project_id), None, values["parent_question_id"])
-    scope.execute(_INSERT_SQL, {"project_id": project_id, "question_id": question_id,
-                                "order_index": int(counts["next_index"]), **values})
+    add(scope, project_id, question_id, values)
     created = one(scope, project_id, question_id)
     assert created is not None
     return created
+
+
+_NAMES = ("parent_question_id", "kind", "statement", "notes", "state", "resolution")
+
+
+def changes_of(fields: dict[str, Any]) -> dict[str, Any]:
+    """The canonical value of each question field ``fields`` names; refuses none."""
+    changes = {name: rules.question_field(name, fields[name]) for name in rules.QUESTION_FIELDS if name in fields}
+    if not changes:
+        raise ProjectError("nothing_to_update", "Nothing to update.")
+    return changes
+
+
+def differs(current: dict[str, Any], changes: dict[str, Any]) -> bool:
+    return any(current[name] != value for name, value in changes.items())
+
+
+def write(scope: LibraryScope, project_id: str, current: dict[str, Any], changes: dict[str, Any]) -> bool:
+    """Apply ``changes`` to the question read as ``current``; True when it changed.
+
+    The caller holds the Project. Refuses a parent outside the Project or
+    under the question itself.
+    """
+    if not differs(current, changes):
+        return False
+    question_id = str(current["id"])
+    after = {**{name: current[name] for name in _NAMES}, **changes}
+    if after["parent_question_id"] != current["parent_question_id"]:
+        _check_parent(_parents(scope, project_id), question_id, after["parent_question_id"])
+    scope.execute(_UPDATE_SQL, {"project_id": project_id, "question_id": question_id, **after})
+    return True
 
 
 def update(scope: LibraryScope, project_id: str, question_id: str, base_revision: Any,
            fields: dict[str, Any]) -> dict[str, Any]:
     """Change the fields given, on the revision the editor opened; the Project's detail."""
     base = rules.base_revision(base_revision)
-    changes = {name: rules.question_field(name, fields[name]) for name in rules.QUESTION_FIELDS if name in fields}
-    if not changes:
-        raise ProjectError("nothing_to_update", "Nothing to update.")
+    changes = changes_of(fields)
     projects.lock(scope, project_id)
     current = one(scope, project_id, question_id)
     if current is None:
         raise projects.refuse(NOT_FOUND)
     if base != int(current["revision"]):
         raise projects.refuse(CHANGED_ELSEWHERE)
-    names = ("parent_question_id", "kind", "statement", "notes", "state", "resolution")
-    before = {name: current[name] for name in names}
-    after = {**before, **changes}
-    if after["parent_question_id"] != before["parent_question_id"]:
-        _check_parent(_parents(scope, project_id), question_id, after["parent_question_id"])
-    if after != before:
-        scope.execute(_UPDATE_SQL, {"project_id": project_id, "question_id": question_id, **after})
+    write(scope, project_id, current, changes)
     return projects.detail_or_refuse(scope, project_id)
+
+
+def move(scope: LibraryScope, project_id: str, question_id: str, after_id: Optional[str],
+         kind: Optional[str]) -> bool:
+    """Put the question after ``after_id`` in its list, or first; True when the order changed.
+
+    The list is the questions under the question's parent, of ``kind`` when
+    given. The caller holds the Project. Refuses (``order_changed``) when the
+    list does not hold both questions.
+    """
+    current = one(scope, project_id, question_id)
+    if current is None:
+        raise projects.refuse(NOT_FOUND)
+    siblings = scope.execute(_SIBLINGS_SQL, {"project_id": project_id, "kind": kind,
+                                             "parent_question_id": current["parent_question_id"]}).fetchall()
+    ids = [str(row["id"]) for row in siblings]
+    if question_id not in ids or (after_id is not None and after_id not in ids):
+        raise projects.refuse(ORDER_CHANGED)
+    rest = [i for i in ids if i != question_id]
+    at = 0 if after_id is None else rest.index(after_id) + 1
+    desired = rest[:at] + [question_id] + rest[at:]
+    if desired == ids:
+        return False
+    places = [int(row["order_index"]) for row in siblings]
+    scope.execute(_ORDER_SQL, {"project_id": project_id, "ids": desired, "places": places})
+    return True
 
 
 def reorder(scope: LibraryScope, project_id: str, parent_id: Any, kind: Any, question_ids: Any,
@@ -195,10 +267,17 @@ def reorder(scope: LibraryScope, project_id: str, parent_id: Any, kind: Any, que
     return projects.detail_or_refuse(scope, project_id)
 
 
+def remove(scope: LibraryScope, project_id: str, question_id: str) -> bool:
+    """Delete the question, its subquestions and their links; False when it is gone. The caller holds the Project."""
+    if one(scope, project_id, question_id) is None:
+        return False
+    scope.execute(_DELETE_SQL, {"project_id": project_id, "question_id": question_id})
+    return True
+
+
 def delete(scope: LibraryScope, project_id: str, question_id: str) -> dict[str, Any]:
     """Delete the question, its subquestions and their links; the Project's detail."""
     projects.lock(scope, project_id)
-    if one(scope, project_id, question_id) is None:
+    if not remove(scope, project_id, question_id):
         raise projects.refuse(NOT_FOUND)
-    scope.execute(_DELETE_SQL, {"project_id": project_id, "question_id": question_id})
     return projects.detail_or_refuse(scope, project_id)
