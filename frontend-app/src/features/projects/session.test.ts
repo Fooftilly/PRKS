@@ -595,6 +595,38 @@ describe('Research Projects session', () => {
     await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(1)
   })
 
+  it('does not count a waiting link under a question whose parent is being deleted', async () => {
+    const queue = fakeQueue()
+    const held = detail() as ProjectDetail
+    held.questions.push({ ...held.questions[0], id: 'RQ-3', parent_question_id: 'RQ-1', order_index: 3 })
+    prksQueryClient().setQueryData(prksQueryKeys.projects.detail('RP-1'), held)
+    await queue.store.createProjectLink('RP-1', { target: { type: 'passage', id: 'PS-1' }, question_id: 'RQ-3' }, { label: 'quote' })
+    window.prksOfflineReadEntity = vi.fn(async () => ({ value: [], source: 'server' as const }))
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(1)
+    await queue.store.deleteProjectRecord('question', 'RP-1', 'RQ-1', 'Gone')
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(0)
+  })
+
+  it('does not know the count while a waiting question deletion names a Project this device has not read', async () => {
+    const queue = fakeQueue()
+    await queue.store.createProjectLink('RP-8', { target: { type: 'passage', id: 'PS-1' }, question_id: 'RQ-9' }, { label: 'quote' })
+    await queue.store.deleteProjectRecord('question', 'RP-8', 'RQ-8', 'Gone')
+    window.prksOfflineReadEntity = vi.fn(async () => ({ value: [], source: 'server' as const }))
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBeNull()
+  })
+
+  it('does not know the count when the waiting links cannot be read', async () => {
+    const queue = fakeQueue()
+    await queue.store.createProjectLink('RP-7', { target: { type: 'passage', id: 'PS-1' } }, { label: 'quote' })
+    window.prksOfflineReadEntity = vi.fn(async () => ({ value: [], source: 'server' as const }))
+    const read = window.prksProjectOperations
+    window.prksProjectOperations = () => Promise.reject(new Error('storage'))
+    onTestFinished(() => {
+      window.prksProjectOperations = read
+    })
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBeNull()
+  })
+
   it('reads references again on reconnect and drops a read sent before the disconnect', async () => {
     const answers: ((value: Response) => void)[] = []
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answers.push(resolve) })))

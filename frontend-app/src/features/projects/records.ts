@@ -531,9 +531,12 @@ export async function countLinkingProjects(targetType: LinkTargetType, targetId:
     () => (fromServer = true),
   )
   if (!fromServer) return null
-  await refreshProjectOperations()
+  if (typeof window.prksProjectOperations === 'function' && !(await readQueueNow())) return null
   const pending = operations.value
-  const projects = new Set(effectiveProjectReferences(rows ?? [], targetType, targetId, pending).map((row) => row.project_id))
+  const queryClient = prksQueryClient()
+  const projects = new Set(
+    effectiveProjectReferences(rows ?? [], targetType, targetId, pending, queryClient).map((row) => row.project_id),
+  )
   // A waiting link to a Project this device has not read is not a reference yet, but it goes too.
   const waiting = pending.filter((op) => op.status !== 'conflict' && op.status !== 'acknowledged')
   const removed = new Set(waiting.filter((op) => REMOVALS.has(op.operation)).map((op) => op.entity_id))
@@ -541,11 +544,39 @@ export async function countLinkingProjects(targetType: LinkTargetType, targetId:
     const payload = op.payload as { project_id?: unknown; question_id?: unknown; target?: { type?: unknown; id?: unknown } } | null
     if (op.operation !== 'CREATE_PROJECT_LINK' || payload?.target?.type !== targetType ||
         payload.target.id !== targetId || typeof payload.project_id !== 'string') continue
+    const projectId = payload.project_id
+    if (knownProject(projectId, pending, queryClient)) continue
     const kept = (op as { stored_link_id?: unknown }).stored_link_id
-    if ([payload.project_id, payload.question_id, op.entity_id, kept].some((id) => typeof id === 'string' && removed.has(id))) continue
-    projects.add(payload.project_id)
+    if ([projectId, payload.question_id, op.entity_id, kept].some((id) => typeof id === 'string' && removed.has(id))) continue
+    // Without the question tree, a deleted question may hold this link's question.
+    if (payload.question_id != null && waiting.some((other) => other.operation === 'DELETE_PROJECT_QUESTION' &&
+        (other.payload as { project_id?: unknown } | null)?.project_id === projectId)) return null
+    projects.add(projectId)
   }
   return projects.size
+}
+
+/** Reads the queue until this read is the one the page holds. False when the queue cannot be read. */
+async function readQueueNow(): Promise<boolean> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (await refreshProjectOperations()) return true
+    if (queueFailed) return false
+  }
+  return false
+}
+
+/** The Project as this device knows it, with its waiting changes: null when it has not read it. */
+function knownProject(
+  projectId: string,
+  pending: readonly ProjectOperation[],
+  queryClient: QueryClient,
+): ProjectDetail | ProjectSummary | null {
+  const held = queryClient.getQueryData<ProjectDetail | null>(prksQueryKeys.projects.detail(projectId)) ?? null
+  return (
+    effectiveProjectDetail(held, projectId, pending) ??
+    queryClient.getQueryData<ProjectSummary[]>(prksQueryKeys.projects.list())?.find((row) => row.id === projectId) ??
+    null
+  )
 }
 
 /**
@@ -564,10 +595,7 @@ export function effectiveProjectReferences(
   const held = (projectId: string) =>
     queryClient.getQueryData<ProjectDetail | null>(prksQueryKeys.projects.detail(projectId)) ?? null
   const known = {
-    get: (projectId: string) =>
-      effectiveProjectDetail(held(projectId), projectId, pending) ??
-      queryClient.getQueryData<ProjectSummary[]>(prksQueryKeys.projects.list())?.find((row) => row.id === projectId) ??
-      null,
+    get: (projectId: string) => knownProject(projectId, pending, queryClient),
     /* A deleted question takes what is under it when the deletion runs, not after it. */
     before: (projectId: string, op: unknown) => {
       const at = (op as ProjectOperation).sequence
