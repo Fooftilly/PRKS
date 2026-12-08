@@ -231,9 +231,15 @@ async function cachedRead<T>(
   direct: () => Promise<T | null>,
   signal?: AbortSignal,
   domain?: string,
+  /** Called when the server gave the answer. */
+  fromServer?: () => void,
 ): Promise<T | null> {
   const read = window.prksOfflineReadEntity
-  if (typeof read !== 'function') return direct()
+  if (typeof read !== 'function') {
+    const value = await direct()
+    fromServer?.()
+    return value
+  }
   const validate = (value: unknown): boolean => {
     try {
       parse(value)
@@ -244,6 +250,7 @@ async function cachedRead<T>(
   }
   const answer = await read(kind, id, path, { signal, preferCacheWhenOffline: true, validate, ...(domain ? { domain } : {}) })
   if (answer.source === 'unavailable') throw new ProjectUnavailable()
+  if (answer.source === 'server') fromServer?.()
   if (answer.value === null) {
     if (answer.source === 'server') {
       void window.prksOfflineInvalidateEntity?.(kind, id)
@@ -280,16 +287,28 @@ async function readProjects(signal?: AbortSignal): Promise<ProjectSummary[]> {
   return rows ?? []
 }
 
-function readProject(projectId: string, signal?: AbortSignal): Promise<ProjectDetail | null> {
-  return cachedRead(
+const serverDetails = new Map<string, ProjectDetail>()
+
+/** The Project as the server answered the newest read of this page; null when that read came from the cache or failed. */
+export function projectServerRead(projectId: string): ProjectDetail | null {
+  return serverDetails.get(projectId) ?? null
+}
+
+async function readProject(projectId: string, signal?: AbortSignal): Promise<ProjectDetail | null> {
+  serverDetails.delete(projectId)
+  let answered = false
+  const detail = await cachedRead(
     'project',
     projectId,
     `/api/projects/${encodeURIComponent(projectId)}`,
     parseProjectDetail,
     () => getProject(projectId, signal),
     signal,
-  PROJECTS_DOMAIN(),
+    PROJECTS_DOMAIN(),
+    () => (answered = true),
   )
+  if (detail && answered) serverDetails.set(projectId, detail)
+  return detail
 }
 
 /** The Projects that link to one record. */

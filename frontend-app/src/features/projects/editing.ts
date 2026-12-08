@@ -14,7 +14,7 @@ import type {
 import { projectDrafts, type DraftSubject, type RecoveredDraft } from './drafts'
 import type { ProjectIntents } from './intents'
 import type { ProjectDraftGuard } from './leave'
-import { projectActionMessage, projectOperations, projectWrite, type ProjectStore } from './records'
+import { projectActionMessage, projectOperations, projectServerRead, projectWrite, type ProjectStore } from './records'
 import { loadPickerCatalogs, pickerTitle, pickRecord, projectPickerItems } from './picker'
 import { linkLabel, movedOrder } from './view'
 
@@ -177,28 +177,8 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
     })
   }
 
-  /**
-   * Whether a Save of the draft reached the queue before its page went. The
-   * proof is the queued operation itself, or a copy of the record on a later
-   * revision than the draft was typed on that holds every changed value. The
-   * same values on the draft's own revision prove nothing: the draft can
-   * reverse a queued change that the server then refused.
-   */
-  function alreadySaved(draft: RecoveredDraft): boolean {
-    const project: ProjectDetail | null = current()
-    // Revisions of an earlier Library do not order against this one.
-    if (!project || draft.baseRevision === null || draft.reviewOnly) return false
-    const { kind, id } = draft.record
-    const names = Object.keys(draft.changes)
-    if (!names.length) return false
-    const readings: Record<string, string> = {}
-    for (const name of names) {
-      const reading = storedReading(kind, name, draft.changes[name])
-      if (reading === null) return false
-      readings[name] = reading
-    }
-    if (queuedSave(draft, readings)) return true
-    const record: { revision: number } | undefined =
+  function recordOf(project: ProjectDetail, { kind, id }: DraftSubject): Record<string, unknown> | undefined {
+    const record =
       kind === 'project'
         ? project.id === id
           ? project
@@ -206,8 +186,34 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
         : kind === 'link'
           ? project.links.find((link) => link.id === id)
           : project.questions.find((question) => question.id === id)
-    if (!record || record.revision <= draft.baseRevision) return false
-    return names.every((name) => (record as unknown as Record<string, unknown>)[name] === readings[name])
+    return record as Record<string, unknown> | undefined
+  }
+
+  /**
+   * Whether the draft holds nothing to save. The proof is a queued operation
+   * with its values, or the server's own answer with them while no queued
+   * operation changes them. A cached copy proves nothing on any revision: the
+   * draft can reverse a queued change that the server then refused.
+   */
+  function alreadySaved(draft: RecoveredDraft): boolean {
+    const project: ProjectDetail | null = current()
+    // Records of an earlier Library are not these records.
+    if (!project || draft.baseRevision === null || draft.reviewOnly) return false
+    const names = Object.keys(draft.changes)
+    if (!names.length) return false
+    const readings: Record<string, string> = {}
+    for (const name of names) {
+      const reading = storedReading(draft.record.kind, name, draft.changes[name])
+      if (reading === null) return false
+      readings[name] = reading
+    }
+    if (queuedSave(draft, readings)) return true
+    const answered = projectServerRead(projectId)
+    const holds = (record: Record<string, unknown> | undefined) => !!record && names.every((name) => record[name] === readings[name])
+    const read = answered ? recordOf(answered, draft.record) : undefined
+    // An answer older than the draft is not the record the draft was typed on.
+    if (!read || (read.revision as number) < draft.baseRevision) return false
+    return holds(read) && holds(recordOf(project, draft.record))
   }
   scope.run(() =>
     watch([() => drafts.recovered.value, current, () => projectOperations().value], ([recovered]) => {

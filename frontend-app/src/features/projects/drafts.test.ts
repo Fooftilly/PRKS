@@ -62,6 +62,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   delete window.prksSync
   delete window.prksConfirmDestructive
+  delete window.prksOfflineReadEntity
   delete (window as unknown as Record<string, unknown>).prksEditorRecovery
 })
 
@@ -316,8 +317,29 @@ describe('Research Project editor drafts', () => {
     expect(await stored()).toEqual([{ record: { kind: 'project', id: 'RP-1' }, changes: { purpose: 'Adorno on Beethoven' } }])
     endPage()
 
-    // Another page drained the queue: the server refused the first change, and this copy never held it.
+    // Another page drained the queue: the server refused the first change. The server is not reachable now.
     startPage()
+    window.prksOfflineReadEntity = (async () => ({ source: 'cache', value: detail(4) })) as unknown as typeof window.prksOfflineReadEntity
+    const again = await openDetail()
+    expect((await recoveredDraft(again.el)).textContent).toContain('Adorno on Beethoven')
+    expect(await stored()).toHaveLength(1)
+  })
+
+  it('keeps a reversal that only a later cached copy seems to hold', async () => {
+    const { el, queue } = await openDetail()
+    await typePurpose(el, 'Queued first')
+    submit(el, 'overview')
+    await flush()
+    await settle()
+    expect(queue.rows).toHaveLength(1)
+    await typePurpose(el, 'Adorno on Beethoven')
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    // The copy moved on for another field; the server is not reachable and holds another purpose by now.
+    startPage()
+    const cached = { ...detail(6), scope: 'Changed elsewhere' }
+    window.prksOfflineReadEntity = (async () => ({ source: 'cache', value: cached })) as unknown as typeof window.prksOfflineReadEntity
     const again = await openDetail()
     expect((await recoveredDraft(again.el)).textContent).toContain('Adorno on Beethoven')
     expect(await stored()).toHaveLength(1)
