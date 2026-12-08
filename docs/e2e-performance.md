@@ -55,7 +55,7 @@ Profiled runs never write timing or last-failed history (`policy.benchmark_modes
 
 ## Coverage map (shadow mode)
 
-`.github/workflows/e2e-coverage-map.yml` (weekly and manual) runs the full suite with `PRKS_E2E_COVERAGE_MAP_DIR` set. `tests/e2e/coverage_map.py` then records, per test, the Python lines its server ran (coverage.py) the `frontend/js/**` lines its pages ran (Chromium precise coverage; a line counts when its innermost function ran), and the `frontend-app/src/**` lines behind the parts of the Vue bundle that ran. For the last, the job builds a hidden source map of the committed bundle and refuses it unless the rebuilt bundle is byte-identical. Each shard uploads `e2e-coverage-map-N.json.gz`.
+`.github/workflows/e2e-coverage-map.yml` (weekly and manual) runs the full suite with `PRKS_E2E_COVERAGE_MAP_DIR` set. `tests/e2e/coverage_map.py` then records, per test, the Python lines its server ran (coverage.py) the `frontend/js/**` lines its pages ran (Chromium precise coverage; a line counts when its innermost function ran), and the `frontend-app/src/**` lines behind the parts of the Vue bundle and of the classic scripts built from `frontend-app/src` (such as `frontend/js/editor-recovery.js`) that ran. For the last, the job builds hidden source maps of the committed bundle and scripts and refuses them unless each rebuilt file is byte-identical. `PRKS_CLASSIC_SOURCE_MAP_DIR` makes `build-classic-script.mjs` write a script and its map there instead of to `frontend/js`. Each shard uploads `e2e-coverage-map-N.json.gz`.
 
 `python -m tests.e2e.coverage_map select MAP... --base B --head H` prints what a map-based selection would run for a diff:
 
