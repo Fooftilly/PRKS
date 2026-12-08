@@ -20,7 +20,7 @@ from backend.domain.identity.library_scope import LibraryScope, library_command,
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.objects.content_url import asset_content_url
 from backend.domain.page_labels import commands as page_labels
-from backend.domain.passages import passages
+from backend.domain.passages import passages, rules
 from backend.domain.request_outcomes import RequestKey
 from backend.storage.objects import StorageBackend, StorageObjectError
 
@@ -90,9 +90,10 @@ def pages(db: Database, ctx: RequestContext, storage: StorageBackend,
         seen = None
     if seen is None:
         raise passages.refuse(passages.SOURCE_UNREADABLE)
+    listed = sum(map(len, seen.labels)) <= rules.LISTED_LABEL_CHARS_MAX
     return {"asset_id": aid, "document_version": seen.version[1],
             "content_url": asset_content_url(aid, seen.content_sha256), "page_count": seen.page_count,
-            "page_labels": seen.labels}
+            "page_labels": seen.labels if listed else []}
 
 
 def create(db: Database, ctx: RequestContext, storage: StorageBackend, body: dict[str, Any],

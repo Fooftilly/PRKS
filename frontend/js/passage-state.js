@@ -104,9 +104,16 @@
                 const title = op.payload && op.payload.fields && op.payload.fields.title;
                 if (row && typeof title === 'string') byId.set(row.id, Object.assign({}, row, { title: title }));
             });
-        unsettled(operations, 'DELETE_PASSAGE').filter(awaitsServer)
-            .forEach(function (op) { byId.delete(op.entity_id); });
-        return Array.from(byId.values()).filter(Boolean).sort(inServerOrder);
+        const gone = new Set(unsettled(operations, 'DELETE_PASSAGE').filter(awaitsServer).map(op => op.entity_id));
+        if (!gone.size) return Array.from(byId.values()).filter(Boolean).sort(inServerOrder);
+        /* The server clears what names a deleted Passage. */
+        return Array.from(byId.values()).filter(row => row && !gone.has(row.id)).map(function (row) {
+            const by = Array.isArray(row.corrected_by) ? row.corrected_by : [];
+            const corrects = gone.has(row.corrects_passage_id);
+            if (!corrects && !by.some(id => gone.has(id))) return row;
+            return Object.assign({}, row, { corrected_by: by.filter(id => !gone.has(id)) },
+                corrects ? { corrects_passage_id: null } : {});
+        }).sort(inServerOrder);
     }
 
     function isPassageList(value) {
