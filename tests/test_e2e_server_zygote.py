@@ -262,6 +262,39 @@ class ServerZygoteTests(unittest.TestCase):
         pid = self.spawn_without_a_handle("orphaned", kill)
         self.assert_ends_without_running(pid, os.path.join(self.tmp.name, "orphaned.out"))
 
+    def test_a_child_that_ends_before_its_start_leaves_its_siblings_alone(self):
+        sibling, sibling_out, _ = self.spawn("wait", "sibling")
+        self.report(sibling_out)
+        real = os.pidfd_open
+
+        def kill_before_watch(pid, *args):
+            pidfd = real(pid, *args)
+            signal.pidfd_send_signal(pidfd, signal.SIGKILL)
+            poller = select.poll()
+            poller.register(pidfd, select.POLLIN)
+            self.assertTrue(poller.poll(30000))
+            return pidfd
+
+        with mock.patch.object(server_zygote.os, "pidfd_open", kill_before_watch):
+            ended, _, _ = self.spawn("wait", "ended")
+        self.assertEqual(ended.wait(timeout=30), -signal.SIGKILL)
+        self.assertTrue(self.client.alive())
+        self.assertIsNone(sibling.poll())
+
+    def test_a_wait_after_the_zygote_is_gone_does_not_delay_kill(self):
+        proc, out, _ = self.spawn("wait", "stopped")
+        self.report(out)
+        os.kill(proc.pid, signal.SIGSTOP)
+        self.client.close()
+        waiter = threading.Thread(target=lambda: proc.wait(timeout=5))
+        waiter.start()
+        time.sleep(0.3)
+        started = time.monotonic()
+        proc.kill()
+        self.assertLess(time.monotonic() - started, 1.0)
+        waiter.join(10)
+        self.assertFalse(waiter.is_alive())
+
     def test_closing_the_zygote_terminates_live_children(self):
         proc, out, _ = self.spawn("wait", "orphan")
         self.report(out)

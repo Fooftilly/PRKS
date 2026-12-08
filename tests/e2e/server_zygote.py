@@ -142,9 +142,13 @@ def serve() -> None:
     def close_gate(spawn_id: int, start: bool) -> None:
         gate = gates.pop(spawn_id, None)
         if gate is not None:
-            if start:
-                os.write(gate, b"s")
-            os.close(gate)
+            try:
+                if start:
+                    os.write(gate, b"s")
+            except BrokenPipeError:
+                pass  # The child ended before its start; reap() reports it.
+            finally:
+                os.close(gate)
 
     def reap() -> None:
         for spawn_id, pid in list(watched.items()):
@@ -252,9 +256,14 @@ class ZygoteProcess:
         with self._lock:
             if self._pidfd < 0:
                 return True
+            # A copy, so the wait does not hold the lock that kill() needs.
+            pidfd = os.dup(self._pidfd)
+        try:
             poller = select.poll()
-            poller.register(self._pidfd, select.POLLIN)
+            poller.register(pidfd, select.POLLIN)
             return bool(poller.poll(None if timeout is None else timeout * 1000))
+        finally:
+            os.close(pidfd)
 
     @property
     def returncode(self) -> int | None:
