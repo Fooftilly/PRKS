@@ -21,6 +21,8 @@ COORDINATE_MAX = 1_000_000.0
 DETAIL_BYTES_MAX = 4000
 # One Asset's Passages stay one bounded read.
 PASSAGES_PER_ASSET_MAX = 5000
+# A read lists the labels of a file's pages only up to this many characters.
+LISTED_LABEL_CHARS_MAX = 1_000_000
 
 # How the quote text was obtained. A method owns the keys of `capture_detail`.
 CAPTURE_DETAIL_KEYS: dict[str, tuple[str, ...]] = {
@@ -98,8 +100,9 @@ def _rect(raw: Any) -> list[float]:
         raise PassageError("invalid_geometry", "A rectangle is four numbers.")
     out: list[float] = []
     for value in raw:
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) \
-                or abs(value) > COORDINATE_MAX:
+        # isfinite raises for an int past the float range, so the bound is checked first.
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or abs(value) > COORDINATE_MAX \
+                or not math.isfinite(value):
             raise PassageError("invalid_geometry", "A rectangle is four numbers.")
         out.append(round(float(value), 3))
     if out[0] >= out[2] or out[1] >= out[3]:

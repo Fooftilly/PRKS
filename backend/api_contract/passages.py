@@ -75,7 +75,9 @@ class AssetPages(BaseModel):
     document_version: str = Field(..., description="Names the document the file holds now; a capture sends it "
                                                    "back as `base_document_version`.")
     page_count: int = Field(..., ge=1)
-    page_labels: list[str] = Field(..., description="The label each page shows now, by page index.")
+    page_labels: list[str] = Field(..., description="The label each page shows now, by page index. Empty when "
+                                                     "the labels together are longer than 1,000,000 characters; "
+                                                     "a capture still stores the labels of its pages.")
 
 
 class PassageCreateRequest(BaseModel):
