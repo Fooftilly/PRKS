@@ -34,12 +34,22 @@ from backend.domain.entity_ids import generate
 from backend.domain.identity import sessions
 from backend.domain.identity.authorization import AccessRefused, Refusal
 from backend.domain.identity.request_context import RequestContext
+from backend.domain.projects import rules as project_rules
 from backend.domain.research import argument_rules
 from backend.sync import protocol
 from backend.sync.families import FamilyHandler
 from tests import acting_context as facade_context
 from tests.pg.facade_context import Actor
-from tests.pg.sync_ledger_cases import BY_OPERATION, Builder, Envelope, World, position_target, source
+from tests.pg.sync_ledger_cases import (
+    BY_OPERATION,
+    Builder,
+    Envelope,
+    World,
+    link_payload,
+    position_target,
+    question_payload,
+    source,
+)
 from tests.pg.test_sync_ledger import LedgerTestCase
 
 Path = tuple[Union[str, int], ...]
@@ -53,7 +63,7 @@ _NOT_LIBRARY_IDS: dict[str, frozenset[str]] = {
     "CREATE_PDF_ANNOTATION": frozenset({"payload.annotation_id", "payload.annotation.id"}),
 }
 # What an id names depends on its item's ``type``, from this vocabulary.
-_TYPED = {"payload.targets[].id": argument_rules.TARGET_TYPES}
+_TYPED = {"payload.targets[].id": argument_rules.TARGET_TYPES, "payload.target.id": project_rules.TARGET_TYPES}
 # A PDF annotation's ``annotation.id`` MUST equal ``annotation_id``: the second moves with the first.
 _FOLLOWS = {"payload.annotation.id": "payload.annotation_id"}
 
@@ -213,6 +223,39 @@ def _correct_from_annotation(w: World) -> Envelope:
     return w.passage_op(asset_id, document, annotation_id=annotation_id, corrects_passage_id=earlier["entity_id"])
 
 
+def _create_subquestion(w: World) -> Envelope:
+    project_id, parent_id = w.question()
+    return w.op("CREATE_PROJECT_QUESTION", generate("RQ"), question_payload(project_id, parent_id))
+
+
+def _reparent_question(w: World) -> Envelope:
+    project_id, question_id = w.question()
+    _, parent_id = w.question(project_id)
+    return w.op("SET_PROJECT_QUESTION_FIELDS", question_id,
+                {"project_id": project_id, "fields": {"parent_question_id": parent_id}}, 0)
+
+
+def _move_question_after(w: World) -> Envelope:
+    project_id, first = w.question()
+    w.question(project_id)
+    _, third = w.question(project_id)
+    return w.op("MOVE_PROJECT_QUESTION", third, {"project_id": project_id, "after_question_id": first,
+                                                 "kind": None})
+
+
+def _link_to(kind: str) -> Builder:
+    def build(w: World) -> Envelope:
+        project_id, question_id = w.question()
+        targets = {"work": w.work, "person": w.person, "concept": w.concept, "position": w.position,
+                   "argument": w.argument, "question": lambda: w.question()[1]}
+        payload = link_payload(project_id, targets[kind](), question_id)
+        payload["target"]["type"] = kind
+        return w.op("CREATE_PROJECT_LINK", generate("RL"), payload)
+
+    build.__name__ = "_link_to_" + kind
+    return build
+
+
 # The envelopes the sweep sends for an operation; the ledger case's change by default.
 BUILDERS: dict[str, tuple[Builder, ...]] = {
     "CREATE_PASSAGE": (_correct_from_annotation,),
@@ -223,6 +266,10 @@ BUILDERS: dict[str, tuple[Builder, ...]] = {
     "SET_PERSON_GROUP_FIELD": (BY_OPERATION["SET_PERSON_GROUP_FIELD"].change, _move_group),
     "CREATE_ARGUMENT": (_create_argument, _create_rebuttal),
     "SET_ARGUMENT_TARGETS": (BY_OPERATION["SET_ARGUMENT_TARGETS"].change, _retarget_as_rebuttal),
+    "CREATE_PROJECT_QUESTION": (_create_subquestion,),
+    "SET_PROJECT_QUESTION_FIELDS": (BY_OPERATION["SET_PROJECT_QUESTION_FIELDS"].change, _reparent_question),
+    "MOVE_PROJECT_QUESTION": (_move_question_after,),
+    "CREATE_PROJECT_LINK": tuple(_link_to(kind) for kind in project_rules.TARGET_TYPES),
 }
 
 FORBIDDEN = "FORBIDDEN"
@@ -305,6 +352,23 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
                              "payload.targets[].id(position)": (404, "POSITION_NOT_FOUND"),
                              "payload.targets[].id(argument)": (404, "TARGET_NOT_FOUND")},
     "DELETE_ARGUMENT": {"entity_id": _UNCHANGED},
+    "CREATE_PROJECT": {"entity_id": FORBIDDEN},
+    "SET_PROJECT_FIELDS": {"entity_id": (404, "ENTITY_NOT_FOUND")},
+    "DELETE_PROJECT": {"entity_id": _UNCHANGED},
+    "CREATE_PROJECT_QUESTION": {"entity_id": FORBIDDEN, "payload.project_id": (404, "PROJECT_NOT_FOUND"),
+                                "payload.parent_question_id": (400, "PARENT_NOT_FOUND")},
+    "SET_PROJECT_QUESTION_FIELDS": {"entity_id": (404, "ENTITY_NOT_FOUND"),
+                                    "payload.project_id": (404, "ENTITY_NOT_FOUND"),
+                                    "payload.fields.parent_question_id": (400, "PARENT_NOT_FOUND")},
+    "MOVE_PROJECT_QUESTION": {"entity_id": (404, "ENTITY_NOT_FOUND"), "payload.project_id": (404, "ENTITY_NOT_FOUND"),
+                              "payload.after_question_id": (409, "ORDER_CHANGED")},
+    "DELETE_PROJECT_QUESTION": {"entity_id": _UNCHANGED, "payload.project_id": _UNCHANGED},
+    "CREATE_PROJECT_LINK": {"entity_id": FORBIDDEN, "payload.project_id": (404, "PROJECT_NOT_FOUND"),
+                            "payload.question_id": (404, "QUESTION_NOT_FOUND"),
+                            **{f"payload.target.id({kind})": (404, "TARGET_NOT_FOUND")
+                               for kind in project_rules.TARGET_TYPES}},
+    "SET_PROJECT_LINK_FIELDS": {"entity_id": (404, "ENTITY_NOT_FOUND"), "payload.project_id": (404, "ENTITY_NOT_FOUND")},
+    "DELETE_PROJECT_LINK": {"entity_id": _UNCHANGED, "payload.project_id": _UNCHANGED},
 }
 
 

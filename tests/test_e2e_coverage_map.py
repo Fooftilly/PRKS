@@ -388,6 +388,24 @@ class SelectForDiffTests(unittest.TestCase):
         self.assertEqual(result["mode"], "full")
         self.assertEqual(result["files"]["frontend/sw.js"]["rule"], "full")
 
+    def test_an_island_source_change_with_its_rebuilt_script_selects_from_the_map(self):
+        island, script = "frontend-app/src/lifecycle/note-save.ts", "frontend/js/note-save.js"
+        (self.repo / island).parent.mkdir(parents=True)
+        (self.repo / island).write_text("export const a = 1\n\nexport const b = 2\n")
+        (self.repo / script).parent.mkdir(parents=True)
+        (self.repo / script).write_text("var a = 1;\nvar b = 2;\n")
+        self._commit()
+        self.base = _git(self.repo, "rev-parse", "HEAD")
+        overrides = {"commit": self.base, "files": {island: [[1, 1, 0], [3, 3, 1]], script: [[1, 1, 0], [2, 2, 1]]},
+                     "code_lines": {island: [[1, 1], [3, 3]]}}
+        (self.repo / island).write_text("export const a = 1\n\nexport const b = 3\n")
+        (self.repo / script).write_text("var a = 1;\nvar b = 3;\n")
+        self._commit()
+        result = self._select(**overrides)
+        self.assertEqual(result["mode"], "subset")
+        self.assertEqual(result["selected"], [self.IDS[1]])
+        self.assertEqual(result["files"][island], {"rule": "coverage-map", "tests": 1})
+
     def test_a_vue_source_the_map_never_saw_runs_the_full_suite(self):
         overrides = self._vue_repo()
         (self.repo / "frontend-app" / "src" / "types.ts").write_text("export type X = 1\n")
@@ -482,6 +500,29 @@ class SourceMapTests(unittest.TestCase):
             built = cm.build_map([records], commit="a" * 40, bundle=bundle)
         self.assertEqual(built["code_lines"], {VUE: [[2, 2], [6, 6], [9, 9]]})
         self.assertNotIn("code_lines", cm.build_map([], commit="a" * 40))
+
+    def test_classic_script_maps_are_keyed_by_their_served_script(self):
+        island = "frontend-app/src/lifecycle/note-save.ts"
+        with tempfile.TemporaryDirectory() as raw:
+            folder = Path(raw)
+            # Built outside the repository, so the sources are absolute.
+            source_map = {"version": 3, "sources": [str(cm.REPO / island)], "mappings": "AAAA;AACA"}
+            (folder / "note-save.js.map").write_text(json.dumps(source_map))
+            (folder / "not-shipped.js.map").write_text(json.dumps(source_map))
+            maps = cm.load_classic_maps(folder)
+        self.assertEqual(list(maps), ["frontend/js/note-save.js"])
+        self.assertEqual(maps["frontend/js/note-save.js"].code_lines, {island: {1, 2}})
+        self.assertEqual(maps["frontend/js/note-save.js"].lines([(0, 1, 1)]), {island: {1}})
+
+    def test_the_map_merges_code_lines_of_the_bundle_and_the_classic_scripts(self):
+        island = "frontend-app/src/lifecycle/note-save.ts"
+        with tempfile.TemporaryDirectory() as raw:
+            bundle = self._bundle(Path(raw))
+            classic = cm.BundleMap({"sources": [str(cm.REPO / island)], "mappings": "AAEA"}, Path(raw), [0])
+            built = cm.build_map([], commit="a" * 40, bundle=bundle, classic=[classic])
+            alone = cm.build_map([], commit="a" * 40, classic=[classic])
+        self.assertEqual(built["code_lines"], {VUE: [[2, 2], [6, 6], [9, 9]], island: [[3, 3]]})
+        self.assertEqual(alone["code_lines"], {island: [[3, 3]]})
 
     def test_a_line_without_code_stands_for_its_code_neighbours(self):
         self.assertEqual(cm.with_code_neighbours({4}, [[2, 2], [6, 6], [9, 9]]), {2, 6})

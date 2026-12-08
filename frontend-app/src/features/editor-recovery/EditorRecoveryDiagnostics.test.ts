@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DiagnosticsDraft, RecoveryDiagnostics, RecoveryInventory } from '../../lifecycle/editor-recovery/diagnostics'
 import { activatePerformanceDiagnostics, resetPerformanceDiagnosticsActivationForTests } from '../performance-diagnostics/activation'
 import EditorRecoveryDiagnostics from './EditorRecoveryDiagnostics.vue'
-import { downloadName } from './diagnostics-labels'
+import { downloadName, entityHref, entityText, kindText } from './diagnostics-labels'
 
 function draft(over: Partial<DiagnosticsDraft> = {}): DiagnosticsDraft {
   const draftId = over.draftId ?? 'd-1'
@@ -271,5 +271,12 @@ describe('EditorRecoveryDiagnostics', () => {
   it('names downloads safely', () => {
     expect(downloadName('work-research-note', '../w/1?x', Date.UTC(2026, 9, 2, 14, 5))).toBe('prks-recovered-research-notes-w1x-202610021405.txt')
     expect(downloadName(null, null, Number.NaN)).toBe('prks-recovered-editor-draft-unknown-undated.txt')
+  })
+
+  it('names a Research Project draft and links its Project', () => {
+    expect(kindText('project-record', 'project')).toBe('Research Project draft')
+    expect(entityText('project', 'RP-1')).toBe('Research Project RP-1')
+    expect(entityHref('project', 'RP-1')).toBe('#/projects/RP-1')
+    expect(downloadName('project-record', 'RP-1', Number.NaN)).toBe('prks-recovered-research-project-RP-1-undated.txt')
   })
 })

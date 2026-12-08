@@ -83,7 +83,22 @@
     "deletePerson": "Delete person \"{{name}}\"",
     "deletePersonUnnamed": "Delete a person",
     "deleteGroup": "Delete group \"{{name}}\"",
-    "deleteGroupUnnamed": "Delete a group"
+    "deleteGroupUnnamed": "Delete a group",
+    "createProject": "Create Research Project \"{{name}}\"",
+    "editProject": "Edit Research Project: {{fields}}",
+    "deleteProject": "Delete Research Project \"{{name}}\"",
+    "deleteProjectUnnamed": "Delete a Research Project",
+    "createProjectQuestion": "Add question \"{{name}}\"",
+    "createOpenProblem": "Add open problem \"{{name}}\"",
+    "editProjectQuestion": "Edit a question: {{fields}}",
+    "moveProjectQuestion": "Move a question",
+    "deleteProjectQuestion": "Delete question \"{{name}}\"",
+    "deleteProjectQuestionUnnamed": "Delete a question",
+    "createProjectLink": "Link \"{{name}}\"",
+    "createProjectLinkUnnamed": "Link a record",
+    "editProjectLink": "Edit a link: {{fields}}",
+    "deleteProjectLink": "Remove link to \"{{name}}\"",
+    "deleteProjectLinkUnnamed": "Remove a link"
   },
   "refusal": {
     "nameTaken": "Something else already has that name.",
@@ -143,7 +158,20 @@
     "relationshipPresent": "The server already has this relationship.",
     "relationshipAbsent": "The server does not have this relationship.",
     "serverPreview": "Server currently has \"{{value}}\" ({{size}} KB).",
-    "serverValue": "Server currently has \"{{value}}\"."
+    "serverValue": "Server currently has \"{{value}}\".",
+    "project": {
+      "gone": "It no longer exists on the server.",
+      "projectNotFound": "The Research Project no longer exists on the server.",
+      "questionNotFound": "The question no longer exists on the server.",
+      "parentNotFound": "The parent question no longer exists on the server.",
+      "targetNotFound": "The linked record no longer exists on the server.",
+      "duplicateLink": "The Research Project already has that link with another note.",
+      "orderChanged": "The questions changed in another place, so the move does not apply.",
+      "tooManyQuestions": "The Research Project has the maximum number of questions.",
+      "tooManyLinks": "The Research Project has the maximum number of links.",
+      "changed": "It changed in another place.",
+      "fieldsChanged": "Changed in another place: {{fields}}."
+    }
   },
   "copyText": "Copy text",
   "copyRetry": "Could not copy; retry",

@@ -91,7 +91,8 @@ class RestoreTestCase(BackupTestCase):
         self.assertEqual(self.advisory_locks(), 0)
 
     def advisory_locks(self) -> int:
-        return int(self.sql("SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory'")[0]["n"])
+        return int(self.sql("SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory'"
+                            " AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())")[0]["n"])
 
     def recover(self) -> restore.Recovered:
         with maintenance_connection(self.conninfo) as conn:
@@ -335,7 +336,8 @@ class RefusalTests(RestoreTestCase):
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
                 if self.sql("SELECT count(*) AS n FROM pg_locks WHERE NOT granted "
-                            "AND locktype IN ('transactionid', 'tuple')")[0]["n"]:
+                            "AND locktype IN ('transactionid', 'tuple')"
+                            " AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())")[0]["n"]:
                     waited.append(True)
                     break
                 time.sleep(0.01)

@@ -377,6 +377,17 @@ async function run() {
         assertEq('lists are not part of an entity-kind sweep', await store.getList('concepts:index'), null);
     }
 
+    /* ---- deleteEntitiesByKind: leaves the rows it is told to keep ---- */
+    {
+        const idb = createFakeIndexedDBFactory();
+        const store = mod.createPrksOfflineStore(withIdb({ indexedDB: idb, idbKeyRange: FakeIDBKeyRange  }));
+        await store.putEntity('concept', 'C-1', { id: 'C-1', name: 'Alpha' }, '');
+        await store.putEntity('concept', 'C-2', { id: 'C-2', name: 'Beta' }, '');
+        assertEq('a sweep with a kept row resolves true', await store.deleteEntitiesByKind('concept', 'sweep-1', null, ['C-2']), true);
+        assertEq('the row not named is removed', await store.getEntity('concept', 'C-1'), null);
+        assertEq('the kept row stays', (await store.getEntity('concept', 'C-2')).value, { id: 'C-2', name: 'Beta' });
+    }
+
     /* ---- deleteEntitiesByKind: an empty kind is a completed sweep, not a failure ---- */
     {
         const idb = createFakeIndexedDBFactory();

@@ -1,6 +1,6 @@
 /**
  * Lucide icon helpers for PRKS (vanilla JS + UMD lucide.createIcons).
- * Use prksIcon() in HTML strings; call prksRefreshIcons(root) after dynamic innerHTML.
+ * Use prksIcon() in HTML strings; call prksRefreshIcons() after dynamic innerHTML.
  */
 (function (global) {
     'use strict';
@@ -167,19 +167,17 @@
         return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.outerHTML); // i18n-exempt: data URI
     }
 
-    /**
-     * Replace data-lucide placeholders with SVG under root (or whole document).
-     * @param {Element|Document|undefined} root
-     */
-    function prksRefreshIcons(root) {
+    /** Replace every data-lucide placeholder in the document with an SVG. */
+    function prksRefreshIcons() {
         const lucide = global.lucide;
         if (!lucide || typeof lucide.createIcons !== 'function') return;
-        const nodes = [];
-        if (root && root.nodeType === 1) {
-            nodes.push(root);
-        } else if (root && root.nodeType === 9) {
-            nodes.push(root.documentElement || root.body);
-        }
+        // Lucide redraws every icon under its root, so give it each
+        // placeholder's parent, not the document.
+        const parents = new Set();
+        document.querySelectorAll('[data-lucide]:not(svg)').forEach(function (el) {
+            if (el.parentNode) parents.add(el.parentNode);
+        });
+        if (!parents.size) return;
         const attrs = {
             'stroke-width': 2,
             'aria-hidden': 'true',
@@ -188,7 +186,6 @@
          * setAttribute, and the CSP refuses a style attribute set that way.
          * A style the app gave the placeholder through CSSOM (a folder's
          * colour, say) is carried across through CSSOM instead. */
-        // Lucide scans its root (the document), not `nodes`, so look there.
         const carried = [];
         document.querySelectorAll('[data-lucide][style]').forEach(function (el) {
             el.setAttribute('data-prks-icon-style', String(carried.length));
@@ -196,11 +193,9 @@
             el.removeAttribute('style');
         });
         try {
-            if (nodes.length) {
-                lucide.createIcons({ nodes, attrs });
-            } else {
-                lucide.createIcons({ attrs });
-            }
+            parents.forEach(function (root) {
+                if (root.isConnected) lucide.createIcons({ root, attrs });
+            });
         } finally {
             if (carried.length) {
                 document.querySelectorAll('[data-prks-icon-style]').forEach(function (el) {

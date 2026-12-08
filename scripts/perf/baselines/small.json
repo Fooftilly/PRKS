@@ -1,0 +1,501 @@
+{
+ "accepted": "2026-12-08",
+ "configuration": {
+  "browser": true,
+  "cache": "warm server process after restart; first call of each scenario dropped",
+  "job_repetitions": 3,
+  "repetitions": 7,
+  "startups": 3,
+  "warmup": 1
+ },
+ "fixture": {
+  "concepts": 50,
+  "folders": 25,
+  "imported": 8,
+  "notes": 7,
+  "pdf_works": 22,
+  "persons": 20,
+  "projects": 3,
+  "tags": 30,
+  "tier": "small",
+  "works": 150
+ },
+ "identity": {
+  "dependencies": {
+   "requirements-dev.txt": "47403f6974b80550",
+   "requirements.txt": "d16c0806a826663b"
+  },
+  "python": "3.14.10",
+  "runner": {
+   "ci": true,
+   "cores": 4,
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "image": "ubuntu26",
+   "image_version": "20261129.15.1",
+   "os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43"
+  },
+  "sha": "3b2454d4ffa2fc96950f39e358179e72f9d1fec9"
+ },
+ "metrics": {
+  "small:api:folder_detail:db_ms": {
+   "mad": 0.013,
+   "median": 0.412,
+   "n": 7
+  },
+  "small:api:folder_detail:ms": {
+   "mad": 0.156,
+   "median": 14.218,
+   "n": 7
+  },
+  "small:api:folder_detail:sql_calls": {
+   "mad": 0.0,
+   "median": 23.0,
+   "n": 7
+  },
+  "small:api:folders_tree:db_ms": {
+   "mad": 0.003,
+   "median": 0.325,
+   "n": 7
+  },
+  "small:api:folders_tree:ms": {
+   "mad": 0.084,
+   "median": 6.769,
+   "n": 7
+  },
+  "small:api:folders_tree:sql_calls": {
+   "mad": 0.0,
+   "median": 18.0,
+   "n": 7
+  },
+  "small:api:project_detail:db_ms": {
+   "mad": 0.005,
+   "median": 0.249,
+   "n": 7
+  },
+  "small:api:project_detail:ms": {
+   "mad": 0.172,
+   "median": 8.56,
+   "n": 7
+  },
+  "small:api:project_detail:sql_calls": {
+   "mad": 0.0,
+   "median": 20.0,
+   "n": 7
+  },
+  "small:api:projects:db_ms": {
+   "mad": 0.007,
+   "median": 0.154,
+   "n": 7
+  },
+  "small:api:projects:ms": {
+   "mad": 0.141,
+   "median": 6.19,
+   "n": 7
+  },
+  "small:api:projects:sql_calls": {
+   "mad": 0.0,
+   "median": 18.0,
+   "n": 7
+  },
+  "small:api:recent:db_ms": {
+   "mad": 0.002,
+   "median": 0.105,
+   "n": 7
+  },
+  "small:api:recent:ms": {
+   "mad": 0.313,
+   "median": 15.574,
+   "n": 7
+  },
+  "small:api:recent:sql_calls": {
+   "mad": 0.0,
+   "median": 18.0,
+   "n": 7
+  },
+  "small:api:research_graph:db_ms": {
+   "mad": 0.022,
+   "median": 0.289,
+   "n": 7
+  },
+  "small:api:research_graph:ms": {
+   "mad": 0.343,
+   "median": 9.572,
+   "n": 7
+  },
+  "small:api:research_graph:sql_calls": {
+   "mad": 0.0,
+   "median": 27.0,
+   "n": 7
+  },
+  "small:api:search_any:db_ms": {
+   "mad": 0.063,
+   "median": 1.733,
+   "n": 7
+  },
+  "small:api:search_any:ms": {
+   "mad": 0.721,
+   "median": 12.107,
+   "n": 7
+  },
+  "small:api:search_any:sql_calls": {
+   "mad": 0.0,
+   "median": 23.0,
+   "n": 7
+  },
+  "small:api:search_author:db_ms": {
+   "mad": 0.01,
+   "median": 0.703,
+   "n": 7
+  },
+  "small:api:search_author:ms": {
+   "mad": 0.116,
+   "median": 8.001,
+   "n": 7
+  },
+  "small:api:search_author:sql_calls": {
+   "mad": 0.0,
+   "median": 21.0,
+   "n": 7
+  },
+  "small:api:search_keyword:db_ms": {
+   "mad": 0.036,
+   "median": 0.581,
+   "n": 7
+  },
+  "small:api:search_keyword:ms": {
+   "mad": 0.244,
+   "median": 14.426,
+   "n": 7
+  },
+  "small:api:search_keyword:sql_calls": {
+   "mad": 0.0,
+   "median": 20.0,
+   "n": 7
+  },
+  "small:api:tags:db_ms": {
+   "mad": 0.004,
+   "median": 0.138,
+   "n": 7
+  },
+  "small:api:tags:ms": {
+   "mad": 0.123,
+   "median": 6.491,
+   "n": 7
+  },
+  "small:api:tags:sql_calls": {
+   "mad": 0.0,
+   "median": 19.0,
+   "n": 7
+  },
+  "small:api:work_detail:db_ms": {
+   "mad": 0.016,
+   "median": 0.636,
+   "n": 7
+  },
+  "small:api:work_detail:ms": {
+   "mad": 0.972,
+   "median": 14.271,
+   "n": 7
+  },
+  "small:api:work_detail:sql_calls": {
+   "mad": 0.0,
+   "median": 30.0,
+   "n": 7
+  },
+  "small:api:works_browse:db_ms": {
+   "mad": 0.043,
+   "median": 2.393,
+   "n": 7
+  },
+  "small:api:works_browse:ms": {
+   "mad": 0.28,
+   "median": 16.759,
+   "n": 7
+  },
+  "small:api:works_browse:sql_calls": {
+   "mad": 0.0,
+   "median": 19.0,
+   "n": 7
+  },
+  "small:api:works_catalog:db_ms": {
+   "mad": 0.033,
+   "median": 1.355,
+   "n": 7
+  },
+  "small:api:works_catalog:ms": {
+   "mad": 0.438,
+   "median": 16.609,
+   "n": 7
+  },
+  "small:api:works_catalog:sql_calls": {
+   "mad": 0.0,
+   "median": 19.0,
+   "n": 7
+  },
+  "small:browser:js_heap_growth:mb": {
+   "mad": 0.0,
+   "median": 11.175,
+   "n": 1
+  },
+  "small:browser:largeFolderCollection:ms": {
+   "mad": 6.5,
+   "median": 132.3,
+   "n": 5
+  },
+  "small:browser:pdfClose:ms": {
+   "mad": 0.9,
+   "median": 61.2,
+   "n": 3
+  },
+  "small:browser:pdfColdReopenAfterFolders:ms": {
+   "mad": 2.6,
+   "median": 503.3,
+   "n": 3
+  },
+  "small:browser:pdfOpenCold:ms": {
+   "mad": 0.0,
+   "median": 729.6,
+   "n": 1
+  },
+  "small:browser:pdfWarmResume:ms": {
+   "mad": 1.9,
+   "median": 30.9,
+   "n": 5
+  },
+  "small:browser:researchGraphMount:ms": {
+   "mad": 4.5,
+   "median": 129.8,
+   "n": 5
+  },
+  "small:browser:researchNotesMount:ms": {
+   "mad": 0.6,
+   "median": 550.3,
+   "n": 3
+  },
+  "small:browser:routeConcepts:ms": {
+   "mad": 1.0,
+   "median": 42.5,
+   "n": 5
+  },
+  "small:browser:routeFolderDetail:ms": {
+   "mad": 3.8,
+   "median": 89.8,
+   "n": 5
+  },
+  "small:browser:routeFolderLibrary:ms": {
+   "mad": 12.5,
+   "median": 72.6,
+   "n": 5
+  },
+  "small:browser:routeGraphChrome:ms": {
+   "mad": 0.5,
+   "median": 22.6,
+   "n": 5
+  },
+  "small:browser:routePeople:ms": {
+   "mad": 0.2,
+   "median": 33.9,
+   "n": 5
+  },
+  "small:browser:routeProgress:ms": {
+   "mad": 14.4,
+   "median": 99.8,
+   "n": 5
+  },
+  "small:browser:routeRecent:ms": {
+   "mad": 2.1,
+   "median": 30.2,
+   "n": 5
+  },
+  "small:browser:searchBatch:ms": {
+   "mad": 9.7,
+   "median": 101.0,
+   "n": 5
+  },
+  "small:browser:secondaryNavWhileSplit:ms": {
+   "mad": 1.0,
+   "median": 60.0,
+   "n": 3
+  },
+  "small:browser:splitOpen:ms": {
+   "mad": 0.0,
+   "median": 142.4,
+   "n": 1
+  },
+  "small:browser:tabSwitch:ms": {
+   "mad": 2.2,
+   "median": 47.7,
+   "n": 6
+  },
+  "small:browser:workAToB:ms": {
+   "mad": 4.8,
+   "median": 499.25,
+   "n": 6
+  },
+  "small:calibration:cpu:ms": {
+   "mad": 1.731,
+   "median": 73.961,
+   "n": 5
+  },
+  "small:calibration:sql:ms": {
+   "mad": 2.997,
+   "median": 256.919,
+   "n": 5
+  },
+  "small:jobs:backup:ms": {
+   "mad": 0.217,
+   "median": 777.7,
+   "n": 3
+  },
+  "small:jobs:backup_download:ms": {
+   "mad": 0.444,
+   "median": 11.533,
+   "n": 3
+  },
+  "small:jobs:backup_size:kb": {
+   "mad": 0.0,
+   "median": 381.806,
+   "n": 3
+  },
+  "small:jobs:restore:ms": {
+   "mad": 50.553,
+   "median": 823.34,
+   "n": 3
+  },
+  "small:jobs:restore_backlog:ms": {
+   "mad": 0.696,
+   "median": 15676.605,
+   "n": 3
+  },
+  "small:jobs:restore_stage:ms": {
+   "mad": 0.974,
+   "median": 72.589,
+   "n": 3
+  },
+  "small:jobs:seed_backlog:ms": {
+   "mad": 0.0,
+   "median": 2062.137,
+   "n": 1
+  },
+  "small:memory:server_rss_after_api:mb": {
+   "mad": 0.0,
+   "median": 76.219,
+   "n": 1
+  },
+  "small:memory:server_rss_growth:mb": {
+   "mad": 0.0,
+   "median": 0.0,
+   "n": 1
+  },
+  "small:memory:server_rss_peak:mb": {
+   "mad": 0.0,
+   "median": 181.359,
+   "n": 1
+  },
+  "small:memory:server_rss_start:mb": {
+   "mad": 0.0,
+   "median": 73.594,
+   "n": 1
+  },
+  "small:notes:autosave:db_ms": {
+   "mad": 0.033,
+   "median": 1.882,
+   "n": 7
+  },
+  "small:notes:autosave:ms": {
+   "mad": 2.089,
+   "median": 24.986,
+   "n": 7
+  },
+  "small:notes:autosave:sql_calls": {
+   "mad": 1.0,
+   "median": 95.0,
+   "n": 7
+  },
+  "small:offline:drain_10_ops:db_ms": {
+   "mad": 0.043,
+   "median": 7.148,
+   "n": 7
+  },
+  "small:offline:drain_10_ops:ms": {
+   "mad": 3.475,
+   "median": 114.315,
+   "n": 7
+  },
+  "small:offline:drain_10_ops:sql_calls": {
+   "mad": 0.0,
+   "median": 400.0,
+   "n": 7
+  },
+  "small:pdf:annotations:db_ms": {
+   "mad": 0.007,
+   "median": 0.215,
+   "n": 7
+  },
+  "small:pdf:annotations:ms": {
+   "mad": 0.141,
+   "median": 7.152,
+   "n": 7
+  },
+  "small:pdf:annotations:sql_calls": {
+   "mad": 0.0,
+   "median": 23.0,
+   "n": 7
+  },
+  "small:pdf:content:db_ms": {
+   "mad": 0.004,
+   "median": 0.1,
+   "n": 7
+  },
+  "small:pdf:content:ms": {
+   "mad": 0.074,
+   "median": 6.399,
+   "n": 7
+  },
+  "small:pdf:content:sql_calls": {
+   "mad": 0.0,
+   "median": 18.0,
+   "n": 7
+  },
+  "small:pdf:page_labels:db_ms": {
+   "mad": 0.008,
+   "median": 0.184,
+   "n": 7
+  },
+  "small:pdf:page_labels:ms": {
+   "mad": 0.173,
+   "median": 7.548,
+   "n": 7
+  },
+  "small:pdf:page_labels:sql_calls": {
+   "mad": 0.0,
+   "median": 22.0,
+   "n": 7
+  },
+  "small:pdf:range:db_ms": {
+   "mad": 0.002,
+   "median": 0.097,
+   "n": 7
+  },
+  "small:pdf:range:ms": {
+   "mad": 0.086,
+   "median": 5.845,
+   "n": 7
+  },
+  "small:pdf:range:sql_calls": {
+   "mad": 0.0,
+   "median": 18.0,
+   "n": 7
+  },
+  "small:startup:ready:ms": {
+   "mad": 1.756,
+   "median": 651.116,
+   "n": 3
+  }
+ },
+ "note": "PROVISIONAL: one CI run (47976137775, AMD EPYC 9V74) at 3836112, after ANALYZE was added. Refresh from 3 master runs of one runner class.",
+ "runs": [
+  "3b2454d4ffa2"
+ ],
+ "schema": "prks-perf-baseline/v1"
+}

@@ -223,6 +223,20 @@ register("SET_ARGUMENT_FIELD", entity_type="argument")
 register("SET_ARGUMENT_SOURCES", entity_type="argument")
 register("SET_ARGUMENT_TARGETS", entity_type="argument")
 register("DELETE_ARGUMENT", entity_type="argument")
+# Research Projects. A Project, a question and a link are each ONE aggregate on
+# the revision its detail carries: one Save of a form is one judgement. A move
+# names the question it goes after and needs no base. A question or link
+# operation names its Project in the payload.
+register("CREATE_PROJECT", entity_type="project")
+register("SET_PROJECT_FIELDS", entity_type="project")
+register("DELETE_PROJECT", entity_type="project")
+register("CREATE_PROJECT_QUESTION", entity_type="project-question")
+register("SET_PROJECT_QUESTION_FIELDS", entity_type="project-question")
+register("MOVE_PROJECT_QUESTION", entity_type="project-question")
+register("DELETE_PROJECT_QUESTION", entity_type="project-question")
+register("CREATE_PROJECT_LINK", entity_type="project-link")
+register("SET_PROJECT_LINK_FIELDS", entity_type="project-link")
+register("DELETE_PROJECT_LINK", entity_type="project-link")
 # Work notes. Each whole body is one aggregate and the two columns deliberately
 # do not share a revision: Research Notes run semantic markup processing;
 # Private Notes never do.

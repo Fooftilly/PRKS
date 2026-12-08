@@ -588,10 +588,10 @@ class ResearchJourneyFailureTests(_JourneyPage):
         page.evaluate("() => 0")
         require(held, "the PDF save was never held")
         cached_at = o._cached_entity(page, "work", work_id)["cachedAt"]
-        page.unroute(_PDF_WRITE)
         with page.expect_response(lambda r: r.request.method == "POST" and _PDF_WRITE.match(r.url)):
             for route in held:
                 route.fallback()
+        page.unroute(_PDF_WRITE)
         wait_for_async(
             page,
             """([id, before]) => createPrksOfflineStore().getEntity('work', id)

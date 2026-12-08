@@ -234,8 +234,11 @@ class OfflineWorkTagTests(unittest.TestCase):
             }
         }""")
 
-    def conflict_text(self, page):
-        return page.locator('[data-work-tag-sync]').inner_text()
+    def conflict_text(self, page, expected):
+        # The queue row settles before the editor renders the conflict notice.
+        notice = page.locator('[data-work-tag-sync]', has_text=expected)
+        notice.wait_for()
+        return notice.inner_text()
 
     # ---- Phase G: what the editor may and may not offer offline ----
 
@@ -394,7 +397,7 @@ class OfflineWorkTagTests(unittest.TestCase):
         operation = self.sole_conflict(page)
         self.assertEqual(operation['server_result']['code'], 'TAG_MERGED')
         self.assertEqual(operation['server_result']['target_tag_id'], target)
-        self.assertIn('was merged into', self.conflict_text(page))
+        self.assertIn('was merged into', self.conflict_text(page, 'was merged into'))
         # The local intent is still visible and the server was not touched.
         page.locator('#work-tags-list .work-tag-chip', has_text='Offline Existing').wait_for()
         self.assertEqual([t['id'] for t in db.run(library_query, lambda scope: links.tags_of(scope, links.WORK, w))], [target])
@@ -420,7 +423,7 @@ class OfflineWorkTagTests(unittest.TestCase):
         self.reconnect(page, context)
         operation = self.sole_conflict(page)
         self.assertEqual(operation['server_result']['code'], 'TAG_DELETED')
-        self.assertIn('was deleted on the server', self.conflict_text(page))
+        self.assertIn('was deleted on the server', self.conflict_text(page, 'was deleted on the server'))
         page.get_by_role('button', name='Discard local change', exact=True).click()
         self.pending(page, 0)
         self.assertEqual(self.tag_operations(page), [])
