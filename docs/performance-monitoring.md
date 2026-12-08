@@ -123,7 +123,7 @@ The report job has a 20-minute limit. The timing section adds at most 60 annotat
 - **Browser** (small tier, optional): the B5 browser scenarios and JavaScript heap growth.
 - **Calibration**: a fixed CPU loop and a fixed SQL `generate_series` query. They are the control: when they slowed as much as a metric, the verdict is `infrastructure`.
 
-After the seed jobs settle, the runner runs `ANALYZE`, so query plans do not depend on whether autovacuum reached the new tables first. Without it, the small tier's search took 80 ms against 24 ms on the medium tier. Each scenario runs once to warm up and then `--repetitions` times (default 7). The result is a median, a MAD and the samples. A failed scenario is listed under failures; the result is then incomplete, and every metric it lacks is `missing`.
+After the seed jobs settle, the runner runs `ANALYZE`, so query plans do not depend on whether autovacuum reached the new tables first. Without it, the small tier's search took 80 ms (70 ms in SQL); with it, 12 ms (1.7 ms in SQL). Each scenario runs once to warm up and then `--repetitions` times (default 7). The result is a median, a MAD and the samples. A failed scenario is listed under failures; the result is then incomplete, and every metric it lacks is `missing`.
 
 ### Running
 
@@ -144,7 +144,7 @@ python -m scripts.perf.run accept run1.json run2.json run3.json --note "why the 
 
 `accept` pools each metric's samples across the runs. One run's samples show only the noise inside that run. Two consecutive CI runs of the small tier differed by 17 to 33% on 5 of 80 metrics, which one run's band called regressions. The pooled MAD holds that run-to-run spread. A one-off metric (one sample per run) keeps the last run's value and stays context.
 
-Hosted runners are not one machine. The first runs met AMD EPYC 9V74 and EPYC 7763 runners; the 7763 ran the calibration 1.37 times slower. The calibration control turns that into `infrastructure`, not a regression. Accept runs of one runner class.
+Hosted runners are not one machine. The first seven runs met four CPU models (AMD EPYC 9V74, 9V45 and 7763, Intel Xeon 8573C), with the calibration CPU loop between 42 and 82 ms; one 9V74 runner took 60 ms and another 74 ms. On a slower runner the calibration control turns a slower metric into `infrastructure`; on a faster one, metrics read `improved`. A held-out 7763 run against a baseline from two 9V74 runs gave no `regressed` verdict. Accept runs of one runner class when you can. The first baselines (`small` from one 9V74 run, `medium` from one Xeon run) are provisional: one run gives a narrow band, so expect a few one-week suspects until they are refreshed from 3 master runs.
 
 `accept` refuses an incomplete result and results of different configurations. The rules for accepting a CI reference apply here too: never accept a baseline to hide a regression. A tier without a baseline gives `no-baseline` verdicts.
 
