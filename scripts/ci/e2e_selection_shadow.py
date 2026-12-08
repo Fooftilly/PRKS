@@ -25,12 +25,14 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import http.client
 import io
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -48,6 +50,9 @@ SHARDS = 8
 _MAP_NAME = re.compile(r"e2e-coverage-map-([1-9][0-9]*)\Z")
 # A shard map is a few MiB gzipped; refuse anything far larger.
 MAX_ARTIFACT_BYTES = 64 * 1024 * 1024
+# Artifact storage answers HTTP 503 "Egress is over the account limit" for a while.
+DOWNLOAD_ATTEMPTS = 3
+DOWNLOAD_RETRY_SECONDS = 10
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -55,8 +60,41 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _download_with_retries(token: str, api_url: str, repo: str, artifact_id: int) -> bytes:
+    """:func:`_download`, tried again after a 5xx or a network error."""
+    for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+        try:
+            return _download(token, api_url, repo, artifact_id)
+        except urllib.error.HTTPError as error:
+            if error.code < 500 or attempt == DOWNLOAD_ATTEMPTS:
+                raise
+        except (OSError, http.client.HTTPException):
+            if attempt == DOWNLOAD_ATTEMPTS:
+                raise
+        time.sleep(DOWNLOAD_RETRY_SECONDS * attempt)
+    raise AssertionError("unreachable")
+
+
+def _read_body(response: Any) -> bytes:
+    """At most ``MAX_ARTIFACT_BYTES + 1`` bytes of a body; a body cut short of its Content-Length raises."""
+    # A bounded HTTPResponse.read returns what arrived before the connection closed.
+    data = response.read(MAX_ARTIFACT_BYTES + 1)
+    length = response.headers.get("Content-Length")
+    if length is not None and length.isdigit() and len(data) < min(int(length), MAX_ARTIFACT_BYTES + 1):
+        raise ConnectionError(f"body cut short: {len(data)} of {length} bytes")
+    return data
+
+
 def _download(token: str, api_url: str, repo: str, artifact_id: int) -> bytes:
-    """An artifact's zip. GitHub redirects to signed storage, which must not get the token."""
+    """An artifact's zip; every transport failure is an ``OSError``."""
+    try:
+        return _fetch(token, api_url, repo, artifact_id)
+    except http.client.HTTPException as exc:
+        raise ConnectionError(f"artifact {artifact_id}: {type(exc).__name__}") from exc
+
+
+def _fetch(token: str, api_url: str, repo: str, artifact_id: int) -> bytes:
+    """GitHub redirects to signed storage, which must not get the token."""
     request = urllib.request.Request(
         f"{api_url.rstrip('/')}/repos/{repo}/actions/artifacts/{artifact_id}/zip",
         headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
@@ -66,16 +104,22 @@ def _download(token: str, api_url: str, repo: str, artifact_id: int) -> bytes:
     try:
         # The URL is https (api_url is checked by GitHubClient).
         with opener.open(request, timeout=30) as response:  # nosec B310
-            data = response.read(MAX_ARTIFACT_BYTES + 1)
+            data = _read_body(response)
     except urllib.error.HTTPError as error:
         location = error.headers.get("Location") if error.code in (301, 302, 303, 307, 308) else None
         if not location or not location.startswith("https://"):
             raise
         with urllib.request.urlopen(location, timeout=60) as response:  # nosec B310 - https checked above
-            data = response.read(MAX_ARTIFACT_BYTES + 1)
+            data = _read_body(response)
     if len(data) > MAX_ARTIFACT_BYTES:
         raise RuntimeError(f"artifact {artifact_id} is larger than {MAX_ARTIFACT_BYTES} bytes")
     return data
+
+
+def _reason(error: OSError | http.client.HTTPException) -> str:
+    if isinstance(error, urllib.error.HTTPError):
+        return f"HTTP {error.code}: {error.reason}"
+    return type(error).__name__
 
 
 def latest_map_artifacts(client: Client) -> tuple[dict[str, Any] | None, list[dict[str, Any]], str]:
@@ -219,10 +263,15 @@ def main(argv: list[str] | None = None) -> int:
             # An import failure hides that module's tests: refuse a short inventory.
             why = "E2E discovery failed: " + ", ".join(invalid[:5])
         else:
-            maps = [read_map(_download(token, api_url, repo, a["id"]), a["name"]) for a in artifacts]
-            map_url = str(run.get("html_url"))
-            shadow = coverage_map.select_for_diff(
-                maps, repo=ROOT, base=args.base, head="HEAD", all_ids=all_ids)
+            try:
+                maps = [read_map(_download_with_retries(token, api_url, repo, a["id"]), a["name"])
+                        for a in artifacts]
+            except (OSError, http.client.HTTPException) as error:
+                why = f"the coverage map could not be downloaded ({_reason(error)})"
+            else:
+                map_url = str(run.get("html_url"))
+                shadow = coverage_map.select_for_diff(
+                    maps, repo=ROOT, base=args.base, head="HEAD", all_ids=all_ids)
     report = {"plan": plan, "shadow": shadow, "map_run": map_url, "unavailable": why or None,
               "base_sha": base_sha}
     args.output.write_text(json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")

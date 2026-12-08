@@ -157,9 +157,13 @@ database carries the harness ownership mark that `--testing` requires
 accidentally parallel. There is no Playwright retry loop in this runner;
 failed tests stay failed.
 
-Console suppression ignores only
-`blob:` resource failures containing `ERR_FILE_NOT_FOUND`; other blob errors
-remain failures. Do not broaden that teardown exception.
+Console suppression ignores only two things. It ignores `blob:` resource
+failures that contain `ERR_FILE_NOT_FOUND`. Other blob errors remain failures.
+It also ignores one `409 (Conflict)` resource line for each recorded
+`POST /api/works/{id}/pdf` answer whose body code is
+`ANNOTATION_MATERIALIZATION_STALE`, because the page then claims the export
+again. Any other 409 remains a failure. Do not broaden these teardown
+exceptions.
 
 ### When to run what
 
