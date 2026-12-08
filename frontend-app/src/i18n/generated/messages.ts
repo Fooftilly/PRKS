@@ -1216,6 +1216,8 @@ export interface MessageParams {
   'passages.delete': never
   'passages.deleteDialog.confirm': never
   'passages.deleteDialog.message': { quote: string | number }
+  'passages.deleteDialog.messageLinked': { count: number; quote: string | number }
+  'passages.deleteDialog.messageLinksUnknown': { quote: string | number }
   'passages.deleteDialog.title': never
   'passages.deleteNamed': { name: string | number }
   'passages.goTo': never
@@ -1732,10 +1734,12 @@ export interface MessageParams {
   'projects.link.noteHelp': never
   'projects.link.pickAnswer': never
   'projects.link.pickContrary': never
+  'projects.link.pickPassage': { work: string | number }
   'projects.link.pickRelated': never
   'projects.link.pickSupporting': never
   'projects.link.remove': never
   'projects.link.role': never
+  'projects.link.wholeWork': never
   'projects.question.addSubquestion': never
   'projects.question.answers': never
   'projects.question.claim': never

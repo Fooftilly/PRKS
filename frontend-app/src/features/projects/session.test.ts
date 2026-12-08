@@ -1106,6 +1106,57 @@ describe('Research Projects session', () => {
     expect(queue.rows).toEqual([])
   })
 
+  it('offers the Passages of a picked Work and links one with its quote and page', async () => {
+    const { queue, el } = await openDetail()
+    window.prksOfflineWorksBrowseFetch = vi.fn(async () => ({ value: [{ id: 'W-2', title: 'Doktor Faustus' }] }))
+    const passage = {
+      id: 'PS-1', work_id: 'W-2', asset_id: 'AS-1', source_state: 'current', page_index_start: 4, page_index_end: 4,
+      page_label_start: '3', page_label_end: '3', quote: 'the devil speaks', capture_method: 'pdf_text', title: '',
+      revision: 0,
+    }
+    window.prksReadWorkPassages = vi.fn(async () => ({ value: [passage] }))
+    window.prksEffectiveWorkPassages = (rows) => rows
+    const pickers: { title: string; items: () => { id: string; pickType: string; label: string }[] }[] = []
+    window.prksOpenResearchPicker = vi.fn((options) => {
+      pickers.push(options)
+      if (pickers.length === 1) options.onPick('W-2', 'work')
+      else options.onPick('PS-1', 'passage')
+    })
+    ;(el.querySelector('[data-prks-project-question="RQ-2"] [data-prks-role="project-add-supporting"]') as HTMLButtonElement).click()
+    await flush()
+    expect(pickers).toHaveLength(2)
+    expect(pickers[1].items().map((item) => [item.pickType, item.id])).toEqual([['work', 'W-2'], ['passage', 'PS-1']])
+    const link = queue.last('CREATE_PROJECT_LINK')
+    expect(link.payload).toMatchObject({ role: 'supports', target: { type: 'passage', id: 'PS-1' } })
+    expect(link.local_context).toEqual({
+      label: 'the devil speaks',
+      passage: {
+        title: '', quote: 'the devil speaks', work_id: 'W-2', work_title: 'Doktor Faustus', asset_id: 'AS-1',
+        page_index_start: 4, page_index_end: 4, page_label_start: '3', page_label_end: '3',
+      },
+    })
+    const row = el.querySelector('[data-prks-evidence="supports"]')
+    expect(row?.textContent).toContain('the devil speaks')
+    expect(row?.textContent).toContain('Doktor Faustus')
+    expect(row?.textContent).toContain('Page 3 (PDF 5)')
+    delete window.prksReadWorkPassages
+    delete window.prksEffectiveWorkPassages
+  })
+
+  it('links the Work itself when its Passages are not wanted', async () => {
+    const { queue, el } = await openDetail()
+    window.prksOfflineWorksBrowseFetch = vi.fn(async () => ({ value: [{ id: 'W-2', title: 'Doktor Faustus' }] }))
+    window.prksReadWorkPassages = vi.fn(async () => ({ value: [] }))
+    window.prksEffectiveWorkPassages = (rows) => rows
+    window.prksOpenResearchPicker = vi.fn((options) => options.onPick('W-2', 'work'))
+    ;(el.querySelector('[data-prks-project-question="RQ-2"] [data-prks-role="project-add-supporting"]') as HTMLButtonElement).click()
+    await flush()
+    expect(window.prksOpenResearchPicker).toHaveBeenCalledTimes(1)
+    expect(queue.last('CREATE_PROJECT_LINK').payload).toMatchObject({ target: { type: 'work', id: 'W-2' } })
+    delete window.prksReadWorkPassages
+    delete window.prksEffectiveWorkPassages
+  })
+
   it('lists a refused edit with its text, applies it on the current revision, and discards it on request', async () => {
     const { queue, el } = await openDetail()
     await editOverview(el, 'Later style')

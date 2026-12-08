@@ -1542,6 +1542,9 @@ var prksI18nEnglish = (function() {
 			deleteDialog: {
 				"title": "Delete this Passage?",
 				"message": "PRKS deletes the Passage “{{quote}}”. The PDF and its annotations do not change.",
+				"messageLinked_one": "PRKS deletes the Passage “{{quote}}” and its links in {{count}} Research Project. The PDF and its annotations do not change.",
+				"messageLinked_other": "PRKS deletes the Passage “{{quote}}” and its links in {{count}} Research Projects. The PDF and its annotations do not change.",
+				"messageLinksUnknown": "PRKS deletes the Passage “{{quote}}” and any link to it in a Research Project. The PDF and its annotations do not change.",
 				"confirm": "Delete Passage"
 			},
 			capture: {
@@ -2202,6 +2205,8 @@ var prksI18nEnglish = (function() {
 				"pickContrary": "Add contrary evidence",
 				"pickAnswer": "Add an answer",
 				"pickRelated": "Link a record",
+				"pickPassage": "Link {{work}} or one of its Passages",
+				"wholeWork": "The whole Work",
 				"addSupporting": "Add supporting",
 				"addContrary": "Add contrary",
 				"linkRecord": "Link record"

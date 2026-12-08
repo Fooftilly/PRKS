@@ -1,6 +1,9 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('../projects/records', () => ({ readProjectReferences: vi.fn(async () => []) }))
 import WorkPassagesSection from './WorkPassagesSection.vue'
+import { readProjectReferences } from '../projects/records'
 import type { PassageRow } from './model'
 
 const WORK = 'W-1'
@@ -476,6 +479,30 @@ describe('Passages in the Work panel', () => {
     await view.get('button[aria-label="Delete the Passage “the quoted text”"]').trigger('click')
     await flushPromises()
     expect(view.get('[role="status"]').text()).toBe('The Passage was not deleted.')
+  })
+
+  it('says how many Research Projects lose their links when the Passage is deleted', async () => {
+    world([row()])
+    const reference = (projectId: string) => ({ project_id: projectId, link_id: `RL-${projectId}` })
+    const asked: string[] = []
+    window.prksConfirmDestructive = vi.fn(async (options: { message: string }) => {
+      asked.push(options.message)
+      return false
+    })
+    const view = open()
+    await flushPromises()
+    const remove = view.get('button[aria-label="Delete the Passage “the quoted text”"]')
+    vi.mocked(readProjectReferences).mockResolvedValueOnce([reference('RP-1'), reference('RP-1'), reference('RP-2')] as never)
+    await remove.trigger('click')
+    await flushPromises()
+    vi.mocked(readProjectReferences).mockRejectedValueOnce(new Error('offline'))
+    await remove.trigger('click')
+    await flushPromises()
+    expect(readProjectReferences).toHaveBeenCalledWith('passage', 'PS-1')
+    expect(asked).toEqual([
+      'PRKS deletes the Passage “the quoted text” and its links in 2 Research Projects. The PDF and its annotations do not change.',
+      'PRKS deletes the Passage “the quoted text” and any link to it in a Research Project. The PDF and its annotations do not change.',
+    ])
   })
 
   it('deletes only after the confirmation that names the action', async () => {

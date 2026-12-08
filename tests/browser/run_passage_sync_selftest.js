@@ -12,6 +12,7 @@ const { createPrksOfflineRuntime } = require("../../frontend/js/offline-runtime.
 globalThis.prksSyncReconcile = require("../../frontend/js/sync-reconcile.js");
 require("../../frontend/js/sync-runtime.js");
 require("../../frontend/js/passage-state.js");
+require("../../frontend/js/project-state.js");
 require("../../frontend/js/i18n.js");
 require("../../frontend/js/sync-diagnostics.js");
 const readOrder = require("./lib/read_order.js");
@@ -101,6 +102,27 @@ async function aCaptureIsOneOperationWithEveryKey() {
         "a waiting capture shows the labels the device showed");
     assert.deepEqual(globalThis.prksEffectiveWorkPassages([], await store.listOperations(), "W-OTHER"), [],
         "and only on its own Work");
+}
+
+async function aProjectLinkToAWaitingCaptureIsSentAfterIt() {
+    const store = newStore();
+    const made = await store.createPassage(capture());
+    const project = "RP-" + "3".repeat(32);
+    const link = await store.createProjectLink(project,
+        { target: { type: "passage", id: made.entity_id }, role: "related" }, { label: "the quoted text" });
+    assert.deepEqual(link.depends_on, [made.op_id], "the link waits for the capture it names");
+    assert.deepEqual(link.payload.target, { type: "passage", id: made.entity_id });
+    await assert.rejects(() => store.createProjectLink(project,
+        { target: { type: "passage", id: made.entity_id }, locator: "p. 3" }),
+    error => error.prksLocalStoreCode === "invalid_envelope", "a Passage is the place, so it takes no locator");
+}
+
+async function aPassageChangeStalesTheProjectsThatLinkIt() {
+    const changes = globalThis.prksChangesProjectLinkTargets;
+    assert.equal(changes({ operation: "DELETE_PASSAGE", payload: {} }), true, "its links go with it");
+    assert.equal(changes({ operation: "SET_PASSAGE_FIELDS", payload: { fields: { title: "x" } } }), true,
+        "a link shows its title");
+    assert.equal(changes({ operation: "CREATE_PASSAGE", payload: {} }), false, "nothing links a new Passage yet");
 }
 
 async function aCaptureTheServerWouldRefuseIsNotQueued() {
@@ -736,7 +758,8 @@ async function aWorkThatGoesTakesItsCachedPassages() {
 
 (async () => {
     const cases = [
-        aCaptureIsOneOperationWithEveryKey, aCaptureTheServerWouldRefuseIsNotQueued,
+        aCaptureIsOneOperationWithEveryKey, aProjectLinkToAWaitingCaptureIsSentAfterIt, aPassageChangeStalesTheProjectsThatLinkIt,
+        aCaptureTheServerWouldRefuseIsNotQueued,
         aCaptureIsSentAtTheServersPrecision, aRefusedCaptureEndsWhatWaitsOnIt, aCaptureWaitsForWhatItNames,
         aDeletionIsSentAfterARefusedTitle,
         aSelectionBecomesACapture, thePassagesOfTheShownFileAreItsMarks, aMarkupAnnotationBecomesACaptureThatNamesIt, aSelectionWithoutTextOrPlaceIsNoCapture, theDocumentOfAFileIsReadThroughTheCache,
