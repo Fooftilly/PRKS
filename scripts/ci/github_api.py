@@ -36,7 +36,6 @@ USAGE_TITLE = "PRKS API usage"
 USAGE_SCHEMA = "prks-api-usage/v1"
 # The workflow sets this when the read token is the PRKS CI GitHub App's.
 READ_TOKEN_ENV = "PRKS_CI_READ_TOKEN"
-NO_RETRY_STATUSES = frozenset({400, 401, 404, 409, 410, 422})
 SECONDARY_HINTS = ("secondary rate limit", "abuse detection")
 # GitHub asks for at least one minute when a secondary limit names no time.
 SECONDARY_DEFAULT_WAIT = 60.0
