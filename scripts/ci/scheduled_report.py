@@ -931,7 +931,7 @@ class WorkflowCost:
 
 def workflow_cost(client: Client, workflow: str, repo: str, since: datetime, *,
                   widths: Mapping[str, ci_timing.Widths] | None = None,
-                  suites: Mapping[str, ci_timing.Suites] | None = None,
+                  workers: Mapping[str, ci_timing.Workers] | None = None,
                   window: tuple[datetime, datetime] | None = None) -> WorkflowCost:
     """Every run of the week, pull requests included, by class; job-minutes from a spread sample.
 
@@ -1003,7 +1003,7 @@ def workflow_cost(client: Client, workflow: str, repo: str, since: datetime, *,
             timed = _run_timing(workflow, repo, run, jobs)
             if timed is not None:
                 timing.sampled.append(timed)
-    master_week(client, workflow, repo, completed, jobs, timing, widths=widths, suites=suites, window=window,
+    master_week(client, workflow, repo, completed, jobs, timing, widths=widths, workers=workers, window=window,
                 earlier=earlier)
     review: list[review_gate.Attempt] = []
     review_runs = 0
@@ -1062,12 +1062,14 @@ def _records(client: Client, timed: ci_timing.RunTiming, listed: list[dict[str, 
 def master_week(client: Client, workflow: str, repo: str, completed: list[dict[str, Any]], jobs: Jobs,
                 timing: ci_timing.WeekTiming, *, record_runs: int = ci_timing.RECORD_RUNS,
                 record_reads: int = ci_timing.RECORD_READS, widths: Mapping[str, ci_timing.Widths] | None = None,
-                suites: Mapping[str, ci_timing.Suites] | None = None,
+                workers: Mapping[str, ci_timing.Workers] | None = None,
                 window: tuple[datetime, datetime] | None = None, earlier: Sequence[dict[str, Any]] = ()) -> None:
     """The week's master runs: their timing, runner-minutes, and the newest judged runs' timing records.
 
     Without ``widths`` (a new reference) each workflow's usual widths are used.
-    With ``suites``, a judged run must also show the reference's suites and worker counts in its records.
+    With ``workers``, a judged run must also prove the reference's test processes per job.
+    Records are read for at most ``record_runs`` runs of a workflow whose steps prove its workers;
+    other workflows need them to prove workers, so their runs are read up to the read budget.
     ``earlier`` runs count only towards the judged ``window``, not the week's totals.
     """
     week_ids = {int(run["id"]) for run in completed}
@@ -1084,14 +1086,15 @@ def master_week(client: Client, workflow: str, repo: str, completed: list[dict[s
         timing.master.append(timed)
     chosen_widths = ci_timing.usual_widths(timing.master) if widths is None else widths
 
-    def judged(configuration: Mapping[str, ci_timing.Suites] | None = None) -> list[ci_timing.RunTiming]:
+    def judged(configuration: Mapping[str, ci_timing.Workers] | None = None) -> list[ci_timing.RunTiming]:
         inside = [timed for timed in timing.master if window is None
                   or ((created := _time(timed.created)) is not None and window[0] <= created < window[1])]
         return ci_timing.comparable(inside, chosen_widths, configuration)
 
     budget = [record_reads]
     newest = sorted(judged(), key=lambda timed: timed.created, reverse=True)
-    chosen = {timed.run_id for timed in newest[:record_runs]}
+    limit = record_runs if workflow in ci_timing.DEFAULT_OPTIONS_STEPS else len(newest)
+    chosen = {timed.run_id for timed in newest[:limit]}
     for index, timed in enumerate(timing.master):
         if timed.run_id not in chosen:
             continue
@@ -1103,8 +1106,8 @@ def master_week(client: Client, workflow: str, repo: str, completed: list[dict[s
         if spent:
             timing.notes.append("timing record read budget spent")
             break
-    # Records may name a non-default option or a worker count the run's steps did not show.
-    timing.judged = judged(suites)
+    # Records may name a non-default option, or prove the workers the steps could not.
+    timing.judged = judged(workers)
 
 
 BENCH_WORKFLOW = "performance-benchmarks.yml"
@@ -1114,18 +1117,20 @@ BENCH_STEP = "Measure the synthetic tiers"
 
 @dataclass
 class BenchWeek:
-    """The week's newest master benchmark run and its records by tier."""
+    """The week's newest master benchmark run, and each tier's newest records with the run that wrote them."""
 
     url: str
     sha: str
     tiers: dict[str, dict[str, Any]]
     note: str = ""
+    sources: dict[str, str] = field(default_factory=dict)
 
 
 def benchmark_week(client: Client, repo: str, server: str, window: tuple[datetime, datetime]) -> BenchWeek | None:
-    """The newest completed master benchmark run of the judged week that measured the tiers; None when there is none.
+    """Each tier's newest measurement among the judged week's completed master benchmark runs; None when there is none.
 
-    An A/B dispatch skips that step, and its rounds write no record.
+    A dispatch may measure fewer tiers than the weekly run: a tier it skipped keeps an older run's
+    measurement. An A/B dispatch skips the measuring step, and its rounds write no record.
     """
     last = window[1] - timedelta(seconds=1)
     stamp = quote(f"{window[0]:%Y-%m-%dT%H:%M:%SZ}..{last:%Y-%m-%dT%H:%M:%SZ}", safe="")
@@ -1134,15 +1139,27 @@ def benchmark_week(client: Client, repo: str, server: str, window: tuple[datetim
                                        f"&status=completed&created={stamp}&per_page=20") or {}
     except ApiError:
         return BenchWeek("", "", {}, "benchmark runs unread")
+    week = BenchWeek("", "", {})
     for run in (run for run in listed.get("workflow_runs") or [] if on_master(run, repo)):
         try:
             jobs = (client.request("GET", f"actions/runs/{int(run['id'])}/jobs?per_page=20") or {}).get("jobs") or []
         except (ApiError, KeyError, TypeError, ValueError):
-            return BenchWeek("", "", {}, "benchmark jobs unread")
-        if any(step.get("name") == BENCH_STEP and step.get("conclusion") not in (None, "skipped")
-               for job in jobs for step in job.get("steps") or []):
-            return _bench_records(client, server, repo, run, jobs)
-    return None
+            week.note = "benchmark jobs unread"
+            break
+        if not any(step.get("name") == BENCH_STEP and step.get("conclusion") not in (None, "skipped")
+                   for job in jobs for step in job.get("steps") or []):
+            continue
+        found = _bench_records(client, server, repo, run, jobs)
+        if not week.url:
+            week.url, week.sha = found.url, found.sha
+        week.note = week.note or found.note
+        for tier, records in found.tiers.items():
+            if tier not in week.tiers:
+                week.tiers[tier] = records
+                week.sources[tier] = found.url
+        if set(bench_results.TIERS) <= set(week.tiers):
+            break
+    return week if week.url or week.note else None
 
 
 def _bench_records(client: Client, server: str, repo: str, run: dict[str, Any],
@@ -1166,7 +1183,9 @@ def bench_lines(bench: BenchWeek | None, verdicts: dict[str, perf_signal.Assessm
     states = []
     for tier in bench_results.TIERS:
         found = bench.tiers.get(tier)
-        states.append(f"{tier} " + ("no record" if found is None else "complete" if found["complete"] else "INCOMPLETE"))
+        source = bench.sources.get(tier, bench.url)
+        states.append(f"{tier} " + ("no record" if found is None else "complete" if found["complete"] else "INCOMPLETE")
+                      + (f" ({source})" if source != bench.url else ""))
     lines.append(f"Run: {bench.url} on `{bench.sha}`. Tiers: {', '.join(states)}."
                  + (f" {bench.note}." if bench.note else ""))
     counts: dict[str, int] = {}
@@ -1367,26 +1386,42 @@ class PerfPart:
 def perf_part(costs: list[WorkflowCost], previous: dict[str, Any] | None,
               reference: dict[str, perf_signal.Stat], reference_meta: dict[str, Any], period: str = "",
               bench: BenchWeek | None = None,
-              bench_reference: dict[str, perf_signal.Stat] | None = None) -> PerfPart:
+              bench_reference: dict[str, perf_signal.Stat] | None = None,
+              bench_workloads: Mapping[str, str] | None = None) -> PerfPart:
     """Judge the week's master full runs and benchmark run against their references; a regression notifies once, confirmed.
+
+    A tier measured with another workload than its baseline's (``bench_workloads``) is not judged.
 
     ``period`` names the judged week: a second report for the same week starts
     from the state before that week, and notifies no metric the week already notified.
     """
     weeks = [cost.timing for cost in costs if cost.timing is not None]
     stored = (previous or {}).get("perf")
-    judged_reference = {**reference, **{_APP + name: stat for name, stat in (bench_reference or {}).items()}}
-    refs = ci_timing.fingerprints(judged_reference, reference_meta)
+    # An unavailable reference replaces nothing: its scopes keep their fingerprints and findings.
+    available = bool(reference)
+    app_reference = {_APP + name: stat for name, stat in (bench_reference or {}).items()}
+    judged_reference = {**reference, **app_reference}
+    loaded = ci_timing.fingerprints(judged_reference, reference_meta)
+    kept = {scope: digest for scope, digest in ci_timing.read_state(stored, period).refs.items()
+            if scope not in loaded and (scope.startswith(_APP) or not available)}
+    refs = {**kept, **loaded}
     state = ci_timing.read_state(stored, period, refs)
     history, before = state.history, state.counts
     repeat = bool(period) and isinstance(stored, dict) and stored.get("p") == period
     notified = {str(metric) for metric in stored.get("n") or ()
                 if ci_timing.scope_of(str(metric)) not in state.superseded} if repeat and isinstance(stored, dict) else set()
-    samples = ci_timing.collect(timed for week in weeks for timed in week.judged)
+    samples = ci_timing.collect(timed for week in weeks for timed in week.judged) if available else {}
     verdicts = ci_timing.assess_week(samples, reference, history)
-    app_current = {name: stat for found in (bench.tiers.values() if bench else ()) for name, stat in found["metrics"].items()}
+    measured = {tier: str(found.get("workload") or "") for tier, found in (bench.tiers.items() if bench else ())}
+    other_workload = sorted(tier for tier, digest in measured.items()
+                            if bench_workloads is not None and tier in bench_workloads and bench_workloads[tier] != digest)
+    hidden = tuple(f"{tier}:" for tier in other_workload)
+    app_current = {name: stat for tier, found in (bench.tiers.items() if bench else ()) if tier not in other_workload
+                   for name, stat in found["metrics"].items()}
     app_history = {name[len(_APP):]: values for name, values in history.items() if name.startswith(_APP)}
-    app = bench_results.compare(app_current, bench_reference or {}, app_history)
+    app = bench_results.compare(app_current, {name: stat for name, stat in (bench_reference or {}).items()
+                                              if not name.startswith(hidden)} if hidden else bench_reference or {},
+                                app_history)
     verdicts = ci_timing.Verdicts({**verdicts.current, **{_APP + name: stat for name, stat in app_current.items()}},
                                   {**verdicts.assessments, **{_APP + name: verdict for name, verdict in app.items()}})
     reference = judged_reference
@@ -1400,6 +1435,13 @@ def perf_part(costs: list[WorkflowCost], previous: dict[str, Any] | None,
     if period:
         lines.insert(4, f"Judged week: {period} (master runs created Monday to Sunday, UTC).")
     lines += bench_lines(bench, app)
+    if other_workload:
+        lines.append("Not judged: " + ", ".join(other_workload) + " measured another workload than the accepted "
+                     "baseline (fixture, configuration or protocol). Their findings stay unverified until a matching "
+                     "baseline is accepted.")
+    if not available:
+        lines += ["", f"No CI reference to judge against ({reference_meta.get('note') or 'empty reference'}): "
+                  "no CI verdicts this week. Earlier CI findings are kept, unverified."]
     if state.superseded:
         lines += ["", "New accepted reference for " + ", ".join(f"`{scope}`" for scope in state.superseded)
                   + ": their history and findings start over. Earlier findings there are unverified, not resolved."]
@@ -1583,8 +1625,8 @@ def report_ci(client: ArtifactClient, run_url: str, server: str, repo: str, *, d
     start = end - timedelta(days=7)
     reference, reference_meta = ci_timing.load_reference(reference_path)
     widths = ci_timing.reference_widths(reference_meta)
-    suites = ci_timing.reference_suites(reference_meta)
-    costs = [workflow_cost(client, workflow, repo, since, widths=widths, suites=suites, window=(start, end))
+    workers = ci_timing.reference_workers(reference_meta)
+    costs = [workflow_cost(client, workflow, repo, since, widths=widths, workers=workers, window=(start, end))
              for workflow in CI_WORKFLOWS]
     reads = [read_advisory(client, advisory, server, repo, since) for advisory in ADVISORIES]
     issue = _open_issue(client, CI_LABEL, CI_TITLE)
@@ -1596,7 +1638,8 @@ def report_ci(client: ArtifactClient, run_url: str, server: str, repo: str, *, d
     previous = ci_state(sticky["body"]) if sticky else None
     week = start.isocalendar()
     perf = perf_part(costs, previous, reference, reference_meta, f"{week.year}-W{week.week:02d}",
-                     benchmark_week(client, repo, server, (start, end)), bench_results.load_baselines(bench_baselines))
+                     benchmark_week(client, repo, server, (start, end)), bench_results.load_baselines(bench_baselines),
+                     bench_results.load_workloads(bench_baselines))
     body, notices = ci_comment(costs, reads, previous, run_url, since, key, perf)
     notice = ""
     posted = False

@@ -5,6 +5,7 @@ server, browser or database packages.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -21,6 +22,14 @@ RECORD_SCHEMA = "prks-bench-record/v1"
 TIERS = ("small", "medium", "large")
 BASELINES = Path(__file__).resolve().parent / "baselines"
 CONTROLS = ("calibration:cpu:ms", "calibration:sql:ms")
+#: The measurement method. Raise it when a scenario changes what it measures: older baselines stop matching.
+PROTOCOL = 2
+
+
+def workload(fixture: Mapping[str, Any], configuration: Mapping[str, Any]) -> str:
+    """A digest of what a tier measured: its fixture shape, the run configuration and the protocol."""
+    payload = {"fixture": fixture, "configuration": configuration, "protocol": PROTOCOL}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:12]
 
 
 def load_baseline(path: Path) -> dict[str, perf_signal.Stat]:
@@ -38,6 +47,21 @@ def load_baselines(folder: Path = BASELINES) -> dict[str, perf_signal.Stat]:
         if path.exists():
             found.update(load_baseline(path))
     return found
+
+
+def load_workloads(folder: Path = BASELINES) -> dict[str, str]:
+    """Each accepted tier baseline's workload digest; an older baseline without one has ``""``."""
+    found: dict[str, str] = {}
+    for tier in TIERS:
+        path = folder / f"{tier}.json"
+        if path.exists():
+            found[tier] = str(json.loads(path.read_text(encoding="utf-8")).get("workload") or "")
+    return found
+
+
+def comparable_tiers(measured: Mapping[str, str], workloads: Mapping[str, str]) -> set[str]:
+    """Tiers whose measurement and baseline share a workload; any other pair is never compared."""
+    return {tier for tier, digest in measured.items() if digest and workloads.get(tier) == digest}
 
 
 def baseline_path(tier: str) -> Path:
@@ -112,6 +136,7 @@ def baseline_from(runs: Sequence[Mapping[str, Any]], tier: str, note: str) -> di
         "runs": [run["identity"]["sha"][:12] for run in runs],
         "configuration": last["configuration"],
         "fixture": last["fixtures"][tier],
+        "workload": workload(last["fixtures"][tier], last["configuration"]),
         "metrics": metrics,
     }
 
@@ -120,6 +145,7 @@ def record(data: Mapping[str, Any], tier: str) -> dict[str, Any]:
     """The compact form the weekly report reads back from a notice annotation."""
     prefix = f"{tier}:"
     return {"schema": RECORD_SCHEMA, "tier": tier, "sha": data["identity"]["sha"][:12],
+            "w": workload(data["fixtures"][tier], data["configuration"]),
             "complete": not any(f.startswith(prefix) for f in data["failures"]),
             "m": {name[len(prefix):]: [stat["n"], stat["median"], stat["mad"]]
                   + ([stat["p90"]] if stat.get("p90") is not None else [])
@@ -164,7 +190,7 @@ def parse_records(annotations: Sequence[Mapping[str, Any]]) -> dict[str, dict[st
         except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
             continue
         found[data["tier"]] = {"sha": str(data.get("sha") or "")[:12], "complete": data.get("complete") is True,
-                               "metrics": metrics}
+                               "workload": str(data.get("w") or ""), "metrics": metrics}
     return found
 
 

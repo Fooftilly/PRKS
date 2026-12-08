@@ -182,6 +182,22 @@ class BaselineScopeTests(unittest.TestCase):
         self.assertEqual(state.counts, {})
 
 
+    def test_a_missing_baseline_file_keeps_its_tier_findings(self):
+        from scripts.ci import ci_timing, perf_signal
+        from scripts.ci import scheduled_report as report
+
+        ci = {"w.yml:work": perf_signal.Stat(6, 100.0, 1.0)}
+        small, medium = _stats(_result(BASE)), _stats(_result(BASE, tier="medium"))
+        refs = ci_timing.fingerprints({**ci, **{"app:" + k: v for k, v in {**small, **medium}.items()}}, {})
+        stored = {"h": {"app:medium:api:works_catalog:ms": [90.0]}, "c": {"app:medium:api:works_catalog:ms": 2},
+                  "r": refs, "p": "2026-W49"}
+        part = report.perf_part([], {"perf": stored}, ci, {}, "2026-W50", bench=None, bench_reference=small)
+        self.assertEqual(part.state["c"]["app:medium:api:works_catalog:ms"], 2)
+        self.assertEqual(part.state["r"]["app:medium"], refs["app:medium"])
+        self.assertEqual(part.state["h"]["app:medium:api:works_catalog:ms"], [90.0, None])
+        self.assertFalse(any("New accepted reference" in line for line in part.lines))
+
+
 class RunSummaryTests(unittest.TestCase):
     def test_a_run_is_judged_on_the_tiers_it_measured(self):
         from unittest import mock
@@ -189,10 +205,15 @@ class RunSummaryTests(unittest.TestCase):
         from scripts.perf import run
 
         baselines = {**_stats(_result(BASE)), **_stats(_result(BASE, tier="medium"))}
-        with mock.patch.object(run, "load_baselines", return_value=baselines):
+        workloads = {tier: results.baseline_from([_result(BASE, tier=tier)], tier, "")["workload"]
+                     for tier in ("small", "medium")}
+        with mock.patch.object(run, "load_baselines", return_value=baselines), \
+                mock.patch.object(run, "load_workloads", return_value=workloads):
             verdicts = run._verdicts(_result(BASE))
-        self.assertIn("small:api:works_catalog:ms", verdicts)
-        self.assertFalse(any(name.startswith("medium:") for name in verdicts))
+            self.assertIn("small:api:works_catalog:ms", verdicts)
+            self.assertFalse(any(name.startswith("medium:") for name in verdicts))
+            with mock.patch.object(run, "load_workloads", return_value={**workloads, "small": "older"}):
+                self.assertEqual(run._verdicts(_result(BASE)), {})
 
 
 class SettleTests(unittest.TestCase):
@@ -295,9 +316,160 @@ class WeekSelectionTests(unittest.TestCase):
         client.jobs[1] = job(1, False)
         self.assertIsNone(report.benchmark_week(client, "o/r", "https://github.com", window))  # type: ignore[arg-type]
 
+    def test_a_later_partial_dispatch_keeps_the_weekly_run_s_other_tiers(self):
+        def run(run_id: int) -> dict[str, Any]:
+            return {"id": run_id, "head_sha": f"{run_id:040x}", "head_branch": "master", "event": "workflow_dispatch",
+                    "head_repository": {"full_name": "o/r"}}
+
+        def annotations(*tiers: str) -> list[dict[str, Any]]:
+            out = io.StringIO()
+            for tier in tiers:
+                results.emit_records(_result(BASE, tier=tier), stream=out, environ=MASTER)
+            return [{"title": title, "message": message} for line in out.getvalue().splitlines()
+                     for title, _, message in [line.removeprefix("::notice title=").partition("::")]]
+
+        class Client:
+            def request(self, method: str, path: str, body: Any = None) -> Any:
+                if "/runs?" in path:
+                    return {"workflow_runs": [run(2), run(1)]}
+                if path.startswith("actions/runs/"):
+                    run_id = int(path.split("/")[2])
+                    return {"jobs": [{"id": run_id * 10, "steps": [{"name": report.BENCH_STEP, "conclusion": "success"}]}]}
+                return annotations("small") if path.startswith("check-runs/20/") else annotations("small", "medium")
+
+        window = (datetime(2026, 12, 7, tzinfo=UTC), datetime(2026, 12, 14, tzinfo=UTC))
+        week = report.benchmark_week(Client(), "o/r", "https://github.com", window)  # type: ignore[arg-type]
+        assert week is not None
+        self.assertEqual(sorted(week.tiers), ["medium", "small"])
+        self.assertTrue(week.sources["small"].endswith("/runs/2"))
+        self.assertTrue(week.sources["medium"].endswith("/runs/1"))
+        line = next(line for line in report.bench_lines(week, {}) if line.startswith("Run:"))
+        self.assertIn("medium complete (https://github.com/o/r/actions/runs/1)", line)
+
     def test_the_report_names_the_workflow_step_that_measures(self):
         text = (ROOT / ".github" / "workflows" / "performance-benchmarks.yml").read_text()
         self.assertIn(f"- name: {report.BENCH_STEP}\n", text)
+
+
+class RunLifecycleTests(unittest.TestCase):
+    def test_a_tier_whose_server_fails_to_start_returns_an_incomplete_result(self):
+        from unittest import mock
+
+        from scripts.perf import run
+
+        server = mock.Mock()
+        server.start.side_effect = RuntimeError("readiness timed out")
+        with mock.patch("tests.e2e.harness.AppServer", return_value=server):
+            found = run.run_tier("medium", repetitions=3, browser=False, nonce="0" * 32)
+        self.assertEqual(found["samples"], {})
+        self.assertIn("readiness timed out", " ".join(found["failures"]))
+        server.stop.assert_called_once()
+        done = run.result([{"tier": "small", "fixture": {}, "samples": {"small:api:tags:ms": [1.0, 2.0, 3.0]},
+                            "failures": [], "context": {}}, found], repetitions=3, browser=False)
+        self.assertFalse(done["complete"])
+        self.assertIn("small:api:tags:ms", done["metrics"])
+
+
+class ABTests(unittest.TestCase):
+    def _trees(self, tmp: str, candidate_pins: str) -> tuple[Path, Path]:
+        base, cand = Path(tmp, "base"), Path(tmp, "cand")
+        for tree, text in ((base, "a==1\n"), (cand, candidate_pins)):
+            tree.mkdir()
+            (tree / "requirements.txt").write_text(text)
+        return base, cand
+
+    def test_both_sides_get_the_browser_option(self):
+        from unittest import mock
+
+        from scripts.perf import run
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base, cand = self._trees(tmp, "a==1\n")
+            with mock.patch.object(run.subprocess, "run", return_value=mock.Mock(returncode=1)) as called, \
+                    mock.patch.object(run, "_git", return_value="0" * 40):
+                run.ab(base, cand, tier="small", rounds=1, repetitions=3, output=Path(tmp), browser=True)
+            commands = [call.args[0] for call in called.call_args_list]
+            self.assertEqual([call.kwargs["cwd"] for call in called.call_args_list], [base, cand])
+            self.assertTrue(all("--browser" in command for command in commands))
+
+    def test_commits_with_different_pins_are_refused(self):
+        from unittest import mock
+
+        from scripts.perf import run
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base, cand = self._trees(tmp, "a==2\n")
+            with mock.patch.object(run.subprocess, "run") as called:
+                status = run.ab(base, cand, tier="small", rounds=1, repetitions=3, output=Path(tmp))
+            self.assertEqual(status, 2)
+            called.assert_not_called()
+            self.assertIn("requirements.txt", Path(tmp, "ab.md").read_text())
+
+
+class WorkloadTests(unittest.TestCase):
+    def test_accept_refuses_one_tier_with_two_fixture_shapes(self):
+        from scripts.perf import run
+
+        older, newer = _result(BASE), _result(BASE)
+        older["fixtures"]["small"] = {**older["fixtures"]["small"], "works": 120}
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = [Path(tmp, name) for name in ("1.json", "2.json")]
+            for path, data in zip(paths, (older, newer), strict=True):
+                path.write_text(json.dumps(data))
+            self.assertEqual(run.main(["accept", *map(str, paths)]), 2)
+
+    def test_a_record_and_a_baseline_carry_the_same_workload(self):
+        data = _result(BASE)
+        out = io.StringIO()
+        results.emit_records(data, stream=out, environ=MASTER)
+        title, _, message = out.getvalue().strip().removeprefix("::notice title=").partition("::")
+        parsed = results.parse_records([{"title": title, "message": message}])
+        self.assertEqual(parsed["small"]["workload"], results.baseline_from([data], "small", "")["workload"])
+        bigger = _result(BASE)
+        bigger["fixtures"]["small"] = {**bigger["fixtures"]["small"], "works": 120}
+        self.assertNotEqual(results.workload(bigger["fixtures"]["small"], {}), parsed["small"]["workload"])
+
+    def test_the_week_does_not_judge_a_tier_measured_with_another_workload(self):
+        slow = _result({**BASE, "api:works_catalog:ms": 150.0})
+        week = report.BenchWeek("https://github.com/o/r/actions/runs/1", "a" * 12, {
+            "small": {"sha": "a" * 12, "complete": True, "workload": "other", "metrics": _stats(slow)}})
+        from scripts.ci import ci_timing
+
+        refs = ci_timing.fingerprints({"app:" + name: stat for name, stat in _stats(_result(BASE)).items()}, {})
+        stored = {"h": {"app:small:api:works_catalog:ms": [90.0]}, "c": {"app:small:api:works_catalog:ms": 1}, "r": refs}
+        part = report.perf_part([], {"perf": stored}, {}, {}, "2026-W50", week, _stats(_result(BASE)),
+                                {"small": results.baseline_from([_result(BASE)], "small", "")["workload"]})
+        self.assertTrue(any(line.startswith("Not judged: small") for line in part.lines))
+        self.assertEqual(part.state["c"], {"app:small:api:works_catalog:ms": 1})
+        self.assertEqual(part.notices, [])
+
+
+class ImportTrialTests(unittest.TestCase):
+    def test_a_planted_import_slowdown_is_a_regression(self):
+        from unittest import mock
+
+        from scripts.perf import run
+
+        def trials(seconds: float) -> perf_signal.Stat:
+            rec = run.Recorder("medium")
+            clock = iter(value for trial in range(3) for value in (trial * 100.0, trial * 100.0 + seconds))
+            created = {"created": [{"work_id": str(i)} for i in range(library.IMPORT_CHUNK)]}
+            with mock.patch.object(run.library, "post", return_value=created) as post, \
+                    mock.patch.object(run, "settle", return_value=0.0), \
+                    mock.patch.object(run.time, "perf_counter", side_effect=lambda: next(clock)):
+                run.import_trials(rec, "http://x")
+            dois = {call.args[2]["text"].split("doi = {", 1)[1][:24] for call in post.call_args_list}
+            self.assertEqual(len(dois), 3)
+            stat = perf_signal.Stat.of(rec.samples["medium:jobs:import_500:ms"])
+            assert stat is not None
+            return stat
+
+        baseline = perf_signal.Stat.of([2000.0, 2040.0, 1980.0])
+        assert baseline is not None
+        verdicts = results.compare({"medium:jobs:import_500:ms": trials(3.0)},
+                                   {"medium:jobs:import_500:ms": baseline})
+        self.assertEqual(verdicts["medium:jobs:import_500:ms"].status, perf_signal.REGRESSED)
+        self.assertEqual(trials(2.0).n, 3)
 
 
 class WrapperTests(unittest.TestCase):

@@ -119,7 +119,8 @@ class BackupJobTests(BackupTestCase):
         self.assertEqual(sum(value is not None for value in results.values()), 1)
 
     def request_lock_waiters(self) -> int:
-        return int(self.sql("SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")[0]["n"])
+        return int(self.sql("SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
+                            " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())")[0]["n"])
 
     def test_readers_cannot_queue_a_backup(self) -> None:
         with self.assertRaises(AccessRefused):

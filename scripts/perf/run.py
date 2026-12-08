@@ -41,8 +41,8 @@ from scripts import b5_browser_baselines as b5  # noqa: E402
 from scripts.ci import perf_signal  # noqa: E402
 from scripts.perf import library  # noqa: E402
 from scripts.perf.results import (  # noqa: E402
-    AB_ROUND, BASELINES, SCHEMA, baseline_from, baseline_path, compare, emit_records, judged, load_baselines, stats_of,
-    summary)
+    AB_ROUND, BASELINES, SCHEMA, baseline_from, baseline_path, comparable_tiers, compare, emit_records, judged,
+    load_baselines, load_workloads, stats_of, summary, workload)
 
 DEFAULT_REPETITIONS = 7
 STARTUPS = 3
@@ -65,13 +65,15 @@ def _git(*args: str, cwd: Path = ROOT) -> str:
         return ""
 
 
+def pins(cwd: Path = ROOT) -> dict[str, str]:
+    """A digest of each dependency pin file the checkout has."""
+    return {name: hashlib.sha256((cwd / name).read_bytes()).hexdigest()[:16]
+            for name in DEPENDENCY_FILES if (cwd / name).exists()}
+
+
 def identity(cwd: Path = ROOT) -> dict[str, Any]:
     """What the numbers depend on, besides the code: the runner and the pinned dependencies."""
-    deps = {}
-    for name in DEPENDENCY_FILES:
-        path = cwd / name
-        if path.exists():
-            deps[name] = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+    deps = pins(cwd)
     return {
         "sha": os.environ.get("PRKS_BENCH_SHA") or _git("rev-parse", "HEAD", cwd=cwd),
         "runner": {
@@ -329,6 +331,30 @@ def backup_cycle(rec: Recorder, base: str, repetitions: int) -> None:
         rec.fail("jobs:backup", exc, drop=("jobs:backup", "jobs:restore"))
 
 
+#: Above every tier's generated DOI numbers, so a trial never duplicates a seeded Work.
+IMPORT_FIRST = 100_000
+
+
+def import_trials(rec: Recorder, base: str, trials: int = JOB_REPETITIONS) -> None:
+    """Import one fixed 500-entry batch per trial, each timed until its jobs settle.
+
+    Runs last: each trial adds 500 Works, the same in every run of the tier.
+    """
+    try:
+        for trial in range(trials):
+            began = time.perf_counter()
+            created = library.post(base, "/api/works/import", {
+                "format": "bibtex", "text": library.bibtex(IMPORT_FIRST + trial * library.IMPORT_CHUNK, library.IMPORT_CHUNK),
+                "entries": list(range(1, library.IMPORT_CHUNK + 1))})
+            if len(created.get("created") or []) != library.IMPORT_CHUNK:
+                raise RuntimeError("the import created %d of %d Works" % (len(created.get("created") or []),
+                                                                        library.IMPORT_CHUNK))
+            settle(base)
+            rec.add("jobs:import_500:ms", (time.perf_counter() - began) * 1000)
+    except Exception as exc:  # noqa: BLE001
+        rec.fail("jobs:import", exc, drop=("jobs:import_500",))
+
+
 def browser_part(rec: Recorder, base: str, ids: Mapping[str, Any]) -> None:
     """The B5 browser scenarios and the page's JavaScript heap before and after them."""
     try:
@@ -375,20 +401,17 @@ def run_tier(tier: str, *, repetitions: int, browser: bool, nonce: str) -> dict[
     rec = Recorder(tier)
     server = AppServer()
     b5._LIBRARY_EPOCH = None
-    began = time.perf_counter()
-    server.start()
-    rec.context["first_start_seconds"] = round(time.perf_counter() - began, 2)
     stats = None
     try:
+        began = time.perf_counter()
+        server.start()
+        rec.context["first_start_seconds"] = round(time.perf_counter() - began, 2)
         assert server.library is not None
         stats = Statements(get_harness().admin_conninfo(server.library.database), nonce)
         rec.context["postgres"] = stats.server_version
         ids = library.seed(server.origin, tier)
         for name, values in ids.pop("seed_seconds").items():
             rec.context.setdefault("seed_seconds", {})[name] = [round(v, 2) for v in values]
-            if name == "import_chunk" and tier != "small":
-                for value in values:
-                    rec.add("jobs:import_500:ms", value * 1000)
         rec.add("jobs:seed_backlog:ms", settle(server.origin) * 1000)
         stats.analyze()
         for _ in range(STARTUPS):
@@ -418,13 +441,17 @@ def run_tier(tier: str, *, repetitions: int, browser: bool, nonce: str) -> dict[
         if browser:
             browser_part(rec, server.origin, ids)
         backup_cycle(rec, server.origin, JOB_REPETITIONS)
+        import_trials(rec, server.origin)
         rec.add("memory:server_rss_peak:mb", rss_mb(pid).get("VmHWM", 0.0))
     except Exception as exc:  # noqa: BLE001
         rec.fail("tier", exc)
     finally:
         if stats is not None:
             stats.close()
-        server.stop()
+        try:
+            server.stop()
+        except Exception as exc:  # noqa: BLE001
+            rec.fail("stop", exc)
     return {"tier": tier, "fixture": library.shape(tier).to_json(), "samples": rec.samples,
             "failures": rec.failures, "context": rec.context}
 
@@ -466,17 +493,28 @@ def result(tiers: Sequence[dict[str, Any]], *, repetitions: int, browser: bool,
 # --- A/B ---------------------------------------------------------------------
 
 def ab(baseline_tree: Path, candidate_tree: Path, *, tier: str, rounds: int, repetitions: int,
-       output: Path) -> int:
-    """Alternate baseline and candidate on this machine; compare every metric with the A/B rule."""
+       output: Path, browser: bool = False) -> int:
+    """Alternate baseline and candidate on this machine; compare every metric with the A/B rule.
+
+    Both sides run in this interpreter's environment, so their dependency pins must match.
+    """
+    before, after = pins(baseline_tree), pins(candidate_tree)
+    if before != after:
+        changed = sorted(name for name in DEPENDENCY_FILES if before.get(name) != after.get(name))
+        text = ("## Same-runner A/B\n\nRefused: the commits pin different dependencies ("
+                + ", ".join(changed) + "). Both sides would run with the candidate's environment.\n")
+        (output / "ab.md").write_text(text, encoding="utf-8")
+        print(text, file=sys.stderr)
+        return 2
     sides: dict[str, dict[str, list[float]]] = {"baseline": {}, "candidate": {}}
     failures = []
     for index in range(rounds):
         for side, tree in (("baseline", baseline_tree), ("candidate", candidate_tree)):
             out = output / f"{side}-{index}.json"
             env = {**os.environ, "PRKS_BENCH_SHA": _git("rev-parse", "HEAD", cwd=tree), AB_ROUND: "1"}
-            done = subprocess.run([sys.executable, "-m", "scripts.perf.run", "run", "--tiers", tier,
-                                   "--repetitions", str(repetitions), "--output", str(out)],
-                                  cwd=tree, env=env, check=False)
+            command = [sys.executable, "-m", "scripts.perf.run", "run", "--tiers", tier,
+                       "--repetitions", str(repetitions), "--output", str(out)]
+            done = subprocess.run([*command, "--browser"] if browser else command, cwd=tree, env=env, check=False)
             if done.returncode != 0 or not out.exists():
                 failures.append(f"{side} round {index} failed")
                 continue
@@ -537,6 +575,7 @@ def main(argv: list[str] | None = None) -> int:
     abp.add_argument("--tier", choices=list(library.TIERS), default="small")
     abp.add_argument("--rounds", type=int, default=3)
     abp.add_argument("--repetitions", type=int, default=5)
+    abp.add_argument("--browser", action="store_true")
     abp.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
 
@@ -566,6 +605,10 @@ def main(argv: list[str] | None = None) -> int:
         if any(run["configuration"] != runs[-1]["configuration"] for run in runs):
             print("refusing results of different configurations", file=sys.stderr)
             return 2
+        tiers = set(runs[-1]["fixtures"])
+        if any(run["fixtures"].get(tier) not in (None, runs[-1]["fixtures"][tier]) for run in runs for tier in tiers):
+            print("refusing results whose tiers have different fixture shapes", file=sys.stderr)
+            return 2
         BASELINES.mkdir(parents=True, exist_ok=True)
         for tier in runs[-1]["fixtures"]:
             if any(tier not in run["fixtures"] for run in runs):
@@ -578,13 +621,15 @@ def main(argv: list[str] | None = None) -> int:
     _nonce()
     args.output.mkdir(parents=True, exist_ok=True)
     return ab(args.baseline_tree.resolve(), args.candidate_tree.resolve(), tier=args.tier, rounds=args.rounds,
-              repetitions=args.repetitions, output=args.output.resolve())
+              repetitions=args.repetitions, output=args.output.resolve(), browser=args.browser)
 
 
 def _verdicts(data: Mapping[str, Any]) -> dict[str, perf_signal.Assessment]:
     """This run's tiers against their baselines; the weekly report judges the tiers a week lacks."""
-    tiers = tuple(f"{tier}:" for tier in data["fixtures"])
-    return compare(stats_of(data), {name: stat for name, stat in load_baselines().items() if name.startswith(tiers)})
+    measured = {tier: workload(data["fixtures"][tier], data["configuration"]) for tier in data["fixtures"]}
+    tiers = tuple(f"{tier}:" for tier in comparable_tiers(measured, load_workloads()))
+    return compare({name: stat for name, stat in stats_of(data).items() if name.startswith(tiers)},
+                   {name: stat for name, stat in load_baselines().items() if name.startswith(tiers)})
 
 
 if __name__ == "__main__":

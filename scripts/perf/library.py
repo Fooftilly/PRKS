@@ -86,7 +86,7 @@ def bibtex(start: int, count: int) -> str:
     return "\n".join(entries)
 
 
-def _post(base: str, path: str, body: Any) -> dict[str, Any]:
+def post(base: str, path: str, body: Any) -> dict[str, Any]:
     return b5._http_json_object("POST", base + path, body)
 
 
@@ -106,7 +106,7 @@ def seed(base: str, tier: str) -> dict[str, Any]:
     for start in range(0, plan.imported, IMPORT_CHUNK):
         count = min(IMPORT_CHUNK, plan.imported - start)
         began = time.perf_counter()
-        created = _post(base, "/api/works/import", {
+        created = post(base, "/api/works/import", {
             "format": "bibtex", "text": bibtex(start, count), "entries": list(range(1, count + 1))})
         timings["import_chunk"].append(time.perf_counter() - began)
         imported.extend(item["work_id"] for item in created["created"])
@@ -114,18 +114,18 @@ def seed(base: str, tier: str) -> dict[str, Any]:
         raise RuntimeError("the import created %d of %d Works" % (len(imported), plan.imported))
 
     began = time.perf_counter()
-    root = _post(base, "/api/folders", {"title": "Synthetic Collections", "description": ""})
+    root = post(base, "/api/folders", {"title": "Synthetic Collections", "description": ""})
     folders = [root["id"]]
     for index in range(1, plan.folders):
         parent = folders[0] if index < 20 else folders[1]
-        folders.append(_post(base, "/api/folders", {
+        folders.append(post(base, "/api/folders", {
             "title": "Collection %02d %s" % (index, word(index)), "description": "", "parent_id": parent})["id"])
-    tags = [_post(base, "/api/tags", {"name": "synthetic-%s-%02d" % (word(index), index)})["id"]
+    tags = [post(base, "/api/tags", {"name": "synthetic-%s-%02d" % (word(index), index)})["id"]
             for index in range(plan.tags)]
     for index in range(plan.persons):
-        _post(base, "/api/persons", {"first_name": GIVEN[index % len(GIVEN)],
+        post(base, "/api/persons", {"first_name": GIVEN[index % len(GIVEN)],
                                      "last_name": "%s %02d" % (FAMILIES[index], index)})
-    concepts = [_post(base, "/api/concepts", {"name": "Synthetic idea %s %02d" % (word(index), index),
+    concepts = [post(base, "/api/concepts", {"name": "Synthetic idea %s %02d" % (word(index), index),
                                               "description": ""})["id"] for index in range(plan.concepts)]
     timings["catalogue"] = [time.perf_counter() - began]
 
@@ -133,11 +133,11 @@ def seed(base: str, tier: str) -> dict[str, Any]:
     for index, folder in enumerate(folders):
         members = [work for i, work in enumerate(imported) if i % len(folders) == index]
         for chunk in _chunks(members, IMPORT_CHUNK):
-            _post(base, "/api/works/bulk", {"action": "move_folder", "work_ids": chunk, "folder_id": folder})
+            post(base, "/api/works/bulk", {"action": "move_folder", "work_ids": chunk, "folder_id": folder})
     for index, tag in enumerate(tags):
         members = [work for i, work in enumerate(imported) if i % len(tags) == index or (i * 7 + 3) % len(tags) == index]
         for chunk in _chunks(members, IMPORT_CHUNK):
-            _post(base, "/api/works/bulk", {"action": "add_tags", "work_ids": chunk, "tag_ids": [tag]})
+            post(base, "/api/works/bulk", {"action": "add_tags", "work_ids": chunk, "tag_ids": [tag]})
     timings["bulk"] = [time.perf_counter() - began]
 
     began = time.perf_counter()
@@ -153,14 +153,14 @@ def seed(base: str, tier: str) -> dict[str, Any]:
     began = time.perf_counter()
     projects = []
     for index in range(plan.projects):
-        project = _post(base, "/api/projects", {"title": "Synthetic project %02d" % index,
+        project = post(base, "/api/projects", {"title": "Synthetic project %02d" % index,
                                                 "purpose": "Benchmark fixture"})["id"]
         path = "/api/projects/" + urllib.parse.quote(project)
         for q in range(3):
-            _post(base, path + "/questions", {"statement": "Synthetic question %d.%d" % (index, q)})
+            post(base, path + "/questions", {"statement": "Synthetic question %d.%d" % (index, q)})
         for k in range(10):
-            _post(base, path + "/links", {"target": {"type": "work", "id": imported[(index * 10 + k) * 5 % len(imported)]}})
-        _post(base, path + "/links", {"target": {"type": "concept", "id": concepts[index % len(concepts)]}})
+            post(base, path + "/links", {"target": {"type": "work", "id": imported[(index * 10 + k) * 5 % len(imported)]}})
+        post(base, path + "/links", {"target": {"type": "concept", "id": concepts[index % len(concepts)]}})
         projects.append(project)
     timings["projects"] = [time.perf_counter() - began]
 
