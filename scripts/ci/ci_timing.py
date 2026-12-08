@@ -65,11 +65,13 @@ SHARD_RATIO_HINT = 1.20
 QUEUE_HINT_S = 60.0
 INSTALL_SHARE_HINT = 0.20
 # A workflow whose manual dispatch has test options: a step that runs only with every option
-# at its default, in each test job of the family. Without it ran, a run's options are unknown.
+# at its default, in each test job of the family, and names the job's test processes.
+# Without it ran, a run's options and workers are unknown.
 DEFAULT_OPTIONS_STEPS = {
-    "e2e-gate.yml": ("E2E", "Export exact test timings (manual full benchmark only)"),
-    "e2e-classic-distribution-gate.yml": (PACKAGED_FULL, "Export packaged test timings (manual full benchmark only)"),
+    "e2e-gate.yml": ("E2E", "Export exact test timings (manual full benchmark only, "),
+    "e2e-classic-distribution-gate.yml": (PACKAGED_FULL, "Export packaged test timings (manual full benchmark only, "),
 }
+_STEP_WORKERS = re.compile(r"(\d+) workers per shard\)$")
 # Suffix of a metric's tail (p90) verdict, which is judged and tracked apart from its median.
 TAIL = ":p90"
 # Metrics a slower runner moves as much as the code: they get the control ratio.
@@ -193,6 +195,11 @@ def execution_kind(workflow: str, run: Mapping[str, Any], jobs: Sequence[Mapping
     return "full"
 
 
+Widths = tuple[tuple[str, int], ...]
+#: Test processes per job: (job family or suite, count) pairs.
+Workers = tuple[tuple[str, int], ...]
+
+
 @dataclass(frozen=True)
 class RunTiming:
     workflow: str
@@ -212,8 +219,23 @@ class RunTiming:
     records: tuple[dict[str, Any], ...] = ()
     scope: str = ""
     defaults: bool = True
-    #: Every test job's records were read; without them the run's suites are unknown, not empty.
-    records_read: bool = False
+    #: Test processes per job, per job family or suite, as the run proves them; None when unknown.
+    workers: Workers | None = None
+
+
+def _option_workers(workflow: str, jobs: Sequence[Mapping[str, Any]]) -> set[int] | None:
+    """The worker counts the default-options steps name; None without the step in every test job."""
+    name, prefix = DEFAULT_OPTIONS_STEPS[workflow]
+    tests = [job for job in jobs if ran(job) and family(str(job.get("name"))) == name]
+    found: set[int] = set()
+    for job in tests:
+        named = [match for item in job.get("steps") or []
+                 if str(item.get("name") or "").startswith(prefix) and item.get("conclusion") == "success"
+                 and (match := _STEP_WORKERS.search(str(item.get("name"))))]
+        if not named:
+            return None
+        found.add(int(named[0].group(1)))
+    return found if tests else None
 
 
 def default_options(workflow: str, jobs: Sequence[Mapping[str, Any]]) -> bool:
@@ -222,12 +244,20 @@ def default_options(workflow: str, jobs: Sequence[Mapping[str, Any]]) -> bool:
     # A packaged "compare" dispatch runs the smoke set beside the full shards.
     if PACKAGED_FULL in families and PACKAGED_SMOKE in families:
         return False
+    return workflow not in DEFAULT_OPTIONS_STEPS or _option_workers(workflow, jobs) is not None
+
+
+def step_workers(workflow: str, jobs: Sequence[Mapping[str, Any]]) -> Workers | None:
+    """Workers the job list proves: a workflow without test jobs has none; a test workflow
+    proves them only with default-options steps. Otherwise the timing records must tell."""
+    if not any(ran(job) and family(str(job.get("name"))) in TEST_JOBS for job in jobs):
+        return ()
     if workflow not in DEFAULT_OPTIONS_STEPS:
-        return True
-    name, step = DEFAULT_OPTIONS_STEPS[workflow]
-    tests = [job for job in jobs if ran(job) and family(str(job.get("name"))) == name]
-    return bool(tests) and all(any(item.get("name") == step and item.get("conclusion") == "success"
-                                   for item in job.get("steps") or []) for job in tests)
+        return None
+    found = _option_workers(workflow, jobs)
+    if found is None or len(found) != 1:
+        return None
+    return ((DEFAULT_OPTIONS_STEPS[workflow][0], found.pop()),)
 
 
 def run_timing(workflow: str, run: Mapping[str, Any], jobs: Sequence[Mapping[str, Any]], *,
@@ -249,12 +279,18 @@ def run_timing(workflow: str, run: Mapping[str, Any], jobs: Sequence[Mapping[str
     return RunTiming(workflow, int(run["id"]), str(run.get("head_sha") or ""), master, kind,
                      str(run.get("created_at") or ""), wall, runner, phases, shard_spread(own), attempt, rerun,
                      control=phases["setup"] + phases["install"], jobs=sum(1 for job in own if ran(job)), scope=scope,
-                     defaults=default_options(workflow, own))
+                     defaults=default_options(workflow, own), workers=step_workers(workflow, own))
 
 
 def with_records(timing: RunTiming, records: Sequence[dict[str, Any]]) -> RunTiming:
-    """Attach the run's records; only a complete set, read from every test job, is attached."""
-    return RunTiming(**{**timing.__dict__, "records": tuple(records), "records_read": True})
+    """Attach the run's records; only a complete set, read from every test job, is attached.
+
+    Workers the job list did not prove come from the records: each suite and its processes per job.
+    """
+    workers = timing.workers
+    if workers is None and records:
+        workers = tuple(sorted({(str(record["suite"]), int(record.get("workers") or 1)) for record in records}))
+    return RunTiming(**{**timing.__dict__, "records": tuple(records), "workers": workers})
 
 
 def experimental(timing: RunTiming) -> bool:
@@ -262,8 +298,6 @@ def experimental(timing: RunTiming) -> bool:
     return any(record.get("config") for record in timing.records)
 
 
-Widths = tuple[tuple[str, int], ...]
-Suites = tuple[str, ...]
 
 
 def shard_widths(timing: RunTiming) -> Widths:
@@ -280,11 +314,14 @@ def reference_widths(meta: Mapping[str, Any]) -> dict[str, Widths]:
         return {}
 
 
-def reference_suites(meta: Mapping[str, Any]) -> dict[str, Suites]:
-    """The suites (with worker counts) the reference was measured with, per workflow; none when unreadable."""
+def reference_workers(meta: Mapping[str, Any]) -> dict[str, Workers]:
+    """The test processes per job the reference was measured with, per workflow; none when unreadable.
+
+    A workflow left out has an unknown configuration: none of its runs compare until a new reference.
+    """
     try:
-        return {str(workflow): tuple(sorted(str(name) for name in names))
-                for workflow, names in (meta.get("suites") or {}).items()}
+        return {str(workflow): tuple(sorted((str(name), int(count)) for name, count in pairs))
+                for workflow, pairs in (meta.get("workers") or {}).items()}
     except (TypeError, ValueError, AttributeError):
         return {}
 
@@ -348,28 +385,16 @@ def candidates(timings: Iterable[RunTiming]) -> list[RunTiming]:
             and timing.attempts == 1 and timing.defaults and not experimental(timing)]
 
 
-def suites_of(timing: RunTiming) -> Suites:
-    """The test suites the run's records name, each with its processes per job (``e2e-w3``)."""
-    return tuple(sorted({suite_name(record) for record in timing.records}))
-
-
-def suites_match(timing: RunTiming, suites: Mapping[str, Suites]) -> bool:
-    """A run whose records were read must show the reference's suites and worker counts.
-
-    A run without read records has unknown suites: its widths and default-options
-    evidence verify its configuration, and it gives no suite samples. A reference
-    without suites has none to match.
-    """
-    expected = suites.get(timing.workflow) or ()
-    return not timing.records_read or not expected or suites_of(timing) == expected
-
-
 def comparable(timings: Iterable[RunTiming], widths: Mapping[str, Widths],
-               suites: Mapping[str, Suites] | None = None) -> list[RunTiming]:
-    """The candidates measured with the reference's shard widths and, with ``suites``, its suites."""
+               workers: Mapping[str, Workers] | None = None) -> list[RunTiming]:
+    """The candidates measured with the reference's shard widths and, with ``workers``, its proven workers.
+
+    A run whose workers are unknown never compares: the default-options input names a policy,
+    not the worker count it had when the reference was measured.
+    """
     return [timing for timing in candidates(timings)
             if timing.workflow in widths and shard_widths(timing) == widths[timing.workflow]
-            and (suites is None or suites_match(timing, suites))]
+            and (workers is None or (timing.workflow in workers and timing.workers == workers[timing.workflow]))]
 
 
 def usual_widths(timings: Iterable[RunTiming]) -> dict[str, Widths]:
@@ -385,14 +410,16 @@ def usual_widths(timings: Iterable[RunTiming]) -> dict[str, Widths]:
     return found
 
 
-def usual_suites(timings: Iterable[RunTiming]) -> dict[str, Suites]:
-    """Each workflow's most common suites among runs whose records were read; a tie leaves the workflow out."""
-    counts: dict[str, Counter[Suites]] = {}
-    for timing in timings:
-        if not timing.records_read:
-            continue
-        counts.setdefault(timing.workflow, Counter())[suites_of(timing)] += 1
-    found: dict[str, Suites] = {}
+def usual_configurations(timings: Iterable[RunTiming]) -> dict[str, tuple[Widths, Workers]]:
+    """Each workflow's most common widths and workers among candidates with proven workers.
+
+    A tie leaves the workflow out: a reference never mixes two configurations.
+    """
+    counts: dict[str, Counter[tuple[Widths, Workers]]] = {}
+    for timing in candidates(timings):
+        if timing.workers is not None:
+            counts.setdefault(timing.workflow, Counter())[(shard_widths(timing), timing.workers)] += 1
+    found: dict[str, tuple[Widths, Workers]] = {}
     for workflow, seen in counts.items():
         ranked = seen.most_common()
         if len(ranked) == 1 or ranked[0][1] > ranked[1][1]:
@@ -457,9 +484,10 @@ def load_reference(path: Path = REFERENCE) -> tuple[dict[str, perf_signal.Stat],
 
 def build_reference(timings: Iterable[RunTiming], *, since: str, until: str, note: str = "") -> dict[str, Any]:
     timings = list(timings)
-    widths = usual_widths(timings)
-    suites = usual_suites(comparable(timings, widths))
-    chosen = comparable(timings, widths, suites)
+    configurations = usual_configurations(timings)
+    widths = {workflow: found[0] for workflow, found in configurations.items()}
+    workers = {workflow: found[1] for workflow, found in configurations.items()}
+    chosen = comparable(timings, widths, workers)
     samples = collect(chosen)
     runs: dict[str, list[int]] = {}
     for timing in chosen:
@@ -473,7 +501,7 @@ def build_reference(timings: Iterable[RunTiming], *, since: str, until: str, not
         "note": note,
         "runs": {workflow: sorted(ids) for workflow, ids in sorted(runs.items())},
         "shards": {workflow: [list(width) for width in found] for workflow, found in sorted(widths.items())},
-        "suites": {workflow: list(found) for workflow, found in sorted(suites.items())},
+        "workers": {workflow: [list(pair) for pair in found] for workflow, found in sorted(workers.items())},
         "shas": sorted({timing.head_sha[:12] for timing in chosen}),
         "metrics": {metric: stat.to_json() for metric, values in sorted(samples.items())
                     if (stat := perf_signal.Stat.of(values))},
@@ -494,7 +522,7 @@ def fingerprints(reference: Mapping[str, perf_signal.Stat], meta: Mapping[str, A
     found: dict[str, str] = {}
     for scope in sorted({scope_of(metric) for metric in reference}):
         payload = {"m": {metric: stat.to_json() for metric, stat in sorted(reference.items()) if scope_of(metric) == scope},
-                   "shards": (meta.get("shards") or {}).get(scope), "suites": (meta.get("suites") or {}).get(scope)}
+                   "shards": (meta.get("shards") or {}).get(scope), "workers": (meta.get("workers") or {}).get(scope)}
         found[scope] = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:12]
     return found
 

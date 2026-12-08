@@ -37,7 +37,7 @@ class E2ETimingArtifactWorkflowTests(unittest.TestCase):
         workflow = SOURCE.read_text(encoding="utf-8")
         shard = job_source(workflow, "e2e")
         step = named_upload_step(
-            shard, "Export exact test timings (manual full benchmark only)"
+            shard, "Export exact test timings (manual full benchmark only, ${{ matrix.jobs }} workers per shard)"
         )
         self.assertIn(
             "        if: >-\n"
@@ -96,7 +96,7 @@ class E2ETimingArtifactWorkflowTests(unittest.TestCase):
         workflow = PACKAGED.read_text(encoding="utf-8")
         shard = job_source(workflow, "packaged-frontend")
         step = named_upload_step(
-            shard, "Export packaged test timings (manual full benchmark only)"
+            shard, "Export packaged test timings (manual full benchmark only, ${{ matrix.jobs }} workers per shard)"
         )
         self.assertIn(
             "        if: >-\n"

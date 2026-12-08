@@ -930,7 +930,7 @@ class WorkflowCost:
 
 def workflow_cost(client: Client, workflow: str, repo: str, since: datetime, *,
                   widths: Mapping[str, ci_timing.Widths] | None = None,
-                  suites: Mapping[str, ci_timing.Suites] | None = None,
+                  workers: Mapping[str, ci_timing.Workers] | None = None,
                   window: tuple[datetime, datetime] | None = None) -> WorkflowCost:
     """Every run of the week, pull requests included, by class; job-minutes from a spread sample.
 
@@ -1002,7 +1002,7 @@ def workflow_cost(client: Client, workflow: str, repo: str, since: datetime, *,
             timed = _run_timing(workflow, repo, run, jobs)
             if timed is not None:
                 timing.sampled.append(timed)
-    master_week(client, workflow, repo, completed, jobs, timing, widths=widths, suites=suites, window=window,
+    master_week(client, workflow, repo, completed, jobs, timing, widths=widths, workers=workers, window=window,
                 earlier=earlier)
     review: list[review_gate.Attempt] = []
     review_runs = 0
@@ -1061,12 +1061,14 @@ def _records(client: Client, timed: ci_timing.RunTiming, listed: list[dict[str, 
 def master_week(client: Client, workflow: str, repo: str, completed: list[dict[str, Any]], jobs: Jobs,
                 timing: ci_timing.WeekTiming, *, record_runs: int = ci_timing.RECORD_RUNS,
                 record_reads: int = ci_timing.RECORD_READS, widths: Mapping[str, ci_timing.Widths] | None = None,
-                suites: Mapping[str, ci_timing.Suites] | None = None,
+                workers: Mapping[str, ci_timing.Workers] | None = None,
                 window: tuple[datetime, datetime] | None = None, earlier: Sequence[dict[str, Any]] = ()) -> None:
     """The week's master runs: their timing, runner-minutes, and the newest judged runs' timing records.
 
     Without ``widths`` (a new reference) each workflow's usual widths are used.
-    With ``suites``, a judged run must also show the reference's suites and worker counts in its records.
+    With ``workers``, a judged run must also prove the reference's test processes per job.
+    Records are read for at most ``record_runs`` runs of a workflow whose steps prove its workers;
+    other workflows need them to prove workers, so their runs are read up to the read budget.
     ``earlier`` runs count only towards the judged ``window``, not the week's totals.
     """
     week_ids = {int(run["id"]) for run in completed}
@@ -1083,14 +1085,15 @@ def master_week(client: Client, workflow: str, repo: str, completed: list[dict[s
         timing.master.append(timed)
     chosen_widths = ci_timing.usual_widths(timing.master) if widths is None else widths
 
-    def judged(configuration: Mapping[str, ci_timing.Suites] | None = None) -> list[ci_timing.RunTiming]:
+    def judged(configuration: Mapping[str, ci_timing.Workers] | None = None) -> list[ci_timing.RunTiming]:
         inside = [timed for timed in timing.master if window is None
                   or ((created := _time(timed.created)) is not None and window[0] <= created < window[1])]
         return ci_timing.comparable(inside, chosen_widths, configuration)
 
     budget = [record_reads]
     newest = sorted(judged(), key=lambda timed: timed.created, reverse=True)
-    chosen = {timed.run_id for timed in newest[:record_runs]}
+    limit = record_runs if workflow in ci_timing.DEFAULT_OPTIONS_STEPS else len(newest)
+    chosen = {timed.run_id for timed in newest[:limit]}
     for index, timed in enumerate(timing.master):
         if timed.run_id not in chosen:
             continue
@@ -1102,8 +1105,8 @@ def master_week(client: Client, workflow: str, repo: str, completed: list[dict[s
         if spent:
             timing.notes.append("timing record read budget spent")
             break
-    # Records may name a non-default option or a worker count the run's steps did not show.
-    timing.judged = judged(suites)
+    # Records may name a non-default option, or prove the workers the steps could not.
+    timing.judged = judged(workers)
 
 
 def master_timings(client: Client, repo: str, since: datetime, until: datetime) -> list[ci_timing.RunTiming]:
@@ -1492,8 +1495,8 @@ def report_ci(client: ArtifactClient, run_url: str, server: str, repo: str, *, d
     start = end - timedelta(days=7)
     reference, reference_meta = ci_timing.load_reference(reference_path)
     widths = ci_timing.reference_widths(reference_meta)
-    suites = ci_timing.reference_suites(reference_meta)
-    costs = [workflow_cost(client, workflow, repo, since, widths=widths, suites=suites, window=(start, end))
+    workers = ci_timing.reference_workers(reference_meta)
+    costs = [workflow_cost(client, workflow, repo, since, widths=widths, workers=workers, window=(start, end))
              for workflow in CI_WORKFLOWS]
     reads = [read_advisory(client, advisory, server, repo, since) for advisory in ADVISORIES]
     issue = _open_issue(client, CI_LABEL, CI_TITLE)

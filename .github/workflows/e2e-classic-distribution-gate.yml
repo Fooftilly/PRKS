@@ -381,7 +381,7 @@ jobs:
       # Exact test ID → elapsed seconds for a complete manual bundled run.
       # Keep this manual-only; ordinary PRs continue without extra artifacts.
       # Never export browser traces, local stores, or the whole .tests tree.
-      - name: Export packaged test timings (manual full benchmark only)
+      - name: Export packaged test timings (manual full benchmark only, ${{ matrix.jobs }} workers per shard)
         if: >-
           github.event_name == 'workflow_dispatch' && inputs.local_jobs == 'policy' &&
           (inputs.packaged_mode == 'full' || inputs.packaged_mode == 'compare') && success()
