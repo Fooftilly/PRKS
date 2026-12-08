@@ -280,6 +280,34 @@ describe('Passages in the Work panel', () => {
     expect(lines[1]).toContain('Corrects an earlier capture')
   })
 
+  it('ends a correction when its Passage left the list', async () => {
+    const state = world([row()])
+    let target = 'PS-1'
+    window.prksSetPdfPassageCorrection = vi.fn((_tab, _generation, _work, _asset, passageId) => {
+      target = passageId
+      return true
+    })
+    window.prksPdfPassageCorrection = () => target
+    const view = open()
+    await flushPromises()
+    expect(view.text()).toContain('Select the right text in the PDF')
+    expect(window.prksSetPdfPassageCorrection).not.toHaveBeenCalled()
+    state.server = []
+    state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
+    await flushPromises()
+    expect(window.prksSetPdfPassageCorrection).toHaveBeenLastCalledWith('main', 3, WORK, 'AS-1', '')
+    expect(target).toBe('')
+  })
+
+  it('keeps a correction while the list cannot be read', async () => {
+    world(null)
+    window.prksSetPdfPassageCorrection = vi.fn(() => true)
+    window.prksPdfPassageCorrection = () => 'PS-1'
+    open()
+    await flushPromises()
+    expect(window.prksSetPdfPassageCorrection).not.toHaveBeenCalled()
+  })
+
   it('stops a correction on Cancel and offers one only for the file the reader shows', async () => {
     world([row(), row({ id: 'PS-2', asset_id: 'AS-2', quote: 'other file' })])
     let target = ''

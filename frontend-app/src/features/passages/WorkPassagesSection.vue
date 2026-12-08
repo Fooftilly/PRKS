@@ -80,7 +80,13 @@ async function refresh(full: boolean): Promise<void> {
   rows.value = answer.rows
   unread.value = answer.unread
   refused.value = refusedOf(answer.operations, workId)
-  correcting.value = correctionOf(props.ownerTabId, props.ownerGeneration, workId)
+  let target = correctionOf(props.ownerTabId, props.ownerGeneration, workId)
+  // The row holds the only Cancel: a correction of a Passage that left the list could not be ended.
+  if (target && !answer.unread && !answer.rows.some((row) => row.id === target)) {
+    setCorrection(props.ownerTabId, props.ownerGeneration, workId, props.pdfAssetId, null)
+    target = correctionOf(props.ownerTabId, props.ownerGeneration, workId)
+  }
+  correcting.value = target
   if (editing.value && !answer.rows.some((row) => row.id === editing.value)) editing.value = null
 }
 

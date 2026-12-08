@@ -4316,12 +4316,10 @@ function prksSavePdfPassage(workId, runtime, selection, annotationId) {
     if (target && target.assetId === capture.asset_id) {
         capture.corrects_passage_id = target.passageId;
         // The queue tells the Work panel about the capture before the write settles.
+        // A refused write does not bring the correction back: its Passage can be the reason.
         runtime.passageCorrection = null;
     }
     window.prksCreatePassageDurably(capture).catch(function (err) {
-        if (capture.corrects_passage_id && !runtime.passageCorrection && !runtime._destroyed) {
-            runtime.passageCorrection = target;
-        }
         refuse((err && err.message) || '');
     });
 }
