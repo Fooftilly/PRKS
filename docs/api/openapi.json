@@ -19663,7 +19663,7 @@
       },
       "Passage": {
         "additionalProperties": false,
-        "description": "A quotation anchored to one place in one file. Every field but `title` is as captured.",
+        "description": "A quotation anchored to one place in one file.\n\nThe source fields (file, hash, pages, captured labels, text, geometry, capture method) stay as\ncaptured. `title` is edited. `annotation_id` and `corrects_passage_id` clear when the record they\nname is deleted. `work_id`, `manifestation_id`, `asset_state`, `source_state`, the current labels\nand `corrected_by` are read now.",
         "properties": {
           "id": {
             "title": "Id",
@@ -19975,7 +19975,7 @@
             "type": "integer"
           },
           "rects": {
-            "description": "Each rectangle is `[x0, y0, x1, y1]`.",
+            "description": "Each rectangle is `[x0, y0, x1, y1]`. The server stores each coordinate rounded to three decimal places and checks the corner order after rounding.",
             "items": {
               "items": {
                 "type": "number"

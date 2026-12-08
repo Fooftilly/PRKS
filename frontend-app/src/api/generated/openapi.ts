@@ -4582,7 +4582,14 @@ export interface components {
             /** Error */
             error: string;
         };
-        /** @description A quotation anchored to one place in one file. Every field but `title` is as captured. */
+        /**
+         * @description A quotation anchored to one place in one file.
+         *
+         *     The source fields (file, hash, pages, captured labels, text, geometry, capture method) stay as
+         *     captured. `title` is edited. `annotation_id` and `corrects_passage_id` clear when the record they
+         *     name is deleted. `work_id`, `manifestation_id`, `asset_state`, `source_state`, the current labels
+         *     and `corrected_by` are read now.
+         */
         Passage: {
             /**
              * Annotation Id
@@ -4750,7 +4757,7 @@ export interface components {
             page_index: number;
             /**
              * Rects
-             * @description Each rectangle is `[x0, y0, x1, y1]`.
+             * @description Each rectangle is `[x0, y0, x1, y1]`. The server stores each coordinate rounded to three decimal places and checks the corner order after rounding.
              */
             rects: number[][];
         };
