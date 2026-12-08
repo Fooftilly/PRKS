@@ -23,12 +23,15 @@ LOGGER = logging.getLogger("prks.server")
 
 
 def post_operation(req: Request) -> Response:
+    from backend.storage.objects import LocalFilesystemStorage
     from backend.sync.families import Environment
     from backend.sync.protocol import process_operation
 
     data = req.data
     database, ctx = req.actor
-    status, result = process_operation(database, ctx, data, Environment())
+    storage = req.library.storage
+    env = Environment(storage=None if storage is None else LocalFilesystemStorage.for_config(storage))
+    status, result = process_operation(database, ctx, data, env)
     acknowledged = status == 200 and result.get("code") == "ACKNOWLEDGED"
     operation = data.get("operation")
     if acknowledged and operation == note_rules.RESEARCH_OPERATION:

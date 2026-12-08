@@ -233,3 +233,9 @@ register("SET_WORK_PRIVATE_NOTE")
 register("CREATE_PDF_ANNOTATION")
 register("SET_PDF_ANNOTATION")
 register("DELETE_PDF_ANNOTATION")
+# Passages. Construction carries every captured field and names the document
+# the selection was made on. `title` is the only edited column, so an edit
+# names the Passage's one revision.
+register("CREATE_PASSAGE", entity_type="passage")
+register("SET_PASSAGE_FIELDS", entity_type="passage")
+register("DELETE_PASSAGE", entity_type="passage")

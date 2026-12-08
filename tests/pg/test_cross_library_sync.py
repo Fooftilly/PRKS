@@ -204,8 +204,18 @@ def _retarget_as_rebuttal(w: World) -> Envelope:
     return w.op("SET_ARGUMENT_TARGETS", w.argument(), {"targets": [_rebuttal(w.argument())]}, 0)
 
 
+def _correct_from_annotation(w: World) -> Envelope:
+    work_id, asset_id, document = w.book()
+    annotation_id = "ann-" + uuid.uuid4().hex[:8]
+    w.acked(w.annotation_op("CREATE_PDF_ANNOTATION", work_id, annotation_id, None))
+    earlier = w.passage_op(asset_id, document)
+    w.acked(earlier)
+    return w.passage_op(asset_id, document, annotation_id=annotation_id, corrects_passage_id=earlier["entity_id"])
+
+
 # The envelopes the sweep sends for an operation; the ledger case's change by default.
 BUILDERS: dict[str, tuple[Builder, ...]] = {
+    "CREATE_PASSAGE": (_correct_from_annotation,),
     "CREATE_WORK": (_create_work_filed,),
     "CREATE_FOLDER": (_create_child_folder,),
     "CREATE_PERSON_GROUP": (_create_child_group,),
@@ -277,6 +287,11 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "SET_CONCEPT_IDENTITY": {"entity_id": (404, "ENTITY_NOT_FOUND")},
     "SET_CONCEPT_PARENTS": {"entity_id": (404, "ENTITY_NOT_FOUND"), "payload.parent_ids": (404, "PARENT_NOT_FOUND")},
     "DELETE_CONCEPT": {"entity_id": _UNCHANGED},
+    "CREATE_PASSAGE": {"entity_id": FORBIDDEN, "payload.asset_id": (404, "SOURCE_NOT_FOUND"),
+                       "payload.annotation_id": (404, "ANNOTATION_NOT_FOUND"),
+                       "payload.corrects_passage_id": (404, "CORRECTED_PASSAGE_NOT_FOUND")},
+    "SET_PASSAGE_FIELDS": {"entity_id": (404, "ENTITY_NOT_FOUND")},
+    "DELETE_PASSAGE": {"entity_id": _UNCHANGED},
     "CREATE_POSITION": {"entity_id": FORBIDDEN},
     "SET_POSITION_FIELD": {"entity_id": (404, "ENTITY_NOT_FOUND")},
     "DELETE_POSITION": {"entity_id": _UNCHANGED},

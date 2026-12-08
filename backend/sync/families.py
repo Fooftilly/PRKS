@@ -10,8 +10,10 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Callable, Optional, Protocol
 
-from backend.db.database import Isolation
+from backend.db.database import Database, Isolation
 from backend.domain.identity.library_scope import LibraryScope
+from backend.domain.identity.request_context import RequestContext
+from backend.storage.objects import StorageBackend
 
 Result = tuple[int, dict[str, Any]]
 
@@ -53,6 +55,23 @@ class Environment:
     """What a handler takes from outside the database."""
 
     filing: WorkFiling = field(default_factory=default_filing)
+    #: The Library's managed objects; None where no family that reads a file runs.
+    storage: Optional[StorageBackend] = None
+    #: What the handler's ``read`` answered for this attempt.
+    reading: Any = None
+
+
+class Reread(Exception):
+    """What ``read`` answered is not what the transaction holds under its locks.
+
+    The operation runs again with a new read. ``status`` and ``result`` answer
+    it, unledgered, when every read was overtaken.
+    """
+
+    def __init__(self, status: int, result: dict[str, Any]) -> None:
+        super().__init__(result.get("code"))
+        self.status = status
+        self.result = result
 
 
 class Handler(Protocol):
@@ -65,6 +84,14 @@ class Handler(Protocol):
 
     def validate(self, op: dict[str, Any]) -> None:
         """Raise ``ValueError(code)`` for what the family forbids (its rule module)."""
+        ...
+
+    def read(self, database: Database, ctx: RequestContext, op: dict[str, Any], env: Environment) -> Any:
+        """What the family reads before its transaction, where a read can open a file.
+
+        ``apply`` finds the answer in ``env.reading`` and raises
+        :class:`Reread` when its locks show another state.
+        """
         ...
 
     def apply(self, scope: LibraryScope, op: dict[str, Any], received_at: datetime,
@@ -98,9 +125,13 @@ class FamilyHandler:
     isolation: Isolation = Isolation.READ_COMMITTED
     ledger_fn: Optional[Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]]] = None
     retry_constraints: frozenset[str] = frozenset()
+    read_fn: Optional[Callable[[Database, RequestContext, dict[str, Any], Environment], Any]] = None
 
     def validate(self, op: dict[str, Any]) -> None:
         self.validate_fn(op)
+
+    def read(self, database: Database, ctx: RequestContext, op: dict[str, Any], env: Environment) -> Any:
+        return None if self.read_fn is None else self.read_fn(database, ctx, op, env)
 
     def apply(self, scope: LibraryScope, op: dict[str, Any], received_at: datetime,
               env: Environment) -> Result:
