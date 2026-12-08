@@ -233,6 +233,32 @@ describe('Research Projects session', () => {
     expect(el.querySelector('[data-prks-project-link="RL-1"]')).toBeNull()
   })
 
+  it('reads the Project again once the server refuses one of its changes', async () => {
+    let served = detail(4)
+    const requests = fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: served }) })
+    let hear: (event?: unknown) => void = () => {}
+    window.prksSync = { subscribe: vi.fn((listener) => { hear = listener; return () => {} }) }
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    const reads = () => requests.filter((request) => request.key === 'GET /api/projects/RP-1').length
+    const before = reads()
+    served = { ...detail(5), title: 'Named elsewhere' }
+    hear({
+      refused: {
+        operation: 'SET_PROJECT_FIELDS',
+        entity_type: 'project',
+        entity_id: 'RP-1',
+        status: 'conflict',
+        payload: { fields: { title: 'Mine' } },
+        server_result: { code: 'REVISION_CONFLICT' },
+      },
+    })
+    await flush()
+    expect(reads()).toBe(before + 1)
+    expect(el.textContent).toContain('Named elsewhere')
+  })
+
   it('reads the Project again once a rename of a linked record is acknowledged', async () => {
     let served = detail(4)
     const requests = fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: served }) })
@@ -864,6 +890,65 @@ describe('Research Projects session', () => {
     expect((await records.list()).map((row) => row.title)).toEqual(['Made offline'])
   })
 
+  it('reports a Project list when the waiting changes of this device cannot be read', async () => {
+    const served = {
+      id: 'RP-1', title: 'Served', purpose: '', state: 'active', revision: 1, question_count: 0,
+      open_question_count: 0, open_problem_count: 0, link_count: 0, created_at: NOW, updated_at: NOW,
+    }
+    fakeServer({ 'GET /api/projects': () => ({ status: 200, body: [served] }) })
+    fakeQueue()
+    await (window.prksSync?.store as unknown as { createProject(fields: object): Promise<unknown> }).createProject({
+      title: 'Made offline',
+    })
+    const read = window.prksProjectOperations
+    window.prksProjectOperations = () => Promise.reject(new Error('storage'))
+    const records = projectRecords()
+    const failure = await records.list().catch((err: unknown) => err)
+    expect(failure).toBeInstanceOf(ProjectCatalogUnavailable)
+    expect((failure as ProjectCatalogUnavailable).known.map((row) => row.title)).toEqual(['Served'])
+
+    window.prksProjectOperations = read
+    expect((await records.list()).map((row) => row.title)).toEqual(['Made offline', 'Served'])
+
+    window.prksProjectOperations = () => Promise.reject(new Error('storage'))
+    const later = await records.list().catch((err: unknown) => err)
+    expect(later).toBeInstanceOf(ProjectCatalogUnavailable)
+    expect((later as ProjectCatalogUnavailable).known.map((row) => row.title)).toEqual(['Served'])
+    window.prksProjectOperations = read
+  })
+
+  it('tells a waiting reader when the waiting changes of this device can be read again', async () => {
+    fakeServer({ 'GET /api/projects': () => ({ status: 200, body: [] }) })
+    const queue = fakeQueue()
+    await (window.prksSync?.store as unknown as { createProject(fields: object): Promise<unknown> }).createProject({
+      title: 'Made offline',
+    })
+    const read = window.prksProjectOperations
+    window.prksProjectOperations = () => Promise.reject(new Error('storage'))
+    const records = projectRecords()
+    const heard = vi.fn()
+    const stop = records.onChange(heard)
+    await flush()
+    expect(await records.list().catch((err: unknown) => err)).toBeInstanceOf(ProjectCatalogUnavailable)
+    expect(heard).not.toHaveBeenCalled()
+
+    window.prksProjectOperations = read
+    queue.emit({ acknowledged: { server_revision: 2 }, operation: 'MARK_WORK_OPENED', op: { operation: 'MARK_WORK_OPENED' } })
+    await flush()
+    expect(heard).toHaveBeenCalledTimes(1)
+    expect(heard).toHaveBeenCalledWith([])
+    expect((await records.list()).map((row) => row.title)).toEqual(['Made offline'])
+
+    window.prksProjectOperations = () => Promise.reject(new Error('storage'))
+    queue.emit()
+    await flush()
+    window.prksProjectOperations = read
+    queue.emit()
+    await flush()
+    expect(heard).toHaveBeenCalledTimes(2)
+    stop()
+  })
+
   it('gives the palette the list this device kept, with a Project made on this device', async () => {
     fakeServer({ 'GET /api/projects': () => ({ status: 503, body: {} }) })
     const queue = fakeQueue()
@@ -1119,5 +1204,37 @@ describe('Research Projects session', () => {
     await flush()
     // A failed read shows no server rows; the queued link still shows.
     expect(rows()).toHaveLength(1)
+  })
+
+  it('hides a reference under a subquestion once the deletion of its parent is queued', async () => {
+    const flat = detail(4)
+    const nested = { ...flat, questions: [flat.questions[0], { ...flat.questions[1], parent_question_id: 'RQ-1' }] }
+    fakeServer({
+      'GET /api/projects/references': () => ({
+        status: 200,
+        body: [{
+          link_id: 'RL-1', role: 'contrary', question_id: 'RQ-2', question_statement: 'No study of the sketches',
+          question_kind: 'open_problem', project_id: 'RP-1', project_title: 'Late style', project_state: 'active',
+        }],
+      }),
+      'GET /api/projects/RP-1': () => ({ status: 200, body: nested }),
+    })
+    fakeQueue()
+    const wrapper = mount(ProjectReferencesSection, { props: { targetType: 'work', targetId: 'W-1' } })
+    onTestFinished(() => wrapper.unmount())
+    await flush()
+    const rows = () => wrapper.findAll('[data-prks-role="project-reference"]')
+    expect(rows()).toHaveLength(1)
+    await prksQueryClient().fetchQuery({
+      queryKey: prksQueryKeys.projects.detail('RP-1'),
+      queryFn: () => nested as ProjectDetail,
+    })
+    const store = window.prksSync!.store as unknown as {
+      deleteProjectRecord(kind: string, projectId: string, id: string, label: string): Promise<unknown>
+    }
+    await store.deleteProjectRecord('question', 'RP-1', 'RQ-1', 'What is late style?')
+    await refreshProjectOperations()
+    await flush()
+    expect(rows()).toHaveLength(0)
   })
 })

@@ -53,7 +53,7 @@ Playlists organize Works in an explicit order and can be useful for video/resear
 
 Open the command palette with Ctrl+K (Cmd+K on macOS), or use **Search or jump**.
 
-It can navigate to major entities and sections, search the library, create common records, and open Settings/actions. Type part of a Research Project title to open that Project. This also works offline for Projects this device has shown or made. Alt+Enter can route supported destinations into split view.
+It can navigate to major entities and sections, search the library, create common records, and open Settings/actions. Type part of a Research Project title to open that Project. This also works offline for Projects that this device listed in Projects or made. Alt+Enter can route supported destinations into split view.
 
 **Open in split view** (from the workspace Split control or pane menu) opens the same palette in a restricted mode: only tile-capable detail pages appear (Works, People, Playlists, Concepts, Positions, Arguments, Folders). Library index destinations such as the Folder library, Recent, Saved Views, and Progress stay main-only; the empty state explains that when a query matches one of them.
 

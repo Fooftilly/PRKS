@@ -115,7 +115,11 @@ links, never a record.
   applied, so a Project made offline is found before it syncs. The palette
   reads again after each Project change. A list with no server answer and no
   cached copy rejects with `ProjectCatalogUnavailable`: the palette reports
-  the failed read and still matches the Projects made on this device.
+  the failed read and still matches the Projects made on this device. A
+  pending queue that cannot be read rejects the same way with the Projects
+  as read: an unread queue does not prove that nothing waits. When the
+  queue reads again, the change listeners hear an empty list: the palette
+  reads again and no Project tab does.
 - Global search (`/api/search`) covers Works only and feeds Saved Views. It
   does not list Projects.
 - The Research Graph shows Projects as an optional layer
@@ -183,17 +187,32 @@ storage (kind `project-record`, `features/projects/drafts.ts`). The draft
 goes when the editor saves, cancels or the researcher confirms leaving. A
 Save that has not ended when the page closes keeps its draft until the queue
 holds the change; a failed queue write leaves the draft stored, and each
-open page of the Project lists it at once. After a
+page of the Project open in the same tab lists it at once. A page in another
+tab lists it on its next load. After a
 reload, a closed tab or a crash, the Project page lists the text under
 "Unsaved text from an earlier session": Continue editing opens the form on
 the current values with the text typed in. Copy text and Discard are always
-offered, also when the Project cannot be read. A draft is dropped when the
-Project holds its values on the revision the draft was typed on (this
-device's queued operation) or on a later revision (an acknowledged write). A
-copy of the Project older than the draft does not drop it. The comparison
-uses the value the durable queue would store (`projectFieldReading`), not
-another whitespace rule. Text typed before a Library restore is shown for
-copying only and is never dropped as saved.
+offered, also when the Project cannot be read. A draft is dropped when a queued operation of this
+device sets every changed field to the draft's value. It is also dropped when
+the server's own answer to this page holds those values and no queued
+operation changes them. The page reads the durable queue again before it
+drops a draft: a new page has not read the queue yet, and another tab can
+replace a waiting Save. A cached copy does not drop a draft on any revision:
+the draft can reverse a queued change that the server refused. For the same
+reason, every recovered field stays a change of the resumed draft until a
+Save or a Cancel, also while the shown copy holds the same text. The comparison
+uses the value the durable queue would store (`projectFieldReading`) for the
+text as the editor sends it, not another whitespace rule. Text typed before a Library restore is shown for
+copying only and is never dropped as saved. The same applies to a draft
+whose last edit was too large for the emergency copy: the page shows the
+older stored text and says that the last edit is missing. An editor does not
+open on a draft while the deletion of its record is being queued.
+The draft keeps the values its changes were typed on. Continue editing shows
+the value saved elsewhere under each field that the draft changed and that
+changed since, as an open editor does. The list names every changed field,
+also a changed state or role and a cleared text field. A draft that
+Continue editing cannot take stays listed, and so does a draft whose Discard
+the browser storage refused.
 
 ## Backup and restore
 

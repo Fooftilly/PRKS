@@ -277,8 +277,8 @@ class ProcessingQueueTests(unittest.TestCase):
                 break
             page.evaluate("() => 0")
         self.assertEqual(len(release), 1, "the upload never reached the held route")
-        page.unroute("**/api/processing-items")
         release[0].continue_()
+        page.unroute("**/api/processing-items")
         self.card(page, "queue-progress.pdf").wait_for()
         self.card(page, "queue-progress.pdf").locator("[data-processing-remove]").click()
         self.card(page, "queue-progress.pdf").wait_for(state="detached")

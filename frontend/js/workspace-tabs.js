@@ -2135,8 +2135,11 @@
             let changed = false;
             for (let i = 0; i < state.tabs.length; i++) {
                 const tab = state.tabs[i];
-                if (tab.route !== want || tab.titleBuiltIn || tab.title === text) continue;
+                // A tab that never mounted still shows its loading title.
+                if (tab.route !== want || tab.titleBuiltIn === 'route') continue;
+                if (!tab.titleBuiltIn && tab.title === text) continue;
                 tab.title = text;
+                tab.titleBuiltIn = null;
                 changed = true;
             }
             if (changed) paint();

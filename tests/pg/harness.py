@@ -306,6 +306,8 @@ class PostgresHarness:
 
 _HARNESS: PostgresHarness | None = None
 _HARNESS_LOCK = threading.Lock()
+RUN_ID: str | None = None
+"""Run id of the process-wide harness; a parent that must find a crashed process's databases sets it."""
 
 
 def admin_conninfo_from_env() -> str | None:
@@ -321,7 +323,7 @@ def get_harness() -> PostgresHarness:
             url = admin_conninfo_from_env()
             if url is None:
                 raise unittest.SkipTest(f"{ENV_TEST_DATABASE_URL} is not set")
-            _HARNESS = PostgresHarness(url)
+            _HARNESS = PostgresHarness(url, run_id=RUN_ID)
             atexit.register(_HARNESS.drop_all)
         return _HARNESS
 

@@ -156,6 +156,7 @@ def smoke(browser, origin: str, work_id: str, related_work_id: str, *, engine: s
         page, context, collector = open_app_page(
             browser, origin, allow_webkit_resize_notices=(engine == "webkit"),
             allow_webkit_select_style_notices=(engine == "webkit"),
+            route_external=True,
         )
         stage = "folders"
         page.locator("[data-prks-folder-library-view]").wait_for(
@@ -345,6 +346,7 @@ def _signed_out_page(browser, origin: str, engine: str):
     collector = PageCollector(
         page, origin, allow_webkit_resize_notices=(engine == "webkit"),
         allow_webkit_select_style_notices=(engine == "webkit"),
+        route_external=True,
     )
     return page, context, collector
 
@@ -492,6 +494,7 @@ def offline_round_trip(browser, server, work_id: str, *, engine: str) -> None:
             browser, origin, service_workers="allow",
             allow_webkit_resize_notices=(engine == "webkit"),
             allow_webkit_select_style_notices=(engine == "webkit"),
+            route_external=True,
         )
         stage = "offline_edit_reload"
         step = "service_worker"

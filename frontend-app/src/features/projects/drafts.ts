@@ -21,6 +21,8 @@ export interface DraftText {
   fields: { label: string; value: string }[]
   /** The changed fields by name, for opening the editor again. */
   changes: Record<string, string>
+  /** The values of the changed fields in the copy the changes were typed on. */
+  opened: Record<string, string>
   /** The record's revision the changes were typed on; null when unknown. */
   baseRevision: number | null
 }
@@ -29,8 +31,10 @@ export interface DraftText {
 export interface RecoveredDraft extends DraftText {
   draftId: string
   updatedAt: number
-  /** Typed against an earlier Library: read and copy only. */
+  /** Read and copy only: typed against an earlier Library, or its last edit is missing. */
   reviewOnly: boolean
+  /** The stored text is older than the last edit, which was too large to keep. */
+  tailMissing: boolean
   source: DraftRecord
 }
 
@@ -88,13 +92,17 @@ export function parseDraftText(body: string): DraftText | null {
   for (const [name, value] of Object.entries(parsed.changes)) {
     if (typeof value === 'string') changes[name] = value
   }
+  const opened: Record<string, string> = {}
+  for (const [name, value] of Object.entries(isRecord(parsed.opened) ? parsed.opened : {})) {
+    if (typeof value === 'string') opened[name] = value
+  }
   const fields = (Array.isArray(parsed.fields) ? parsed.fields : []).flatMap((field) =>
     isRecord(field) && typeof field.label === 'string' && typeof field.value === 'string'
       ? [{ label: field.label, value: field.value }]
       : [],
   )
   const baseRevision = Number.isSafeInteger(parsed.baseRevision) ? (parsed.baseRevision as number) : null
-  return { record: { kind, id }, title: typeof parsed.title === 'string' ? parsed.title : '', fields, changes, baseRevision }
+  return { record: { kind, id }, title: typeof parsed.title === 'string' ? parsed.title : '', fields, changes, opened, baseRevision }
 }
 
 /**
@@ -109,10 +117,15 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
   /** Writers of a closed page whose Save has not ended. */
   const leaving = new Map<string, DraftWriter>()
   let closed = false
+  /** A listing that started before a newer one does not publish. */
+  let listings = 0
+  /** Drafts taken or discarded on this page: a listing that read them earlier leaves them out. */
+  const handled = new Set<string>()
 
   function letGo(writer: DraftWriter): void {
     void writer
       .discard()
+      .catch(() => undefined)
       .then(() => writer.release())
       .catch(() => undefined)
   }
@@ -164,12 +177,13 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
     async load() {
       const runtime = pageRuntime()
       if (!runtime || closed) return
+      const mine = ++listings
       try {
         await runtime.start()
         await runtime.scanEmergency()
         const found: RecoveredDraft[] = []
         for (const record of await runtime.store.listByEntity(KIND, projectId)) {
-          if (record.status !== 'active' || !isAdoptable(await runtime.classify(record))) continue
+          if (record.status === 'discarded' || !isAdoptable(await runtime.classify(record))) continue
           const row = await runtime.store.getBody(record.draftId)
           const text = row && row.generation === record.generation ? parseDraftText(row.body) : null
           if (!text) continue
@@ -177,11 +191,14 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
             ...text,
             draftId: record.draftId,
             updatedAt: record.updatedAt,
-            reviewOnly: isEarlierLibrary(record.base, runtime.epoch),
+            tailMissing: record.status === 'tail-missing',
+            reviewOnly: record.status === 'tail-missing' || isEarlierLibrary(record.base, runtime.epoch),
             source: record,
           })
         }
-        if (!closed) recovered.value = found.sort((a, b) => a.updatedAt - b.updatedAt)
+        if (closed) return
+        if (mine !== listings) return
+        recovered.value = found.filter((draft) => !handled.has(draft.draftId)).sort((a, b) => a.updatedAt - b.updatedAt)
       } catch {
         // Recovery storage is not available: the page works without it.
       }
@@ -196,14 +213,16 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
       } catch {
         writer = null
       }
-      recovered.value = recovered.value.filter((other) => other.draftId !== draft.draftId)
-      if (!writer) return false
-      if (closed || !usable()) {
+      // The last edit can go missing between the listing and the adoption.
+      const now = writer ? await runtime.store.get(draft.draftId).catch(() => null) : null
+      if (!writer || closed || !usable() || now?.status !== draft.source.status) {
         // The text stays stored: for the next page, or listed again on this one.
-        await writer.release().catch(() => undefined)
+        if (writer) await writer.release().catch(() => undefined)
         await this.load()
         return false
       }
+      handled.add(draft.draftId)
+      recovered.value = recovered.value.filter((other) => other.draftId !== draft.draftId)
       const before = held.get(key)
       if (before) letGo(before.writer)
       held.set(key, { writer, generation: Math.max(draft.source.generation, writer.committedGeneration()) })
@@ -212,10 +231,11 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
 
     async discard(draft) {
       const runtime = pageRuntime()
+      handled.add(draft.draftId)
       recovered.value = recovered.value.filter((other) => other.draftId !== draft.draftId)
       if (!runtime) return
       try {
-        await runtime.discardReviewed({
+        const outcome = await runtime.discardReviewed({
           draftId: draft.draftId,
           pageInstanceId: draft.source.owner.pageInstanceId,
           generation: draft.source.generation,
@@ -224,9 +244,12 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
           entityType: 'project',
           entityId: projectId,
         })
+        if (outcome !== 'kept') return
       } catch {
-        // Another page changed it meanwhile: the next load lists what is left.
+        // The draft is still stored.
       }
+      handled.delete(draft.draftId)
+      await this.load()
     },
 
     settle(key, saved) {

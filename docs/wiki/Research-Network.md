@@ -52,7 +52,7 @@ If a Work is merged into another while a link to it waits to be sent, PRKS
 refuses that link and keeps its note for you to copy. Links that were already
 saved move to the Work kept. A link goes when its record is deleted.
 
-The command palette (Ctrl+K) finds a Project by its title, also offline.
+The command palette (Ctrl+K) finds a Project by its title. Offline, it finds the Projects in the cached Projects list and the Projects made on this device.
 
 **View in graph** on a Project page opens the Research Graph with the
 Research Projects filter on. The Project is a node, and a dashed line joins

@@ -17,7 +17,9 @@ import {
   linkTargetHref,
   projectEditorDomId,
   rebasedDraft,
+  resumedClashes,
   resumedDraft,
+  resumedFields,
   targetTypeLabel,
 } from './view'
 
@@ -42,25 +44,33 @@ function blankEditor() {
     /** The link as the editor opened on it; its revision is the save's base. */
     base: props.link,
     elsewhere: {} as Partial<ReturnType<typeof fieldsOf>>,
+    /** Fields of a recovered draft: changes whatever the copy holds. */
+    kept: [] as string[],
   }
 }
 function dirty(state: ReturnType<typeof blankEditor>): boolean {
-  return state.open && !state.saving && Object.keys(changedFields(state.draft, fieldsOf(state.base))).length > 0
+  return state.open && !state.saving && Object.keys(changedFields(state.draft, fieldsOf(state.base), state.kept)).length > 0
 }
 function describe(state: ReturnType<typeof blankEditor>) {
-  const fields = [{ name: 'note', label: t('projects.link.note'), value: state.draft.note }]
-  if (state.base.target.type === 'work') fields.unshift({ name: 'locator', label: t('projects.link.locator'), value: state.draft.locator })
-  return { title: linkLabel(state.base), fields: fields.filter((field) => field.value.trim()) }
+  const fields: { name: string; label: string; value: string; choice?: boolean }[] = [
+    { name: 'role', label: t('projects.link.role'), value: linkRoleLabel(state.draft.role), choice: true },
+    { name: 'note', label: t('projects.link.note'), value: state.draft.note },
+  ]
+  if (state.base.target.type === 'work') fields.splice(1, 0, { name: 'locator', label: t('projects.link.locator'), value: state.draft.locator })
+  return { title: linkLabel(state.base), fields }
 }
 type Editor = ReturnType<typeof blankEditor>
 const spec = {
   create: blankEditor,
   dirty,
   describe,
-  changes: (state: Editor) => changedFields(state.draft, fieldsOf(state.base)),
+  changes: (state: Editor) => changedFields(state.draft, fieldsOf(state.base), state.kept),
   baseRevision: (state: Editor) => state.base.revision,
-  resume(state: Editor, changes: Record<string, string>) {
+  opened: (state: Editor) => fieldsOf(state.base),
+  resume(state: Editor, changes: Record<string, string>, opened: Record<string, string>) {
     Object.assign(state, blankEditor())
+    state.elsewhere = resumedClashes(state.draft, changes, opened)
+    state.kept = resumedFields(state.draft, changes)
     state.draft = resumedDraft(state.draft, changes)
     state.open = true
   },
@@ -71,8 +81,8 @@ const { open, busy, saving, status, draft, base, elsewhere } = toRefs(editor)
 function rebase(): void {
   const opened = fieldsOf(base.value)
   const current = fieldsOf(props.link)
-  elsewhere.value = clashedFields(elsewhere.value, draft.value, opened, current)
-  draft.value = rebasedDraft(draft.value, opened, current)
+  elsewhere.value = clashedFields(elsewhere.value, draft.value, opened, current, editor.kept)
+  draft.value = rebasedDraft(draft.value, opened, current, editor.kept)
   base.value = props.link
 }
 // A copy saved in another place moves an open draft onto it: the next Save names its revision.
@@ -101,6 +111,7 @@ function startEdit(): void {
   base.value = props.link
   draft.value = fieldsOf(props.link)
   elsewhere.value = {}
+  editor.kept = []
   status.value = null
   open.value = true
 }
@@ -112,13 +123,12 @@ function cancel(): void {
 
 async function save(): Promise<void> {
   if (!editing || busy.value) return
-  const opened = fieldsOf(base.value)
+  const locator = draft.value.locator.trim()
+  const changed = changedFields({ ...draft.value, locator }, fieldsOf(base.value), editor.kept)
   const fields: LinkFields = {}
-  if (props.onQuestion && draft.value.role !== opened.role) fields.role = draft.value.role
-  if (props.link.target.type === 'work' && draft.value.locator.trim() !== opened.locator) {
-    fields.locator = draft.value.locator.trim()
-  }
-  if (draft.value.note !== opened.note) fields.note = draft.value.note
+  if (props.onQuestion && 'role' in changed) fields.role = draft.value.role
+  if (props.link.target.type === 'work' && 'locator' in changed) fields.locator = locator
+  if ('note' in changed) fields.note = draft.value.note
   if (Object.keys(fields).length === 0) {
     open.value = false
     return
