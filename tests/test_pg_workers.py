@@ -72,6 +72,34 @@ MODULES = {
                 Path(os.environ["PGW_RUN_ID_FILE"]).write_text(str(harness.RUN_ID), encoding="utf-8")
                 os._exit(3)
     """,
+    "test_skips_in_setup_class": """
+        import unittest
+
+        class NoServer(unittest.TestCase):
+            @classmethod
+            def setUpClass(cls):
+                raise unittest.SkipTest("no server")
+
+            def test_one(self):
+                pass
+
+            def test_two(self):
+                pass
+
+        class Runs(unittest.TestCase):
+            def test_runs(self):
+                pass
+    """,
+    "test_skips_in_setup_module": """
+        import unittest
+
+        def setUpModule():
+            raise unittest.SkipTest("no server")
+
+        class NoServer(unittest.TestCase):
+            def test_one(self):
+                pass
+    """,
     "test_reuses_a": """
         import unittest
         from pgw_fixture.test_b import B
@@ -167,6 +195,12 @@ class PostgresWorkersTests(unittest.TestCase):
         passed, _out, err = self.run_modules("test_a", "test_b", evidence=str(evidence))
         self.assertTrue(passed, err)
         self.assertIn("interaction evidence was not merged", err)
+
+    def test_a_skip_in_class_or_module_setup_passes(self) -> None:
+        passed, out, err = self.run_modules("test_skips_in_setup_class", "test_skips_in_setup_module")
+        self.assertTrue(passed, err)
+        self.assertIn("Ran 1 tests in ", out)
+        self.assertIn("OK (skipped=2)", out)
 
     def test_a_test_that_runs_in_two_modules_fails_the_run(self) -> None:
         passed, _out, err = self.run_modules("test_b", "test_reuses_a", count=1)

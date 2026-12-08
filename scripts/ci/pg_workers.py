@@ -14,9 +14,10 @@ tests it holds, no test ran twice and the server keeps nothing of the run.
 from __future__ import annotations
 
 import io
-import multiprocessing
 import json
+import multiprocessing
 import os
+import re
 import secrets
 import sys
 import time
@@ -60,10 +61,18 @@ class _Result(unittest.TextTestResult):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.started: list[str] = []
+        self.fixture_skips: list[str] = []
 
     def startTest(self, test: unittest.TestCase) -> None:
         self.started.append(test.id())
         super().startTest(test)
+
+    def addSkip(self, test: unittest.TestCase, reason: str) -> None:
+        # A SkipTest from setUpClass or setUpModule skips its tests without starting them.
+        fixture = re.fullmatch(r"setUp(?:Class|Module) \((.+)\)", str(test))
+        if fixture:
+            self.fixture_skips.append(fixture.group(1) + ".")
+        super().addSkip(test, reason)
 
 
 def _run_module(name: str) -> dict[str, Any]:
@@ -74,16 +83,19 @@ def _run_module(name: str) -> dict[str, Any]:
         suite = unittest.defaultTestLoader.loadTestsFromName(name)
     except Exception:
         return {"module": name, "text": traceback.format_exc(), "seconds": 0.0, "expected": [],
-                "started": [], "run": 0, "successful": False, "counts": {}}
+                "started": [], "skipped_by_fixture": [], "run": 0, "successful": False, "counts": {}}
     expected = [test.id() for test in _tests(suite)]
     suite.run(result)
     result.printErrors()
+    skipped = [test for test in expected
+               if test not in result.started and test.startswith(tuple(result.fixture_skips))]
     return {
         "module": name,
         "text": stream.getvalue(),
         "seconds": time.perf_counter() - started,
         "expected": expected,
         "started": result.started,
+        "skipped_by_fixture": skipped,
         "run": result.testsRun,
         "successful": result.wasSuccessful(),
         "counts": {"failures": len(result.failures), "errors": len(result.errors),
@@ -191,7 +203,7 @@ class _Run:
                 continue
             if not part["successful"]:
                 self.problems.append(f"{name} failed")
-            if sorted(part["started"]) != sorted(part["expected"]):
+            if sorted(part["started"] + part["skipped_by_fixture"]) != sorted(part["expected"]):
                 self.problems.append(f"{name} ran other tests than it holds")
             for test in part["started"]:
                 if test in seen:
