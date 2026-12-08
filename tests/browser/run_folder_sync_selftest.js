@@ -16,6 +16,17 @@ const { createFakeIndexedDBFactory } = require("./lib/fake_indexeddb.js");
 const { createPrksLocalStore } = require("../../frontend/js/local-store.js");
 require("../../frontend/js/sync-runtime.js");
 require("../../frontend/js/folder-state.js");
+require("../../frontend/js/folder-tag-state.js");
+
+/* The canonical api.js wrappers, evaluated from the shipped source. */
+globalThis.window = globalThis;
+{
+    const { loadFrontendFunctions } = require("./lib/top_level_function.js");
+    loadFrontendFunctions("js/app.js", ["prksDurableOperationsOrNone"]);
+    loadFrontendFunctions("js/api.js", ["prksFolderSaveMessage", "prksFileWorkInFolder",
+        "addWorkToFolder", "patchWorkFolder", "createFolder", "patchFolder", "deleteFolderCanonical",
+        "prksEnqueueFolderTag", "addTagToFolder", "removeTagFromFolder"]);
+}
 
 let sequence = 0;
 const uuid = () => "00000000-0000-4000-8000-" + (++sequence).toString(16).padStart(12, "0");
@@ -548,6 +559,81 @@ async function theBaseIsAcknowledgedAndNeverGuessed() {
     assert.equal(await globalThis.prksAcknowledgedFolderBase("F-UNKNOWN", ops), null);
 }
 
+/* ---- the canonical api.js wrappers ---- */
+
+/* Each wrapper, against acknowledged bases a connected visit stored, writes
+ * its one durable intent and sends nothing. A wrapper that throws, resolves
+ * without writing, or reaches the network fails here. */
+async function theCanonicalWrappersQueueTheirIntentAndSendNothing() {
+    const store = newStore();
+    globalThis.prksSync = { store, changed() {} };
+    const parent = "F-" + "A".repeat(32), child = "F-" + "B".repeat(32);
+    const empty = "F-" + "C".repeat(32), tag = "T-" + "D".repeat(32);
+    const workA = "W-" + "E".repeat(32), workB = "W-" + "F".repeat(32);
+    const parentState = globalThis.prksNewFolderState(parent);
+    parentState.fields.description.revision = 4;
+    const cached = {
+        "folder-state": { [parent]: parentState },
+        "folder": { [parent]: { id: parent, title: "Parent", description: "Was", parent_id: null } },
+        "work-folder-state": {
+            [workA]: { work_id: workA, folder_id: parent, revision: 2 },
+            [workB]: { work_id: workB, folder_id: child, revision: 5 },
+        },
+        "folder-tag-options": {
+            [child]: { folder_id: child, assigned: [], known_absent: { [tag]: 3 } },
+            [parent]: { folder_id: parent, assigned: [{ tag_id: tag, relation_revision: 6 }], known_absent: {} },
+        },
+    };
+    globalThis.prksOfflineReadEntity = async (kind, id) => {
+        const value = (cached[kind] || {})[id] || null;
+        return { value, source: value ? "cache" : "unavailable", cachedAt: null };
+    };
+    globalThis.prksOfflineReadList = async () => ({
+        value: [{ id: tag, name: "Method", color: null, aliases: [] }], source: "cache", cachedAt: null });
+    globalThis.prksOfflineInvalidateEntity = async () => true;
+    globalThis.prksOfflineInvalidateList = async () => true;
+    const sent = [];
+    globalThis.fetch = async (url) => { sent.push(String(url)); throw new Error("offline"); };
+    globalThis.prksRequest = async (url) => { sent.push(String(url)); throw new Error("offline"); };
+
+    const created = await globalThis.createFolder("Wrapper Offline Create", "");
+    await globalThis.patchFolder(parent, { description: "Wrapper offline edit" });
+    assert.deepEqual(await globalThis.deleteFolderCanonical(empty), { status: "deleted" });
+    await globalThis.addWorkToFolder(parent, workB);
+    await globalThis.patchWorkFolder(workA, child);
+    assert.deepEqual(await globalThis.addTagToFolder(child, tag), { status: "added" });
+    assert.deepEqual(await globalThis.removeTagFromFolder(parent, tag), { status: "removed" });
+    await settle();
+
+    const rows = await store.listOperations();
+    const one = (operation, entityId) => {
+        const found = rows.filter(r => r.operation === operation && r.entity_id === entityId);
+        assert.equal(found.length, 1, operation + " " + entityId);
+        return found[0];
+    };
+    assert.match(created, /^F-[0-9A-F]{32}$/);
+    assert.equal(one("CREATE_FOLDER", created).payload.title, "Wrapper Offline Create");
+    const edit = one("SET_FOLDER_FIELD", parent);
+    assert.deepEqual([edit.payload.field, edit.payload.value, edit.base_revision],
+        ["description", "Wrapper offline edit", 4]);
+    one("DELETE_FOLDER", empty);
+    const filedB = one("SET_WORK_FOLDER", workB);
+    assert.deepEqual([filedB.payload.folder_id, filedB.base_revision], [parent, 5]);
+    const filedA = one("SET_WORK_FOLDER", workA);
+    assert.deepEqual([filedA.payload.folder_id, filedA.base_revision], [child, 2]);
+    const added = one("ADD_FOLDER_TAG", child);
+    assert.deepEqual([added.payload.tag_id, added.base_revision], [tag, 3]);
+    const removed = one("REMOVE_FOLDER_TAG", parent);
+    assert.deepEqual([removed.payload.tag_id, removed.base_revision], [tag, 6]);
+    assert.equal(rows.length, 7, "one intent per call, nothing else");
+    assert.deepEqual(sent, [], "no wrapper reaches the network");
+
+    /* A Work with no stored filing base is refused, never guessed at revision 0. */
+    await assert.rejects(() => globalThis.patchWorkFolder("W-" + "0".repeat(32), child),
+        error => error.prksFolderUnavailable === true);
+    delete globalThis.prksSync;
+}
+
 async function main() {
     await aFolderIsAValidDestinationImmediately();
     await aFolderCreatedHereIsTaggedAfterItExists();
@@ -569,6 +655,7 @@ async function main() {
     await aSentFilingIsWaitedForRatherThanRewritten();
     await aPendingDeletionIsATombstone();
     await theBaseIsAcknowledgedAndNeverGuessed();
+    await theCanonicalWrappersQueueTheirIntentAndSendNothing();
     console.log("All " + checks + " folder checks passed");
 }
 
