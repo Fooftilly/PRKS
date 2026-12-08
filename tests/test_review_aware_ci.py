@@ -460,15 +460,17 @@ class DecideCommandTests(unittest.TestCase):
         def refuse(request, timeout):
             raise AssertionError("no lookup expected")
 
-        outputs, _ = self.run_decide(refuse, attempt="2", actor="Fooftilly")
+        outputs, summary = self.run_decide(refuse, attempt="2", actor="Fooftilly")
         self.assertEqual(outputs["defer"], "false")
+        self.assertIn("GitHub API: 0 requests", summary)
 
     def test_off_needs_no_lookup(self):
         def refuse(request, timeout):
             raise AssertionError("no lookup expected")
 
-        outputs, _ = self.run_decide(refuse, mode="")
+        outputs, summary = self.run_decide(refuse, mode="")
         self.assertEqual(outputs["defer"], "false")
+        self.assertIn("GitHub API: 0 requests", summary)
 
     def test_the_lookup_sends_the_paginated_thread_query(self):
         seen = []

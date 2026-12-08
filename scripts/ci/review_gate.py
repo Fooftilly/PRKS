@@ -759,6 +759,9 @@ def command_decide(args: argparse.Namespace) -> int:
                 github_api.emit_usage(client.usage, "review_gate decide")
         except (ReviewLookupError, ValueError) as exc:
             error = str(exc)
+    else:
+        # Known zero use: the usage report treats a job without a record as unread.
+        github_api.emit_usage(github_api.Usage(), "review_gate decide")
     decision = decide(
         mode=mode,
         event=event,
