@@ -149,6 +149,42 @@ class PassageViewerTests(unittest.TestCase):
         row.wait_for(state="detached")
         mark.wait_for(state="detached")
 
+    def test_a_region_is_saved_with_typed_text_as_a_transcription(self):
+        server, page, _context = self.start()
+        page.locator('[data-prks-role="work-passage-region"]').click()
+        page.get_by_text("Drag a rectangle on the page in the PDF.").wait_for()
+        cover = page.locator('[data-prks-role="pdf-passage-region"]').first
+        cover.wait_for()
+        geo = _pdf_selection_geometry(page)
+        page.mouse.move(geo["sx"], geo["sy"] - 12)
+        page.mouse.down()
+        page.mouse.move(geo["ex"], geo["ey"] + 12, steps=6)
+        page.mouse.up()
+        field = page.locator("textarea.prks-modal-prompt__input")
+        field.wait_for()
+        field.fill("Typed words of the region")
+        page.locator("#prks-modal-confirm-ok").click()
+
+        row = page.locator(_ROW)
+        row.wait_for()
+        self.settled(page)
+        self.assertIn("Typed words of the region", row.locator("blockquote").inner_text())
+        self.assertIn("Transcription", row.inner_text())
+        stored = page.evaluate(_SERVER_ROWS, server.ids["work_a"])
+        self.assertEqual([entry["capture_method"] for entry in stored], ["transcription"])
+        self.assertEqual(stored[0]["quote"], "Typed words of the region")
+        self.assertEqual(len(stored[0]["geometry"][0]["rects"]), 1)
+        self.assertEqual(page.locator('[data-prks-role="pdf-passage-region"]').count(), 0)
+
+    def test_escape_ends_a_region_without_a_capture(self):
+        _server, page, _context = self.start()
+        page.locator('[data-prks-role="work-passage-region"]').click()
+        page.locator('[data-prks-role="pdf-passage-region"]').first.wait_for()
+        page.keyboard.press("Escape")
+        page.locator('[data-prks-role="pdf-passage-region"]').first.wait_for(state="detached")
+        page.wait_for_function("sel => !document.querySelector(sel).innerText.includes('Drag a rectangle')", arg=_CARD)
+        self.assertEqual(page.evaluate("(" + _WAITING + ")()"), 0)
+
     def test_a_capture_is_refused_when_the_file_changed_after_the_reader_loaded_it(self):
         # Another upload lands between the reader's bytes and its read of the document:
         # the answer then describes bytes that the reader does not show.

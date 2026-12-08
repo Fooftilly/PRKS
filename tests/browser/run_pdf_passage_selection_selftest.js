@@ -8,7 +8,7 @@ const rootDir = path.resolve(__dirname, '../..');
 const modulePath = path.join(rootDir, 'tools/pdf-viewer/src/passage-selection.ts');
 
 const runner = `
-import { markerBoxes, passageSelection, textSlicesUnder } from ${JSON.stringify(modulePath)};
+import { markerBoxes, passageSelection, regionRect, textSlicesUnder } from ${JSON.stringify(modulePath)};
 const rows = [];
 const check = (name, got, want) => rows.push({ name, got, want });
 const rect = (x, y, width, height) => ({ origin: { x, y }, size: { width, height } });
@@ -65,6 +65,17 @@ check('a mark ends at the edge of the page and a rectangle that is not four numb
 check('a page without a size or without marks shows none',
     [markerBoxes(markers, 2, null), markerBoxes(markers, 0, { width: 500, height: 800 }), markerBoxes(null, 2, { width: 500, height: 800 })],
     [[], [], []]);
+
+const shown = { width: 250, height: 400 };
+const page = { width: 500, height: 800 };
+check('a dragged rectangle is two corners in page units, first corner first',
+    regionRect({ x: 200, y: 300 }, { x: 50, y: 100 }, shown, page), [100, 200, 400, 600]);
+check('a rectangle dragged past the page ends at its edge',
+    regionRect({ x: -20, y: 10 }, { x: 900, y: 900 }, shown, page), [0, 20, 500, 800]);
+check('a click or a sliver is no region',
+    [regionRect({ x: 10, y: 10 }, { x: 12, y: 200 }, shown, page), regionRect({ x: 10, y: 10 }, { x: 10, y: 10 }, shown, page)],
+    [null, null]);
+check('a page without a size gives no region', regionRect({ x: 0, y: 0 }, { x: 50, y: 50 }, shown, null), null);
 
 console.log(JSON.stringify(rows));
 `;

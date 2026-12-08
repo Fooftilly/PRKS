@@ -8,6 +8,7 @@ import type { PageLayout } from '@embedpdf/plugin-scroll';
 import { useDocumentState } from '@embedpdf/core/react';
 import { markerBoxes, type PrksPassageSelection } from './passage-selection';
 import { usePassageMarkers } from './passage-markers-context';
+import { PassageRegionPicker } from './passage-region';
 import { SelectionMenu } from './selection-menu';
 import { AnnotationMenu } from './annotation-menu';
 
@@ -112,6 +113,7 @@ export function PageView({
                     }}
                 />
             ))}
+            <PassageRegionPicker pageIndex={layout.pageIndex} pageSize={pageSize} />
         </div>
     );
 }

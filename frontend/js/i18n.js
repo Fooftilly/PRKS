@@ -1569,6 +1569,12 @@ var prksI18nRuntime = (function() {
 					"message": "PRKS removes the unsaved capture “{{quote}}” from this device.",
 					"confirm": "Discard capture"
 				}
+			},
+			region: {
+				"action": "Transcribe a region",
+				"picking": "Drag a rectangle on the page in the PDF. Esc cancels.",
+				"title": "Text of the region",
+				"hint": "Type the text that the region shows. PRKS saves it as a transcription."
 			}
 		},
 		"./locales/en/people.json": {

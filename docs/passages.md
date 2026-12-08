@@ -188,6 +188,13 @@ them to the viewer (`setPassageMarkers`) from `prksWatchPassageMarkers`,
 which reads the Work's list once and again when the server answered a
 Passage operation or a file changed.
 
+**Transcribe a region** in the Passages card saves a part of a page that has
+no text layer. The reader lets the user drag one rectangle
+(`pickPassageRegion` of the viewer); Escape ends that. PRKS then asks for
+the text in a dialog and saves the capture with `capture_method`
+`transcription`, the typed text as the quote and the rectangle as the
+geometry. PRKS reads no text from the page for it.
+
 **Capture again** on a Passage of the file that the reader shows starts a
 correction. The reader holds the Passage's id
 (`prksSetPdfPassageCorrection`), and the next capture on that file carries it

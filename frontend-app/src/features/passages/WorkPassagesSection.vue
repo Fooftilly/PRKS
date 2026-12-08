@@ -5,6 +5,7 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { t } from '../../i18n'
 import { currentReference, excerpt, pageReference, passageName, type PassageRow } from './model'
 import {
+  captureRegion,
   correctionOf,
   deletePassage,
   discardRefused,
@@ -40,6 +41,8 @@ const unread = ref(false)
 const refused = ref<RefusedCapture[]>([])
 /** The Passage that the reader's next capture corrects. The reader owns it. */
 const correcting = ref('')
+const picking = ref(false)
+const regionFailure = ref('')
 const copied = ref<{ id: string; ok: boolean } | null>(null)
 const editing = ref<string | null>(null)
 const draft = ref('')
@@ -134,6 +137,18 @@ function meta(row: PassageRow): string[] {
   if (row.corrected_by?.length) parts.push(t('passages.corrected'))
   if (row.pending) parts.push(t('passages.waiting'))
   return parts
+}
+
+async function pickRegion(): Promise<void> {
+  if (picking.value) return
+  picking.value = true
+  regionFailure.value = ''
+  try {
+    const outcome = await captureRegion(props.ownerTabId, props.ownerGeneration, props.workId, props.pdfAssetId)
+    if (mounted && outcome === 'unavailable') regionFailure.value = t('passages.notShown')
+  } finally {
+    picking.value = false
+  }
 }
 
 function reason(capture: RefusedCapture): string {
@@ -239,7 +254,19 @@ async function remove(row: PassageRow): Promise<void> {
   <div v-if="visible" class="doc-meta-card" data-prks-work-passages>
     <div class="card-heading-row card-heading-row--wrap">
       <h3 :id="headingId">{{ t('passages.title') }}</h3>
+      <PrksButton
+        v-if="pdfAssetId"
+        variant="ghost"
+        size="sm"
+        data-prks-role="work-passage-region"
+        :disabled="picking"
+        @click="pickRegion"
+      >
+        {{ t('passages.region.action') }}
+      </PrksButton>
     </div>
+    <PrksInlineMessage v-if="picking" status>{{ t('passages.region.picking') }}</PrksInlineMessage>
+    <PrksInlineMessage v-if="regionFailure" tone="error" status>{{ regionFailure }}</PrksInlineMessage>
     <PrksInlineMessage v-if="unread" tone="warning">{{ t('passages.unread') }}</PrksInlineMessage>
     <ul v-if="refused.length" class="prks-work-passages" :aria-label="t('passages.refused.title')">
       <li v-for="capture in refused" :key="capture.opId" class="prks-work-passages__row" data-prks-role="work-passage-refused">

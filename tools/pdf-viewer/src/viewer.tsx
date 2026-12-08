@@ -28,6 +28,7 @@ import { Toolbar } from './toolbar';
 import { NARROW_VIEWER_PX, OutlinePanel } from './outline-panel';
 import { PageLabelsContext, useControllerPageLabels } from './page-labels-context';
 import { PassageMarkersContext, useControllerPassageMarkers } from './passage-markers-context';
+import { PassageRegionContext, useControllerPassageRegion } from './passage-region';
 import { WheelZoom } from './gestures';
 import type {
     PrksAnnotation,
@@ -463,6 +464,7 @@ function ViewerTree({
     const outlinePanelId = useId();
     const pageLabels = useControllerPageLabels(controller);
     const passageMarkers = useControllerPassageMarkers(controller);
+    const passageRegion = useControllerPassageRegion(controller);
 
     useEffect(() => {
         // In a narrow viewer the outline and the find bar would overlap, so one closes the other.
@@ -506,6 +508,7 @@ function ViewerTree({
     return (
         <PageLabelsContext.Provider value={pageLabels}>
         <PassageMarkersContext.Provider value={passageMarkers}>
+        <PassageRegionContext.Provider value={passageRegion}>
         <EmbedPDF engine={engine} plugins={plugins}>
             {({ activeDocumentId }) => (
                 <>
@@ -621,6 +624,7 @@ function ViewerTree({
                 </>
             )}
         </EmbedPDF>
+        </PassageRegionContext.Provider>
         </PassageMarkersContext.Provider>
         </PageLabelsContext.Provider>
     );

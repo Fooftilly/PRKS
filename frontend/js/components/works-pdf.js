@@ -4313,7 +4313,7 @@ function prksReadPdfPassageSource(filePath, runtime, sameBytes) {
  * Saves text of the file the viewer shows as a Passage. `selection` holds the
  * text and its rectangles. `annotationId` names the annotation that marks it.
  */
-function prksSavePdfPassage(workId, runtime, selection, annotationId) {
+function prksSavePdfPassage(workId, runtime, selection, annotationId, method) {
     const refuse = function (message) {
         void prksAlertDialog({ title: prksI18n.t('passages.capture.failed'), message: message });
     };
@@ -4326,6 +4326,7 @@ function prksSavePdfPassage(workId, runtime, selection, annotationId) {
         if (!held) prksReadPdfPassageSource(runtime.filePath, runtime);
         return;
     }
+    if (method) capture.capture_method = method;
     const target = runtime.passageCorrection;
     if (target && target.assetId === capture.asset_id) {
         capture.corrects_passage_id = target.passageId;
@@ -4400,6 +4401,31 @@ window.prksSetPdfPassageCorrection = function (tabId, generation, workId, assetI
     if (!runtime) return false;
     runtime.passageCorrection = passageId ? { passageId: String(passageId), assetId: String(assetId) } : null;
     return true;
+};
+
+/**
+ * Saves a region of the file in the pane's reader as a Passage with typed
+ * text: the user drags the rectangle, then types what it shows. Resolves
+ * 'saved', 'cancelled', or 'unavailable' when the reader does not show the file.
+ */
+window.prksBeginPdfPassageRegion = async function (tabId, generation, workId, assetId) {
+    const runtime = prksPdfRuntimeShowing(tabId, generation, workId, assetId || '');
+    const viewer = runtime && runtime.viewer;
+    if (!viewer || typeof viewer.pickPassageRegion !== 'function') return 'unavailable';
+    const region = await viewer.pickPassageRegion();
+    if (!region) return 'cancelled';
+    if (prksPdfRuntimeShowing(tabId, generation, workId, assetId || '') !== runtime || runtime.viewer !== viewer) return 'unavailable';
+    const typed = await prksPromptTextDialog({
+        title: prksI18n.t('passages.region.title'),
+        message: prksI18n.t('passages.region.hint'),
+        multiline: true,
+        okLabel: prksI18n.t('passages.capture.action'),
+    });
+    if (typed === null || !String(typed).trim()) return 'cancelled';
+    if (prksPdfRuntimeShowing(tabId, generation, workId, assetId || '') !== runtime || runtime.viewer !== viewer) return 'unavailable';
+    prksSavePdfPassage(runtime.workId, runtime,
+        { text: [String(typed)], pages: [{ pageIndex: region.pageIndex, rects: [region.rect] }] }, null, 'transcription');
+    return 'saved';
 };
 
 /** The Passage that the next capture in the pane's reader corrects, or ''. */

@@ -159,11 +159,11 @@
       "runtime_files": [
         {
           "path": "/js/i18n.js",
-          "sha256": "e298cb1abe9a384396fa290d7a202409f3c729a4c36b9ea9b4f874bd17b7adb2"
+          "sha256": "9dd1c5a643d59066e6367dce31742dc47b1783e25b2b581b65c224dd8b3718bf"
         },
         {
           "path": "/js/i18n-english.js",
-          "sha256": "9019a67f1a72bf1d0aace950676f680b84a62752ed147c7a4c10d8b37fcbe3ca"
+          "sha256": "59c735ae93d0eab246cddea85a9d1281a80e3b9c003efbc1aa4bf60478f55c1f"
         }
       ],
       "source_category": "frontend-app:i18n",
@@ -196,11 +196,11 @@
       "runtime_files": [
         {
           "path": "/vendor/prks-pdf-viewer/prks-pdf-viewer.js",
-          "sha256": "a48639cc94ab925bfdbf7a675689a26434342dab0a3be2f91f96fec2db83e592"
+          "sha256": "b42e1beab6053e53a2155e0fd79aa42a429b0caf9ae715e6d3c0af5f9568cba7"
         },
         {
           "path": "/vendor/prks-pdf-viewer/prks-pdf-viewer.css",
-          "sha256": "412bcfd3b75ad6c92874a0f694dd083da60a15f85f1ac68e00e6645e298ab0d1"
+          "sha256": "fbad81db4730c749376714ea77c48b1da728170014239b391f6a26afec819620"
         },
         {
           "path": "/vendor/prks-pdf-viewer/pdfium.wasm",
@@ -259,7 +259,7 @@
       "runtime_files": [
         {
           "path": "/vue/prks-vue.js",
-          "sha256": "4ee096dbf3cbec5ddd481ee288ab009357c95b4150f6a17cb60ea9876420f935"
+          "sha256": "42a6d72ab65b5cd7acca304aeb832eb11b524a602268466ef29e948885470504"
         }
       ],
       "source_category": "npm:frontend-app",

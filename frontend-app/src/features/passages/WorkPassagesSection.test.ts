@@ -73,6 +73,7 @@ afterEach(() => {
   delete window.prksSavePassageTitleDurably
   delete window.prksDeletePassageDurably
   delete window.prksShowWorkPdfPage
+  delete window.prksBeginPdfPassageRegion
   delete window.prksCopyTextToClipboard
   delete window.prksSetPdfPassageCorrection
   delete window.prksPdfPassageCorrection
@@ -299,6 +300,33 @@ describe('Passages in the Work panel', () => {
     await view.get('[data-prks-role="work-passage-refused-copy"]').trigger('click')
     await flushPromises()
     expect(view.text()).toContain('PRKS could not copy the text.')
+  })
+
+  it('asks the reader for a region, says what to do while it waits and says when the reader cannot', async () => {
+    world([row()])
+    let done: (outcome: string) => void = () => undefined
+    window.prksBeginPdfPassageRegion = vi.fn(() => new Promise<string>((resolve) => { done = resolve }))
+    const view = open()
+    await flushPromises()
+    await view.get('[data-prks-role="work-passage-region"]').trigger('click')
+    await flushPromises()
+    expect(window.prksBeginPdfPassageRegion).toHaveBeenCalledWith('main', 3, WORK, 'AS-1')
+    expect(view.text()).toContain('Drag a rectangle on the page in the PDF. Esc cancels.')
+    done('saved')
+    await flushPromises()
+    expect(view.text()).not.toContain('Drag a rectangle')
+
+    await view.get('[data-prks-role="work-passage-region"]').trigger('click')
+    done('unavailable')
+    await flushPromises()
+    expect(view.text()).toContain('The reader does not show this file now.')
+  })
+
+  it('offers a region only when the pane has a PDF', async () => {
+    world([row()])
+    const view = open('')
+    await flushPromises()
+    expect(view.find('[data-prks-role="work-passage-region"]').exists()).toBe(false)
   })
 
   it('ends a correction when its Passage left the list', async () => {

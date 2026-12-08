@@ -1,4 +1,4 @@
-import type { PrksPassageMarker } from './passage-selection';
+import type { PrksPassageMarker, PrksPassageRegion } from './passage-selection';
 import type {
     MarkupTool,
     PrksAnnotation,
@@ -81,6 +81,8 @@ export class ViewerController {
     private pageLabels: unknown = null;
     private pageLabelChrome: (labels: unknown) => void = () => {};
     private passageMarkers: readonly PrksPassageMarker[] = [];
+    private passageRegionDone: ((region: PrksPassageRegion | null) => void) | null = null;
+    private passageRegionChrome: (active: boolean) => void = () => {};
     private passageMarkerChrome: (markers: readonly PrksPassageMarker[]) => void = () => {};
     /**
      * Synchronous user-mutation gate. Updated immediately by setMutationEnabled
@@ -166,6 +168,31 @@ export class ViewerController {
     setPassageMarkers(markers: readonly PrksPassageMarker[] | null) {
         this.passageMarkers = Array.isArray(markers) ? markers : [];
         this.passageMarkerChrome(this.passageMarkers);
+    }
+
+    bindPassageRegionChrome(show: (active: boolean) => void) {
+        this.passageRegionChrome = show;
+        show(this.passageRegionDone !== null);
+        return () => {
+            if (this.passageRegionChrome === show) this.passageRegionChrome = () => {};
+        };
+    }
+
+    /** Waits for one dragged rectangle. A second pick ends the first with null. */
+    pickPassageRegion(): Promise<PrksPassageRegion | null> {
+        this.finishPassageRegion(null);
+        return new Promise((resolve) => {
+            this.passageRegionDone = resolve;
+            this.passageRegionChrome(true);
+        });
+    }
+
+    finishPassageRegion(region: PrksPassageRegion | null) {
+        const done = this.passageRegionDone;
+        if (!done) return;
+        this.passageRegionDone = null;
+        this.passageRegionChrome(false);
+        done(region);
     }
 
     bindInitialPageRestore(cancel: () => void) {
@@ -353,6 +380,8 @@ export class ViewerController {
                 if (this.destroyed) return;
                 this.setPassageMarkers(markers);
             },
+            pickPassageRegion: () => (this.destroyed ? Promise.resolve(null) : this.pickPassageRegion()),
+            cancelPassageRegion: () => this.finishPassageRegion(null),
         };
     }
 }

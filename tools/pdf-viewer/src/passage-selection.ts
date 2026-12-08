@@ -116,3 +116,33 @@ export function markerBoxes(
     }
     return boxes;
 }
+
+export interface PrksPassageRegion {
+    pageIndex: number;
+    /** Two corners in the space annotations use. */
+    rect: number[];
+}
+
+const REGION_MIN_PX = 4;
+
+/**
+ * The rectangle a user dragged on a page, in page units. `shown` is the size
+ * of the page on screen, in the units of the two points. Null for a click.
+ */
+export function regionRect(
+    from: { x: number; y: number },
+    to: { x: number; y: number },
+    shown: { width: number; height: number },
+    size: { width: number; height: number } | null | undefined,
+): number[] | null {
+    if (!size || !(size.width > 0) || !(size.height > 0) || !(shown.width > 0) || !(shown.height > 0)) return null;
+    const clamp = (value: number, max: number) => Math.max(0, Math.min(max, value));
+    const x0 = clamp(Math.min(from.x, to.x), shown.width);
+    const x1 = clamp(Math.max(from.x, to.x), shown.width);
+    const y0 = clamp(Math.min(from.y, to.y), shown.height);
+    const y1 = clamp(Math.max(from.y, to.y), shown.height);
+    if (x1 - x0 < REGION_MIN_PX || y1 - y0 < REGION_MIN_PX) return null;
+    const fx = size.width / shown.width;
+    const fy = size.height / shown.height;
+    return [x0 * fx, y0 * fy, x1 * fx, y1 * fy];
+}

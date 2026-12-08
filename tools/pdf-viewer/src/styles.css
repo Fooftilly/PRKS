@@ -668,3 +668,17 @@
     border-bottom: 2px solid var(--accent, #4f46e5);
     background: color-mix(in srgb, var(--accent, #4f46e5) 8%, transparent);
 }
+
+.prks-pdf-passage-region {
+    position: absolute;
+    inset: 0;
+    cursor: crosshair;
+    touch-action: none;
+}
+
+.prks-pdf-passage-region__box {
+    position: absolute;
+    pointer-events: none;
+    border: 1px dashed var(--accent, #4f46e5);
+    background: color-mix(in srgb, var(--accent, #4f46e5) 12%, transparent);
+}

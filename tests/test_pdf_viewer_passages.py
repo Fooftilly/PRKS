@@ -89,6 +89,20 @@ class PdfViewerPassageTests(unittest.TestCase):
         self.assertIn("ctx.isCurrent(generation)", shows)
         self.assertIn("prksPdfAssetId(runtime.viewerFilePath) !== String(assetId)", shows)
 
+    def test_a_region_is_saved_as_typed_text_only_for_the_reader_that_was_asked(self):
+        source = WORKS_PDF.read_text(encoding="utf-8")
+        region = source[source.index("window.prksBeginPdfPassageRegion = async function"):]
+        region = region[: region.index("\n};\n")]
+        self.assertIn("prksPdfRuntimeShowing(tabId, generation, workId, assetId || '')", region)
+        picked = region.index("await viewer.pickPassageRegion()")
+        typed = region.index("await prksPromptTextDialog(")
+        saved = region.index("prksSavePdfPassage(")
+        self.assertLess(picked, typed)
+        self.assertLess(typed, saved)
+        self.assertEqual(region.count("prksPdfRuntimeShowing(tabId, generation, workId, assetId || '') !== runtime"), 2)
+        self.assertIn("'transcription'", region)
+        self.assertNotIn("prksRequest(", region)
+
 
 if __name__ == "__main__":
     unittest.main()
