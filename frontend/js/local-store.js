@@ -4537,10 +4537,21 @@
                             throw localStoreError('scope_busy',
                                 'This title is syncing or needs resolution.');
                         }
-                        revision = /** @type {number} */ (existing.base_revision);
+                        const waiting = /** @type {number} */ (existing.base_revision);
+                        // The oldest revision any merged Save read: the server
+                        // refuses the title when the record moved past it.
+                        revision = Math.min(revision, waiting);
+                        const fields = /** @type {{title?: unknown}} */ (existing.payload.fields);
+                        if (desired === fields.title && revision === waiting) {
+                            setResult(existing);
+                            return;
+                        }
                         await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
-                    }
-                    if (desired === base.value && (!existing || revision === base.revision)) {
+                        if (desired === base.value && base.revision === waiting) {
+                            setResult(null);
+                            return;
+                        }
+                    } else if (desired === base.value) {
                         setResult(null);
                         return;
                     }
