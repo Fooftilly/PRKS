@@ -381,6 +381,26 @@ describe('Research Project editor drafts', () => {
     expect(await stored()).toHaveLength(1)
   })
 
+  it('drops a draft when the server then answers with the same record that the cache gave', async () => {
+    const first = await openDetail()
+    await typePurpose(first.el, 'Held by both')
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    startPage()
+    const held = { ...detail(5), purpose: 'Held by both' }
+    let source = 'cache'
+    window.prksOfflineReadEntity = (async () => ({ source, value: held })) as unknown as typeof window.prksOfflineReadEntity
+    const again = await openDetail()
+    await recoveredDraft(again.el)
+    expect(await stored()).toHaveLength(1)
+
+    source = 'server'
+    await refreshProjects()
+    await vi.waitFor(async () => expect(await page!.rt.store.listByEntity('project-record', 'RP-1')).toEqual([]))
+    expect(again.el.querySelector('[data-prks-recovered-draft]')).toBeNull()
+  })
+
   it('keeps the draft of a Save that fails after the page was left', async () => {
     const { el, tab, queue } = await openDetail()
     await typePurpose(el, 'Never queued')

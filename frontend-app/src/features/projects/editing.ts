@@ -216,7 +216,7 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
     return holds(read) && holds(recordOf(project, draft.record))
   }
   scope.run(() =>
-    watch([() => drafts.recovered.value, current, () => projectOperations().value], ([recovered]) => {
+    watch([() => drafts.recovered.value, current, () => projectOperations().value, () => projectServerRead(projectId)], ([recovered]) => {
       for (const draft of recovered) if (alreadySaved(draft)) void drafts.discard(draft)
     }),
   )

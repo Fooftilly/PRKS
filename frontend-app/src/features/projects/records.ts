@@ -1,5 +1,5 @@
 import { t } from '../../i18n'
-import { computed, shallowRef, toValue, type MaybeRefOrGetter, type ShallowRef } from 'vue'
+import { computed, shallowReactive, shallowRef, toValue, type MaybeRefOrGetter, type ShallowRef } from 'vue'
 import { isCancelledError, useQuery, type QueryClient } from '@tanstack/vue-query'
 import { isAbortError, PrksApiError } from '../../api/http'
 import {
@@ -287,7 +287,7 @@ async function readProjects(signal?: AbortSignal): Promise<ProjectSummary[]> {
   return rows ?? []
 }
 
-const serverDetails = new Map<string, ProjectDetail>()
+const serverDetails = shallowReactive(new Map<string, ProjectDetail>())
 const detailReads = new Map<string, number>()
 
 /** The Project as the server answered the newest read of this page; null when that read came from the cache, failed or was cancelled. */
