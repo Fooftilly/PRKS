@@ -458,6 +458,66 @@ describe('Research Project editor drafts', () => {
     expect(form.querySelector('[data-prks-elsewhere=statement]')).toBeNull()
   })
 
+  it('opens a recovered overview draft on the Project as read now, after its editor was opened and cancelled', async () => {
+    const first = await openDetail()
+    ;(first.el.querySelector('#prks-project-overview-edit') as HTMLButtonElement).click()
+    await flush()
+    type(first.el.querySelector('[data-project-editor=overview] [data-field=purpose]'), 'Read before')
+    type(first.el.querySelector('[data-project-editor=overview] [data-field=scope]'), 'Only the sonatas')
+    await flush()
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    startPage()
+    let served = { ...detail(5), purpose: 'Read before' }
+    const { el } = await openDetail(() => served)
+    await recoveredDraft(el)
+    ;(el.querySelector('#prks-project-overview-edit') as HTMLButtonElement).click()
+    await flush()
+    const cancel = [...el.querySelectorAll('[data-project-editor=overview] button')].find((b) => b.textContent?.trim() === 'Cancel')
+    ;(cancel as HTMLButtonElement).click()
+    await flush()
+    served = { ...detail(6), purpose: 'Read after' }
+    await refreshProjects()
+    await flush()
+
+    const draft = await recoveredDraft(el)
+    ;(draft.querySelector('[data-prks-role=project-recovered-resume]') as HTMLButtonElement).click()
+    await flush()
+    await settle()
+    await flush()
+    const form = el.querySelector('[data-project-editor=overview]') as HTMLFormElement
+    expect((form.querySelector('[data-field=purpose]') as HTMLTextAreaElement).value).toBe('Read before')
+    expect((form.querySelector('[data-field=scope]') as HTMLTextAreaElement).value).toBe('Only the sonatas')
+  })
+
+  it('leaves a discarded draft out of a listing that read it before the discard', async () => {
+    const first = await openDetail()
+    await typePurpose(first.el, 'Discard me')
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    startPage()
+    const drafts = projectDrafts('RP-1', 'tab-listing')
+    await drafts.load()
+    expect(drafts.recovered.value).toHaveLength(1)
+    const getBody = page!.rt.store.getBody
+    let release: (() => void) | null = null
+    page!.rt.store.getBody = async (id) => {
+      const row = await getBody(id)
+      await new Promise<void>((resolve) => (release = resolve))
+      return row
+    }
+    const listing = drafts.load()
+    await vi.waitFor(() => expect(release).not.toBeNull())
+    page!.rt.store.getBody = getBody
+    await drafts.discard(drafts.recovered.value[0]!)
+    release!()
+    await listing
+    expect(drafts.recovered.value).toEqual([])
+    drafts.close()
+  })
+
   it('lists a changed field by its name, not by a value another field shares', async () => {
     const { el } = await openDetail(() => ({ ...detail(4), scope: 'Same words' }))
     await typePurpose(el, 'Same words')

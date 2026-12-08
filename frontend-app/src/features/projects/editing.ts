@@ -1,5 +1,5 @@
 import { t } from '../../i18n'
-import { effectScope, reactive, shallowReactive, watch, type InjectionKey } from 'vue'
+import { effectScope, getCurrentScope, onScopeDispose, reactive, shallowReactive, watch, type InjectionKey } from 'vue'
 import type { EditStatus } from '../../components/edit-status'
 import type {
   LinkFields,
@@ -94,8 +94,8 @@ interface Tracked {
   state: { open: boolean; busy: boolean }
   dirty(): boolean
   describe(): { title: string; fields: { name: string; label: string; value: string; choice?: boolean }[] }
-  /** Set by each instance that registers: it reads the record that instance shows. */
-  resume(changes: Record<string, string>, opened: Record<string, string>): void
+  /** Set by each instance that registers: it reads the record that instance shows. Null while no instance is mounted. */
+  resume: ((changes: Record<string, string>, opened: Record<string, string>) => void) | null
   guard: ProjectDraftGuard
 }
 
@@ -398,21 +398,27 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
     recordEditor<T extends { open: boolean; busy: boolean }>(record: EditedRecord, spec: RecordEditorSpec<T>): T {
       const key = `${record.kind}:${record.id}`
       const known = editors.get(key)
-      if (known) {
-        const state = known.state as T
-        known.resume = (changes, opened) => spec.resume(state, changes, opened)
-        return state
-      }
-      const state = reactive(spec.create()) as T
-      const dirty = () => spec.dirty(state)
-      const guard = intents.trackDraft(dirty)
+      const state = known ? (known.state as T) : (reactive(spec.create()) as T)
       const resume = (changes: Record<string, string>, opened: Record<string, string>) => spec.resume(state, changes, opened)
-      editors.set(key, { record, state, dirty, describe: () => spec.describe(state), resume, guard })
+      // An unmounted instance would open the editor on the record it last showed.
+      if (getCurrentScope()) {
+        onScopeDispose(() => {
+          const tracked = editors.get(key)
+          if (tracked?.resume === resume) tracked.resume = null
+        })
+      }
       const waiting = resuming.get(key)
       if (waiting) {
         resuming.delete(key)
         resume(waiting.changes, waiting.opened)
       }
+      if (known) {
+        known.resume = resume
+        return state
+      }
+      const dirty = () => spec.dirty(state)
+      const guard = intents.trackDraft(dirty)
+      editors.set(key, { record, state, dirty, describe: () => spec.describe(state), resume, guard })
       // A pending Save keeps its draft: the text goes only when the editor closes.
       const typed = () => {
         if (!state.open) return null
@@ -484,7 +490,7 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
       const usable = () => present(draft.record) && !removing.has(key) && !editors.get(key)?.state.open
       if (!this.canResume(draft) || !(await drafts.take(key, draft, usable))) return
       const tracked = editors.get(key)
-      if (tracked) tracked.resume(draft.changes, draft.opened)
+      if (tracked?.resume) tracked.resume(draft.changes, draft.opened)
       else resuming.set(key, { changes: draft.changes, opened: draft.opened })
     },
 

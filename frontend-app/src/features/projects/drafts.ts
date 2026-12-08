@@ -117,6 +117,10 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
   /** Writers of a closed page whose Save has not ended. */
   const leaving = new Map<string, DraftWriter>()
   let closed = false
+  /** A listing that started before a newer one does not publish. */
+  let listings = 0
+  /** Drafts taken or discarded on this page: a listing that read them earlier leaves them out. */
+  const handled = new Set<string>()
 
   function letGo(writer: DraftWriter): void {
     void writer
@@ -172,6 +176,7 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
     async load() {
       const runtime = pageRuntime()
       if (!runtime || closed) return
+      const mine = ++listings
       try {
         await runtime.start()
         await runtime.scanEmergency()
@@ -190,7 +195,9 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
             source: record,
           })
         }
-        if (!closed) recovered.value = found.sort((a, b) => a.updatedAt - b.updatedAt)
+        if (closed) return
+        if (mine !== listings) return
+        recovered.value = found.filter((draft) => !handled.has(draft.draftId)).sort((a, b) => a.updatedAt - b.updatedAt)
       } catch {
         // Recovery storage is not available: the page works without it.
       }
@@ -213,6 +220,7 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
         await this.load()
         return false
       }
+      handled.add(draft.draftId)
       recovered.value = recovered.value.filter((other) => other.draftId !== draft.draftId)
       const before = held.get(key)
       if (before) letGo(before.writer)
@@ -222,10 +230,11 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
 
     async discard(draft) {
       const runtime = pageRuntime()
+      handled.add(draft.draftId)
       recovered.value = recovered.value.filter((other) => other.draftId !== draft.draftId)
       if (!runtime) return
       try {
-        await runtime.discardReviewed({
+        const outcome = await runtime.discardReviewed({
           draftId: draft.draftId,
           pageInstanceId: draft.source.owner.pageInstanceId,
           generation: draft.source.generation,
@@ -234,8 +243,10 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
           entityType: 'project',
           entityId: projectId,
         })
-      } catch {
         // Another page changed it meanwhile: the next load lists what is left.
+        if (outcome === 'kept') handled.delete(draft.draftId)
+      } catch {
+        handled.delete(draft.draftId)
       }
     },
 
