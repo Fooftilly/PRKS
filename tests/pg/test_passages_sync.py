@@ -16,6 +16,7 @@ from unittest import mock
 from backend.domain.annotations import annotation_commands
 from backend.domain.entity_ids import generate
 from backend.domain.page_labels import commands as page_label_commands
+from backend.domain.passages import passages, rules
 from backend.storage.objects import StorageObjectError
 from tests.pg.test_annotations_materialize import writing
 from tests.pg.test_page_labels import ROMAN, pdf
@@ -80,6 +81,22 @@ class CreateTests(PassageSyncTestCase):
                                                   "changed": False, "server_revision": 0}))
         self.assertEqual((self.stored(), self.passage(data["entity_id"])["quote"]), (1, "page 3"))
 
+    def test_a_second_operation_for_a_stored_id_converges_at_the_file_limit(self) -> None:
+        _work_id, asset_id = self.book()
+        made = self.captured(asset_id)
+        real, reads = passages.held, []
+
+        def missing_once(*args: Any, **more: Any) -> Any:
+            # The other create commits after this lookup and before this one takes the file's row.
+            reads.append(args)
+            return None if len(reads) == 1 else real(*args, **more)
+
+        with mock.patch.object(rules, "PASSAGES_PER_ASSET_MAX", 1), mock.patch.object(passages, "held", missing_once):
+            answer = self.send(self.capture_op(asset_id, made))
+        self.assertEqual(answer, (200, {"passage_id": made, "code": "ACKNOWLEDGED", "changed": False,
+                                        "server_revision": 0}))
+        self.assertEqual(self.stored(), 1)
+
     def test_a_capture_the_file_cannot_hold_is_refused_and_ledgered(self) -> None:
         work_id, asset_id = self.book()
         made = self.captured(asset_id)
@@ -118,6 +135,7 @@ class CreateTests(PassageSyncTestCase):
                 {"quote": " "}, {"quote": "x" * 10_001}, {"prefix": "x" * 201}, {"title": "x" * 241},
                 {"capture_method": "ocr"}, {"capture_detail": {"engine": "x"}}, {"base_document_version": ""},
                 {"page_index_end": 2}, {"geometry": marks(4)}, {"asset_id": ""}, {"annotation_id": ""},
+                {"geometry": [{"page_index": 3, "rects": [[40, 45, 10 ** 400, 65]]}]},
                 {"corrects_passage_id": good["entity_id"]}, {"corrects_passage_id": "PS-1"}, {"work_id": "W-1"},
             )),
             {**good, "payload": {name: value for name, value in good["payload"].items() if name != "suffix"}},
