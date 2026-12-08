@@ -74,10 +74,9 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts.ci import ci_timing, perf_signal, review_gate, timing_record  # noqa: E402
+from scripts.ci import api_usage, ci_timing, github_api, perf_signal, review_gate, timing_record  # noqa: E402
+from scripts.ci.github_api import API_VERSION, ApiError  # noqa: E402,F401
 from scripts.perf import results as bench_results  # noqa: E402
-
-API_VERSION = "2022-11-28"
 FAILURE_LABEL = "scheduled-check"
 MUTATION_LABEL = "mutation-report"
 MUTATION_TITLE = "Mutation testing report"
@@ -95,36 +94,7 @@ _TARGET = re.compile(r"[a-z0-9-]{1,40}\Z")
 _STATE = re.compile(r"<!-- mutation-report:([a-z0-9-]+) survived=(\d+) -->")
 
 
-class ApiError(Exception):
-    def __init__(self, status: int, method: str, path: str, detail: str = "", *, transient: bool = False) -> None:
-        super().__init__(f"{method} {path} returned HTTP {status}{': ' + detail if detail else ''}")
-        self.status = status
-        # A 5xx or a network error: an idempotent GET may try again.
-        self.transient = transient
-
-
 GET_ATTEMPTS = 3
-_RETRY_DELAY_S = 2.0
-
-
-def _http_error(error: urllib.error.HTTPError, method: str, path: str, detail: str = "") -> ApiError:
-    return ApiError(error.code, method, path, detail, transient=error.code >= 500)
-
-
-def _network_error(error: Exception, method: str, path: str) -> ApiError:
-    return ApiError(0, method, path, type(error).__name__, transient=True)
-
-
-def _get_with_retries(call: Callable[[], Any]) -> Any:
-    """``call`` (one GET), tried again after a transient failure; never used for POST or PATCH."""
-    for attempt in range(1, GET_ATTEMPTS + 1):
-        try:
-            return call()
-        except ApiError as error:
-            if not error.transient or attempt == GET_ATTEMPTS:
-                raise
-            time.sleep(_RETRY_DELAY_S * attempt)
-    raise AssertionError("unreachable")
 
 
 class Client(Protocol):
@@ -135,83 +105,91 @@ class ArtifactClient(Client, Protocol):
     def download(self, path: str, limit: int) -> bytes: ...
 
 
-class _KeepRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
-        return None
+class ReportClient(ArtifactClient, Protocol):
+    def writes_low(self, reserve: int) -> bool: ...
+
+    def reads_spend_write_quota(self) -> bool: ...
 
 
 class GitHubClient:
-    """Minimal REST client; ``path`` is relative to ``repos/<owner>/<repo>``."""
+    """Minimal REST client; ``path`` is relative to ``repos/<owner>/<repo>``.
 
-    def __init__(self, token: str, repo: str, api_url: str = "https://api.github.com") -> None:
-        if not api_url.startswith("https://"):
-            raise ApiError(0, "INIT", api_url, "the API URL must use https")
-        self._token = token
-        self._base = f"{api_url.rstrip('/')}/repos/{repo}"
+    Reads use ``read_token`` (the PRKS CI GitHub App's, when the workflow
+    minted one); writes always use ``token``, the job's ``GITHUB_TOKEN``.
+    """
+
+    def __init__(self, token: str, repo: str, api_url: str = "https://api.github.com", *,
+                 read_token: str | None = None, read_credential: str = "app",
+                 policy: github_api.Policy | None = None, usage: github_api.Usage | None = None,
+                 user_agent: str = "prks-scheduled-report") -> None:
+        self.usage = usage if usage is not None else github_api.Usage()
+        policy = policy or github_api.Policy(max_attempts=GET_ATTEMPTS)
+        self._base = f"repos/{repo}"
+        self.writer = github_api.Transport(token, api_url=api_url, user_agent=user_agent, credential="job",
+                                           policy=policy, usage=self.usage)
+        self.reader = self.writer
+        if read_token and read_token != token:
+            self.reader = github_api.Transport(read_token, api_url=api_url, user_agent=user_agent,
+                                               credential=read_credential, policy=policy, usage=self.usage)
+
+    @classmethod
+    def from_env(cls, repo: str | None = None, api_url: str | None = None, **kwargs: Any) -> GitHubClient:
+        read, write, credential = github_api.tokens_from_env()
+        return cls(write, repo or os.environ["GITHUB_REPOSITORY"],
+                   api_url or os.environ.get("GITHUB_API_URL") or "https://api.github.com",
+                   read_token=read, read_credential=credential, **kwargs)
 
     def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
-        if method == "GET":
-            return _get_with_retries(lambda: self._request(method, path, body))
-        return self._request(method, path, body)
+        transport = self.reader if method == "GET" else self.writer
+        return transport.call(method, f"{self._base}/{path.lstrip('/')}", body).json()
 
-    def _request(self, method: str, path: str, body: dict[str, Any] | None) -> Any:
-        data = json.dumps(body).encode() if body is not None else None
-        request = urllib.request.Request(
-            f"{self._base}/{path.lstrip('/')}", data=data, method=method,
-            headers={
-                "Accept": "application/vnd.github+json",
-                "Authorization": f"Bearer {self._token}",
-                "X-GitHub-Api-Version": API_VERSION,
-                "User-Agent": "prks-scheduled-report",
-                **({"Content-Type": "application/json"} if data is not None else {}),
-            },
-        )
-        try:
-            # The URL is always https (checked in __init__).
-            with urllib.request.urlopen(request, timeout=30) as response:  # nosec B310
-                raw = response.read()
-        except urllib.error.HTTPError as error:
-            raise _http_error(error, method, path) from None
-        except (OSError, http.client.HTTPException) as error:
-            raise _network_error(error, method, path) from None
-        return json.loads(raw) if raw else None
+    def writes_low(self, reserve: int) -> bool:
+        """True when the write token's last answers left fewer than ``reserve`` requests."""
+        return self.writer.low(reserve)
+
+    def reads_spend_write_quota(self) -> bool:
+        return self.reader is self.writer
+
+    def graphql(self, query: str, variables: dict[str, Any]) -> Any:
+        """A GraphQL query (never a mutation) with the read token. Raises ApiError on any GraphQL error."""
+        payload = self.reader.call("POST", "graphql", {"query": query, "variables": variables},
+                                   idempotent=True, graphql=True).json()
+        if not isinstance(payload, dict) or payload.get("errors") or not isinstance(payload.get("data"), dict):
+            raise ApiError(200, "POST", "graphql", "the GraphQL answer has errors or no data", kind="malformed")
+        return payload["data"]
 
     def download(self, path: str, limit: int) -> bytes:
         """The bytes behind a redirecting endpoint (an artifact zip), at most ``limit``."""
-        return bytes(_get_with_retries(lambda: self._download(path, limit)))
-
-    def _download(self, path: str, limit: int) -> bytes:
-        request = urllib.request.Request(
-            f"{self._base}/{path.lstrip('/')}", method="GET",
-            headers={"Accept": "application/vnd.github+json", "Authorization": f"Bearer {self._token}",
-                     "X-GitHub-Api-Version": API_VERSION, "User-Agent": "prks-scheduled-report"},
-        )
-        location = ""
-        try:
+        answer = self.reader.call("GET", f"{self._base}/{path.lstrip('/')}", redirect=False)
+        if 200 <= answer.status < 300:
+            return _bounded_bytes(answer.body, limit, path)
+        location = (answer.headers.get("Location", "") if answer.headers is not None else "") or ""
+        if not location.startswith("https://"):
+            raise ApiError(answer.status, "GET", path, "no https redirect to the artifact")
+        for attempt in range(1, GET_ATTEMPTS + 1):
             # The token is for the API only: the storage URL it redirects to is signed.
-            with urllib.request.build_opener(_KeepRedirect).open(request, timeout=30) as response:  # nosec B310
-                return _bounded(response, limit, path)
-        except urllib.error.HTTPError as error:
-            location = error.headers.get("Location", "") if error.code in (301, 302, 303, 307, 308) else ""
-            if not location.startswith("https://"):
-                raise _http_error(error, "GET", path) from None
-        except (OSError, http.client.HTTPException) as error:
-            raise _network_error(error, "GET", path) from None
-        try:
             storage = urllib.request.Request(location, headers={"User-Agent": "prks-scheduled-report"})
-            with urllib.request.urlopen(storage, timeout=60) as response:  # nosec B310
-                return _bounded(response, limit, path)
-        except urllib.error.HTTPError as error:
-            raise _http_error(error, "GET", path, "artifact storage") from None
-        except (OSError, http.client.HTTPException) as error:
-            raise _network_error(error, "GET", path) from None
+            try:
+                with urllib.request.urlopen(storage, timeout=60) as response:  # nosec B310
+                    return _bounded(response, limit, path)
+            except urllib.error.HTTPError as error:
+                failure = ApiError(error.code, "GET", path, "artifact storage")
+            except (OSError, http.client.HTTPException):
+                failure = ApiError(0, "GET", path, "artifact storage", kind="network")
+            if not failure.transient or attempt == GET_ATTEMPTS:
+                raise failure
+            time.sleep(2.0 * attempt)
+        raise AssertionError("unreachable")
+
+
+def _bounded_bytes(raw: bytes, limit: int, path: str) -> bytes:
+    if len(raw) > limit:
+        raise ApiError(0, "GET", path, "the download exceeds its size limit", kind="invalid")
+    return raw
 
 
 def _bounded(response: Any, limit: int, path: str) -> bytes:
-    raw = response.read(limit + 1)
-    if len(raw) > limit:
-        raise ApiError(0, "GET", path, "the download exceeds its size limit")
-    return bytes(raw)
+    return _bounded_bytes(bytes(response.read(limit + 1)), limit, path)
 
 
 def _find_issue(client: Client, label: str, title: str, state: str = "open") -> dict[str, Any] | None:
@@ -1482,7 +1460,7 @@ def perf_part(costs: list[WorkflowCost], previous: dict[str, Any] | None,
 
 def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: dict[str, Any] | None,
                run_url: str, since: datetime, key: bytes | None = None,
-               perf: PerfPart | None = None) -> tuple[str, list[tuple[str, str]]]:
+               perf: PerfPart | None = None, api: list[str] | None = None) -> tuple[str, list[tuple[str, str]]]:
     """The standing comment, and the notifying comment's rows as (change, row) (empty: no notice).
 
     A change names what is new: a scan's fingerprints, or a gate that newly fails.
@@ -1495,7 +1473,8 @@ def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: d
     """
     unavailable: set[str] = set()
     while True:
-        body, notices, sizes = _ci_comment(costs, reads, previous, run_url, since, key, frozenset(unavailable), perf)
+        body, notices, sizes = _ci_comment(costs, reads, previous, run_url, since, key, frozenset(unavailable), perf,
+                                           api)
         if len(body) <= MAX_COMMENT:
             return body, notices
         if perf is not None and not unavailable:
@@ -1546,7 +1525,8 @@ def _public_scan(read: AdvisoryRead, before: set[str], old_texts: dict[str, Find
 
 def _ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: dict[str, Any] | None,
                 run_url: str, since: datetime, key: bytes | None,
-                unavailable: frozenset[str], perf: PerfPart | None = None) -> tuple[str, list[tuple[str, str]], dict[str, int]]:
+                unavailable: frozenset[str], perf: PerfPart | None = None,
+                api: list[str] | None = None) -> tuple[str, list[tuple[str, str]], dict[str, int]]:
     private = {advisory.tool for advisory in ADVISORIES if advisory.private}
     version = key_version(key)
     old = _baseline(previous, version, private, unavailable)
@@ -1601,6 +1581,7 @@ def _ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: 
         "",
         *_cost_tables(costs),
         *(perf.lines if perf is not None else []),
+        *(api or []),
         "",
         "| Advisory scan | State | Newest master run | Job-min | Findings | New | Persistent | Resolved |",
         "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |",
@@ -1625,6 +1606,10 @@ def _ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: 
     return "\n".join(lines) + _FOOTER, notices, sizes
 
 
+# Job-token requests the optional API section leaves for publication: other jobs spend the same quota.
+PUBLISH_RESERVE = 200
+
+
 CI_BODY = (
     "The weekly **CI report** keeps one comment below, edited in place each week (an edit sends "
     "no notification): the gate workflows' runs by class, their job-minutes, and the findings of "
@@ -1637,7 +1622,7 @@ CI_BODY = (
 )
 
 
-def report_ci(client: ArtifactClient, run_url: str, server: str, repo: str, *, dry_run: bool = False,
+def report_ci(client: ReportClient, run_url: str, server: str, repo: str, *, dry_run: bool = False,
               now: datetime | None = None, key: bytes | None = None,
               reference_path: Path = ci_timing.REFERENCE,
               bench_baselines: Path = bench_results.BASELINES) -> str:
@@ -1665,7 +1650,12 @@ def report_ci(client: ArtifactClient, run_url: str, server: str, repo: str, *, d
     perf = perf_part(costs, previous, reference, reference_meta, f"{week.year}-W{week.week:02d}",
                      benchmark_week(client, repo, server, (start, end), workloads),
                      bench_results.load_baselines(bench_baselines), workloads)
-    body, notices = ci_comment(costs, reads, previous, run_url, since, key, perf)
+    api = api_usage.section(client.request, since, CI_DAYS,
+                            reserve=lambda: client.writes_low(PUBLISH_RESERVE))
+    if api.limited is not None and client.reads_spend_write_quota():
+        # The writes below would use the rate-limited token: the next run publishes.
+        raise api.limited
+    body, notices = ci_comment(costs, reads, previous, run_url, since, key, perf, api.lines)
     notice = ""
     posted = False
     if notices:
@@ -1728,7 +1718,17 @@ def main(argv: list[str] | None = None) -> int:
             return 1 if missing else 0
     repo = os.environ["GITHUB_REPOSITORY"]
     server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
-    client = GitHubClient(os.environ["GITHUB_TOKEN"], repo, os.environ.get("GITHUB_API_URL", "https://api.github.com"))
+    read, write, credential = github_api.tokens_from_env()
+    client = GitHubClient(write, repo, os.environ.get("GITHUB_API_URL") or "https://api.github.com",
+                          read_token=read, read_credential=credential)
+    try:
+        return _run(client, args, results, missing, repo, server)
+    finally:
+        github_api.emit_usage(client.usage, f"scheduled_report {args.command}")
+
+
+def _run(client: GitHubClient, args: argparse.Namespace, results: list[MutationResult], missing: list[str],
+         repo: str, server: str) -> int:
     run_url = f"{server}/{repo}/actions/runs/{args.run_id}"
     if args.command == "failure":
         print(report_failure(client, args.workflow, args.run_id, run_url, args.conclusion))
@@ -1743,6 +1743,7 @@ def main(argv: list[str] | None = None) -> int:
     # A missing result fails this job, so the workflow fails and the failure
     # issue says so instead of leaving that target's comment silently stale.
     return 1 if missing else 0
+
 
 if __name__ == "__main__":
     sys.exit(main())
