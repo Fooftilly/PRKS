@@ -277,11 +277,11 @@
 
     /* `refusalMessage` in frontend-app/src/features/passages/model.ts holds the same table. */
     const REFUSAL_KEYS = {
-        scope_busy: 'passages.refused.busy',
-        entity_deleted: 'passages.refused.deleting',
-        dependency_failed: 'passages.refused.dependency',
-        invalid_envelope: 'passages.refused.invalid',
-        invalid_base: 'passages.refused.invalid',
+        scope_busy: 'passages.blocked.busy',
+        entity_deleted: 'passages.blocked.deleting',
+        dependency_failed: 'passages.blocked.dependency',
+        invalid_envelope: 'passages.blocked.invalid',
+        invalid_base: 'passages.blocked.invalid',
     };
 
     /** The catalog key that tells the user why the durable store refused a change; `fallback` when it named no reason. */

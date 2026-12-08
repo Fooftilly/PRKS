@@ -23,7 +23,7 @@
   "notSaved": "The title was not saved.",
   "notDeleted": "The Passage was not deleted.",
   "notShown": "The reader does not show this file now.",
-  "refused": {
+  "blocked": {
     "busy": "An earlier change of this title is syncing or needs your decision.",
     "deleting": "PRKS is deleting what this change names.",
     "dependency": "A change that this one needs was not saved on the server.",

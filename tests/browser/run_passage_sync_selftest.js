@@ -399,8 +399,8 @@ async function aRefusalOfTheStoreIsNamedByACatalogKey() {
     const key = code => globalThis.prksPassageRefusalKey(
         Object.assign(new Error("text of the store"), code ? { prksLocalStoreCode: code } : {}), "passages.capture.refused");
     const keys = ["scope_busy", "entity_deleted", "dependency_failed", "invalid_envelope", "invalid_base", "toString", ""].map(key);
-    assert.deepEqual(keys, ["passages.refused.busy", "passages.refused.deleting", "passages.refused.dependency",
-        "passages.refused.invalid", "passages.refused.invalid", "passages.capture.refused", "passages.capture.refused"]);
+    assert.deepEqual(keys, ["passages.blocked.busy", "passages.blocked.deleting", "passages.blocked.dependency",
+        "passages.blocked.invalid", "passages.blocked.invalid", "passages.capture.refused", "passages.capture.refused"]);
     keys.forEach(each => assert.equal(typeof text(each), "string", each));
     assert.equal(globalThis.prksPassageRefusalKey(null, "passages.capture.refused"), "passages.capture.refused");
 }
