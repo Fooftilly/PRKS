@@ -3,7 +3,7 @@
 PRKS watches two kinds of performance:
 
 - **CI performance**: how long the gate workflows take and how many runner-minutes they use. The weekly CI report reads it from runs that already happened. It runs no test again.
-- **Application performance**: how fast PRKS answers on synthetic libraries of known size. A benchmark suite on disposable PostgreSQL databases measures it. That suite is planned in a separate pull request; until it merges, the CI report covers CI performance only.
+- **Application performance**: how fast PRKS answers on synthetic libraries of known size. A benchmark suite on disposable PostgreSQL databases measures it (`scripts/perf/`). The weekly CI report judges it in an "Application benchmarks" block.
 
 All findings are advisory. No check is required and no threshold blocks a pull request. A blocking check needs the maintainer's approval and evidence that the check is reliable.
 
@@ -94,11 +94,73 @@ The report job has a 20-minute limit. The timing section adds at most 60 annotat
 2. Check "Missing or unreliable measurements". An `unverified` finding has no new evidence.
 3. Compare the phases. A rise in `work` with flat `setup` and `install` points at the code or the tests.
 4. Find the first slow run in the rolling history. List the commits merged between it and the last fast run.
-5. Confirm with a same-runner A/B before a fix: alternate baseline and candidate samples on one machine. Separate CI dispatches land on different hosted runners, so dispatches in alternation do not control runner variation; treat them as more evidence, not as an A/B. For the application, use the benchmark A/B mode once the benchmark suite has merged.
+5. Confirm with a same-runner A/B before a fix: alternate baseline and candidate samples on one machine. Separate CI dispatches land on different hosted runners, so dispatches in alternation do not control runner variation; treat them as more evidence, not as an A/B. For the application, use the benchmark A/B mode (below).
 6. Record the result on the owning issue (#740 for E2E cost, #765 for application performance, #651 for CI policy).
+
+## Application performance
+
+`scripts/perf/run.py` starts a PRKS server on a disposable PostgreSQL database, seeds a synthetic library through the HTTP API, and measures it. It never reads `data/`, a live `PRKS_STORAGE` or a real library.
+
+### Tiers
+
+| Tier | Works | Also |
+| --- | ---: | --- |
+| small | 150 | browser scenarios |
+| medium | 1,000 | |
+| large | 10,000 | |
+
+`scripts/perf/library.py` generates every title, author, DOI, tag, folder, concept, person, note and project. A tier always builds the same shape. The Works come from the B5 seed (`scripts/b5_browser_baselines.py`) plus generated BibTeX imported in chunks of 500.
+
+### What it measures
+
+- **Start**: first start, and three restarts to a ready server.
+- **API**: catalogue, browse, folder detail and tree, tags, recent, search (keyword, author, any field), Work detail, Research Graph, projects and project detail. Per call: wall time, SQL statement count and SQL execution time (`pg_stat_statements` on the disposable cluster, reset around each call).
+- **PDF**: page labels, annotations, content and a byte range of a seeded PDF.
+- **Notes autosave**, and the **offline queue**: ten queued sync operations sent in one drain.
+- **Jobs**: an import of 500 entries until its jobs settle, and the seed backlog.
+- **Backup and restore**: backup, download, archive size, restore staging, restore, and the job backlog after a restore.
+- **Memory**: server RSS at start and after the API scenarios, growth over 600 repeated requests, and peak.
+- **Browser** (small tier, optional): the B5 browser scenarios and JavaScript heap growth.
+- **Calibration**: a fixed CPU loop and a fixed SQL `generate_series` query. They are the control: when they slowed as much as a metric, the verdict is `infrastructure`.
+
+Each scenario runs once to warm up and then `--repetitions` times (default 7). The result is a median, a MAD and the samples. A failed scenario is listed under failures; the result is then incomplete, and every metric it lacks is `missing`.
+
+### Running
+
+```bash
+scripts/test-postgres --bench run --tiers small,medium --output /tmp/bench.json --summary /tmp/bench.md
+python -m scripts.perf.run compare /tmp/bench.json
+```
+
+`--bench` starts a disposable PostgreSQL 18 server and refuses `PRKS_TEST_DATABASE_URL`. Before it measures anything, the tool checks the cluster name nonce, as `scripts/pg_stat_profile.py` does.
+
+### Baselines
+
+Each tier's accepted baseline is `scripts/perf/baselines/<tier>.json`. It records the commit, runner, Python and dependency hashes, the configuration, the fixture shape and, per metric, `n`, median and MAD. Accept a complete result in a pull request:
+
+```bash
+python -m scripts.perf.run accept /tmp/bench.json --note "why the old baseline no longer holds"
+```
+
+`accept` refuses an incomplete result. The rules for accepting a CI reference apply here too: never accept a baseline to hide a regression. A tier without a baseline gives `no-baseline` verdicts.
+
+### Schedule and records
+
+Master CI starts `performance-benchmarks.yml` with the other weekly scans on Monday night: small and medium, plus large in the first week of a month. A pull request that changes the benchmark code runs the small tier. The job is advisory: its steps cannot fail a pull request, and it is not a required check.
+
+On master the job writes one notice annotation per tier, titled `PRKS benchmark record`: tier, commit, completeness, and per metric `n`, median and MAD. The weekly CI report reads the newest master run of the judged week and judges each metric against the baseline, with the shared rules and lifecycle (metric names `app:<tier>:<metric>`). The full result is a 30-day artifact.
+
+### Same-runner A/B
+
+Dispatch the workflow with `baseline_ref` set. The job checks out both commits and alternates baseline and candidate runs of one tier on the same runner (`run.py ab`). It compares each metric with `perf_signal.same_runner_ab`. This controls runner variation, which separate dispatches cannot. It does not control noise inside one machine; repeat with more rounds when a verdict is close to the band.
+
+### Budget
+
+The job has a 90-minute limit. Small and medium take about 5 minutes together on a local machine; large takes longer and runs once a month.
 
 ## Maintenance
 
 - A new gate workflow goes in `scheduled_report.CI_WORKFLOWS`. Its test jobs go in `ci_timing.TEST_JOBS` and write a timing record.
 - A new step must keep its phase. Check `ci_timing.phase_of` when a step name starts a new pattern.
-- `tests/test_ci_timing.py` and `tests/test_perf_signal.py` plant regressions, slow runners, missing weeks and repeated reports. Keep them passing.
+- A new benchmark scenario goes in `scripts/perf/run.py`. Accept new baselines once it ran on master.
+- `tests/test_ci_timing.py`, `tests/test_perf_signal.py` and `tests/test_perf_bench.py` plant regressions, slow runners, missing weeks and repeated reports. Keep them passing.

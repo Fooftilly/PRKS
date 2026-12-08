@@ -38,6 +38,9 @@ BAD = frozenset({REGRESSED, DRIFTING})
 # Verdicts that say nothing about the code: they neither advance nor resolve a finding.
 UNKNOWN = frozenset({MISSING, INSUFFICIENT, NO_BASELINE, INFRASTRUCTURE})
 
+# Suffix of a metric's tail (p90) verdict, which is judged and tracked apart from its median.
+TAIL = ":p90"
+
 SUSPECTED = "suspected"
 CONFIRMED = "confirmed"
 PERSISTENT = "persistent"

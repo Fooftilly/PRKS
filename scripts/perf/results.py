@@ -1,0 +1,153 @@
+"""Benchmark results: baselines, comparison, and the compact record the weekly report reads.
+
+Light on purpose: the weekly CI report imports this module, so it needs no
+server, browser or database packages.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from scripts.ci import perf_signal, timing_record
+
+SCHEMA = "prks-perf-result/v1"
+BASELINE_SCHEMA = "prks-perf-baseline/v1"
+RECORD_TITLE = "PRKS benchmark record"
+RECORD_SCHEMA = "prks-bench-record/v1"
+TIERS = ("small", "medium", "large")
+BASELINES = Path(__file__).resolve().parent / "baselines"
+CONTROLS = ("calibration:cpu:ms", "calibration:sql:ms")
+
+
+def load_baseline(path: Path) -> dict[str, perf_signal.Stat]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("schema") != BASELINE_SCHEMA:
+        raise ValueError(f"{path}: not a {BASELINE_SCHEMA} file")
+    return {name: perf_signal.Stat.from_json(stat) for name, stat in (data.get("metrics") or {}).items()}
+
+
+def load_baselines(folder: Path = BASELINES) -> dict[str, perf_signal.Stat]:
+    """Every accepted tier baseline in ``folder``; a tier without a file has none."""
+    found: dict[str, perf_signal.Stat] = {}
+    for tier in TIERS:
+        path = folder / f"{tier}.json"
+        if path.exists():
+            found.update(load_baseline(path))
+    return found
+
+
+def baseline_path(tier: str) -> Path:
+    return BASELINES / f"{tier}.json"
+
+
+def judged(name: str) -> bool:
+    return not name.split(":", 1)[1].startswith("calibration:") and not name.endswith(":kb")
+
+
+def control_ratio(current: Mapping[str, perf_signal.Stat], reference: Mapping[str, perf_signal.Stat],
+                  tier: str) -> float | None:
+    ratios = []
+    for control in CONTROLS:
+        now, then = current.get(f"{tier}:{control}"), reference.get(f"{tier}:{control}")
+        if now is not None and then is not None and then.median > 0:
+            ratios.append(now.median / then.median)
+    return max(ratios) if ratios else None
+
+
+def compare(current: Mapping[str, perf_signal.Stat], reference: Mapping[str, perf_signal.Stat],
+            history: Mapping[str, Sequence[float | None]] | None = None) -> dict[str, perf_signal.Assessment]:
+    """Each judged metric of the reference against the current run; a metric the run lacks is missing."""
+    found = {}
+    tiers = {name.split(":", 1)[0] for name in reference}
+    controls = {tier: control_ratio(current, reference, tier) for tier in tiers}
+    for name, ref in sorted(reference.items()):
+        # A one-off sample (a cold open, a whole-run growth) is context, not a verdict.
+        if not judged(name) or ref.n < perf_signal.DEFAULT_POLICY.min_samples:
+            continue
+        control = controls.get(name.split(":", 1)[0])
+        found[name] = perf_signal.assess(current.get(name), ref, (history or {}).get(name, ()), control=control)
+        tail = perf_signal.assess_tail(current.get(name), ref, control=control)
+        if tail is not None:
+            found[name + perf_signal.TAIL] = tail
+    return found
+
+
+def stats_of(data: Mapping[str, Any]) -> dict[str, perf_signal.Stat]:
+    return {name: perf_signal.Stat.from_json(stat) for name, stat in (data.get("metrics") or {}).items()}
+
+
+def baseline_from(data: Mapping[str, Any], tier: str, note: str) -> dict[str, Any]:
+    prefix = f"{tier}:"
+    return {
+        "schema": BASELINE_SCHEMA,
+        "accepted": data["created"][:10],
+        "note": note,
+        "identity": data["identity"],
+        "configuration": data["configuration"],
+        "fixture": data["fixtures"][tier],
+        "metrics": {name: {k: v for k, v in stat.items() if k != "samples"}
+                    for name, stat in sorted(data["metrics"].items()) if name.startswith(prefix)},
+    }
+
+
+def record(data: Mapping[str, Any], tier: str) -> dict[str, Any]:
+    """The compact form the weekly report reads back from a notice annotation."""
+    prefix = f"{tier}:"
+    return {"schema": RECORD_SCHEMA, "tier": tier, "sha": data["identity"]["sha"][:12],
+            "complete": not any(f.startswith(prefix) for f in data["failures"]),
+            "m": {name[len(prefix):]: [stat["n"], stat["median"], stat["mad"]]
+                  for name, stat in sorted(data["metrics"].items()) if name.startswith(prefix)}}
+
+
+def emit_records(data: Mapping[str, Any], *, stream: Any = None, environ: Mapping[str, str] = os.environ) -> None:
+    if not timing_record.enabled(environ):
+        return
+    out = stream or sys.stdout
+    for tier in data["fixtures"]:
+        text = json.dumps(record(data, tier), separators=(",", ":"), sort_keys=True)
+        out.write(f"::notice title={RECORD_TITLE}::{text}\n")
+    out.flush()
+
+
+def parse_records(annotations: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Valid benchmark records by tier; a malformed one is left out."""
+    found = {}
+    for annotation in annotations:
+        if annotation.get("title") != RECORD_TITLE:
+            continue
+        try:
+            data = json.loads(str(annotation.get("message") or ""))
+            if data.get("schema") != RECORD_SCHEMA or data.get("tier") not in TIERS:
+                continue
+            metrics = {}
+            for name, (n, median, mad) in (data.get("m") or {}).items():
+                metrics[f"{data['tier']}:{name}"] = perf_signal.Stat.from_json({"n": n, "median": median, "mad": mad})
+        except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+            continue
+        found[data["tier"]] = {"sha": str(data.get("sha") or "")[:12], "complete": data.get("complete") is True,
+                               "metrics": metrics}
+    return found
+
+
+def summary(data: Mapping[str, Any], verdicts: Mapping[str, perf_signal.Assessment]) -> str:
+    """A short Markdown summary for the job summary and the A/B answer."""
+    lines = ["## Application benchmarks", ""]
+    lines.append(f"Commit `{data['identity']['sha'][:12]}`, tiers {', '.join(data['fixtures'])}. "
+                 + ("All scenarios ran." if data["complete"] else f"**Incomplete: {len(data['failures'])} failures.**"))
+    for failure in data["failures"][:10]:
+        lines.append(f"- failed: {failure}")
+    bad = {name: v for name, v in verdicts.items() if v.status in perf_signal.BAD}
+    unknown = {name: v for name, v in verdicts.items() if v.status in perf_signal.UNKNOWN}
+    lines += ["", "| Metric | Median | Baseline verdict |", "|---|---:|---|"]
+    for name, stat in sorted(data["metrics"].items()):
+        verdict = verdicts.get(name)
+        label = "-" if verdict is None else verdict.status + (f" x{verdict.ratio:.2f}" if verdict.ratio else "")
+        lines.append(f"| {name} | {stat['median']:g} | {label} |")
+    lines.append("")
+    lines.append(f"{len(bad)} regressed or drifting, {len(unknown)} without a verdict "
+                 f"(missing, insufficient, no baseline or infrastructure).")
+    return "\n".join(lines) + "\n"

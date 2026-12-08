@@ -1,0 +1,157 @@
+"""Application benchmarks (scripts/perf/): fixtures, results, records and the weekly report's verdicts."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+
+from scripts.ci import perf_signal
+from scripts.ci import scheduled_report as report
+from scripts.perf import library, results
+
+ROOT = Path(__file__).resolve().parents[1]
+MASTER = {"CI": "true", "GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "schedule", "GITHUB_REF": "refs/heads/master"}
+
+
+def _result(medians: dict[str, float], *, failures: tuple[str, ...] = (), tier: str = "small") -> dict[str, Any]:
+    metrics = {}
+    for name, median in medians.items():
+        samples = [median * factor for factor in (0.98, 1.0, 1.02, 0.99, 1.01)]
+        stat = perf_signal.Stat.of(samples)
+        assert stat is not None
+        metrics[f"{tier}:{name}"] = {**stat.to_json(), "samples": samples}
+    return {"schema": results.SCHEMA, "created": "2026-12-08T00:00:00Z",
+            "identity": {"sha": "a" * 40}, "configuration": {}, "fixtures": {tier: library.shape(tier).to_json()},
+            "complete": not failures, "failures": list(failures), "metrics": metrics, "context": {}}
+
+
+BASE = {"api:works_catalog:ms": 90.0, "api:search_any:ms": 40.0, "calibration:cpu:ms": 50.0,
+        "calibration:sql:ms": 20.0, "jobs:backup_size:kb": 900.0}
+
+
+def _stats(data: dict[str, Any]) -> dict[str, perf_signal.Stat]:
+    return results.stats_of(data)
+
+
+class LibraryTests(unittest.TestCase):
+    def test_a_tier_always_has_the_same_shape(self):
+        self.assertEqual(library.shape("medium"), library.shape("medium"))
+        self.assertEqual([library.shape(tier).works for tier in results.TIERS], [150, 1_000, 10_000])
+        self.assertEqual(tuple(library.TIERS), results.TIERS)
+
+    def test_generated_bibtex_is_deterministic_with_unique_identifiers(self):
+        text = library.bibtex(0, 600)
+        self.assertEqual(text, library.bibtex(0, 600))
+        dois = [line for line in text.splitlines() if "doi =" in line]
+        keys = [line for line in text.splitlines() if line.startswith("@article{")]
+        self.assertEqual(len(set(dois)), 600)
+        self.assertEqual(len(set(keys)), 600)
+        self.assertNotEqual(library.bibtex(600, 1), library.bibtex(0, 1))
+
+
+class CompareTests(unittest.TestCase):
+    def test_a_planted_regression_is_found(self):
+        reference = _stats(_result(BASE))
+        slow = _stats(_result({**BASE, "api:works_catalog:ms": 150.0}))
+        verdicts = results.compare(slow, reference)
+        self.assertEqual(verdicts["small:api:works_catalog:ms"].status, perf_signal.REGRESSED)
+        self.assertEqual(verdicts["small:api:search_any:ms"].status, perf_signal.OK)
+
+    def test_a_slower_machine_is_infrastructure(self):
+        reference = _stats(_result(BASE))
+        slower = _stats(_result({name: value * 1.6 for name, value in BASE.items()}))
+        verdict = results.compare(slower, reference)["small:api:works_catalog:ms"]
+        self.assertEqual(verdict.status, perf_signal.INFRASTRUCTURE)
+
+    def test_a_missing_tier_or_scenario_is_missing_not_a_pass(self):
+        reference = _stats(_result(BASE))
+        self.assertTrue(all(v.status == perf_signal.MISSING for v in results.compare({}, reference).values()))
+        partial = _stats(_result({k: v for k, v in BASE.items() if k != "api:search_any:ms"}))
+        self.assertEqual(results.compare(partial, reference)["small:api:search_any:ms"].status, perf_signal.MISSING)
+
+    def test_calibration_and_sizes_are_context(self):
+        verdicts = results.compare(_stats(_result(BASE)), _stats(_result(BASE)))
+        self.assertNotIn("small:calibration:cpu:ms", verdicts)
+        self.assertNotIn("small:jobs:backup_size:kb", verdicts)
+
+
+class RecordTests(unittest.TestCase):
+    def _annotations(self, data: dict[str, Any]) -> list[dict[str, Any]]:
+        out = io.StringIO()
+        results.emit_records(data, stream=out, environ=MASTER)
+        annotations = []
+        for line in out.getvalue().splitlines():
+            title, _, message = line.removeprefix("::notice title=").partition("::")
+            annotations.append({"title": title, "message": message})
+        return annotations
+
+    def test_records_round_trip_and_name_an_incomplete_tier(self):
+        data = _result(BASE, failures=("small:api:search_any:ms: HTTP 500",))
+        (annotation,) = self._annotations(data)
+        parsed = results.parse_records([annotation])["small"]
+        self.assertFalse(parsed["complete"])
+        self.assertEqual(parsed["metrics"]["small:api:works_catalog:ms"].median, 90.0)
+
+    def test_pull_requests_and_local_runs_write_no_record(self):
+        for environ in ({}, {**MASTER, "GITHUB_EVENT_NAME": "pull_request"}, {**MASTER, "GITHUB_REF": "refs/heads/x"}):
+            out = io.StringIO()
+            results.emit_records(_result(BASE), stream=out, environ=environ)
+            self.assertEqual(out.getvalue(), "")
+
+    def test_malformed_records_are_left_out(self):
+        good = self._annotations(_result(BASE))[0]
+        bad = [{"title": results.RECORD_TITLE, "message": "{"},
+               {"title": results.RECORD_TITLE, "message": json.dumps({"schema": results.RECORD_SCHEMA, "tier": "huge"})},
+               {"title": results.RECORD_TITLE, "message": good["message"].replace('"m":{', '"m":{"x:ms":[3,1e309,0],')},
+               {"title": results.RECORD_TITLE, "message": good["message"].replace('"m":{', '"m":{"x:ms":[3,-1,0],')},
+               {"title": "other", "message": good["message"]}]
+        self.assertEqual(results.parse_records(bad), {})
+
+
+class ReportTests(unittest.TestCase):
+    def _bench(self, medians: dict[str, float]) -> report.BenchWeek:
+        data = _result(medians)
+        tiers = {"small": {"sha": "a" * 12, "complete": True, "metrics": _stats(data)}}
+        return report.BenchWeek("https://github.com/o/r/actions/runs/1", "a" * 12, tiers)
+
+    def _part(self, previous: dict[str, Any] | None, period: str, bench: report.BenchWeek | None) -> report.PerfPart:
+        return report.perf_part([], previous, {}, {}, period, bench, _stats(_result(BASE)))
+
+    def test_an_app_regression_notifies_once_when_confirmed(self):
+        slow = self._bench({**BASE, "api:works_catalog:ms": 150.0})
+        first = self._part(None, "2026-W49", slow)
+        self.assertEqual(first.notices, [])
+        second = self._part({"perf": first.state}, "2026-W50", slow)
+        self.assertEqual([change for change, _ in second.notices], ["perf:app:small:api:works_catalog:ms"])
+        again = self._part({"perf": second.state}, "2026-W50", slow)
+        self.assertEqual(again.notices, [])
+        third = self._part({"perf": second.state}, "2026-W51", slow)
+        self.assertEqual(third.notices, [])
+
+    def test_a_week_without_a_benchmark_run_is_missing(self):
+        part = self._part(None, "2026-W49", None)
+        text = "\n".join(part.lines)
+        self.assertIn("No benchmark data", text)
+        self.assertIn("app:small:api:works_catalog:ms", text)
+        self.assertEqual(part.notices, [])
+
+
+class WrapperTests(unittest.TestCase):
+    def test_the_bench_mode_refuses_a_given_database(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": tmp,
+                   "PRKS_TEST_DATABASE_URL": "postgresql://postgres@127.0.0.1:1/postgres"}
+            done = subprocess.run(["bash", str(ROOT / "scripts" / "test-postgres"), "--bench", "run"],
+                                  cwd=ROOT, env=env, capture_output=True, text=True, timeout=60, check=False)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("refuses PRKS_TEST_DATABASE_URL", done.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

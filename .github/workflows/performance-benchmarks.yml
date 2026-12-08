@@ -1,0 +1,141 @@
+name: Application benchmarks (advisory)
+
+# Synthetic libraries on a disposable PostgreSQL server. Master CI starts the
+# weekly run on Monday nights; the first one of a month adds the large tier.
+# On a pull request it runs only when the benchmark code changes. Advisory:
+# never a required check (docs/performance-monitoring.md).
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "weekly: small + medium (+ large in the first week of a month); or one tier"
+        type: choice
+        options: [weekly, small, medium, large, all]
+        default: weekly
+      browser:
+        description: "Also run the browser scenarios"
+        type: boolean
+        default: true
+      baseline_ref:
+        description: "A/B: a commit or branch to alternate with this run's commit on the same runner"
+        type: string
+        default: ""
+      ab_tier:
+        description: "A/B tier"
+        type: choice
+        options: [small, medium, large]
+        default: small
+      ab_rounds:
+        description: "A/B alternating rounds"
+        type: choice
+        options: ["3", "5", "7"]
+        default: "3"
+  pull_request:
+    paths:
+      - ".github/workflows/performance-benchmarks.yml"
+      - "scripts/perf/**"
+      - "scripts/b5_browser_baselines.py"
+      - "scripts/test-postgres"
+      - "tests/test_perf_bench.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-bench-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  benchmarks:
+    name: Synthetic application benchmarks (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ inputs.baseline_ref != '' && '0' || '1' }}
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Cache Playwright Chromium
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .playwright-browsers
+          key: >-
+            playwright-${{ runner.os }}-${{ hashFiles('requirements-dev.txt',
+            'tests/e2e/install_browser.py') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
+
+      - name: Install runtime and E2E dependencies
+        run: python scripts/ci/install_pinned_python.py e2e
+
+      - name: Ensure Chromium in repo cache
+        run: python tests/e2e/install_browser.py
+
+      - name: Measure the synthetic tiers
+        id: advisory-1
+        if: ${{ inputs.baseline_ref == '' }}
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
+        shell: bash
+        env:
+          PROFILE: ${{ github.event_name == 'pull_request' && 'small' || inputs.profile || 'weekly' }}
+          BROWSER: ${{ github.event_name == 'pull_request' || inputs.browser != false }}
+        run: |
+          set -euo pipefail
+          unset PRKS_TEST_DATABASE_URL PRKS_DATABASE_URL PRKS_DATABASE_URL_FILE
+          case "$PROFILE" in
+            weekly)
+              tiers="small,medium"
+              if (( 10#$(date -u +%d) <= 7 )); then tiers="small,medium,large"; fi ;;
+            all) tiers="small,medium,large" ;;
+            small|medium|large) tiers="$PROFILE" ;;
+            *) echo "unknown profile" >&2; exit 2 ;;
+          esac
+          args=(run --tiers "$tiers" --output "$RUNNER_TEMP/perf/result.json" --summary "$RUNNER_TEMP/perf/summary.md")
+          if [[ "$BROWSER" == "true" ]]; then args+=(--browser); fi
+          mkdir -p "$RUNNER_TEMP/perf"
+          status=0
+          scripts/test-postgres --bench "${args[@]}" || status=$?
+          if [[ -f "$RUNNER_TEMP/perf/summary.md" ]]; then cat "$RUNNER_TEMP/perf/summary.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          exit "$status"
+
+      - name: Compare two commits on this runner
+        id: advisory-2
+        if: ${{ inputs.baseline_ref != '' }}
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
+        shell: bash
+        env:
+          BASELINE_REF: ${{ inputs.baseline_ref }}
+          AB_TIER: ${{ inputs.ab_tier }}
+          AB_ROUNDS: ${{ inputs.ab_rounds }}
+        run: |
+          set -euo pipefail
+          unset PRKS_TEST_DATABASE_URL PRKS_DATABASE_URL PRKS_DATABASE_URL_FILE
+          baseline="$(git rev-parse --verify --end-of-options "${BASELINE_REF}^{commit}")"
+          git worktree add --detach "$RUNNER_TEMP/baseline" "$baseline"
+          mkdir -p "$RUNNER_TEMP/perf"
+          status=0
+          scripts/test-postgres --bench ab --baseline-tree "$RUNNER_TEMP/baseline" --candidate-tree "$PWD" \
+            --tier "$AB_TIER" --rounds "$AB_ROUNDS" --output "$RUNNER_TEMP/perf" || status=$?
+          if [[ -f "$RUNNER_TEMP/perf/ab.md" ]]; then cat "$RUNNER_TEMP/perf/ab.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          exit "$status"
+
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: performance-benchmarks
+          path: ${{ runner.temp }}/perf/*.json
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Warn that an advisory step did not pass
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && contains(steps.*.outcome, 'failure') }}
+        run: echo "::warning title=Advisory check did not pass::A step of this advisory job failed. It does not block the pull request. See the job log."

@@ -97,6 +97,7 @@ WEEKLY = (
     "schemathesis-mutations.yml",
     "axe-playwright-advisory.yml",
     "visual-regression-pilot.yml",
+    "performance-benchmarks.yml",
 )
 POLL_SECONDS = 60
 # How long a dispatched run may take to appear in the run list.

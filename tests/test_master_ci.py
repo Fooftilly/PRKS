@@ -637,7 +637,7 @@ class WeeklyScanTests(unittest.TestCase):
     def test_the_weekly_scans_are_the_advisory_scans_the_ci_report_reads(self):
         from scripts.ci import scheduled_report
 
-        read = {advisory.workflow for advisory in scheduled_report.ADVISORIES}
+        read = {advisory.workflow for advisory in scheduled_report.ADVISORIES} | {scheduled_report.BENCH_WORKFLOW}
         self.assertEqual(set(master_ci.WEEKLY) | set(master_ci.REFRESH_DAYS), read)
         self.assertFalse(set(master_ci.WEEKLY) & set(master_ci.WORKFLOWS))
         self.assertLess(max(master_ci.REFRESH_DAYS.values()) + 1, scheduled_report.CI_DAYS)

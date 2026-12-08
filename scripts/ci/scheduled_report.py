@@ -75,6 +75,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.ci import ci_timing, perf_signal, review_gate, timing_record  # noqa: E402
+from scripts.perf import results as bench_results  # noqa: E402
 
 API_VERSION = "2022-11-28"
 FAILURE_LABEL = "scheduled-check"
@@ -1102,6 +1103,74 @@ def master_week(client: Client, workflow: str, repo: str, completed: list[dict[s
     timing.judged = judged()
 
 
+BENCH_WORKFLOW = "performance-benchmarks.yml"
+
+
+@dataclass
+class BenchWeek:
+    """The week's newest master benchmark run and its records by tier."""
+
+    url: str
+    sha: str
+    tiers: dict[str, dict[str, Any]]
+    note: str = ""
+
+
+def benchmark_week(client: Client, repo: str, server: str, window: tuple[datetime, datetime]) -> BenchWeek | None:
+    """The newest completed master benchmark run created in the judged week; None when there is none."""
+    last = window[1] - timedelta(seconds=1)
+    stamp = quote(f"{window[0]:%Y-%m-%dT%H:%M:%SZ}..{last:%Y-%m-%dT%H:%M:%SZ}", safe="")
+    try:
+        listed = client.request("GET", f"actions/workflows/{BENCH_WORKFLOW}/runs?branch={BRANCH}"
+                                       f"&status=completed&created={stamp}&per_page=20") or {}
+    except ApiError:
+        return BenchWeek("", "", {}, "benchmark runs unread")
+    run = next((run for run in listed.get("workflow_runs") or [] if on_master(run, repo)), None)
+    if run is None:
+        return None
+    week = BenchWeek(f"{server}/{repo}/actions/runs/{int(run['id'])}", str(run.get("head_sha") or "")[:12], {})
+    try:
+        jobs = (client.request("GET", f"actions/runs/{int(run['id'])}/jobs?per_page=20") or {}).get("jobs") or []
+        for job in jobs:
+            annotations = client.request("GET", f"check-runs/{int(job['id'])}/annotations?per_page=50") or []
+            week.tiers.update(bench_results.parse_records(annotations))
+    except (ApiError, KeyError, TypeError, ValueError):
+        week.note = "benchmark records unread"
+    return week
+
+
+def bench_lines(bench: BenchWeek | None, verdicts: dict[str, perf_signal.Assessment]) -> list[str]:
+    """The application benchmark block: the run, each tier's state, the verdict counts, the slowest calls."""
+    lines = ["", "#### Application benchmarks", ""]
+    if bench is None or not bench.url:
+        note = bench.note if bench is not None else "no master benchmark run this week"
+        return lines + [f"No benchmark data: {note}. Every benchmark metric counts as missing."]
+    states = []
+    for tier in bench_results.TIERS:
+        found = bench.tiers.get(tier)
+        states.append(f"{tier} " + ("no record" if found is None else "complete" if found["complete"] else "INCOMPLETE"))
+    lines.append(f"Run: {bench.url} on `{bench.sha}`. Tiers: {', '.join(states)}."
+                 + (f" {bench.note}." if bench.note else ""))
+    counts: dict[str, int] = {}
+    for verdict in verdicts.values():
+        counts[verdict.status] = counts.get(verdict.status, 0) + 1
+    if counts:
+        lines.append("Verdicts against `scripts/perf/baselines/`: "
+                     + ", ".join(f"{status} {count}" for status, count in sorted(counts.items())) + ".")
+    largest = next((tier for tier in reversed(bench_results.TIERS) if tier in bench.tiers), None)
+    if largest is not None:
+        metrics = bench.tiers[largest]["metrics"]
+        slow = sorted(((name.split(":")[2], stat.median) for name, stat in metrics.items()
+                       if name.startswith(f"{largest}:api:") and name.endswith(":ms")), key=lambda row: -row[1])[:5]
+        if slow:
+            lines.append(f"Slowest API calls on {largest}: " + ", ".join(f"{name} {ms:,.0f} ms" for name, ms in slow) + ".")
+        growth = [f"{name.split(':')[1]} {metrics[f'{largest}:{name}'].median:+.1f} MB"
+                  for name in ("memory:server_rss_growth:mb", "browser:js_heap_growth:mb") if f"{largest}:{name}" in metrics]
+        if growth:
+            lines.append("Resource growth over the run: " + ", ".join(growth) + ".")
+    return lines
+
+
 def master_timings(client: Client, repo: str, since: datetime, until: datetime) -> list[ci_timing.RunTiming]:
     """Every master run of each gate workflow in the window, with records: input for a new reference."""
     stamp = quote(f"{since:%Y-%m-%dT%H:%M:%SZ}..{until:%Y-%m-%dT%H:%M:%SZ}", safe="")
@@ -1265,6 +1334,9 @@ def _cost_tables(costs: list[WorkflowCost]) -> list[str]:
     return lines
 
 
+_APP = "app:"
+
+
 @dataclass(frozen=True)
 class PerfPart:
     """The CI timing section, its state for the next report, and its notices as (change, row)."""
@@ -1275,8 +1347,10 @@ class PerfPart:
 
 
 def perf_part(costs: list[WorkflowCost], previous: dict[str, Any] | None,
-              reference: dict[str, perf_signal.Stat], reference_meta: dict[str, Any], period: str = "") -> PerfPart:
-    """Judge the week's master full runs against the accepted reference; a regression notifies once, confirmed.
+              reference: dict[str, perf_signal.Stat], reference_meta: dict[str, Any], period: str = "",
+              bench: BenchWeek | None = None,
+              bench_reference: dict[str, perf_signal.Stat] | None = None) -> PerfPart:
+    """Judge the week's master full runs and benchmark run against their references; a regression notifies once, confirmed.
 
     ``period`` names the judged week: a second report for the same week starts
     from the state before that week, and notifies no metric the week already notified.
@@ -1288,6 +1362,12 @@ def perf_part(costs: list[WorkflowCost], previous: dict[str, Any] | None,
     notified = {str(metric) for metric in stored.get("n") or ()} if repeat and isinstance(stored, dict) else set()
     samples = ci_timing.collect(timed for week in weeks for timed in week.judged)
     verdicts = ci_timing.assess_week(samples, reference, history)
+    app_current = {name: stat for found in (bench.tiers.values() if bench else ()) for name, stat in found["metrics"].items()}
+    app_history = {name[len(_APP):]: values for name, values in history.items() if name.startswith(_APP)}
+    app = bench_results.compare(app_current, bench_reference or {}, app_history)
+    verdicts = ci_timing.Verdicts({**verdicts.current, **{_APP + name: stat for name, stat in app_current.items()}},
+                                  {**verdicts.assessments, **{_APP + name: verdict for name, verdict in app.items()}})
+    reference = {**reference, **{_APP + name: stat for name, stat in (bench_reference or {}).items()}}
     counts, findings = perf_signal.advance(before, verdicts.assessments)
     attempts = [attempt for cost in costs for attempt in cost.review]
     review = review_gate.summarize_attempts(attempts) if attempts else None
@@ -1297,6 +1377,7 @@ def perf_part(costs: list[WorkflowCost], previous: dict[str, Any] | None,
                              sum(cost.review_runs for cost in costs), escapes)
     if period:
         lines.insert(4, f"Judged week: {period} (master runs created Monday to Sunday, UTC).")
+    lines += bench_lines(bench, app)
     unmeasured = sorted(metric for metric, verdict in verdicts.assessments.items()
                         if verdict.status in (perf_signal.MISSING, perf_signal.INSUFFICIENT, perf_signal.NO_BASELINE))
     if unmeasured:
@@ -1467,7 +1548,8 @@ CI_BODY = (
 
 def report_ci(client: ArtifactClient, run_url: str, server: str, repo: str, *, dry_run: bool = False,
               now: datetime | None = None, key: bytes | None = None,
-              reference_path: Path = ci_timing.REFERENCE) -> str:
+              reference_path: Path = ci_timing.REFERENCE,
+              bench_baselines: Path = bench_results.BASELINES) -> str:
     """Build the week's report; edit the standing comment, and notify for what is new."""
     moment = now or datetime.now(UTC)
     since = moment - timedelta(days=CI_DAYS)
@@ -1487,7 +1569,8 @@ def report_ci(client: ArtifactClient, run_url: str, server: str, repo: str, *, d
     sticky = next((c for c in ours if str(c.get("body", "")).startswith(_CI_MARKER)), None)
     previous = ci_state(sticky["body"]) if sticky else None
     week = start.isocalendar()
-    perf = perf_part(costs, previous, reference, reference_meta, f"{week.year}-W{week.week:02d}")
+    perf = perf_part(costs, previous, reference, reference_meta, f"{week.year}-W{week.week:02d}",
+                     benchmark_week(client, repo, server, (start, end)), bench_results.load_baselines(bench_baselines))
     body, notices = ci_comment(costs, reads, previous, run_url, since, key, perf)
     notice = ""
     posted = False
