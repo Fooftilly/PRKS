@@ -535,8 +535,8 @@ def resume_pull_request(
     if not failed:
         return outcomes
     # Outside enforce mode a re-run runs its tests, so every deferral resumes.
-    # In enforce mode the threads come first: without a wait, an open thread
-    # needs no job list. A wait happens only after the job lists confirm a deferral.
+    # In enforce mode the threads come before the gated job lists: an open thread
+    # with no wait needs none. A wait happens only after they confirm a deferral.
     threads: Threads | None = None
     lookup: ReviewLookupError | None = None
     if mode == "enforce":
