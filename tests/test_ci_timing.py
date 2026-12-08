@@ -201,6 +201,20 @@ class TimingRecordTests(unittest.TestCase):
         (parsed,) = timing_record.parse([{"title": timing_record.TITLE, "message": message}])
         self.assertEqual(parsed["config"], ["profile"])
 
+    def test_a_record_names_its_test_processes_and_they_name_the_suite(self):
+        records = []
+        for workers in (1, 3, 65):
+            out = io.StringIO()
+            timing_record.emit("e2e", tests=10, seconds=20, workers=workers, stream=out, environ=self.ENV)
+            message = out.getvalue().split("::", 2)[2].strip()
+            records += timing_record.parse([{"title": timing_record.TITLE, "message": message}])
+        self.assertEqual([record["workers"] for record in records], [1, 3])
+        self.assertEqual(sorted(ci_timing.suite_totals(records)), ["e2e", "e2e-w3"])
+
+    def test_the_runners_write_their_worker_counts(self):
+        self.assertIn("workers=jobs", (ROOT / "tests" / "e2e" / "run.py").read_text())
+        self.assertIn("workers=count", (ROOT / "scripts" / "ci" / "unit_workers.py").read_text())
+
     def test_modules_come_from_test_ids(self):
         self.assertEqual(timing_record.by_module({"tests.e2e.test_a.C.test_x": 1, "tests.e2e.test_a.C.test_y": 2,
                                                   "tests.e2e.test_b.C.test_z": 4}),

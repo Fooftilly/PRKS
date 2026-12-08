@@ -27,15 +27,21 @@ def _top(seconds: Mapping[str, float] | None, limit: int = TOP) -> list[list[Any
     return [[name[:MAX_NAME], round(value, 2)] for name, value in ranked[:limit]]
 
 
+# A record naming more test processes than this per job is malformed.
+MAX_WORKERS = 64
+
+
 def record(suite: str, *, tests: int, seconds: float, modules: Mapping[str, float] | None = None,
            cases: Mapping[str, float] | None = None, shard: str | None = None,
-           config: Iterable[str] = ()) -> dict[str, Any]:
+           config: Iterable[str] = (), workers: int = 1) -> dict[str, Any]:
     found: dict[str, Any] = {"schema": SCHEMA, "suite": suite, "tests": int(tests), "seconds": round(float(seconds), 2),
                              "modules": _top(modules), "cases": _top(cases)}
     if shard:
         found["shard"] = shard
     if config:
         found["config"] = sorted(str(item)[:40] for item in config)
+    if workers > 1:
+        found["workers"] = int(workers)
     return found
 
 
@@ -46,12 +52,16 @@ def enabled(environ: Mapping[str, str] = os.environ) -> bool:
 
 def emit(suite: str, *, tests: int, seconds: float, modules: Mapping[str, float] | None = None,
          cases: Mapping[str, float] | None = None, shard: str | None = None, config: Iterable[str] = (),
-         stream: TextIO | None = None, environ: Mapping[str, str] = os.environ) -> None:
-    """Write the record; ``config`` names non-default run options, which keep the run out of comparisons."""
+         workers: int = 1, stream: TextIO | None = None, environ: Mapping[str, str] = os.environ) -> None:
+    """Write the record; ``config`` names non-default run options, which keep the run out of comparisons.
+
+    ``workers`` is the count of test processes that shared the job's machine: it is
+    part of the suite's configuration, because contention changes every test's time.
+    """
     if not enabled(environ):
         return
     text = json.dumps(record(suite, tests=tests, seconds=seconds, modules=modules, cases=cases, shard=shard,
-                             config=config),
+                             config=config, workers=workers),
                       separators=(",", ":"), sort_keys=True)
     # Workflow command data escapes: a record holds no newline, but a test name could.
     text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
@@ -91,8 +101,12 @@ def parse(annotations: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
             if not all(math.isfinite(value) for row in rows.values() for _, value in row):
                 continue
             config = [str(item)[:40] for item in data.get("config") or []]
+            workers = int(data.get("workers") or 1)
+            if not 1 <= workers <= MAX_WORKERS:
+                continue
         except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
             continue
         found.append({"suite": data["suite"][:40], "tests": tests, "seconds": seconds,
-                      "shard": str(data.get("shard") or "")[:10], "config": config, **rows})
+                      "shard": str(data.get("shard") or "")[:10], "config": config,
+                      "workers": workers, **rows})
     return found
