@@ -421,7 +421,10 @@ interface PrksClassicGlobals {
   prksDeletePassageDurably?: (passageId: string, context: { work_id: string; label: string }) => Promise<unknown>
   prksWatchPassageSources?: (listener: (workId: string) => void) => () => void
   prksPassageSourceChanged?: (workId: string, assetId?: string) => void
-  prksShowWorkPdfPage?: (tabId: string, generation: number, workId: string, assetId: string, pageIndex: number) => boolean
+  prksShowWorkPdfPage?: (
+    tabId: string, generation: number, workId: string, assetId: string, pageIndex: number,
+    source: { source_sha256?: string | null; base_document_version?: string },
+  ) => boolean
   prksSetPdfPassageCorrection?: (tabId: string, generation: number, workId: string, assetId: string, passageId: string) => boolean
   prksPdfPassageCorrection?: (tabId: string, generation: number, workId: string) => string
   prksBeginPdfPassageRegion?: (tabId: string, generation: number, workId: string, assetId: string) => Promise<string>

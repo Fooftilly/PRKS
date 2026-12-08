@@ -52,6 +52,7 @@
             id: op.entity_id, pending: true,
             work_id: workOf(op), manifestation_id: null, asset_id: payload.asset_id,
             asset_state: 'active', source_sha256: null, source_state: 'current',
+            base_document_version: payload.base_document_version,
             page_index_start: payload.page_index_start, page_index_end: payload.page_index_end,
             page_label_start: label('page_label_start'), page_label_end: label('page_label_end'),
             current_page_label_start: label('page_label_start'),
@@ -104,9 +105,16 @@
                 const title = op.payload && op.payload.fields && op.payload.fields.title;
                 if (row && typeof title === 'string') byId.set(row.id, Object.assign({}, row, { title: title }));
             });
-        unsettled(operations, 'DELETE_PASSAGE').filter(awaitsServer)
-            .forEach(function (op) { byId.delete(op.entity_id); });
-        return Array.from(byId.values()).filter(Boolean).sort(inServerOrder);
+        const gone = new Set(unsettled(operations, 'DELETE_PASSAGE').filter(awaitsServer).map(op => op.entity_id));
+        if (!gone.size) return Array.from(byId.values()).filter(Boolean).sort(inServerOrder);
+        /* The server clears what names a deleted Passage. */
+        return Array.from(byId.values()).filter(row => row && !gone.has(row.id)).map(function (row) {
+            const by = Array.isArray(row.corrected_by) ? row.corrected_by : [];
+            const corrects = gone.has(row.corrects_passage_id);
+            if (!corrects && !by.some(id => gone.has(id))) return row;
+            return Object.assign({}, row, { corrected_by: by.filter(id => !gone.has(id)) },
+                corrects ? { corrects_passage_id: null } : {});
+        }).sort(inServerOrder);
     }
 
     function isPassageList(value) {
@@ -374,7 +382,24 @@
         reconcile: (data, op) => root.prksOfflineReconcileDeletedPassage(data, op),
     };
 
+    /* `refusalMessage` in frontend-app/src/features/passages/model.ts holds the same table. */
+    const REFUSAL_KEYS = {
+        scope_busy: 'passages.blocked.busy',
+        entity_deleted: 'passages.blocked.deleting',
+        dependency_failed: 'passages.blocked.dependency',
+        invalid_envelope: 'passages.blocked.invalid',
+        invalid_base: 'passages.blocked.invalid',
+    };
+
+    /** The catalog key that tells the user why the durable store refused a change; `fallback` when it named no reason. */
+    function refusalKey(error, fallback) {
+        const code = error && error.prksLocalStoreCode;
+        return typeof code === 'string' && Object.prototype.hasOwnProperty.call(REFUSAL_KEYS, code)
+            ? REFUSAL_KEYS[code] : fallback;
+    }
+
     Object.assign(root, {
+        prksPassageRefusalKey: refusalKey,
         prksPassageRowFromOp: rowFromOp,
         prksPassagesInServerOrder: inServerOrder,
         prksEffectiveWorkPassages: effectiveWorkPassages,

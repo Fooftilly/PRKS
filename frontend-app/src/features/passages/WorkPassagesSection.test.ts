@@ -154,6 +154,19 @@ describe('Passages in the Work panel', () => {
     expect(state.reads).toBe(2)
   })
 
+  it('reads the list again when this tab had an operation queued on a merged-away Work answered', async () => {
+    const moved = { ...capture('PS-1', 'syncing'), local_context: { work_id: 'W-merged-away' } }
+    const state = world([row({ title: 'Before', revision: 0 })], [moved])
+    const view = open()
+    await flushPromises()
+    state.operations = []
+    state.server = [row({ title: 'After', revision: 1 })]
+    state.wake({ acknowledged: { code: 'ACKNOWLEDGED' }, operation: 'SET_PASSAGE_FIELDS', op: moved })
+    await flushPromises()
+    expect(state.reads).toBe(2)
+    expect(view.text()).toContain('After')
+  })
+
   it('still reads the list when a queue change arrives before the read that an answer in another tab asked for', async () => {
     const state = world([row()])
     const view = open()
@@ -376,13 +389,21 @@ describe('Passages in the Work panel', () => {
     expect(view.text()).not.toContain('Select the right text in the PDF')
   })
 
+  it('offers a correction of a Passage whose file was replaced, and no page for it', async () => {
+    world([row({ source_state: 'replaced' })])
+    const view = open()
+    await flushPromises()
+    expect(view.find('button[aria-label="Capture the Passage “the quoted text” again"]').exists()).toBe(true)
+    expect(view.find('button[aria-label="Go to the page of the Passage “the quoted text”"]').exists()).toBe(false)
+  })
+
   it('shows the page in the pane that owns the Work', async () => {
     world([row()])
     window.prksShowWorkPdfPage = vi.fn(() => true)
     const view = open()
     await flushPromises()
     await view.get('button[aria-label="Go to the page of the Passage “the quoted text”"]').trigger('click')
-    expect(window.prksShowWorkPdfPage).toHaveBeenCalledWith('main', 3, WORK, 'AS-1', 5)
+    expect(window.prksShowWorkPdfPage).toHaveBeenCalledWith('main', 3, WORK, 'AS-1', 5, expect.any(Object))
     expect(view.find('[role="status"]').exists()).toBe(false)
   })
 
@@ -419,18 +440,42 @@ describe('Passages in the Work panel', () => {
     expect(view.find('input').exists()).toBe(false)
   })
 
-  it('keeps the editor open with the reason when the title is refused', async () => {
+  it('keeps the editor open and names the refusal in catalog text, never in the text of the store', async () => {
+    const refusal = (code?: string) => Object.assign(new Error('text of the store'), code ? { prksLocalStoreCode: code } : {})
+    const shown: string[] = []
+    for (const code of ['scope_busy', 'entity_deleted', 'dependency_failed', 'invalid_envelope', 'other', undefined]) {
+      world([row()])
+      window.prksSavePassageTitleDurably = vi.fn(async () => { throw refusal(code) })
+      const view = open()
+      await flushPromises()
+      await view.get('button[aria-label="Edit the title of the Passage “the quoted text”"]').trigger('click')
+      await view.get('form').trigger('submit')
+      await flushPromises()
+      shown.push(view.get('[role="status"]').text())
+      expect(view.find('input').exists()).toBe(true)
+      view.unmount()
+    }
+    expect(shown).toEqual([
+      'An earlier change of this title is syncing or needs your decision.',
+      'PRKS is deleting what this change names.',
+      'A change that this one needs was not saved on the server.',
+      'PRKS cannot save this as it is.',
+      'The title was not saved.',
+      'The title was not saved.',
+    ])
+  })
+
+  it('names a refused deletion in catalog text', async () => {
     world([row()])
-    window.prksSavePassageTitleDurably = vi.fn(async () => {
-      throw new Error('The title cannot be saved as it is.')
+    window.prksConfirmDestructive = vi.fn(async () => true)
+    window.prksDeletePassageDurably = vi.fn(async () => {
+      throw Object.assign(new Error('text of the store'), { prksLocalStoreCode: 'unknown' })
     })
     const view = open()
     await flushPromises()
-    await view.get('button[aria-label="Edit the title of the Passage “the quoted text”"]').trigger('click')
-    await view.get('form').trigger('submit')
+    await view.get('button[aria-label="Delete the Passage “the quoted text”"]').trigger('click')
     await flushPromises()
-    expect(view.get('[role="status"]').text()).toBe('The title cannot be saved as it is.')
-    expect(view.find('input').exists()).toBe(true)
+    expect(view.get('[role="status"]').text()).toBe('The Passage was not deleted.')
   })
 
   it('deletes only after the confirmation that names the action', async () => {
