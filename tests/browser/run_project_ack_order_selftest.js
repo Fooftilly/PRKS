@@ -248,6 +248,22 @@ function unprovenCopies() {
     const rows = state.prksPlanProjectIndexAcknowledgement([state.prksProjectSummaryOf(read)], op, answer, true, plan);
     assert.deepEqual([rows.action, rows.value[0].revision], ['drop', 0]);
 
+    /* A list read before another device resolved the question does not count the reopening twice. */
+    const resolved = project(3, 'Held', [Object.assign(question('RQ-1', 1, 'Open?'), { state: 'resolved' })]);
+    const reopen = queued('SET_PROJECT_QUESTION_FIELDS', 'project-question', 'RQ-1',
+        { project_id: ID, fields: { state: 'open' } });
+    const reopened = state.prksPlanProjectAcknowledgement(resolved, reopen,
+        { ...ACK, question_id: 'RQ-1', server_revision: 2 }, true);
+    assert.equal(reopened.action, 'write');
+    const earlier = state.prksProjectSummaryOf(project(2, 'Held', [question('RQ-1', 0, 'Open?')]));
+    assert.equal(earlier.open_question_count, 1);
+    const counted = state.prksPlanProjectIndexAcknowledgement([earlier], reopen,
+        { ...ACK, question_id: 'RQ-1', server_revision: 2 }, true, reopened);
+    assert.deepEqual([counted.action, counted.value[0].open_question_count], ['drop', 1]);
+    const shared = state.prksPlanProjectIndexAcknowledgement([state.prksProjectSummaryOf(resolved)], reopen,
+        { ...ACK, question_id: 'RQ-1', server_revision: 2 }, true, reopened);
+    assert.deepEqual([shared.action, shared.value[0].open_question_count], ['write', 1]);
+
     /* A question named again names the links to it. */
     const linked = Object.assign(project(1, 'Held', [question('RQ-1', 0, 'Old?')]), { links: [{ id: 'RL-1',
         question_id: null, role: 'related', target: { type: 'question', id: 'RQ-1', label: 'Old?', kind: 'question',
