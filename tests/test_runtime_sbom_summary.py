@@ -10,14 +10,15 @@ from unittest.mock import patch
 import yaml
 
 from scripts.ci.summarize_runtime_sbom import (
+    PACKAGE,
     TOP_LIMIT,
     age_hours,
     markdown,
     read_json,
     safe,
     summarize,
-    PACKAGE,
 )
+from tests.test_advisory_checks import PULL_REQUEST_ONLY, WARNING
 
 IMAGE = "sha256:" + "b" * 64
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/runtime-sbom-pilot.yml"
@@ -336,9 +337,10 @@ class RuntimeSbomWorkflowTests(unittest.TestCase):
             "Scan the exported SBOM with Grype (advisory vulnerabilities)",
             "Validate and summarize runtime vulnerability signals",
             "Upload Grype advisory report",
+            WARNING["name"],
         ])
         for step in job["steps"]:
-            self.assertNotIn("continue-on-error", step)
+            self.assertEqual(step.get("continue-on-error", PULL_REQUEST_ONLY), PULL_REQUEST_ONLY)
         scan = job["steps"][4]["with"]
         self.assertFalse(scan["fail-build"])
         self.assertEqual(job["steps"][6]["if"], "${{ !cancelled() }}")

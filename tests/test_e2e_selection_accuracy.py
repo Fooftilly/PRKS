@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import datetime as dt
 import email.message
+import http.server
 import io
 import json
 import re
+import threading
 import unittest
 import urllib.error
 import zipfile
@@ -224,6 +226,35 @@ class GateFailureTests(unittest.TestCase):
                 self.assertEqual(acc.gate_failures(api, download, 7), ({B}, False))
                 row = acc.compare(_run(), _shadow("subset", [A]), *acc.gate_failures(api, download, 7))
                 self.assertEqual(row["missed"], [B])
+
+    def test_a_shard_log_cut_short_keeps_the_other_shards_misses(self):
+        good = _zip("e2e-last-failed.json", {"test_ids": [B]})
+
+        class Artifacts(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                body = good[:10] if "/artifacts/1/" in self.path else good
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(good)))
+                self.end_headers()
+                self.wfile.write(body)
+                self.close_connection = True
+
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Artifacts)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        api_url = f"http://127.0.0.1:{server.server_address[1]}"
+        api = _Api({
+            r"GET actions/runs/7/artifacts.*": {"artifacts": [
+                _artifact(1, "e2e-shard-2-of-8-log"), _artifact(2, "e2e-shard-3-of-8-log")]},
+            r"GET actions/runs/7/jobs.*": {"jobs": [_job("E2E (2/8)", "failure"), _job("E2E (3/8)", "failure")]},
+        })
+        failures = acc.gate_failures(api, lambda artifact_id: acc._download("tok", api_url, "o/r", artifact_id), 7)
+        self.assertEqual(failures, ({B}, False))
+        self.assertEqual(acc.compare(_run(), _shadow("subset", [A]), *failures)["missed"], [B])
 
 class CollectTests(unittest.TestCase):
     def test_joins_each_gate_run_with_the_shadow_run_on_its_head(self):

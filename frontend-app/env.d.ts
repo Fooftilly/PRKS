@@ -414,7 +414,6 @@ interface PrksClassicGlobals {
   PRKS_OFFLINE_DOMAIN_PROJECTS?: string
   prksChangesProjectLinkTargets?: (op: { operation: string; payload?: unknown }) => boolean
   prksProjectOperations?: () => Promise<import('./src/features/projects/records').ProjectOperation[]>
-  prksIsProjectOperation?: (op: unknown) => boolean
   prksProjectIdOfOperation?: (op: unknown) => string | null
   /** What an acknowledgement does to a held Project: `keep`, `write` or `drop`, with the copy to show. */
   prksPlanProjectAcknowledgement?: (
@@ -445,9 +444,6 @@ interface PrksClassicGlobals {
     operations: readonly unknown[],
     known: { get(projectId: string): { title: string; state: string; questions?: readonly unknown[] } | null },
   ) => import('./src/api/projects').ProjectReference[]
-  prksProjectSummaryOf?: (
-    detail: import('./src/api/projects').ProjectDetail,
-  ) => import('./src/api/projects').ProjectSummary
   /** Published by `offline-runtime.js`: the server's answer, or the cached copy when PRKS does not answer. */
   prksOfflineReadEntity?: (
     kind: string,

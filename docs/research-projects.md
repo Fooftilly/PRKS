@@ -110,6 +110,10 @@ links, never a record.
   discards it. The Projects list names a refused creation or deletion.
 - Both routes open offline from the cache. The coordinator reads the Project
   title for the tab through `prksReadProjectTitle`.
+- The link picker lists Works and People through the offline readers
+  (`prksOfflineWorksBrowseFetch`, `prksOfflinePeopleFetch`). Without a
+  connection it lists the records this device holds. A catalog the device
+  cannot read lists nothing.
 - Link and evidence buttons open the shared research picker
   (`prksOpenResearchPicker`) over Works, People, Concepts, Positions, Arguments
   and the Project's own questions. A Project-level link is `related`; an open

@@ -29,7 +29,7 @@ afterEach(() => {
   delete window.prksNavigate
   delete window.prksOfflineReadEntity
   delete window.prksOpenResearchPicker
-  delete window.fetchWorks
+  delete (window as { prksOfflineWorksBrowseFetch?: unknown }).prksOfflineWorksBrowseFetch
   delete window.prksConfirmUnsavedRouteLeave
   delete window.prksSync
   delete window.prksOfflineOnMergeLearned
@@ -483,7 +483,9 @@ describe('Research Projects session', () => {
   it('neither opens the picker nor links once the owner has moved on', async () => {
     const requests = fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: detail() }) })
     let release: (works: { id: string; title: string }[]) => void = () => {}
-    window.fetchWorks = vi.fn(() => new Promise<{ id: string; title: string }[]>((resolve) => { release = resolve }))
+    window.prksOfflineWorksBrowseFetch = vi.fn(
+      () => new Promise<{ value: { id: string; title: string }[] }>((resolve) => { release = (value) => resolve({ value }) }),
+    )
     window.prksOpenResearchPicker = vi.fn()
     let current = true
     const moving = { ...owner('project-detail'), isCurrent: () => current }
@@ -532,7 +534,9 @@ describe('Research Projects session', () => {
   it('neither opens the picker nor links once a read finds the Project gone', async () => {
     const requests = fakeServer({})
     let release: (works: { id: string; title: string }[]) => void = () => {}
-    window.fetchWorks = vi.fn(() => new Promise<{ id: string; title: string }[]>((resolve) => { release = resolve }))
+    window.prksOfflineWorksBrowseFetch = vi.fn(
+      () => new Promise<{ value: { id: string; title: string }[] }>((resolve) => { release = (value) => resolve({ value }) }),
+    )
     window.prksOpenResearchPicker = vi.fn()
     let project: ProjectDetail | null = detail() as ProjectDetail
     const intents = { owned: () => true } as unknown as ProjectIntents
@@ -837,7 +841,7 @@ describe('Research Projects session', () => {
 
   it('links a picked record as supporting evidence, shows it with its label, and removes it', async () => {
     const { queue, el } = await openDetail()
-    window.fetchWorks = vi.fn(async () => [{ id: 'W-2', title: 'Doktor Faustus' }])
+    window.prksOfflineWorksBrowseFetch = vi.fn(async () => ({ value: [{ id: 'W-2', title: 'Doktor Faustus' }] }))
     window.prksOpenResearchPicker = vi.fn((options: { onPick(id: string, type: string): void }) => options.onPick('W-2', 'work'))
     ;(el.querySelector('[data-prks-project-question="RQ-2"] [data-prks-role="project-add-supporting"]') as HTMLButtonElement).click()
     await flush()
