@@ -612,6 +612,7 @@ def _retry_stopped_scans(
             outcomes.append(Outcome(number, workflow, run["id"], "stuck", detail))
     if not retry:
         return outcomes
+    why = ""
     try:
         left = client.job_quota()
     except ReviewLookupError as exc:
@@ -622,8 +623,6 @@ def _retry_stopped_scans(
             left[0],
             time.strftime("%H:%M UTC", time.gmtime(left[1])),
         )
-    elif left is not None:
-        why = ""
     for run in retry:
         if why:
             outcomes.append(Outcome(number, workflow_path(run), run["id"], "waiting", why))

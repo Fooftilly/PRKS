@@ -287,7 +287,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-Opener = Callable[[urllib.request.Request, float], Any]
+Opener = Callable[..., Any]
 
 
 class Transport:
