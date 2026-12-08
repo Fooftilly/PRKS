@@ -47,16 +47,21 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
+import contextlib
 import json
 import os
+import queue
 import re
 import shutil
 import signal
 import subprocess  # nosec B404 - fixed git, mutmut, Stryker and unittest argv only
 import sys
 import tempfile
+import threading
 import time
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -378,6 +383,20 @@ def summary(name: str, target: Target, stats: dict[str, int], names: list[str]) 
     return "\n".join(lines) + "\n"
 
 
+_groups: set[int] = set()
+_groups_lock = threading.Lock()
+_stopping = threading.Event()
+
+
+def _stop_groups() -> None:
+    """Kill every running test group, and each one that starts later; their threads then return."""
+    with _groups_lock:
+        _stopping.set()
+        for group in _groups:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(group, signal.SIGKILL)
+
+
 def _in_own_group(
     argv: list[str], cwd: Path, env: dict[str, str], timeout: float | None,
 ) -> subprocess.CompletedProcess[str]:
@@ -386,6 +405,10 @@ def _in_own_group(
         argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         text=True, start_new_session=True,
     ) as process:
+        with _groups_lock:
+            _groups.add(process.pid)
+            if _stopping.is_set():
+                os.killpg(process.pid, signal.SIGKILL)
         try:
             stdout, stderr = process.communicate(timeout=timeout)
         except BaseException:
@@ -394,6 +417,9 @@ def _in_own_group(
             os.killpg(process.pid, signal.SIGKILL)
             process.communicate()
             raise
+        finally:
+            with _groups_lock:
+                _groups.discard(process.pid)
     return subprocess.CompletedProcess(argv, process.returncode, stdout, stderr)
 
 
@@ -576,11 +602,14 @@ def prepare_planted_workspace(root: Path, workspace: Path) -> None:
         subprocess.run([*git, *args], cwd=workspace, check=True, capture_output=True)  # nosec B603 - fixed git argv
 
 
-def _run_module(module: str, timeout: float, cache: Path, root: Path) -> tuple[str, float, str]:
-    """Run one test module of the tree at ``root`` with fail-fast: ``(outcome, seconds, output)``."""
+def _run_module(module: str, timeout: float, scratch: Path, root: Path) -> tuple[str, float, str]:
+    """Run one test module of the tree at ``root`` with fail-fast: ``(outcome, seconds, output)``.
+
+    ``scratch`` holds the run's bytecode cache.
+    """
     # A fresh, never-written bytecode cache: a mutant with the source's size and
     # mtime second must never run from the unmutated file's cached bytecode.
-    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPYCACHEPREFIX": str(cache)}
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPYCACHEPREFIX": str(scratch / "pycache")}
     env.pop("PYTHONPATH", None)  # import the workspace copy only
     started = time.monotonic()
     try:
@@ -597,7 +626,7 @@ def _run_module(module: str, timeout: float, cache: Path, root: Path) -> tuple[s
 _KILLS = {"passed": "survived", "failure": "killed_assertion", "error": "killed_error"}
 
 
-def _run_defect(defect: Defect, timeout: float, cache: Path, clean: str, root: Path) -> tuple[str, float]:
+def _run_defect(defect: Defect, timeout: float, scratch: Path, clean: str, root: Path) -> tuple[str, float]:
     path = root / defect.path
     raw = path.read_bytes()
     stat = path.stat()
@@ -606,7 +635,7 @@ def _run_defect(defect: Defect, timeout: float, cache: Path, clean: str, root: P
         return invalid or "invalid_not_applied", 0.0
     try:
         path.write_bytes(mutated.encode("utf-8"))
-        outcome, seconds, _ = _run_module(defect.test, timeout, cache, root)
+        outcome, seconds, _ = _run_module(defect.test, timeout, scratch, root)
     finally:
         path.write_bytes(raw)
         os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
@@ -665,25 +694,62 @@ def _stop_on_sigterm(signum: int, frame: object) -> None:
     raise SystemExit(128 + signum)
 
 
-def run_planted(selection: str, write_json: bool = False) -> int:
+def run_planted(selection: str, write_json: bool = False, workers: int = 1) -> int:
     if not os.environ.get("PRKS_TEST_DATABASE_URL"):
         print("pg-planted needs PRKS_TEST_DATABASE_URL (a disposable PostgreSQL 18 server)", file=sys.stderr)
         return 1
-    # SIGTERM (a job timeout or cancellation) unwinds: the test group is
-    # killed and the workspace removed. The real checkout is never changed.
+    if workers < 1:
+        print("pg-planted needs at least one worker", file=sys.stderr)
+        return 1
+    # SIGTERM (a job timeout or cancellation) unwinds: the test groups are
+    # killed and the workspaces removed. The real checkout is never changed.
     previous = signal.signal(signal.SIGTERM, _stop_on_sigterm)
+    _stopping.clear()
     try:
         with tempfile.TemporaryDirectory(prefix="prks-planted-") as folder:
-            workspace = Path(folder) / "tree"
-            prepare_planted_workspace(ROOT, workspace)
-            return _run_planted(selection, write_json, workspace, Path(folder) / "pycache")
+            trees = [Path(folder) / f"tree{index}" for index in range(workers)]
+            prepare_planted_workspace(ROOT, trees[0])
+            for tree in trees[1:]:
+                shutil.copytree(trees[0], tree, symlinks=True)
+            scratch = [Path(folder) / f"scratch{index}" for index in range(workers)]
+            return _run_planted(selection, write_json, list(zip(trees, scratch)))
     finally:
         signal.signal(signal.SIGTERM, previous)
 
 
-def _run_planted(selection: str, write_json: bool, work: Path, cache: Path) -> int:
+def _in_parallel(tasks: list[Callable[[Path, Path], None]], slots: list[tuple[Path, Path]]) -> None:
+    """Run each task with a (tree, scratch) slot no other running task holds."""
+    free: queue.Queue[tuple[Path, Path]] = queue.Queue()
+    for slot in slots:
+        free.put(slot)
+
+    def hold(task: Callable[[Path, Path], None]) -> None:
+        slot = free.get()
+        try:
+            task(*slot)
+        finally:
+            free.put(slot)
+
+    pool = concurrent.futures.ThreadPoolExecutor(len(slots))
+    try:
+        futures = []
+        for task in tasks:
+            futures.append(pool.submit(hold, task))
+        for future in concurrent.futures.as_completed(futures):
+            future.result()
+    except BaseException:
+        # Also cancels a task whose submit() was interrupted before its future was kept.
+        pool.shutdown(wait=False, cancel_futures=True)
+        _stop_groups()
+        raise
+    finally:
+        pool.shutdown(wait=True)
+
+
+def _run_planted(selection: str, write_json: bool, slots: list[tuple[Path, Path]]) -> int:
     defects = planted_defects(selection)
     started = time.monotonic()
+    work = slots[0][0]
     clean = _git_status(work)
     outcomes: dict[str, str] = {}
     seconds: dict[str, float] = {}
@@ -692,14 +758,29 @@ def _run_planted(selection: str, write_json: bool, work: Path, cache: Path) -> i
         if invalid is not None:
             outcomes[defect.name] = invalid
     baselines: dict[str, tuple[str, float]] = {}
-    for module in sorted({d.test for d in defects if d.name not in outcomes}):
-        outcome, elapsed, output = _run_module(module, BASELINE_TIMEOUT_S, cache, work)
-        baselines[module] = (outcome, elapsed)
-        if outcome != "passed":
-            print(f"Baseline {module}: {outcome}", file=sys.stderr)
-            print("\n".join(output.splitlines()[-40:]), file=sys.stderr)
-    if _git_status(work) != clean:
-        raise RuntimeError("the checkout changed while the baselines ran")
+
+    def baseline(module: str) -> Callable[[Path, Path], None]:
+        def task(tree: Path, scratch: Path) -> None:
+            outcome, elapsed, output = _run_module(module, BASELINE_TIMEOUT_S, scratch, tree)
+            baselines[module] = (outcome, elapsed)
+            if outcome != "passed":
+                print(f"Baseline {module}: {outcome}\n" + "\n".join(output.splitlines()[-40:]),
+                      file=sys.stderr, flush=True)
+        return task
+
+    _in_parallel([baseline(module) for module in sorted({d.test for d in defects if d.name not in outcomes})],
+                 slots)
+    for tree, _scratch in slots:
+        if _git_status(tree) != clean:
+            raise RuntimeError("the checkout changed while the baselines ran")
+
+    def planted(defect: Defect, timeout: float) -> Callable[[Path, Path], None]:
+        def task(tree: Path, scratch: Path) -> None:
+            outcomes[defect.name], seconds[defect.name] = _run_defect(defect, timeout, scratch, clean, tree)
+            print(f"{defect.name}: {outcomes[defect.name]} ({seconds[defect.name]:.1f} s)", flush=True)
+        return task
+
+    tasks = []
     for defect in defects:
         if defect.name in outcomes:
             continue
@@ -707,9 +788,8 @@ def _run_planted(selection: str, write_json: bool, work: Path, cache: Path) -> i
         if base != "passed":
             outcomes[defect.name] = "infrastructure" if base == "infrastructure" else "baseline_failed"
             continue
-        timeout = max(_PLANTED_MIN_TIMEOUT_S, 3 * elapsed + 60)
-        outcomes[defect.name], seconds[defect.name] = _run_defect(defect, timeout, cache, clean, work)
-        print(f"{defect.name}: {outcomes[defect.name]} ({seconds[defect.name]:.1f} s)", flush=True)
+        tasks.append(planted(defect, max(_PLANTED_MIN_TIMEOUT_S, 3 * elapsed + 60)))
+    _in_parallel(tasks, slots)
     outcomes = {d.name: outcomes[d.name] for d in defects}
     total = time.monotonic() - started
     if write_json:
@@ -735,7 +815,8 @@ def main(argv: list[str] | None = None) -> int:
     run_parser.add_argument("target", choices=reported_targets())
     run_parser.add_argument("--set", dest="selection", choices=PLANTED_SETS,
                             help="pg-planted only: the defects to run (default high-risk)")
-    run_parser.add_argument("--max-children", type=int, default=os.cpu_count() or 2)
+    run_parser.add_argument("--max-children", type=int, default=os.cpu_count() or 2,
+                            help="mutants (pg-planted: defects) that run at once")
     run_parser.add_argument("--keep", type=Path, help="keep the workspace here (for show)")
     run_parser.add_argument("--json", action="store_true", help="also hand the counts and survivors to the report job (step output result-<target>)")
     show_parser = sub.add_parser("show")
@@ -762,7 +843,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.keep is not None:
             print("pg-planted runs in a temporary copy and has no workspace to keep", file=sys.stderr)
             return 1
-        return run_planted(args.selection or "high-risk", args.json)
+        return run_planted(args.selection or "high-risk", args.json, args.max_children)
     if args.selection is not None:
         print("--set applies to pg-planted only", file=sys.stderr)
         return 1

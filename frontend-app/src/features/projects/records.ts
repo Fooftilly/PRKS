@@ -28,6 +28,7 @@ export interface ProjectOperation {
   readonly entity_type: string
   readonly entity_id: string
   readonly status: string
+  readonly sequence?: number
   readonly payload?: Readonly<Record<string, unknown>> | null
   readonly server_result?: Readonly<Record<string, unknown>> | null
   readonly local_context?: Readonly<Record<string, unknown>> | null
@@ -160,6 +161,12 @@ export function changesLinkTargets(event: unknown): boolean {
   return !!ack && typeof changes === 'function' && changes({ operation: ack.operation, payload: ack.op?.payload })
 }
 
+/** Whether sync reports a Project change the server refused: the copy it was made on is out of date. */
+function refusesProjectChange(event: unknown): boolean {
+  const refused = event && typeof event === 'object' ? (event as { refused?: unknown }).refused : null
+  return !!refused && typeof refused === 'object' && !!window.prksProjectIdOfOperation?.(refused)
+}
+
 /**
  * Put an acknowledged Project operation into the read copies before the queue
  * drops it, so the page never paints the Project without the change. A copy
@@ -187,7 +194,8 @@ function applyAcknowledged(queryClient: QueryClient, ack: Acknowledgement): bool
 /**
  * Keeps the Projects reads current, once per QueryClient: the pending
  * operations after every queue change, and every read after sync
- * acknowledges a Project change or a change to a record a link names, in
+ * acknowledges or refuses a Project change, or acknowledges a change to a
+ * record a link names, in
  * this tab or another, and after a merge another tab made.
  */
 export function watchProjects(queryClient: QueryClient = prksQueryClient()): void {
@@ -198,7 +206,7 @@ export function watchProjects(queryClient: QueryClient = prksQueryClient()): voi
       const ack = acknowledgementOf(event)
       const mine = !!ack && applyAcknowledged(queryClient, ack)
       void refreshProjectOperations().then(() => {
-        if (mine || changesLinkTargets(event)) return refreshProjects(queryClient)
+        if (mine || refusesProjectChange(event) || changesLinkTargets(event)) return refreshProjects(queryClient)
       })
     })
     void refreshProjectOperations()
@@ -315,15 +323,19 @@ export function effectiveProjectReferences(
 ): ProjectReference[] {
   const project = window.prksEffectiveProjectReferences
   if (typeof project !== 'function') return [...rows]
+  const held = (projectId: string) =>
+    queryClient.getQueryData<ProjectDetail | null>(prksQueryKeys.projects.detail(projectId)) ?? null
   const known = {
     get: (projectId: string) =>
-      effectiveProjectDetail(
-        queryClient.getQueryData<ProjectDetail | null>(prksQueryKeys.projects.detail(projectId)) ?? null,
-        projectId,
-        pending,
-      ) ??
+      effectiveProjectDetail(held(projectId), projectId, pending) ??
       queryClient.getQueryData<ProjectSummary[]>(prksQueryKeys.projects.list())?.find((row) => row.id === projectId) ??
       null,
+    /* A deleted question takes what is under it when the deletion runs, not after it. */
+    before: (projectId: string, op: unknown) => {
+      const at = (op as ProjectOperation).sequence
+      const earlier = pending.filter((other) => at !== undefined && other.sequence !== undefined && other.sequence < at)
+      return effectiveProjectDetail(held(projectId), projectId, earlier)
+    },
   }
   return project(rows, { type: targetType, id: targetId }, pending, known)
 }

@@ -41,12 +41,23 @@ const helpers = [
     "prksMarkWorksBrowseChanged", "prksMarkRecentChanged",
     "prksMarkRecentlyAddedChanged", "prksMarkWorkBrowseDisplayChanged",
     "prksMarkWorkRoleDependenciesChanged", "prksMarkWorkRoleChanged",
-    "prksMarkWorkAuthorDisplayChanged",
+    "prksMarkWorkAuthorDisplayChanged", "prksMarkWorkTitleChanged",
+    "prksMarkConceptsDomainChanged", "prksMarkPlaylistsDomainChanged",
+    "prksMarkResearchGraphCoreChanged", "prksMarkResearchGraphPeopleChanged",
+    "bulkUpdateWorks",
 ];
+// bulkUpdateWorks marks domains only after the server accepted the request.
+let bulkResponse = {ok: true, status: 200};
+const bulkRequests = [];
+globalThis.prksRequest = async (url, init) => {
+    bulkRequests.push([url, init.method, init.headers, JSON.parse(init.body)]);
+    return {...bulkResponse, json: async () => ({status: "updated"})};
+};
 function productionFunction(name) {
     const marker = "function " + name + "(";
-    const at = source.indexOf(marker);
+    let at = source.indexOf(marker);
     assert.notEqual(at, -1, "missing shipped API helper " + name);
+    if (source.startsWith("async ", at - 6)) at -= 6;
     assert.equal(source.indexOf(marker, at + marker.length), -1,
         "ambiguous API helper " + name);
     const end = source.indexOf("\n}", at);
@@ -110,7 +121,8 @@ async function role(role, expected, evict) {
         before, expected, evict);
 }
 const EVERY_ROLE = ["people", "person-groups"];
-const DISPLAY = ["folders", "works-browse", "recent", "recently-added"];
+const BROWSE = ["works-browse", "recent", "recently-added"];
+const DISPLAY = ["folders", ...BROWSE];
 async function main() {
     for (const roleName of ["Author", "Editor", "Reviewer", "Translator", ""]) {
         const expected = EVERY_ROLE.concat(
@@ -133,6 +145,60 @@ async function main() {
     const bioBefore = generations();
     api.prksMarkPeopleDomainChanged();
     await verify("biography-only People invalidation", bioBefore, ["people"], false);
+
+    // A displayed-metadata save stales every cached Work card, the browse
+    // projections included.
+    await reset();
+    const titleBefore = generations();
+    api.prksMarkWorkTitleChanged(work.id);
+    await verify("displayed Work metadata", titleBefore,
+        ["people", "arguments", "folders", "concepts", "playlists", ...BROWSE], true);
+
+    // Each browse projection has its own helper: an open stales Recent alone,
+    // a create stales the catalogue and Recently added.
+    for (const [helper, changed] of [
+        ["prksMarkWorksBrowseChanged", ["works-browse"]],
+        ["prksMarkRecentChanged", ["recent"]],
+        ["prksMarkRecentlyAddedChanged", ["recently-added"]],
+        ["prksMarkWorkBrowseDisplayChanged", BROWSE],
+    ]) {
+        await reset();
+        const browseBefore = generations();
+        api[helper]();
+        await verify(helper, browseBefore, changed, false);
+    }
+
+    // A bulk status change stales every cached Work card; a bulk move stales
+    // Folder counts and Recently added; tag changes stale only the Work and
+    // its tag options.
+    // Each payload is one the server accepts (backend/domain/works/rules.py
+    // parse_bulk_work_request): the request must reach it unchanged.
+    for (const [payload, changed] of [
+        [{action: "set_status", work_ids: [work.id], status: "Completed"}, ["people", "folders", ...BROWSE]],
+        [{action: "move_folder", work_ids: [work.id], folder_id: "folder-b"}, ["folders", "recently-added"]],
+        [{action: "move_folder", work_ids: [work.id], folder_id: null}, ["folders", "recently-added"]],
+        [{action: "add_tags", work_ids: [work.id], tag_ids: ["tag-a"]}, []],
+        [{action: "remove_tags", work_ids: [work.id], tag_ids: ["tag-a"]}, []],
+    ]) {
+        const action = payload.action;
+        await reset();
+        await store.putEntity("work-tag-options", work.id, {id: work.id}, "");
+        const bulkBefore = generations();
+        bulkRequests.length = 0;
+        await api.bulkUpdateWorks(structuredClone(payload));
+        assert.deepEqual(bulkRequests,
+            [["/api/works/bulk", "POST", {"Content-Type": "application/json"}, payload]]);
+        await verify("bulk " + action, bulkBefore, changed, true);
+        assert.equal(await store.getEntity("work-tag-options", work.id) === null,
+            action.endsWith("_tags"), "bulk " + action + ": Work tag options");
+    }
+    // A refused bulk request changes nothing.
+    await reset();
+    const refusedBefore = generations();
+    bulkResponse = {ok: false, status: 409};
+    await assert.rejects(api.bulkUpdateWorks({action: "set_status", work_ids: [work.id], status: "Completed"}));
+    bulkResponse = {ok: true, status: 200};
+    await verify("refused bulk", refusedBefore, [], false);
 
     // If a future refactor silently turns the cache cleanup into a no-op,
     // the expected changed-domain assertions must fail, not pass vacuously.

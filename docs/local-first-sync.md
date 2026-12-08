@@ -2963,13 +2963,15 @@ live copies and then reads again.
 | Operation | Rule |
 | --- | --- |
 | An edit | The record's own `revision` orders it. A copy with a newer revision keeps its fields. A copy at the acknowledged revision, or one revision behind an answer with `changed: true`, takes the fields. Any other copy missed a write of another device and is dropped. |
-| A delete | It always applies. An id is never used again. |
-| A create or a move | It applies to a copy read before the operation was queued. A copy that already shows it is kept. Any other copy is dropped. |
+| A delete of a Project or a link | It always applies. An id is never used again. |
+| `DELETE_PROJECT_QUESTION` | The server deletes the question with what is under it when it runs the deletion. The answer names the question only, so a copy cannot prove which subquestions and links went with it. A copy that holds the question is dropped, and the list with it. An open page shows the copy without the question and what it held under it until it reads again. |
+| A create | It applies to a copy read before the operation was queued. A copy that already shows it is kept. Any other copy is dropped. |
+| `MOVE_PROJECT_QUESTION` | The server moves the question among the siblings it holds when it runs the move, and the answer carries no order. A copy that already shows the order is kept. Any other copy is dropped. An open page shows the move until it reads again. |
 | `CREATE_PROJECT` with no cached detail | The detail is made from the payload. Its read order is the operation's. |
 | `CREATE_PROJECT` after a read found no Project | A server read that finds no Project while its creation waits records `read_absent` on the queued creation (`noteProjectReadAbsent`). The read cannot tell "not created yet" from "created, then deleted elsewhere". The acknowledgement then asks the server once and carries the answer as `project_absent`, for the cache, for the open pages of this tab and for the tabs it is relayed to. Only a Project the server holds is made from the payload. Otherwise no detail and no list row is written, and the list is dropped. |
 | `CREATE_PROJECT_LINK` answered `changed: false` | The server kept an equal link of another device. A copy that has not read that link is dropped and shows no link until it reads again: the kept link's note and revision are unknown. A pending reference on a record page shows under the kept id (`stored_link_id`). |
 | `DELETE_PROJECT`, `DELETE_PROJECT_QUESTION` | The server deletes the links that other Projects hold to the deleted questions. Each cached Project with such a link is dropped. The cached list is dropped when one of them is found, or when it lists a Project with links whose detail is not cached. |
-| A list row's counts | They take the counts of the cached detail, in a list read before the operation was queued whose row counted as the detail did before the change. A row and a detail read at different server states share no baseline: the list is dropped. A list that cannot state its counts is dropped. |
+| A list row's counts | An answer to an operation that changes counts checks the row against the cached detail. A row that counts as the detail does after the answer is kept. A row that counted as the detail did before the change takes the new counts, in a list read before the operation was queued. Any other row shares no baseline with the detail: the list is dropped. The list is also dropped when the same answer dropped the detail, and when no detail is cached and the answer says something changed. |
 
 The reconcile marks the references domain changed when the operation adds,
 removes or moves a link, or deletes a question or Project. A Work merge and a

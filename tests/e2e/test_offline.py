@@ -5460,36 +5460,12 @@ class OfflineArgumentCoherenceTests(unittest.TestCase):
 
     def test_author_role_changes_invalidate_arguments(self):
         """Cached Argument sources carry each source Work's Author rows, so an
-        Author link change stales them -- and other role types do not."""
+        Author unlink through the real Work-details UI stales them."""
         server, page, _context, _collector = self._start()
-        work_a = server.ids["work_a"]
         person = server.ids["person"]
 
-        # A non-Author role is not part of the Argument read model.
-        self._cache_arguments(page, server)
-        before = _domain_generation(page, "arguments")
-        linked = page.evaluate(
-            """async ([workId, personId]) => {
-                const res = await window.prksRequest('/api/roles', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ person_id: personId, work_id: workId, role_type: 'Editor' }),
-                });
-                if (res.ok) window.prksMarkWorkAuthorDisplayChanged(workId, 'Editor');
-                return res.ok;
-            }""",
-            [work_a, person],
-        )
-        self.assertTrue(linked)
-        page.wait_for_timeout(300)
-        self.assertEqual(
-            _domain_generation(page, "arguments"),
-            before,
-            "a non-Author role is not part of the Argument read model",
-        )
-        self.assertIsNotNone(_cached_entity(page, "argument", server.ids["argument_a"]))
-
         # Removing the seeded Author link through the real Work-details UI must.
+        self._cache_arguments(page, server)
         before = _domain_generation(page, "arguments")
         _open_work_from_home(page, WORK_A_TITLE)
         _open_details_drawer_if_tiled(page)
@@ -6516,23 +6492,9 @@ class OfflinePeopleCoherenceTests(unittest.TestCase):
 
     # ---- Person mutations ---------------------------------------------------
 
-    def test_person_create_update_and_delete_invalidate_people(self):
+    def test_person_profile_edits_invalidate_people(self):
         server, page, _context, _collector = self._start()
         person_a = server.ids["person_a"]
-
-        self._cache_people(page, server)
-        before = _domain_generation(page, "people")
-        page.evaluate(
-            """async () => {
-                await window.prksRequest('/api/persons', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ first_name: 'New', last_name: 'Person' }),
-                });
-                window.prksMarkPeopleDomainChanged();
-            }"""
-        )
-        self._assert_people_invalidated(page, server, before)
 
         # A biography-only edit stales People but NOT Arguments.
         self._cache_people(page, server)
@@ -6552,18 +6514,6 @@ class OfflinePeopleCoherenceTests(unittest.TestCase):
         self._save_person_profile(page, person_a, "#pd-first-name", "Renamed")
         self._assert_people_reconciled(page, server, before)
         self.assertGreater(_domain_generation(page, "arguments"), arguments_before)
-
-        # Delete an unlinked Person.
-        self._cache_people(page, server)
-        before = _domain_generation(page, "people")
-        page.evaluate(
-            """async (id) => {
-                await window.prksRequest('/api/persons/' + id, { method: 'DELETE' });
-                window.prksMarkPeopleDomainChanged();
-            }""",
-            server.ids["person_unvisited"],
-        )
-        self._assert_people_invalidated(page, server, before)
 
     def _save_person_profile(self, page, person_id, field, value):
         # Await the route render: when the page already shows this Person the
@@ -6720,47 +6670,6 @@ class OfflinePeopleCoherenceTests(unittest.TestCase):
             arg=[server.ids["person"], "Renamed From The Playlist"],
             timeout=15000,
         )
-
-    def test_bulk_status_invalidates_people_but_folder_and_tag_moves_do_not(self):
-        server, page, _context, _collector = self._start()
-        work_a = server.ids["work_a"]
-
-        self._cache_people(page, server)
-        before = _domain_generation(page, "people")
-        page.evaluate(
-            "id => window.bulkUpdateWorks({ action: 'set_status', work_ids: [id], status: 'Completed' })",
-            work_a,
-        )
-        self._assert_people_invalidated(page, server, before)
-
-        # A folder move and a tag change are not on a Person's Work cards.
-        self._cache_people(page, server)
-        before = _domain_generation(page, "people")
-        page.evaluate(
-            """async (id) => {
-                const folderId = await createFolder('People-neutral folder', '');
-                /* The folder is durable: the server has to have been told about
-                 * it before a canonical bulk move can name it. */
-                const deadline = Date.now() + 30000;
-                while (Date.now() < deadline) {
-                    const rows = await prksSync.store.listOperations();
-                    if (!rows.some(o => o.status !== 'conflict')) break;
-                    await new Promise(r => setTimeout(r, 100));
-                }
-                await window.bulkUpdateWorks({ action: 'move_folder', work_ids: [id], folder_id: folderId });
-                const tagRes = await window.prksRequest('/api/tags', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ name: 'people-neutral-tag', color: '#6d6cf7' }),
-                });
-                const tag = await tagRes.json();
-                await window.bulkUpdateWorks({ action: 'add_tags', work_ids: [id], tag_ids: [tag.id] });
-            }""",
-            work_a,
-        )
-        page.wait_for_timeout(500)
-        self.assertEqual(_domain_generation(page, "people"), before)
-        self.assertIsNotNone(_cached_entity(page, "person", server.ids["person_a"]))
 
     def test_work_deletion_invalidates_people_and_person_groups(self):
         """Deleting a Work drops its role rows, so every cached Person *and*

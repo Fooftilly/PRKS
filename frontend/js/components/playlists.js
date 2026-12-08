@@ -966,5 +966,5 @@ window.prksApplyWorkPlaylistOfflineState = prksApplyWorkPlaylistOfflineState;
 // Node's module loader exposes these same production mutation wrappers to
 // contract tests; the classic browser continues using its window bindings.
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { updatePlaylist, reorderPlaylist };
+    module.exports = { updatePlaylist, reorderPlaylist, createPlaylist, addWorkToPlaylist, removeWorkFromPlaylist };
 }

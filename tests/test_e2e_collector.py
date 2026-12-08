@@ -26,6 +26,7 @@ class StaleMaterializationNoticeTests(unittest.TestCase):
 
     def collector(self, responses, console):
         collector = PageCollector.__new__(PageCollector)
+        collector.origin = 'http://127.0.0.1:1'
         collector.console_errors = []
         collector.pageerrors = []
         collector.failed_requests = []
