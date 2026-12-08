@@ -1670,8 +1670,12 @@
                 const keep = selectedId || pendingFocus;
                 snapshot = data;
                 statusMessage = '';
-                if (keep && nodeById(snapshot, keep)) pendingFocus = keep;
-                else pendingFocus = '';
+                const kept = keep ? nodeById(snapshot, keep) : null;
+                if (kept && nodeVisible(kept, filters)) pendingFocus = keep;
+                else {
+                    pendingFocus = '';
+                    selectedId = '';
+                }
                 if (!host || !usesAdoptedShell(host)) return false;
                 const htmlOpts = {
                     derivedOff: data.meta && data.meta.derived_note_edges_available === false,

@@ -1246,6 +1246,19 @@ function makeCtx(tabId) {
     assert(rows, 'replacement still owns its own graph', newOwner.getResource('researchGraph') !== planted);
     newOwner.releaseOwner();
 
+    /* Without People, a Person a Project also links stays in the snapshot, hidden while Projects are off. */
+    const linkedOnly = Object.assign({}, fixture, { nodes: fixture.nodes.map((n) =>
+        (n.id === 'person:P-123' ? Object.assign({}, n, { via_projects: true }) : n)) });
+    sandbox.fetchResearchGraph = async function (opts) {
+        return opts && opts.people ? fixture : linkedOnly;
+    };
+    const hiddenHost = makeGraphHost();
+    await g.renderResearchGraph(hiddenHost, { focus: 'person:P-123' });
+    assertEq(rows, 'a Person the graph holds is selected with People on', g.getSelectedGraphNodeId(), 'person:P-123');
+    assertEq(rows, 'People off reloads', await g.reloadGraph(false), true);
+    assertEq(rows, 'a reload that hides the selection clears it', g.getSelectedGraphNodeId(), '');
+    assertEq(rows, 'a hidden selection closes the inspector', g.prksResearchGraphHasInspectorSelection(), false);
+
     const passed = rows.filter((r) => r.ok).length;
     const failed = rows.filter((r) => !r.ok).length;
     rows.forEach((r) => {

@@ -147,9 +147,15 @@ class ProjectsRouteSurfaceTests(unittest.TestCase):
         self.assertTrue(toggle.is_checked())
         self.assertTrue(toggle.is_enabled())
 
+        page.evaluate("() => { window.__graphShown = prksGetResearchGraphDebug().cy; }")
         page.locator(f"{MAIN} [data-prks-role='graph-filters-toggle']").click()
         toggle.uncheck()
         page.wait_for_function(f"ids => !({shown})(ids).some(Boolean)", arg=ids, timeout=15000)
+        self.assertTrue(page.evaluate(
+            """() => {
+                const cy = prksGetResearchGraphDebug().cy;
+                return cy === window.__graphShown && !cy.destroyed() && cy.nodes().length > 0;
+            }"""), "the graph did not stay mounted with the Projects hidden")
 
     def test_a_person_only_a_project_links_is_shown_when_the_graph_opens_on_them(self):
         server, page = self.start()
