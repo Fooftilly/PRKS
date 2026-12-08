@@ -42,7 +42,8 @@ def _stats(data: dict[str, Any]) -> dict[str, perf_signal.Stat]:
 
 class LibraryTests(unittest.TestCase):
     def test_a_tier_always_has_the_same_shape(self):
-        self.assertEqual(library.shape("medium"), library.shape("medium"))
+        first = library.shape("medium")
+        self.assertEqual(library.shape("medium"), first)
         self.assertEqual([library.shape(tier).works for tier in results.TIERS], [150, 1_000, 10_000])
         self.assertEqual(tuple(library.TIERS), results.TIERS)
 

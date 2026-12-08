@@ -406,7 +406,8 @@ def run_tier(tier: str, *, repetitions: int, browser: bool, nonce: str) -> dict[
         began = time.perf_counter()
         server.start()
         rec.context["first_start_seconds"] = round(time.perf_counter() - began, 2)
-        assert server.library is not None
+        if server.library is None:
+            raise RuntimeError("the server started without a library")
         stats = Statements(get_harness().admin_conninfo(server.library.database), nonce)
         rec.context["postgres"] = stats.server_version
         ids = library.seed(server.origin, tier)
@@ -423,7 +424,8 @@ def run_tier(tier: str, *, repetitions: int, browser: bool, nonce: str) -> dict[
         for _ in range(5):
             rec.add("calibration:cpu:ms", cpu_ms())
             rec.add("calibration:sql:ms", stats.timed_sql())
-        assert server.proc is not None
+        if server.proc is None:
+            raise RuntimeError("the server process is gone")
         pid = server.proc.pid
         rec.add("memory:server_rss_start:mb", rss_mb(pid).get("VmRSS", 0.0))
         _request("POST", f"{server.origin}/api/diagnostics/performance/reset", data=b"{}",
@@ -507,6 +509,8 @@ def ab(baseline_tree: Path, candidate_tree: Path, *, tier: str, rounds: int, rep
         (output / "ab.md").write_text(text, encoding="utf-8")
         print(text, file=sys.stderr)
         return 2
+    if tier not in library.TIERS:
+        raise ValueError(f"unknown tier {tier!r}")
     sides: dict[str, dict[str, list[float]]] = {"baseline": {}, "candidate": {}}
     workloads: dict[str, set[str]] = {"baseline": set(), "candidate": set()}
     failures = []
@@ -516,7 +520,8 @@ def ab(baseline_tree: Path, candidate_tree: Path, *, tier: str, rounds: int, rep
             env = {**os.environ, "PRKS_BENCH_SHA": _git("rev-parse", "HEAD", cwd=tree), AB_ROUND: "1"}
             command = [sys.executable, "-m", "scripts.perf.run", "run", "--tiers", tier,
                        "--repetitions", str(repetitions), "--output", str(out)]
-            done = subprocess.run([*command, "--browser"] if browser else command, cwd=tree, env=env, check=False)
+            done = subprocess.run(  # NOSONAR pythonsecurity:S8705 -- argv list, no shell; tier is a known tier name
+                [*command, "--browser"] if browser else command, cwd=tree, env=env, check=False)
             if done.returncode != 0 or not out.exists():
                 failures.append(f"{side} round {index} failed")
                 continue
@@ -599,13 +604,14 @@ def main(argv: list[str] | None = None) -> int:
                  for tier in args.tiers]
         data = result(tiers, repetitions=args.repetitions, browser=args.browser)
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+        text = json.dumps(data, indent=1, sort_keys=True) + "\n"
+        args.output.write_text(text, encoding="utf-8")  # NOSONAR pythonsecurity:S8707 -- operator's file
         emit_records(data)
         if args.summary:
             args.summary.write_text(summary(data, *_verdicts(data)), encoding="utf-8")
         return 0 if data["complete"] else 1
     if args.command == "compare":
-        data = json.loads(args.result.read_text(encoding="utf-8"))
+        data = json.loads(args.result.read_text(encoding="utf-8"))  # NOSONAR pythonsecurity:S8707 -- operator's file
         text = summary(data, *_verdicts(data))
         if args.summary:
             args.summary.write_text(text, encoding="utf-8")
