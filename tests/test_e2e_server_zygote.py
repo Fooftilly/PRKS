@@ -104,6 +104,17 @@ class ServerZygoteTests(unittest.TestCase):
         proc.kill()
         self.assertEqual(proc.wait(timeout=30), -signal.SIGKILL)
 
+    def test_a_child_seen_exited_by_poll_holds_no_descriptor(self):
+        before = len(os.listdir("/proc/self/fd"))
+        for index in range(20):
+            proc, _, _ = self.spawn("0", "poll%d" % index)
+            deadline = time.monotonic() + 30
+            while proc.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(proc.poll(), 0)
+            proc.terminate()
+        self.assertLess(len(os.listdir("/proc/self/fd")) - before, 5)
+
     def test_a_message_exit_is_status_one_with_the_message_on_stderr(self):
         proc, _, err = self.spawn("message", "message")
         self.assertEqual(proc.wait(timeout=30), 1)

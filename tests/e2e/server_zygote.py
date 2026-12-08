@@ -158,12 +158,21 @@ class ZygoteProcess:
     def __init__(self, client: "ZygoteClient", pid: int):
         self._client = client
         self.pid = pid
+        self._lock = threading.Lock()
         self._pidfd = os.pidfd_open(pid)
         client.send({"watch": pid})
 
+    def _settled(self, code: int | None) -> int | None:
+        if code is not None:
+            with self._lock:
+                if self._pidfd >= 0:
+                    os.close(self._pidfd)
+                    self._pidfd = -1
+        return code
+
     @property
     def returncode(self) -> int | None:
-        return self._client.exit_code(self.pid)
+        return self._settled(self._client.exit_code(self.pid))
 
     def poll(self) -> int | None:
         return self.returncode
@@ -171,10 +180,13 @@ class ZygoteProcess:
     def _signal(self, sig: int) -> None:
         if self.returncode is not None:
             return
-        try:
-            signal.pidfd_send_signal(self._pidfd, sig)
-        except ProcessLookupError:
-            pass
+        with self._lock:
+            if self._pidfd < 0:
+                return
+            try:
+                signal.pidfd_send_signal(self._pidfd, sig)
+            except ProcessLookupError:
+                pass
 
     def terminate(self) -> None:
         self._signal(signal.SIGTERM)
@@ -183,12 +195,9 @@ class ZygoteProcess:
         self._signal(signal.SIGKILL)
 
     def wait(self, timeout: float | None = None) -> int:
-        code = self._client.wait_exit(self.pid, timeout)
+        code = self._settled(self._client.wait_exit(self.pid, timeout))
         if code is None:
             raise subprocess.TimeoutExpired(str(self.pid), timeout or 0)
-        if self._pidfd >= 0:
-            os.close(self._pidfd)
-            self._pidfd = -1
         return code
 
 
