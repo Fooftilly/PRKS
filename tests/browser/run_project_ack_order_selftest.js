@@ -138,7 +138,7 @@ async function wholeProjects() {
     const remove = queued('DELETE_PROJECT', 'project', ID, {});
     assert(await offline.reconcileProjectOperation({ ...ACK, project_id: ID }, remove));
     assert.equal(await cache.getEntity('project', ID), null);
-    assert.deepEqual(await held(cache, ...INDEX), []);
+    assert.equal(await held(cache, ...INDEX), null, 'a deletion can change the link counts of other rows');
 }
 
 async function linkedRecords() {
@@ -183,7 +183,7 @@ async function linkedRecords() {
 }
 
 /* A Project that links a question of another Project shows that question:
- * its copy goes when the question is deleted or named again. */
+ * the copies of the other Projects go when the question is deleted or named again. */
 async function linkedQuestions() {
     const other = (id, target) => Object.assign(project(1, 'Other'), { id, links: [{ id: 'RL-9', question_id: null,
         role: 'related', target, locator: '', note: '', revision: 0, created_at: STAMP, updated_at: STAMP }] });
@@ -210,31 +210,51 @@ async function linkedQuestions() {
         assert(await offline.reconcileProjectOperation({ ...ACK, ...result }, op));
         await later();
         assert.equal(await held(cache, 'project', 'RP-2') === null, counted !== null, op.operation);
-        assert.equal((await held(cache, 'project', 'RP-3')).title, 'Other', 'a Project with no such link stays');
+        assert.equal(await held(cache, 'project', 'RP-3') === null, counted !== null,
+            'no scan proves which Projects hold such a link: ' + op.operation);
+        if (counted === false) assert.notEqual(await held(cache, 'project', ID), null, 'the acknowledged copy stays');
         if (counted === true) assert.equal(await held(cache, ...INDEX), null, 'its link count changed');
         if (counted === false) assert.notEqual(await held(cache, ...INDEX), null);
     }
 }
 
-/* A list can count the links of a Project whose detail was never read here:
- * a deletion that can remove such a link leaves no list to trust. */
-async function listedProjectsWithoutACopy() {
-    const row = (id, links) => Object.assign(state.prksProjectSummaryOf(Object.assign(project(1, id), { id })),
-        { link_count: links });
+/* A read of another Project can be on its way while the acknowledgement
+ * commits, in this page or in another: its answer is older than the change. */
+async function readsOnTheirWay() {
+    const other = Object.assign(project(1, 'Other'), { id: 'RP-2', links: [{ id: 'RL-9', question_id: null,
+        role: 'related', target: { type: 'question', id: 'RQ-1', label: 'Old?', kind: 'question', project_id: ID,
+            project_title: 'Held' }, locator: '', note: '', revision: 0, created_at: STAMP, updated_at: STAMP }] });
     const cases = [
-        [queued('DELETE_PROJECT', 'project', ID, {}), { project_id: ID }, 1, true],
-        [queued('DELETE_PROJECT_QUESTION', 'project-question', 'RQ-1', { project_id: ID }), { question_id: 'RQ-1' }, 1, true],
-        [queued('DELETE_PROJECT', 'project', ID, {}), { project_id: ID }, 0, false],
+        [queued('DELETE_PROJECT_QUESTION', 'project-question', 'RQ-1', { project_id: ID }), { question_id: 'RQ-1' }],
+        [queued('DELETE_PROJECT', 'project', ID, {}), { project_id: ID }],
+        [queued('SET_PROJECT_QUESTION_FIELDS', 'project-question', 'RQ-1',
+            { project_id: ID, fields: { statement: 'New?' } }), { question_id: 'RQ-1', server_revision: 1 }],
+        [queued('SET_PROJECT_FIELDS', 'project', ID, { fields: { title: 'Named again' } }),
+            { project_id: ID, server_revision: 2 }],
     ];
-    for (const [op, result, links, dropped] of cases) {
-        const { cache, offline } = setup();
-        await cache.putEntity('project', ID, project(1, 'Held', [question('RQ-1', 0, 'Old?')]), '');
-        await cache.putEntity(...INDEX, [row(ID, 0), row('RP-2', links)], '');
-        await later();
-        assert(await offline.reconcileProjectOperation({ ...ACK, ...result }, op));
-        await later();
-        const rows = await held(cache, ...INDEX);
-        assert.equal(rows === null, dropped, op.operation + ' with ' + links + ' links listed elsewhere');
+    for (const [op, result] of cases) {
+        for (const samePage of [true, false]) {
+            const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
+                indexedDB: createFakeIndexedDBFactory() }));
+            let answer = null;
+            const page = () => createPrksOfflineRuntime({ store: cache, window: null, prksRequest: async () => {
+                const body = await new Promise(resolve => { answer = resolve; });
+                return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body),
+                    headers: { get: () => 'application/json' } };
+            } });
+            const reader = page();
+            const sender = samePage ? reader : page();
+            await cache.putEntity('project', ID, project(1, 'Held', [question('RQ-1', 0, 'Old?')]), '');
+            const late = reader.readThroughEntity('project', 'RP-2', '/api/projects/RP-2', { domain: 'projects' });
+            for (let i = 0; i < 20 && !answer; i += 1) await later();
+            assert(await sender.reconcileProjectOperation({ ...ACK, ...result }, op));
+            for (let i = 0; i < 10; i += 1) await later();
+            answer(other);
+            assert.equal((await late).source, 'server');
+            for (let i = 0; i < 20; i += 1) await later();
+            assert.equal(await held(cache, 'project', 'RP-2'), null,
+                op.operation + (samePage ? ' in this page' : ' in another page'));
+        }
     }
 }
 
@@ -341,7 +361,7 @@ function unprovenCopies() {
 async function main() {
     unprovenCopies();
     await linkedQuestions();
-    await listedProjectsWithoutACopy();
+    await readsOnTheirWay();
     await linkedRecords();
     await edits();
     await creates();

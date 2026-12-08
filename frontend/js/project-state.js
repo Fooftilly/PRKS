@@ -388,6 +388,16 @@
         SET_ARGUMENT_FIELD: ['name', 'kind'],
     });
 
+    /** Whether a Project operation changes what other Projects hold: a link
+     * to a question goes with the question, and shows its and its Project's name. */
+    function changesLinkedQuestions(op) {
+        const name = op && op.operation;
+        if (name === 'DELETE_PROJECT' || name === 'DELETE_PROJECT_QUESTION') return true;
+        const fields = Object.keys(Object(op && op.payload && op.payload.fields));
+        if (name === 'SET_PROJECT_QUESTION_FIELDS') return fields.includes('statement') || fields.includes('kind');
+        return name === 'SET_PROJECT_FIELDS' && fields.includes('title');
+    }
+
     /** Whether an operation of another family changes what a Project shows of a linked record. */
     function changesLinkTargets(op) {
         const name = op && op.operation;
@@ -669,6 +679,7 @@
         prksProjectSummaryOf: summaryOf,
         prksProjectOperations: projectOperations,
         prksChangesProjectLinkTargets: changesLinkTargets,
+        prksChangesLinkedProjectQuestions: changesLinkedQuestions,
         prksIsProjectDetailShape: isDetail,
         prksPlanProjectAcknowledgement: planAcknowledged,
         prksPlanProjectIndexAcknowledgement: planIndexAcknowledged,
