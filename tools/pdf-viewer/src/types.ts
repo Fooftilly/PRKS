@@ -138,10 +138,9 @@ export interface PrksPdfViewerHandle {
     setPassageMarkers(markers: readonly PrksPassageMarker[] | null): void;
     /**
      * Lets the user drag one rectangle on a page. Null when the user pressed
-     * Escape, when another pick started, or when the pick was cancelled.
+     * Escape, when another pick started, or when the viewer was destroyed.
      */
     pickPassageRegion(): Promise<PrksPassageRegion | null>;
-    cancelPassageRegion(): void;
 }
 
 export interface PrksPdfSearchDriver {

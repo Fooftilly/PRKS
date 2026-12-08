@@ -6,9 +6,11 @@ const path = require('path');
 
 const rootDir = path.resolve(__dirname, '../..');
 const modulePath = path.join(rootDir, 'tools/pdf-viewer/src/passage-selection.ts');
+const controllerPath = path.join(rootDir, 'tools/pdf-viewer/src/controller.ts');
 
 const runner = `
 import { markerBoxes, passageSelection, regionRect, textSlicesUnder } from ${JSON.stringify(modulePath)};
+import { ViewerController } from ${JSON.stringify(controllerPath)};
 const rows = [];
 const check = (name, got, want) => rows.push({ name, got, want });
 const rect = (x, y, width, height) => ({ origin: { x, y }, size: { width, height } });
@@ -76,6 +78,24 @@ check('a click or a sliver is no region',
     [regionRect({ x: 10, y: 10 }, { x: 12, y: 200 }, shown, page), regionRect({ x: 10, y: 10 }, { x: 10, y: 10 }, shown, page)],
     [null, null]);
 check('a page without a size gives no region', regionRect({ x: 0, y: 0 }, { x: 50, y: 50 }, shown, null), null);
+
+const settled = (promise) => Promise.race([promise, new Promise((done) => setTimeout(() => done('never'), 50))]);
+{
+    const controller = new ViewerController();
+    const handle = controller.asHandle();
+    const shown = [];
+    controller.bindPassageRegionChrome((active) => shown.push(active));
+    const first = handle.pickPassageRegion();
+    const second = handle.pickPassageRegion();
+    check('a second region pick ends the first with nothing', await settled(first), null);
+    controller.finishPassageRegion({ pageIndex: 1, rect: [1, 2, 3, 4] });
+    check('a pick gives the region the user dragged', await settled(second), { pageIndex: 1, rect: [1, 2, 3, 4] });
+    const open = handle.pickPassageRegion();
+    handle.destroy();
+    check('a viewer that is destroyed ends its region pick with nothing', await settled(open), null);
+    check('the page covers follow the pick', shown, [false, true, false, true, false, true, false]);
+    check('a destroyed viewer starts no pick', await settled(handle.pickPassageRegion()), null);
+}
 
 console.log(JSON.stringify(rows));
 `;

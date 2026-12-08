@@ -303,6 +303,8 @@ export class ViewerController {
             destroy: () => {
                 if (this.destroyed) return;
                 this.destroyed = true;
+                // A host that waits for a region must not wait for a viewer that is gone.
+                this.finishPassageRegion(null);
                 this.destroyImpl();
                 this.api = null;
                 this.annotationListeners.clear();
@@ -381,7 +383,6 @@ export class ViewerController {
                 this.setPassageMarkers(markers);
             },
             pickPassageRegion: () => (this.destroyed ? Promise.resolve(null) : this.pickPassageRegion()),
-            cancelPassageRegion: () => this.finishPassageRegion(null),
         };
     }
 }
