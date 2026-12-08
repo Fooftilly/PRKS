@@ -76,6 +76,7 @@
     "160_processing.sql",
     "170_backup.sql",
     "180_research_projects.sql",
+    "190_passages.sql",
     "200_derived_search.sql",
     "800_library_isolation.sql"
   ],
@@ -458,6 +459,7 @@
         "annotations_geometry_not_null": "NOT NULL geometry",
         "annotations_id_check": "CHECK (length(id) >= 1 AND length(id) <= 200)",
         "annotations_id_not_null": "NOT NULL id",
+        "annotations_library_id_asset_id_id_key": "UNIQUE (library_id, asset_id, id)",
         "annotations_library_id_not_null": "NOT NULL library_id",
         "annotations_page_index_check": "CHECK (page_index >= 0)",
         "annotations_pkey": "PRIMARY KEY (asset_id, id)",
@@ -468,6 +470,7 @@
       "force_row_security": true,
       "indexes": {
         "annotations_asset": "CREATE INDEX annotations_asset ON prks.annotations USING btree (library_id, asset_id, work_id)",
+        "annotations_library_id_asset_id_id_key": "CREATE UNIQUE INDEX annotations_library_id_asset_id_id_key ON prks.annotations USING btree (library_id, asset_id, id)",
         "annotations_pkey": "CREATE UNIQUE INDEX annotations_pkey ON prks.annotations USING btree (asset_id, id)",
         "annotations_work": "CREATE INDEX annotations_work ON prks.annotations USING btree (library_id, work_id)"
       },
@@ -2696,6 +2699,183 @@
         "object_cleanup_claims_due": "CREATE INDEX object_cleanup_claims_due ON prks.object_cleanup_claims USING btree (last_attempt_at NULLS FIRST, recorded_at) WHERE (NOT hold)",
         "object_cleanup_claims_library": "CREATE INDEX object_cleanup_claims_library ON prks.object_cleanup_claims USING btree (library_id) WHERE (library_id IS NOT NULL)",
         "object_cleanup_claims_pkey": "CREATE UNIQUE INDEX object_cleanup_claims_pkey ON prks.object_cleanup_claims USING btree (namespace, name)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "prks.passages": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "asset_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "work_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "source_sha256",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "page_index_start",
+          "not_null": true,
+          "type": "integer"
+        },
+        {
+          "name": "page_index_end",
+          "not_null": true,
+          "type": "integer"
+        },
+        {
+          "default": "''::text",
+          "name": "page_label_start",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "''::text",
+          "name": "page_label_end",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "quote",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "''::text",
+          "name": "prefix",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "''::text",
+          "name": "suffix",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "geometry",
+          "not_null": true,
+          "type": "jsonb"
+        },
+        {
+          "name": "capture_method",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "'{}'::jsonb",
+          "name": "capture_detail",
+          "not_null": true,
+          "type": "jsonb"
+        },
+        {
+          "name": "annotation_id",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "corrects_passage_id",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "default": "''::text",
+          "name": "title",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "0",
+          "name": "revision",
+          "not_null": true,
+          "type": "bigint"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "passages_annotation_fkey": "FOREIGN KEY (library_id, asset_id, annotation_id) REFERENCES prks.annotations(library_id, asset_id, id) ON DELETE SET NULL (annotation_id)",
+        "passages_asset_fkey": "FOREIGN KEY (library_id, asset_id, work_id) REFERENCES prks.assets(library_id, id, work_id) ON UPDATE CASCADE ON DELETE CASCADE",
+        "passages_asset_id_not_null": "NOT NULL asset_id",
+        "passages_capture_detail_check": "CHECK (jsonb_typeof(capture_detail) = 'object'::text)",
+        "passages_capture_detail_not_null": "NOT NULL capture_detail",
+        "passages_capture_method_check": "CHECK (capture_method = ANY (ARRAY['pdf_text'::text, 'transcription'::text]))",
+        "passages_capture_method_not_null": "NOT NULL capture_method",
+        "passages_corrects_check": "CHECK (corrects_passage_id <> id)",
+        "passages_corrects_fkey": "FOREIGN KEY (library_id, corrects_passage_id, asset_id) REFERENCES prks.passages(library_id, id, asset_id) ON DELETE SET NULL (corrects_passage_id)",
+        "passages_created_at_not_null": "NOT NULL created_at",
+        "passages_geometry_check": "CHECK (jsonb_typeof(geometry) = 'array'::text)",
+        "passages_geometry_not_null": "NOT NULL geometry",
+        "passages_id_check": "CHECK (id ~ '^PS-[0-9A-F]{32}$'::text)",
+        "passages_id_not_null": "NOT NULL id",
+        "passages_library_id_id_asset_id_key": "UNIQUE (library_id, id, asset_id)",
+        "passages_library_id_id_key": "UNIQUE (library_id, id)",
+        "passages_library_id_not_null": "NOT NULL library_id",
+        "passages_page_index_end_not_null": "NOT NULL page_index_end",
+        "passages_page_index_start_check": "CHECK (page_index_start >= 0)",
+        "passages_page_index_start_not_null": "NOT NULL page_index_start",
+        "passages_page_label_end_not_null": "NOT NULL page_label_end",
+        "passages_page_label_start_not_null": "NOT NULL page_label_start",
+        "passages_pages_check": "CHECK (page_index_end >= page_index_start)",
+        "passages_pkey": "PRIMARY KEY (id)",
+        "passages_prefix_check": "CHECK (char_length(prefix) <= 200 AND prefix !~ '[\\x01-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]'::text)",
+        "passages_prefix_not_null": "NOT NULL prefix",
+        "passages_quote_check": "CHECK (char_length(quote) >= 1 AND char_length(quote) <= 10000 AND quote !~ '[\\x01-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]'::text)",
+        "passages_quote_not_null": "NOT NULL quote",
+        "passages_revision_check": "CHECK (revision >= 0)",
+        "passages_revision_not_null": "NOT NULL revision",
+        "passages_source_sha256_check": "CHECK (source_sha256 ~ '^[0-9a-f]{64}$'::text)",
+        "passages_suffix_check": "CHECK (char_length(suffix) <= 200 AND suffix !~ '[\\x01-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]'::text)",
+        "passages_suffix_not_null": "NOT NULL suffix",
+        "passages_title_check": "CHECK (char_length(title) <= 240 AND title = btrim(title) AND title !~ '[\\x01-\\x1f\\x7f]|  '::text)",
+        "passages_title_not_null": "NOT NULL title",
+        "passages_updated_at_not_null": "NOT NULL updated_at",
+        "passages_work_id_not_null": "NOT NULL work_id"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "passages_annotation": "CREATE INDEX passages_annotation ON prks.passages USING btree (library_id, asset_id, annotation_id) WHERE (annotation_id IS NOT NULL)",
+        "passages_asset": "CREATE INDEX passages_asset ON prks.passages USING btree (library_id, asset_id, work_id)",
+        "passages_corrects": "CREATE INDEX passages_corrects ON prks.passages USING btree (library_id, corrects_passage_id) WHERE (corrects_passage_id IS NOT NULL)",
+        "passages_library_id_id_asset_id_key": "CREATE UNIQUE INDEX passages_library_id_id_asset_id_key ON prks.passages USING btree (library_id, id, asset_id)",
+        "passages_library_id_id_key": "CREATE UNIQUE INDEX passages_library_id_id_key ON prks.passages USING btree (library_id, id)",
+        "passages_pkey": "CREATE UNIQUE INDEX passages_pkey ON prks.passages USING btree (id)",
+        "passages_work": "CREATE INDEX passages_work ON prks.passages USING btree (library_id, work_id)"
       },
       "policies": {
         "library_isolation": [

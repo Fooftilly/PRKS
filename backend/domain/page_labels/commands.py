@@ -15,6 +15,7 @@ bytes (:mod:`.materialize`). The answer never waits for that write.
 from __future__ import annotations
 
 import hashlib
+from dataclasses import dataclass
 from typing import Any, Optional
 
 from backend.db.database import Database
@@ -117,6 +118,63 @@ def _answer(asset: store.Asset, labels: Optional[store.Labels], native: Optional
         # Every writer that replaces working bytes leaves a row: without one they are the upload's.
         "pdf_current": labels is None or labels.materialized(asset),
     }
+
+
+@dataclass(frozen=True)
+class AssetPages:
+    """One Asset's pages as one read saw them."""
+
+    page_count: int
+    #: The mapping in force. A label is made only when asked for: a whole document's can be too long to hold.
+    ranges: rules.Ranges
+    #: What :func:`pages_version` answers while the document and its mapping are these.
+    version: tuple[str, str, int]
+
+    def label(self, page: int) -> str:
+        return rules.label(self.ranges, page) if 0 <= page < self.page_count else ""
+
+    def listed(self, chars: int) -> Optional[list[str]]:
+        """The label of each page; None when they together pass ``chars`` characters."""
+        return rules.listed(self.ranges, self.page_count, chars)
+
+
+def _version(asset: store.Asset, labels: Optional[store.Labels]) -> tuple[str, str, int]:
+    return asset.ingest_sha256, _document_version(asset), 0 if labels is None else labels.revision
+
+
+def pages_version(scope: LibraryScope, asset_id: str) -> Optional[tuple[str, str, int]]:
+    """Names the Asset's document and mapping revision; None when the Asset is absent.
+
+    Under the Asset's row lock it stays true until COMMIT: every writer of
+    the document or the mapping holds that row.
+    """
+    asset = store.read_asset(scope, asset_id)
+    return None if asset is None else _version(asset, store.read_labels(scope, asset_id))
+
+
+def of_asset(db: Database, ctx: RequestContext, storage: StorageBackend, asset_id: str) -> Optional[AssetPages]:
+    """One Asset's pages; None when the Asset is absent or its file cannot be read as a PDF."""
+    def seen(scope: LibraryScope) -> tuple[Optional[store.Asset], Optional[store.Labels]]:
+        asset = store.read_asset(scope, asset_id)
+        return asset, None if asset is None else store.read_labels(scope, asset_id)
+
+    for last in (False, True):
+        asset, labels = library_query(db, ctx, seen)
+        if asset is None:
+            return None
+        native = None
+        if labels is None or not labels.native_current(asset):
+            try:
+                native = _native(storage, asset)
+            except StorageObjectError:
+                if last:
+                    raise
+                continue
+        answer = _answer(asset, labels, native)
+        if answer["page_count"] is None:
+            return None
+        return AssetPages(answer["page_count"], rules.parse(answer["ranges"]), _version(asset, labels))
+    raise AssertionError("unreachable")  # pragma: no cover
 
 
 def read(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: str) -> dict[str, Any]:

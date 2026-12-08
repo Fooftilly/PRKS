@@ -143,6 +143,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{asset_id}/pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        /** The document and the page labels of a PDF file */
+        get: operations["readAssetPages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/backups/download": {
         parameters: {
             query?: never;
@@ -682,6 +701,50 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/passages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Capture a Passage on a PDF file
+         * @description The quote, its context and the pages are stored as sent. Each geometry coordinate is rounded to three decimal places, and each rectangle must have x0 < x1 and y0 < y1 after rounding. None of them change later. PRKS does not compare the quote with the file's text.
+         */
+        post: operations["createPassage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/passages/{passage_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                passage_id: string;
+            };
+            cookie?: never;
+        };
+        /** Read one Passage */
+        get: operations["getPassage"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a Passage
+         * @description Never deletes the file, an annotation, or a Passage that corrects this one.
+         */
+        delete: operations["deletePassage"];
+        options?: never;
+        head?: never;
+        /** Edit a Passage's title */
+        patch: operations["updatePassage"];
         trace?: never;
     };
     "/api/person-groups": {
@@ -2099,6 +2162,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/works/{work_id}/passages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        /** The Passages on a Work's files */
+        get: operations["listWorkPassages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/works/{work_id}/pdf": {
         parameters: {
             query?: never;
@@ -2772,6 +2854,23 @@ export interface components {
              * @description The whole target list, in order.
              */
             targets: components["schemas"]["TargetInput"][];
+        };
+        /** @description ``GET /api/assets/{id}/pages``: what a capture on the file names and checks its pages against. */
+        AssetPages: {
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * Document Version
+             * @description Names the document the file holds now; a capture sends it back as `base_document_version`.
+             */
+            document_version: string;
+            /** Page Count */
+            page_count: number;
+            /**
+             * Page Labels
+             * @description The label each page shows now, by page index. Empty when the labels together are longer than 1,000,000 characters; a capture still stores the labels of its pages.
+             */
+            page_labels: string[];
         };
         AssignedTag: {
             /** Relation Revision */
@@ -4472,6 +4571,192 @@ export interface components {
             code: "PAGE_LABELS_STALE";
             /** Error */
             error: string;
+        };
+        /**
+         * @description A quotation anchored to one place in one file.
+         *
+         *     The source fields (file, hash, pages, captured labels, text, geometry, capture method) stay as
+         *     captured. `title` is edited. `annotation_id` and `corrects_passage_id` clear when the record they
+         *     name is deleted. `work_id`, `manifestation_id`, `asset_state`, `source_state`, the current labels
+         *     and `corrected_by` are read now.
+         */
+        Passage: {
+            /**
+             * Annotation Id
+             * @description The annotation the Passage was made from, while it exists.
+             */
+            annotation_id: string | null;
+            /**
+             * Asset Id
+             * @description The file the Passage was captured on. It never changes.
+             */
+            asset_id: string;
+            /**
+             * Asset State
+             * @enum {string}
+             */
+            asset_state: "active" | "trashed";
+            /** Capture Detail */
+            capture_detail: {
+                [key: string]: unknown;
+            };
+            /**
+             * Capture Method
+             * @description `pdf_text`: the PDF's text layer. `transcription`: typed by the researcher.
+             * @enum {string}
+             */
+            capture_method: "pdf_text" | "transcription";
+            /**
+             * Corrected By
+             * @description The Passages that correct this one, oldest first.
+             */
+            corrected_by: string[];
+            /**
+             * Corrects Passage Id
+             * @description An earlier capture on the same file that this Passage corrects, while it exists.
+             */
+            corrects_passage_id: string | null;
+            /** Created At */
+            created_at: string;
+            /**
+             * Current Page Label End
+             * @description The label the last page shows now; empty for none or for a replaced file.
+             */
+            current_page_label_end: string;
+            /**
+             * Current Page Label Start
+             * @description The label the first page shows now; empty for none or for a replaced file.
+             */
+            current_page_label_start: string;
+            /** Geometry */
+            geometry: components["schemas"]["PassageGeometryPage"][];
+            /** Id */
+            id: string;
+            /**
+             * Manifestation Id
+             * @description The Version of the file, as it is now.
+             */
+            manifestation_id: string;
+            /** Page Index End */
+            page_index_end: number;
+            /** Page Index Start */
+            page_index_start: number;
+            /**
+             * Page Label End
+             * @description The label the last page showed at capture; empty for none.
+             */
+            page_label_end: string;
+            /**
+             * Page Label Start
+             * @description The label the first page showed at capture; empty for none.
+             */
+            page_label_start: string;
+            /**
+             * Prefix
+             * @description Text before the quote in the source.
+             */
+            prefix: string;
+            /** Quote */
+            quote: string;
+            /**
+             * Revision
+             * @description Advanced by every change of `title`; an edit sends it back as `base_revision`.
+             */
+            revision: number;
+            /**
+             * Source Sha256
+             * @description SHA-256 of the file's bytes as ingested, when PRKS recorded it at capture. Null: the file is identified by `asset_id` only.
+             */
+            source_sha256: string | null;
+            /**
+             * Source State
+             * @description `current`: the file holds the document the Passage was captured on. `replaced`: another document replaced it; the pages and geometry no longer apply to the file.
+             * @enum {string}
+             */
+            source_state: "current" | "replaced";
+            /**
+             * Suffix
+             * @description Text after the quote in the source.
+             */
+            suffix: string;
+            /** Title */
+            title: string;
+            /** Updated At */
+            updated_at: string;
+            /**
+             * Work Id
+             * @description The Work of the file, as it is now.
+             */
+            work_id: string;
+        };
+        /** @description ``POST /api/passages``. The Work, the Version, the source hash and the page labels come from the server. */
+        PassageCreateRequest: {
+            /**
+             * Annotation Id
+             * @description An annotation of the same file.
+             * @default null
+             */
+            annotation_id?: string | null;
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * Base Document Version
+             * @description The `document_version` of the file's page labels when the selection was made. A file that holds another document now refuses the capture (`source_changed`).
+             */
+            base_document_version: string;
+            /**
+             * Capture Detail
+             * @description What the capture method records; empty for both methods.
+             */
+            capture_detail?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Capture Method
+             * @description `pdf_text` or `transcription`.
+             */
+            capture_method: string;
+            /**
+             * Corrects Passage Id
+             * @description A Passage of the same file.
+             * @default null
+             */
+            corrects_passage_id?: string | null;
+            /** Geometry */
+            geometry: components["schemas"]["PassageGeometryPage"][];
+            /** Page Index End */
+            page_index_end: number;
+            /** Page Index Start */
+            page_index_start: number;
+            /** Prefix */
+            prefix?: string;
+            /** Quote */
+            quote: string;
+            /** Suffix */
+            suffix?: string;
+            /** Title */
+            title?: string;
+        };
+        PassageDeleted: {
+            /** Status */
+            status: string;
+        };
+        /** @description The rectangles marked on one page, in the file's page coordinates. */
+        PassageGeometryPage: {
+            /** Page Index */
+            page_index: number;
+            /**
+             * Rects
+             * @description Each rectangle is `[x0, y0, x1, y1]`. The server stores each coordinate rounded to three decimal places and checks the corner order after rounding.
+             */
+            rects: number[][];
+        };
+        /** @description ``PATCH /api/passages/{id}``: the title only. */
+        PassageUpdateRequest: {
+            /** Base Revision */
+            base_revision: number;
+            /** Title */
+            title?: string;
         };
         /** @description One stored annotation as the viewer creates it: the canonical columns and its geometry keys. */
         PdfAnnotation: {
@@ -8044,6 +8329,7 @@ export type ArgumentSourcesRequest = components['schemas']['ArgumentSourcesReque
 export type ArgumentState = components['schemas']['ArgumentState'];
 export type ArgumentTarget = components['schemas']['ArgumentTarget'];
 export type ArgumentTargetsRequest = components['schemas']['ArgumentTargetsRequest'];
+export type AssetPages = components['schemas']['AssetPages'];
 export type AssignedTag = components['schemas']['AssignedTag'];
 export type BackupFailed = components['schemas']['BackupFailed'];
 export type BackupProgressLine = components['schemas']['BackupProgressLine'];
@@ -8168,6 +8454,11 @@ export type PageLabels = components['schemas']['PageLabels'];
 export type PageLabelsRefused = components['schemas']['PageLabelsRefused'];
 export type PageLabelsSaveRequest = components['schemas']['PageLabelsSaveRequest'];
 export type PageLabelsStale = components['schemas']['PageLabelsStale'];
+export type Passage = components['schemas']['Passage'];
+export type PassageCreateRequest = components['schemas']['PassageCreateRequest'];
+export type PassageDeleted = components['schemas']['PassageDeleted'];
+export type PassageGeometryPage = components['schemas']['PassageGeometryPage'];
+export type PassageUpdateRequest = components['schemas']['PassageUpdateRequest'];
 export type PdfAnnotation = components['schemas']['PdfAnnotation'];
 export type PdfMaterialized = components['schemas']['PdfMaterialized'];
 export type PdfReplaced = components['schemas']['PdfReplaced'];
@@ -8925,6 +9216,49 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    readAssetPages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the file holds now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetPages"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such file. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The file cannot be read as a PDF (`source_unreadable`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
         };
     };
     downloadBackup: {
@@ -10485,6 +10819,210 @@ export interface operations {
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
             503: components["responses"]["Unavailable"];
+        };
+    };
+    createPassage: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on. A request without it, or with another epoch, is refused unless its key has a recorded outcome, which is answered in any epoch. */
+                "PRKS-Library-Epoch"?: string;
+                /** @description A UUID the client makes for this request and keeps across retries. The same key and body answer the recorded outcome and change nothing; another body is refused REQUEST_KEY_REUSED; a closed key is refused REQUEST_CLOSED (POST /api/request-outcomes/{request_key}/close). */
+                "PRKS-Request-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PassageCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The same request key and body again: the recorded Passage; nothing changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Passage"];
+                };
+            };
+            /** @description Captured. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Passage"];
+                };
+            };
+            /** @description A field is malformed, too long or not allowed. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such file (`source_not_found`), no such Passage to correct on that file (`corrected_passage_not_found`), or no such annotation on that file (`annotation_not_found`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The file is in the trash or not stored by PRKS (`source_unavailable`), it cannot be read as a PDF (`source_unreadable`), it has the maximum number of Passages (`too_many_passages`), or it holds another document than `base_document_version` names or its page labels kept changing during the capture (`source_changed`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    getPassage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                passage_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Passage. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Passage"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Passage. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    deletePassage: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                passage_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassageDeleted"];
+                };
+            };
+            400: components["responses"]["EpochRequired"];
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Passage. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            409: components["responses"]["EpochChanged"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    updatePassage: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                passage_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PassageUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The Passage after the edit. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Passage"];
+                };
+            };
+            /** @description A field is malformed, too long or not allowed. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Passage. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Stale `base_revision` (`revision_conflict`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
     listPersonGroups: {
@@ -15502,6 +16040,40 @@ export interface operations {
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    listWorkPassages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description By file, then by first page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Passage"][];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Work. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
         };
     };
     writeWorkPdf: {

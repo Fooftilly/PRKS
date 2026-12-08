@@ -147,6 +147,16 @@ class EveryTableRoundTripTests(RestoreTestCase):
                  "WHERE work_id = %s",
                  ('[{"page_index":0,"style":"roman_lower","prefix":"","first_number":1}]',
                   '[{"page_index":4,"style":"decimal","prefix":"A-","first_number":7}]', first))
+        # Passages: one made from the annotation, and its correction.
+        for passage_id, corrects, annotation in (("PS-" + "1" * 32, None, HIGHLIGHT["id"]),
+                                                 ("PS-" + "2" * 32, "PS-" + "1" * 32, None)):
+            self.sql("INSERT INTO prks.passages (library_id, id, asset_id, work_id, source_sha256, page_index_start,"
+                     " page_index_end, page_label_start, page_label_end, quote, prefix, geometry, capture_method,"
+                     " annotation_id, corrects_passage_id, title, revision) "
+                     "SELECT library_id, %s, id, work_id, ingest_sha256, 3, 4, 'iv', 'A-7', %s, 'before ',"
+                     " %s::jsonb, 'pdf_text', %s, %s, 'Kept', 2 FROM prks.assets WHERE work_id = %s",
+                     (passage_id, "Quoted\ntext", '[{"page_index":3,"rects":[[1,2,3,4]]},'
+                      '{"page_index":4,"rects":[[1,2,3,4]]}]', annotation, corrects, first))
         # Processing: a ready item whose draft has roles and tags.
         data = b"%PDF-1.4\n% queued\n%%EOF\n"
         item = processing.upload(self.db, self.actor.context, self.objects, upload_key=uuid.uuid4().hex,
@@ -192,7 +202,8 @@ class EveryTableRoundTripTests(RestoreTestCase):
         self.sql("DELETE FROM prks.citation_styles")
         self.sql("DELETE FROM prks.sync_operations")
         project_commands.delete(self.db, self.ctx, ids["project"])
-        for table in ("research_projects", "research_questions", "research_project_links"):
+        self.sql("DELETE FROM prks.passages")
+        for table in ("research_projects", "research_questions", "research_project_links", "passages"):
             self.assertEqual(self.snapshot()[f"prks.{table}"], [], table)
         self.assertNotEqual(self.snapshot(), before)
         # Lose every archived object, so the restore must write each one back from the archive.

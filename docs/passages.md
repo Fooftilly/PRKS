@@ -1,0 +1,163 @@
+# Passages
+
+A Passage quotes one place in one file. It stores the source text as it was
+captured. It holds no interpretation: a reading of the quote belongs to the
+record that uses the Passage.
+
+A Passage is a neutral record. It becomes evidence, a quotation, a
+definition or a counter-example through the record that refers to it.
+Highlights stay lightweight; a Passage is optional.
+
+## Model
+
+`prks.passages` (`190_passages.sql`), ids `PS-…`. The domain is
+`backend/domain/passages`, the routes are `backend/api/passages.py`.
+
+| Group | Fields | Rule |
+| --- | --- | --- |
+| Source | `asset_id`, `source_sha256`, `page_index_start`, `page_index_end`, `page_label_start`, `page_label_end`, `quote`, `prefix`, `suffix`, `geometry`, `capture_method`, `capture_detail` | Written once. No route and no statement changes them. |
+| Researcher | `title` | Edited with `base_revision`. `revision` counts its changes. |
+| References | `annotation_id`, `corrects_passage_id` | Set at capture. Each clears when the record it names is deleted. |
+
+A read also returns values that PRKS derives at read time: `work_id`,
+`manifestation_id`, `asset_state`, `source_state`,
+`current_page_label_start`, `current_page_label_end` and `corrected_by`.
+
+## Source identity
+
+The request names the Asset. The server takes everything else from its own
+records in the create transaction. A `work_id`, `manifestation_id` or
+`source_sha256` in the request is ignored.
+
+- `asset_id` is the lineage identity: the file the Passage was captured on.
+  PRKS never changes it.
+- `work_id` is the Asset's Work. The composite foreign key keeps it current
+  when a Work merge moves the Asset. `manifestation_id` is read from the
+  Asset.
+- `source_sha256` is the Asset's `ingest_sha256` at capture. It proves which
+  bytes the Passage quotes. It is null when the Asset records no hash; the
+  Passage is then identified by lineage only.
+
+`source_state` compares the two. It is `current` while `source_sha256`
+equals the Asset's `ingest_sha256`. A PDF replacement puts another document
+into the same Asset; the Passage then reads `replaced`. Its pages and
+geometry describe bytes that the Asset no longer holds, so a client MUST
+NOT jump to them or mark them. The Passage keeps every captured value.
+
+## Anchor
+
+- **Pages.** `page_index_start` and `page_index_end` are positions in the
+  file, from 0. A Passage spans at most 50 pages of one Asset.
+- **Page labels.** `page_label_start` and `page_label_end` are the labels
+  the pages showed when the server captured the Passage. They never change.
+  A captured label is as long as the page-label mapping makes it.
+  `current_page_label_start` and `current_page_label_end` are the labels the
+  pages show now. They are empty for a replaced file and when the server
+  cannot read the stored file; the stored Passage still reads.
+- **Text.** `quote` is the selected text, unchanged, at most 10,000
+  characters. `prefix` and `suffix` are up to 200 characters of the text
+  before and after it.
+- **Geometry.** A list of `{page_index, rects}` in ascending page order.
+  It marks the first and the last page of the Passage. A rectangle is
+  `[x0, y0, x1, y1]` in the file's page coordinates, with `x0 < x1` and
+  `y0 < y1`. A Passage holds at most 500 rectangles. The server stores each
+  coordinate rounded to three decimal places and checks the corner order
+  after rounding.
+
+## Capture provenance
+
+`capture_method` says how the quote text was obtained. `capture_detail` is
+an object whose keys the method owns (`rules.CAPTURE_DETAIL_KEYS`).
+
+| Method | Quote text | Detail |
+| --- | --- | --- |
+| `pdf_text` | The PDF's own text layer, as selected | none |
+| `transcription` | Typed by the researcher for a region | none |
+| `ocr` | Reserved for OCR text (#49) | Refused (`capture_method_unavailable`) until #49 defines it |
+
+A new method adds one entry to `CAPTURE_DETAIL_KEYS` and one value to the
+column check.
+
+## Server checks
+
+A capture is refused when:
+
+| Check | Code |
+| --- | --- |
+| The Asset is not in this Library | `source_not_found` (404) |
+| The Asset is in the trash or is not a stored file | `source_unavailable` (409) |
+| The file cannot be read as a PDF | `source_unreadable` (409) |
+| A page is outside the file | `page_out_of_range` (400) |
+| The pages, geometry, text, title, capture method or detail break a rule above | `invalid_…` (400) |
+| `corrects_passage_id` names no Passage on the same Asset | `corrected_passage_not_found` (404) |
+| `annotation_id` names no annotation on the same Asset | `annotation_not_found` (404) |
+| The Asset holds 5,000 Passages | `too_many_passages` (409) |
+| `base_document_version` is missing or not a string | `invalid_request` (400) |
+| `base_document_version` is empty | `invalid_base_document_version` (400) |
+| The file holds another document than `base_document_version` names | `source_changed` (409) |
+| The page labels changed at each of three reads during the capture | `source_changed` (409) |
+
+The request MUST send `base_document_version`: the `document_version` that
+`GET /api/assets/{asset_id}/pages` named when the selection was made. That
+read answers for each PDF file of a Work, with the page count and the label
+of each page. When the labels together are longer than 1,000,000 characters,
+`page_labels` is empty; a capture still stores the labels of its pages. `GET /api/works/{work_id}/page-labels` names the same value
+for the Work's primary PDF only.
+The server compares it with the Asset's document and does not store it. A
+replacement between the selection and the capture refuses the capture, so
+a quote is never stored on a document it was not selected from.
+
+The server reads the pages before the transaction. The transaction holds
+the Asset row and compares the page-label revision with what that read
+saw. After a change of the labels alone it reads again, so the bounds, the
+labels and `source_sha256` are of one document. The read opens the stored
+file only while no page-label row holds the pages of its document; a file
+it cannot open is `source_unreadable`. Two captures on one Asset run one
+after the other, so the 5,000 limit holds.
+
+The server does not open the file to compare the quote with its text.
+
+## Correction
+
+A capture is never edited. To correct one, capture again on the same Asset
+with `corrects_passage_id`. The earlier Passage stays and lists the new one
+in `corrected_by`. Deleting the earlier Passage is not required. When it is
+deleted, the correction stays and its `corrects_passage_id` clears.
+
+The move of selected references from the earlier Passage to the correction,
+with the user's confirmation, belongs to the first record type that refers
+to Passages.
+
+## What changes around a Passage
+
+| Event | Passage |
+| --- | --- |
+| Annotation or page-label save rewrites the working bytes | Unchanged; `source_state` stays `current` |
+| The Asset's page labels change | Captured labels stay; current labels follow |
+| The annotation it came from is deleted | Stays; `annotation_id` clears |
+| The PDF is replaced | Stays; `source_state` is `replaced` |
+| The Work is merged into another | Moves with its Asset; only `work_id` changes |
+| The Asset or its Work is deleted | Deleted |
+
+A confirmation for a permanent delete of a Work MUST state how many
+Passages the delete removes. `GET /api/works/{work_id}/passages` gives them.
+When the delete removes no Passage, the confirmation says nothing about
+Passages. When the list cannot be read, the confirmation says that any
+Passages on the Work's files go too.
+
+## API
+
+| Route | Use |
+| --- | --- |
+| `GET /api/works/{work_id}/passages` | The Passages on the Work's files, by file and first page |
+| `POST /api/passages` | Capture (keyed) |
+| `GET /api/passages/{id}` | Read |
+| `PATCH /api/passages/{id}` | Edit `title` |
+| `DELETE /api/passages/{id}` | Delete |
+
+Passages need a connection. They have no sync operations.
+
+## Backup and restore
+
+`prks.passages` is a backed-up table. A restore brings back each Passage
+with its Asset.
