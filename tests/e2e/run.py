@@ -65,6 +65,7 @@ from tests.e2e.policy import (
     format_feature_catalog,
     aggregate_ci_gate_outcome,
     apply_manual_full_ci_shards,
+    apply_manual_packaged_jobs,
     full_gate_timeout_s,
     frontend_browser_change_requires_full_ci,
     list_changed_paths,
@@ -2325,6 +2326,13 @@ def _main(argv=None) -> int:
             path_diffs = {"frontend/sw.js": service_worker_diff_for_plan(REPO, args.base)}
             contents = {path: json_pair_for_plan(REPO, args.base, path) for path in PACKAGED_PLAN_JSON_INPUTS}
         plan = plan_packaged_e2e(paths, force_full=force, path_diffs=path_diffs, contents=contents)
+        try:
+            plan = apply_manual_packaged_jobs(
+                plan, os.environ.get("PRKS_E2E_CI_MANUAL_JOBS"), force_full=force
+            )
+        except ValueError as exc:
+            print("packaged-plan: %s" % exc, file=sys.stderr)
+            return 2
         plan["changed_paths"] = None if force else len(paths)
         print(json.dumps(plan, sort_keys=True))
         return 0

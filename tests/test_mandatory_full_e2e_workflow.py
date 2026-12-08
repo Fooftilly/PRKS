@@ -101,7 +101,9 @@ class FrontendCISelectionTests(unittest.TestCase):
         self.assertTrue(plan["pointer_capture"])
         self.assertEqual(
             plan["matrix"]["include"],
-            policy.ci_matrix_include(policy.FULL_GATE_EXTERNAL_SHARDS, 1),
+            policy.ci_matrix_include(
+                policy.FULL_GATE_EXTERNAL_SHARDS, policy.FULL_GATE_SHARD_JOBS
+            ),
         )
         self.assertIn("frontend-affecting", plan["reason"])
 
@@ -123,7 +125,9 @@ class FrontendCISelectionTests(unittest.TestCase):
         normal = self._plan(["frontend/js/app.js"])
         self.assertEqual(
             normal["matrix"]["include"],
-            policy.ci_matrix_include(policy.FULL_GATE_EXTERNAL_SHARDS, 1),
+            policy.ci_matrix_include(
+                policy.FULL_GATE_EXTERNAL_SHARDS, policy.FULL_GATE_SHARD_JOBS
+            ),
         )
         for requested, count in (("6", 6), ("8", 8)):
             with self.subTest(requested=requested):
@@ -135,7 +139,8 @@ class FrontendCISelectionTests(unittest.TestCase):
                 self.assertIs(plan["pointer_capture"], True)
                 self.assertEqual(plan["external_shards"], count)
                 self.assertEqual(
-                    plan["matrix"]["include"], policy.ci_matrix_include(count, 1)
+                    plan["matrix"]["include"],
+                    policy.ci_matrix_include(count, policy.FULL_GATE_SHARD_JOBS),
                 )
 
     def test_manual_width_is_rejected_without_explicit_force_and_for_bad_inputs(self):
@@ -158,7 +163,7 @@ class FrontendCISelectionTests(unittest.TestCase):
             ("pointer_capture", 1),
             ("mode", "affected"),
             ("external_shards", 0),
-            ("local_jobs", 2),
+            ("local_jobs", policy.FULL_GATE_SHARD_JOBS + 1),
         ):
             with self.subTest(key=key, value=value):
                 corrupted = {**valid, key: value}
@@ -210,6 +215,31 @@ class FrontendCISelectionTests(unittest.TestCase):
             self._plan(
                 ["docs/testing.md"], manual_shards="6", subset="7", force_full=True
             )
+
+    def test_policy_input_keeps_the_shard_jobs_default(self):
+        plan = self._plan(["docs/testing.md"], manual_jobs="policy", force_full=True)
+        self.assertEqual(plan["local_jobs"], policy.FULL_GATE_SHARD_JOBS)
+
+    def test_packaged_full_plan_uses_the_same_shard_jobs(self):
+        forced = policy.plan_packaged_e2e([], force_full=True)
+        self.assertEqual(
+            {row["jobs"] for row in forced["matrix"]["include"]},
+            {policy.FULL_GATE_SHARD_JOBS},
+        )
+        manual = policy.apply_manual_packaged_jobs(forced, "1", force_full=True)
+        self.assertEqual({row["jobs"] for row in manual["matrix"]["include"]}, {1})
+        self.assertEqual(
+            policy.apply_manual_packaged_jobs(forced, "policy", force_full=True), forced
+        )
+        for requested, force in (("5", True), ("2", False)):
+            with self.subTest(requested=requested, force=force):
+                with self.assertRaises(ValueError):
+                    policy.apply_manual_packaged_jobs(forced, requested, force_full=force)
+        packaged = (
+            ROOT / ".github/workflows/e2e-classic-distribution-gate.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('python tests/e2e/run.py --jobs "${PRKS_E2E_SHARD_JOBS}" --shard', packaged)
+        self.assertIn("PRKS_E2E_SHARD_JOBS: ${{ matrix.jobs }}", packaged)
 
     def test_a_benchmark_subset_never_passes_the_gate(self):
         passing = dict(

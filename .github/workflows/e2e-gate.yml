@@ -26,14 +26,15 @@ on:
           - "8"
         default: "8"
       local_jobs:
-        description: "Manual benchmark: local workers per shard (--jobs); normal gates use the policy value"
+        description: "Manual benchmark: local workers per shard (--jobs); policy = FULL_GATE_SHARD_JOBS"
         type: choice
         options:
+          - policy
           - "1"
           - "2"
           - "3"
           - "4"
-        default: "1"
+        default: policy
       shards:
         description: "Manual benchmark: comma-separated shards to run (empty = all); a subset never passes the gate"
         type: string
