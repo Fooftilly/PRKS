@@ -121,11 +121,16 @@ Per-family KEEP / SPLIT / MOVE decisions (rule in `tests/e2e/AGENTS.md`): which 
 | `PlaylistsOfflineTests.test_membership_changes_patch_the_affected_work` | The same Node scenario: an add patches the video's cached snapshot with the Playlist id and title from the ACK; a removal patches it to no Playlist | MOVE |
 | `PlaylistsOfflineTests.test_moving_a_work_between_playlists_fences_the_whole_domain` | The same Node scenario: moving a video between Playlists drops both cached details and patches the video | MOVE |
 
-## Browse projection domains
+## Browse projection and bulk organize domains
 
 | Removed E2E | Replacement | Decision |
 | --- | --- | --- |
 | `BrowseOfflineTests.test_work_creation_stales_the_catalog_and_recently_added_but_not_recent` | Node `run_work_role_domain_coherence_selftest.js`: each browse helper moves only its own domain. The removed test called `prksMarkWorksBrowseChanged` and `prksMarkRecentlyAddedChanged` itself after its create request | MOVE |
+| `BrowseOfflineTests.test_bulk_status_stales_all_three_and_bulk_move_only_recently_added` | Node `run_work_role_domain_coherence_selftest.js` runs the shipped `bulkUpdateWorks` against an accepted response: `set_status` moves People, Folders and the three browse domains; `move_folder` moves Folders and Recently added; tag actions move none. Each evicts the Work, tag actions also its tag options, and a refused request changes nothing | MOVE |
+| `FoldersOfflineTests.test_bulk_move_folder_invalidates_folders` | The same Node bulk scenario | MOVE |
+| `FoldersOfflineTests.test_bulk_set_status_invalidates_folders_and_people` | The same Node bulk scenario | MOVE |
+| `OfflinePeopleCoherenceTests.test_bulk_status_invalidates_people_but_folder_and_tag_moves_do_not` | The same Node bulk scenario: the People list and Person entity are swept after `set_status` and kept after `move_folder` and `add_tags` | MOVE |
+| `PersonGroupsOfflineTests.test_work_role_changes_and_metadata_exclusion` | The test called `prksMarkWorkRoleChanged` and `prksMarkWorkTitleChanged` itself after its requests. Node covers both hooks for every role and keeps the cached Person Group on a title change, and the bulk scenario covers its `set_status` step | MOVE |
 | `BrowseOfflineTests.test_display_changes_stale_all_three_projections` | Node now also checks `prksMarkWorkTitleChanged` against the source files. The packaged gate needs this test as its browse-invalidation obligation, so it stays | KEEP |
 
 ## Work-role and biography cache-domain helpers

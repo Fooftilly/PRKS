@@ -565,29 +565,6 @@ class BrowseOfflineTests(unittest.TestCase):
         for key in BROWSE_KEYS:
             self.assertIsNotNone(o._cached_list(page, key), key)
 
-    def test_bulk_status_stales_all_three_and_bulk_move_only_recently_added(self):
-        server, page, context, _c = self.start()
-        ids = server.ids
-        self.cache_all(page, ids)
-        before = self.generations(page)
-        page.evaluate(
-            """async (wid) => {
-                await bulkUpdateWorks({ action: 'set_status', work_ids: [wid], status: 'Completed' });
-            }""",
-            ids['work_a'],
-        )
-        self.changed(page, before, set(BROWSE_DOMAINS))
-
-        self.cache_all(page, ids)
-        before = self.generations(page)
-        page.evaluate(
-            """async ([wid, fid]) => {
-                await bulkUpdateWorks({ action: 'move_folder', work_ids: [wid], folder_id: fid });
-            }""",
-            [ids['work_a'], ids['folder_parent']],
-        )
-        self.changed(page, before, {'recently-added'})
-
     # ---- cache safety -------------------------------------------------------
 
     def test_malformed_authoritative_payloads_never_poison_the_cache(self):

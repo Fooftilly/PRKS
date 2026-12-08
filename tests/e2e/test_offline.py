@@ -6721,47 +6721,6 @@ class OfflinePeopleCoherenceTests(unittest.TestCase):
             timeout=15000,
         )
 
-    def test_bulk_status_invalidates_people_but_folder_and_tag_moves_do_not(self):
-        server, page, _context, _collector = self._start()
-        work_a = server.ids["work_a"]
-
-        self._cache_people(page, server)
-        before = _domain_generation(page, "people")
-        page.evaluate(
-            "id => window.bulkUpdateWorks({ action: 'set_status', work_ids: [id], status: 'Completed' })",
-            work_a,
-        )
-        self._assert_people_invalidated(page, server, before)
-
-        # A folder move and a tag change are not on a Person's Work cards.
-        self._cache_people(page, server)
-        before = _domain_generation(page, "people")
-        page.evaluate(
-            """async (id) => {
-                const folderId = await createFolder('People-neutral folder', '');
-                /* The folder is durable: the server has to have been told about
-                 * it before a canonical bulk move can name it. */
-                const deadline = Date.now() + 30000;
-                while (Date.now() < deadline) {
-                    const rows = await prksSync.store.listOperations();
-                    if (!rows.some(o => o.status !== 'conflict')) break;
-                    await new Promise(r => setTimeout(r, 100));
-                }
-                await window.bulkUpdateWorks({ action: 'move_folder', work_ids: [id], folder_id: folderId });
-                const tagRes = await window.prksRequest('/api/tags', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ name: 'people-neutral-tag', color: '#6d6cf7' }),
-                });
-                const tag = await tagRes.json();
-                await window.bulkUpdateWorks({ action: 'add_tags', work_ids: [id], tag_ids: [tag.id] });
-            }""",
-            work_a,
-        )
-        page.wait_for_timeout(500)
-        self.assertEqual(_domain_generation(page, "people"), before)
-        self.assertIsNotNone(_cached_entity(page, "person", server.ids["person_a"]))
-
     def test_work_deletion_invalidates_people_and_person_groups(self):
         """Deleting a Work drops its role rows, so every cached Person *and*
         every cached Group member row that carried them is now stale."""

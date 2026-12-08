@@ -44,11 +44,20 @@ const helpers = [
     "prksMarkWorkAuthorDisplayChanged", "prksMarkWorkTitleChanged",
     "prksMarkConceptsDomainChanged", "prksMarkPlaylistsDomainChanged",
     "prksMarkResearchGraphCoreChanged", "prksMarkResearchGraphPeopleChanged",
+    "bulkUpdateWorks",
 ];
+// bulkUpdateWorks marks domains only after the server accepted the request.
+let bulkResponse = {ok: true, status: 200};
+const bulkRequests = [];
+globalThis.prksRequest = async (url, init) => {
+    bulkRequests.push([url, JSON.parse(init.body)]);
+    return {...bulkResponse, json: async () => ({status: "updated"})};
+};
 function productionFunction(name) {
     const marker = "function " + name + "(";
-    const at = source.indexOf(marker);
+    let at = source.indexOf(marker);
     assert.notEqual(at, -1, "missing shipped API helper " + name);
+    if (source.startsWith("async ", at - 6)) at -= 6;
     assert.equal(source.indexOf(marker, at + marker.length), -1,
         "ambiguous API helper " + name);
     const end = source.indexOf("\n}", at);
@@ -158,6 +167,33 @@ async function main() {
         api[helper]();
         await verify(helper, browseBefore, changed, false);
     }
+
+    // A bulk status change stales every cached Work card; a bulk move stales
+    // Folder counts and Recently added; tag changes stale only the Work and
+    // its tag options.
+    for (const [action, changed] of [
+        ["set_status", ["people", "folders", ...BROWSE]],
+        ["move_folder", ["folders", "recently-added"]],
+        ["add_tags", []],
+        ["remove_tags", []],
+    ]) {
+        await reset();
+        await store.putEntity("work-tag-options", work.id, {id: work.id}, "");
+        const bulkBefore = generations();
+        bulkRequests.length = 0;
+        await api.bulkUpdateWorks({action, work_ids: [work.id]});
+        assert.deepEqual(bulkRequests, [["/api/works/bulk", {action, work_ids: [work.id]}]]);
+        await verify("bulk " + action, bulkBefore, changed, true);
+        assert.equal(await store.getEntity("work-tag-options", work.id) === null,
+            action.endsWith("_tags"), "bulk " + action + ": Work tag options");
+    }
+    // A refused bulk request changes nothing.
+    await reset();
+    const refusedBefore = generations();
+    bulkResponse = {ok: false, status: 409};
+    await assert.rejects(api.bulkUpdateWorks({action: "set_status", work_ids: [work.id]}));
+    bulkResponse = {ok: true, status: 200};
+    await verify("refused bulk", refusedBefore, [], false);
 
     // If a future refactor silently turns the cache cleanup into a no-op,
     // the expected changed-domain assertions must fail, not pass vacuously.

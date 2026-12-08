@@ -612,32 +612,6 @@ class FoldersOfflineTests(unittest.TestCase):
         self.assertIsNotNone(cached)
         self.assertEqual(cached['value']['folder_id'], ids['folder_child'])
 
-    def test_bulk_move_folder_invalidates_folders(self):
-        server, page, context, _c = self.start()
-        ids = server.ids
-        self.cache(page, ids, all_domains=True)
-        before = self.generations(page)
-        page.evaluate(
-            """async ([wid, fid]) => {
-                await bulkUpdateWorks({ action: 'move_folder', work_ids: [wid], folder_id: fid });
-            }""",
-            [ids['work_a'], ids['folder_child']],
-        )
-        self.changed(page, before, {'folders'})
-
-    def test_bulk_set_status_invalidates_folders_and_people(self):
-        server, page, context, _c = self.start()
-        ids = server.ids
-        self.cache(page, ids, all_domains=True)
-        before = self.generations(page)
-        page.evaluate(
-            """async (wid) => {
-                await bulkUpdateWorks({ action: 'set_status', work_ids: [wid], status: 'Completed' });
-            }""",
-            ids['work_a'],
-        )
-        self.changed(page, before, {'folders', 'people'})
-
     def test_work_creation_invalidates_folders_with_no_folder_chosen(self):
         server, page, context, _c = self.start()
         ids = server.ids
