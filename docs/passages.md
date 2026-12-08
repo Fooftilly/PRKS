@@ -193,8 +193,8 @@ correction. The reader holds the Passage's id
 (`prksSetPdfPassageCorrection`), and the next capture on that file carries it
 as `corrects_passage_id`. The earlier Passage stays. Its row says that a later
 capture corrects it, and the new row says that it corrects an earlier
-capture. Cancel, or a reader that loads another file, ends the correction
-without a capture.
+capture. Cancel, a reader that loads another file, or the deletion of the
+Passage ends the correction without a capture.
 
 A capture that the server refuses stays in the queue with its text. The
 Passages card shows it above the list with the reason, **Copy text** and

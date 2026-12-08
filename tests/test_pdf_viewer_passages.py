@@ -80,6 +80,7 @@ class PdfViewerPassageTests(unittest.TestCase):
         self.assertIn("target.assetId === capture.asset_id", save)
         self.assertIn("capture.corrects_passage_id = target.passageId", save)
         self.assertLess(save.index("runtime.passageCorrection = null"), save.index("prksCreatePassageDurably(capture)"))
+        self.assertNotIn("runtime.passageCorrection = target", save)
         setter = source[source.index("window.prksSetPdfPassageCorrection = function"):]
         setter = setter[: setter.index("\n};\n")]
         self.assertIn("prksPdfRuntimeShowing(tabId, generation, workId, assetId || '')", setter)
