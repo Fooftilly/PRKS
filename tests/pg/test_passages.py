@@ -20,10 +20,12 @@ from backend.domain.annotations import annotation_commands
 from backend.domain.annotations import store as annotation_store
 from backend.domain.identity.authorization import AccessRefused
 from backend.domain.page_labels import commands as page_label_commands
+from backend.domain.page_labels import rules as page_label_rules
 from backend.domain.passages import commands as passage_commands
 from backend.domain.passages import passages, rules
 from backend.domain.request_outcomes import RequestKeyReused
-from backend.domain.works import work_commands
+from backend.domain.works import merge, work_commands
+from backend.pdf.pdf_page_labels import PageLabelsUnavailable
 from backend.storage.objects import StorageObjectError
 from tests.pg.test_annotations import HIGHLIGHT
 from tests.pg.test_annotations_materialize import writing
@@ -127,6 +129,17 @@ class CaptureTests(PassageTestCase):
         with mock.patch.object(page_label_commands, "_native", side_effect=StorageObjectError("gone")):
             self.refused(409, "source_unreadable", "GET", f"/api/assets/{self.asset(self.add(pdf(1), 'b.pdf'))['id']}/pages")
 
+    def test_a_file_deleted_during_the_pages_read_is_not_found(self) -> None:
+        work_id, asset_id = self.book()
+        real = page_label_commands.of_asset
+
+        def deleting(*args: Any) -> Any:
+            work_commands.delete(self.db, self.ctx, work_id)
+            return real(*args)
+
+        with mock.patch.object(page_label_commands, "of_asset", deleting):
+            self.refused(404, "not_found", "GET", f"/api/assets/{asset_id}/pages")
+
     def test_labels_too_long_to_list_are_left_out_of_the_read_and_still_captured(self) -> None:
         _work_id, asset_id = self.book()
         with mock.patch.object(rules, "LISTED_LABEL_CHARS_MAX", 10):
@@ -136,6 +149,16 @@ class CaptureTests(PassageTestCase):
             read = self.ok("GET", f"/api/assets/{asset_id}/pages")
             self.assertEqual((read["page_count"], read["page_labels"]), (7, []))
             self.assertEqual(self.capture(asset_id, 1)["page_label_start"], "ii")
+
+    def test_no_read_makes_the_label_of_every_page(self) -> None:
+        work_id, asset_id = self.book()
+        whole = mock.patch.object(page_label_rules, "labels", side_effect=AssertionError("every label made"))
+        with whole, mock.patch.object(rules, "LISTED_LABEL_CHARS_MAX", 9):
+            self.assertEqual(self.ok("GET", f"/api/assets/{asset_id}/pages")["page_labels"], [])
+            made = self.capture(asset_id, 4)
+            self.assertEqual((made["page_label_start"], made["current_page_label_start"]), ("2", "2"))
+            self.assertEqual(self.passage(made["id"])["current_page_label_start"], "2")
+            self.assertEqual(len(self.ok("GET", f"/api/works/{work_id}/passages")), 1)
 
     def test_passages_of_a_work_are_listed_by_file_and_page(self) -> None:
         work_id, asset_id = self.book()
@@ -402,6 +425,55 @@ class CaptureRaceTests(PassageTestCase):
         time.sleep(1.2)
         self.assertEqual(deadlocks(), before)
 
+    def test_a_capture_that_waits_for_a_merge_lands_on_the_work_that_keeps_the_file(self) -> None:
+        source, asset_id = self.book()
+        target = self.add(pdf(2), "other.pdf")
+        body = self.body(asset_id)
+        preview = work_commands.merge_preview(self.db, self.ctx, source, target)
+        real = merge._write
+        written, resume = threading.Event(), threading.Event()
+
+        def pausing(*args: Any) -> None:
+            real(*args)
+            written.set()
+            resume.wait(10)
+
+        answers: dict[str, Any] = {}
+
+        def start(name: str, act: Callable[[], Any]) -> threading.Thread:
+            def run() -> None:
+                try:
+                    answers[name] = act()
+                except rules.PassageError as refusal:
+                    answers[name] = refusal.code
+                except BaseException as error:  # noqa: BLE001 - reported to the test thread
+                    answers[name] = error
+
+            thread = threading.Thread(target=contextvars.copy_context().run, args=(run,), name=name)
+            thread.start()
+            return thread
+
+        with mock.patch.object(merge, "_write", pausing):
+            threads = [start("merge", lambda: work_commands.merge_works(
+                self.db, self.ctx, source, target, preview["plan_token"],
+                {name: "target" for name in preview["choices"]}, test_key("POST /api/works/{work_id}/merge")))]
+            self.assertTrue(written.wait(10), answers)
+            threads.append(start("capture", lambda: passage_commands.create(
+                self.db, self.ctx, self.objects, body, test_key("POST /api/passages"))))
+            deadline = time.monotonic() + 10
+            waiting = 0
+            while not waiting and time.monotonic() < deadline:
+                waiting = self.sql("SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database()"
+                                   " AND wait_event_type = 'Lock'")[0]["n"]
+                time.sleep(0.02)
+            resume.set()
+            for thread in threads:
+                thread.join(10)
+        self.assertEqual(waiting, 1, "the capture did not wait for the merge")
+        made = answers.get("capture")
+        assert isinstance(made, dict), answers
+        self.assertEqual((made["work_id"], made["asset_id"]), (target, asset_id))
+
 
 class EditTests(PassageTestCase):
     def test_only_the_title_changes_and_only_on_the_revision_read(self) -> None:
@@ -494,13 +566,16 @@ class SourceChangeTests(PassageTestCase):
     def test_a_passage_reads_when_the_labels_shown_now_cannot_be_derived(self) -> None:
         work_id, asset_id = self.book()
         made = self.capture(asset_id, 2, 3)
-        with mock.patch.object(page_label_commands, "of_asset", side_effect=StorageObjectError("gone")):
-            after = self.passage(made["id"])
-            self.assertEqual(self.source(after), self.source(made))
-            self.assertEqual((after["current_page_label_start"], after["current_page_label_end"]), ("", ""))
-            renamed = self.ok("PATCH", f"/api/passages/{made['id']}", {"base_revision": 0, "title": "Kept"})
-            self.assertEqual((renamed["title"], renamed["revision"]), ("Kept", 1))
-            self.assertEqual(len(self.ok("GET", f"/api/works/{work_id}/passages")), 1)
+        for revision, failure in enumerate((StorageObjectError("gone"), PageLabelsUnavailable())):
+            with self.subTest(failure=type(failure).__name__), \
+                    mock.patch.object(page_label_commands, "of_asset", side_effect=failure):
+                after = self.passage(made["id"])
+                self.assertEqual(self.source(after), self.source(made))
+                self.assertEqual((after["current_page_label_start"], after["current_page_label_end"]), ("", ""))
+                renamed = self.ok("PATCH", f"/api/passages/{made['id']}",
+                                  {"base_revision": revision, "title": f"Kept {revision}"})
+                self.assertEqual((renamed["title"], renamed["revision"]), (f"Kept {revision}", revision + 1))
+                self.assertEqual(len(self.ok("GET", f"/api/works/{work_id}/passages")), 1)
 
     def test_a_file_replaced_during_a_read_shows_none_of_its_labels(self) -> None:
         _work_id, asset_id = self.book()

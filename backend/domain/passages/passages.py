@@ -53,6 +53,7 @@ JOIN prks.assets a ON a.library_id = w.library_id AND a.work_id = w.id
 WHERE w.library_id = %(library_id)s AND a.id = %(asset_id)s
 FOR NO KEY UPDATE OF w
 """
+_ASSET_EXISTS_SQL: LiteralString = "SELECT 1 FROM prks.assets WHERE library_id = %(library_id)s AND id = %(asset_id)s"
 _ASSET_SQL: LiteralString = """
 SELECT id, work_id, kind, state, ingest_sha256
 FROM prks.assets WHERE library_id = %(library_id)s AND id = %(asset_id)s FOR NO KEY UPDATE
@@ -138,7 +139,10 @@ def _locked_asset(scope: LibraryScope, asset_id: Any) -> Optional[Any]:
     for _ in range(_OWNER_READS):
         work = scope.execute(_ASSET_WORK_SQL, {"asset_id": asset_id}).fetchone()
         if work is None:
-            return None
+            # A merge that the lock waited for deleted the Work it found: the Asset has another owner now.
+            if scope.execute(_ASSET_EXISTS_SQL, {"asset_id": asset_id}).fetchone() is None:
+                return None
+            continue
         asset = scope.execute(_ASSET_SQL, {"asset_id": asset_id}).fetchone()
         if asset is None:
             return None
@@ -176,11 +180,11 @@ def of_work(scope: LibraryScope, work_id: str) -> Optional[list[dict[str, Any]]]
 
 
 def create(scope: LibraryScope, passage_id: str, body: dict[str, Any],
-           pages: Optional[tuple[int, list[str]]], seen: Optional[Version],
+           pages: Optional[tuple[int, Callable[[int], str]]], seen: Optional[Version],
            version: Callable[[LibraryScope], Optional[Version]]) -> dict[str, Any]:
     """Capture a Passage on the Asset ``body`` names; the stored Passage.
 
-    ``pages`` is the Asset's page count and the label each page shows, and
+    ``pages`` is the Asset's page count and the label a page shows, and
     ``seen`` the version that read named; both None when its file cannot be
     read. ``version`` names the Asset's version under its lock.
     :class:`SourceMoved` when only the page labels differ from ``seen``.
@@ -204,7 +208,7 @@ def create(scope: LibraryScope, passage_id: str, body: dict[str, Any],
         raise SourceMoved()
     if pages is None:
         raise refuse(SOURCE_UNREADABLE)
-    page_count, labels = pages
+    page_count, label = pages
     first, last = rules.pages(body.get("page_index_start"), body.get("page_index_end"), page_count)
     geometry = rules.geometry(body.get("geometry"), first, last)
     corrects, annotation = body.get("corrects_passage_id"), body.get("annotation_id")
@@ -221,7 +225,7 @@ def create(scope: LibraryScope, passage_id: str, body: dict[str, Any],
     scope.execute(_INSERT_SQL, {
         "passage_id": passage_id, "asset_id": asset_id, "work_id": asset["work_id"],
         "source_sha256": asset["ingest_sha256"], "page_index_start": first, "page_index_end": last,
-        "page_label_start": labels[first], "page_label_end": labels[last],
+        "page_label_start": label(first), "page_label_end": label(last),
         "quote": quote, "prefix": prefix, "suffix": suffix, "geometry": Jsonb(geometry),
         "capture_method": method, "capture_detail": Jsonb(detail), "annotation_id": annotation,
         "corrects_passage_id": corrects, "title": title,
