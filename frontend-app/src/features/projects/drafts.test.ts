@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IDLE_WRITE_MS } from '../../lifecycle/editor-recovery/schema'
 import { TEST_NAMES, createFakeBrowser } from '../../lifecycle/editor-recovery/test-support/fake-env'
 import { createFakeIdb, settle } from '../../lifecycle/editor-recovery/test-support/fake-idb'
-import { resetPrksQueryClientForTests } from '../../query/client'
+import { prksQueryClient, resetPrksQueryClientForTests } from '../../query/client'
 import { dismissRouteSurface, resetRouteSurfaceForTests } from '../../route-surface/lifecycle'
 import { memoryStorage, startRecoveryPage, type RecoveryPage } from '../work/test-support/work-note-harness'
 import { parseDraftText, projectDrafts } from './drafts'
-import { refreshProjects } from './records'
+import { projectServerRead, refreshProjects } from './records'
 import { presentProjectDetail } from './session'
 import { detail, fakeServer, flush, host, owner } from './test-support/page'
 import { fakeQueue } from './test-support/queue'
@@ -342,6 +342,42 @@ describe('Research Project editor drafts', () => {
     window.prksOfflineReadEntity = (async () => ({ source: 'cache', value: cached })) as unknown as typeof window.prksOfflineReadEntity
     const again = await openDetail()
     expect((await recoveredDraft(again.el)).textContent).toContain('Adorno on Beethoven')
+    expect(await stored()).toHaveLength(1)
+  })
+
+  it('takes no proof from a read that was cancelled before a read from the cache', async () => {
+    const { el, queue } = await openDetail()
+    await typePurpose(el, 'Queued first')
+    submit(el, 'overview')
+    await flush()
+    await settle()
+    expect(queue.rows).toHaveLength(1)
+    await typePurpose(el, 'Adorno on Beethoven')
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    startPage()
+    let answer: ((value: unknown) => void) | null = null
+    let reads = 0
+    window.prksOfflineReadEntity = ((_kind: string, _id: string, _path: string, opts?: { signal?: AbortSignal }) => {
+      reads += 1
+      if (reads > 1) return Promise.resolve({ source: 'cache', value: detail(4) })
+      // The answer is parsed; the read then waits for the queue position, past its cancellation.
+      void opts
+      return new Promise((resolve) => (answer = resolve))
+    }) as unknown as typeof window.prksOfflineReadEntity
+    const again = await openDetail()
+    await vi.waitFor(() => expect(answer).not.toBeNull())
+    await prksQueryClient().cancelQueries()
+    await refreshProjects()
+    await flush()
+    expect(reads).toBeGreaterThan(1)
+    answer!({ source: 'server', value: detail(4) })
+    await flush()
+    expect(projectServerRead('RP-1')).toBeNull()
+    expect((await recoveredDraft(again.el)).textContent).toContain('Adorno on Beethoven')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    await flush()
     expect(await stored()).toHaveLength(1)
   })
 

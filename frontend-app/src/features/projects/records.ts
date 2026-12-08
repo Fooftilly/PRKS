@@ -288,13 +288,16 @@ async function readProjects(signal?: AbortSignal): Promise<ProjectSummary[]> {
 }
 
 const serverDetails = new Map<string, ProjectDetail>()
+const detailReads = new Map<string, number>()
 
-/** The Project as the server answered the newest read of this page; null when that read came from the cache or failed. */
+/** The Project as the server answered the newest read of this page; null when that read came from the cache, failed or was cancelled. */
 export function projectServerRead(projectId: string): ProjectDetail | null {
   return serverDetails.get(projectId) ?? null
 }
 
 async function readProject(projectId: string, signal?: AbortSignal): Promise<ProjectDetail | null> {
+  const mine = (detailReads.get(projectId) ?? 0) + 1
+  detailReads.set(projectId, mine)
   serverDetails.delete(projectId)
   let answered = false
   const detail = await cachedRead(
@@ -307,7 +310,8 @@ async function readProject(projectId: string, signal?: AbortSignal): Promise<Pro
     PROJECTS_DOMAIN(),
     () => (answered = true),
   )
-  if (detail && answered) serverDetails.set(projectId, detail)
+  // A cancelled or older read can end after a newer one: its answer is no proof.
+  if (detail && answered && !signal?.aborted && detailReads.get(projectId) === mine) serverDetails.set(projectId, detail)
   return detail
 }
 
