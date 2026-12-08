@@ -1170,6 +1170,8 @@
             runtime.viewer = null;
             if (typeof runtime._stopPageLabels === 'function') runtime._stopPageLabels();
             runtime._stopPageLabels = null;
+            if (typeof runtime._stopPassageMarkers === 'function') runtime._stopPassageMarkers();
+            runtime._stopPassageMarkers = null;
         };
 
         return runtime;

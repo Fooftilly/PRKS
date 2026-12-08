@@ -5,7 +5,9 @@ import { SearchLayer } from '@embedpdf/plugin-search/react';
 import { SelectionLayer } from '@embedpdf/plugin-selection/react';
 import { AnnotationLayer } from '@embedpdf/plugin-annotation/react';
 import type { PageLayout } from '@embedpdf/plugin-scroll';
-import type { PrksPassageSelection } from './passage-selection';
+import { useDocumentState } from '@embedpdf/core/react';
+import { markerBoxes, type PrksPassageSelection } from './passage-selection';
+import { usePassageMarkers } from './passage-markers-context';
 import { SelectionMenu } from './selection-menu';
 import { AnnotationMenu } from './annotation-menu';
 
@@ -32,6 +34,8 @@ export function PageView({
     onPassageCaptureRequest?: (selection: PrksPassageSelection) => void;
     passageCaptureLabel?: string;
 }) {
+    const pageSize = useDocumentState(documentId)?.document?.pages[layout.pageIndex]?.size;
+    const marks = markerBoxes(usePassageMarkers(), layout.pageIndex, pageSize);
     const box: CSSProperties = {
         width: layout.width,
         height: layout.height,
@@ -95,6 +99,19 @@ export function PageView({
                     style={{ pointerEvents: 'none' }}
                 />
             </PagePointerProvider>
+            {marks.map((mark, index) => (
+                <div
+                    key={`${mark.id}:${index}`}
+                    className="prks-pdf-passage-marker"
+                    data-prks-passage-id={mark.id}
+                    style={{
+                        left: `${mark.left}%`,
+                        top: `${mark.top}%`,
+                        width: `${mark.width}%`,
+                        height: `${mark.height}%`,
+                    }}
+                />
+            ))}
         </div>
     );
 }

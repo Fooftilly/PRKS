@@ -160,6 +160,74 @@
         return () => { sourceWatchers.delete(listener); };
     }
 
+    /** Where the Passages on one file are, for the reader: one mark for each page of a Passage. */
+    function markersOf(rows, assetId) {
+        const marks = [];
+        (Array.isArray(rows) ? rows : []).forEach(function (row) {
+            if (!row || row.asset_id !== assetId || row.source_state !== 'current' || !Array.isArray(row.geometry)) return;
+            row.geometry.forEach(function (page) {
+                if (!page || !Number.isSafeInteger(page.page_index) || !Array.isArray(page.rects)) return;
+                marks.push({ id: row.id, pageIndex: page.page_index, rects: page.rects });
+            });
+        });
+        return marks;
+    }
+
+    /**
+     * Gives `show` the marks of the Work's Passages on one file, and again
+     * when they change. The list is read from the server once, then only
+     * when the server answered a Passage operation or a file changed.
+     */
+    function watchPassageMarkers(workId, assetId, show) {
+        let held = null;
+        let waiting = [];
+        let run = 0;
+        let owed = true;
+        let stopped = false;
+        const queued = () => Promise.resolve()
+            .then(() => root.prksSync.store.listOperations())
+            .then(rows => (Array.isArray(rows) ? rows : []), () => []);
+        const unsettledIds = queue => queue
+            .filter(op => op && op.entity_type === 'passage' && workOf(op) === workId &&
+                (op.status === 'pending' || op.status === 'syncing'))
+            .map(op => op.op_id);
+        async function refresh(whole) {
+            if (whole) owed = true;
+            const mine = ++run;
+            let queue = await queued();
+            if (stopped || mine !== run) return;
+            const now = unsettledIds(queue);
+            if (owed || held === null || waiting.some(id => now.indexOf(id) === -1)) {
+                const unrecorded = queue.some(op => op && op.operation === 'CREATE_WORK' &&
+                    op.entity_id === workId && op.status !== 'acknowledged');
+                let read = [];
+                if (!unrecorded) {
+                    read = await Promise.resolve().then(() => readWorkPassages(workId))
+                        .then(result => (result && Array.isArray(result.value) ? result.value : null), () => null);
+                }
+                if (stopped || mine !== run) return;
+                if (read !== null) owed = false;
+                held = read;
+                queue = await queued();
+                if (stopped || mine !== run) return;
+            }
+            waiting = unsettledIds(queue);
+            show(markersOf(effectiveWorkPassages(held || [], queue, workId), assetId));
+        }
+        const stops = [watchPassageSources(function (changed) { if (changed === workId) void refresh(true); })];
+        if (root.prksSync && typeof root.prksSync.subscribe === 'function') {
+            stops.push(root.prksSync.subscribe(function (event) {
+                const relayed = event && event.relayed;
+                void refresh(!!(relayed && relayed.op && relayed.op.entity_type === 'passage'));
+            }));
+        }
+        void refresh(true);
+        return function () {
+            stopped = true;
+            stops.forEach(function (stop) { if (typeof stop === 'function') stop(); });
+        };
+    }
+
     /* A rectangle with its first corner before its second, as the server asks. */
     function cornered(rect) {
         if (!Array.isArray(rect) || rect.length !== 4 || !rect.every(Number.isFinite)) return null;
@@ -315,6 +383,8 @@
         prksReadAssetPages: readAssetPages,
         prksPassageSourceChanged: passageSourceChanged,
         prksWatchPassageSources: watchPassageSources,
+        prksPassageMarkersOf: markersOf,
+        prksWatchPassageMarkers: watchPassageMarkers,
         prksPassageCaptureFromSelection: captureFromSelection,
         prksPassageRectsOfAnnotation: rectsOfAnnotation,
         prksCreatePassageDurably: createPassageDurably,

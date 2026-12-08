@@ -196,11 +196,11 @@
       "runtime_files": [
         {
           "path": "/vendor/prks-pdf-viewer/prks-pdf-viewer.js",
-          "sha256": "eddb89841e9d938f61631cdcc2a2f9a869c37d03a7de33b519498a9967719356"
+          "sha256": "a48639cc94ab925bfdbf7a675689a26434342dab0a3be2f91f96fec2db83e592"
         },
         {
           "path": "/vendor/prks-pdf-viewer/prks-pdf-viewer.css",
-          "sha256": "626b90f86065706e01ee3731a23cbb352cd0168f539d3327bb58329cc53bdbff"
+          "sha256": "412bcfd3b75ad6c92874a0f694dd083da60a15f85f1ac68e00e6645e298ab0d1"
         },
         {
           "path": "/vendor/prks-pdf-viewer/pdfium.wasm",

@@ -8,7 +8,7 @@ const rootDir = path.resolve(__dirname, '../..');
 const modulePath = path.join(rootDir, 'tools/pdf-viewer/src/passage-selection.ts');
 
 const runner = `
-import { passageSelection, textSlicesUnder } from ${JSON.stringify(modulePath)};
+import { markerBoxes, passageSelection, textSlicesUnder } from ${JSON.stringify(modulePath)};
 const rows = [];
 const check = (name, got, want) => rows.push({ name, got, want });
 const rect = (x, y, width, height) => ({ origin: { x, y }, size: { width, height } });
@@ -50,6 +50,21 @@ check('a character under two rectangles is read once',
 check('a rectangle over no text gives no slice', textSlicesUnder(4, geometry, [[200, 200, 300, 300]]), []);
 check('a rectangle that is not four numbers is left out', textSlicesUnder(4, geometry, [[1, 2, 3], null]), []);
 check('a page without geometry gives no slice', textSlicesUnder(4, null, [[0, 0, 500, 500]]), []);
+
+const markers = [
+    { id: 'PS-1', pageIndex: 2, rects: [[50, 100, 150, 120], [50, 120, 90, 140]] },
+    { id: 'PS-2', pageIndex: 3, rects: [[0, 0, 10, 10]] },
+    { id: 'PS-3', pageIndex: 2, rects: [[1, 2, 3], [450, 780, 700, 900]] },
+];
+check('the marks of a page are its rectangles as parts of the page',
+    markerBoxes(markers, 2, { width: 500, height: 800 }).slice(0, 2),
+    [{ id: 'PS-1', left: 10, top: 12.5, width: 20, height: 2.5 }, { id: 'PS-1', left: 10, top: 15, width: 8, height: 2.5 }]);
+check('a mark ends at the edge of the page and a rectangle that is not four numbers is left out',
+    markerBoxes(markers, 2, { width: 500, height: 800 }).slice(2),
+    [{ id: 'PS-3', left: 90, top: 97.5, width: 10, height: 2.5 }]);
+check('a page without a size or without marks shows none',
+    [markerBoxes(markers, 2, null), markerBoxes(markers, 0, { width: 500, height: 800 }), markerBoxes(null, 2, { width: 500, height: 800 })],
+    [[], [], []]);
 
 console.log(JSON.stringify(rows));
 `;

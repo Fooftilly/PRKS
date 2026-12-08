@@ -223,6 +223,21 @@ async function aSelectionBecomesACapture() {
     assert.deepEqual(op.local_context, { work_id: WORK, page_label_start: "ii", page_label_end: "1" });
 }
 
+async function thePassagesOfTheShownFileAreItsMarks() {
+    const row = (id, extra) => Object.assign({
+        id: id, asset_id: ASSET, source_state: "current",
+        geometry: [{ page_index: 1, rects: [[1, 2, 3, 4]] }, { page_index: 2, rects: [[5, 6, 7, 8], [9, 10, 11, 12]] }],
+    }, extra || {});
+    const marks = globalThis.prksPassageMarkersOf(
+        [row("PS-1"), row("PS-2", { asset_id: "AS-other" }), row("PS-3", { source_state: "replaced" }),
+            row("PS-4", { geometry: null }), null], ASSET);
+    assert.deepEqual(marks, [
+        { id: "PS-1", pageIndex: 1, rects: [[1, 2, 3, 4]] },
+        { id: "PS-1", pageIndex: 2, rects: [[5, 6, 7, 8], [9, 10, 11, 12]] },
+    ]);
+    assert.deepEqual(globalThis.prksPassageMarkersOf(null, ASSET), []);
+}
+
 async function aMarkupAnnotationBecomesACaptureThatNamesIt() {
     const box = (x, y, width, height) => ({ origin: { x, y }, size: { width, height } });
     const raw = { id: "ann-1", pageIndex: 2, rect: box(10, 20, 100, 24), segmentRects: [box(10, 20, 100, 12), box(10, 32, 40, 12)] };
@@ -639,7 +654,7 @@ async function aWorkThatGoesTakesItsCachedPassages() {
         aCaptureIsOneOperationWithEveryKey, aCaptureTheServerWouldRefuseIsNotQueued,
         aCaptureIsSentAtTheServersPrecision, aRefusedCaptureEndsWhatWaitsOnIt, aCaptureWaitsForWhatItNames,
         aDeletionIsSentAfterARefusedTitle,
-        aSelectionBecomesACapture, aMarkupAnnotationBecomesACaptureThatNamesIt, aSelectionWithoutTextOrPlaceIsNoCapture, theDocumentOfAFileIsReadThroughTheCache,
+        aSelectionBecomesACapture, thePassagesOfTheShownFileAreItsMarks, aMarkupAnnotationBecomesACaptureThatNamesIt, aSelectionWithoutTextOrPlaceIsNoCapture, theDocumentOfAFileIsReadThroughTheCache,
         aChangedSourceDropsWhatWasReadAndTellsTheLists,
         aTitleIsOneFieldOnTheRevision, aTitleSavedAgainKeepsTheOldestRevisionAnyEditorRead,
         aTitleOfAWaitingCaptureFollowsIt, aTitleSavedOnAnOlderRevisionIsKeptForADecision,

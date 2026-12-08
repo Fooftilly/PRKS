@@ -71,3 +71,48 @@ export function textSlicesUnder(
     }
     return slices;
 }
+
+/** A Passage on one page, for the reader to mark. Each rectangle is two corners in the space annotations use. */
+export interface PrksPassageMarker {
+    id: string;
+    pageIndex: number;
+    rects: readonly unknown[];
+}
+
+export interface PrksPassageMarkerBox {
+    id: string;
+    /** Parts of the page, in percent. */
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+}
+
+/** The marks of one page as parts of the page, so they follow the zoom. */
+export function markerBoxes(
+    markers: readonly PrksPassageMarker[] | null | undefined,
+    pageIndex: number,
+    size: { width: number; height: number } | null | undefined,
+): PrksPassageMarkerBox[] {
+    if (!markers || !size || !(size.width > 0) || !(size.height > 0)) return [];
+    const boxes: PrksPassageMarkerBox[] = [];
+    for (const marker of markers) {
+        if (!marker || marker.pageIndex !== pageIndex || !Array.isArray(marker.rects)) continue;
+        for (const rect of marker.rects) {
+            if (!Array.isArray(rect) || rect.length !== 4 || !rect.every(Number.isFinite)) continue;
+            const x0 = Math.max(0, Math.min(rect[0], rect[2]));
+            const y0 = Math.max(0, Math.min(rect[1], rect[3]));
+            const x1 = Math.min(size.width, Math.max(rect[0], rect[2]));
+            const y1 = Math.min(size.height, Math.max(rect[1], rect[3]));
+            if (x1 <= x0 || y1 <= y0) continue;
+            boxes.push({
+                id: marker.id,
+                left: (x0 / size.width) * 100,
+                top: (y0 / size.height) * 100,
+                width: ((x1 - x0) / size.width) * 100,
+                height: ((y1 - y0) / size.height) * 100,
+            });
+        }
+    }
+    return boxes;
+}

@@ -1,3 +1,4 @@
+import type { PrksPassageMarker } from './passage-selection';
 import type {
     MarkupTool,
     PrksAnnotation,
@@ -79,6 +80,8 @@ export class ViewerController {
     private drawerChrome: { setOpen: (open: boolean) => void } = { setOpen: () => {} };
     private pageLabels: unknown = null;
     private pageLabelChrome: (labels: unknown) => void = () => {};
+    private passageMarkers: readonly PrksPassageMarker[] = [];
+    private passageMarkerChrome: (markers: readonly PrksPassageMarker[]) => void = () => {};
     /**
      * Synchronous user-mutation gate. Updated immediately by setMutationEnabled
      * — do not rely only on React mode rerender for create/update/delete.
@@ -150,6 +153,19 @@ export class ViewerController {
     setPageLabels(labels: unknown) {
         this.pageLabels = labels;
         this.pageLabelChrome(labels);
+    }
+
+    bindPassageMarkerChrome(show: (markers: readonly PrksPassageMarker[]) => void) {
+        this.passageMarkerChrome = show;
+        show(this.passageMarkers);
+        return () => {
+            if (this.passageMarkerChrome === show) this.passageMarkerChrome = () => {};
+        };
+    }
+
+    setPassageMarkers(markers: readonly PrksPassageMarker[] | null) {
+        this.passageMarkers = Array.isArray(markers) ? markers : [];
+        this.passageMarkerChrome(this.passageMarkers);
     }
 
     bindInitialPageRestore(cancel: () => void) {
@@ -332,6 +348,10 @@ export class ViewerController {
             setPageLabels: (labels) => {
                 if (this.destroyed) return;
                 this.setPageLabels(labels);
+            },
+            setPassageMarkers: (markers) => {
+                if (this.destroyed) return;
+                this.setPassageMarkers(markers);
             },
         };
     }

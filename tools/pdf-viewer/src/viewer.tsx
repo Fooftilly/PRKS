@@ -27,6 +27,7 @@ import { PdfSearchBar } from './search-bar';
 import { Toolbar } from './toolbar';
 import { NARROW_VIEWER_PX, OutlinePanel } from './outline-panel';
 import { PageLabelsContext, useControllerPageLabels } from './page-labels-context';
+import { PassageMarkersContext, useControllerPassageMarkers } from './passage-markers-context';
 import { WheelZoom } from './gestures';
 import type {
     PrksAnnotation,
@@ -461,6 +462,7 @@ function ViewerTree({
     const outlineButtonRef = useRef<HTMLButtonElement | null>(null);
     const outlinePanelId = useId();
     const pageLabels = useControllerPageLabels(controller);
+    const passageMarkers = useControllerPassageMarkers(controller);
 
     useEffect(() => {
         // In a narrow viewer the outline and the find bar would overlap, so one closes the other.
@@ -503,6 +505,7 @@ function ViewerTree({
 
     return (
         <PageLabelsContext.Provider value={pageLabels}>
+        <PassageMarkersContext.Provider value={passageMarkers}>
         <EmbedPDF engine={engine} plugins={plugins}>
             {({ activeDocumentId }) => (
                 <>
@@ -618,6 +621,7 @@ function ViewerTree({
                 </>
             )}
         </EmbedPDF>
+        </PassageMarkersContext.Provider>
         </PageLabelsContext.Provider>
     );
 }

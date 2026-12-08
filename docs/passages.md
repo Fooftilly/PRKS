@@ -181,6 +181,13 @@ Work. Delete asks first.
 The capture, the title and the deletion are the three sync operations, so
 they work without a connection and stay after a reload.
 
+The reader marks each Passage of the file it shows: a line under the captured
+rectangles, also for a capture that waits for the server. The marks take no
+pointer input, so selection and annotations work as before. The host gives
+them to the viewer (`setPassageMarkers`) from `prksWatchPassageMarkers`,
+which reads the Work's list once and again when the server answered a
+Passage operation or a file changed.
+
 **Capture again** on a Passage of the file that the reader shows starts a
 correction. The reader holds the Passage's id
 (`prksSetPdfPassageCorrection`), and the next capture on that file carries it

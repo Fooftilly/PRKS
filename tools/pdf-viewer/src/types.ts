@@ -2,9 +2,9 @@ export type ViewerMode = 'work' | 'preview';
 export type InteractionMode = 'pointer' | 'pan';
 export type MarkupTool = 'highlight' | 'underline';
 
-import type { PrksPassageSelection } from './passage-selection';
+import type { PrksPassageMarker, PrksPassageSelection } from './passage-selection';
 
-export type { PrksPassageSelection };
+export type { PrksPassageMarker, PrksPassageSelection };
 
 export type ViewerSrc = string | Blob | ArrayBuffer;
 
@@ -134,6 +134,8 @@ export interface PrksPdfViewerHandle {
      * PDF positions; labels change only what the reader sees and can type.
      */
     setPageLabels(labels: readonly string[] | null): void;
+    /** The Passages of the file to mark on its pages. The marks take no pointer input. */
+    setPassageMarkers(markers: readonly PrksPassageMarker[] | null): void;
 }
 
 export interface PrksPdfSearchDriver {

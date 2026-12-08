@@ -661,3 +661,10 @@
 :root[data-theme='dark'] .prks-pdf-page {
     background: #1f2937;
 }
+
+.prks-pdf-passage-marker {
+    position: absolute;
+    pointer-events: none;
+    border-bottom: 2px solid var(--accent, #4f46e5);
+    background: color-mix(in srgb, var(--accent, #4f46e5) 8%, transparent);
+}

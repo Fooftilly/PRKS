@@ -2456,6 +2456,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             window.prksPassageSourceChanged(String(work.id), prksPdfAssetId(newPath));
         }
         prksReadPdfPassageSource(newPath, runtime);
+        prksWatchPdfPassageMarkers(runtime, newPath);
         runtime.viewerFilePath = managedPdfApiPath(newPath) || String(newPath || '');
         runtime.viewerStoredExport = null;
         runtime._cowRemountPendingPath = '';
@@ -4280,6 +4281,19 @@ function prksPdfAssetId(filePath) {
  * later upload. `sameBytes` keeps what the viewer already proved: the server
  * stored this viewer's own export, so only the cached answer is out of date.
  */
+/** Marks the Work's Passages on the file that the viewer shows. */
+function prksWatchPdfPassageMarkers(runtime, filePath) {
+    if (typeof runtime._stopPassageMarkers === 'function') runtime._stopPassageMarkers();
+    runtime._stopPassageMarkers = null;
+    const viewer = runtime.viewer;
+    const assetId = prksPdfAssetId(filePath);
+    if (!assetId || !viewer || typeof viewer.setPassageMarkers !== 'function') return;
+    if (typeof window.prksWatchPassageMarkers !== 'function') return;
+    runtime._stopPassageMarkers = window.prksWatchPassageMarkers(String(runtime.workId), assetId, function (marks) {
+        if (!runtime._destroyed && runtime.viewer === viewer) viewer.setPassageMarkers(marks);
+    });
+}
+
 function prksReadPdfPassageSource(filePath, runtime, sameBytes) {
     const viewer = runtime.viewer;
     const assetId = prksPdfAssetId(filePath);
@@ -4476,6 +4490,7 @@ async function prksMountPdfViewer(ctx, work, runtime, targetNode, initialPage, m
     prksShowPdfPageLabels(runtime);
     prksWatchPdfPageLabels(ctx, work, runtime);
     prksReadPdfPassageSource(work.file_path, runtime);
+    prksWatchPdfPassageMarkers(runtime, work.file_path);
     if (
         runtime.annotationDrawer &&
         runtime.annotationDrawer.open &&

@@ -116,6 +116,39 @@ class PassageViewerTests(unittest.TestCase):
         self.settled(page)
         self.assertEqual(page.evaluate(_SERVER_ROWS, work_id), [])
 
+    def test_the_reader_marks_a_passage_where_it_was_captured_until_it_is_deleted(self):
+        server, page, _context = self.start()
+        self.capture(page)
+        mark = page.locator('[data-prks-role="pdf-viewer"] .prks-pdf-passage-marker').first
+        mark.wait_for()
+        self.settled(page)
+        stored = page.evaluate(_SERVER_ROWS, server.ids["work_a"])
+        self.assertEqual(mark.get_attribute("data-prks-passage-id"), stored[0]["id"])
+
+        page.reload(wait_until="domcontentloaded")
+        _wait_pdf_viewer(page)
+        _open_details_drawer_if_tiled(page)
+        mark = page.locator('[data-prks-role="pdf-viewer"] .prks-pdf-passage-marker').first
+        mark.wait_for()
+        # The reader can still scroll to its last position: compare parts of the page, not the screen.
+        band = _pdf_selection_geometry(page)["band"]
+        part = mark.evaluate("""mark => {
+            const box = mark.getBoundingClientRect();
+            const page = mark.parentElement.getBoundingClientRect();
+            return { x0: (box.left - page.left) / page.width, x1: (box.right - page.left) / page.width,
+                y0: (box.top - page.top) / page.height, y1: (box.bottom - page.top) / page.height };
+        }""")
+        self.assertLessEqual(part["y0"], band["fy"])
+        self.assertGreaterEqual(part["y1"], band["fy"])
+        self.assertLess(part["x0"], band["fx1"])
+        self.assertGreater(part["x1"], band["fx0"])
+
+        row = page.locator(_ROW)
+        row.get_by_role("button", name="Delete the Passage").click()
+        page.locator("#prks-modal-confirm-ok", has_text="Delete Passage").click()
+        row.wait_for(state="detached")
+        mark.wait_for(state="detached")
+
     def test_a_capture_is_refused_when_the_file_changed_after_the_reader_loaded_it(self):
         # Another upload lands between the reader's bytes and its read of the document:
         # the answer then describes bytes that the reader does not show.
