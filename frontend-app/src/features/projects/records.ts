@@ -554,6 +554,8 @@ export async function moveLinksToCorrection(
   })
 }
 
+const REMOVALS = new Set(['DELETE_PROJECT', 'DELETE_PROJECT_QUESTION', 'DELETE_PROJECT_LINK'])
+
 /**
  * How many Projects lose a link when the record is deleted, counting the
  * links this device still sends. Null when only a cached copy answered.
@@ -575,13 +577,26 @@ export async function countLinkingProjects(targetType: LinkTargetType, targetId:
   const pending = operations.value
   const projects = new Set(effectiveProjectReferences(rows ?? [], targetType, targetId, pending).map((row) => row.project_id))
   // A waiting link to a Project this device has not read is not a reference yet, but it goes too.
-  for (const op of pending) {
-    const payload = op.payload as { project_id?: unknown; target?: { type?: unknown; id?: unknown } } | null
-    if (op.operation === 'CREATE_PROJECT_LINK' && payload?.target?.type === targetType &&
-        payload.target.id === targetId && typeof payload.project_id === 'string') projects.add(payload.project_id)
-    const moved = op.payload as { project_id?: unknown; passage_id?: unknown } | null
-    if (op.operation === 'MOVE_PROJECT_LINK' && targetType === 'passage' && moved?.passage_id === targetId &&
-        typeof moved.project_id === 'string') projects.add(moved.project_id)
+  const waiting = pending.filter((op) => op.status !== 'conflict' && op.status !== 'acknowledged')
+  const removed = new Set(waiting.filter((op) => REMOVALS.has(op.operation)).map((op) => op.entity_id))
+  const movedAway = new Set(waiting.filter((op) => op.operation === 'MOVE_PROJECT_LINK' &&
+    (op.payload as { passage_id?: unknown } | null)?.passage_id !== targetId).map((op) => op.entity_id))
+  for (const op of waiting) {
+    const payload = op.payload as {
+      project_id?: unknown; question_id?: unknown; passage_id?: unknown; target?: { type?: unknown; id?: unknown }
+    } | null
+    if (typeof payload?.project_id !== 'string') continue
+    const kept = (op as { stored_link_id?: unknown }).stored_link_id
+    let questionId = payload.question_id
+    if (op.operation === 'CREATE_PROJECT_LINK') {
+      if (payload.target?.type !== targetType || payload.target.id !== targetId) continue
+      if ([op.entity_id, kept].some((id) => typeof id === 'string' && movedAway.has(id))) continue
+    } else if (op.operation === 'MOVE_PROJECT_LINK') {
+      if (targetType !== 'passage' || payload.passage_id !== targetId) continue
+      questionId = (op.local_context?.reference as { question_id?: unknown } | undefined)?.question_id
+    } else continue
+    if ([payload.project_id, questionId, op.entity_id, kept].some((id) => typeof id === 'string' && removed.has(id))) continue
+    projects.add(payload.project_id)
   }
   return projects.size
 }
