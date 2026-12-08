@@ -337,8 +337,8 @@ FEATURES = {
         ),
     },
     "projects": {
-        "description": "Research Projects index/detail Vue surface (connection-required)",
-        "selectors": ("tests.e2e.test_projects_route_surface",),
+        "description": "Research Projects index/detail Vue surface + durable offline queue",
+        "selectors": ("tests.e2e.test_projects_route_surface", "tests.e2e.test_projects_offline"),
     },
     "publishers": {
         "description": "Publishers vocabulary Vue route surface",
@@ -755,6 +755,7 @@ AFFECTED_RULES = (
             "backend/domain/projects/**",
             "frontend-app/src/api/projects.ts",
             "frontend-app/src/features/projects/**",
+            "frontend/js/project-state.js",
         ),
         "exclude_paths": (
             "frontend-app/**/*.stories.ts",

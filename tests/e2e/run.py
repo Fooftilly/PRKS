@@ -139,6 +139,7 @@ DEFAULT_E2E_MODULES = (
     "tests.e2e.test_concepts_route_surface",
     "tests.e2e.test_positions_route_surface",
     "tests.e2e.test_projects_route_surface",
+    "tests.e2e.test_projects_offline",
     "tests.e2e.test_arguments_route_surface",
     "tests.e2e.test_folder_library_route_surface",
     "tests.e2e.test_local_store_durability",

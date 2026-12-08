@@ -82,12 +82,18 @@ async function settled(read: (() => Promise<unknown>) | undefined): Promise<unkn
   }
 }
 
+/** The rows of a classic read that answers from the server, or from this device when it cannot reach it. */
+function held(read: unknown): (() => Promise<unknown>) | undefined {
+  if (typeof read !== 'function') return undefined
+  return async () => ((await (read as () => Promise<{ value?: unknown } | null>)())?.value ?? [])
+}
+
 /** The classic catalogs the picker lists. A catalog that fails to load lists nothing. */
 export async function loadPickerCatalogs(): Promise<PickerCatalogs> {
   const w = window
   const [works, persons, concepts, positions, args] = await Promise.all([
-    settled(w.fetchWorks ? () => w.fetchWorks!() : undefined),
-    settled(w.fetchPersons ? () => w.fetchPersons!() : undefined),
+    settled(held(w.prksOfflineWorksBrowseFetch)),
+    settled(held(w.prksOfflinePeopleFetch)),
     settled(typeof w.fetchConcepts === 'function' ? (w.fetchConcepts as () => Promise<unknown>) : undefined),
     settled(w.fetchPositions ? () => w.fetchPositions!() : undefined),
     settled(w.fetchArguments ? () => w.fetchArguments!() : undefined),
@@ -96,7 +102,10 @@ export async function loadPickerCatalogs(): Promise<PickerCatalogs> {
 }
 
 /** Opens the shared research picker; resolves with the pick, or null on close. */
-export function pickRecord(title: string, items: readonly PickerItem[]): Promise<{ type: LinkTargetType; id: string } | null> {
+export function pickRecord(
+  title: string,
+  items: readonly PickerItem[],
+): Promise<{ type: LinkTargetType; id: string; label: string } | null> {
   const open = window.prksOpenResearchPicker
   if (typeof open !== 'function') return Promise.resolve(null)
   return new Promise((resolve) => {
@@ -105,7 +114,7 @@ export function pickRecord(title: string, items: readonly PickerItem[]): Promise
       items: () => [...items],
       onPick: (id, pickType) => {
         const chosen = items.find((entry) => entry.id === id && (!pickType || entry.pickType === pickType))
-        resolve(chosen ? { type: chosen.pickType, id: chosen.id } : null)
+        resolve(chosen ? { type: chosen.pickType, id: chosen.id, label: chosen.label } : null)
       },
       onClose: () => resolve(null),
     })

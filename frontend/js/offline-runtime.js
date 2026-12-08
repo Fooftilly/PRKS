@@ -58,6 +58,8 @@
     const DOMAIN_CONCEPTS = 'concepts';
     const CONCEPTS_LIST_KEY = 'concepts:index';
     const DOMAIN_POSITIONS = 'positions';
+    const DOMAIN_PROJECT_REFERENCES = 'project-references';
+    const DOMAIN_PROJECTS = 'projects';
     const POSITIONS_LIST_KEY = 'positions:index';
     const DOMAIN_ARGUMENTS = 'arguments';
     const ARGUMENTS_LIST_KEY = 'arguments:index';
@@ -2466,6 +2468,8 @@
                 // Before any await, as reconcileMergedWork: nothing either Person
                 // or any Work showed is served until it is dropped and read again.
                 const swept = sweepWorkDomains();
+                markProjectsChanged();
+                markProjectReferencesChanged();
                 [source, target].forEach(function (id) {
                     PERSON_MERGE_KINDS.forEach(function (kind) { fenceEntity(kind, id); });
                 });
@@ -2778,6 +2782,72 @@
                  * one. The snapshots go stale instead. */
                 if (result.changed) markResearchGraphCoreChanged();
                 return true;
+            }
+
+            /** One step of a Research Project acknowledgement on one cached
+             * record. `plan` (project-state.js) orders the acknowledgement
+             * against the record: it is told whether the record was read before
+             * the operation was queued.
+             * @param {string} kind
+             * @param {string} id
+             * @param {PrksSyncOperation} op
+             * @param {(held: unknown, readFirst: boolean) => PrksProjectAckPlan} plan
+             * @returns {Promise<{ ok: boolean, plan: PrksProjectAckPlan }>}
+             */
+            async function planProjectRecord(kind, id, op, plan) {
+                const token = currentEntityGeneration(kind, id) + 1;
+                entityCoherence.set(entityKey(kind, id), token);
+                const snapshot = await requireStore().getEntity(kind, id).catch(function () { return null; });
+                const held = snapshot && snapshot.value ? snapshot.value : null;
+                const order = operationOrderOf(op);
+                const step = plan(held, reconcileCore.readBefore(readOrderOf(snapshot), order));
+                if (step.action === 'drop') return { ok: await dropUnprovenEntity(kind, id), plan: step };
+                if (step.action !== 'write') return { ok: true, plan: step };
+                if (step.value === null) return { ok: await dropStaleEntity(kind, id), plan: step };
+                /* A record made from its creation holds nothing committed after it. */
+                return { ok: await cachePatchedEntity(kind, id, step.value, token, held ? snapshot : { readOrder: order }),
+                    plan: step };
+            }
+
+            /** A Research Project operation the server has applied: the cached
+             * Project and the cached Projects list.
+             * @param {PrksAckBase} result
+             * @param {PrksSyncOperation} op
+             */
+            async function reconcileProjectOperation(result, op) {
+                if (!store || !await store.isAvailable()) return false;
+                const planDetail = root.prksPlanProjectAcknowledgement;
+                const planIndex = root.prksPlanProjectIndexAcknowledgement;
+                const isDetail = root.prksIsProjectDetailShape;
+                if (!root.prksProjectIdOfOperation || !planDetail || !planIndex || !isDetail ||
+                    !root.PRKS_PROJECT_INDEX_KIND || !root.PRKS_PROJECT_INDEX_ID) return false;
+                const projectId = root.prksProjectIdOfOperation(op);
+                if (projectId === null) return true;
+                const detail = await planProjectRecord('project', projectId, op,
+                    (held, readFirst) => planDetail(isDetail(held, projectId) ? held : null, op, result, readFirst));
+                if (!detail.ok) return false;
+                const index = await planProjectRecord(root.PRKS_PROJECT_INDEX_KIND, root.PRKS_PROJECT_INDEX_ID, op,
+                    (held, readFirst) => planIndex(held, op, result, readFirst, detail.plan));
+                if (!index.ok) return false;
+                if ((root.prksProjectReferenceChanges || []).indexOf(op.operation) !== -1) markProjectReferencesChanged();
+                fenceProjectsLinkingInto(projectId, op);
+                return true;
+            }
+
+            /** Other Projects link questions of `projectId`. No scan of the cache
+             * finds a read of one that is on its way, so the whole kind is
+             * fenced; the copy this acknowledgement proved stays. A deletion
+             * also changes link counts in the list.
+             * @param {string} projectId
+             * @param {PrksSyncOperation} op
+             */
+            function fenceProjectsLinkingInto(projectId, op) {
+                if (typeof root.prksChangesLinkedProjectQuestions !== 'function' ||
+                    !root.prksChangesLinkedProjectQuestions(op)) return;
+                const deletes = op.operation === 'DELETE_PROJECT' || op.operation === 'DELETE_PROJECT_QUESTION';
+                markDomainChanged(DOMAIN_PROJECTS, deletes
+                    ? { entityKinds: ['project', String(root.PRKS_PROJECT_INDEX_KIND)] }
+                    : { entityKinds: ['project'], keepEntities: [projectId] });
             }
 
             /** One Position field the server has applied.
@@ -3931,6 +4001,8 @@
                 [source, target].forEach(function (id) {
                     WORK_KINDS.forEach(function (kind) { fenceEntity(kind, id); });
                 });
+                markProjectsChanged();
+                markProjectReferencesChanged();
                 const gone = await reconcileDeletedWork({ work_id: source });
                 if (!store || !await store.isAvailable()) return false;
                 const kept = await dropStaleEntities(WORK_KINDS.map(kind => [kind, target]));
@@ -4908,6 +4980,7 @@
                 const cutoff = cutoffs.every(isSafeInteger) ? Math.max(...cutoffs.map(Number)) : null;
                 /** @type {PrksDomainSpec} */
                 const options3 = { entityKinds: kinds, listKeys, since: cutoff };
+                const keep = Array.isArray(given.keepEntities) ? given.keepEntities : [];
                 const next = setDomainGeneration(key, cutoff);
                 const sweep = SWEEP_PREFIX + (sweepCount += 1);
                 latestSweeps.set(key, sweep);
@@ -4928,7 +5001,7 @@
                         return;
                     }
                     jobs.push(
-                        Promise.resolve(store.deleteEntitiesByKind(kind, sweep, cutoff)).catch(function () {
+                        Promise.resolve(store.deleteEntitiesByKind(kind, sweep, cutoff, keep)).catch(function () {
                             return false;
                         })
                     );
@@ -5006,6 +5079,16 @@
                     entityKinds: ['position'],
                     listKeys: [POSITIONS_LIST_KEY],
                 });
+            }
+
+            /** The cached "In Research Projects" answers: a link change names no record to drop one by. */
+            function markProjectReferencesChanged() {
+                return markDomainChanged(DOMAIN_PROJECT_REFERENCES, { entityKinds: ['project-references'] });
+            }
+
+            /** The cached Projects: each holds the label and kind of every record it links. */
+            function markProjectsChanged() {
+                return markDomainChanged(DOMAIN_PROJECTS, { entityKinds: ['project', 'project-index'] });
             }
 
             /**
@@ -5142,6 +5225,8 @@
                 markPlaylistsChanged,
                 markPlaylistsIndexChanged,
                 markPositionsChanged,
+                markProjectReferencesChanged,
+                markProjectsChanged,
                 markRecentChanged,
                 markRecentlyAddedChanged,
                 markResearchGraphCoreChanged,
@@ -5186,6 +5271,7 @@
                 reconcilePlaylistField,
                 reconcilePlaylistOrder,
                 reconcilePositionField,
+                reconcileProjectOperation,
                 reconcilePrivateNote,
                 reconcileRecentOpen,
                 reconcileWorkField,
@@ -5383,7 +5469,12 @@
                 const args = Array.prototype.slice.call(arguments);
                 if (before) before.apply(null, args);
                 const op = args.find(function (arg) { return arg && typeof arg.op_id === 'string'; });
-                return runAckUnit(function (scope) { return pick(scope).apply(null, args); }, op ? op.op_id : null);
+                const linked = op && typeof root.prksChangesProjectLinkTargets === 'function' &&
+                    root.prksChangesProjectLinkTargets(op);
+                return runAckUnit(function (scope) {
+                    if (linked) scope.markProjectsChanged();
+                    return pick(scope).apply(null, args);
+                }, op ? op.op_id : null);
             }));
         }
 
@@ -5405,6 +5496,8 @@
             markPlaylistsChanged,
             markPlaylistsIndexChanged,
             markPositionsChanged,
+            markProjectReferencesChanged,
+            markProjectsChanged,
             markRecentChanged,
             markRecentlyAddedChanged,
             markResearchGraphCoreChanged,
@@ -5450,6 +5543,7 @@
         const reconcilePlaylistField = inAckUnit(scope => scope.reconcilePlaylistField);
         const reconcilePlaylistOrder = inAckUnit(scope => scope.reconcilePlaylistOrder);
         const reconcilePositionField = inAckUnit(scope => scope.reconcilePositionField);
+        const reconcileProjectOperation = inAckUnit(scope => scope.reconcileProjectOperation);
         const reconcilePrivateNote = inAckUnit(scope => scope.reconcilePrivateNote);
         const reconcileRecentOpen = inAckUnit(scope => scope.reconcileRecentOpen);
         const reconcileWorkField = inAckUnit(scope => scope.reconcileWorkField);
@@ -6146,6 +6240,7 @@
             reconcileDeletedConcept,
             reconcileCreatedPosition,
             reconcilePositionField,
+            reconcileProjectOperation,
             reconcileDeletedPosition,
             reconcileCreatedArgument,
             reconcileArgumentField,
@@ -6192,6 +6287,8 @@
             markDomainChanged: markDomainChanged,
             markConceptsChanged,
             markPositionsChanged,
+            markProjectReferencesChanged,
+            markProjectsChanged,
             markArgumentsChanged,
             markPeopleChanged,
             markPersonGroupsChanged,
@@ -6415,6 +6512,7 @@
         prksOfflineReconcileDeletedConcept: production.reconcileDeletedConcept,
         prksOfflineReconcileCreatedPosition: production.reconcileCreatedPosition,
         prksOfflineReconcilePositionField: production.reconcilePositionField,
+        prksOfflineReconcileProjectOperation: production.reconcileProjectOperation,
         prksOfflineReconcileDeletedPosition: production.reconcileDeletedPosition,
         prksOfflineReconcileCreatedArgument: production.reconcileCreatedArgument,
         prksOfflineReconcileArgumentField: production.reconcileArgumentField,
@@ -6452,6 +6550,8 @@
         prksOfflineIsDomainBlocked: prksOfflineIsDomainBlocked,
         prksOfflineMarkConceptsChanged: production.markConceptsChanged,
         prksOfflineMarkPositionsChanged: production.markPositionsChanged,
+        prksOfflineMarkProjectReferencesChanged: production.markProjectReferencesChanged,
+        prksOfflineMarkProjectsChanged: production.markProjectsChanged,
         prksOfflineMarkArgumentsChanged: production.markArgumentsChanged,
         prksOfflineMarkPeopleChanged: production.markPeopleChanged,
         prksOfflineMarkPersonGroupsChanged: production.markPersonGroupsChanged,
@@ -6469,6 +6569,8 @@
         PRKS_OFFLINE_DOMAIN_CONCEPTS: DOMAIN_CONCEPTS,
         PRKS_OFFLINE_CONCEPTS_LIST_KEY: CONCEPTS_LIST_KEY,
         PRKS_OFFLINE_DOMAIN_POSITIONS: DOMAIN_POSITIONS,
+        PRKS_OFFLINE_DOMAIN_PROJECT_REFERENCES: DOMAIN_PROJECT_REFERENCES,
+        PRKS_OFFLINE_DOMAIN_PROJECTS: DOMAIN_PROJECTS,
         PRKS_OFFLINE_POSITIONS_LIST_KEY: POSITIONS_LIST_KEY,
         PRKS_OFFLINE_DOMAIN_ARGUMENTS: DOMAIN_ARGUMENTS,
         PRKS_OFFLINE_ARGUMENTS_LIST_KEY: ARGUMENTS_LIST_KEY,

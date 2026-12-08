@@ -731,6 +731,18 @@
             ADD_PERSON_GROUP_MEMBER: root.prksPersonGroupMemberSyncHandler,
             REMOVE_PERSON_GROUP_MEMBER: root.prksPersonGroupMemberSyncHandler,
             DELETE_PERSON_GROUP: root.prksPersonGroupDeleteSyncHandler,
+            // Research Projects. A Project, a question and a link are each
+            // one aggregate on one revision; one handler reads every answer.
+            CREATE_PROJECT: root.prksProjectCreateSyncHandler,
+            SET_PROJECT_FIELDS: root.prksProjectSyncHandler,
+            DELETE_PROJECT: root.prksProjectSyncHandler,
+            CREATE_PROJECT_QUESTION: root.prksProjectCreateSyncHandler,
+            SET_PROJECT_QUESTION_FIELDS: root.prksProjectSyncHandler,
+            MOVE_PROJECT_QUESTION: root.prksProjectSyncHandler,
+            DELETE_PROJECT_QUESTION: root.prksProjectSyncHandler,
+            CREATE_PROJECT_LINK: root.prksProjectCreateSyncHandler,
+            SET_PROJECT_LINK_FIELDS: root.prksProjectSyncHandler,
+            DELETE_PROJECT_LINK: root.prksProjectSyncHandler,
         },
         lock: root.navigator.locks ? fn => root.navigator.locks.request('prks-sync', { ifAvailable: true }, lock => lock ? fn() : undefined) : null,
     });

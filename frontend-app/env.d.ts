@@ -404,7 +404,58 @@ interface PrksClassicGlobals {
   prksSync?: {
     subscribe?: (listener: (event?: unknown) => void) => () => void
     store?: { listOperations?: () => Promise<unknown> }
+    /** Tells sync the queue changed. */
+    changed?: () => void
   }
+  /** Published by `project-state.js`: Research Project overlays over the durable queue. */
+  PRKS_PROJECT_INDEX_KIND?: string
+  PRKS_PROJECT_INDEX_ID?: string
+  PRKS_OFFLINE_DOMAIN_PROJECT_REFERENCES?: string
+  PRKS_OFFLINE_DOMAIN_PROJECTS?: string
+  prksChangesProjectLinkTargets?: (op: { operation: string; payload?: unknown }) => boolean
+  prksProjectOperations?: () => Promise<import('./src/features/projects/records').ProjectOperation[]>
+  prksProjectIdOfOperation?: (op: unknown) => string | null
+  /** What an acknowledgement does to a held Project: `keep`, `write` or `drop`, with the copy to show. */
+  prksPlanProjectAcknowledgement?: (
+    held: import('./src/api/projects').ProjectDetail | null,
+    op: unknown,
+    ack: unknown,
+    readFirst: boolean,
+  ) => { action: 'keep' | 'write' | 'drop'; value: import('./src/api/projects').ProjectDetail | null }
+  prksPlanProjectIndexAcknowledgement?: (
+    rows: readonly import('./src/api/projects').ProjectSummary[],
+    op: unknown,
+    ack: unknown,
+    readFirst: boolean,
+    detailPlan: unknown,
+  ) => { action: 'keep' | 'write' | 'drop'; value: import('./src/api/projects').ProjectSummary[] }
+  prksEffectiveProjectDetail?: (
+    detail: import('./src/api/projects').ProjectDetail | null,
+    projectId: string,
+    operations: readonly unknown[],
+  ) => import('./src/api/projects').ProjectDetail | null
+  prksEffectiveProjects?: (
+    rows: readonly import('./src/api/projects').ProjectSummary[],
+    operations: readonly unknown[],
+  ) => import('./src/api/projects').ProjectSummary[]
+  prksEffectiveProjectReferences?: (
+    rows: readonly import('./src/api/projects').ProjectReference[],
+    target: { type: string; id: string },
+    operations: readonly unknown[],
+    known: {
+      get(projectId: string): { title: string; state: string; questions?: readonly unknown[] } | null
+      before?(projectId: string, op: unknown): { questions?: readonly unknown[] } | null
+    },
+  ) => import('./src/api/projects').ProjectReference[]
+  /** Published by `offline-runtime.js`: the server's answer, or the cached copy when PRKS does not answer. */
+  prksOfflineReadEntity?: (
+    kind: string,
+    id: string,
+    path: string,
+    options?: { signal?: AbortSignal; preferCacheWhenOffline?: boolean; validate?: (value: unknown) => unknown; domain?: string },
+  ) => Promise<{ value: unknown; source: 'server' | 'cache' | 'unavailable' }>
+  /** Published by `offline-runtime.js`: removes one cached copy. */
+  prksOfflineInvalidateEntity?: (kind: string, id: string) => Promise<boolean>
   prksRefusedChange?: (op: unknown) => { what: string; why: string }
   prksRefusedRename?: (op: unknown) => boolean
   prksServerRuleRefusal?: (operation: string, payload: Record<string, unknown>) => string | null

@@ -70,12 +70,13 @@ function rebase(): void {
   editor.opened = current
   editor.baseRevision = props.project.revision
 }
-// The refresh after a conflict can reach this prop after Save returns.
+// A copy saved in another place moves the open draft onto it: the next Save names its revision.
 watch(
   () => props.project.revision,
   () => {
-    if (status.value?.kind === 'conflict') rebase()
+    if (editor.baseRevision !== props.project.revision) rebase()
   },
+  { immediate: true },
 )
 
 watch(
@@ -111,7 +112,6 @@ async function save(): Promise<void> {
   } finally {
     busy.value = false
   }
-  if (status.value?.kind === 'conflict') rebase()
   if (!status.value) done()
 }
 </script>

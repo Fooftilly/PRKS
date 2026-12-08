@@ -193,6 +193,18 @@ body must never overwrite a previously good snapshot — doing so turns one bad
 response into a route error *now* plus an unavailable-offline Concept domain
 *later*. A validator that itself throws counts as rejection, never acceptance.
 
+## Research Projects
+
+Research Projects are **local-first**. Projects, questions, open problems and
+links are durable operations -- see *Research Projects (3K)* in
+`docs/local-first-sync.md`. The Vue feature
+(`frontend-app/src/features/projects/`) MUST write only through the store
+writers and MUST NOT call a write route. The entity cache (`project`,
+`project-index`, `project-references`) holds acknowledged values only; pending
+operations are applied for display by `frontend/js/project-state.js`. A
+refused operation is listed on its Project page and is no part of the shown
+Project. Both routes open offline from the cache.
+
 ## Positions
 
 Positions are **local-first**. Creating one, renaming it, editing its

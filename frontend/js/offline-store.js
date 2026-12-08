@@ -602,8 +602,8 @@
                 async function apply(op, clock) {
                     if (op.type === 'sweep') {
                         const prior = await meta.get(kindFenceKey(op.kind));
-                        const scanned = op.sweep || isClock(op.since) ? await scanKind(entities, op.kind) : [];
-                        const kept = scanned.filter(row => readAfter(op.since, row));
+                        const scanned = op.sweep || isClock(op.since) || op.keep.length ? await scanKind(entities, op.kind) : [];
+                        const kept = scanned.filter(row => readAfter(op.since, row) || op.keep.includes(String(row.id)));
                         const rows = op.sweep ? scanned.filter(row => !kept.includes(row)) : [];
                         await sweepKind(entities, op.kind);
                         for (const row of kept) await entities.put(row);
@@ -800,9 +800,10 @@
         /* `since`, when given, is the cache clock the sweep was asked for at:
          * a server read begun after a later commit is newer than the change
          * the sweep stands for, so it is kept. */
-        function sweepOp(kind, sweep, since) {
+        /* `keep` names rows the same unit proved: the sweep leaves them. */
+        function sweepOp(kind, sweep, since, keep) {
             return { type: 'sweep', kind: String(kind), sweep: sweep ? String(sweep) : null,
-                since: isClock(since) ? since : null };
+                since: isClock(since) ? since : null, keep: Array.isArray(keep) ? keep.map(String) : [] };
         }
 
         /** @param {unknown} since @param {any} row */
@@ -902,8 +903,8 @@
          * of that kind begun before the sweep is not written after it.
          * Resolves true only when the sweep committed.
          */
-        function deleteEntitiesByKind(kind, sweep, since) {
-            return commitOne(sweepOp(kind, sweep, since), true);
+        function deleteEntitiesByKind(kind, sweep, since, keep) {
+            return commitOne(sweepOp(kind, sweep, since, keep), true);
         }
 
         /* `readOrder`, `serverRead` and `basis` as for putEntity. */
@@ -1101,7 +1102,7 @@
                     return buffer(entityName(kind, id), entityDelete(kind, id, sweep), null);
                 },
 
-                deleteEntitiesByKind(kind, sweep, since) {
+                deleteEntitiesByKind(kind, sweep, since, keep) {
                     open();
                     const wanted = String(kind);
                     swept.add(wanted);
@@ -1110,7 +1111,7 @@
                             written.delete(entry);
                         }
                     });
-                    ops.push(sweepOp(wanted, sweep, since));
+                    ops.push(sweepOp(wanted, sweep, since, keep));
                     return Promise.resolve(true);
                 },
 
