@@ -49,7 +49,7 @@ Measured with a harness that ran master's scripts and the new ones against one f
 
 How:
 
-- Freshness lists the open pull requests with each head's last verdict in one GraphQL query, reads master's tip once at the start and once after the sweep (a head skipped as unchanged is judged again when master moved meanwhile, and is an error when master keeps moving), and lists and reads pull request files with git (GitHub serves every pull request head by SHA, fork heads included). The API stays the fallback when git cannot answer or the query answer is incomplete.
+- Freshness lists the open pull requests with each head's last verdict in one GraphQL query, reads master's tip once at the start and once after the sweep (a head skipped as unchanged is judged again when master moved meanwhile, and is an error when master keeps moving; a rate limit stops the run before any further write and names the heads left for the next run), and lists and reads pull request files with git (GitHub serves every pull request head by SHA, fork heads included). The API stays the fallback when git cannot answer or the query answer is incomplete.
 - The resume lists every workflow's runs of a head in one request, reads the threads before any job list, and the sweep starts from one list of failed runs instead of a run list per open pull request.
 - The bot comment job classifies a new comment from its event first; only a possible match reads the live comment. An edit has its own event.
 - Master CI reads its waiting runs from one run list per poll, and does not poll a spent quota before it resets. It waits at most 15 minutes in total for resets. A later reset stops the night as failed: the runs go on, and the next night reads them.

@@ -381,41 +381,79 @@ class CheckTests(GitRepoCase):
         fresh.check(client, self.repo, None, "")
         self.assertEqual([body["state"] for _, body in client.statuses], ["error", "success"])
 
-    def test_master_moving_during_the_sweep_rejudges_heads_skipped_as_unchanged(self):
-        prs = {7: self._pr(self.t1), 8: self._pr(self.t1, 8)}
-        files = {7: [{"filename": "backend/jobs/worker.py"}], 8: [{"filename": "backend/api/folders.py"}]}
+    def _green(self, prs: dict[int, dict[str, Any]], files: dict[int, list[dict[str, Any]]]) -> FakeClient:
+        """A client whose pull requests already carry a verdict on master's tip t1."""
+        # Commits made later in the test change master, not the classifier revision.
+        self.repo.revision = lambda: self.t1  # type: ignore[method-assign]
         client = FakeClient([self.t1], prs, files, {"backend/api/folders.py": "import json\n"})
         fresh.check(client, self.repo, None, "")
-        self.assertEqual([body["state"] for _, body in client.statuses], ["success", "success"])
+        self.assertEqual({body["state"] for _, body in client.statuses}, {"success"})
+        return client
+
+    def test_master_moving_during_the_sweep_rejudges_heads_skipped_as_unchanged(self):
+        client = self._green({7: self._pr(self.t1), 8: self._pr(self.t1, 8)},
+                             {7: [{"filename": "backend/jobs/worker.py"}],
+                              8: [{"filename": "backend/api/folders.py"}]})
         self._write("backend/jobs/worker.py", "y = 2\n")
         t2 = self._commit()
-        client.statuses.clear()
-        # The sweep reads t1 and skips both; master then moves to t2.
+        before = len(client.statuses)
+        # The sweep reads t1 and skips both heads; master then moves to t2.
         client.tips = [self.t1, t2]
         fresh.check(client, self.repo, None, "")
-        self.assertEqual([(path[-1], body["state"]) for path, body in client.statuses],
-                         [("7", "failure"), ("8", "success")])
-        self.assertIn(f"..{t2[:7]}/", client.statuses[0][1]["description"])
+        written = client.statuses[before:]
+        self.assertEqual([(path[-1], body["state"]) for path, body in written], [("7", "failure"), ("8", "success")])
+        self.assertIn(f"..{t2[:7]}/", written[0][1]["description"])
 
     def test_a_skipped_head_that_master_never_confirms_is_an_error(self):
-        client = FakeClient([self.t1], {7: self._pr(self.t1)}, {7: []})
-        fresh.check(client, self.repo, None, "")
-        client.statuses.clear()
+        client = self._green({7: self._pr(self.t1)}, {7: []})
+        before = len(client.statuses)
         client.tips = [self.t1, "a" * 40]
         with mock.patch.object(fresh, "SWEEPS", 1):
             fresh.check(client, self.repo, None, "")
-        self.assertEqual([body["state"] for _, body in client.statuses], ["error"])
+        self.assertEqual([body["state"] for _, body in client.statuses[before:]], ["error"])
 
     def test_a_failed_tip_read_after_the_sweep_fails_closed(self):
-        client = FakeClient([self.t1], {7: self._pr(self.t1)}, {7: []})
-        fresh.check(client, self.repo, None, "")
-        client.statuses.clear()
-        client.tips = [self.t1]
-        original = fresh.master_tip
-        reads = iter([original, lambda c: (_ for _ in ()).throw(RuntimeError("tip"))])
+        client = self._green({7: self._pr(self.t1)}, {7: []})
+        before = len(client.statuses)
+        client.tip_fails = 0
+        reads = iter([fresh.master_tip, lambda c: (_ for _ in ()).throw(RuntimeError("tip"))])
         with mock.patch.object(fresh, "master_tip", lambda c: next(reads)(c)):
             fresh.check(client, self.repo, None, "")
-        self.assertEqual([body["state"] for _, body in client.statuses], ["error"])
+        self.assertEqual([body["state"] for _, body in client.statuses[before:]], ["error"])
+
+    def test_a_rate_limit_stops_the_check_before_any_further_request(self):
+        client = self._green({7: self._pr(self.t1), 8: self._pr(self.t1, 8)}, {7: [], 8: []})
+        before = len(client.paths)
+        limit = github_api.RateLimited(403, "GET", "branches/master", kind="primary-rate-limit", retry_at=1.0)
+        reads = iter([fresh.master_tip])
+
+        def tip(c: Any) -> str:
+            reader = next(reads, None)
+            if reader is None:
+                raise limit
+            return reader(c)
+
+        with mock.patch.object(fresh, "master_tip", tip), self.assertRaises(github_api.RateLimited):
+            fresh.check(client, self.repo, None, "")
+        # The sweep's tip read and two status reads; nothing after the limit.
+        self.assertFalse([path for path in client.paths[before:] if path.startswith("statuses/")])
+
+    def test_a_rate_limited_status_write_stops_the_check(self):
+        prs = {7: self._pr(self.t1), 8: self._pr(self.t1, 8)}
+        client = FakeClient([self.t1], prs, {7: [], 8: []})
+        original = client.request
+        writes: list[str] = []
+
+        def request(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+            if method == "POST":
+                writes.append(path)
+                raise github_api.RateLimited(403, method, path, kind="secondary-rate-limit", retry_at=1.0)
+            return original(method, path, body)
+
+        client.request = request  # type: ignore[method-assign]
+        with self.assertRaises(github_api.RateLimited):
+            fresh.check(client, self.repo, None, "")
+        self.assertEqual(writes, ["statuses/" + "f" * 39 + "7"])
 
     def test_the_tested_merge_is_the_baseline(self):
         head, merge = self._merge(self.t0, "backend/api/folders.py")
