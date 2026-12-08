@@ -229,6 +229,23 @@ class SpawnIdentityTests(unittest.TestCase):
         self.assertEqual(client.exit_code(1), 0)
         self.assertIsNone(client.exit_code(2))
 
+    def test_the_reader_publishes_closure_when_an_abandon_write_fails(self):
+        client = server_zygote.ZygoteClient.__new__(server_zygote.ZygoteClient)
+        client._changed = threading.Condition()
+        client._send_lock = threading.Lock()
+        client._spawned = {}
+        client._abandoned = {1}
+        client._exits = {}
+        client._closed = False
+        stdin = mock.Mock()
+        stdin.write.side_effect = BrokenPipeError()
+        stdout = io.StringIO(json.dumps({"pid": 50, "id": 1}) + "\n" + json.dumps({"pid": 51, "id": 2}) + "\n")
+        client._proc = mock.Mock(stdin=stdin, stdout=stdout)
+        client._read()
+        self.assertTrue(client.closed)
+        self.assertEqual(client._spawned, {2: 51})
+        self.assertIsNone(client.wait_exit(2, timeout=5))
+
     def test_a_settled_process_keeps_its_own_exit_code(self):
         client = mock.Mock(closed=False)
         client.exit_code.return_value = 3

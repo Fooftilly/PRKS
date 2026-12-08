@@ -287,21 +287,26 @@ class ZygoteClient:
     def _read(self) -> None:
         stream: IO[str] | None = self._proc.stdout
         assert stream is not None
-        for line in stream:
-            message = json.loads(line)
-            with self._changed:
-                if "pid" in message:
-                    spawn_id = int(message["id"])
-                    if spawn_id in self._abandoned:
-                        self.send({"abandon": spawn_id})
+        try:
+            for line in stream:
+                message = json.loads(line)
+                with self._changed:
+                    if "pid" in message:
+                        spawn_id = int(message["id"])
+                        if spawn_id in self._abandoned:
+                            try:
+                                self.send({"abandon": spawn_id})
+                            except OSError:
+                                pass  # The zygote is gone; its exit terminated that child.
+                        else:
+                            self._spawned[spawn_id] = int(message["pid"])
                     else:
-                        self._spawned[spawn_id] = int(message["pid"])
-                else:
-                    self._exits[int(message["exit"])] = int(message["code"])
+                        self._exits[int(message["exit"])] = int(message["code"])
+                    self._changed.notify_all()
+        finally:
+            with self._changed:
+                self._closed = True
                 self._changed.notify_all()
-        with self._changed:
-            self._closed = True
-            self._changed.notify_all()
 
     @property
     def closed(self) -> bool:
