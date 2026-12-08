@@ -4313,7 +4313,7 @@ function prksSavePdfPassage(workId, runtime, selection, annotationId) {
         return;
     }
     window.prksCreatePassageDurably(capture).catch(function (err) {
-        refuse((err && err.message) || '');
+        refuse(prksI18n.t(window.prksPassageRefusalKey(err, 'passages.capture.refused')));
     });
 }
 
@@ -4359,14 +4359,25 @@ window.savePdfAnnotationAsPassage = async function (ctx, captured) {
     prksSavePdfPassage(pdf.workId, pdf, { text: text, pages: [{ pageIndex: pageIndex, rects: rects }] }, ticket.annId);
 };
 
-/** Shows a page of one file of the Work in the pane that owns it. False when that pane does not show the file. */
-window.prksShowWorkPdfPage = function (tabId, generation, workId, assetId, pageIndex) {
+/**
+ * Shows a page of one file of the Work in the pane that owns it. `source`
+ * names the document of the Passage: `source_sha256` of a recorded Passage,
+ * `base_document_version` of a capture that waits. False when that pane does
+ * not show that document: a replacement keeps the Asset and changes the pages.
+ */
+window.prksShowWorkPdfPage = function (tabId, generation, workId, assetId, pageIndex, source) {
     const ctx = typeof prksGetTabContext === 'function' ? prksGetTabContext(tabId) : null;
     if (!ctx || (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation))) return false;
     const runtime = typeof ctx.getResource === 'function' ? ctx.getResource('pdf') : null;
     const viewer = runtime && !runtime._destroyed ? runtime.viewer : null;
     if (!viewer || String(runtime.workId) !== String(workId) || typeof viewer.goToPage !== 'function') return false;
     if (!assetId || prksPdfAssetId(runtime.viewerFilePath) !== String(assetId)) return false;
+    const shown = runtime.passageSource;
+    if (!shown || shown.asset_id !== String(assetId) || !source) return false;
+    const recorded = typeof source.source_sha256 === 'string' && source.source_sha256 !== '';
+    const named = recorded ? source.source_sha256 : source.base_document_version;
+    if (typeof named !== 'string' || !named ||
+        named !== (recorded ? shown.source_sha256 : shown.document_version)) return false;
     if (!Number.isSafeInteger(pageIndex) || pageIndex < 0) return false;
     viewer.goToPage(pageIndex + 1);
     return true;

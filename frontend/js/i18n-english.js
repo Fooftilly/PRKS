@@ -1528,6 +1528,12 @@ var prksI18nEnglish = (function() {
 			notSaved: "The title was not saved.",
 			notDeleted: "The Passage was not deleted.",
 			notShown: "The reader does not show this file now.",
+			refused: {
+				"busy": "An earlier change of this title is syncing or needs your decision.",
+				"deleting": "PRKS is deleting what this change names.",
+				"dependency": "A change that this one needs was not saved on the server.",
+				"invalid": "PRKS cannot save this as it is."
+			},
 			deleteDialog: {
 				"title": "Delete this Passage?",
 				"message": "PRKS deletes the Passage “{{quote}}”. The PDF and its annotations do not change.",
@@ -1536,6 +1542,7 @@ var prksI18nEnglish = (function() {
 			capture: {
 				"action": "Save as Passage",
 				"failed": "The Passage was not saved",
+				"refused": "PRKS could not save this Passage.",
 				"nothing": "The selection has no text that PRKS can save.",
 				"noDocument": "PRKS has not read this file yet. Connect to the server and open the Work again."
 			}

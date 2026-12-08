@@ -874,6 +874,33 @@ async function scenarioWarmPendingLeave() {
     assert('denied warm leave keeps the pdf', leaving.ctx.getResource('pdf') === pendingRuntime && leaving.ctx.suspended === true);
 }
 
+async function scenarioPassagePageNeedsTheDocumentOfThePassage() {
+    resetWorld();
+    const pane = openTab('passage');
+    initPdfViewerForWork(pane.ctx, { id: 'work-passage', file_path: '/api/assets/AS-passage/content' });
+    flushLiveTimers();
+    await settle();
+    const runtime = pane.ctx.getResource('pdf');
+    const went = [];
+    runtime.viewer.goToPage = function (page) { went.push(page); };
+    const show = function (source) {
+        return window.prksShowWorkPdfPage('passage', pane.ctx.generation, 'work-passage', 'AS-passage', 3, source);
+    };
+    runtime.passageSource = null;
+    assertEq('no page while the document of the viewer is unknown', show({ source_sha256: 'hash-b' }), false);
+    runtime.passageSource = { asset_id: 'AS-passage', document_version: 'doc-b', source_sha256: 'hash-b' };
+    assertEq('no page for a Passage of the replaced document', show({ source_sha256: 'hash-a' }), false);
+    assertEq('no page for a waiting capture of the replaced document', show({ base_document_version: 'doc-a' }), false);
+    assertEq('no page for a Passage that names no document', show({}), false);
+    assertEq('no page without a source', show(undefined), false);
+    assertEq('nothing moved', went.length, 0);
+    assertEq('a Passage of the document shown goes to its page', show({ source_sha256: 'hash-b' }), true);
+    assertEq('a waiting capture of the document shown goes to its page', show({ base_document_version: 'doc-b' }), true);
+    assertEq('pages shown', went.join(','), '4,4');
+    runtime.passageSource = { asset_id: 'AS-other', document_version: 'doc-b', source_sha256: 'hash-b' };
+    assertEq('no page when the source read is of another file', show({ source_sha256: 'hash-b' }), false);
+}
+
 async function main() {
     assertPdfSourceContract();
     const app = fs.readFileSync(path.join(rootDir, 'frontend/js/app.js'), 'utf8');
@@ -895,6 +922,7 @@ async function main() {
     await scenarioRoleSwap();
     await scenarioStaleCompletion();
     await scenarioWarmPendingLeave();
+    await scenarioPassagePageNeedsTheDocumentOfThePassage();
     console.log((failed ? 'FAILED ' : 'OK ') + passed + ' passed, ' + failed + ' failed');
     process.exit(failed ? 1 : 0);
 }

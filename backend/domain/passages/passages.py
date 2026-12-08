@@ -11,9 +11,10 @@ document into the same Asset. A Passage keeps what it captured and reads
 ``ingest_sha256``, so its pages and geometry describe bytes the Asset no
 longer holds.
 
-**Locks.** A create holds the Asset row ``FOR NO KEY UPDATE``: its state,
-its document, its page labels and the count of its Passages stay true until
-COMMIT, and two creates on one Asset run one after the other. The request
+**Locks.** A create locks the Asset's Work ``FOR NO KEY UPDATE`` (the order
+every Works command uses), then holds the Asset row ``FOR NO KEY UPDATE``:
+its state, its document, its page labels and the count of its Passages stay
+true until COMMIT, and two creates on one Asset run one after the other. The request
 names the document the selection was made on; a create on any other
 document is ``source_changed``, so a quote never lands on a document it was
 not selected from. The pages are read before the transaction, so the create
@@ -46,6 +47,12 @@ TOO_MANY = ("too_many_passages", "This file has too many Passages.", 409)
 CHANGED_ELSEWHERE = ("revision_conflict",
                      "This Passage changed in another tab or on another device after you started editing.", 409)
 
+_ASSET_WORK_SQL: LiteralString = """
+SELECT w.id FROM prks.works w
+JOIN prks.assets a ON a.library_id = w.library_id AND a.work_id = w.id
+WHERE w.library_id = %(library_id)s AND a.id = %(asset_id)s
+FOR NO KEY UPDATE OF w
+"""
 _ASSET_SQL: LiteralString = """
 SELECT id, work_id, kind, state, ingest_sha256
 FROM prks.assets WHERE library_id = %(library_id)s AND id = %(asset_id)s FOR NO KEY UPDATE
@@ -111,6 +118,10 @@ _DELETE_SQL: LiteralString = (
 Version = tuple[str, str, int]
 
 
+#: Tries to lock an Asset under its Work while merges keep moving it.
+_OWNER_READS = 3
+
+
 class SourceMoved(Exception):
     """The Asset's page labels changed after the pages were read: read them again."""
 
@@ -126,6 +137,23 @@ def refuse(rule: tuple[str, str, int]) -> PassageError:
 def usable(entity_id: Any) -> bool:
     # PostgreSQL text cannot hold NUL; no stored id does.
     return isinstance(entity_id, str) and bool(entity_id) and "\x00" not in entity_id
+
+
+def _locked_asset(scope: LibraryScope, asset_id: Any) -> Optional[Any]:
+    """The Asset's row, locked after its Work; None when there is no such Asset."""
+    if not usable(asset_id):
+        return None
+    for _ in range(_OWNER_READS):
+        work = scope.execute(_ASSET_WORK_SQL, {"asset_id": asset_id}).fetchone()
+        if work is None:
+            return None
+        asset = scope.execute(_ASSET_SQL, {"asset_id": asset_id}).fetchone()
+        if asset is None:
+            return None
+        # A merge committed between the two locks moved the Asset to another Work.
+        if asset["work_id"] == work["id"]:
+            return asset
+    raise refuse(SOURCE_CHANGED)
 
 
 def _plain(found: Any) -> dict[str, Any]:
@@ -172,7 +200,7 @@ def create(scope: LibraryScope, passage_id: str, body: dict[str, Any],
     title = rules.title(body.get("title", ""))
     method, detail = rules.capture(body.get("capture_method"), body.get("capture_detail", {}))
     document = rules.base_document_version(body.get("base_document_version"))
-    asset = scope.execute(_ASSET_SQL, {"asset_id": asset_id}).fetchone() if usable(asset_id) else None
+    asset = _locked_asset(scope, asset_id)
     if asset is None:
         raise refuse(SOURCE_NOT_FOUND)
     if asset["kind"] != "managed_file" or asset["state"] != "active":

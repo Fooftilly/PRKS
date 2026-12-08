@@ -1,11 +1,15 @@
-import { t } from '../../i18n'
+import { t, type PlainMessageKey } from '../../i18n'
 
 /** A Passage as `GET /api/works/{id}/passages` gives it, or a capture that waits for the server. */
 export interface PassageRow {
   id: string
   work_id: string | null
   asset_id: string
+  /** The document a recorded Passage was captured on; null while the capture waits. */
+  source_sha256?: string | null
   source_state: string
+  /** The document a waiting capture names. */
+  base_document_version?: string
   page_index_start: number
   page_index_end: number
   /** The labels the pages had at capture. They never change. */
@@ -64,4 +68,19 @@ export function passageName(row: PassageRow): string {
 /** The Asset that a managed PDF path names; empty for any other path. */
 export function assetIdOf(filePath: string): string {
   return /^\/api\/assets\/(AS-[0-9A-Za-z-]+)\/content/.exec(filePath)?.[1] ?? ''
+}
+
+/** The message of each refusal code of the durable store. `prksPassageRefusalKey` (passage-state.js) holds the same table. */
+const REFUSALS: Readonly<Record<string, PlainMessageKey>> = {
+  scope_busy: 'passages.refused.busy',
+  entity_deleted: 'passages.refused.deleting',
+  dependency_failed: 'passages.refused.dependency',
+  invalid_envelope: 'passages.refused.invalid',
+  invalid_base: 'passages.refused.invalid',
+}
+
+/** What to tell the user when the durable store refused a change; `fallback` for a failure it did not name. */
+export function refusalMessage(error: unknown, fallback: PlainMessageKey): string {
+  const code = (error as { prksLocalStoreCode?: unknown } | null)?.prksLocalStoreCode
+  return t((typeof code === 'string' && Object.hasOwn(REFUSALS, code) && REFUSALS[code]) || fallback)
 }

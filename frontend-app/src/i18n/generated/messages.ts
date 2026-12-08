@@ -1203,6 +1203,7 @@ export interface MessageParams {
   'passages.capture.failed': never
   'passages.capture.noDocument': never
   'passages.capture.nothing': never
+  'passages.capture.refused': never
   'passages.delete': never
   'passages.deleteDialog.confirm': never
   'passages.deleteDialog.message': { quote: string | number }
@@ -1220,6 +1221,10 @@ export interface MessageParams {
   'passages.pages': { first: string | number; last: string | number; lastPage: string | number; page: string | number }
   'passages.pdfPage': { page: string | number }
   'passages.pdfPages': { lastPage: string | number; page: string | number }
+  'passages.refused.busy': never
+  'passages.refused.deleting': never
+  'passages.refused.dependency': never
+  'passages.refused.invalid': never
   'passages.rename': never
   'passages.renameNamed': { name: string | number }
   'passages.replaced': never

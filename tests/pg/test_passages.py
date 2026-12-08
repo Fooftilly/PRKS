@@ -17,6 +17,7 @@ from typing import Any, Callable, Optional
 from unittest import mock
 
 from backend.domain.annotations import annotation_commands
+from backend.domain.annotations import store as annotation_store
 from backend.domain.identity.authorization import AccessRefused
 from backend.domain.page_labels import commands as page_label_commands
 from backend.domain.passages import commands as passage_commands
@@ -124,11 +125,22 @@ class CaptureTests(PassageTestCase):
         work_id, asset_id = self.book()
         self.assertEqual(self.ok("GET", f"/api/assets/{asset_id}/pages"), {
             "asset_id": asset_id, "document_version": self.read_labels(work_id)["document_version"],
+            "source_sha256": self.ingested(asset_id),
             "content_url": self.ok("GET", f"/api/works/{work_id}")["file_path"],
             "page_count": 7, "page_labels": ["i", "ii", "iii", "1", "2", "3", "4"]})
         self.refused(404, "not_found", "GET", "/api/assets/AS-" + "0" * 32 + "/pages")
         with mock.patch.object(page_label_commands, "_native", side_effect=StorageObjectError("gone")):
             self.refused(409, "source_unreadable", "GET", f"/api/assets/{self.asset(self.add(pdf(1), 'b.pdf'))['id']}/pages")
+
+    def test_labels_too_long_to_list_are_left_out_of_the_read_and_still_captured(self) -> None:
+        _work_id, asset_id = self.book()
+        with mock.patch.object(rules, "LISTED_LABEL_CHARS_MAX", 10):
+            self.assertEqual(self.ok("GET", f"/api/assets/{asset_id}/pages")["page_labels"],
+                             ["i", "ii", "iii", "1", "2", "3", "4"])
+        with mock.patch.object(rules, "LISTED_LABEL_CHARS_MAX", 9):
+            read = self.ok("GET", f"/api/assets/{asset_id}/pages")
+            self.assertEqual((read["page_count"], read["page_labels"]), (7, []))
+            self.assertEqual(self.capture(asset_id, 1)["page_label_start"], "ii")
 
     def test_passages_of_a_work_are_listed_by_file_and_page(self) -> None:
         work_id, asset_id = self.book()
@@ -196,6 +208,12 @@ class CaptureTests(PassageTestCase):
             self.assertEqual(self.call("POST", "/api/passages", body)[0], 400)
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.passages")[0]["n"], 0)
         self.assertEqual(self.capture(asset_id, quote="x" * rules.QUOTE_MAX)["quote"], "x" * rules.QUOTE_MAX)
+
+    def test_a_coordinate_outside_the_float_range_is_refused(self) -> None:
+        for huge in (10 ** 400, -(10 ** 400)):
+            with self.assertRaises(rules.PassageError) as refusal:
+                rules.geometry([{"page_index": 3, "rects": [[40, 45, huge, 65]]}], 3, 3)
+            self.assertEqual(refusal.exception.code, "invalid_geometry")
 
     def test_a_file_holds_a_bounded_number_of_passages(self) -> None:
         _work_id, asset_id = self.book()
@@ -333,6 +351,58 @@ class CaptureRaceTests(PassageTestCase):
                 thread.join(10)
         self.assertEqual(waiting, 1, "the second capture did not wait for the file's row")
         self.assertEqual((answers, self.stored()), ({"first": "current", "second": "too_many_passages"}, 1))
+
+    def test_a_capture_from_an_annotation_waits_for_a_work_delete_without_a_deadlock(self) -> None:
+        work_id, asset_id = self.book()
+        self.assertEqual(self.create(work_id, HIGHLIGHT)[0], 200)
+        body = self.body(asset_id, annotation_id=HIGHLIGHT["id"])
+        real = annotation_store.release_work
+        released, resume = threading.Event(), threading.Event()
+
+        def pausing(*args: Any) -> None:
+            real(*args)
+            released.set()
+            resume.wait(10)
+
+        answers: dict[str, Any] = {}
+
+        def start(name: str, act: Callable[[], Any]) -> threading.Thread:
+            def run() -> None:
+                try:
+                    answers[name] = act()
+                except rules.PassageError as refusal:
+                    answers[name] = refusal.code
+                except BaseException as error:  # noqa: BLE001 - reported to the test thread
+                    answers[name] = error
+
+            thread = threading.Thread(target=contextvars.copy_context().run, args=(run,), name=name)
+            thread.start()
+            return thread
+
+        def deadlocks() -> int:
+            return self.sql("SELECT deadlocks AS n FROM pg_stat_database WHERE datname = current_database()")[0]["n"]
+
+        before = deadlocks()
+        with mock.patch.object(annotation_store, "release_work", pausing):
+            threads = [start("delete", lambda: work_commands.delete(self.db, self.ctx, work_id))]
+            self.assertTrue(released.wait(10), answers)
+            threads.append(start("capture", lambda: passage_commands.create(
+                self.db, self.ctx, self.objects, body, test_key("POST /api/passages"))["id"]))
+            deadline = time.monotonic() + 10
+            waiting = 0
+            while not waiting and time.monotonic() < deadline:
+                waiting = self.sql("SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database()"
+                                   " AND wait_event_type = 'Lock'")[0]["n"]
+                time.sleep(0.02)
+            resume.set()
+            for thread in threads:
+                thread.join(10)
+        self.assertEqual(waiting, 1, "the capture did not wait for the Work delete")
+        self.assertEqual((answers.get("capture"), self.stored()), ("source_not_found", 0), answers)
+        self.assertNotIsInstance(answers.get("delete"), BaseException, answers)
+        # pg_stat_database is flushed after the transactions end.
+        time.sleep(1.2)
+        self.assertEqual(deadlocks(), before)
 
 
 class EditTests(PassageTestCase):
