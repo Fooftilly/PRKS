@@ -94,13 +94,15 @@ export function projectOperations(): Readonly<ShallowRef<readonly ProjectOperati
   return operations
 }
 
-/** Reads the durable queue again. A newer read wins. */
-export async function refreshProjectOperations(): Promise<void> {
+/** Reads the durable queue again. A newer read wins: false when this read did not become the queue the page holds. */
+export async function refreshProjectOperations(): Promise<boolean> {
   const read = window.prksProjectOperations
-  if (typeof read !== 'function') return
+  if (typeof read !== 'function') return false
   const mine = ++operationReads
   const rows = await read()
-  if (mine === operationReads) operations.value = rows
+  if (mine !== operationReads) return false
+  operations.value = rows
+  return true
 }
 
 /**

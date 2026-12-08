@@ -1,5 +1,5 @@
 import { t } from '../../i18n'
-import { effectScope, getCurrentScope, onScopeDispose, reactive, shallowReactive, watch, type InjectionKey } from 'vue'
+import { effectScope, getCurrentScope, nextTick, onScopeDispose, reactive, shallowReactive, watch, type InjectionKey } from 'vue'
 import type { EditStatus } from '../../components/edit-status'
 import type {
   LinkFields,
@@ -14,7 +14,14 @@ import type {
 import { projectDrafts, type DraftSubject, type RecoveredDraft } from './drafts'
 import type { ProjectIntents } from './intents'
 import type { ProjectDraftGuard } from './leave'
-import { projectActionMessage, projectOperations, projectServerRead, projectWrite, type ProjectStore } from './records'
+import {
+  projectActionMessage,
+  projectOperations,
+  projectServerRead,
+  projectWrite,
+  refreshProjectOperations,
+  type ProjectStore,
+} from './records'
 import { loadPickerCatalogs, pickerTitle, pickRecord, projectPickerItems } from './picker'
 import { linkLabel, movedOrder } from './view'
 
@@ -99,6 +106,9 @@ interface Tracked {
   guard: ProjectDraftGuard
 }
 
+/** The field of each record whose editor removes surrounding white space before a Save. */
+const TRIMMED_BY_EDITOR: Record<DraftSubject['kind'], string> = { project: 'title', question: 'statement', link: 'locator' }
+
 export const projectEditingKey: InjectionKey<ProjectEditing> = Symbol('prks-project-editing')
 
 /**
@@ -114,7 +124,9 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
   /** Recovered text waiting for its editor to mount. */
   const resuming = shallowReactive(new Map<string, Pick<RecoveredDraft, 'changes' | 'opened'>>())
   /** Editor keys of records whose removal is being queued: their recovered text stays for copy. */
-  const removing = shallowReactive(new Set<string>())
+  const removing = shallowReactive(new Map<string, number>())
+  /** Editor keys that hold a recovered draft the researcher has not typed on since. */
+  const adopted = new Set<string>()
   void drafts.load()
   // Editors register from their own setup; their guard watchers must outlive that component.
   const scope = effectScope(true)
@@ -145,12 +157,15 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
   }
 
   async function whileRemoving<T>(keys: readonly string[], write: () => Promise<T>): Promise<T> {
-    const added = keys.filter((key) => !removing.has(key))
-    added.forEach((key) => removing.add(key))
+    keys.forEach((key) => removing.set(key, (removing.get(key) ?? 0) + 1))
     try {
       return await write()
     } finally {
-      added.forEach((key) => removing.delete(key))
+      for (const key of keys) {
+        const left = (removing.get(key) ?? 1) - 1
+        if (left) removing.set(key, left)
+        else removing.delete(key)
+      }
     }
   }
 
@@ -162,7 +177,8 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
   /** What the durable queue would store for a typed field; null when it would refuse it or cannot say. */
   function storedReading(kind: DraftSubject['kind'], name: string, typed: string): string | null {
     const store = window.prksSync?.store as Partial<ProjectStore> | undefined
-    return typeof store?.projectFieldReading === 'function' ? store.projectFieldReading(kind, name, typed) : null
+    const sent = TRIMMED_BY_EDITOR[kind] === name ? typed.trim() : typed
+    return typeof store?.projectFieldReading === 'function' ? store.projectFieldReading(kind, name, sent) : null
   }
 
   /** Whether an operation that still awaits the server sets every changed field of the draft to its value. */
@@ -215,9 +231,29 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
     if (!read || (read.revision as number) < draft.baseRevision) return false
     return holds(read) && holds(recordOf(project, draft.record))
   }
+  /** Drafts whose proof is being confirmed, or was acted on once. */
+  const dropping = new Set<string>()
+
+  async function dropSaved(draft: RecoveredDraft): Promise<void> {
+    if (dropping.has(draft.draftId)) return
+    dropping.add(draft.draftId)
+    let drop = false
+    try {
+      // The queue as this page last read it proves nothing: a new page has not read it, and another tab can have replaced a waiting Save.
+      if (!(await refreshProjectOperations())) return
+      await nextTick()
+      drop = drafts.recovered.value.includes(draft) && alreadySaved(draft)
+    } catch {
+      // The queue cannot be read: the draft stays.
+    } finally {
+      // A Discard that storage refuses lists the draft again: it is not tried twice.
+      if (!drop) dropping.delete(draft.draftId)
+    }
+    if (drop) await drafts.discard(draft)
+  }
   scope.run(() =>
     watch([() => drafts.recovered.value, current, () => projectOperations().value, () => projectServerRead(projectId)], ([recovered]) => {
-      for (const draft of recovered) if (alreadySaved(draft)) void drafts.discard(draft)
+      for (const draft of recovered) if (alreadySaved(draft)) void dropSaved(draft)
     }),
   )
 
@@ -429,14 +465,17 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
       const typed = () => {
         if (!state.open) return null
         const changes = spec.changes(state)
-        return Object.keys(changes).length ? JSON.stringify([spec.baseRevision(state), changes]) : null
+        return Object.keys(changes).length ? JSON.stringify([spec.baseRevision(state), changes]) : ''
       }
       scope.run(() => {
         watch(dirty, () => guard.sync())
         watch(
           typed,
           (now) => {
-            if (now === null) {
+            // A recovered draft that equals the copy shown is not shown to be saved: it stays until Save, Cancel or a typed change.
+            if (now === '' && adopted.has(key)) return
+            adopted.delete(key)
+            if (!now) {
               drafts.hold(key, null)
               return
             }
@@ -495,6 +534,7 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
       // A read during the adoption may have removed the record or opened its editor, and a removal may have started.
       const usable = () => present(draft.record) && !removing.has(key) && !editors.get(key)?.state.open
       if (!this.canResume(draft) || !(await drafts.take(key, draft, usable))) return
+      adopted.add(key)
       const tracked = editors.get(key)
       if (tracked?.resume) tracked.resume(draft.changes, draft.opened)
       else resuming.set(key, { changes: draft.changes, opened: draft.opened })

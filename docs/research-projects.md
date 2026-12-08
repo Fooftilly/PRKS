@@ -139,17 +139,22 @@ storage (kind `project-record`, `features/projects/drafts.ts`). The draft
 goes when the editor saves, cancels or the researcher confirms leaving. A
 Save that has not ended when the page closes keeps its draft until the queue
 holds the change; a failed queue write leaves the draft stored, and each
-open page of the Project lists it at once. After a
+page of the Project open in the same tab lists it at once. A page in another
+tab lists it on its next load. After a
 reload, a closed tab or a crash, the Project page lists the text under
 "Unsaved text from an earlier session": Continue editing opens the form on
 the current values with the text typed in. Copy text and Discard are always
 offered, also when the Project cannot be read. A draft is dropped when a queued operation of this
 device sets every changed field to the draft's value. It is also dropped when
 the server's own answer to this page holds those values and no queued
-operation changes them. A cached copy does not drop a draft on any revision:
-the draft can reverse a queued change that the server refused. The comparison
-uses the value the durable queue would store (`projectFieldReading`), not
-another whitespace rule. Text typed before a Library restore is shown for
+operation changes them. The page reads the durable queue again before it
+drops a draft: a new page has not read the queue yet, and another tab can
+replace a waiting Save. A cached copy does not drop a draft on any revision:
+the draft can reverse a queued change that the server refused. A draft that
+Continue editing opens on a copy with the same text stays stored until a
+Save, a Cancel or a typed change. The comparison
+uses the value the durable queue would store (`projectFieldReading`) for the
+text as the editor sends it, not another whitespace rule. Text typed before a Library restore is shown for
 copying only and is never dropped as saved. The same applies to a draft
 whose last edit was too large for the emergency copy: the page shows the
 older stored text and says that the last edit is missing. An editor does not
@@ -158,7 +163,8 @@ The draft keeps the values its changes were typed on. Continue editing shows
 the value saved elsewhere under each field that the draft changed and that
 changed since, as an open editor does. The list names every changed field,
 also a changed state or role and a cleared text field. A draft that
-Continue editing cannot take stays listed.
+Continue editing cannot take stays listed, and so does a draft whose Discard
+the browser storage refused.
 
 ## Backup and restore
 

@@ -6,7 +6,7 @@ import { prksQueryClient, resetPrksQueryClientForTests } from '../../query/clien
 import { dismissRouteSurface, resetRouteSurfaceForTests } from '../../route-surface/lifecycle'
 import { memoryStorage, startRecoveryPage, type RecoveryPage } from '../work/test-support/work-note-harness'
 import { parseDraftText, projectDrafts } from './drafts'
-import { projectServerRead, refreshProjects } from './records'
+import { projectServerRead, refreshProjectOperations, refreshProjects } from './records'
 import { presentProjectDetail } from './session'
 import { detail, fakeServer, flush, host, owner } from './test-support/page'
 import { fakeQueue } from './test-support/queue'
@@ -66,9 +66,10 @@ afterEach(() => {
   delete (window as unknown as Record<string, unknown>).prksEditorRecovery
 })
 
-async function openDetail(served: () => unknown = () => detail(4)) {
+async function openDetail(served: () => unknown = () => detail(4), queued?: (queue: ReturnType<typeof fakeQueue>) => void) {
   fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: served() }) })
   const queue = fakeQueue()
+  queued?.(queue)
   const tab = { ...owner('project-detail'), tabId: 'tab-' + pages }
   const el = host()
   presentProjectDetail({ owner: tab, host: el, projectId: 'RP-1', generation: 1 })
@@ -399,6 +400,198 @@ describe('Research Project editor drafts', () => {
     await refreshProjects()
     await vi.waitFor(async () => expect(await page!.rt.store.listByEntity('project-record', 'RP-1')).toEqual([]))
     expect(again.el.querySelector('[data-prks-recovered-draft]')).toBeNull()
+  })
+
+  it('takes no proof from a read that was cancelled and then answered', async () => {
+    const first = await openDetail()
+    await typePurpose(first.el, 'Held by the server')
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    startPage()
+    let answer: ((value: unknown) => void) | null = null
+    window.prksOfflineReadEntity = (() => new Promise((resolve) => (answer = resolve))) as unknown as typeof window.prksOfflineReadEntity
+    await openDetail()
+    await vi.waitFor(() => expect(answer).not.toBeNull())
+    await prksQueryClient().cancelQueries()
+    answer!({ source: 'server', value: { ...detail(5), purpose: 'Held by the server' } })
+    await flush()
+    expect(projectServerRead('RP-1')).toBeNull()
+    expect(await stored()).toHaveLength(1)
+  })
+
+  it('keeps a reversal of a queued change while the queue of the new page is not read yet', async () => {
+    const first = await openDetail()
+    await typePurpose(first.el, 'Queued first')
+    submit(first.el, 'overview')
+    await flush()
+    await settle()
+    const [waiting] = first.queue.rows
+    await typePurpose(first.el, 'Adorno on Beethoven')
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    startPage()
+    // A new page starts without the queue of the page before it.
+    window.prksProjectOperations = (async () => []) as unknown as typeof window.prksProjectOperations
+    await refreshProjectOperations()
+    let release: () => void = () => {}
+    // Another field changed elsewhere: the answer is newer than the draft and holds the purpose the draft restores.
+    const again = await openDetail(() => detail(5), (queue) => {
+      queue.rows.push({ ...waiting })
+      const read = window.prksProjectOperations!
+      const held = new Promise<void>((resolve) => (release = resolve))
+      window.prksProjectOperations = (() => held.then(() => read())) as typeof window.prksProjectOperations
+    })
+    expect((await recoveredDraft(again.el)).textContent).toContain('Adorno on Beethoven')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(await stored()).toHaveLength(1)
+    release()
+    await flush()
+    await settle()
+    expect((await recoveredDraft(again.el)).textContent).toContain('Adorno on Beethoven')
+    expect(await stored()).toHaveLength(1)
+  })
+
+  it('keeps a draft whose queued Save another tab replaced since the queue was read', async () => {
+    const first = await openDetail()
+    await typePurpose(first.el, 'Typed here')
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    startPage()
+    const again = await openDetail()
+    await recoveredDraft(again.el)
+    const op = (purpose: string) => ({
+      op_id: 'op-other', operation: 'SET_PROJECT_FIELDS', entity_type: 'project', entity_id: 'RP-1', status: 'pending', sequence: 1,
+      payload: { fields: { purpose } }, base_revision: 4, local_context: null, server_result: null, attempt_count: 0,
+      created_at: '2026-12-07T00:00:00.000Z',
+    })
+    let reads = 0
+    window.prksProjectOperations = (async () => [op(reads++ ? 'Typed in the other tab' : 'Typed here')]) as unknown as typeof window.prksProjectOperations
+    again.queue.emit()
+    await vi.waitFor(() => expect(reads).toBeGreaterThan(1))
+    await flush()
+    await settle()
+    expect(await stored()).toHaveLength(1)
+    expect((await recoveredDraft(again.el)).textContent).toContain('Typed here')
+  })
+
+  it('drops a draft whose title was typed after a byte order mark that a Save removes', async () => {
+    const first = await openDetail()
+    ;(first.el.querySelector('#prks-project-overview-edit') as HTMLButtonElement).click()
+    await flush()
+    type(first.el.querySelector('[data-project-editor=overview] [data-field=title]'), '﻿Late style')
+    await flush()
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    startPage()
+    const { el } = await openDetail(() => detail(5, 'Late style'))
+    await vi.waitFor(async () => expect(await page!.rt.store.listByEntity('project-record', 'RP-1')).toEqual([]))
+    expect(el.querySelector('[data-prks-recovered-draft]')).toBeNull()
+  })
+
+  it('keeps a draft that Continue editing opened on a cached copy with the same text', async () => {
+    const first = await openDetail()
+    await typePurpose(first.el, 'Same as the copy')
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    startPage()
+    const cached = { ...detail(5), purpose: 'Same as the copy' }
+    window.prksOfflineReadEntity = (async () => ({ source: 'cache', value: cached })) as unknown as typeof window.prksOfflineReadEntity
+    const { el, tab } = await openDetail()
+    const draft = await recoveredDraft(el)
+    ;(draft.querySelector('[data-prks-role=project-recovered-resume]') as HTMLButtonElement).click()
+    await flush()
+    await settle()
+    await flush()
+    expect(el.querySelector('[data-project-editor=overview]')).not.toBeNull()
+    expect(await stored()).toHaveLength(1)
+
+    dismissRouteSurface(tab)
+    await flush()
+    await settle()
+    expect(await stored()).toHaveLength(1)
+  })
+
+  it('lists a draft again when its Discard could not be stored', async () => {
+    const first = await openDetail()
+    await typePurpose(first.el, 'Not gone')
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    startPage()
+    const drafts = projectDrafts('RP-1', 'pane-discard')
+    await vi.waitFor(async () => {
+      await drafts.load()
+      expect(drafts.recovered.value).toHaveLength(1)
+    })
+    const discardReviewed = page!.rt.discardReviewed
+    page!.rt.discardReviewed = () => Promise.reject(new Error('storage'))
+    await drafts.discard(drafts.recovered.value[0]!)
+    expect(drafts.recovered.value).toHaveLength(1)
+    page!.rt.discardReviewed = discardReviewed
+    await drafts.discard(drafts.recovered.value[0]!)
+    expect(drafts.recovered.value).toEqual([])
+    drafts.close()
+  })
+
+  it('releases the writer of a draft whose removal could not be stored', async () => {
+    const drafts = projectDrafts('RP-1', 'pane-release')
+    const open = page!.rt.writers.openWriter.bind(page!.rt.writers)
+    let writer: ReturnType<typeof open> | null = null
+    page!.rt.writers.openWriter = (spec) => (writer = open(spec))
+    drafts.hold('project:RP-1', {
+      record: { kind: 'project', id: 'RP-1' }, title: '', fields: [], changes: { purpose: 'x' }, opened: { purpose: '' }, baseRevision: 4,
+    })
+    writer!.discard = () => Promise.reject(new Error('storage'))
+    const release = vi.spyOn(writer!, 'release')
+    drafts.hold('project:RP-1', null)
+    await settle()
+    await flush()
+    expect(release).toHaveBeenCalled()
+    drafts.close()
+  })
+
+  it('offers no Continue editing for a link draft while its own removal waits after the deletion of its question failed', async () => {
+    const first = await openDetail()
+    const link = first.el.querySelector('[data-prks-project-link="RL-1"]') as HTMLElement
+    ;(link.querySelector('button') as HTMLButtonElement).click()
+    await flush()
+    type(link.querySelector('textarea[id$="-note"]'), 'Check the autograph')
+    await flush()
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    startPage()
+    window.prksConfirmDestructive = vi.fn(async () => true)
+    const { el } = await openDetail(() => detail(5))
+    await recoveredDraft(el)
+    const store = window.prksSync!.store as unknown as { deleteProjectRecord: (...args: unknown[]) => Promise<unknown> }
+    const writes: { fail: (error: Error) => void }[] = []
+    store.deleteProjectRecord = () => new Promise((_resolve, reject) => writes.push({ fail: reject }))
+    const question = el.querySelector('[data-prks-project-question="RQ-2"]') as HTMLElement
+    ;(question.querySelector('[data-prks-role=project-question-delete]') as HTMLButtonElement).click()
+    await flush()
+    await flush()
+    ;(el.querySelector('[data-prks-project-link="RL-1"] [data-prks-role=project-link-remove]') as HTMLButtonElement).click()
+    await flush()
+    await flush()
+    expect(writes).toHaveLength(2)
+
+    writes[0].fail(new Error('storage'))
+    await flush()
+    await settle()
+    await flush()
+    expect((await recoveredDraft(el)).querySelector('[data-prks-role=project-recovered-resume]')).toBeNull()
+
+    writes[1].fail(new Error('storage'))
+    await flush()
+    await settle()
+    await flush()
+    expect((await recoveredDraft(el)).querySelector('[data-prks-role=project-recovered-resume]')).not.toBeNull()
   })
 
   it('keeps the draft of a Save that fails after the page was left', async () => {
