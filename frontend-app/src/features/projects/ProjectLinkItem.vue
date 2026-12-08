@@ -12,6 +12,7 @@ import {
   changedFields,
   clashedFields,
   elsewhereNoteId,
+  keptBaseline,
   linkLabel,
   linkRoleLabel,
   linkTargetHref,
@@ -87,7 +88,7 @@ function rebase(): void {
   elsewhere.value = clashedFields(elsewhere.value, draft.value, opened, current)
   draft.value = rebasedDraft(draft.value, opened, current)
   base.value = props.link
-  editor.typedOn = {}
+  editor.typedOn = keptBaseline(editor.typedOn, draft.value, current)
 }
 // A copy saved in another place moves an open draft onto it: the next Save names its revision.
 // A refresh can also remount this link in another role group.

@@ -240,8 +240,8 @@ export function resumedClashes<T extends Fields>(
 
 /**
  * The values that recovered fields were typed on, for the fields whose recovered text the
- * current copy already holds. The editor counts them as changes until a copy saved in another
- * place moves the draft: a copy from the cache does not show that the text was saved.
+ * current copy already holds. The editor counts them as changes: a copy can come from the
+ * cache, which does not show that the text was saved.
  */
 export function resumedBaseline<T extends Fields>(
   current: T,
@@ -253,6 +253,15 @@ export function resumedBaseline<T extends Fields>(
     if (changes[key] === current[key] && typeof opened[key] === 'string' && opened[key] !== current[key]) typedOn[key] = opened[key]
   }
   return typedOn as Partial<T>
+}
+
+/** The part of `typedOn` that stays after the draft moved onto `current`: the fields that `current` still only matches. */
+export function keptBaseline<T extends Fields>(typedOn: Partial<T>, draft: T, current: T): Partial<T> {
+  const kept: Partial<T> = {}
+  for (const key of Object.keys(typedOn) as (keyof T & string)[]) {
+    if (draft[key] === current[key] && typedOn[key] !== current[key]) kept[key] = typedOn[key]
+  }
+  return kept
 }
 
 let editorSeq = 0

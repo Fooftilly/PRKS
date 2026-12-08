@@ -567,7 +567,20 @@ describe('Research Project editor drafts', () => {
       },
     ])
 
-    answer = { source: 'server', value: { ...detail(6), purpose: 'Saved on the server' } }
+    // Another tab moved the cached copy for another field: that is still no answer of the server.
+    answer = { source: 'cache', value: { ...detail(6, 'Renamed elsewhere'), purpose: 'Same as the copy' } }
+    await refreshProjects()
+    await flush()
+    await settle()
+    await flush()
+    expect(await stored()).toEqual([
+      {
+        record: { kind: 'project', id: 'RP-1' },
+        changes: { purpose: 'Same as the copy', scope: 'Only the late quartets', description: 'Typed after the resume' },
+      },
+    ])
+
+    answer = { source: 'server', value: { ...detail(7, 'Renamed elsewhere'), purpose: 'Saved on the server' } }
     await refreshProjects()
     await flush()
     await settle()

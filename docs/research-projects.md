@@ -153,7 +153,7 @@ replace a waiting Save. A cached copy does not drop a draft on any revision:
 the draft can reverse a queued change that the server refused. For the same
 reason, a recovered field whose text the shown copy already holds stays a
 change of the resumed draft: the form counts it from the value it was typed
-on, until a copy saved in another place moves the draft. The comparison
+on, also after a newer copy that still holds the text. The comparison
 uses the value the durable queue would store (`projectFieldReading`) for the
 text as the editor sends it, not another whitespace rule. Text typed before a Library restore is shown for
 copying only and is never dropped as saved. The same applies to a draft

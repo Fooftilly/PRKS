@@ -12,6 +12,7 @@ import {
   changedFields,
   clashedFields,
   elsewhereNoteId,
+  keptBaseline,
   projectEditorDomId,
   projectStateLabel,
   rebasedDraft,
@@ -99,7 +100,7 @@ function rebase(): void {
   elsewhere.value = clashedFields(elsewhere.value, draft.value, opened, current)
   draft.value = rebasedDraft(draft.value, opened, current)
   editor.opened = current
-  editor.typedOn = {}
+  editor.typedOn = keptBaseline(editor.typedOn, draft.value, current)
   editor.baseRevision = props.project.revision
 }
 // A copy saved in another place moves the open draft onto it: the next Save names its revision.
