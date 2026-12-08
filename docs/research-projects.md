@@ -53,9 +53,18 @@ places they hold in the Project's list.
 ### Links
 
 A link refers to exactly one record by id: a Work, a Person, a Concept, a
-Position, an Argument or Stance, or a question (in any Project). A link
-never holds a copy of the record. The detail read shows the record's current
-label.
+Position, an Argument or Stance, a Passage, or a question (in any Project).
+A link never holds a copy of the record. The detail read shows the record's
+current label.
+
+A Passage link is evidence at a place in a source. Its label is the
+Passage's title, else the start of its quote. Its `target.passage` gives the
+quote, the Work and its title, the Asset, and the captured pages and page
+labels. A Passage link takes no `locator`: the Passage is the place. The
+reading of the Passage is the link's `note`, never a field of the Passage,
+so one Passage can be evidence for many questions with a reading for each.
+In the research graph, a Passage link joins the Project to the Passage's
+Work.
 
 - A link without `question_id` is a Project-level association. Its role is
   always `related`.
@@ -235,8 +244,8 @@ These features build on Projects. They do not change the core model.
 - **Research Tasks (#142).** Tasks are actionable follow-ups. A task may link
   to a Project or a question. Projects do not hold tasks, due dates or
   priorities.
-- **Synthesis and passages (#50).** A passage or excerpt becomes a new link
-  target type when #50 defines it.
+- **Passages (#50).** A Passage is a link target. Synthesis across
+  Passages belongs to Writing Projects.
 - **Discovery and research trail (#59).** A saved search or discovery run
   links to a Project in its own table, with its include and dismiss decisions.
 - **Snapshots (#57).** A research snapshot is an immutable record of a

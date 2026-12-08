@@ -2154,7 +2154,8 @@ var prksI18nRuntime = (function() {
 				"concept": "Concept",
 				"position": "Position",
 				"argument": "Argument",
-				"question": "Question"
+				"question": "Question",
+				"passage": "Passage"
 			},
 			detail: {
 				"kicker": "Research Project",

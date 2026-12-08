@@ -7799,7 +7799,8 @@
                 "concept",
                 "position",
                 "argument",
-                "question"
+                "question",
+                "passage"
               ]
             }
           },
@@ -18447,7 +18448,8 @@
               "concept",
               "position",
               "argument",
-              "question"
+              "question",
+              "passage"
             ],
             "title": "Type",
             "type": "string"
@@ -18497,6 +18499,18 @@
             ],
             "default": null,
             "title": "Project Title"
+          },
+          "passage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LinkedPassage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Present on a link to a Passage."
           }
         },
         "required": [
@@ -18547,6 +18561,63 @@
         },
         "required": [
           "base_revision"
+        ],
+        "type": "object"
+      },
+      "LinkedPassage": {
+        "additionalProperties": false,
+        "description": "What a Passage link shows of its Passage: the quote and its place in the Work.",
+        "properties": {
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          },
+          "work_id": {
+            "title": "Work Id",
+            "type": "string"
+          },
+          "work_title": {
+            "title": "Work Title",
+            "type": "string"
+          },
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "page_index_start": {
+            "minimum": 0,
+            "title": "Page Index Start",
+            "type": "integer"
+          },
+          "page_index_end": {
+            "minimum": 0,
+            "title": "Page Index End",
+            "type": "integer"
+          },
+          "page_label_start": {
+            "description": "The label the first page showed at capture.",
+            "title": "Page Label Start",
+            "type": "string"
+          },
+          "page_label_end": {
+            "title": "Page Label End",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "quote",
+          "work_id",
+          "work_title",
+          "asset_id",
+          "page_index_start",
+          "page_index_end",
+          "page_label_start",
+          "page_label_end"
         ],
         "type": "object"
       },
