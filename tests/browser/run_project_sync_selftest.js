@@ -997,6 +997,10 @@ async function referencesShowPendingLinks() {
         await device.operations(), known), rows, 'cancelled creations leave the read rows as they are');
 }
 
+const PLACE = { title: '', quote: 'the law', work_id: 'W-00000001', work_title: 'A Work', asset_id: 'A-1',
+    asset_state: 'active', source_sha256: null, source_state: 'current',
+    page_index_start: 0, page_index_end: 0, page_label_start: '1', page_label_end: '1' };
+
 /* A link to a Passage moves to the Passage that corrects it: at once on the
  * page, in queue order on the server, and only there. */
 async function aLinkMovesToACorrectingPassage() {
@@ -1005,7 +1009,7 @@ async function aLinkMovesToACorrectingPassage() {
     const id = (await device.store.createProject({ title: 'Evidence' })).entity_id;
     const question = await device.store.createProjectQuestion(id, { statement: 'Said?' });
     const sent = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' },
-        question_id: question.entity_id, role: 'supports', note: 'Mine' }, { label: 'First reading' });
+        question_id: question.entity_id, role: 'supports', note: 'Mine' }, { label: 'First reading', passage: PLACE });
     await device.drain();
     await device.read(id);
     const shownPassage = { title: 'Second reading', quote: 'the law', work_id: 'W-00000001' };
@@ -1038,15 +1042,15 @@ async function aLinkMovesToACorrectingPassage() {
 
     /* A move waits for the link's creation and for the correcting Passage's creation. */
     await device.read(id);
-    const waiting = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, {});
-    const twice = await device.store.moveProjectLink(id, waiting.entity_id, 'PS-B', { label: 'B' });
+    const waiting = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, { passage: PLACE });
+    const twice = await device.store.moveProjectLink(id, waiting.entity_id, 'PS-B', { label: 'B', passage: PLACE });
     assert.deepEqual(twice.depends_on, [waiting.op_id]);
     await device.drain();
     assert.deepEqual(server.detail(id).links.map(link => link.target.id).sort(), ['PS-B', 'PS-B']);
 
     /* The server moves only to a correction of the link's Passage. */
     await device.read(id);
-    const wrong = await device.store.moveProjectLink(id, sent.entity_id, 'PS-C', { label: 'C' });
+    const wrong = await device.store.moveProjectLink(id, sent.entity_id, 'PS-C', { label: 'C', passage: PLACE });
     await device.drain();
     const [refused] = await device.operations();
     assert.equal(refused.op_id, wrong.op_id);
@@ -1057,25 +1061,29 @@ async function aLinkMovesToACorrectingPassage() {
 
     await assert.rejects(device.store.moveProjectLink(id, sent.entity_id, '', {}), /Invalid move/);
     await assert.rejects(device.store.moveProjectLink(id, '', 'PS-B', {}), /Invalid move/);
+    await assert.rejects(device.store.moveProjectLink(id, sent.entity_id, 'PS-B', { label: 'B' }), /Invalid move/,
+        'the page cannot show a moved link without the place of its Passage');
+    await assert.rejects(device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-B' } }, { label: 'B' }),
+        /Invalid link/, 'nor a new one');
 }
 
 async function aMovedLinkIsListedWithoutItsProjectAndANewLinkToTheOldPassageIsQueued() {
     const server = createServer(new Set(['PS-A', 'PS-B', 'PS-C']), [], [['PS-B', 'PS-A'], ['PS-C', 'PS-B']]);
     const device = createDevice(server, 43);
     const id = (await device.store.createProject({ title: 'Unread' })).entity_id;
-    const sent = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, {});
+    const sent = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, { passage: PLACE });
     const reference = { role: 'related', question_id: null, question_statement: null, question_kind: null,
         project_title: 'Unread', project_state: 'active' };
-    await device.store.moveProjectLink(id, sent.entity_id, 'PS-B', { label: 'B', reference: reference });
+    await device.store.moveProjectLink(id, sent.entity_id, 'PS-B', { label: 'B', reference: reference, passage: PLACE });
     const ops = await device.operations();
     const nobody = { get: () => null };
     assert.deepEqual(state.prksEffectiveProjectReferences([], { type: 'passage', id: 'PS-B' }, ops, nobody)
         .map(row => [row.link_id, row.role, row.project_id, row.project_title, row.project_state]),
     [[sent.entity_id, 'related', id, 'Unread', 'active']], 'the move carries what the correction lists');
 
-    const again = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, {});
+    const again = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, { passage: PLACE });
     assert.notEqual(again.op_id, sent.op_id, 'the moved link no longer names the first Passage');
-    const onward = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-B' } }, {});
+    const onward = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-B' } }, { passage: PLACE });
     assert.equal(onward.op_id, sent.op_id, 'the moved link already names the correction');
 }
 

@@ -4952,7 +4952,8 @@
          * @returns {Promise<PrksStoredOperation>}
          */
         function moveProjectLink(projectId, linkId, passageId, context) {
-            if (!isNonBlankString(projectId) || !isNonBlankString(linkId) || !isNonBlankString(passageId)) {
+            if (!isNonBlankString(projectId) || !isNonBlankString(linkId) || !isNonBlankString(passageId) ||
+                !(isPlainObject(context) && isPlainObject(context.passage))) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid move.'));
             }
             return runIntent(async (request, setResult) => {

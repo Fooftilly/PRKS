@@ -286,10 +286,14 @@ class PassageViewerTests(unittest.TestCase):
         self.settled(page)
         wrong = page.evaluate(_SERVER_ROWS, server.ids["work_a"])[0]["id"]
         projects = page.evaluate("""async (passageId) => {
+            const place = { title: '', quote: 'Wrong capture', work_id: '', work_title: '', asset_id: '',
+                asset_state: 'active', source_sha256: null, source_state: 'current',
+                page_index_start: 0, page_index_end: 0, page_label_start: '1', page_label_end: '1' };
             const ids = [];
             for (const title of ['Late style', 'Fragments']) {
                 const id = (await prksSync.store.createProject({ title })).entity_id;
-                await prksSync.store.createProjectLink(id, { target: { type: 'passage', id: passageId } }, {});
+                await prksSync.store.createProjectLink(id, { target: { type: 'passage', id: passageId } },
+                    { label: 'Wrong capture', passage: place });
                 ids.push(id);
             }
             prksSync.changed();
