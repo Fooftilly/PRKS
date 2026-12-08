@@ -44,6 +44,8 @@ class PassageViewerTests(unittest.TestCase):
         server.start()
         page, context, collector = open_app_page(_BROWSER, server.origin, service_workers="allow")
         self.addCleanup(context.close)
+        # A route handler still running when the context closes fails in the next module's setup.
+        self.addCleanup(lambda: page.unroute_all(behavior="ignoreErrors"))
         self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
         o._wait_sw_active(page)
         if before_open is not None:
