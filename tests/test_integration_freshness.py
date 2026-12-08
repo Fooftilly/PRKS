@@ -204,8 +204,10 @@ class FakeClient:
         self.statuses: list[tuple[str, dict[str, Any]]] = []
         self.unreadable: set[str] = set()
         self.tip_fails = 0
+        self.paths: list[str] = []
 
     def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+        self.paths.append(path)
         if method == "POST":
             self.statuses.append((path, body or {}))
             return {}
@@ -233,7 +235,7 @@ class FakeClient:
         raise AssertionError(path)
 
 
-class CheckTests(unittest.TestCase):
+class GitRepoCase(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
@@ -265,6 +267,22 @@ class CheckTests(unittest.TestCase):
         return {"number": number, "state": "open", "base": {"ref": "master", "sha": base},
                 "head": {"sha": "f" * 39 + str(number % 10)}}
 
+    def _merge(self, base: str, change: str) -> tuple[str, str]:
+        """A pull request head off ``base`` that changes ``change``, and GitHub's merge of it into master."""
+        _git(self.root, "checkout", "-q", "--detach", base)
+        self._write(change, "pr = 1\n")
+        head = self._commit()
+        _git(self.root, "checkout", "-q", "master")
+        tree = _git(self.root, "rev-parse", "master^{tree}")
+        merge = _git(self.root, "commit-tree", tree, "-p", "master", "-p", head, "-m", "merge")
+        return head, merge
+
+    def _real_pr(self, base: str, head: str, number: int = 7) -> dict[str, Any]:
+        return {"number": number, "state": "open", "base": {"ref": "master", "sha": base}, "head": {"sha": head}}
+
+
+
+class CheckTests(GitRepoCase):
     def test_tested_on_current_master_passes(self):
         client = FakeClient([self.t1], {7: self._pr(self.t1)}, {7: [{"filename": "backend/api/works.py"}]})
         self.assertEqual(fresh.check(client, self.repo, [7], "https://run"), 0)
@@ -362,19 +380,6 @@ class CheckTests(unittest.TestCase):
         fresh.check(client, self.repo, None, "")
         self.assertEqual([body["state"] for _, body in client.statuses], ["error", "success"])
 
-    def _merge(self, base: str, change: str) -> tuple[str, str]:
-        """A pull request head off ``base`` that changes ``change``, and GitHub's merge of it into master."""
-        _git(self.root, "checkout", "-q", "--detach", base)
-        self._write(change, "pr = 1\n")
-        head = self._commit()
-        _git(self.root, "checkout", "-q", "master")
-        tree = _git(self.root, "rev-parse", "master^{tree}")
-        merge = _git(self.root, "commit-tree", tree, "-p", "master", "-p", head, "-m", "merge")
-        return head, merge
-
-    def _real_pr(self, base: str, head: str, number: int = 7) -> dict[str, Any]:
-        return {"number": number, "state": "open", "base": {"ref": "master", "sha": base}, "head": {"sha": head}}
-
     def test_the_tested_merge_is_the_baseline(self):
         head, merge = self._merge(self.t0, "backend/api/folders.py")
         files = {7: [{"filename": "backend/api/folders.py"}]}
@@ -425,6 +430,72 @@ class CheckTests(unittest.TestCase):
         client = FakeClient([self.t1], {7: other}, {7: []})
         fresh.check(client, self.repo, [7], "")
         self.assertEqual(client.statuses, [])
+
+
+class GraphClient(FakeClient):
+    """Also answers the open pull request query, as GitHubClient.graphql does."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.queries = 0
+
+    def graphql(self, query: str, variables: dict[str, Any]) -> Any:
+        self.queries += 1
+        nodes = []
+        for pr in self.prs.values():
+            head = pr["head"]["sha"]
+            mine = [body for posted, body in reversed(self.statuses) if posted == "statuses/" + head]
+            status = {"context": {"state": mine[0]["state"].upper(), "description": mine[0]["description"]}} \
+                if mine else {"context": None}
+            nodes.append({"number": pr["number"], "baseRefName": pr["base"]["ref"], "baseRefOid": pr["base"]["sha"],
+                          "headRefOid": head, "commits": {"nodes": [{"commit": {"oid": head, "status": status}}]}})
+        return {"repository": {"pullRequests": {"totalCount": len(nodes), "nodes": nodes,
+                                                "pageInfo": {"hasNextPage": False, "endCursor": None}}}}
+
+
+class RequestReductionTests(GitRepoCase):
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_one_query_lists_every_pull_request_with_its_last_verdict(self):
+        prs = {n: self._pr(self.t0, n) for n in (7, 8, 9)}
+        files = {n: [{"filename": "backend/api/folders.py"}] for n in prs}
+        client = GraphClient([self.t1], prs, files)
+        fresh.check(client, self.repo, None, "")
+        self.assertEqual(len(client.statuses), 3)
+        client.paths.clear()
+        fresh.check(client, self.repo, None, "")
+        self.assertEqual(len(client.statuses), 3)
+        # Unchanged verdicts: one tip read, no pull request list, no per-head status read.
+        self.assertEqual(client.paths, ["branches/master"])
+        self.assertEqual(client.queries, 2)
+
+    def test_a_malformed_query_answer_falls_back_to_the_rest_list(self):
+        client = GraphClient([self.t1], {7: self._pr(self.t1)}, {7: []})
+        client.graphql = lambda query, variables: {"repository": {"pullRequests": {"totalCount": 2, "nodes": []}}}
+        fresh.check(client, self.repo, None, "")
+        self.assertEqual(client.statuses[0][1]["state"], "success")
+        self.assertIn("pulls?state=open&base=master&per_page=100&page=1", client.paths)
+
+    def test_git_reads_the_pull_request_files_when_it_has_the_head(self):
+        head, merge = self._merge(self.t0, "backend/api/works_extra.py")
+        client = FakeClient([self.t1], {7: self._real_pr(self.t0, head)}, {7: []})
+        fresh.check(client, self.repo, [7], "")
+        self.assertEqual(client.statuses[0][1]["state"], "failure")
+        self.assertFalse([p for p in client.paths if "/files" in p or p.startswith("contents/")])
+
+    def test_git_lists_a_rename_with_its_old_path(self):
+        _git(self.root, "checkout", "-q", "--detach", self.t0)
+        _git(self.root, "mv", "backend/api/works.py", "tests/works_moved.py")
+        head = self._commit()
+        _git(self.root, "checkout", "-q", "master")
+        changes = self.repo.pr_changes(self.t1, head)
+        self.assertEqual(changes, [{"filename": "tests/works_moved.py", "status": "renamed",
+                                    "previous_filename": "backend/api/works.py"}])
+        self.assertIsNone(self.repo.pr_changes(self.t1, "e" * 40))
 
 
 class EventMergeTests(unittest.TestCase):

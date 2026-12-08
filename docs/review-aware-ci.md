@@ -57,7 +57,7 @@ The ruleset needs no change. Do not make **Review-aware CI** a required check: i
 
 It also checks every open pull request on a 15-minute schedule, and by hand (one pull request or all, with an optional dry run). The schedule is a backstop only: from 2026-12-04 to 2026-12-07 GitHub started the two hourly schedules of this repository 8 times each instead of 72. A thread resolved without a reply or review waits for the next event on the pull request, the late schedule or a manual run.
 
-For each open pull request to `master`, it reads the newest run of each gated workflow for the current head. It re-runs the failed jobs of a run only when all of these hold:
+The schedule first lists the failed pull request runs of the last 30 days in one request, and reads only the open pull requests whose current head has one. When that list is incomplete, it reads every open pull request. For each pull request, one run list of its current head gives the newest run of each gated workflow. In `enforce` mode, the threads are read before any job list: while a thread is open, the run is `waiting` and its jobs are not read. It re-runs the failed jobs of a run only when all of these hold:
 
 - the run belongs to this repository, a gated workflow, the `pull_request` event, this pull request and its current head;
 - the run completed with `failure`, the gate job failed only at "Defer expensive tests", and every other failed job failed only at that step, so a real failure is never retried;
@@ -67,7 +67,9 @@ For each open pull request to `master`, it reads the newest run of each gated wo
 
 A re-run of failed jobs also re-runs the jobs that depend on the gate, and the gate decides again from the live threads. A thread that opens again holds the tests again. Just before the re-run, the resume reads the newest run again: a run that another actor (a person, or Mergify's retry) re-ran, or a newer run of the same head, is left alone in that cycle. A re-run that defers again is resumed like any other deferred run. A lookup error re-runs nothing in that cycle. Re-runs of every gated workflow have their own concurrency group, so they never cancel a newer head.
 
-The summary of each resume run lists each pull request, workflow, run and action: `resumed`, `would-resume`, `waiting`, `stuck`, `skipped` or `error`. It writes no comment. The resume run fails when an action is `error`, after it has tried every other run.
+The summary of each resume run lists each pull request, workflow, run and action: `resumed`, `would-resume`, `waiting`, `stuck`, `skipped`, `deferred` or `error`. It writes no comment. The resume run fails when an action is `error`, after it has tried every other run. When the API quota is spent past the run's wait budget, the resume stops at once: the pull requests it did not check are `deferred`, and the run fails with the reset time. The next run checks them.
+
+The same run also re-runs a Dependency Review job that the API quota stopped (see [GitHub API usage](github-api-usage.md)). That re-run waits for no thread.
 
 ### Override
 

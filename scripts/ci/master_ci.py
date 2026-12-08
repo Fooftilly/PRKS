@@ -49,7 +49,8 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts.ci.scheduled_report import Client, GitHubClient  # noqa: E402
+from scripts.ci import github_api  # noqa: E402
+from scripts.ci.scheduled_report import ApiError, Client, GitHubClient  # noqa: E402
 from scripts.ci.sonar_coverage_source import covered_run  # noqa: E402
 
 BRANCH = "master"
@@ -120,6 +121,29 @@ def dispatched_runs(client: Client, workflow: str) -> list[dict[str, Any]]:
     """This script's master runs of ``workflow``, newest first."""
     page = client.request("GET", _runs_query(workflow, "&per_page=30"))
     return [run for run in (page or {}).get("workflow_runs", []) if _ours(run)]
+
+
+def poll_runs(client: Client, runs: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
+    """The listed state of several of this script's runs from one request, by run id.
+
+    A run the one page does not hold is left out; the caller reads it alone.
+    """
+    if len(runs) < 2:
+        return {}
+    created = sorted(str(run.get("created_at") or "") for run in runs)[0]
+    if not created:
+        return {}
+    try:
+        page = client.request("GET", f"actions/runs?branch={BRANCH}&event=workflow_dispatch"
+                                     f"&actor={quote(DISPATCHER)}&created={quote('>=' + created)}&per_page=100")
+    except Exception:  # noqa: BLE001 - each run is then read alone
+        return {}
+    wanted = {run.get("id") for run in runs}
+    found = (page or {}).get("workflow_runs") if isinstance(page, dict) else None
+    if not isinstance(found, list):
+        return {}
+    return {int(run["id"]): run for run in found
+            if isinstance(run, dict) and run.get("id") in wanted and _ours(run)}
 
 
 def decide(run: dict[str, Any] | None, head: str) -> tuple[str, str]:
@@ -395,16 +419,25 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
         else:
             launch(workflow)
     release_held()
+    blocked_until = 0.0
     while held or len(finished) < len(pending):
-        sleep(POLL_SECONDS)
-        for workflow, run in pending.items():
-            if workflow not in finished:
-                try:
-                    pending[workflow] = client.request("GET", f"actions/runs/{run['id']}")
-                except Exception as error:  # noqa: BLE001 - one workflow's failure must not stop the others
-                    pending[workflow] = dict(run, status="completed", conclusion=f"unknown ({error})")
-                if pending[workflow].get("status") == "completed":
-                    finish(workflow, pending[workflow])
+        # A spent quota is not polled again before it resets.
+        sleep(max(POLL_SECONDS, blocked_until - time.time()))
+        waiting = {workflow: run for workflow, run in pending.items() if workflow not in finished}
+        listed = poll_runs(client, list(waiting.values()))
+        for workflow, run in waiting.items():
+            try:
+                pending[workflow] = listed.get(int(run["id"])) or client.request("GET", f"actions/runs/{run['id']}")
+            except ApiError as error:
+                if error.rate_limited:
+                    print(f"{workflow}: run {run['id']} not read ({error}); read again after the reset", flush=True)
+                    blocked_until = max(blocked_until, error.retry_at or time.time() + POLL_SECONDS)
+                    break
+                pending[workflow] = dict(run, status="completed", conclusion=f"unknown ({error})")
+            except Exception as error:  # noqa: BLE001 - one workflow's failure must not stop the others
+                pending[workflow] = dict(run, status="completed", conclusion=f"unknown ({error})")
+            if pending[workflow].get("status") == "completed":
+                finish(workflow, pending[workflow])
         release_held()
     messages += [finished[workflow] for workflow in pending]
     return passed, messages
@@ -449,11 +482,14 @@ def main(argv: list[str] | None = None) -> int:
         os.environ["GITHUB_TOKEN"], os.environ["GITHUB_REPOSITORY"],
         os.environ.get("GITHUB_API_URL", "https://api.github.com"),
     )
-    if args.weekly:
-        today = datetime.now(ZoneInfo(WEEKLY_ZONE)).date()
-        passed, messages = True, weekly_scans(client, today, any_day=args.any_day, dry_run=args.dry_run)
-    else:
-        passed, messages = run_all(client, dry_run=args.dry_run)
+    try:
+        if args.weekly:
+            today = datetime.now(ZoneInfo(WEEKLY_ZONE)).date()
+            passed, messages = True, weekly_scans(client, today, any_day=args.any_day, dry_run=args.dry_run)
+        else:
+            passed, messages = run_all(client, dry_run=args.dry_run)
+    finally:
+        github_api.emit_usage(client.usage, "master_ci")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     for message in messages:
         print(message)

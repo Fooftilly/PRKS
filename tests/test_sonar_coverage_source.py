@@ -36,6 +36,7 @@ class Fake:
         self.pages = list(pages)
         self.gone = gone
         self.paths: list[str] = []
+        self.artifact_reads: list[int] = []
         self.clock = clock or Clock()
         self.request_seconds = request_seconds
 
@@ -46,6 +47,7 @@ class Fake:
         self.clock.now += self.request_seconds
         if path.startswith("actions/runs/"):
             run_id = int(path.split("/")[2])
+            self.artifact_reads.append(run_id)
             return {"artifacts": [{"name": name, "expired": run_id in self.gone} for name in source.ARTIFACTS]}
         self.paths.append(path)
         return {"workflow_runs": self.pages.pop(0) if len(self.pages) > 1 else self.pages[0]}
@@ -71,16 +73,16 @@ class FindTests(unittest.TestCase):
     def test_without_a_passed_run_the_wait_ends_and_names_what_it_saw(self):
         fake = Fake([_run(2, conclusion="failure")])
         with self.assertRaisesRegex(source.NoCoverage, "2 completed/failure"):
-            fake.find(wait_seconds=90)
+            fake.find(wait_seconds=150)
         self.assertEqual(len(fake.paths), 4)
 
     def test_slow_reads_count_toward_the_wait(self):
         fake = Fake([_run(2, status="in_progress", conclusion=None)], request_seconds=15)
         with self.assertRaises(source.NoCoverage):
-            fake.find(wait_seconds=60)
-        self.assertEqual(len(fake.paths), 2)
-        self.assertEqual(fake.clock.slept, [30])
-        self.assertEqual(fake.clock.now, 60)
+            fake.find(wait_seconds=120)
+        self.assertEqual(len(fake.paths), 3)
+        self.assertEqual(fake.clock.slept, [60, 30])
+        self.assertEqual(fake.clock.now, 135)
 
     def test_a_passed_run_whose_coverage_expired_waits_for_the_run_that_replaces_it(self):
         fake = Fake([_run(3), _run(2)], gone=frozenset({3}))
@@ -92,6 +94,11 @@ class FindTests(unittest.TestCase):
         with self.assertRaisesRegex(source.NoCoverage, "coverage of test-gate.yml run 2 .* is gone"):
             fake.find()
         self.assertEqual(sum(fake.clock.slept), source.EXPIRED_WAIT_SECONDS)
+
+    def test_a_passed_run_without_coverage_is_read_once(self):
+        fake = Fake([_run(2)], [_run(2)], [_run(4), _run(2)], gone=frozenset({2}))
+        self.assertEqual(fake.find(), 4)
+        self.assertEqual(fake.artifact_reads, [2, 4])
 
     def test_a_malformed_commit_is_refused(self):
         with self.assertRaises(source.NoCoverage):

@@ -71,6 +71,46 @@ def _no_sleep(_seconds):
     pass
 
 
+class PollTests(unittest.TestCase):
+    def test_one_list_reads_several_waiting_runs(self):
+        runs = [dict(_run(n, HEAD, status="in_progress", conclusion=None), created_at=f"2026-12-08T01:0{n}:00Z")
+                for n in (1, 2, 3)]
+        sent: list[str] = []
+
+        class Client:
+            def request(self, method, path, body=None):
+                sent.append(path)
+                return {"workflow_runs": [dict(runs[0], status="completed", conclusion="success"), runs[2],
+                                          _run(9, HEAD, actor=PERSON)]}
+
+        listed = master_ci.poll_runs(Client(), runs)
+        self.assertEqual(sorted(listed), [1, 3])
+        self.assertEqual(listed[1]["conclusion"], "success")
+        self.assertEqual(len(sent), 1)
+        self.assertIn("created=%3E%3D2026-12-08T01%3A01%3A00Z", sent[0])
+        self.assertEqual(master_ci.poll_runs(Client(), runs[:1]), {})
+
+    def test_a_spent_quota_is_not_polled_before_its_reset(self):
+        from scripts.ci.github_api import RateLimited
+
+        gh = FakeActions([_run(1, OLD)])
+        polls = {"n": 0}
+        original = gh.request
+
+        def request(method, path, body=None):
+            if path.startswith("actions/runs/") and polls["n"] == 0:
+                polls["n"] += 1
+                raise RateLimited(403, "GET", path, kind="primary-rate-limit", retry_at=4_000_000_000.0)
+            return original(method, path, body)
+
+        gh.request = request  # type: ignore[method-assign]
+        slept: list[float] = []
+        with mock.patch.object(master_ci.time, "time", return_value=3_999_999_000.0):
+            passed, _ = master_ci.run_workflow(gh, "e2e-gate.yml", sleep=slept.append)
+        self.assertTrue(passed)
+        self.assertEqual(slept[:2], [master_ci.POLL_SECONDS, 1000.0])
+
+
 class DecideTests(unittest.TestCase):
     def test_decisions(self):
         self.assertEqual(master_ci.decide(None, HEAD)[0], "start")

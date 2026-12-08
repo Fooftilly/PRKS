@@ -160,6 +160,7 @@ class FakeGitHub(rg.GitHub):
         fresh=None,
         post=201,
         runs_then=None,
+        quota=(5000, 0.0),
     ):
         super().__init__("token", REPO)
         self.runs = runs or {}
@@ -171,17 +172,36 @@ class FakeGitHub(rg.GitHub):
         self.pr_now = pr_now or self.pr
         self.fresh = fresh
         self.post = post
+        self.quota = quota
         self.calls: list[tuple[str, str]] = []
 
     def get(self, path, **query):
         self.calls.append(("GET", path))
+        if path == "actions/runs" and "head_sha" in query:
+            self.listed["head"] = self.listed.get("head", 0) + 1
+            runs = self.runs
+            if self.runs_then is not None and self.listed["head"] > 1:
+                runs = self.runs_then
+            found = [
+                r
+                for name, listed in runs.items()
+                for r in listed
+                if r.get("head_sha") == query["head_sha"]
+            ]
+            return {"total_count": len(found), "workflow_runs": found}
         if path.startswith("actions/workflows/"):
             name = path.split("/")[2]
-            self.listed[name] = self.listed.get(name, 0) + 1
-            runs = self.runs
-            if self.runs_then is not None and self.listed[name] > 1:
-                runs = self.runs_then
-            return {"workflow_runs": [r for r in runs.get(name, [])]}
+            return {"workflow_runs": [r for r in self.runs.get(name, [])]}
+        if path == "actions/runs":
+            found = [
+                r
+                for listed in self.runs.values()
+                for r in listed
+                if r.get("conclusion") == query.get("status")
+            ]
+            return {"total_count": len(found), "workflow_runs": found}
+        if path.startswith("pulls") and path != "pulls/7" and "state" in query:
+            return [self.pr] if query.get("page") == 1 else []
         match = re.fullmatch(r"actions/runs/(\d+)/attempts/(\d+)/jobs", path)
         if match:
             return {"jobs": self.jobs[(int(match.group(1)), int(match.group(2)))]}
@@ -208,6 +228,12 @@ class FakeGitHub(rg.GitHub):
         if not isinstance(self.thread_answer, rg.Threads):
             raise AssertionError("no thread answer configured")
         return self.thread_answer
+
+    def job_quota(self):
+        self.calls.append(("GET", "rate_limit"))
+        if isinstance(self.quota, Exception):
+            raise self.quota
+        return self.quota
 
     def rerun_failed_jobs(self, run_id):
         self.calls.append(("POST", "actions/runs/%d/rerun-failed-jobs" % run_id))
@@ -793,10 +819,136 @@ class ResumeTests(unittest.TestCase):
         self.assertIn("No deferred run was found.", rg.outcome_summary("observe", []))
 
 
+def _scan_jobs(failed_steps=(rg.QUOTA_STEP, "Review dependency changes")):
+    steps = [_step("Decide whether dependencies changed", "success")]
+    steps += [_step(name, "failure") for name in failed_steps]
+    return [
+        _job("Review new dependency vulnerabilities (advisory)", "failure", steps),
+        _job("Dependency impact summary (advisory)", "success"),
+    ]
+
+
+SCAN = ".github/workflows/dependency-review.yml"
+
+
+class RequestCountTests(unittest.TestCase):
+    """The resume reads as little as its checks allow."""
+
+    def gets(self, client, prefix):
+        return [path for method, path in client.calls if method == "GET" and path.startswith(prefix)]
+
+    def test_one_run_list_covers_every_gated_workflow(self):
+        runs = {
+            name: [_run(id=200 + i, path=".github/workflows/" + name, conclusion="success")]
+            for i, name in enumerate(REQUIRED_JOBS)
+        }
+        client = FakeGitHub(runs=runs, threads=AssertionError("no lookup"))
+        self.assertEqual(rg.resume_pull_request(client, client.pr, mode="enforce", dry_run=False, now=NOW), [])
+        self.assertEqual(client.calls, [("GET", "actions/runs")])
+
+    def test_open_threads_need_no_job_list(self):
+        client = FakeGitHub(runs={"test-gate.yml": [_run()]}, threads=rg.Threads(3, 1, 0))
+        outcomes = rg.resume_pull_request(client, client.pr, mode="enforce", dry_run=False, now=NOW)
+        self.assertEqual([o.action for o in outcomes], ["waiting"])
+        self.assertEqual(self.gets(client, "actions/runs/"), [])
+        self.assertEqual(client.usage.avoided, {"job lists while threads are open": 1})
+
+    def test_a_resume_checks_the_run_again_before_the_rerun(self):
+        client = FakeGitHub(runs={"test-gate.yml": [_run()]}, jobs={101: _deferred_jobs()},
+                            threads=rg.Threads(1, 0, 0))
+        outcomes = rg.resume_pull_request(client, client.pr, mode="enforce", dry_run=False, now=NOW)
+        self.assertEqual([o.action for o in outcomes], ["resumed"])
+        self.assertEqual(
+            [call for call in client.calls if call[0] == "GET"],
+            [("GET", "actions/runs"), ("GET", "actions/runs/101/jobs"), ("GET", "actions/runs/101"),
+             ("GET", "pulls/7"), ("GET", "actions/runs")],
+        )
+
+    def _sweep(self, client, prs):
+        env = {"PRKS_REVIEW_AWARE_CI": "enforce"}
+        out = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch.object(rg, "_client", return_value=client),
+            mock.patch.object(rg, "open_pull_requests", return_value=prs),
+            mock.patch("sys.stdout", out),
+        ):
+            status = rg.main(["resume"])
+        return status, out.getvalue()
+
+    def test_the_sweep_reads_only_pull_requests_with_a_failed_run(self):
+        prs = [_pr(number=n, head={"sha": str(n) * 40, "ref": "b%d" % n, "repo": {"full_name": REPO}})
+               for n in (1, 2, 3, 4, 5)]
+        prs.append(_pr())
+        client = FakeGitHub(runs={"test-gate.yml": [_run()]}, jobs={101: _deferred_jobs()},
+                            threads=rg.Threads(1, 0, 0))
+        status, _ = self._sweep(client, prs)
+        self.assertEqual(status, 0)
+        self.assertEqual(client.posts(), ["actions/runs/101/rerun-failed-jobs"])
+        # One failed-run list, then the one pull request it names.
+        self.assertEqual(client.listed["head"], 2)
+        self.assertEqual(client.usage.avoided, {"run lists of pull requests without a failed run": 5})
+
+    def test_a_spent_quota_stops_the_sweep_and_fails_visibly(self):
+        prs = [_pr(), _pr(number=8)]
+        client = FakeGitHub(runs={"test-gate.yml": [_run()]})
+        exhausted = rg.QuotaExhausted("GitHub API core quota exhausted; it resets at 11:00:00 UTC.")
+        with mock.patch.object(rg, "failed_heads", return_value=None), \
+                mock.patch.object(rg, "latest_runs", side_effect=exhausted) as listing:
+            status, text = self._sweep(client, prs)
+        self.assertEqual(status, 1)
+        self.assertEqual(listing.call_count, 1)
+        self.assertIn("| #7 | - | - | deferred |", text)
+        self.assertIn("| #8 | - | - | deferred |", text)
+        self.assertIn("::error title=Review-aware CI resume::GitHub API core quota exhausted", text)
+        self.assertEqual(client.usage.deferred, {"pull requests not checked": 2})
+        self.assertEqual(client.posts(), [])
+
+    def test_an_incomplete_failed_run_list_reads_every_pull_request(self):
+        client = FakeGitHub()
+        client.get = lambda path, **query: {"total_count": 250, "workflow_runs": [_run()] * 100} \
+            if query.get("page") == 1 else {"total_count": 250, "workflow_runs": []}
+        self.assertIsNone(rg.failed_heads(client, NOW))
+        client.get = lambda path, **query: {"workflow_runs": []}
+        self.assertIsNone(rg.failed_heads(client, NOW))
+
+    def test_a_scan_stopped_by_the_quota_is_rerun_once_the_quota_allows(self):
+        scan = _run(id=301, path=SCAN)
+        client = FakeGitHub(runs={"dependency-review.yml": [scan]}, jobs={301: _scan_jobs()},
+                            threads=AssertionError("a scan waits for no thread"))
+        outcomes = rg.resume_pull_request(client, client.pr, mode="enforce", dry_run=False, now=NOW)
+        self.assertEqual([(o.run_id, o.action) for o in outcomes], [(301, "resumed")])
+        self.assertEqual(client.posts(), ["actions/runs/301/rerun-failed-jobs"])
+
+    def test_a_stopped_scan_waits_while_the_job_token_is_short(self):
+        scan = _run(id=301, path=SCAN)
+        for quota in ((rg.QUOTA_RESERVE - 1, NOW.timestamp()), rg.ReviewLookupError("down")):
+            with self.subTest(quota=quota):
+                client = FakeGitHub(runs={"dependency-review.yml": [scan]}, jobs={301: _scan_jobs()},
+                                    quota=quota)
+                outcomes = rg.resume_pull_request(client, client.pr, mode="off", dry_run=False, now=NOW)
+                self.assertEqual([o.action for o in outcomes], ["waiting"])
+                self.assertEqual(client.posts(), [])
+
+    def test_only_a_scan_stopped_by_the_quota_is_rerun(self):
+        scan = _run(id=301, path=SCAN)
+        for steps in (("Review dependency changes",), ("Dependency review could not complete",),
+                      (rg.QUOTA_STEP, "Checkout the merge and its base")):
+            with self.subTest(steps=steps):
+                client = FakeGitHub(runs={"dependency-review.yml": [scan]}, jobs={301: _scan_jobs(steps)})
+                self.assertEqual(rg.resume_pull_request(client, client.pr, mode="off", dry_run=False, now=NOW),
+                                 [])
+                self.assertEqual(client.posts(), [])
+        client = FakeGitHub(runs={"dependency-review.yml": [_run(id=301, path=SCAN, run_attempt=rg.MAX_ATTEMPTS)]},
+                            jobs={301: _scan_jobs()})
+        outcomes = rg.resume_pull_request(client, client.pr, mode="off", dry_run=False, now=NOW)
+        self.assertEqual([o.action for o in outcomes], ["stuck"])
+
+
 class ApiSurfaceTests(unittest.TestCase):
     def test_the_script_writes_through_one_endpoint_only(self):
         source = (ROOT / "scripts/ci/review_gate.py").read_text(encoding="utf-8")
-        self.assertEqual(len(re.findall(r'_send\(\s*"POST"', source)), 2)
+        self.assertEqual(len(re.findall(r'\.call\(\s*"POST"', source)), 2)
         self.assertIn("/actions/runs/%d/rerun-failed-jobs", source)
         for word in (
             "resolveReviewThread",
@@ -1342,7 +1494,8 @@ class WorkflowTests(unittest.TestCase):
         )
         self.assertIs(checkout["with"]["persist-credentials"], False)
         self.assertEqual(
-            checkout["with"]["sparse-checkout"], "scripts/ci/review_gate.py"
+            checkout["with"]["sparse-checkout"].split(),
+            ["scripts/ci/review_gate.py", "scripts/ci/github_api.py"],
         )
         decide = job["steps"][1]
         self.assertIn("python3 -I scripts/ci/review_gate.py decide", decide["run"])
@@ -1490,7 +1643,7 @@ class ResumeWorkflowTests(unittest.TestCase):
         self.assertNotIn("pull_request_target", on)
 
     def test_only_a_thread_reply_waits_for_the_resolve(self):
-        run = self.flow["jobs"]["resume"]["steps"][1]["run"]
+        run = self.flow["jobs"]["resume"]["steps"][-1]["run"]
         self.assertIn(
             'if [[ "$SIGNAL_EVENT" == "pull_request_review_comment" ]]; then', run
         )
@@ -1520,8 +1673,10 @@ class ResumeWorkflowTests(unittest.TestCase):
         checkout = job["steps"][0]
         self.assertNotIn("ref", checkout["with"])
         self.assertIs(checkout["with"]["persist-credentials"], False)
-        self.assertNotIn("secrets.", self.text)
-        self.assertIn('[[ ! "$pr" =~ ^[1-9][0-9]*$ ]]', job["steps"][1]["run"])
+        # The only secret is the App key, held by a master-only environment.
+        self.assertEqual(set(re.findall(r"secrets\.([A-Z_]+)", self.text)), {"PRKS_CI_APP_PRIVATE_KEY"})
+        self.assertEqual(job["environment"], {"name": "prks-ci-app", "deployment": False})
+        self.assertIn('[[ ! "$pr" =~ ^[1-9][0-9]*$ ]]', job["steps"][-1]["run"])
 
     def test_runs_queue_per_pull_request_instead_of_cancelling(self):
         self.assertIs(self.flow["concurrency"]["cancel-in-progress"], False)
@@ -1537,7 +1692,7 @@ class ResumeWorkflowTests(unittest.TestCase):
                 re.findall(r"vars\.([A-Z_]+)", path.read_text(encoding="utf-8"))
             )
             with self.subTest(path=path.name):
-                self.assertEqual(names, {rg.MODE_VARIABLE})
+                self.assertEqual(names - {"PRKS_CI_APP_CLIENT_ID"}, {rg.MODE_VARIABLE})
 
 
 if __name__ == "__main__":

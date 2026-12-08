@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from scripts.ci import github_api
 from scripts.ci import scheduled_report as report
 from scripts.ci.scheduled_report import ApiError, MutationResult
 from tests.test_advisory_checks import same_for_every_event
@@ -50,6 +51,7 @@ class FakeGitHub:
         self.jobs = jobs or []
         self.annotations: dict[int, list[dict[str, Any]]] = {}
         self.calls: list[tuple[str, str]] = []
+        self.usage = github_api.Usage()
         self._next = 1
 
     def _id(self) -> int:
@@ -321,7 +323,7 @@ class MutationReportTests(unittest.TestCase):
             "survivors_by_function": []}) for name in names[1:]})
         gh = FakeGitHub()
         env = {"MUTATION_OUTPUTS": outputs, "GITHUB_REPOSITORY": "o/r", "GITHUB_TOKEN": "t"}
-        with mock.patch.dict(os.environ, env), mock.patch.object(report, "GitHubClient", lambda *a: gh), \
+        with mock.patch.dict(os.environ, env), mock.patch.object(report, "GitHubClient", lambda *a, **k: gh), \
                 redirect_stdout(io.StringIO()):
             self.assertEqual(report.main(["mutation", "--run-id", "1"]), 1)
         (issue,) = gh.issues.values()
@@ -1207,7 +1209,7 @@ class CIReportTests(unittest.TestCase):
     def test_main_runs_the_ci_report(self):
         gh = FakeCI()
         env = {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "t"}
-        with mock.patch.dict(os.environ, env), mock.patch.object(report, "GitHubClient", lambda *a: gh), \
+        with mock.patch.dict(os.environ, env), mock.patch.object(report, "GitHubClient", lambda *a, **k: gh), \
                 redirect_stdout(io.StringIO()) as out:
             self.assertEqual(report.main(["ci", "--run-id", "3", "--dry-run"]), 0)
         self.assertEqual(gh.writes(), [])

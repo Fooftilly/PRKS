@@ -33,10 +33,28 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Checkout repository
+      - name: Checkout the merge and its base
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
+
+      # Three results stay apart: a completed scan without findings passes, a
+      # completed scan with findings passes with warnings (warn-only), and a
+      # scan that could not complete fails. A scan stopped by the API quota
+      # fails at "Retry after the API quota resets"; the review-aware CI
+      # resume sweep re-runs that job once the quota allows
+      # (docs/github-api-usage.md).
+      - name: Decide whether dependencies changed
+        id: scope
+        run: python3 -I scripts/ci/dependency_review_scope.py scope
+
+      - name: Check the API quota for the scan
+        id: quota
+        if: steps.scope.outputs.scan != 'false'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/ci/dependency_review_scope.py quota
 
       # A2 pilot for #651: report newly introduced vulnerable dependencies
       # recognized by GitHub dependency graph. Container-image/OS scanning
@@ -45,11 +63,34 @@ jobs:
       # coverage and signal, propose a blocking severity threshold separately.
       # License policy and PR comments are intentionally out of scope.
       - name: Review dependency changes
+        id: review
+        if: steps.scope.outputs.scan != 'false' && steps.quota.outputs.enough == 'true'
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           warn-only: true
           license-check: false
           show-patched-versions: true
+
+      - name: Name why the scan did not complete
+        id: incomplete
+        if: >-
+          !cancelled() && steps.scope.outputs.scan != 'false' &&
+          (steps.quota.outputs.enough != 'true' || steps.review.outcome == 'failure')
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/ci/dependency_review_scope.py incomplete
+
+      - name: Retry after the API quota resets
+        if: ${{ !cancelled() && steps.incomplete.outputs.reason == 'quota' }}
+        run: |
+          echo "::error title=Dependency review did not complete::The GitHub API quota is spent. The resume sweep re-runs this job after the reset; a re-run by hand works too."
+          exit 1
+
+      - name: Dependency review could not complete
+        if: ${{ !cancelled() && steps.incomplete.outcome == 'success' && steps.incomplete.outputs.reason != 'quota' }}
+        run: |
+          echo "::error title=Dependency review did not complete::The scan step failed for a reason other than the API quota. Read its log."
+          exit 1
 
   dependency-impact:
     # Advisory summary only; never skips/overrides any required PRKS check.
