@@ -188,7 +188,13 @@ def run(project_dir: str, count: int) -> Outcome:
                 outcome.add(part)
     finally:
         shutil.rmtree(storage, ignore_errors=True)
-    print(outcome.summary(time.perf_counter() - started), flush=True)
+    seconds = time.perf_counter() - started
+    print(outcome.summary(seconds), flush=True)
+    from scripts.ci import timing_record
+
+    cases = {test_id: elapsed for test_id, _, elapsed in outcome.junit_cases}
+    timing_record.emit("unit", tests=outcome.counts["run"], seconds=seconds,
+                       modules=timing_record.by_module(cases), cases=cases, workers=count)
     return outcome
 
 
