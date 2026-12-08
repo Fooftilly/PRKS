@@ -221,6 +221,23 @@ export function clashedFields<T extends Fields>(shown: Partial<T>, draft: T, ope
   return clashed
 }
 
+/**
+ * The current values of fields that a recovered draft changed and that also changed since
+ * the draft was typed. `opened` holds the values the draft was typed on.
+ */
+export function resumedClashes<T extends Fields>(
+  current: T,
+  changes: Readonly<Record<string, string>>,
+  opened: Readonly<Record<string, string>>,
+): Partial<T> {
+  const clashed: Partial<T> = {}
+  for (const key of Object.keys(current) as (keyof T & string)[]) {
+    if (typeof changes[key] !== 'string' || typeof opened[key] !== 'string') continue
+    if (current[key] !== opened[key] && current[key] !== changes[key]) clashed[key] = current[key]
+  }
+  return clashed
+}
+
 let editorSeq = 0
 
 /** A DOM id prefix unique in the document. Vue useId() restarts in each route-surface render root, so two panes would share ids. */

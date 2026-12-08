@@ -15,6 +15,7 @@ import {
   projectEditorDomId,
   projectStateLabel,
   rebasedDraft,
+  resumedClashes,
   resumedDraft,
 } from './view'
 
@@ -56,11 +57,12 @@ function dirty(state: ReturnType<typeof blankEditor>): boolean {
 function describe(state: ReturnType<typeof blankEditor>) {
   const fields = [
     { name: 'title', label: t('projects.detail.title'), value: state.draft.title },
+    { name: 'state', label: t('projects.detail.state'), value: projectStateLabel(state.draft.state), choice: true },
     { name: 'purpose', label: t('projects.detail.purpose'), value: state.draft.purpose },
     { name: 'scope', label: t('projects.detail.scope'), value: state.draft.scope },
     { name: 'description', label: t('projects.detail.description'), value: state.draft.description },
   ]
-  return { title: state.opened.title, fields: fields.filter((field) => field.value.trim()) }
+  return { title: state.opened.title, fields }
 }
 type Editor = ReturnType<typeof blankEditor>
 const spec = {
@@ -69,8 +71,10 @@ const spec = {
   describe,
   changes: (state: Editor) => changedFields(state.draft, state.opened),
   baseRevision: (state: Editor) => state.baseRevision,
-  resume(state: Editor, changes: Record<string, string>) {
+  opened: (state: Editor) => state.opened,
+  resume(state: Editor, changes: Record<string, string>, opened: Record<string, string>) {
     Object.assign(state, blankEditor())
+    state.elsewhere = resumedClashes(state.draft, changes, opened)
     state.draft = resumedDraft(state.draft, changes)
     state.open = true
   },

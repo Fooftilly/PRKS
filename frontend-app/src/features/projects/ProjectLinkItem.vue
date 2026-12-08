@@ -17,6 +17,7 @@ import {
   linkTargetHref,
   projectEditorDomId,
   rebasedDraft,
+  resumedClashes,
   resumedDraft,
   targetTypeLabel,
 } from './view'
@@ -48,9 +49,12 @@ function dirty(state: ReturnType<typeof blankEditor>): boolean {
   return state.open && !state.saving && Object.keys(changedFields(state.draft, fieldsOf(state.base))).length > 0
 }
 function describe(state: ReturnType<typeof blankEditor>) {
-  const fields = [{ name: 'note', label: t('projects.link.note'), value: state.draft.note }]
-  if (state.base.target.type === 'work') fields.unshift({ name: 'locator', label: t('projects.link.locator'), value: state.draft.locator })
-  return { title: linkLabel(state.base), fields: fields.filter((field) => field.value.trim()) }
+  const fields: { name: string; label: string; value: string; choice?: boolean }[] = [
+    { name: 'role', label: t('projects.link.role'), value: linkRoleLabel(state.draft.role), choice: true },
+    { name: 'note', label: t('projects.link.note'), value: state.draft.note },
+  ]
+  if (state.base.target.type === 'work') fields.splice(1, 0, { name: 'locator', label: t('projects.link.locator'), value: state.draft.locator })
+  return { title: linkLabel(state.base), fields }
 }
 type Editor = ReturnType<typeof blankEditor>
 const spec = {
@@ -59,8 +63,10 @@ const spec = {
   describe,
   changes: (state: Editor) => changedFields(state.draft, fieldsOf(state.base)),
   baseRevision: (state: Editor) => state.base.revision,
-  resume(state: Editor, changes: Record<string, string>) {
+  opened: (state: Editor) => fieldsOf(state.base),
+  resume(state: Editor, changes: Record<string, string>, opened: Record<string, string>) {
     Object.assign(state, blankEditor())
+    state.elsewhere = resumedClashes(state.draft, changes, opened)
     state.draft = resumedDraft(state.draft, changes)
     state.open = true
   },

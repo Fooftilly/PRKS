@@ -21,6 +21,8 @@ export interface DraftText {
   fields: { label: string; value: string }[]
   /** The changed fields by name, for opening the editor again. */
   changes: Record<string, string>
+  /** The values of the changed fields in the copy the changes were typed on. */
+  opened: Record<string, string>
   /** The record's revision the changes were typed on; null when unknown. */
   baseRevision: number | null
 }
@@ -90,13 +92,17 @@ export function parseDraftText(body: string): DraftText | null {
   for (const [name, value] of Object.entries(parsed.changes)) {
     if (typeof value === 'string') changes[name] = value
   }
+  const opened: Record<string, string> = {}
+  for (const [name, value] of Object.entries(isRecord(parsed.opened) ? parsed.opened : {})) {
+    if (typeof value === 'string') opened[name] = value
+  }
   const fields = (Array.isArray(parsed.fields) ? parsed.fields : []).flatMap((field) =>
     isRecord(field) && typeof field.label === 'string' && typeof field.value === 'string'
       ? [{ label: field.label, value: field.value }]
       : [],
   )
   const baseRevision = Number.isSafeInteger(parsed.baseRevision) ? (parsed.baseRevision as number) : null
-  return { record: { kind, id }, title: typeof parsed.title === 'string' ? parsed.title : '', fields, changes, baseRevision }
+  return { record: { kind, id }, title: typeof parsed.title === 'string' ? parsed.title : '', fields, changes, opened, baseRevision }
 }
 
 /**
@@ -199,14 +205,15 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
       } catch {
         writer = null
       }
-      recovered.value = recovered.value.filter((other) => other.draftId !== draft.draftId)
-      if (!writer) return false
-      if (closed || !usable()) {
+      // The last edit can go missing between the listing and the adoption.
+      const now = writer ? await runtime.store.get(draft.draftId).catch(() => null) : null
+      if (!writer || closed || !usable() || now?.status !== draft.source.status) {
         // The text stays stored: for the next page, or listed again on this one.
-        await writer.release().catch(() => undefined)
+        if (writer) await writer.release().catch(() => undefined)
         await this.load()
         return false
       }
+      recovered.value = recovered.value.filter((other) => other.draftId !== draft.draftId)
       const before = held.get(key)
       if (before) letGo(before.writer)
       held.set(key, { writer, generation: Math.max(draft.source.generation, writer.committedGeneration()) })

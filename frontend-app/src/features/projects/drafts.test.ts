@@ -233,6 +233,78 @@ describe('Research Project editor drafts', () => {
     expect(await stored()).toHaveLength(1)
   })
 
+  it('opens no editor on a draft that lost its last edit after it was listed', async () => {
+    const first = await openDetail()
+    await typePurpose(first.el, 'Typed before the long edit')
+    expect(await stored()).toHaveLength(1)
+    const [record] = await page!.rt.store.listByEntity('project-record', 'RP-1')
+    endPage()
+
+    startPage()
+    const { el } = await openDetail()
+    const listed = await recoveredDraft(el)
+    await page!.rt.store.applyEmergencyEntry({ pageInstanceId: record!.owner.pageInstanceId } as never, {
+      draftId: record!.draftId,
+      kind: 'project-record',
+      entityType: 'project',
+      entityId: 'RP-1',
+      generation: record!.generation + 1,
+      committedGeneration: record!.generation,
+      body: null,
+    })
+    ;(listed.querySelector('[data-prks-role=project-recovered-resume]') as HTMLButtonElement).click()
+    await flush()
+    await settle()
+    await flush()
+    expect(el.querySelector('[data-project-editor=overview]')).toBeNull()
+    const draft = await recoveredDraft(el)
+    expect(draft.textContent).toContain('Your last edit is not in this text.')
+    expect(draft.querySelector('[data-prks-role=project-recovered-resume]')).toBeNull()
+  })
+
+  it('keeps a draft listed when Continue editing cannot take it', async () => {
+    const first = await openDetail()
+    await typePurpose(first.el, 'Still here')
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    startPage()
+    const { el } = await openDetail()
+    const listed = await recoveredDraft(el)
+    const adopt = page!.rt.writers.adopt
+    page!.rt.writers.adopt = () => Promise.reject(new Error('The transaction was aborted.'))
+    ;(listed.querySelector('[data-prks-role=project-recovered-resume]') as HTMLButtonElement).click()
+    await flush()
+    await settle()
+    await flush()
+    page!.rt.writers.adopt = adopt
+    expect(el.querySelector('[data-project-editor=overview]')).toBeNull()
+    expect((await recoveredDraft(el)).textContent).toContain('Still here')
+  })
+
+  it('lists a changed state and a cleared text field of a recovered draft', async () => {
+    const first = await openDetail()
+    ;(first.el.querySelector('#prks-project-overview-edit') as HTMLButtonElement).click()
+    await flush()
+    const state = first.el.querySelector('[data-project-editor=overview] [data-field=state]') as HTMLSelectElement
+    state.value = 'paused'
+    state.dispatchEvent(new Event('change'))
+    type(first.el.querySelector('[data-project-editor=overview] [data-field=purpose]'), '')
+    await flush()
+    expect(await stored()).toEqual([{ record: { kind: 'project', id: 'RP-1' }, changes: { state: 'paused', purpose: '' } }])
+    endPage()
+
+    startPage()
+    const { el } = await openDetail()
+    const draft = await recoveredDraft(el)
+    const listed = [...draft.querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent])
+    expect(listed).toEqual([
+      ['State', 'Paused'],
+      ['Purpose', 'No text'],
+    ])
+    expect(draft.querySelector('[data-prks-role=project-recovered-copy]')).not.toBeNull()
+  })
+
   it('keeps a draft that reverses a queued change the server then refused', async () => {
     const { el, queue } = await openDetail()
     await typePurpose(el, 'Queued first')
@@ -359,6 +431,31 @@ describe('Research Project editor drafts', () => {
     expect(queue.last('SET_PROJECT_QUESTION_FIELDS')).toMatchObject({
       base_revision: 1, payload: { fields: { notes: 'Compare op. 111' } },
     })
+  })
+
+  it('shows the value saved elsewhere for a field the resumed draft also changed', async () => {
+    const first = await openDetail()
+    const asked = first.el.querySelector('[data-prks-project-question="RQ-1"]') as HTMLElement
+    ;(asked.querySelector('[data-prks-role=project-question-edit]') as HTMLButtonElement).click()
+    await flush()
+    type(asked.querySelector('textarea[id$="-notes"]'), 'Mine')
+    await flush()
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    startPage()
+    const base = detail(5)
+    const [question, ...others] = base.questions
+    const { el } = await openDetail(() => ({ ...base, questions: [{ ...question, notes: 'Theirs', revision: 1 }, ...others] }))
+    const draft = await recoveredDraft(el)
+    ;(draft.querySelector('[data-prks-role=project-recovered-resume]') as HTMLButtonElement).click()
+    await flush()
+    await settle()
+    await flush()
+    const form = el.querySelector('[data-prks-project-question="RQ-1"] form') as HTMLFormElement
+    expect((form.querySelector('textarea[id$="-notes"]') as HTMLTextAreaElement).value).toBe('Mine')
+    expect(form.querySelector('[data-prks-elsewhere=notes]')?.textContent).toContain('Theirs')
+    expect(form.querySelector('[data-prks-elsewhere=statement]')).toBeNull()
   })
 
   it('lists a changed field by its name, not by a value another field shares', async () => {

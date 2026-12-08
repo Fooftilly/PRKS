@@ -18,6 +18,7 @@ import {
   questionKindLabel,
   questionStateLabel,
   rebasedDraft,
+  resumedClashes,
   resumedDraft,
   type QuestionNode,
 } from './view'
@@ -67,10 +68,11 @@ function describe(state: ReturnType<typeof blankEditor>) {
       label: state.base.kind === 'open_problem' ? t('projects.question.claim') : t('projects.question.statement'),
       value: state.draft.statement,
     },
+    { name: 'state', label: t('projects.question.state'), value: questionStateLabel(state.draft.state), choice: true },
     { name: 'notes', label: t('projects.question.notes'), value: state.draft.notes },
     { name: 'resolution', label: t('projects.question.resolution'), value: state.draft.resolution },
   ]
-  return { title: state.base.statement, fields: fields.filter((field) => field.value.trim()) }
+  return { title: state.base.statement, fields }
 }
 type Editor = ReturnType<typeof blankEditor>
 const spec = {
@@ -79,8 +81,10 @@ const spec = {
   describe,
   changes: (state: Editor) => changedFields(state.draft, fieldsOf(state.base)),
   baseRevision: (state: Editor) => state.base.revision,
-  resume(state: Editor, changes: Record<string, string>) {
+  opened: (state: Editor) => fieldsOf(state.base),
+  resume(state: Editor, changes: Record<string, string>, opened: Record<string, string>) {
     Object.assign(state, blankEditor())
+    state.elsewhere = resumedClashes(state.draft, changes, opened)
     state.draft = resumedDraft(state.draft, changes)
     state.open = true
   },

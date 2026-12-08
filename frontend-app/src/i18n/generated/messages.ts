@@ -1693,6 +1693,7 @@ export interface MessageParams {
   'projects.questionState.open': never
   'projects.questionState.partlyAnswered': never
   'projects.questionState.resolved': never
+  'projects.recovered.cleared': never
   'projects.recovered.earlierLibrary': never
   'projects.recovered.noEditor': never
   'projects.recovered.note': never

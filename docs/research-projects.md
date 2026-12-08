@@ -154,6 +154,11 @@ copying only and is never dropped as saved. The same applies to a draft
 whose last edit was too large for the emergency copy: the page shows the
 older stored text and says that the last edit is missing. An editor does not
 open on a draft while the deletion of its record is being queued.
+The draft keeps the values its changes were typed on. Continue editing shows
+the value saved elsewhere under each field that the draft changed and that
+changed since, as an open editor does. The list names every changed field,
+also a changed state or role and a cleared text field. A draft that
+Continue editing cannot take stays listed.
 
 ## Backup and restore
 

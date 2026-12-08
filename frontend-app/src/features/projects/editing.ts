@@ -70,14 +70,16 @@ export interface RecordEditorSpec<T> {
   create(): T
   /** Whether a leave would lose the draft. */
   dirty(state: T): boolean
-  /** What a stranded draft shows: the record's name and the draft's text fields. */
-  describe(state: T): { title: string; fields: { name: string; label: string; value: string }[] }
+  /** The record's name and every field of the draft as the form shows it; `choice` marks a picked value. */
+  describe(state: T): { title: string; fields: { name: string; label: string; value: string; choice?: boolean }[] }
   /** The fields the draft changed, by name. */
   changes(state: T): Record<string, string>
   /** The revision the editor opened on. */
   baseRevision(state: T): number
-  /** Opens the editor on the current record with `changes` typed in. */
-  resume(state: T, changes: Record<string, string>): void
+  /** The fields of the copy the editor opened on, by name. */
+  opened(state: T): Record<string, string>
+  /** Opens the editor on the current record with `changes` typed in; `opened` holds the values they were typed on. */
+  resume(state: T, changes: Record<string, string>, opened: Record<string, string>): void
 }
 
 
@@ -91,9 +93,9 @@ interface Tracked {
   record: EditedRecord
   state: { open: boolean; busy: boolean }
   dirty(): boolean
-  describe(): { title: string; fields: { label: string; value: string }[] }
+  describe(): { title: string; fields: { name: string; label: string; value: string; choice?: boolean }[] }
   /** Set by each instance that registers: it reads the record that instance shows. */
-  resume(changes: Record<string, string>): void
+  resume(changes: Record<string, string>, opened: Record<string, string>): void
   guard: ProjectDraftGuard
 }
 
@@ -110,7 +112,7 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
   const editors = shallowReactive(new Map<string, Tracked>())
   const drafts = projectDrafts(projectId, intents.paneId)
   /** Recovered text waiting for its editor to mount. */
-  const resuming = shallowReactive(new Map<string, Record<string, string>>())
+  const resuming = shallowReactive(new Map<string, Pick<RecoveredDraft, 'changes' | 'opened'>>())
   /** Editor keys of records whose removal is being queued: their recovered text stays for copy. */
   const removing = shallowReactive(new Set<string>())
   void drafts.load()
@@ -398,18 +400,18 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
       const known = editors.get(key)
       if (known) {
         const state = known.state as T
-        known.resume = (changes) => spec.resume(state, changes)
+        known.resume = (changes, opened) => spec.resume(state, changes, opened)
         return state
       }
       const state = reactive(spec.create()) as T
       const dirty = () => spec.dirty(state)
       const guard = intents.trackDraft(dirty)
-      const resume = (changes: Record<string, string>) => spec.resume(state, changes)
+      const resume = (changes: Record<string, string>, opened: Record<string, string>) => spec.resume(state, changes, opened)
       editors.set(key, { record, state, dirty, describe: () => spec.describe(state), resume, guard })
       const waiting = resuming.get(key)
       if (waiting) {
         resuming.delete(key)
-        resume(waiting)
+        resume(waiting.changes, waiting.opened)
       }
       // A pending Save keeps its draft: the text goes only when the editor closes.
       const typed = () => {
@@ -428,9 +430,13 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
             }
             const changes = spec.changes(state)
             const { title, fields } = spec.describe(state)
-            // The draft lists the text the researcher changed, not every field of the form.
-            const changed = fields.filter((field) => field.name in changes).map(({ label, value }) => ({ label, value }))
-            drafts.hold(key, { record, title, fields: changed, changes, baseRevision: spec.baseRevision(state) })
+            // The draft lists what the researcher changed, not every field of the form.
+            const changed = fields
+              .filter((field) => field.name in changes)
+              .map(({ label, value }) => ({ label, value: value.trim() ? value : t('projects.recovered.cleared') }))
+            const all = spec.opened(state)
+            const opened = Object.fromEntries(Object.keys(changes).map((name) => [name, all[name]]))
+            drafts.hold(key, { record, title, fields: changed, changes, opened, baseRevision: spec.baseRevision(state) })
           },
           { immediate: true },
         )
@@ -448,7 +454,9 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
       for (const [key, tracked] of editors) {
         // A write of the editor itself, such as its own Remove, is still in flight.
         if (tracked.state.busy || !tracked.dirty() || present(tracked.record)) continue
-        stranded.push({ key, ...tracked.record, ...tracked.describe() })
+        const { title, fields } = tracked.describe()
+        const text = fields.filter((field) => !field.choice && field.value.trim()).map(({ label, value }) => ({ label, value }))
+        stranded.push({ key, ...tracked.record, title, fields: text })
       }
       return stranded
     },
@@ -476,8 +484,8 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
       const usable = () => present(draft.record) && !removing.has(key) && !editors.get(key)?.state.open
       if (!this.canResume(draft) || !(await drafts.take(key, draft, usable))) return
       const tracked = editors.get(key)
-      if (tracked) tracked.resume(draft.changes)
-      else resuming.set(key, draft.changes)
+      if (tracked) tracked.resume(draft.changes, draft.opened)
+      else resuming.set(key, { changes: draft.changes, opened: draft.opened })
     },
 
     discardRecovered(draft) {
