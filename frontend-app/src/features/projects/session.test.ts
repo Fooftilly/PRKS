@@ -9,6 +9,7 @@ import { projectEditing } from './editing'
 import type { ProjectIntents } from './intents'
 import {
   ProjectCatalogUnavailable,
+  countLinkingProjects,
   projectRecords,
   projectWrite,
   readProjectTitle,
@@ -532,6 +533,23 @@ describe('Research Projects session', () => {
     await flush()
     expect(window.prksOpenResearchPicker).not.toHaveBeenCalled()
     expect(requests.some((request) => request.init.method === 'POST')).toBe(false)
+  })
+
+  it('counts the Projects that link a record with the links this device still sends', async () => {
+    fakeQueue()
+    const store = window.prksSync!.store as unknown as {
+      createProjectLink(projectId: string, link: object, context: object): Promise<unknown>
+    }
+    await store.createProjectLink('RP-3', { target: { type: 'passage', id: 'PS-1' } }, { label: 'quote' })
+    const reference = (projectId: string) => ({
+      link_id: `RL-${projectId}`, role: 'related', question_id: null, question_statement: null,
+      question_kind: null, project_id: projectId, project_title: projectId, project_state: 'active',
+    })
+    let source: 'server' | 'cache' = 'server'
+    window.prksOfflineReadEntity = vi.fn(async () => ({ value: [reference('RP-1'), reference('RP-1')], source }))
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(2)
+    source = 'cache'
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBeNull()
   })
 
   it('reads references again on reconnect and drops a read sent before the disconnect', async () => {

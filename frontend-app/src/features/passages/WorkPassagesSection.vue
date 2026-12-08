@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { t } from '../../i18n'
-import { readProjectReferences } from '../projects/records'
+import { countLinkingProjects } from '../projects/records'
 import { currentReference, excerpt, pageReference, passageName, refusalMessage, type PassageRow } from './model'
 import {
   captureRegion,
@@ -230,15 +230,16 @@ async function save(row: PassageRow): Promise<void> {
   }
 }
 
-/** The delete confirmation names the Research Projects that lose a link; offline it says that links go too. */
+/** The delete confirmation names how many Research Projects lose a link; without a server answer it says that links go too. */
 async function deleteMessage(row: PassageRow): Promise<string> {
   const quote = excerpt(row.quote, 120)
-  let projects: number
+  let projects: number | null
   try {
-    projects = new Set((await readProjectReferences('passage', row.id)).map((reference) => reference.project_id)).size
+    projects = await countLinkingProjects('passage', row.id)
   } catch {
-    return t('passages.deleteDialog.messageLinksUnknown', { quote })
+    projects = null
   }
+  if (projects === null) return t('passages.deleteDialog.messageLinksUnknown', { quote })
   return projects
     ? t('passages.deleteDialog.messageLinked', { quote, count: projects })
     : t('passages.deleteDialog.message', { quote })
@@ -247,9 +248,11 @@ async function deleteMessage(row: PassageRow): Promise<string> {
 async function remove(row: PassageRow): Promise<void> {
   if (busy.value || !window.prksConfirmDestructive) return
   const workId = props.workId
+  const message = await deleteMessage(row)
+  if (!owned(workId)) return
   const confirmed = await window.prksConfirmDestructive({
     title: t('passages.deleteDialog.title'),
-    message: await deleteMessage(row),
+    message,
     confirmLabel: t('passages.deleteDialog.confirm'),
   })
   if (!confirmed || !owned(workId)) return
