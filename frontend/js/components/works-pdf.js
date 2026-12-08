@@ -2451,6 +2451,9 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         viewer = newViewer;
         runtime.viewer = newViewer;
         prksShowPdfPageLabels(runtime);
+        if (typeof window.prksPassageSourceChanged === 'function') {
+            window.prksPassageSourceChanged(String(work.id), prksPdfAssetId(newPath));
+        }
         prksReadPdfPassageSource(newPath, runtime);
         runtime.viewerFilePath = managedPdfApiPath(newPath) || String(newPath || '');
         runtime.viewerStoredExport = null;
@@ -2500,6 +2503,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         runtime.viewerStoredExport = { viewer: exportViewer, path: path };
         runtime._cowRemountPendingPath = '';
         runtime._cowRemountRetryAttempt = 0;
+        prksReadPdfPassageSource(path, runtime, true);
         return true;
     }
 
@@ -4270,18 +4274,23 @@ function prksPdfAssetId(filePath) {
     return found ? found[1] : '';
 }
 
-/** Reads the document the viewer shows. A capture names that document, not a later upload. */
-function prksReadPdfPassageSource(filePath, runtime) {
+/**
+ * Reads the document the viewer shows. A capture names that document, not a
+ * later upload. `sameBytes` keeps what the viewer already proved: the server
+ * stored this viewer's own export, so only the cached answer is out of date.
+ */
+function prksReadPdfPassageSource(filePath, runtime, sameBytes) {
     const viewer = runtime.viewer;
     const assetId = prksPdfAssetId(filePath);
-    runtime.passageSource = null;
+    const proven = sameBytes === true ? runtime.passageSource || null : null;
+    runtime.passageSource = proven;
     if (!assetId || typeof window.prksReadAssetPages !== 'function') return;
     Promise.resolve(window.prksReadAssetPages(assetId)).then(function (result) {
         if (runtime._destroyed || runtime.viewer !== viewer) return;
         const pages = result && result.value ? result.value : null;
         // The answer describes the bytes the server holds now. Another upload
         // can land after the viewer loaded its own bytes.
-        runtime.passageSource = pages && prksViewerBoundToManagedPath(runtime, pages.content_url) ? pages : null;
+        runtime.passageSource = pages && prksViewerBoundToManagedPath(runtime, pages.content_url) ? pages : proven;
     }).catch(function () {});
 }
 

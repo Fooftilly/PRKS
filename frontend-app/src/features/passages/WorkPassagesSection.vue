@@ -3,8 +3,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { t } from '../../i18n'
-import { excerpt, pageReference, passageName, type PassageRow } from './model'
-import { deletePassage, panelShows, readWorkPassages, saveTitle, showPage, unsettledOf, watchQueue, type TitleBase } from './records'
+import { currentReference, excerpt, pageReference, passageName, type PassageRow } from './model'
+import { deletePassage, panelShows, readWorkPassages, saveTitle, showPage, unsettledOf, watchQueue, watchSources, type TitleBase } from './records'
 
 /**
  * "Passages" in the Work panel: the Passages on the Work's files and the
@@ -59,7 +59,12 @@ async function refresh(full: boolean): Promise<void> {
 }
 
 onMounted(() => {
-  stop = watchQueue((answeredElsewhere) => void refresh(answeredElsewhere))
+  const stopQueue = watchQueue((answeredElsewhere) => void refresh(answeredElsewhere))
+  const stopSources = watchSources(() => props.workId, () => void refresh(true))
+  stop = () => {
+    stopQueue()
+    stopSources()
+  }
   void refresh(true)
 })
 
@@ -86,6 +91,8 @@ const headingId = computed(() => `prks-work-passages-h-${props.ownerTabId}`)
 
 function meta(row: PassageRow): string[] {
   const parts = [pageReference(row)]
+  const now = currentReference(row)
+  if (now) parts.push(now)
   if (row.capture_method === 'transcription') parts.push(t('passages.transcription'))
   if (row.source_state === 'replaced') parts.push(t('passages.replaced'))
   if (row.pending) parts.push(t('passages.waiting'))

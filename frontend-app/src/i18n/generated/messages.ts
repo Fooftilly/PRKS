@@ -1201,6 +1201,8 @@ export interface MessageParams {
   'passages.notDeleted': never
   'passages.notSaved': never
   'passages.notShown': never
+  'passages.nowPage': { label: string | number }
+  'passages.nowPages': { first: string | number; last: string | number }
   'passages.page': { label: string | number; page: string | number }
   'passages.pages': { first: string | number; last: string | number; lastPage: string | number; page: string | number }
   'passages.pdfPage': { page: string | number }

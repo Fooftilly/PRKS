@@ -136,6 +136,30 @@
             Object.assign({}, options || {}, { validate: isAssetPages }));
     }
 
+    /** @type {Set<(workId: string) => void>} */
+    const sourceWatchers = new Set();
+
+    /**
+     * A file of the Work changed: its page labels, its bytes or an annotation
+     * that a Passage names. What was read of them is dropped and each list of
+     * the Work reads again. `assetId` names the file when its bytes changed.
+     */
+    function passageSourceChanged(workId, assetId) {
+        const mark = root.prksOfflineMarkEntityChanged;
+        if (typeof mark === 'function') {
+            mark('work-passages', String(workId));
+            if (assetId) mark('asset-pages', String(assetId));
+        }
+        Array.from(sourceWatchers).forEach(listener => {
+            try { listener(String(workId)); } catch (_e) {}
+        });
+    }
+
+    function watchPassageSources(listener) {
+        sourceWatchers.add(listener);
+        return () => { sourceWatchers.delete(listener); };
+    }
+
     /* A rectangle with its first corner before its second, as the server asks. */
     function cornered(rect) {
         if (!Array.isArray(rect) || rect.length !== 4 || !rect.every(Number.isFinite)) return null;
@@ -274,6 +298,8 @@
         prksIsPassageList: isPassageList,
         prksReadWorkPassages: readWorkPassages,
         prksReadAssetPages: readAssetPages,
+        prksPassageSourceChanged: passageSourceChanged,
+        prksWatchPassageSources: watchPassageSources,
         prksPassageCaptureFromSelection: captureFromSelection,
         prksCreatePassageDurably: createPassageDurably,
         prksSavePassageTitleDurably: savePassageTitleDurably,

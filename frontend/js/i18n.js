@@ -1519,6 +1519,8 @@ var prksI18nRuntime = (function() {
 			replaced: "The file was replaced after this capture",
 			page: "Page {{label}} (PDF {{page}})",
 			pages: "Pages {{first}}–{{last}} (PDF {{page}}–{{lastPage}})",
+			nowPage: "Now page {{label}}",
+			nowPages: "Now pages {{first}}–{{last}}",
 			pdfPage: "PDF page {{page}}",
 			pdfPages: "PDF pages {{page}}–{{lastPage}}",
 			goTo: "Go to page",

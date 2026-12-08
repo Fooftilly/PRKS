@@ -258,6 +258,26 @@ async function theDocumentOfAFileIsReadThroughTheCache() {
 
 /* ---- title ---- */
 
+async function aChangedSourceDropsWhatWasReadAndTellsTheLists() {
+    const marks = [];
+    const heard = [];
+    const before = globalThis.prksOfflineMarkEntityChanged;
+    globalThis.prksOfflineMarkEntityChanged = (kind, id) => { marks.push([kind, id]); };
+    const stop = globalThis.prksWatchPassageSources(workId => heard.push(workId));
+    try {
+        globalThis.prksPassageSourceChanged(WORK, ASSET);
+        assert.deepEqual(marks, [["work-passages", WORK], ["asset-pages", ASSET]]);
+        assert.deepEqual(heard, [WORK]);
+        globalThis.prksPassageSourceChanged(WORK);
+        assert.deepEqual(marks.slice(2), [["work-passages", WORK]], "a change of the labels alone names no file");
+        stop();
+        globalThis.prksPassageSourceChanged(WORK, ASSET);
+        assert.deepEqual(heard, [WORK, WORK], "a stopped watcher hears nothing");
+    } finally {
+        globalThis.prksOfflineMarkEntityChanged = before;
+    }
+}
+
 async function aTitleIsOneFieldOnTheRevision() {
     const store = newStore();
     const id = "PS-" + "A".repeat(32);
@@ -599,6 +619,7 @@ async function aWorkThatGoesTakesItsCachedPassages() {
         aCaptureIsSentAtTheServersPrecision, aRefusedCaptureEndsWhatWaitsOnIt, aCaptureWaitsForWhatItNames,
         aDeletionIsSentAfterARefusedTitle,
         aSelectionBecomesACapture, aSelectionWithoutTextOrPlaceIsNoCapture, theDocumentOfAFileIsReadThroughTheCache,
+        aChangedSourceDropsWhatWasReadAndTellsTheLists,
         aTitleIsOneFieldOnTheRevision, aTitleSavedAgainKeepsTheOldestRevisionAnyEditorRead,
         aTitleOfAWaitingCaptureFollowsIt, aTitleSavedOnAnOlderRevisionIsKeptForADecision,
         deletingACaptureThatWasNeverSentSendsNothing, aDeletionHidesThePassageUntilTheServerAnswers,

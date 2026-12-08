@@ -414,6 +414,8 @@ interface PrksClassicGlobals {
     workId: string,
   ) => Promise<unknown>
   prksDeletePassageDurably?: (passageId: string, context: { work_id: string; label: string }) => Promise<unknown>
+  prksWatchPassageSources?: (listener: (workId: string) => void) => () => void
+  prksPassageSourceChanged?: (workId: string, assetId?: string) => void
   prksShowWorkPdfPage?: (tabId: string, generation: number, workId: string, assetId: string, pageIndex: number) => boolean
   prksRefusedChange?: (op: unknown) => { what: string; why: string }
   prksRefusedRename?: (op: unknown) => boolean

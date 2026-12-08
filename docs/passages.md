@@ -162,6 +162,11 @@ on bytes that the answer does not describe, is refused with a message.
 The Work panel lists the Work's Passages under **Passages**: the title, the
 quote, the captured page label with the PDF position, and whether the text is
 a transcription, the file was replaced, or the capture waits for the server.
+A row names the page by the label it had at capture. When the page shows
+another label now, the row adds **Now page** with that label. The list reads
+again after a page-label save and after the reader loads other bytes of the
+file.
+
 Each Passage has **Go to page**, **Title** and **Delete**. Go to page shows
 `page_index_start` in the pane that owns the Work. A Passage has no Go to
 page when its file was replaced or when the reader shows another file of the
