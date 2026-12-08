@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import io
 import multiprocessing
+import json
 import os
+import secrets
 import sys
 import time
 import traceback
@@ -90,23 +92,23 @@ def _run_module(name: str) -> dict[str, Any]:
     }
 
 
-def _cleanup() -> Optional[str]:
-    """Drop this worker's databases and role; the run id, or None when no harness started."""
+def _cleanup() -> None:
+    """Drop this worker's databases and role."""
     from tests.pg import harness
 
-    current = harness._HARNESS
-    if current is None:
-        return None
-    current.drop_all()
-    return current.run_id
+    if harness._HARNESS is not None:
+        harness._HARNESS.drop_all()
 
 
-def _worker(conn: Connection, evidence: Optional[str]) -> None:
+def _worker(conn: Connection, run_id: str, evidence: Optional[str]) -> None:
     """Ask for modules until the parent says stop, then drop this worker's databases.
 
     ``Connection.send`` writes before it returns, so the parent holds every
     result a worker sent even when the next module kills the worker.
     """
+    from tests.pg import harness
+
+    harness.RUN_ID = run_id
     if evidence:
         os.environ["PRKS_INTERACTION_EVIDENCE"] = evidence
     while True:
@@ -116,11 +118,11 @@ def _worker(conn: Connection, evidence: Optional[str]) -> None:
             break
         conn.send(("done", _run_module(name)))
     try:
-        run_id = _cleanup()
+        _cleanup()
     except Exception:
-        conn.send(("cleanup", None, traceback.format_exc()))
+        conn.send(("cleanup", traceback.format_exc()))
     else:
-        conn.send(("cleanup", run_id, None))
+        conn.send(("cleanup", None))
     conn.close()
 
 
@@ -150,7 +152,7 @@ class _Run:
         self.problems: list[str] = []
         self.parts: dict[str, dict[str, Any]] = {}
         self.running: dict[int, str] = {}
-        self.cleaned: dict[int, Optional[str]] = {}
+        self.cleaned: set[int] = set()
 
     def assign(self, index: int, name: Optional[str]) -> None:
         if name is not None:
@@ -169,16 +171,16 @@ class _Run:
                 self.problems.append(f"{name} reported twice")
             self.parts[name] = part
         elif kind == "cleanup":
-            self.cleaned[index] = message[1]
-            if message[2] is not None:
-                sys.stdout.write(message[2])
+            self.cleaned.add(index)
+            if message[1] is not None:
+                sys.stdout.write(message[1])
                 self.problems.append(f"worker {index} did not drop its databases")
 
     def stopped(self, index: int) -> None:
         """The worker's connection closed: it exited, cleanly or not."""
         if index not in self.cleaned:
             self.problems.append(f"worker {index} stopped during {self.running.get(index, 'no module')}")
-            self.cleaned[index] = None
+            self.cleaned.add(index)
 
     def check(self) -> None:
         seen: dict[str, str] = {}
@@ -219,12 +221,13 @@ def run(modules: list[str], count: int) -> bool:
     state = _Run(modules)
     processes = []
     connections: dict[int, Connection] = {}
+    run_ids = [secrets.token_hex(6) for _ in range(count)]
     print(f"Running {len(modules)} PostgreSQL test modules in {count} workers...", flush=True)
     try:
         for index in range(1, count + 1):
             parent, child = context.Pipe()
             process = context.Process(target=_worker, name=f"pg-worker-{index}",
-                                      args=(child, f"{evidence}.{index}" if evidence else None))
+                                      args=(child, run_ids[index - 1], f"{evidence}.{index}" if evidence else None))
             process.start()
             child.close()
             processes.append(process)
@@ -259,7 +262,7 @@ def run(modules: list[str], count: int) -> bool:
         if evidence:
             _merge_evidence(evidence, count)
     state.check()
-    left = _leftovers([run_id for run_id in state.cleaned.values() if run_id])
+    left = _leftovers(run_ids)
     if left:
         state.problems.append(f"the server still holds {', '.join(left)}")
     for problem in state.problems:
@@ -269,12 +272,31 @@ def run(modules: list[str], count: int) -> bool:
 
 
 def _merge_evidence(evidence: str, count: int) -> None:
-    with open(evidence, "a", encoding="utf-8") as merged:
-        for index in range(1, count + 1):
-            part = Path(f"{evidence}.{index}")
-            if part.is_file():
-                merged.write(part.read_text(encoding="utf-8"))
-                part.unlink()
+    """Append each worker's evidence file to ``evidence``.
+
+    Evidence is advisory: a failed merge never changes the test verdict, and it
+    marks the file invalid so the report verifies no case from it.
+    """
+    from tests.interaction_evidence import INVALID
+
+    parts = [Path(f"{evidence}.{index}") for index in range(1, count + 1)]
+    try:
+        with open(evidence, "a", encoding="utf-8") as merged:
+            for part in parts:
+                if part.is_file():
+                    merged.write(part.read_text(encoding="utf-8"))
+    except OSError as exc:
+        print(f"interaction evidence was not merged: {exc}", file=sys.stderr, flush=True)
+        try:
+            with open(evidence, "a", encoding="utf-8") as merged:
+                merged.write(json.dumps({"outcome": INVALID}) + "\n")
+        except OSError:
+            pass
+    for part in parts:
+        try:
+            part.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def main(argv: Optional[list[str]] = None) -> int:

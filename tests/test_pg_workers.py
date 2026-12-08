@@ -62,6 +62,16 @@ MODULES = {
             def test_exit(self):
                 os._exit(3)
     """,
+    "test_crashes_after_run_id": """
+        import os, unittest
+        from pathlib import Path
+        from tests.pg import harness
+
+        class Crashes(unittest.TestCase):
+            def test_exit(self):
+                Path(os.environ["PGW_RUN_ID_FILE"]).write_text(str(harness.RUN_ID), encoding="utf-8")
+                os._exit(3)
+    """,
     "test_reuses_a": """
         import unittest
         from pgw_fixture.test_b import B
@@ -71,8 +81,6 @@ MODULES = {
         from tests.pg import harness
 
         class Harness:
-            run_id = "0123456789ab"
-
             def drop_all(self):
                 raise RuntimeError("planted cleanup failure")
 
@@ -142,6 +150,23 @@ class PostgresWorkersTests(unittest.TestCase):
         self.assertIn(f"PostgreSQL module {PACKAGE}.test_b took ", out)
         self.assertIn("worker 1 stopped during " + f"{PACKAGE}.test_crashes", err)
         self.assertNotIn(f"{PACKAGE}.test_b did not finish", err)
+
+    def test_the_run_looks_for_leftovers_of_a_worker_that_stopped(self) -> None:
+        reported = self.root / "run_id"
+        with mock.patch.dict(os.environ, {"PGW_RUN_ID_FILE": str(reported)}), \
+                mock.patch.object(pg_workers, "_leftovers", return_value=["prks_test_x_owner"]) as leftovers:
+            passed, _out, err = self.run_modules("test_crashes_after_run_id", count=1)
+        self.assertFalse(passed)
+        (run_ids,), _ = leftovers.call_args
+        self.assertEqual(run_ids, [reported.read_text(encoding="utf-8")])
+        self.assertRegex(run_ids[0], r"^[0-9a-f]{12}$")
+        self.assertIn("the server still holds prks_test_x_owner", err)
+
+    def test_an_evidence_merge_failure_does_not_change_the_verdict(self) -> None:
+        evidence = self.root / "missing" / "evidence.jsonl"
+        passed, _out, err = self.run_modules("test_a", "test_b", evidence=str(evidence))
+        self.assertTrue(passed, err)
+        self.assertIn("interaction evidence was not merged", err)
 
     def test_a_test_that_runs_in_two_modules_fails_the_run(self) -> None:
         passed, _out, err = self.run_modules("test_b", "test_reuses_a", count=1)
