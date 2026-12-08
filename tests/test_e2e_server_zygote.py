@@ -197,28 +197,64 @@ class ServerZygoteTests(unittest.TestCase):
         self.assertEqual(self.report(out)["env"], "next")
         with self.client._changed:
             self.assertTrue(self.client._changed.wait_for(lambda: 1 in self.client._exits, timeout=30))
-        self.assertEqual(self.client._exits[1], -signal.SIGKILL)
+        self.assertEqual(self.client._exits[1], 127)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "late.out")))
         self.assertIsNone(proc.poll())
 
-    def test_a_child_whose_handle_cannot_be_built_is_killed_before_spawn_fails(self):
+    def spawn_without_a_handle(self, name, zygote_action=None):
         real = os.pidfd_open
         calls = []
 
         def no_descriptors(pid, *args):
             calls.append(pid)
             if len(calls) == 1:
+                if zygote_action is not None:
+                    zygote_action(self.client._proc)
                 raise OSError(errno.EMFILE, "Too many open files")
             return real(pid, *args)
 
         with mock.patch.object(server_zygote.os, "pidfd_open", no_descriptors):
             with self.assertRaises(OSError):
-                self.spawn("wait", "unhandled")
-        self.assertEqual(self.client.exit_code(1), -signal.SIGKILL)
-        with self.assertRaises(ProcessLookupError):
-            os.kill(calls[0], 0)
+                self.spawn("wait", name)
+        return calls[0]
+
+    def assert_ends_without_running(self, pid, out):
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.02)
+        else:
+            self.fail("a child without a handle kept running")
+        self.assertFalse(os.path.exists(out), "a child without a handle ran its program")
+
+    def test_a_child_whose_handle_cannot_be_built_ends_without_running(self):
+        pid = self.spawn_without_a_handle("unhandled")
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "unhandled.out")))
+        self.assertEqual(self.client.wait_exit(1, 30), 127)
+        self.assert_ends_without_running(pid, os.path.join(self.tmp.name, "unhandled.out"))
         proc, out, _ = self.spawn("wait", "after")
         self.assertEqual(self.report(out)["env"], "after")
         self.assertIsNone(proc.poll())
+
+    def test_a_child_without_a_handle_waits_for_a_stalled_zygote_without_running(self):
+        zygote = []
+        pid = self.spawn_without_a_handle("stalled", lambda proc: (zygote.append(proc), os.kill(proc.pid, signal.SIGSTOP)))
+        self.addCleanup(os.kill, zygote[0].pid, signal.SIGCONT)
+        time.sleep(0.5)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "stalled.out")))
+        os.kill(zygote[0].pid, signal.SIGCONT)
+        self.assert_ends_without_running(pid, os.path.join(self.tmp.name, "stalled.out"))
+
+    def test_a_child_without_a_handle_ends_without_running_when_its_zygote_is_killed(self):
+        def kill(proc):
+            proc.kill()
+            proc.wait()
+
+        pid = self.spawn_without_a_handle("orphaned", kill)
+        self.assert_ends_without_running(pid, os.path.join(self.tmp.name, "orphaned.out"))
 
     def test_closing_the_zygote_terminates_live_children(self):
         proc, out, _ = self.spawn("wait", "orphan")

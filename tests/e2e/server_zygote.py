@@ -6,11 +6,14 @@ environment, logs, port, database and storage, and runs ``prks_app.py`` as
 ``__main__`` exactly as ``python prks_app.py`` would. Only the import work is
 shared.
 
-Protocol (JSON lines): the client writes ``{"argv", "env", "stdout",
-"stderr", "cwd"}`` and reads ``{"pid"}``. It then opens a pidfd and writes
-``{"watch": pid}``. The zygote reaps only watched children, so a pid stays
-valid until the client holds its pidfd. Each reaped child is reported as
-``{"exit": pid, "code"}``.
+Protocol (JSON lines), keyed by a spawn id the client chooses: the client
+writes ``{"id", "argv", "env", "stdout", "stderr", "cwd"}`` and reads
+``{"pid", "id"}``. The child then waits at a start gate. The client opens a
+pidfd and writes ``{"watch": id}``, which opens the gate. ``{"abandon": id}``
+or the loss of the zygote closes the gate, and the child exits without
+running the server. So a child runs only while the client holds its pidfd,
+and the zygote reaps only watched children. Each reaped child is reported as
+``{"exit": id, "code"}``.
 """
 
 from __future__ import annotations
@@ -120,11 +123,19 @@ def serve() -> None:
     selector.register(wake_r, selectors.EVENT_READ, "signal")
     # Keyed by the client's spawn id: a reaped pid can be reused by a later spawn.
     children: dict[int, int] = {}
+    gates: dict[int, int] = {}
     watched: dict[int, int] = {}
     pending = ""
 
     def reply(message: dict[str, Any]) -> None:
         replies.write(json.dumps(message) + "\n")
+
+    def close_gate(spawn_id: int, start: bool) -> None:
+        gate = gates.pop(spawn_id, None)
+        if gate is not None:
+            if start:
+                os.write(gate, b"s")
+            os.close(gate)
 
     def reap() -> None:
         for spawn_id, pid in list(watched.items()):
@@ -158,24 +169,32 @@ def serve() -> None:
                     if "watch" in message:
                         spawn_id = int(message["watch"])
                         watched[spawn_id] = children[spawn_id]
+                        close_gate(spawn_id, start=True)
                         reap()
                         continue
                     if "abandon" in message:
                         spawn_id = int(message["abandon"])
                         if spawn_id in children:
-                            os.kill(children[spawn_id], signal.SIGKILL)
+                            close_gate(spawn_id, start=False)
                             watched[spawn_id] = children[spawn_id]
                             reap()
                         continue
+                    gate_r, gate_w = os.pipe()
                     pid = os.fork()
                     if pid == 0:
                         # The child must never unwind into this loop's cleanup,
                         # which signals its siblings.
                         try:
-                            _run_child(message, keep)
+                            for fd in (gate_w, *gates.values()):
+                                os.close(fd)
+                            if os.read(gate_r, 1) == b"s":
+                                os.close(gate_r)
+                                _run_child(message, keep)
                         finally:
                             os._exit(127)
+                    os.close(gate_r)
                     children[int(message["id"])] = pid
+                    gates[int(message["id"])] = gate_w
                     reply({"pid": pid, "id": message["id"]})
     finally:
         for pid in children.values():
@@ -302,7 +321,7 @@ class ZygoteClient:
                             try:
                                 self.send({"abandon": spawn_id})
                             except OSError:
-                                pass  # The zygote is gone; its exit terminated that child.
+                                pass  # The zygote is gone, which closed the gate.
                         else:
                             self._spawned[spawn_id] = int(message["pid"])
                     else:
@@ -349,13 +368,11 @@ class ZygoteClient:
                 raise
 
     def _reclaim(self, spawn_id: int) -> None:
-        """Kill a started child that has no handle, and wait until it has ended."""
+        """Release a child that has no handle. It has not passed its start gate."""
         try:
             self.send({"abandon": spawn_id})
         except OSError:
-            pass  # The zygote is gone; its exit terminated that child.
-        with self._changed:
-            self._changed.wait_for(lambda: spawn_id in self._exits or self._closed, timeout=self.SPAWN_TIMEOUT)
+            pass  # The zygote is gone, which closed the gate.
 
     def exit_code(self, spawn_id: int) -> int | None:
         with self._changed:
