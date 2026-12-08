@@ -940,7 +940,8 @@ def workflow_cost(client: Client, workflow: str, repo: str, since: datetime, *,
     start = min(since, window[0]) if window else since
     stamp = quote(">=" + start.strftime("%Y-%m-%dT%H:%M:%SZ"), safe="")
     fetched = _paged(client, f"actions/workflows/{workflow}/runs?created={stamp}", "workflow_runs")
-    capped = len(fetched) >= RUN_CAP
+    # Runs come newest first: a fetch that reached a run from before ``since`` holds the whole rolling week.
+    capped = len(fetched) >= RUN_CAP and all((_time(run.get("created_at")) or since) >= since for run in fetched)
     runs = [run for run in fetched if (_time(run.get("created_at")) or since) >= since]
     earlier = [run for run in fetched if run.get("status") == "completed" and on_master(run, repo)
                and (created := _time(run.get("created_at"))) is not None and start <= created < since]
@@ -1349,8 +1350,9 @@ def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: d
 
     A change names what is new: a scan's fingerprints, or a gate that newly fails.
 
-    The hidden state shares the comment's size limit. A scan whose state does
-    not fit loses its lifecycle for this report, largest first: its row stays,
+    The hidden state shares the comment's size limit. The timing history is first cut
+    to the points drift detection reads. A scan whose state still does not fit
+    loses its lifecycle for this report, largest first: its row stays,
     it sends no notice, and its next report takes a fresh baseline, so nothing
     it dropped counts as resolved.
     """
@@ -1359,6 +1361,11 @@ def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: d
         body, notices, sizes = _ci_comment(costs, reads, previous, run_url, since, key, frozenset(unavailable), perf)
         if len(body) <= MAX_COMMENT:
             return body, notices
+        if perf is not None and not unavailable:
+            compact = ci_timing.compact_state(perf.state)
+            if compact != perf.state:
+                perf = PerfPart(perf.lines, compact, perf.notices)
+                continue
         if not sizes:
             raise ValueError(f"the CI report has {len(body)} characters; a comment holds {MAX_COMMENT}")
         unavailable.add(max(sizes, key=lambda tool: (sizes[tool], tool)))

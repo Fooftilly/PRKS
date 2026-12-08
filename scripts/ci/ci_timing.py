@@ -610,6 +610,16 @@ def keep_unmeasured(counts: Mapping[str, int], latest: Mapping[str, int],
     return dict(sorted(kept.items()))
 
 
+def compact_state(state: Mapping[str, Any]) -> dict[str, Any]:
+    """The state with each history cut to the points drift detection reads; counts and periods stay."""
+    keep = perf_signal.DEFAULT_POLICY.drift_points - 1
+    compact = dict(state)
+    compact["h"] = {metric: values[-keep:] for metric, values in (state.get("h") or {}).items()}
+    if isinstance(state.get("b"), dict):
+        compact["b"] = {**state["b"], "h": {metric: values[-keep:] for metric, values in (state["b"].get("h") or {}).items()}}
+    return compact
+
+
 def next_state(history: Mapping[str, Sequence[float | None]], current: Mapping[str, perf_signal.Stat],
                counts: Mapping[str, int], assessments: Mapping[str, perf_signal.Assessment] | None = None,
                *, period: str = "", before: Mapping[str, int] | None = None,
