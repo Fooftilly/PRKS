@@ -1,0 +1,128 @@
+"""The E2E server zygote forks a fresh process per request (no Chromium, no PostgreSQL)."""
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from tests.e2e import server_zygote
+
+CHILD = """
+import json, os, random, sys, threading
+def _open(fd):
+    try:
+        os.fstat(fd)
+        return True
+    except OSError:
+        return False
+print(json.dumps({
+    "argv": sys.argv[1:],
+    "cwd": os.getcwd(),
+    "env": os.environ.get("ZYGOTE_TEST_VALUE"),
+    "other_env": "ZYGOTE_PARENT_ONLY" in os.environ,
+    "stdin": sys.stdin.read(),
+    "random": random.random(),
+    "fds": sorted(os.readlink("/proc/self/fd/%d" % fd) for fd in range(3, 64) if _open(fd)),
+    "threads": threading.active_count(),
+}))
+print("to stderr", file=sys.stderr)
+mode = sys.argv[1]
+if mode == "wait":
+    threading.Event().wait()
+if mode == "message":
+    raise SystemExit("refused")
+raise SystemExit(int(mode))
+"""
+
+
+@unittest.skipUnless(server_zygote.available(), "needs Linux pidfds")
+class ServerZygoteTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.script = os.path.join(self.tmp.name, "child.py")
+        Path(self.script).write_text(CHILD, encoding="utf-8")
+        os.environ["ZYGOTE_PARENT_ONLY"] = "1"
+        self.addCleanup(os.environ.pop, "ZYGOTE_PARENT_ONLY", None)
+        self.client = server_zygote.ZygoteClient(sys.executable)
+        self.addCleanup(self.client.close)
+
+    def spawn(self, mode, name):
+        out = os.path.join(self.tmp.name, name + ".out")
+        err = os.path.join(self.tmp.name, name + ".err")
+        env = {"ZYGOTE_TEST_VALUE": name, "PATH": os.environ.get("PATH", "")}
+        proc = self.client.spawn([self.script, mode], env, out, err, self.tmp.name)
+        return proc, out, err
+
+    def report(self, path):
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            text = Path(path).read_text(encoding="utf-8") if os.path.exists(path) else ""
+            if text.endswith("\n"):
+                return json.loads(text.splitlines()[0])
+            time.sleep(0.02)
+        self.fail("the child wrote no report")
+
+    def test_each_child_gets_its_own_process_environment_and_output(self):
+        first, first_out, first_err = self.spawn("3", "first")
+        second, second_out, _ = self.spawn("0", "second")
+        self.assertEqual(first.wait(timeout=30), 3)
+        self.assertEqual(second.wait(timeout=30), 0)
+        self.assertNotEqual(first.pid, second.pid)
+        one, two = self.report(first_out), self.report(second_out)
+        self.assertEqual(one["argv"], ["3"])
+        self.assertEqual(one["cwd"], os.path.realpath(self.tmp.name))
+        self.assertEqual((one["env"], two["env"]), ("first", "second"))
+        self.assertFalse(one["other_env"], "the child sees only the environment it was given")
+        self.assertEqual(one["stdin"], "")
+        self.assertEqual(
+            [link for link in one["fds"] if not link.startswith("/dev/")], [],
+            "no zygote pipe, socket or poller reaches the child",
+        )
+        self.assertEqual(one["threads"], 1)
+        self.assertNotEqual(one["random"], two["random"])
+        self.assertEqual(Path(first_err).read_text(encoding="utf-8"), "to stderr\n")
+        self.assertEqual(first.poll(), 3)
+
+    def test_terminate_and_kill_reach_the_child_and_report_the_signal(self):
+        proc, out, _ = self.spawn("wait", "term")
+        self.report(out)
+        self.assertIsNone(proc.poll())
+        with self.assertRaises(subprocess.TimeoutExpired):
+            proc.wait(timeout=0.2)
+        proc.terminate()
+        self.assertEqual(proc.wait(timeout=30), -signal.SIGTERM)
+        proc.terminate()
+
+        proc, out, _ = self.spawn("wait", "kill")
+        self.report(out)
+        proc.kill()
+        self.assertEqual(proc.wait(timeout=30), -signal.SIGKILL)
+
+    def test_a_message_exit_is_status_one_with_the_message_on_stderr(self):
+        proc, _, err = self.spawn("message", "message")
+        self.assertEqual(proc.wait(timeout=30), 1)
+        self.assertTrue(Path(err).read_text(encoding="utf-8").endswith("refused\n"))
+
+    def test_closing_the_zygote_terminates_live_children(self):
+        proc, out, _ = self.spawn("wait", "orphan")
+        self.report(out)
+        pid = proc.pid
+        self.client.close()
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.02)
+        self.fail("a child outlived its zygote")
+
+
+if __name__ == "__main__":
+    unittest.main()

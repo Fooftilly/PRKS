@@ -24,7 +24,7 @@ import urllib.request
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from urllib.parse import urlparse
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from tests.e2e.install_browser import (
     INSTALL_HINT,
@@ -39,7 +39,7 @@ from tests.e2e.policy import (
     PROFILE_ENV,
     env_flag_enabled,
 )
-from tests.e2e import coverage_map
+from tests.e2e import coverage_map, server_zygote
 from tests.e2e.postgres_identity import provision_library, provision_unconfigured, seed_postgres_library
 from backend.runtime.startup_profile import PROFILE_ENV as CHILD_STARTUP_PROFILE_ENV, parse_records
 
@@ -729,7 +729,14 @@ def wait_http(url: str, timeout: float = READY_TIMEOUT_S) -> None:
     raise RuntimeError("server did not become ready at %s: %s" % (url, last))
 
 
-def _terminate(proc: subprocess.Popen, timeout: float = STOP_TIMEOUT_S) -> None:
+class _Process(Protocol):
+    def poll(self) -> int | None: ...
+    def terminate(self) -> None: ...
+    def kill(self) -> None: ...
+    def wait(self, timeout: float | None = None) -> int: ...
+
+
+def _terminate(proc: _Process, timeout: float = STOP_TIMEOUT_S) -> None:
     """SIGTERM, wait ``timeout``, then SIGKILL and wait ``timeout`` again."""
     if proc.poll() is not None:
         return
@@ -739,6 +746,22 @@ def _terminate(proc: subprocess.Popen, timeout: float = STOP_TIMEOUT_S) -> None:
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait(timeout=timeout)
+
+
+_ZYGOTE: server_zygote.ZygoteClient | None = None
+_ZYGOTE_LOCK = threading.Lock()
+
+
+def _server_zygote() -> server_zygote.ZygoteClient | None:
+    """This process's server zygote, started on first use; None where Linux pidfds are missing."""
+    global _ZYGOTE
+    if not server_zygote.available():
+        return None
+    with _ZYGOTE_LOCK:
+        if _ZYGOTE is None or not _ZYGOTE.alive():
+            _ZYGOTE = server_zygote.ZygoteClient(python_for_subprocess())
+            atexit.register(_ZYGOTE.close)
+        return _ZYGOTE
 
 
 # Every AppServer that has started and not yet stopped, in this process. A
@@ -1275,6 +1298,18 @@ class AppServer:
         # the server is still starting still tears it down.
         if self not in _LIVE_SERVERS:
             _LIVE_SERVERS.append(self)
+        argv = [
+            str(REPO / "prks_app.py"),
+            *(() if self._choosable else ("--testing",)),
+            "--host",
+            HOST,
+            "--port",
+            str(self.port),
+        ]
+        zygote = None if coverage_map.enabled() else _server_zygote()
+        if zygote is not None:
+            self.proc = zygote.spawn(argv, env, self._stdout_path, self._stderr_path, str(REPO))
+            return
         self._stdout = open(self._stdout_path, "w", encoding="utf-8")
         self._stderr = open(self._stderr_path, "w", encoding="utf-8")
         # A coverage-map recording run (tests/e2e/coverage_map.py) runs the
@@ -1285,15 +1320,7 @@ class AppServer:
             else [python_for_subprocess()]
         )
         self.proc = subprocess.Popen(
-            [
-                *interpreter,
-                str(REPO / "prks_app.py"),
-                *(() if self._choosable else ("--testing",)),
-                "--host",
-                HOST,
-                "--port",
-                str(self.port),
-            ],
+            [*interpreter, *argv],
             cwd=str(REPO),
             env=env,
             stdout=self._stdout,

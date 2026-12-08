@@ -1,0 +1,270 @@
+"""Start E2E PRKS servers by forking one process that has already imported them.
+
+``python -m tests.e2e.server_zygote`` imports the server's modules once, then
+forks one child per request. Each child is a new process with its own
+environment, logs, port, database and storage, and runs ``prks_app.py`` as
+``__main__`` exactly as ``python prks_app.py`` would. Only the import work is
+shared.
+
+Protocol (JSON lines): the client writes ``{"argv", "env", "stdout",
+"stderr", "cwd"}`` and reads ``{"pid"}``. It then opens a pidfd and writes
+``{"watch": pid}``. The zygote reaps only watched children, so a pid stays
+valid until the client holds its pidfd. Each reaped child is reported as
+``{"exit": pid, "code"}``.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import selectors
+import signal
+import subprocess
+import sys
+import threading
+from pathlib import Path
+from typing import IO, Any
+
+REPO = Path(__file__).resolve().parents[2]
+PRELOAD = (
+    "prks_app",
+    "backend.api",
+    "backend.web.asgi",
+    "backend.jobs.worker",
+    "uvicorn",
+)
+
+
+def available() -> bool:
+    return hasattr(os, "pidfd_open") and hasattr(signal, "pidfd_send_signal")
+
+
+def _run_child(request: dict[str, Any]) -> None:
+    for sig in (signal.SIGCHLD, signal.SIGINT, signal.SIGTERM, signal.SIGPIPE):
+        signal.signal(sig, signal.SIG_DFL)
+    signal.set_wakeup_fd(-1)
+    null = os.open(os.devnull, os.O_RDONLY)
+    out = os.open(request["stdout"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    err = os.open(request["stderr"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.dup2(null, 0)
+    os.dup2(out, 1)
+    os.dup2(err, 2)
+    os.closerange(3, os.sysconf("SC_OPEN_MAX"))
+    sys.stdin = io.TextIOWrapper(io.FileIO(0, "r", closefd=False))
+    sys.stdout = io.TextIOWrapper(io.FileIO(1, "w", closefd=False), write_through=True)
+    sys.stderr = io.TextIOWrapper(io.FileIO(2, "w", closefd=False), write_through=True)
+    os.environ.clear()
+    os.environ.update(request["env"])
+    os.chdir(request["cwd"])
+    sys.argv = list(request["argv"])
+    sys.path[0] = str(Path(sys.argv[0]).resolve().parent)
+    import runpy
+
+    code = 0
+    try:
+        runpy.run_path(sys.argv[0], run_name="__main__")
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
+        if not isinstance(exc.code, int) and exc.code is not None:
+            print(exc.code, file=sys.stderr)
+    except BaseException:
+        import traceback
+
+        traceback.print_exc()
+        code = 1
+    finally:
+        try:
+            sys.stdout.flush()
+            sys.stderr.flush()
+        finally:
+            os._exit(code)
+
+
+def serve() -> None:
+    sys.path.insert(0, str(REPO))
+    for name in PRELOAD:
+        __import__(name)
+    if threading.active_count() != 1:
+        raise SystemExit("server_zygote: preloading started a thread; forking is unsafe")
+    wake_r, wake_w = os.pipe()
+    os.set_blocking(wake_r, False)
+    os.set_blocking(wake_w, False)
+    signal.set_wakeup_fd(wake_w)
+    signal.signal(signal.SIGCHLD, lambda *_: None)
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    replies = io.TextIOWrapper(io.FileIO(1, "w", closefd=False), write_through=True)
+    os.set_blocking(0, False)
+    selector = selectors.DefaultSelector()
+    selector.register(0, selectors.EVENT_READ, "command")
+    selector.register(wake_r, selectors.EVENT_READ, "signal")
+    children: set[int] = set()
+    watched: set[int] = set()
+    pending = ""
+
+    def reply(message: dict[str, Any]) -> None:
+        replies.write(json.dumps(message) + "\n")
+
+    def reap() -> None:
+        for pid in list(watched):
+            done, status = os.waitpid(pid, os.WNOHANG)
+            if done:
+                watched.discard(pid)
+                children.discard(pid)
+                reply({"exit": pid, "code": os.waitstatus_to_exitcode(status)})
+
+    try:
+        while True:
+            for key, _ in selector.select():
+                if key.data == "signal":
+                    while True:
+                        try:
+                            if not os.read(wake_r, 512):
+                                break
+                        except BlockingIOError:
+                            break
+                    reap()
+                    continue
+                try:
+                    chunk = os.read(0, 65536)
+                except BlockingIOError:
+                    continue
+                if not chunk:
+                    return
+                pending += chunk.decode()
+                while "\n" in pending:
+                    line, pending = pending.split("\n", 1)
+                    message = json.loads(line)
+                    if "watch" in message:
+                        watched.add(int(message["watch"]))
+                        reap()
+                        continue
+                    pid = os.fork()
+                    if pid == 0:
+                        _run_child(message)
+                    children.add(pid)
+                    reply({"pid": pid})
+    finally:
+        for pid in children:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+
+
+class ZygoteProcess:
+    """The parts of ``subprocess.Popen`` the harness uses, for a zygote child."""
+
+    def __init__(self, client: "ZygoteClient", pid: int):
+        self._client = client
+        self.pid = pid
+        self._pidfd = os.pidfd_open(pid)
+        client.send({"watch": pid})
+
+    @property
+    def returncode(self) -> int | None:
+        return self._client.exit_code(self.pid)
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+    def _signal(self, sig: int) -> None:
+        if self.returncode is not None:
+            return
+        try:
+            signal.pidfd_send_signal(self._pidfd, sig)
+        except ProcessLookupError:
+            pass
+
+    def terminate(self) -> None:
+        self._signal(signal.SIGTERM)
+
+    def kill(self) -> None:
+        self._signal(signal.SIGKILL)
+
+    def wait(self, timeout: float | None = None) -> int:
+        code = self._client.wait_exit(self.pid, timeout)
+        if code is None:
+            raise subprocess.TimeoutExpired(str(self.pid), timeout or 0)
+        if self._pidfd >= 0:
+            os.close(self._pidfd)
+            self._pidfd = -1
+        return code
+
+
+class ZygoteClient:
+    def __init__(self, python: str):
+        self._proc = subprocess.Popen(
+            [python, "-m", "tests.e2e.server_zygote"],
+            cwd=str(REPO),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        self._lock = threading.Lock()
+        self._changed = threading.Condition()
+        self._pids: list[int] = []
+        self._exits: dict[int, int] = {}
+        self._closed = False
+        self._reader = threading.Thread(target=self._read, name="prks-server-zygote", daemon=True)
+        self._reader.start()
+
+    def _read(self) -> None:
+        stream: IO[str] | None = self._proc.stdout
+        assert stream is not None
+        for line in stream:
+            message = json.loads(line)
+            with self._changed:
+                if "pid" in message:
+                    self._pids.append(int(message["pid"]))
+                else:
+                    self._exits[int(message["exit"])] = int(message["code"])
+                self._changed.notify_all()
+        with self._changed:
+            self._closed = True
+            self._changed.notify_all()
+
+    def alive(self) -> bool:
+        return self._proc.poll() is None and not self._closed
+
+    def send(self, message: dict[str, Any]) -> None:
+        stream = self._proc.stdin
+        assert stream is not None
+        stream.write(json.dumps(message) + "\n")
+        stream.flush()
+
+    def spawn(self, argv: list[str], env: dict[str, str], stdout: str, stderr: str, cwd: str) -> ZygoteProcess:
+        with self._lock:
+            self.send({"argv": argv, "env": env, "stdout": stdout, "stderr": stderr, "cwd": cwd})
+            with self._changed:
+                if not self._changed.wait_for(lambda: self._pids or self._closed, timeout=30):
+                    raise RuntimeError("the E2E server zygote did not answer")
+                if not self._pids:
+                    raise RuntimeError("the E2E server zygote exited")
+                pid = self._pids.pop(0)
+            return ZygoteProcess(self, pid)
+
+    def exit_code(self, pid: int) -> int | None:
+        with self._changed:
+            return self._exits.get(pid)
+
+    def wait_exit(self, pid: int, timeout: float | None) -> int | None:
+        with self._changed:
+            self._changed.wait_for(lambda: pid in self._exits or self._closed, timeout=timeout)
+            return self._exits.get(pid)
+
+    def close(self) -> None:
+        if self._proc.stdin is not None:
+            try:
+                self._proc.stdin.close()
+            except OSError:
+                pass
+        try:
+            self._proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            self._proc.kill()
+            self._proc.wait()
+
+
+if __name__ == "__main__":
+    serve()

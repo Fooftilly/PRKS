@@ -327,6 +327,11 @@ Linux ephemeral range via `PRKS_E2E_PORT_BASE`/`PRKS_E2E_PORT_SPAN`, and
 conflict only — other startup failures are reported as themselves, never
 disguised as port conflicts.
 
+`AppServer` forks each server from `tests/e2e/server_zygote.py`, one per
+worker. The zygote only imports the server's modules; it opens no database,
+socket or thread, so every fork is a new process with its own environment.
+Keep it that way: never run application code in the zygote.
+
 Server reuse across tests (one persistent PRKS process, database rollback
 between tests, a shared IndexedDB or service-worker profile) is deliberately
 **not** implemented. It trades a large correctness risk for time that
