@@ -310,7 +310,6 @@
   "tests.e2e.test_browse_offline.BrowseOfflineTests.test_recent_renders_offline_from_its_own_snapshot": 5.069,
   "tests.e2e.test_browse_offline.BrowseOfflineTests.test_recently_added_renders_offline_and_is_no_longer_disabled": 3.434,
   "tests.e2e.test_browse_offline.BrowseOfflineTests.test_types_and_type_detail_render_offline_from_one_cache": 3.864,
-  "tests.e2e.test_browse_offline.BrowseOfflineTests.test_work_creation_stales_the_catalog_and_recently_added_but_not_recent": 4.745,
   "tests.e2e.test_browser_scope.*": 3.0,
   "tests.e2e.test_browser_scope.BrowserScopePdfCacheTests.test_an_old_tab_never_caches_the_new_accounts_pdf_bytes": 4.234,
   "tests.e2e.test_browser_scope.BrowserScopePdfCacheTests.test_an_old_tab_never_installs_saved_bytes_after_another_account_signs_in": 2.831,

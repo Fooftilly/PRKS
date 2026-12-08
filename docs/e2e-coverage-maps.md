@@ -121,6 +121,13 @@ Per-family KEEP / SPLIT / MOVE decisions (rule in `tests/e2e/AGENTS.md`): which 
 | `PlaylistsOfflineTests.test_membership_changes_patch_the_affected_work` | The same Node scenario: an add patches the video's cached snapshot with the Playlist id and title from the ACK; a removal patches it to no Playlist | MOVE |
 | `PlaylistsOfflineTests.test_moving_a_work_between_playlists_fences_the_whole_domain` | The same Node scenario: moving a video between Playlists drops both cached details and patches the video | MOVE |
 
+## Browse projection domains
+
+| Removed E2E | Replacement | Decision |
+| --- | --- | --- |
+| `BrowseOfflineTests.test_work_creation_stales_the_catalog_and_recently_added_but_not_recent` | Node `run_work_role_domain_coherence_selftest.js`: each browse helper moves only its own domain. The removed test called `prksMarkWorksBrowseChanged` and `prksMarkRecentlyAddedChanged` itself after its create request | MOVE |
+| `BrowseOfflineTests.test_display_changes_stale_all_three_projections` | Node now also checks `prksMarkWorkTitleChanged` against the source files. The packaged gate needs this test as its browse-invalidation obligation, so it stays | KEEP |
+
 ## Work-role and biography cache-domain helpers
 
 | Removed browser test | Fast replacement contract |

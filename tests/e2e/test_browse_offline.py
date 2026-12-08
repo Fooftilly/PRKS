@@ -522,25 +522,6 @@ class BrowseOfflineTests(unittest.TestCase):
         # ... and still only Recent.
         self.changed(page, before, {'recent'})
 
-    def test_work_creation_stales_the_catalog_and_recently_added_but_not_recent(self):
-        server, page, context, _c = self.start()
-        ids = server.ids
-        self.cache_all(page, ids)
-        before = self.generations(page)
-        page.evaluate(
-            """async () => {
-                await prksRequest('/api/works', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'PRKS-Request-Key': crypto.randomUUID() },
-                    body: JSON.stringify({ title: 'Browse Created Work' }),
-                });
-                prksMarkWorksBrowseChanged();
-                prksMarkRecentlyAddedChanged();
-            }"""
-        )
-        # A new Work has last_opened_at NULL, so Recent cannot contain it.
-        self.changed(page, before, {'works-browse', 'recently-added'})
-
     def test_folder_move_stales_recently_added_alone(self):
         server, page, context, _c = self.start()
         ids = server.ids

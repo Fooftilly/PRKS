@@ -41,7 +41,9 @@ const helpers = [
     "prksMarkWorksBrowseChanged", "prksMarkRecentChanged",
     "prksMarkRecentlyAddedChanged", "prksMarkWorkBrowseDisplayChanged",
     "prksMarkWorkRoleDependenciesChanged", "prksMarkWorkRoleChanged",
-    "prksMarkWorkAuthorDisplayChanged",
+    "prksMarkWorkAuthorDisplayChanged", "prksMarkWorkTitleChanged",
+    "prksMarkConceptsDomainChanged", "prksMarkPlaylistsDomainChanged",
+    "prksMarkResearchGraphCoreChanged", "prksMarkResearchGraphPeopleChanged",
 ];
 function productionFunction(name) {
     const marker = "function " + name + "(";
@@ -110,7 +112,8 @@ async function role(role, expected, evict) {
         before, expected, evict);
 }
 const EVERY_ROLE = ["people", "person-groups"];
-const DISPLAY = ["folders", "works-browse", "recent", "recently-added"];
+const BROWSE = ["works-browse", "recent", "recently-added"];
+const DISPLAY = ["folders", ...BROWSE];
 async function main() {
     for (const roleName of ["Author", "Editor", "Reviewer", "Translator", ""]) {
         const expected = EVERY_ROLE.concat(
@@ -133,6 +136,28 @@ async function main() {
     const bioBefore = generations();
     api.prksMarkPeopleDomainChanged();
     await verify("biography-only People invalidation", bioBefore, ["people"], false);
+
+    // A displayed-metadata save stales every cached Work card, the browse
+    // projections included.
+    await reset();
+    const titleBefore = generations();
+    api.prksMarkWorkTitleChanged(work.id);
+    await verify("displayed Work metadata", titleBefore,
+        ["people", "arguments", "folders", "concepts", "playlists", ...BROWSE], true);
+
+    // Each browse projection has its own helper: an open stales Recent alone,
+    // a create stales the catalogue and Recently added.
+    for (const [helper, changed] of [
+        ["prksMarkWorksBrowseChanged", ["works-browse"]],
+        ["prksMarkRecentChanged", ["recent"]],
+        ["prksMarkRecentlyAddedChanged", ["recently-added"]],
+        ["prksMarkWorkBrowseDisplayChanged", BROWSE],
+    ]) {
+        await reset();
+        const browseBefore = generations();
+        api[helper]();
+        await verify(helper, browseBefore, changed, false);
+    }
 
     // If a future refactor silently turns the cache cleanup into a no-op,
     // the expected changed-domain assertions must fail, not pass vacuously.
