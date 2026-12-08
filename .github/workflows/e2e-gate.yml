@@ -399,7 +399,8 @@ jobs:
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/prks-e2e-resources"
-          kill "$(cat "$dir/sampler.pid")"
+          # The sampler may have died; its samples still summarize.
+          kill "$(cat "$dir/sampler.pid" 2>/dev/null)" 2>/dev/null || true
           sleep 1
           rm -f "$dir/sampler.pid"
           python scripts/ci/e2e_resource_sampler.py summarize \
