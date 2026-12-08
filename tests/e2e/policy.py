@@ -25,8 +25,6 @@ FAILURE_DIAGNOSTICS_PATH = Path(".tests") / "e2e-failure-diagnostics.json"
 # Runner/harness env switches. The harness reads them to configure a run; the
 # runner reads the same names to decide whether a run may train history.
 PROFILE_ENV = "PRKS_E2E_PROFILE"
-# Opt-in experiment: identical catch-all interception with a cheaper local URL fast path.
-ROUTE_FASTPATH_ENV = "PRKS_E2E_ROUTE_FASTPATH"
 # Manual soft module-affinity sharding pilot; never train normal history.
 MODULE_AFFINITY_ENV = "PRKS_E2E_MODULE_AFFINITY_PILOT"
 # Coverage-map recording (tests/e2e/coverage_map.py): instrumented, never trains history.
@@ -55,8 +53,6 @@ def benchmark_modes(environ=None) -> tuple:
     modes = []
     if env_flag_enabled(PROFILE_ENV, environ=environ):
         modes.append("profile")
-    if env_flag_enabled(ROUTE_FASTPATH_ENV, environ=environ):
-        modes.append("route-fastpath")
     if env_flag_enabled(MODULE_AFFINITY_ENV, environ=environ):
         modes.append("module-affinity")
     if (os.environ if environ is None else environ).get(COVERAGE_MAP_ENV):

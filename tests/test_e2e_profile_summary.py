@@ -64,7 +64,7 @@ class ManualE2EProfileSummaryTests(unittest.TestCase):
             ("wall_seconds", math.inf),
             ("wall_seconds", 0),
             ("schema_version", 1),
-            ("benchmark_modes", ["route-fastpath"]),
+            ("benchmark_modes", ["module-affinity"]),
         ):
             with self.subTest(key=key, bad=bad):
                 report = _report()

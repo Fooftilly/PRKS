@@ -7,14 +7,14 @@ How per-test E2E cost is measured and what the rules are for changing it. Suite-
 Each browser test:
 
 1. creates fresh temporary storage and a fresh PostgreSQL database, seeded through the domain commands (`tests/e2e/postgres_identity.py`);
-2. launches a fresh `prks_app.py --testing` process and polls it until ready;
-3. opens a fresh browser context, installs the `PageCollector` (console, failed requests, and a `page.route("**/*")` guard that blocks external HTTP);
+2. launches a fresh `prks_app.py --testing` process and polls it until ready. The process is forked from `tests/e2e/server_zygote.py`, which has only imported the server's modules, so the test does not pay for the interpreter start and the imports. A coverage-map recording run, or a platform without Linux pidfds, starts `python prks_app.py` instead;
+3. opens a fresh browser context and installs the `PageCollector` (page errors, console errors, failed requests, 5xx answers and requests to another origin). Chromium is launched with `network_guard_proxy()`, so a request to a non-loopback host fails inside the browser. The collector aborts a request to another loopback origin with a route that matches only those URLs;
 4. loads `/#/folders` and waits for the real shell (`#sidebar`, `.prks-folder-library`, the canonical hash);
 5. runs the scenario, then closes the context and stops the server with `AppServer.stop_later()`: it sends SIGTERM and leaves the process exit, the database drop and the temp cleanup to a background thread, so they overlap the next test (normally one teardown at a time, though one that outlives its join can overlap the next; a failed one is raised by the next stop or the module cleanup, naming its test, and `--last-failed` reruns that test too). On a signal or a parent exit, `stop_all_servers()` sends SIGTERM to every live server, then waits for the background teardowns and stops the rest within one 15 s budget, under the parent's 20 s. A server whose teardown is still running stays that teardown's: it is killed, never stopped a second time from another thread.
 
 Chromium is reused per module. Per-test storage, database, server and context isolation is deliberate and stays: it prevents order dependence and cross-test leaks.
 
-Measured costs that drove past decisions: server start, server stop and app readiness dominate fixed per-test cost (CI profile of all 861 tests, November 2026: 4.6 s per test, of which app readiness 0.68 s, server start 0.38 s, server stop 0.38 s, database provision, seed and drop 0.22 s; moving the stop off the test cut a local 21-test run by 16%); request interception is real but a same-origin routing fast path gave no wall-time gain (left off); bundling classic scripts cut app readiness by about 7% (shipped as the classic bundle).
+Measured costs that drove past decisions: server start, server stop and app readiness dominate fixed per-test cost (CI profile of all 861 tests, November 2026: 4.6 s per test, of which app readiness 0.68 s, server start 0.38 s, server stop 0.38 s, database provision, seed and drop 0.22 s; moving the stop off the test cut a local 21-test run by 16%); bundling classic scripts cut app readiness by about 7% (shipped as the classic bundle).
 
 ## Timing baseline
 
@@ -33,7 +33,7 @@ scripts/e2e update-timing-baseline --from a.json --from b.json --include-exact -
 
 `--profile` (or `PRKS_E2E_PROFILE=1`) records per-test infrastructure phases:
 
-- `seed_build`, `browser_context`, `async_wait`, `request_routing` (with `routing_decision`), `server_stop`;
+- `seed_build`, `browser_context`, `async_wait`, `server_stop`;
 - `server_start`, partitioned into `server_spawn` and `server_http_ready`;
 - `app_ready`, partitioned into `app_navigation`, `app_sidebar_wait`, `app_folder_wait`, `app_route_wait`;
 - browser Navigation Timing `nav_*` intervals (a subset of navigation, not extra work).
@@ -44,7 +44,7 @@ Nested phases partition their parent: never add them to it. Failed attempts are 
 python tests/e2e/run.py --feature sync --jobs 1 --no-pointer-capture --profile
 ```
 
-Profiled runs (and `PRKS_E2E_ROUTE_FASTPATH=1`) never write timing or last-failed history (`policy.benchmark_modes()`), because instrumented durations would poison normal sharding. On GitHub, run **PRKS Full E2E Gate** manually with the `profile` input.
+Profiled runs never write timing or last-failed history (`policy.benchmark_modes()`), because instrumented durations would poison normal sharding. On GitHub, run **PRKS Full E2E Gate** manually with the `profile` input.
 
 ## Diagnostics
 
@@ -130,10 +130,9 @@ Families already rationalized, with the browser boundary each keeps (contract-by
 Change these only when profiling shows a material gain and the behavior stays covered:
 
 1. Smaller composable seeds, if seed work is significant (risk: vacuous assertions).
-2. Cheaper same-origin interception, without letting a same-origin redirect bypass the external-network guard.
-3. A real application-ready signal to replace stacked readiness waits. Never an E2E-only endpoint or fake backend.
-4. Faster legitimate server startup, never skipping production startup paths in tests.
-5. Fewer reloads and duplicate heavy views (PDF, graph, editors) inside one scenario.
+2. A real application-ready signal to replace stacked readiness waits. Never an E2E-only endpoint or fake backend.
+3. Faster legitimate server startup, never skipping production startup paths in tests.
+4. Fewer reloads and duplicate heavy views (PDF, graph, editors) inside one scenario.
 
 Not to do without a proven equivalent reset: server reuse across tests or browser-context reuse. Never remove failure collection, add retries, or shorten Playwright timeouts for speed. Measured settle delays (for example `_wait_entity_cached`) stay.
 
