@@ -607,9 +607,24 @@ async function eachPlaylistAckMovesOnlyThePlaylistDomain() {
     const actions = [
         ["create", () => createPlaylist("Unassigned playlist", ""), true],
         ["reorder", () => reorderPlaylist(ID, [W2, W1]), false],
-        ["add", () => addWorkToPlaylist(ID, OTHER), false],
-        ["remove", () => removeWorkFromPlaylist(ID, W1), false],
+        ["add", () => addWorkToPlaylist(ID, OTHER), false, async () => {
+            const work = (await cache.getEntity("work", OTHER)).value;
+            assert.deepEqual([work.playlist_id, work.playlist_title], [ID, "Original title"],
+                "the added video's snapshot is patched from the ACK, not dropped");
+        }],
+        ["remove", () => removeWorkFromPlaylist(ID, W1), false, async () => {
+            const work = (await cache.getEntity("work", W1)).value;
+            assert.equal(work.playlist_id, null, "the removed video's snapshot is patched");
+        }],
+        /* The ACK names only where the video landed, so every Playlist detail goes. */
+        ["move", () => addWorkToPlaylist("PL-CONTROL", W1), false, async () => {
+            assert.equal(await cache.getEntity("playlist", ID), null, "the Playlist it left is dropped");
+            assert.equal(await cache.getEntity("playlist", "PL-CONTROL"), null, "the one it joined is dropped");
+            const work = (await cache.getEntity("work", W1)).value;
+            assert.deepEqual([work.playlist_id, work.playlist_title], ["PL-CONTROL", "Unchanged"]);
+        }],
     ];
+    const titles = {[ID]: "Original title", "PL-CONTROL": "Unchanged"};
     const answer = op => {
         if (op.operation === "CREATE_PLAYLIST") {
             return {code: "ACKNOWLEDGED", changed: true, playlist_id: op.entity_id,
@@ -622,7 +637,7 @@ async function eachPlaylistAckMovesOnlyThePlaylistDomain() {
         }
         const into = op.payload.playlist_id;
         return {code: "ACKNOWLEDGED", changed: true, work_id: op.entity_id, playlist_id: into,
-            playlist_title: into ? "Original title" : "", server_revision: 1};
+            playlist_title: into ? titles[into] : "", server_revision: 1};
     };
     const originalRead = globalThis.prksOfflineReadEntity;
     globalThis.prksOfflineReadEntity = async (kind, id) => {
@@ -630,7 +645,7 @@ async function eachPlaylistAckMovesOnlyThePlaylistDomain() {
         return {value: r ? r.value : null, source: r ? "cache" : "unavailable"};
     };
     try {
-        for (const [name, write, keepsIndex] of actions) {
+        for (const [name, write, keepsIndex, then] of actions) {
             const local = createPrksLocalStore({dbName: "prks-local-v2:fence-" + name,
                 indexedDB: createFakeIndexedDBFactory(), uuid});
             readOrder.useQueue(local);
@@ -683,6 +698,7 @@ async function eachPlaylistAckMovesOnlyThePlaylistDomain() {
                     assert(index && index.value.some(row => row.title === "Unassigned playlist"),
                         "the creation's answer patches its row into the catalogue");
                 }
+                if (then) await then();
             } finally {
                 runtime.stop();
                 delete globalThis.prksSync;
