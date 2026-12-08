@@ -1087,6 +1087,35 @@ async function aMovedLinkIsListedWithoutItsProjectAndANewLinkToTheOldPassageIsQu
     assert.equal(onward.op_id, sent.op_id, 'the moved link already names the correction');
 }
 
+/* A Save after a waiting move names the revision the move makes, so this
+ * device's own move is no change elsewhere. */
+async function anEditAfterAWaitingMoveAppliesAfterIt() {
+    const server = createServer(new Set(['PS-A', 'PS-B', 'PS-C']), [], [['PS-B', 'PS-A'], ['PS-C', 'PS-B']]);
+    const device = createDevice(server, 47);
+    const id = (await device.store.createProject({ title: 'Evidence' })).entity_id;
+    const link = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, { passage: PLACE });
+    await device.drain();
+    await device.read(id);
+    const move = await device.store.moveProjectLink(id, link.entity_id, 'PS-B', { label: 'B', passage: PLACE });
+    const onward = await device.store.moveProjectLink(id, link.entity_id, 'PS-C', { label: 'C', passage: PLACE });
+    const edit = await device.store.saveProjectRecord('link', id, link.entity_id, { note: 'After the moves' }, 0);
+    assert.equal(edit.base_revision, 2, 'each waiting move raises the revision once');
+    assert.deepEqual(edit.depends_on.filter(opId => opId === move.op_id || opId === onward.op_id),
+        [move.op_id, onward.op_id]);
+    await device.drain();
+    assert.deepEqual(await device.operations(), [], 'nothing is refused');
+    assert.deepEqual(server.detail(id).links.map(row => [row.target.id, row.note, row.revision]),
+        [['PS-C', 'After the moves', 3]]);
+
+    await device.read(id);
+    const sending = await device.store.moveProjectLink(id, link.entity_id, 'PS-B', { label: 'B', passage: PLACE });
+    device.loseResponses(50);
+    await device.drain();
+    assert.equal((await device.operations()).find(row => row.op_id === sending.op_id).attempt_count > 0, true);
+    await assert.rejects(device.store.saveProjectRecord('link', id, link.entity_id, { note: 'Unknown base' }, 3),
+        /syncing or needs resolution/, 'a sent move has no known revision yet');
+}
+
 async function aLinkToAWorkMergedAwayIsRefusedWithItsText() {
     const server = createServer(RECORDS);
     const device = createDevice(server, 31);
@@ -1357,6 +1386,7 @@ async function main() {
     await referencesShowPendingLinks();
     await aLinkMovesToACorrectingPassage();
     await aMovedLinkIsListedWithoutItsProjectAndANewLinkToTheOldPassageIsQueued();
+    await anEditAfterAWaitingMoveAppliesAfterIt();
     await aLinkToAWorkMergedAwayIsRefusedWithItsText();
     await aLinkEditMadeBeforeAMergeConflictsAndAppliesToTheMovedLink();
     await changesToALinkOfADeletedRecordKeepTheirText();

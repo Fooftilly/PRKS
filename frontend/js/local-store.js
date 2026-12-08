@@ -4902,15 +4902,24 @@
                     return;
                 }
                 const waitFor = projectDependencies(rows, projectId, kind === 'question' ? [recordId] : []);
+                let base = baseRevision;
                 if (kind === 'link') {
                     const created = creationDependency(rows, spec.create, spec.type, recordId,
                         'This link could not be created on the server, so it cannot be edited.');
                     if (created && waitFor.indexOf(created.op_id) === -1) waitFor.push(created.op_id);
+                    const moves = rows.filter(r => r.operation === 'MOVE_PROJECT_LINK' && r.entity_id === recordId &&
+                        r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT);
+                    if (!moves.every(neverSent)) {
+                        throw localStoreError('scope_busy', 'This link is syncing or needs resolution.');
+                    }
+                    // The page shows the revision before a waiting move; the server raises it once per move.
+                    base += moves.length;
+                    for (const move of moves) if (waitFor.indexOf(move.op_id) === -1) waitFor.push(move.op_id);
                 }
                 setResult(await insertEnvelopeIn(request, {
                     operation: spec.set, entity_type: spec.type, entity_id: recordId,
                     payload: kind === 'project' ? { fields } : { project_id: projectId, fields },
-                    base_revision: baseRevision, depends_on: waitFor,
+                    base_revision: base, depends_on: waitFor,
                 }, null));
             });
         }
