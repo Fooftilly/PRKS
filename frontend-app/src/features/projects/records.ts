@@ -105,6 +105,7 @@ function pendingByProject(rows: readonly ProjectOperation[]): Map<string, string
 }
 
 let startingQueue: Promise<void> | null = null
+let queueRead = false
 
 /**
  * Reads the queue as the session finds it. Those operations are no change:
@@ -116,6 +117,7 @@ function readStartingQueue(): Promise<void> {
   startingQueue ??= read().then(
     (rows) => {
       operations.value = rows
+      queueRead = true
     },
     (err: unknown) => {
       startingQueue = null
@@ -264,6 +266,7 @@ export function watchProjects(queryClient: QueryClient = prksQueryClient()): voi
   if (watchedClient !== queryClient && typeof sync?.subscribe === 'function') {
     watchedClient = queryClient
     startingQueue = null
+    queueRead = false
     sync.subscribe((event) => {
       const ack = acknowledgementOf(event)
       const mine = !!ack && applyAcknowledged(queryClient, ack)
@@ -311,7 +314,7 @@ function notifyChanged(projectIds: readonly string[]): void {
 
 /** The Project list has no answer from the server and no kept copy. */
 export class ProjectCatalogUnavailable extends Error {
-  /** The Projects this device made and has not sent: the rest of the catalog is unknown. */
+  /** The Projects that are known: the rest of the catalog is unknown. */
   readonly known: ProjectSummary[]
 
   constructor(known: ProjectSummary[]) {
@@ -327,7 +330,8 @@ export interface ProjectRecords {
    * The Projects with this device's pending changes. Without an answer from
    * the server it gives the copy this device kept. Without that copy it
    * rejects with `ProjectCatalogUnavailable`, which carries the Projects made
-   * on this device.
+   * on this device. It also rejects while the pending changes cannot be read,
+   * and then carries the Projects as read.
    */
   list(): Promise<ProjectSummary[]>
   /** Calls `listener` with the Projects that changed in the queue or on the server. Returns the unsubscribe. */
@@ -355,6 +359,8 @@ export function projectRecords(queryClient: QueryClient = prksQueryClient()): Pr
       } catch {
         throw new ProjectCatalogUnavailable(effective([]))
       }
+      // An empty queue means that nothing waits: a queue never read does not say that.
+      if (!queueRead && typeof window.prksProjectOperations === 'function') throw new ProjectCatalogUnavailable(rows)
       return effective(rows)
     },
     onChange(listener) {

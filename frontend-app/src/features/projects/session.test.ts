@@ -890,6 +890,27 @@ describe('Research Projects session', () => {
     expect((await records.list()).map((row) => row.title)).toEqual(['Made offline'])
   })
 
+  it('reports a Project list when the waiting changes of this device cannot be read', async () => {
+    const served = {
+      id: 'RP-1', title: 'Served', purpose: '', state: 'active', revision: 1, question_count: 0,
+      open_question_count: 0, open_problem_count: 0, link_count: 0, created_at: NOW, updated_at: NOW,
+    }
+    fakeServer({ 'GET /api/projects': () => ({ status: 200, body: [served] }) })
+    fakeQueue()
+    await (window.prksSync?.store as unknown as { createProject(fields: object): Promise<unknown> }).createProject({
+      title: 'Made offline',
+    })
+    const read = window.prksProjectOperations
+    window.prksProjectOperations = () => Promise.reject(new Error('storage'))
+    const records = projectRecords()
+    const failure = await records.list().catch((err: unknown) => err)
+    expect(failure).toBeInstanceOf(ProjectCatalogUnavailable)
+    expect((failure as ProjectCatalogUnavailable).known.map((row) => row.title)).toEqual(['Served'])
+
+    window.prksProjectOperations = read
+    expect((await records.list()).map((row) => row.title)).toEqual(['Made offline', 'Served'])
+  })
+
   it('gives the palette the list this device kept, with a Project made on this device', async () => {
     fakeServer({ 'GET /api/projects': () => ({ status: 503, body: {} }) })
     const queue = fakeQueue()

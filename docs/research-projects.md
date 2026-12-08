@@ -115,7 +115,9 @@ links, never a record.
   applied, so a Project made offline is found before it syncs. The palette
   reads again after each Project change. A list with no server answer and no
   cached copy rejects with `ProjectCatalogUnavailable`: the palette reports
-  the failed read and still matches the Projects made on this device.
+  the failed read and still matches the Projects made on this device. A
+  pending queue that cannot be read rejects the same way with the Projects
+  as read: an unread queue does not prove that nothing waits.
 - Global search (`/api/search`) covers Works only and feeds Saved Views. It
   does not list Projects.
 - A Saved View stores a Work search. A Project does not link to a Saved View:
