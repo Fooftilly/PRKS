@@ -917,6 +917,38 @@ describe('Research Projects session', () => {
     window.prksProjectOperations = read
   })
 
+  it('tells a waiting reader when the waiting changes of this device can be read again', async () => {
+    fakeServer({ 'GET /api/projects': () => ({ status: 200, body: [] }) })
+    const queue = fakeQueue()
+    await (window.prksSync?.store as unknown as { createProject(fields: object): Promise<unknown> }).createProject({
+      title: 'Made offline',
+    })
+    const read = window.prksProjectOperations
+    window.prksProjectOperations = () => Promise.reject(new Error('storage'))
+    const records = projectRecords()
+    const heard = vi.fn()
+    const stop = records.onChange(heard)
+    await flush()
+    expect(await records.list().catch((err: unknown) => err)).toBeInstanceOf(ProjectCatalogUnavailable)
+    expect(heard).not.toHaveBeenCalled()
+
+    window.prksProjectOperations = read
+    queue.emit({ acknowledged: { server_revision: 2 }, operation: 'MARK_WORK_OPENED', op: { operation: 'MARK_WORK_OPENED' } })
+    await flush()
+    expect(heard).toHaveBeenCalledTimes(1)
+    expect(heard).toHaveBeenCalledWith([])
+    expect((await records.list()).map((row) => row.title)).toEqual(['Made offline'])
+
+    window.prksProjectOperations = () => Promise.reject(new Error('storage'))
+    queue.emit()
+    await flush()
+    window.prksProjectOperations = read
+    queue.emit()
+    await flush()
+    expect(heard).toHaveBeenCalledTimes(2)
+    stop()
+  })
+
   it('gives the palette the list this device kept, with a Project made on this device', async () => {
     fakeServer({ 'GET /api/projects': () => ({ status: 503, body: {} }) })
     const queue = fakeQueue()

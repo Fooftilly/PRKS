@@ -107,6 +107,19 @@ function pendingByProject(rows: readonly ProjectOperation[]): Map<string, string
 let startingQueue: Promise<void> | null = null
 /** Whether the newest read of the queue gave an answer. */
 let queueRead = false
+let queueFailed = false
+
+function queueAnswered(changed: readonly string[]): void {
+  const recovered = queueFailed
+  queueRead = true
+  queueFailed = false
+  if (recovered || changed.length) for (const listener of [...changeListeners]) listener(changed)
+}
+
+function queueUnread(): void {
+  queueRead = false
+  queueFailed = true
+}
 
 /**
  * Reads the queue as the session finds it. Those operations are no change:
@@ -118,10 +131,11 @@ function readStartingQueue(): Promise<void> {
   startingQueue ??= read().then(
     (rows) => {
       operations.value = rows
-      queueRead = true
+      queueAnswered([])
     },
     (err: unknown) => {
       startingQueue = null
+      queueUnread()
       throw err
     },
   )
@@ -150,14 +164,13 @@ export async function refreshProjectOperations(): Promise<boolean> {
     rows = await read()
     if (mine !== operationReads) return false
   } catch {
-    if (mine === operationReads) queueRead = false
+    if (mine === operationReads) queueUnread()
     return false
   }
   const before = pendingByProject(operations.value)
   const after = pendingByProject(rows)
   operations.value = rows
-  queueRead = true
-  notifyChanged([...new Set([...before.keys(), ...after.keys()])].filter((id) => before.get(id) !== after.get(id)))
+  queueAnswered([...new Set([...before.keys(), ...after.keys()])].filter((id) => before.get(id) !== after.get(id)))
   return true
 }
 
@@ -271,6 +284,7 @@ export function watchProjects(queryClient: QueryClient = prksQueryClient()): voi
     watchedClient = queryClient
     startingQueue = null
     queueRead = false
+    queueFailed = false
     sync.subscribe((event) => {
       const ack = acknowledgementOf(event)
       const mine = !!ack && applyAcknowledged(queryClient, ack)
@@ -338,7 +352,10 @@ export interface ProjectRecords {
    * and then carries the Projects as read.
    */
   list(): Promise<ProjectSummary[]>
-  /** Calls `listener` with the Projects that changed in the queue or on the server. Returns the unsubscribe. */
+  /**
+   * Calls `listener` with the Projects that changed in the queue or on the server. An empty list
+   * says that the pending changes can be read again after a failed read. Returns the unsubscribe.
+   */
   onChange(listener: (projectIds: readonly string[]) => void): () => void
   /** Calls `listener` with the title each read of a Project gives; null when the Project is gone. Returns the unsubscribe. */
   onTitle(listener: (projectId: string, title: string | null) => void): () => void

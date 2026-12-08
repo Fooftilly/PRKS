@@ -117,7 +117,9 @@ links, never a record.
   cached copy rejects with `ProjectCatalogUnavailable`: the palette reports
   the failed read and still matches the Projects made on this device. A
   pending queue that cannot be read rejects the same way with the Projects
-  as read: an unread queue does not prove that nothing waits.
+  as read: an unread queue does not prove that nothing waits. When the
+  queue reads again, the change listeners hear an empty list: the palette
+  reads again and no Project tab does.
 - Global search (`/api/search`) covers Works only and feeds Saved Views. It
   does not list Projects.
 - A Saved View stores a Work search. A Project does not link to a Saved View:
