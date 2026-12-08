@@ -14,9 +14,11 @@ export function SelectionMenu({
     rect,
     placement,
     onPassageCaptureRequest,
+    passageCaptureLabel,
 }: SelectionSelectionMenuProps & {
     documentId: string;
     onPassageCaptureRequest?: (selection: PrksPassageSelection) => void;
+    passageCaptureLabel?: string;
 }) {
     const { provides: annotation } = useAnnotation(documentId);
     const { provides: selectionCap } = useSelectionCapability();
@@ -86,8 +88,8 @@ export function SelectionMenu({
             <MenuButton title="Underline" aria-label="Underline" onActivate={() => apply('underline')}>
                 <Icon d={ICONS.underline} size={18} />
             </MenuButton>
-            {onPassageCaptureRequest ? (
-                <MenuButton title="Save as Passage" aria-label="Save as Passage" onActivate={capture}>
+            {onPassageCaptureRequest && passageCaptureLabel ? (
+                <MenuButton title={passageCaptureLabel} aria-label={passageCaptureLabel} onActivate={capture}>
                     <Icon d={ICONS.passage} size={18} />
                 </MenuButton>
             ) : null}

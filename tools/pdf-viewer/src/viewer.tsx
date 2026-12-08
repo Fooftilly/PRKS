@@ -592,6 +592,7 @@ function ViewerTree({
                                                                 onPassageCaptureRequest={
                                                                     options.onPassageCaptureRequest
                                                                 }
+                                                                passageCaptureLabel={options.passageCaptureLabel}
                                                             />
                                                         )}
                                                     />

@@ -17,6 +17,7 @@ export function PageView({
     onCommentDismiss,
     onDeleteRequest,
     onPassageCaptureRequest,
+    passageCaptureLabel,
 }: {
     documentId: string;
     layout: PageLayout;
@@ -29,6 +30,7 @@ export function PageView({
     onCommentDismiss?: (info: { annotationId: string }) => void;
     onDeleteRequest?: (info: { annotationId: string; pageIndex: number }) => void;
     onPassageCaptureRequest?: (selection: PrksPassageSelection) => void;
+    passageCaptureLabel?: string;
 }) {
     const box: CSSProperties = {
         width: layout.width,
@@ -79,6 +81,7 @@ export function PageView({
                                       {...props}
                                       documentId={documentId}
                                       onPassageCaptureRequest={onPassageCaptureRequest}
+                                      passageCaptureLabel={passageCaptureLabel}
                                   />
                               )
                             : undefined

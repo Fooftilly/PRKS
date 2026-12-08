@@ -51,6 +51,20 @@ describe('Passage records', () => {
     expect(window.prksEffectiveWorkPassages).toHaveBeenCalledWith([], [], WORK)
   })
 
+  it('asks the server nothing about a Work that the server has not recorded yet', async () => {
+    const creation = (status: string) => ({ op_id: 'c', operation: 'CREATE_WORK', entity_type: 'work', entity_id: WORK, status })
+    window.prksReadWorkPassages = vi.fn(async () => ({ value: [row()] }))
+    window.prksEffectiveWorkPassages = vi.fn((rows: unknown) => rows as PassageRow[])
+    for (const status of ['pending', 'syncing', 'conflict']) {
+      queue([creation(status)])
+      const read = await readWorkPassages(WORK)
+      expect([read.unread, read.read, read.rows]).toEqual([false, [], []])
+    }
+    expect(window.prksReadWorkPassages).not.toHaveBeenCalled()
+    queue([creation('acknowledged'), { ...creation('pending'), entity_id: 'W-2' }])
+    expect((await readWorkPassages(WORK)).rows.map((entry) => entry.id)).toEqual(['PS-1'])
+  })
+
   it('keeps rows already read when only the queue is read again', async () => {
     queue([])
     window.prksReadWorkPassages = vi.fn(async () => ({ value: [row()] }))

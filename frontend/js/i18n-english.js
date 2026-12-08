@@ -1522,6 +1522,7 @@ var prksI18nEnglish = (function() {
 				"confirm": "Delete Passage"
 			},
 			capture: {
+				"action": "Save as Passage",
 				"failed": "The Passage was not saved",
 				"nothing": "The selection has no text that PRKS can save.",
 				"noDocument": "PRKS has not read this file yet. Connect to the server and open the Work again."
