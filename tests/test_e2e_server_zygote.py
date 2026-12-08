@@ -4,6 +4,7 @@ import errno
 import io
 import json
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -12,6 +13,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from typing import Any, cast
 from unittest import mock
 
 from tests.e2e import server_zygote
@@ -75,6 +77,12 @@ class ServerZygoteTests(unittest.TestCase):
         env = {"ZYGOTE_TEST_VALUE": name, "PATH": os.environ.get("PATH", "")}
         proc = self.client.spawn([self.script, mode], env, out, err, self.tmp.name)
         return proc, out, err
+
+    def assert_ends(self, pidfd, message):
+        self.addCleanup(os.close, pidfd)
+        poller = select.poll()
+        poller.register(pidfd, select.POLLIN)
+        self.assertTrue(poller.poll(30000), message)
 
     def report(self, path):
         deadline = time.monotonic() + 30
@@ -190,9 +198,14 @@ class ServerZygoteTests(unittest.TestCase):
             sibling.wait(timeout=0.5)
 
     def test_a_reply_that_comes_after_its_spawn_gave_up_goes_to_no_later_spawn(self):
-        with mock.patch.object(self.client, "SPAWN_TIMEOUT", 0):
-            with self.assertRaises(RuntimeError):
-                self.spawn("wait", "late")
+        zygote = self.client._proc.pid
+        os.kill(zygote, signal.SIGSTOP)
+        try:
+            with mock.patch.object(self.client, "SPAWN_TIMEOUT", 0):
+                with self.assertRaises(RuntimeError):
+                    self.spawn("wait", "late")
+        finally:
+            os.kill(zygote, signal.SIGCONT)
         proc, out, _ = self.spawn("wait", "next")
         self.assertEqual(self.report(out)["env"], "next")
         with self.client._changed:
@@ -206,28 +219,20 @@ class ServerZygoteTests(unittest.TestCase):
         calls = []
 
         def no_descriptors(pid, *args):
-            calls.append(pid)
+            calls.append(real(pid))
             if len(calls) == 1:
                 if zygote_action is not None:
                     zygote_action(self.client._proc)
                 raise OSError(errno.EMFILE, "Too many open files")
-            return real(pid, *args)
+            return calls[-1]
 
         with mock.patch.object(server_zygote.os, "pidfd_open", no_descriptors):
             with self.assertRaises(OSError):
                 self.spawn("wait", name)
         return calls[0]
 
-    def assert_ends_without_running(self, pid, out):
-        deadline = time.monotonic() + 30
-        while time.monotonic() < deadline:
-            try:
-                os.kill(pid, 0)
-            except ProcessLookupError:
-                break
-            time.sleep(0.02)
-        else:
-            self.fail("a child without a handle kept running")
+    def assert_ends_without_running(self, pidfd, out):
+        self.assert_ends(pidfd, "a child without a handle kept running")
         self.assertFalse(os.path.exists(out), "a child without a handle ran its program")
 
     def test_a_child_whose_handle_cannot_be_built_ends_without_running(self):
@@ -259,16 +264,26 @@ class ServerZygoteTests(unittest.TestCase):
     def test_closing_the_zygote_terminates_live_children(self):
         proc, out, _ = self.spawn("wait", "orphan")
         self.report(out)
-        pid = proc.pid
+        pidfd = os.pidfd_open(proc.pid)
         self.client.close()
-        deadline = time.monotonic() + 30
-        while time.monotonic() < deadline:
-            try:
-                os.kill(pid, 0)
-            except ProcessLookupError:
-                return
-            time.sleep(0.02)
-        self.fail("a child outlived its zygote")
+        self.assert_ends(pidfd, "a child outlived its zygote")
+
+
+class AvailabilityTests(unittest.TestCase):
+    def failing_pidfd_open(self, code):
+        def pidfd_open(pid, *args):
+            raise OSError(code, os.strerror(code))
+
+        return mock.patch.object(server_zygote.os, "pidfd_open", pidfd_open, create=True)
+
+    def test_a_kernel_without_pidfds_selects_plain_processes(self):
+        with self.failing_pidfd_open(errno.ENOSYS):
+            self.assertFalse(server_zygote.available())
+
+    def test_a_resource_failure_is_not_taken_for_missing_support(self):
+        with self.failing_pidfd_open(errno.EMFILE):
+            with self.assertRaises(OSError):
+                server_zygote.available()
 
 
 class SpawnIdentityTests(unittest.TestCase):
@@ -312,6 +327,36 @@ class SpawnIdentityTests(unittest.TestCase):
         client.exit_code.return_value = None
         self.assertEqual(proc.poll(), 3)
         self.assertEqual(proc.wait(timeout=0), 3)
+
+    @unittest.skipUnless(server_zygote.available(), "needs Linux pidfds")
+    def test_a_report_stored_while_the_channel_closes_is_not_taken_for_a_lost_exit(self):
+        ended = subprocess.Popen([sys.executable, "-c", "pass"])
+        pidfd = os.pidfd_open(ended.pid)
+        ended.wait()
+        exits = {}
+
+        class ClosingClient:
+            def send(self, message):
+                pass
+
+            def exit_code(self, spawn_id):
+                return exits.get(spawn_id)
+
+            def wait_exit(self, spawn_id, timeout):
+                return exits.get(spawn_id)
+
+            @property
+            def closed(self):
+                exits[1] = 3
+                return True
+
+        for read in ("poll", "wait"):
+            with self.subTest(read):
+                exits.clear()
+                with mock.patch.object(server_zygote.os, "pidfd_open", return_value=os.dup(pidfd)):
+                    proc = server_zygote.ZygoteProcess(cast(Any, ClosingClient()), ended.pid, 1)
+                self.assertEqual(proc.poll() if read == "poll" else proc.wait(timeout=0), 3)
+        os.close(pidfd)
 
 
 class EarlyExitReportTests(unittest.TestCase):

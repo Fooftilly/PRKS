@@ -18,6 +18,7 @@ and the zygote reaps only watched children. Each reaped child is reported as
 
 from __future__ import annotations
 
+import errno
 import io
 import json
 import os
@@ -41,7 +42,15 @@ PRELOAD = (
 
 
 def available() -> bool:
-    return hasattr(os, "pidfd_open") and hasattr(signal, "pidfd_send_signal")
+    if not (hasattr(os, "pidfd_open") and hasattr(signal, "pidfd_send_signal")):
+        return False
+    try:
+        os.close(os.pidfd_open(os.getpid()))
+    except OSError as error:
+        if error.errno in (errno.ENOSYS, errno.EPERM):
+            return False
+        raise
+    return True
 
 
 def _is_open(fd: int) -> bool:
@@ -243,14 +252,18 @@ class ZygoteProcess:
         with self._lock:
             if self._pidfd < 0:
                 return True
-            return bool(select.select([self._pidfd], [], [], timeout)[0])
+            poller = select.poll()
+            poller.register(self._pidfd, select.POLLIN)
+            return bool(poller.poll(None if timeout is None else timeout * 1000))
 
     @property
     def returncode(self) -> int | None:
         if self._code is not None:
             return self._code
+        # The reader stores every report before it publishes closure.
+        ended = self._ended_without_report(0)
         code = self._client.exit_code(self._spawn_id)
-        if code is None and self._ended_without_report(0):
+        if code is None and ended:
             code = LOST_EXIT
         return self._settled(code)
 
@@ -277,8 +290,10 @@ class ZygoteProcess:
     def wait(self, timeout: float | None = None) -> int:
         if self._code is not None:
             return self._code
-        code = self._client.wait_exit(self._spawn_id, timeout)
-        if code is None and self._ended_without_report(timeout):
+        self._client.wait_exit(self._spawn_id, timeout)
+        ended = self._ended_without_report(timeout)
+        code = self._client.exit_code(self._spawn_id)
+        if code is None and ended:
             code = LOST_EXIT
         code = self._settled(code)
         if code is None:

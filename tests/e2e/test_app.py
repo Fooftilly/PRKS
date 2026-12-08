@@ -3259,7 +3259,14 @@ def _wait_pdf_annotation_ops_drained(page, work_id):
             timeout=30000,
         )
     except AssertionError as error:
-        left = page.evaluate(_PDF_ANNOTATION_OPS_JS, work_id)
+        try:
+            left = page.evaluate(
+                "(workId) => Promise.race([(%s)(workId), new Promise(resolve =>"
+                " setTimeout(() => resolve('the read did not settle'), 5000))])" % _PDF_ANNOTATION_OPS_JS,
+                work_id,
+            )
+        except Exception as read_error:
+            left = "the read failed: %s" % (read_error,)
         raise AssertionError("PDF annotation operations still queued: %r" % (left,)) from error
 
 
