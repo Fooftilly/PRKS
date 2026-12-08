@@ -35,6 +35,8 @@ ADVISORY: dict[str, dict[str, list[str]]] = {
         "Exercise isolated PRKS shell, setup, sign-in and offline edit in both engines"]},
     "schemathesis-mutations.yml": {"mutations": ["Scan the allowlisted families, writes included"]},
     "schemathesis-readonly-pilot.yml": {"publishers-get": ["Scan only the published Publishers GET family"]},
+    "performance-benchmarks.yml": {"benchmarks": [
+        "Measure the synthetic tiers", "Compare two commits on this runner"]},
     "pg-stat-profile.yml": {"synthetic-pg-profile": [
         "Refuse caller-selected PostgreSQL before startup", "Profile synthetic PostgreSQL facade operations"]},
     "e2e-selection-accuracy.yml": {"preview": ["Compare the shadow selections with the gate results (dry run)"]},
@@ -56,7 +58,7 @@ ADVISORY: dict[str, dict[str, list[str]]] = {
 }
 
 # Each listed step reads what the listed step before it produced.
-INDEPENDENT = {("static-analysis.yml", "import-linter")}
+INDEPENDENT = {("static-analysis.yml", "import-linter"), ("performance-benchmarks.yml", "benchmarks")}
 
 _LENIENCY = re.compile(r"^        continue-on-error: " + re.escape(PULL_REQUEST_ONLY) + r"\n", re.MULTILINE)
 # Every other event stops at a failed step, so this condition adds nothing there.

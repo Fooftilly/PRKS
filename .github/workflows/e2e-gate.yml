@@ -25,16 +25,35 @@ on:
           - "6"
           - "8"
         default: "8"
+      local_jobs:
+        description: "Manual benchmark: local workers per shard (--jobs); policy = FULL_GATE_SHARD_JOBS"
+        type: choice
+        options:
+          - policy
+          - "1"
+          - "2"
+          - "3"
+          - "4"
+        default: policy
+      shards:
+        description: "Manual benchmark: comma-separated shards to run (empty = all); a subset never passes the gate"
+        type: string
+        default: ""
+      resource_metrics:
+        description: "Manual benchmark: sample CPU, memory, disk, processes and PostgreSQL per shard"
+        type: boolean
+        default: false
 
 permissions: {}
 
 concurrency:
   # Manual comparisons must neither cancel master gates nor be cancelled by merges.
-  # Dispatches share a serial group; start each sample after the prior run finishes.
+  # Dispatches with the same local_jobs share a serial group; start each
+  # sample after the prior run of that width finishes.
   # A re-run (attempt > 1) keeps the event of its original commit, so in the PR
   # group it would cancel the run for a newer head. Re-runs get a group of their
   # own, keyed by their commit. Dispatch re-runs stay in the serial dispatch group.
-  group: e2e-gate-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && 'dispatch-' || '' }}${{ github.event_name != 'workflow_dispatch' && github.run_attempt != '1' && format('rerun-{0}-', github.event.pull_request.head.sha || github.sha) || '' }}${{ github.event.pull_request.number || github.ref }}
+  group: e2e-gate-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && format('dispatch-j{0}-', inputs.local_jobs) || '' }}${{ github.event_name != 'workflow_dispatch' && github.run_attempt != '1' && format('rerun-{0}-', github.event.pull_request.head.sha || github.sha) || '' }}${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
@@ -61,7 +80,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.base.sha }}
-          sparse-checkout: scripts/ci/review_gate.py
+          sparse-checkout: |
+            scripts/ci/review_gate.py
+            scripts/ci/github_api.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -107,6 +128,7 @@ jobs:
       test_count: ${{ steps.plan.outputs.test_count }}
       pointer_capture: ${{ steps.plan.outputs.pointer_capture }}
       matrix: ${{ steps.plan.outputs.matrix }}
+      benchmark_shards: ${{ steps.plan.outputs.benchmark_shards }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -151,6 +173,8 @@ jobs:
           PRKS_E2E_CI_FRONTEND_FULL: "1"
           # Only manual runs expose the width input; the planner owns validation.
           PRKS_E2E_CI_MANUAL_SHARDS: ${{ github.event_name == 'workflow_dispatch' && inputs.shard_count || '' }}
+          PRKS_E2E_CI_MANUAL_JOBS: ${{ github.event_name == 'workflow_dispatch' && inputs.local_jobs || '' }}
+          PRKS_E2E_CI_MANUAL_SHARD_SUBSET: ${{ github.event_name == 'workflow_dispatch' && inputs.shards || '' }}
         run: |
           set -euo pipefail
           if [[ "${{ steps.base.outputs.force }}" == "1" ]]; then
@@ -204,6 +228,7 @@ jobs:
           count = plan.get("test_count")
           count_s = "" if count is None else str(count)
           reason = plan["reason"].replace("\r", " ").replace("\n", " ").strip()
+          subset = ",".join(str(i) for i in plan.get("benchmark_shards") or [])
           out = os.environ["GITHUB_OUTPUT"]
           with open(out, "a", encoding="utf-8") as handle:
               handle.write("run=%s\n" % run)
@@ -212,6 +237,7 @@ jobs:
               handle.write("features=%s\n" % features_json)
               handle.write("test_count=%s\n" % count_s)
               handle.write("pointer_capture=%s\n" % pointer)
+              handle.write("benchmark_shards=%s\n" % subset)
               # Delimiter form so JSON braces/quotes cannot break the file syntax.
               handle.write("matrix<<EOF_MATRIX\n")
               handle.write("%s\n" % matrix_json)
@@ -306,6 +332,12 @@ jobs:
         # install_browser.py reuses .playwright-browsers when the pin matches.
         run: python tests/e2e/install_browser.py
 
+      - name: Start runner resource sampler (manual benchmark only)
+        if: github.event_name == 'workflow_dispatch' && inputs.resource_metrics
+        shell: bash
+        run: |
+          nohup python scripts/ci/e2e_resource_sampler.py sample > /dev/null 2>&1 &
+
       - name: Run E2E selection shard
         id: tests
         env:
@@ -359,10 +391,40 @@ jobs:
           printf '\n'
           "${args[@]}"
 
+      - name: Summarize runner resources (manual benchmark only)
+        if: >-
+          always() && !cancelled() &&
+          github.event_name == 'workflow_dispatch' && inputs.resource_metrics
+        env:
+          RESOURCE_LABEL: shard ${{ matrix.shard }}/${{ matrix.total }}, --jobs ${{ matrix.jobs }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/prks-e2e-resources"
+          # The sampler may have died; its samples still summarize.
+          kill "$(cat "$dir/sampler.pid" 2>/dev/null)" 2>/dev/null || true
+          sleep 1
+          rm -f "$dir/sampler.pid"
+          python scripts/ci/e2e_resource_sampler.py summarize \
+            --label "$RESOURCE_LABEL" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload runner resources (manual benchmark only)
+        if: >-
+          always() && !cancelled() &&
+          github.event_name == 'workflow_dispatch' && inputs.resource_metrics
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-resources-${{ matrix.shard }}-of-${{ matrix.total }}-jobs-${{ matrix.jobs }}
+          path: ${{ runner.temp }}/prks-e2e-resources
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # The serial profile report has one worker; --jobs > 1 prints its
+      # profile totals to the shard log instead.
       - name: Summarize manual E2E infrastructure profile
         if: >-
           github.event_name == 'workflow_dispatch' &&
-          inputs.profile &&
+          inputs.profile && matrix.jobs == 1 &&
           steps.tests.outcome == 'success'
         env:
           PROFILE_SHARD: ${{ matrix.shard }}
@@ -395,11 +457,13 @@ jobs:
       # to this file. Export only on clean, uninstrumented manual full runs:
       # a complete group of shard artifacts can refresh timing-baseline.json.
       # Do not upload browser traces, local stores, or the whole .tests tree.
-      - name: Export exact test timings (manual full benchmark only)
+      - name: Export exact test timings (manual full benchmark only, ${{ matrix.jobs }} workers per shard)
         if: >-
           github.event_name == 'workflow_dispatch' &&
           !inputs.profile && !inputs.route_fastpath &&
-          !inputs.module_affinity &&
+          !inputs.module_affinity && !inputs.resource_metrics &&
+          inputs.local_jobs == 'policy' &&
+          needs.e2e-plan.outputs.benchmark_shards == '' &&
           needs.e2e-plan.outputs.mode == 'full' &&
           steps.tests.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -531,6 +595,7 @@ jobs:
           PLAN_FEATURES: ${{ needs.e2e-plan.outputs.features }}
           PLAN_COUNT: ${{ needs.e2e-plan.outputs.test_count }}
           PLAN_POINTER: ${{ needs.e2e-plan.outputs.pointer_capture }}
+          PLAN_BENCHMARK_SHARDS: ${{ needs.e2e-plan.outputs.benchmark_shards }}
           PLAN_RESULT: ${{ needs.e2e-plan.result }}
           E2E_RESULT: ${{ needs.e2e.result }}
           POINTER_RESULT: ${{ needs.e2e-pointer.result }}

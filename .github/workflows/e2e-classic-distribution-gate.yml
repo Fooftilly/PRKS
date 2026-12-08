@@ -31,6 +31,16 @@ on:
           - smoke
           - compare
         default: full
+      local_jobs:
+        description: "Manual: local workers per packaged shard (--jobs); policy = FULL_GATE_SHARD_JOBS"
+        type: choice
+        options:
+          - policy
+          - "1"
+          - "2"
+          - "3"
+          - "4"
+        default: policy
 
 permissions:
   contents: read
@@ -67,7 +77,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.base.sha }}
-          sparse-checkout: scripts/ci/review_gate.py
+          sparse-checkout: |
+            scripts/ci/review_gate.py
+            scripts/ci/github_api.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -249,6 +261,7 @@ jobs:
         env:
           PRKS_E2E: "1"
           PRKS_E2E_CI_FORCE_FULL: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
+          PRKS_E2E_CI_MANUAL_JOBS: ${{ github.event_name == 'workflow_dispatch' && inputs.local_jobs || '' }}
           BASE_REF: ${{ github.base_ref }}
         run: |
           set -euo pipefail
@@ -359,19 +372,20 @@ jobs:
         env:
           PRKS_E2E_SHARD_INDEX: ${{ matrix.shard }}
           PRKS_E2E_SHARD_TOTAL: ${{ matrix.total }}
+          PRKS_E2E_SHARD_JOBS: ${{ matrix.jobs }}
           PRKS_E2E_ROUTE_FASTPATH: "0"
         shell: bash
         run: |
           set -euo pipefail
-          python tests/e2e/run.py --jobs 1 --shard "${PRKS_E2E_SHARD_INDEX}/${PRKS_E2E_SHARD_TOTAL}" \
+          python tests/e2e/run.py --jobs "${PRKS_E2E_SHARD_JOBS}" --shard "${PRKS_E2E_SHARD_INDEX}/${PRKS_E2E_SHARD_TOTAL}" \
             --no-pointer-capture
 
       # Exact test ID → elapsed seconds for a complete manual bundled run.
       # Keep this manual-only; ordinary PRs continue without extra artifacts.
       # Never export browser traces, local stores, or the whole .tests tree.
-      - name: Export packaged test timings (manual full benchmark only)
+      - name: Export packaged test timings (manual full benchmark only, ${{ matrix.jobs }} workers per shard)
         if: >-
-          github.event_name == 'workflow_dispatch' &&
+          github.event_name == 'workflow_dispatch' && inputs.local_jobs == 'policy' &&
           (inputs.packaged_mode == 'full' || inputs.packaged_mode == 'compare') && success()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
