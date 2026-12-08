@@ -536,6 +536,36 @@ class SpawnIdentityTests(unittest.TestCase):
             proc = server_zygote.ZygoteProcess(cast(Any, InTransitClient()), ended.pid, 1)
         self.assertEqual(proc.poll(), 3)
 
+    @unittest.skipUnless(server_zygote.available(), "needs Linux pidfds")
+    def test_an_ended_child_whose_report_never_arrives_is_reported(self):
+        from tests.e2e import harness
+
+        ended = subprocess.Popen([sys.executable, "-c", "pass"])
+        pidfd = os.pidfd_open(ended.pid)
+        ended.wait()
+        client = mock.Mock(closed=False)
+        client.exit_code.return_value = None
+        client.wait_exit.return_value = None
+        with mock.patch.object(server_zygote.os, "pidfd_open", return_value=pidfd):
+            proc = server_zygote.ZygoteProcess(client, ended.pid, 1)
+        self.addCleanup(lambda: proc._settled(0))
+        with mock.patch.object(server_zygote, "REPORT_TIMEOUT", 0.01):
+            self.assertIsNone(proc.poll())
+            self.assertTrue(proc.ended_without_report())
+            server = harness.AppServer.__new__(harness.AppServer)
+            setattr(server, "proc", proc)
+            server.origin = "http://127.0.0.1:1"
+            with tempfile.TemporaryDirectory() as folder:
+                server._stderr_path = os.path.join(folder, "server.stderr")
+                Path(server._stderr_path).write_text("Traceback: boom\n", encoding="utf-8")
+                output = io.StringIO()
+                with contextlib.redirect_stderr(output):
+                    server._report_early_exit()
+        self.assertEqual(output.getvalue().splitlines(), [
+            "[e2e-server-exit] http://127.0.0.1:1 (pid %d) exited with an unknown status before it was stopped; stderr:" % ended.pid,
+            "[e2e-server-exit] Traceback: boom",
+        ])
+
     def test_a_settled_process_keeps_its_own_exit_code(self):
         client = mock.Mock(closed=False)
         client.exit_code.return_value = 3

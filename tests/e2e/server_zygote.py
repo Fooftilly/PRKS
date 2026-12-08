@@ -300,6 +300,10 @@ class ZygoteProcess:
     def poll(self) -> int | None:
         return self.returncode
 
+    def ended_without_report(self) -> bool:
+        """True when the child has exited but its status has not arrived."""
+        return self.returncode is None and self._exited()
+
     def _signal(self, sig: int) -> None:
         if self.returncode is not None:
             return
