@@ -1074,6 +1074,25 @@ class CIReportTests(unittest.TestCase):
             self.assertTrue(cost.capped)
             body, _ = report.ci_comment([cost], [], None, URL, SINCE)
         self.assertIn("| test-gate.yml (incomplete: 3-run cap) | 3 |", body)
+        # A fetch that reaches a run from before the rolling week holds the whole week.
+        gh.runs["test-gate.yml"].append(_run(9, "success", branch="master", hours=24 * 9))
+        with mock.patch.object(report, "RUN_CAP", 4):
+            self.assertFalse(self._cost(gh).capped)
+
+    def test_timing_history_is_cut_before_a_scan_loses_its_state(self):
+        history = {f"workflow-{i}.yml:wall": [100.0 + n for n in range(12)] for i in range(400)}
+        state = {"h": history, "c": {"workflow-1.yml:wall": 2}, "p": "2026-W49", "n": [],
+                 "b": {"h": history, "c": {}}}
+        gh = FakeCI()
+        gh.publish("knip", 200, _knip("a", "b"))
+        knip = _read(gh, "knip")
+        body, _ = report.ci_comment([], [knip], None, URL, SINCE, perf=report.PerfPart([], state, []))
+        saved = report.ci_state(body)
+        assert saved is not None
+        self.assertIn("knip", saved["findings"])
+        self.assertEqual(saved["perf"]["h"]["workflow-7.yml:wall"], [109.0, 110.0, 111.0])
+        self.assertEqual(saved["perf"]["b"]["h"]["workflow-7.yml:wall"], [109.0, 110.0, 111.0])
+        self.assertEqual(saved["perf"]["c"], {"workflow-1.yml:wall": 2})
 
     def test_a_schemathesis_scan_that_did_not_run_is_incomplete_not_clean(self):
         for summary in ({"format": "prks-schemathesis-summary-v1", "complete": False, "findings": []},

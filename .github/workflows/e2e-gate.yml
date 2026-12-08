@@ -457,11 +457,12 @@ jobs:
       # to this file. Export only on clean, uninstrumented manual full runs:
       # a complete group of shard artifacts can refresh timing-baseline.json.
       # Do not upload browser traces, local stores, or the whole .tests tree.
-      - name: Export exact test timings (manual full benchmark only)
+      - name: Export exact test timings (manual full benchmark only, ${{ matrix.jobs }} workers per shard)
         if: >-
           github.event_name == 'workflow_dispatch' &&
           !inputs.profile && !inputs.route_fastpath &&
           !inputs.module_affinity && !inputs.resource_metrics &&
+          inputs.local_jobs == 'policy' &&
           needs.e2e-plan.outputs.benchmark_shards == '' &&
           needs.e2e-plan.outputs.mode == 'full' &&
           steps.tests.outcome == 'success'
