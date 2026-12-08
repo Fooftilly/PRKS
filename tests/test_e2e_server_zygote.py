@@ -41,6 +41,14 @@ if mode == "ctypes":
     held = [socket.socket() for _ in range(4)]
     callbacks = [ctypes.CFUNCTYPE(ctypes.c_int)(lambda: 1) for _ in range(3000)]
     raise SystemExit(0 if all(cb() == 1 for cb in callbacks) else 5)
+if mode == "pipe":
+    r, w = os.pipe()
+    os.close(r)
+    try:
+        os.write(w, b"x")
+    except BrokenPipeError:
+        raise SystemExit(0)
+    raise SystemExit(6)
 raise SystemExit(int(mode))
 """
 
@@ -100,6 +108,10 @@ class ServerZygoteTests(unittest.TestCase):
         proc, _out, err = self.spawn("ctypes", "ctypes")
         self.assertEqual(proc.wait(timeout=60), 0, Path(err).read_text(encoding="utf-8"))
 
+    def test_a_write_to_a_closed_peer_raises_like_in_a_fresh_interpreter(self):
+        proc, _out, err = self.spawn("pipe", "pipe")
+        self.assertEqual(proc.wait(timeout=60), 0, Path(err).read_text(encoding="utf-8"))
+
     def test_terminate_and_kill_reach_the_child_and_report_the_signal(self):
         proc, out, _ = self.spawn("wait", "term")
         self.report(out)
@@ -146,9 +158,6 @@ class ServerZygoteTests(unittest.TestCase):
         self.fail("a child outlived its zygote")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class EarlyExitReportTests(unittest.TestCase):
     def test_a_server_that_exited_on_its_own_reaches_the_worker_failure_output(self):
@@ -164,7 +173,7 @@ class EarlyExitReportTests(unittest.TestCase):
                 return 3
 
         server = harness.AppServer.__new__(harness.AppServer)
-        server.proc = Exited()
+        setattr(server, "proc", Exited())
         server.origin = "http://127.0.0.1:1"
         with tempfile.TemporaryDirectory() as folder:
             server._stderr_path = os.path.join(folder, "server.stderr")
@@ -180,3 +189,7 @@ class EarlyExitReportTests(unittest.TestCase):
             "[e2e-server-exit] http://127.0.0.1:1 (pid 42) exited with 3 before it was stopped; stderr:",
             "[e2e-server-exit] Traceback: boom",
         ])
+
+
+if __name__ == "__main__":
+    unittest.main()

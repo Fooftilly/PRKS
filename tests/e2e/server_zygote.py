@@ -49,8 +49,11 @@ def _is_open(fd: int) -> bool:
 
 
 def _run_child(request: dict[str, Any], keep: frozenset[int]) -> None:
-    for sig in (signal.SIGCHLD, signal.SIGINT, signal.SIGTERM, signal.SIGPIPE):
+    for sig in (signal.SIGCHLD, signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, signal.SIG_DFL)
+    # A fresh interpreter ignores SIGPIPE; with the default action a client
+    # that closes its socket mid-response kills the server.
+    signal.signal(signal.SIGPIPE, signal.SIG_IGN)
     signal.set_wakeup_fd(-1)
     null = os.open(os.devnull, os.O_RDONLY)
     out = os.open(request["stdout"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)

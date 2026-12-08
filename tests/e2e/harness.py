@@ -1381,10 +1381,11 @@ class AppServer:
 
     def _report_early_exit(self):
         """Print why the process already exited, before its logs are deleted."""
-        code = self.proc.poll() if self.proc is not None else None
-        if code is None:
+        proc = self.proc
+        code = proc.poll() if proc is not None else None
+        if proc is None or code is None:
             return
-        lines = ["%s (pid %s) exited with %s before it was stopped; stderr:" % (self.origin, self.proc.pid, code)]
+        lines = ["%s (pid %s) exited with %s before it was stopped; stderr:" % (self.origin, proc.pid, code)]
         lines += _read_file(self._stderr_path)[-4000:].splitlines()
         print("\n".join(SERVER_EXIT_MARKER + line for line in lines), file=sys.stderr, flush=True)
 
