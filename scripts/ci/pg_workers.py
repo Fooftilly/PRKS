@@ -251,17 +251,17 @@ def run(modules: list[str], count: int) -> bool:
                     continue
                 try:
                     message = conn.recv()
-                except EOFError:
+                    if message[0] == "ready":
+                        name = pending.popleft() if pending else None
+                        state.assign(index, name)
+                        conn.send(name)
+                    else:
+                        state.receive(index, message)
+                except (EOFError, OSError):
+                    # A worker that died mid-message or before it read its module: the other workers go on.
                     del connections[index]
                     conn.close()
                     state.stopped(index)
-                    continue
-                if message[0] == "ready":
-                    name = pending.popleft() if pending else None
-                    state.assign(index, name)
-                    conn.send(name)
-                else:
-                    state.receive(index, message)
         for index, process in enumerate(processes, 1):
             process.join()
             if process.exitcode != 0:

@@ -202,6 +202,24 @@ class PostgresWorkersTests(unittest.TestCase):
         self.assertIn("Ran 1 tests in ", out)
         self.assertIn("OK (skipped=2)", out)
 
+    def test_a_broken_pipe_stops_only_its_worker(self) -> None:
+        from multiprocessing.connection import Connection
+
+        original = Connection.recv
+        calls = []
+
+        def recv(conn: Connection) -> object:
+            calls.append(conn)
+            if len(calls) == 1:
+                raise OSError("got end of file during message")
+            return original(conn)
+
+        with mock.patch.object(Connection, "recv", recv):
+            passed, out, err = self.run_modules("test_a", "test_b")
+        self.assertFalse(passed)
+        self.assertRegex(err, r"worker \d stopped during no module")
+        self.assertIn("PostgreSQL module pgw_fixture.test_", out)
+
     def test_a_test_that_runs_in_two_modules_fails_the_run(self) -> None:
         passed, _out, err = self.run_modules("test_b", "test_reuses_a", count=1)
         self.assertFalse(passed)
