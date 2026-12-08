@@ -136,13 +136,17 @@ python -m scripts.perf.run compare /tmp/bench.json
 
 ### Baselines
 
-Each tier's accepted baseline is `scripts/perf/baselines/<tier>.json`. It records the commit, runner, Python and dependency hashes, the configuration, the fixture shape and, per metric, `n`, median and MAD. Accept a complete result in a pull request:
+Each tier's accepted baseline is `scripts/perf/baselines/<tier>.json`. It records the last run's commit, runner, Python and dependency hashes, the commits of all runs, the configuration, the fixture shape and, per metric, `n`, median, MAD and (from 10 samples) p90. Accept complete results of at least 3 CI runs in a pull request, oldest first:
 
 ```bash
-python -m scripts.perf.run accept /tmp/bench.json --note "why the old baseline no longer holds"
+python -m scripts.perf.run accept run1.json run2.json run3.json --note "why the old baseline no longer holds"
 ```
 
-`accept` refuses an incomplete result. The rules for accepting a CI reference apply here too: never accept a baseline to hide a regression. A tier without a baseline gives `no-baseline` verdicts.
+`accept` pools each metric's samples across the runs. One run's samples show only the noise inside that run. Two consecutive CI runs of the small tier differed by 17 to 33% on 5 of 80 metrics, which one run's band called regressions. The pooled MAD holds that run-to-run spread. A one-off metric (one sample per run) keeps the last run's value and stays context.
+
+Hosted runners are not one machine. The first runs met AMD EPYC 9V74 and EPYC 7763 runners; the 7763 ran the calibration 1.37 times slower. The calibration control turns that into `infrastructure`, not a regression. Accept runs of one runner class.
+
+`accept` refuses an incomplete result and results of different configurations. The rules for accepting a CI reference apply here too: never accept a baseline to hide a regression. A tier without a baseline gives `no-baseline` verdicts.
 
 ### Schedule and records
 

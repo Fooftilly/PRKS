@@ -518,7 +518,7 @@ def main(argv: list[str] | None = None) -> int:
     cmp.add_argument("result", type=Path)
     cmp.add_argument("--summary", type=Path)
     acc = sub.add_parser("accept", help="write a result's tiers as the accepted baselines")
-    acc.add_argument("result", type=Path)
+    acc.add_argument("results", type=Path, nargs="+", help="complete results of one configuration, oldest first")
     acc.add_argument("--note", default="")
     abp = sub.add_parser("ab", help="same-runner A/B of two checked-out trees")
     abp.add_argument("--baseline-tree", type=Path, required=True)
@@ -548,13 +548,19 @@ def main(argv: list[str] | None = None) -> int:
         print(text)
         return 0
     if args.command == "accept":
-        data = json.loads(args.result.read_text(encoding="utf-8"))
-        if not data.get("complete"):
+        runs = [json.loads(path.read_text(encoding="utf-8")) for path in args.results]
+        if not all(run.get("complete") for run in runs):
             print("refusing an incomplete result as a baseline", file=sys.stderr)
             return 2
+        if any(run["configuration"] != runs[-1]["configuration"] for run in runs):
+            print("refusing results of different configurations", file=sys.stderr)
+            return 2
         BASELINES.mkdir(parents=True, exist_ok=True)
-        for tier in data["fixtures"]:
-            baseline_path(tier).write_text(json.dumps(baseline_from(data, tier, args.note), indent=1,
+        for tier in runs[-1]["fixtures"]:
+            if any(tier not in run["fixtures"] for run in runs):
+                print(f"skipping {tier}: not in every result", file=sys.stderr)
+                continue
+            baseline_path(tier).write_text(json.dumps(baseline_from(runs, tier, args.note), indent=1,
                                                       sort_keys=True) + "\n", encoding="utf-8")
             print("wrote", baseline_path(tier))
         return 0

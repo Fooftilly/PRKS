@@ -1,0 +1,574 @@
+{
+ "accepted": "2026-12-08",
+ "configuration": {
+  "browser": true,
+  "cache": "warm server process after restart; first call of each scenario dropped",
+  "job_repetitions": 3,
+  "repetitions": 7,
+  "startups": 3,
+  "warmup": 1
+ },
+ "fixture": {
+  "concepts": 50,
+  "folders": 25,
+  "imported": 8,
+  "notes": 7,
+  "pdf_works": 22,
+  "persons": 20,
+  "projects": 3,
+  "tags": 30,
+  "tier": "small",
+  "works": 150
+ },
+ "identity": {
+  "dependencies": {
+   "requirements-dev.txt": "47403f6974b80550",
+   "requirements.txt": "d16c0806a826663b"
+  },
+  "python": "3.14.10",
+  "runner": {
+   "ci": true,
+   "cores": 4,
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "image": "ubuntu26",
+   "image_version": "20261129.15.1",
+   "os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43"
+  },
+  "sha": "37ae05c2db13aa6b3536c1b8d6a3484a1366b4de"
+ },
+ "metrics": {
+  "small:api:folder_detail:db_ms": {
+   "mad": 0.013,
+   "median": 0.6105,
+   "n": 14,
+   "p90": 0.633
+  },
+  "small:api:folder_detail:ms": {
+   "mad": 0.2475,
+   "median": 11.9695,
+   "n": 14,
+   "p90": 12.603
+  },
+  "small:api:folder_detail:sql_calls": {
+   "mad": 0.0,
+   "median": 23.0,
+   "n": 14,
+   "p90": 23.0
+  },
+  "small:api:folders_tree:db_ms": {
+   "mad": 0.015,
+   "median": 0.437,
+   "n": 14,
+   "p90": 0.457
+  },
+  "small:api:folders_tree:ms": {
+   "mad": 0.2755,
+   "median": 5.3905,
+   "n": 14,
+   "p90": 5.779
+  },
+  "small:api:folders_tree:sql_calls": {
+   "mad": 0.0,
+   "median": 18.0,
+   "n": 14,
+   "p90": 18.0
+  },
+  "small:api:project_detail:db_ms": {
+   "mad": 0.007,
+   "median": 0.261,
+   "n": 14,
+   "p90": 0.306
+  },
+  "small:api:project_detail:ms": {
+   "mad": 0.2195,
+   "median": 7.071,
+   "n": 14,
+   "p90": 7.317
+  },
+  "small:api:project_detail:sql_calls": {
+   "mad": 0.0,
+   "median": 20.0,
+   "n": 14,
+   "p90": 20.0
+  },
+  "small:api:projects:db_ms": {
+   "mad": 0.003,
+   "median": 0.133,
+   "n": 14,
+   "p90": 0.137
+  },
+  "small:api:projects:ms": {
+   "mad": 0.0805,
+   "median": 4.9845,
+   "n": 14,
+   "p90": 5.139
+  },
+  "small:api:projects:sql_calls": {
+   "mad": 0.0,
+   "median": 18.0,
+   "n": 14,
+   "p90": 18.0
+  },
+  "small:api:recent:db_ms": {
+   "mad": 0.015,
+   "median": 0.191,
+   "n": 14,
+   "p90": 0.218
+  },
+  "small:api:recent:ms": {
+   "mad": 0.208,
+   "median": 9.3165,
+   "n": 14,
+   "p90": 9.944
+  },
+  "small:api:recent:sql_calls": {
+   "mad": 0.0,
+   "median": 18.0,
+   "n": 14,
+   "p90": 18.0
+  },
+  "small:api:research_graph:db_ms": {
+   "mad": 0.0375,
+   "median": 6.624,
+   "n": 14,
+   "p90": 6.696
+  },
+  "small:api:research_graph:ms": {
+   "mad": 0.1955,
+   "median": 14.275,
+   "n": 14,
+   "p90": 15.335
+  },
+  "small:api:research_graph:sql_calls": {
+   "mad": 0.0,
+   "median": 27.0,
+   "n": 14,
+   "p90": 27.0
+  },
+  "small:api:search_any:db_ms": {
+   "mad": 0.2035,
+   "median": 69.9025,
+   "n": 14,
+   "p90": 70.093
+  },
+  "small:api:search_any:ms": {
+   "mad": 0.4085,
+   "median": 79.0265,
+   "n": 14,
+   "p90": 81.024
+  },
+  "small:api:search_any:sql_calls": {
+   "mad": 0.0,
+   "median": 23.0,
+   "n": 14,
+   "p90": 23.0
+  },
+  "small:api:search_author:db_ms": {
+   "mad": 0.066,
+   "median": 0.6985,
+   "n": 14,
+   "p90": 0.906
+  },
+  "small:api:search_author:ms": {
+   "mad": 1.0365,
+   "median": 7.662,
+   "n": 14,
+   "p90": 11.356
+  },
+  "small:api:search_author:sql_calls": {
+   "mad": 0.0,
+   "median": 21.0,
+   "n": 14,
+   "p90": 21.0
+  },
+  "small:api:search_keyword:db_ms": {
+   "mad": 0.582,
+   "median": 66.298,
+   "n": 14,
+   "p90": 67.846
+  },
+  "small:api:search_keyword:ms": {
+   "mad": 0.827,
+   "median": 77.227,
+   "n": 14,
+   "p90": 79.656
+  },
+  "small:api:search_keyword:sql_calls": {
+   "mad": 0.0,
+   "median": 20.0,
+   "n": 14,
+   "p90": 20.0
+  },
+  "small:api:tags:db_ms": {
+   "mad": 0.0045,
+   "median": 0.1215,
+   "n": 14,
+   "p90": 0.138
+  },
+  "small:api:tags:ms": {
+   "mad": 0.2275,
+   "median": 5.112,
+   "n": 14,
+   "p90": 5.47
+  },
+  "small:api:tags:sql_calls": {
+   "mad": 0.0,
+   "median": 19.0,
+   "n": 14,
+   "p90": 19.0
+  },
+  "small:api:work_detail:db_ms": {
+   "mad": 0.0275,
+   "median": 0.5215,
+   "n": 14,
+   "p90": 0.579
+  },
+  "small:api:work_detail:ms": {
+   "mad": 0.761,
+   "median": 11.63,
+   "n": 14,
+   "p90": 12.78
+  },
+  "small:api:work_detail:sql_calls": {
+   "mad": 0.0,
+   "median": 30.0,
+   "n": 14,
+   "p90": 30.0
+  },
+  "small:api:works_browse:db_ms": {
+   "mad": 0.1015,
+   "median": 8.925,
+   "n": 14,
+   "p90": 9.187
+  },
+  "small:api:works_browse:ms": {
+   "mad": 0.3325,
+   "median": 20.606,
+   "n": 14,
+   "p90": 21.086
+  },
+  "small:api:works_browse:sql_calls": {
+   "mad": 0.0,
+   "median": 19.0,
+   "n": 14,
+   "p90": 19.0
+  },
+  "small:api:works_catalog:db_ms": {
+   "mad": 0.05,
+   "median": 8.082,
+   "n": 14,
+   "p90": 8.167
+  },
+  "small:api:works_catalog:ms": {
+   "mad": 0.5035,
+   "median": 20.6345,
+   "n": 14,
+   "p90": 21.512
+  },
+  "small:api:works_catalog:sql_calls": {
+   "mad": 0.0,
+   "median": 19.0,
+   "n": 14,
+   "p90": 19.0
+  },
+  "small:browser:js_heap_growth:mb": {
+   "mad": 0.0,
+   "median": 10.687,
+   "n": 1
+  },
+  "small:browser:largeFolderCollection:ms": {
+   "mad": 10.6,
+   "median": 122.1,
+   "n": 10,
+   "p90": 157.5
+  },
+  "small:browser:pdfClose:ms": {
+   "mad": 3.4,
+   "median": 53.6,
+   "n": 6
+  },
+  "small:browser:pdfColdReopenAfterFolders:ms": {
+   "mad": 5.1,
+   "median": 465.3,
+   "n": 6
+  },
+  "small:browser:pdfOpenCold:ms": {
+   "mad": 0.0,
+   "median": 611.5,
+   "n": 1
+  },
+  "small:browser:pdfWarmResume:ms": {
+   "mad": 1.35,
+   "median": 27.55,
+   "n": 10,
+   "p90": 29.7
+  },
+  "small:browser:researchGraphMount:ms": {
+   "mad": 7.5,
+   "median": 112.3,
+   "n": 10,
+   "p90": 124.1
+  },
+  "small:browser:researchNotesMount:ms": {
+   "mad": 21.55,
+   "median": 502.35,
+   "n": 6
+  },
+  "small:browser:routeConcepts:ms": {
+   "mad": 2.0,
+   "median": 38.3,
+   "n": 10,
+   "p90": 40.6
+  },
+  "small:browser:routeFolderDetail:ms": {
+   "mad": 9.7,
+   "median": 64.05,
+   "n": 10,
+   "p90": 79.1
+  },
+  "small:browser:routeFolderLibrary:ms": {
+   "mad": 10.85,
+   "median": 61.2,
+   "n": 10,
+   "p90": 81.6
+  },
+  "small:browser:routeGraphChrome:ms": {
+   "mad": 1.05,
+   "median": 18.95,
+   "n": 10,
+   "p90": 22.7
+  },
+  "small:browser:routePeople:ms": {
+   "mad": 1.2,
+   "median": 31.0,
+   "n": 10,
+   "p90": 32.4
+  },
+  "small:browser:routeProgress:ms": {
+   "mad": 8.65,
+   "median": 82.8,
+   "n": 10,
+   "p90": 307.8
+  },
+  "small:browser:routeRecent:ms": {
+   "mad": 2.7,
+   "median": 35.45,
+   "n": 10,
+   "p90": 43.9
+  },
+  "small:browser:searchBatch:ms": {
+   "mad": 6.5,
+   "median": 91.4,
+   "n": 10,
+   "p90": 107.0
+  },
+  "small:browser:secondaryNavWhileSplit:ms": {
+   "mad": 4.9,
+   "median": 45.9,
+   "n": 6
+  },
+  "small:browser:splitOpen:ms": {
+   "mad": 0.0,
+   "median": 113.0,
+   "n": 1
+  },
+  "small:browser:tabSwitch:ms": {
+   "mad": 3.1,
+   "median": 36.7,
+   "n": 12,
+   "p90": 43.2
+  },
+  "small:browser:workAToB:ms": {
+   "mad": 15.55,
+   "median": 480.4,
+   "n": 12,
+   "p90": 497.7
+  },
+  "small:calibration:cpu:ms": {
+   "mad": 0.2355,
+   "median": 59.993,
+   "n": 10,
+   "p90": 60.203
+  },
+  "small:calibration:sql:ms": {
+   "mad": 1.2435,
+   "median": 210.778,
+   "n": 10,
+   "p90": 212.376
+  },
+  "small:jobs:backup:ms": {
+   "mad": 1.278,
+   "median": 772.49,
+   "n": 6
+  },
+  "small:jobs:backup_download:ms": {
+   "mad": 0.2235,
+   "median": 9.455,
+   "n": 6
+  },
+  "small:jobs:backup_size:kb": {
+   "mad": 0.045,
+   "median": 381.801,
+   "n": 6
+  },
+  "small:jobs:restore:ms": {
+   "mad": 71.266,
+   "median": 737.5675,
+   "n": 6
+  },
+  "small:jobs:restore_backlog:ms": {
+   "mad": 132.897,
+   "median": 14730.059,
+   "n": 6
+  },
+  "small:jobs:restore_stage:ms": {
+   "mad": 1.201,
+   "median": 58.283,
+   "n": 6
+  },
+  "small:jobs:seed_backlog:ms": {
+   "mad": 0.0,
+   "median": 2052.451,
+   "n": 1
+  },
+  "small:memory:server_rss_after_api:mb": {
+   "mad": 0.0,
+   "median": 76.246,
+   "n": 1
+  },
+  "small:memory:server_rss_growth:mb": {
+   "mad": 0.0,
+   "median": 0.004,
+   "n": 1
+  },
+  "small:memory:server_rss_peak:mb": {
+   "mad": 0.0,
+   "median": 195.215,
+   "n": 1
+  },
+  "small:memory:server_rss_start:mb": {
+   "mad": 0.0,
+   "median": 73.625,
+   "n": 1
+  },
+  "small:notes:autosave:db_ms": {
+   "mad": 0.1005,
+   "median": 1.561,
+   "n": 14,
+   "p90": 1.698
+  },
+  "small:notes:autosave:ms": {
+   "mad": 0.936,
+   "median": 20.7745,
+   "n": 14,
+   "p90": 23.095
+  },
+  "small:notes:autosave:sql_calls": {
+   "mad": 2.5,
+   "median": 94.5,
+   "n": 14,
+   "p90": 99.0
+  },
+  "small:offline:drain_10_ops:db_ms": {
+   "mad": 0.1095,
+   "median": 4.8165,
+   "n": 14,
+   "p90": 4.998
+  },
+  "small:offline:drain_10_ops:ms": {
+   "mad": 10.921,
+   "median": 97.844,
+   "n": 14,
+   "p90": 167.922
+  },
+  "small:offline:drain_10_ops:sql_calls": {
+   "mad": 0.0,
+   "median": 400.0,
+   "n": 14,
+   "p90": 400.0
+  },
+  "small:pdf:annotations:db_ms": {
+   "mad": 0.0085,
+   "median": 0.1315,
+   "n": 14,
+   "p90": 0.157
+  },
+  "small:pdf:annotations:ms": {
+   "mad": 0.131,
+   "median": 5.8225,
+   "n": 14,
+   "p90": 6.085
+  },
+  "small:pdf:annotations:sql_calls": {
+   "mad": 0.0,
+   "median": 23.0,
+   "n": 14,
+   "p90": 23.0
+  },
+  "small:pdf:content:db_ms": {
+   "mad": 0.001,
+   "median": 0.083,
+   "n": 14,
+   "p90": 0.089
+  },
+  "small:pdf:content:ms": {
+   "mad": 0.1505,
+   "median": 4.9515,
+   "n": 14,
+   "p90": 5.274
+  },
+  "small:pdf:content:sql_calls": {
+   "mad": 0.0,
+   "median": 18.0,
+   "n": 14,
+   "p90": 18.0
+  },
+  "small:pdf:page_labels:db_ms": {
+   "mad": 0.0055,
+   "median": 0.1345,
+   "n": 14,
+   "p90": 0.164
+  },
+  "small:pdf:page_labels:ms": {
+   "mad": 0.1555,
+   "median": 6.02,
+   "n": 14,
+   "p90": 7.241
+  },
+  "small:pdf:page_labels:sql_calls": {
+   "mad": 0.0,
+   "median": 22.0,
+   "n": 14,
+   "p90": 22.0
+  },
+  "small:pdf:range:db_ms": {
+   "mad": 0.002,
+   "median": 0.083,
+   "n": 14,
+   "p90": 0.088
+  },
+  "small:pdf:range:ms": {
+   "mad": 0.099,
+   "median": 5.0345,
+   "n": 14,
+   "p90": 5.118
+  },
+  "small:pdf:range:sql_calls": {
+   "mad": 0.0,
+   "median": 18.0,
+   "n": 14,
+   "p90": 18.0
+  },
+  "small:startup:ready:ms": {
+   "mad": 2.4655,
+   "median": 550.5685,
+   "n": 6
+  }
+ },
+ "note": "CI runs 47970201940 and 47972153386 (PR #1737, AMD EPYC 9V74 runners). Run 47972892886 on an EPYC 7763 runner (calibration 1.37x slower) was held out: every moved metric read as infrastructure, none as a regression. Refresh from 3 master runs.",
+ "runs": [
+  "4116395e42e1",
+  "37ae05c2db13"
+ ],
+ "schema": "prks-perf-baseline/v1"
+}

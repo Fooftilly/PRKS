@@ -83,17 +83,35 @@ def stats_of(data: Mapping[str, Any]) -> dict[str, perf_signal.Stat]:
     return {name: perf_signal.Stat.from_json(stat) for name, stat in (data.get("metrics") or {}).items()}
 
 
-def baseline_from(data: Mapping[str, Any], tier: str, note: str) -> dict[str, Any]:
+def baseline_from(runs: Sequence[Mapping[str, Any]], tier: str, note: str) -> dict[str, Any]:
+    """One tier's baseline from one or more complete runs.
+
+    A metric's samples are pooled across runs, so the MAD holds the
+    run-to-run spread that one run's samples cannot show. A one-off metric
+    stays one sample: it is context, never pooled into a verdict.
+    """
     prefix = f"{tier}:"
+    last = runs[-1]
+    metrics = {}
+    for name in sorted(last["metrics"]):
+        if not name.startswith(prefix):
+            continue
+        stats = [run["metrics"][name] for run in runs if name in run["metrics"]]
+        if stats[-1]["n"] < perf_signal.DEFAULT_POLICY.min_samples:
+            metrics[name] = {k: v for k, v in stats[-1].items() if k != "samples"}
+            continue
+        pooled = perf_signal.Stat.of(value for stat in stats for value in stat["samples"])
+        if pooled is not None:
+            metrics[name] = pooled.to_json()
     return {
         "schema": BASELINE_SCHEMA,
-        "accepted": data["created"][:10],
+        "accepted": last["created"][:10],
         "note": note,
-        "identity": data["identity"],
-        "configuration": data["configuration"],
-        "fixture": data["fixtures"][tier],
-        "metrics": {name: {k: v for k, v in stat.items() if k != "samples"}
-                    for name, stat in sorted(data["metrics"].items()) if name.startswith(prefix)},
+        "identity": last["identity"],
+        "runs": [run["identity"]["sha"][:12] for run in runs],
+        "configuration": last["configuration"],
+        "fixture": last["fixtures"][tier],
+        "metrics": metrics,
     }
 
 

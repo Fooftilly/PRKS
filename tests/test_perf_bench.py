@@ -83,6 +83,17 @@ class CompareTests(unittest.TestCase):
         self.assertTrue(all(v.status == perf_signal.NO_BASELINE for v in results.compare(_stats(_result(BASE)), {}).values()))
         self.assertNotIn("small:calibration:cpu:ms", results.compare(_stats(_result(BASE)), {}))
 
+    def test_a_baseline_from_several_runs_holds_their_spread(self):
+        first, second = _result(BASE), _result({**BASE, "api:works_catalog:ms": 120.0})
+        second["metrics"]["small:memory:growth:mb"] = {"n": 1, "median": 4.0, "mad": 0.0, "samples": [4.0]}
+        alone = results.stats_of({"metrics": results.baseline_from([first], "small", "")["metrics"]})
+        pooled = results.stats_of({"metrics": results.baseline_from([first, second], "small", "")["metrics"]})
+        name = "small:api:works_catalog:ms"
+        self.assertEqual(results.compare(_stats(second), alone)[name].status, perf_signal.REGRESSED)
+        self.assertEqual(results.compare(_stats(second), pooled)[name].status, perf_signal.OK)
+        self.assertEqual(pooled[name].n, 10)
+        self.assertEqual(pooled["small:memory:growth:mb"].n, 1)
+
     def test_calibration_and_sizes_are_context(self):
         verdicts = results.compare(_stats(_result(BASE)), _stats(_result(BASE)))
         self.assertNotIn("small:calibration:cpu:ms", verdicts)
