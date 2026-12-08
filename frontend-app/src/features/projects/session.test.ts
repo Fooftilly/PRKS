@@ -763,23 +763,55 @@ describe('Research Projects session', () => {
     stop()
   })
 
-  it('tells its listeners when a Project that could not be read loads on Try again', async () => {
+  it('gives each read of a Project its title, also the title it gave before a failed read', async () => {
     let served: Reply = { status: 500, body: { error: 'Unavailable.' } }
-    fakeServer({ 'GET /api/projects/RP-1': () => served })
+    const requests = fakeServer({ 'GET /api/projects/RP-1': () => served })
     fakeQueue()
-    const heard = vi.fn()
-    const stop = projectRecords().onChange(heard)
+    const changed = vi.fn()
+    const titled = vi.fn()
+    const records = projectRecords()
+    const stops = [records.onChange(changed), records.onTitle(titled)]
     const el = host()
     presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
     await flush()
-    expect(heard).not.toHaveBeenCalled()
+    expect(titled).not.toHaveBeenCalled()
 
     served = { status: 200, body: detail(4) }
     ;(el.querySelector('[data-prks-project-detail-view] button') as HTMLButtonElement).click()
     await flush()
     expect(el.querySelector('.prks-page-title')?.textContent).toContain('Late style')
-    expect(heard).toHaveBeenCalled()
-    await expect(readProjectTitle('RP-1')).resolves.toBe('Late style')
+    expect(titled).toHaveBeenLastCalledWith('RP-1', 'Late style')
+    // A first read fills the copy: it is no change, and nothing else is read for it.
+    expect(changed).not.toHaveBeenCalled()
+    expect(requests.map((request) => request.key)).toEqual(['GET /api/projects/RP-1', 'GET /api/projects/RP-1'])
+
+    served = { status: 500, body: { error: 'Unavailable.' } }
+    await refreshProjects()
+    await flush()
+    titled.mockClear()
+    served = { status: 200, body: detail(4) }
+    await refreshProjects()
+    await flush()
+    expect(titled).toHaveBeenCalledWith('RP-1', 'Late style')
+    expect(changed).not.toHaveBeenCalled()
+    stops.forEach((stop) => stop())
+  })
+
+  it('names no Project for an acknowledgement of another family or a queue notice', async () => {
+    const { queue } = await openDetail()
+    const changed = vi.fn()
+    const stop = projectRecords().onChange(changed)
+    queue.emit({ acknowledged: { server_revision: 2 }, operation: 'MARK_WORK_OPENED', op: { operation: 'MARK_WORK_OPENED' } })
+    queue.emit()
+    await flush()
+    expect(changed).not.toHaveBeenCalled()
+
+    await (window.prksSync?.store as unknown as {
+      saveProjectRecord(kind: string, projectId: string, id: string, changes: object, base: number): Promise<QueuedOperation>
+    }).saveProjectRecord('project', 'RP-1', 'RP-1', { title: 'Sent' }, 4)
+    queue.emit()
+    await flush()
+    expect(changed).toHaveBeenCalledWith(['RP-1'])
     stop()
   })
 

@@ -122,12 +122,20 @@ links, never a record.
   the link between a saved search and a Project belongs to the discovery
   trail (#59), with its include and dismiss decisions.
 - The coordinator owns the tab titles (`prksWatchProjectTitles` in
-  `navigation.js`). After each Project change, and after a read that gives a
-  Project another title, it reads the title of every Project a tab shows,
-  parked tabs included, and names those tabs and the document when Main shows
-  the Project (`prksRetitleRecordRoute`). A Project that is gone titles its
-  tabs "Research Project not found."; a Project that loads after a failed
-  read takes its title. A read with no answer leaves the titles as they are.
+  `navigation.js`). The records service names the Projects that changed
+  (`onChange`): a Project whose queued operations changed, or whose change
+  the server acknowledged, here or in another tab. The coordinator reads the
+  title of each such Project that a tab shows, parked tabs included. An
+  acknowledgement of another family and a queue notice name no Project and
+  cause no request. Each read of a Project also gives its title (`onTitle`):
+  the coordinator names that Project's tabs from it and reads nothing, so a
+  restored workspace does not load its parked Projects, and a Project that
+  loads after a failed read takes its title again. The tabs and the document
+  (when Main shows the Project) are named by `prksRetitleRecordRoute`. A
+  Project that is gone titles its tabs "Research Project not found.". A read
+  with no answer leaves the titles as they are.
+- The palette keeps a failed read per source. A source that reads again
+  clears its own failure while the palette stays open.
 - Link and evidence buttons open the shared research picker
   (`prksOpenResearchPicker`) over Works, People, Concepts, Positions, Arguments
   and the Project's own questions. A Project-level link is `related`; an open

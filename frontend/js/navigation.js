@@ -601,22 +601,43 @@
 
     const prksProjectTitleReads = Object.create(null);
 
-    /** Reads the title of each Research Project a tab shows, parked tabs too, and names its tabs by it. */
-    function prksRefreshProjectTitles() {
-        if (typeof root.prksReadProjectTitle !== 'function' || typeof root.prksWorkspaceSnapshot !== 'function') return;
-        const tabs = (root.prksWorkspaceSnapshot() || {}).tabs || [];
-        const asked = Object.create(null);
-        tabs.forEach(function (tab) {
+    /** The route of each tab, parked tabs too, that shows one of `projectIds`: once per hash. */
+    function prksProjectTabRoutes(projectIds) {
+        if (typeof root.prksWorkspaceSnapshot !== 'function') return [];
+        const seen = Object.create(null);
+        return ((root.prksWorkspaceSnapshot() || {}).tabs || []).map(function (tab) {
             const route = prksParseRoute(tab.route);
-            if (!route || route.name !== 'project-detail') return;
+            if (!route || route.name !== 'project-detail' || projectIds.indexOf(route.params.projectId) === -1) return null;
             const hash = route.canonicalHash || route.hash;
-            if (asked[hash]) return;
-            asked[hash] = true;
+            if (seen[hash]) return null;
+            seen[hash] = true;
+            return { hash: hash, projectId: route.params.projectId };
+        }).filter(Boolean);
+    }
+
+    /** Names the tabs of one Research Project by a title a read gave; null is a Project that is gone. */
+    function prksNameProjectTabs(projectId, title) {
+        prksProjectTabRoutes([projectId]).forEach(function (tab) {
+            // A title read that is still out is older than this one.
+            prksProjectTitleReads[tab.hash] = (prksProjectTitleReads[tab.hash] || 0) + 1;
+            if (title === null) prksRetitleRecordRoute(tab.hash, T('projects.detail.notFound'), true);
+            else prksRetitleRecordRoute(tab.hash, title, false);
+        });
+    }
+
+    /**
+     * Reads the title of each changed Research Project a tab shows, parked
+     * tabs too, and names its tabs by it. A Project no tab shows is not read.
+     */
+    function prksRefreshProjectTitles(projectIds) {
+        if (typeof root.prksReadProjectTitle !== 'function' || !Array.isArray(projectIds)) return;
+        prksProjectTabRoutes(projectIds).forEach(function (tab) {
+            const hash = tab.hash;
             const read = (prksProjectTitleReads[hash] || 0) + 1;
             prksProjectTitleReads[hash] = read;
             let pending = null;
             try {
-                pending = root.prksReadProjectTitle(route.params.projectId);
+                pending = root.prksReadProjectTitle(tab.projectId);
             } catch (_e) {
                 return;
             }
@@ -641,6 +662,7 @@
         if (prksProjectTitlesWatched || !records || typeof records.onChange !== 'function') return;
         prksProjectTitlesWatched = true;
         records.onChange(prksRefreshProjectTitles);
+        if (typeof records.onTitle === 'function') records.onTitle(prksNameProjectTabs);
     }
 
     /** The route's own title for `hash`, in the active language. */
