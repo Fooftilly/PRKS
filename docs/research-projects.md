@@ -110,6 +110,37 @@ links, never a record.
   discards it. The Projects list names a refused creation or deletion.
 - Both routes open offline from the cache. The coordinator reads the Project
   title for the tab through `prksReadProjectTitle`.
+- The command palette finds a Project by its title. It reads
+  `window.prksProjectRecords`: the cached list with the pending operations
+  applied, so a Project made offline is found before it syncs. The palette
+  reads again after each Project change. A list with no server answer and no
+  cached copy rejects with `ProjectCatalogUnavailable`: the palette reports
+  the failed read and still matches the Projects made on this device. A
+  pending queue that cannot be read rejects the same way with the Projects
+  as read: an unread queue does not prove that nothing waits. When the
+  queue reads again, the change listeners hear an empty list: the palette
+  reads again and no Project tab does.
+- Global search (`/api/search`) covers Works only and feeds Saved Views. It
+  does not list Projects.
+- A Saved View stores a Work search. A Project does not link to a Saved View:
+  the link between a saved search and a Project belongs to the discovery
+  trail (#59), with its include and dismiss decisions.
+- The coordinator owns the tab titles (`prksWatchProjectTitles` in
+  `navigation.js`). The records service names the Projects that changed
+  (`onChange`): a Project whose queued operations changed, or whose change
+  the server acknowledged, here or in another tab. The operations that a
+  session finds in its queue are no change. The coordinator reads the
+  title of each such Project that a tab shows, parked tabs included. An
+  acknowledgement of another family and a queue notice name no Project and
+  cause no request. Each read of a Project also gives its title (`onTitle`):
+  the coordinator names that Project's tabs from it and reads nothing, so a
+  restored workspace does not load its parked Projects, and a Project that
+  loads after a failed read takes its title again. The tabs and the document
+  (when Main shows the Project) are named by `prksRetitleRecordRoute`. A
+  Project that is gone titles its tabs "Research Project not found.". A read
+  with no answer leaves the titles as they are.
+- The palette keeps a failed read per source. A source that reads again
+  clears its own failure while the palette stays open.
 - The link picker lists Works and People through the offline readers
   (`prksOfflineWorksBrowseFetch`, `prksOfflinePeopleFetch`). Without a
   connection it lists the records this device holds. A catalog the device

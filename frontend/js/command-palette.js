@@ -19,6 +19,7 @@
     const MAX_CONCEPTS = 4;
     const MAX_POSITIONS = 3;
     const MAX_ARGUMENTS = 4;
+    const MAX_PROJECTS = 4;
 
     const ALLOWED_MODALS = {
         'work-modal': true,
@@ -451,6 +452,7 @@
         conceptCache: null,
         positionCache: null,
         argumentCache: null,
+        projectCache: null,
         folderPromise: null,
         personPromise: null,
         groupPromise: null,
@@ -459,10 +461,15 @@
         savedViewUnwatch: null,
         savedViewLoading: false,
         savedViewReloadDue: false,
+        projectPromise: null,
+        projectUnwatch: null,
+        projectLoading: false,
+        projectReloadDue: false,
         conceptPromise: null,
         positionPromise: null,
         argumentPromise: null,
-        fetchFailed: false,
+        /* The sources whose last read failed, by name. */
+        failedSources: {},
         works: [],
         worksLoading: false,
         inited: false,
@@ -994,6 +1001,7 @@
                 [state.folderCache, 'title', '#/folders/'],
                 [state.groupCache, 'title', '#/people/groups/'],
                 [state.savedViewCache, 'name', '#/views/'],
+                [state.projectCache, 'title', '#/projects/'],
             ];
             for (let c = 0; c < nonTileCaches.length; c++) {
                 const list = nonTileCaches[c][0];
@@ -1180,6 +1188,19 @@
                     )
                 );
             }
+            if (state.projectCache) {
+                entities = entities.concat(
+                    entityRows(
+                        state.projectCache,
+                        q,
+                        'project',
+                        function (p) { return [String(p.title || '')]; },
+                        function (p) { return '#/projects/' + encodeURIComponent(p.id); },
+                        'telescope',
+                        MAX_PROJECTS
+                    )
+                );
+            }
             if (state.conceptCache) {
                 entities = entities.concat(
                     entityRows(
@@ -1264,7 +1285,7 @@
      * the Vue dialog (never hidden); this string is the only status source.
      */
     function statusText(rows) {
-        if (state.fetchFailed) return T('palette.status.fetchFailed');
+        if (Object.keys(state.failedSources).length) return T('palette.status.fetchFailed');
         if (state.emptyCreate) return T('palette.status.noCreate');
         if (state.worksLoading) return T('palette.status.searching');
         if (!rows.length && state.navigationTarget === 'tile') return splitPaletteEmptyMessage();
@@ -1460,6 +1481,7 @@
         state.conceptCache = null;
         state.positionCache = null;
         state.argumentCache = null;
+        state.projectCache = null;
         state.folderPromise = null;
         state.personPromise = null;
         state.groupPromise = null;
@@ -1467,10 +1489,13 @@
         state.savedViewPromise = null;
         state.savedViewLoading = false;
         state.savedViewReloadDue = false;
+        state.projectPromise = null;
+        state.projectLoading = false;
+        state.projectReloadDue = false;
         state.conceptPromise = null;
         state.positionPromise = null;
         state.argumentPromise = null;
-        state.fetchFailed = false;
+        state.failedSources = {};
         state.works = [];
         state.worksLoading = false;
     }
@@ -1482,7 +1507,8 @@
         }
     }
 
-    function wrapCatalog(fn, assign) {
+    /** One catalog read. `name` keys its failure, which its next read that succeeds clears. */
+    function wrapCatalog(name, fn, assign) {
         const session = state.sessionGen;
         return Promise.resolve()
             .then(function () {
@@ -1491,89 +1517,101 @@
             .then(function (data) {
                 if (!state.open || session !== state.sessionGen) return;
                 const list = Array.isArray(data) ? data : [];
+                delete state.failedSources[name];
                 assign(list);
                 publish();
                 return list;
             })
-            .catch(function () {
+            .catch(function (err) {
                 if (!state.open || session !== state.sessionGen) return;
-                state.fetchFailed = true;
-                assign([]);
+                state.failedSources[name] = true;
+                // A catalog can name the records it still knows when the rest has no answer.
+                const known = err && Array.isArray(err.known) ? err.known : [];
+                assign(known);
                 publish();
-                return [];
+                return known;
             });
     }
 
-    /**
-     * Saved Views come from the frontend-app records service, so the palette
-     * shares the index's query cache. The list it holds is replaced when a
-     * read finishes, never cleared first.
-     */
-    function loadSavedViews() {
-        const records = root.prksSavedViewRecords;
-        const listSaved = records && typeof records.list === 'function'
+    /* The catalogs a frontend-app records service owns. The palette shares
+     * the service's query cache and hears its writes. */
+    const WATCHED = {
+        savedView: { records: 'prksSavedViewRecords', hears: 'onWrite' },
+        project: { records: 'prksProjectRecords', hears: 'onChange' },
+    };
+
+    /** The list the palette holds is replaced when a read finishes, never cleared first. */
+    function loadWatched(name) {
+        const records = root[WATCHED[name].records];
+        const list = records && typeof records.list === 'function'
             ? function () { return records.list(); }
             : null;
         const session = state.sessionGen;
-        state.savedViewLoading = true;
-        state.savedViewReloadDue = false;
-        state.savedViewPromise = wrapCatalog(listSaved, function (v) { state.savedViewCache = v; })
-            .then(function (list) {
-                if (session !== state.sessionGen) return list;
-                state.savedViewLoading = false;
-                if (state.savedViewReloadDue && state.open) loadSavedViews();
-                return list;
+        state[name + 'Loading'] = true;
+        state[name + 'ReloadDue'] = false;
+        state[name + 'Promise'] = wrapCatalog(name, list, function (v) { state[name + 'Cache'] = v; })
+            .then(function (rows) {
+                if (session !== state.sessionGen) return rows;
+                state[name + 'Loading'] = false;
+                if (state[name + 'ReloadDue'] && state.open) loadWatched(name);
+                return rows;
             });
     }
 
     /**
-     * A Saved View write anywhere on the page re-reads the open palette's
-     * list, so a renamed or deleted view does not linger until it reopens.
-     * A write during a read queues one more read after it settles; several
-     * such writes still queue one.
+     * A write anywhere on the page re-reads the open palette's list, so a
+     * renamed or deleted record does not linger until it reopens. A write
+     * during a read queues one more read after it settles; several such
+     * writes still queue one.
      */
-    function watchSavedViewWrites() {
-        unwatchSavedViewWrites();
-        const records = root.prksSavedViewRecords;
-        if (!records || typeof records.onWrite !== 'function') return;
-        state.savedViewUnwatch = records.onWrite(function () {
-            if (!state.open || !state.savedViewPromise) return;
-            if (state.savedViewLoading) state.savedViewReloadDue = true;
-            else loadSavedViews();
+    function watchRecordWrites() {
+        unwatchRecordWrites();
+        Object.keys(WATCHED).forEach(function (name) {
+            const records = root[WATCHED[name].records];
+            const hear = records && records[WATCHED[name].hears];
+            if (typeof hear !== 'function') return;
+            state[name + 'Unwatch'] = hear.call(records, function () {
+                if (!state.open || !state[name + 'Promise']) return;
+                if (state[name + 'Loading']) state[name + 'ReloadDue'] = true;
+                else loadWatched(name);
+            });
         });
     }
 
-    function unwatchSavedViewWrites() {
-        const stop = state.savedViewUnwatch;
-        state.savedViewUnwatch = null;
-        if (typeof stop === 'function') stop();
+    function unwatchRecordWrites() {
+        Object.keys(WATCHED).forEach(function (name) {
+            const stop = state[name + 'Unwatch'];
+            state[name + 'Unwatch'] = null;
+            if (typeof stop === 'function') stop();
+        });
     }
 
     function ensureCatalogs() {
         if (state.scope === 'create') return;
         if (normalizeQuery(state.query).length < MIN_DYNAMIC_LEN) return;
         if (!state.folderPromise) {
-            state.folderPromise = wrapCatalog(root.fetchFolders, function (v) { state.folderCache = v; });
+            state.folderPromise = wrapCatalog('folder', root.fetchFolders, function (v) { state.folderCache = v; });
         }
         if (!state.personPromise) {
-            state.personPromise = wrapCatalog(root.fetchPersons, function (v) { state.personCache = v; });
+            state.personPromise = wrapCatalog('person', root.fetchPersons, function (v) { state.personCache = v; });
         }
         if (!state.groupPromise) {
-            state.groupPromise = wrapCatalog(root.fetchPersonGroups, function (v) { state.groupCache = v; });
+            state.groupPromise = wrapCatalog('group', root.fetchPersonGroups, function (v) { state.groupCache = v; });
         }
         if (!state.playlistPromise) {
             const fetchPl = root.fetchPlaylists;
-            state.playlistPromise = wrapCatalog(fetchPl, function (v) { state.playlistCache = v; });
+            state.playlistPromise = wrapCatalog('playlist', fetchPl, function (v) { state.playlistCache = v; });
         }
-        if (!state.savedViewPromise) loadSavedViews();
+        if (!state.savedViewPromise) loadWatched('savedView');
+        if (!state.projectPromise) loadWatched('project');
         if (!state.conceptPromise) {
-            state.conceptPromise = wrapCatalog(root.fetchConcepts, function (v) { state.conceptCache = v; });
+            state.conceptPromise = wrapCatalog('concept', root.fetchConcepts, function (v) { state.conceptCache = v; });
         }
         if (!state.positionPromise) {
-            state.positionPromise = wrapCatalog(root.fetchPositions, function (v) { state.positionCache = v; });
+            state.positionPromise = wrapCatalog('position', root.fetchPositions, function (v) { state.positionCache = v; });
         }
         if (!state.argumentPromise) {
-            state.argumentPromise = wrapCatalog(root.fetchArguments, function (v) { state.argumentCache = v; });
+            state.argumentPromise = wrapCatalog('argument', root.fetchArguments, function (v) { state.argumentCache = v; });
         }
     }
 
@@ -1615,13 +1653,14 @@
                         section: 'open',
                     });
                 }
+                delete state.failedSources.works;
                 state.works = works;
                 state.worksLoading = false;
                 publish();
             })
             .catch(function () {
                 if (gen !== state.queryGen) return;
-                state.fetchFailed = true;
+                state.failedSources.works = true;
                 state.works = [];
                 state.worksLoading = false;
                 publish();
@@ -1776,7 +1815,7 @@
         state.queryGen += 1;
         clearDebounce();
         clearCaches();
-        watchSavedViewWrites();
+        watchRecordWrites();
         publish();
         return true;
     }
@@ -1795,7 +1834,7 @@
         state.emptyCreate = false;
         clearDebounce();
         clearCaches();
-        unwatchSavedViewWrites();
+        unwatchRecordWrites();
         publish({ assemble: false });
         if (restore && prev && typeof prev.focus === 'function') {
             try {

@@ -131,7 +131,7 @@ export function fakeQueue() {
         : null
     },
   }
-  const changed = vi.fn()
+  const changed = vi.fn(() => emit())
   window.prksSync = { subscribe: (listener) => (listeners.add(listener), () => listeners.delete(listener)), store, changed }
   return {
     rows,

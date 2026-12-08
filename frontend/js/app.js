@@ -156,6 +156,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (typeof initModalCloseUi === 'function') initModalCloseUi();
     if (typeof initMobileShell === 'function') initMobileShell();
     if (typeof prksWorkspaceInit === 'function') prksWorkspaceInit();
+    if (typeof prksWatchProjectTitles === 'function') prksWatchProjectTitles();
     if (typeof prksBindWorkspaceOverviewChrome === 'function') prksBindWorkspaceOverviewChrome();
     initPrksNavAttentionBadges();
     initRouter();
@@ -3653,6 +3654,8 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
             }
             case 'project-detail': {
                 const projectId = route.params.projectId;
+                // The Vue bundle can register its records after the page loaded.
+                prksWatchProjectTitles();
                 let projectTitle = null;
                 let projectReadFailed = false;
                 try {

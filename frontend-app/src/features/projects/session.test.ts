@@ -7,7 +7,14 @@ import { assessProjectDraftLeave } from './leave'
 import ProjectReferencesSection from './ProjectReferencesSection.vue'
 import { projectEditing } from './editing'
 import type { ProjectIntents } from './intents'
-import { refreshProjects, refreshProjectOperations } from './records'
+import {
+  ProjectCatalogUnavailable,
+  projectRecords,
+  projectWrite,
+  readProjectTitle,
+  refreshProjects,
+  refreshProjectOperations,
+} from './records'
 import { NOW, detail, fakeServer, flush, host, owner, type Reply } from './test-support/page'
 import { fakeQueue, installProjectState, type QueuedOperation } from './test-support/queue'
 import type { ProjectDetail } from '../../api/projects'
@@ -751,6 +758,222 @@ describe('Research Projects session', () => {
     })
     await flush()
     expect(el.querySelector('.prks-page-title')?.textContent).toContain('Read later')
+  })
+
+  it('names no change for the operations a session finds in its queue', async () => {
+    const queue = fakeQueue()
+    const rename = (store: unknown, title: string) => (store as {
+      saveProjectRecord(kind: string, projectId: string, id: string, changes: object, base: number): Promise<unknown>
+    }).saveProjectRecord('project', 'RP-1', 'RP-1', { title }, 4)
+    await rename(window.prksSync!.store, 'Left by the session before')
+    const heard = vi.fn()
+    const stop = projectRecords().onChange(heard)
+    onTestFinished(stop)
+    await flush()
+    expect(heard.mock.calls.flatMap(([ids]) => ids)).toEqual([])
+    expect(queue.rows).toHaveLength(1)
+
+    await projectWrite((store) => rename(store, 'Typed now'))
+    expect(heard.mock.calls.flatMap(([ids]) => ids)).toEqual(['RP-1'])
+  })
+
+  it('names the Project of a change made before the queue was first read', async () => {
+    fakeQueue()
+    const heard = vi.fn()
+    const stop = projectRecords().onChange(heard)
+    onTestFinished(stop)
+    await projectWrite((store) => (store as unknown as {
+      saveProjectRecord(kind: string, projectId: string, id: string, changes: object, base: number): Promise<unknown>
+    }).saveProjectRecord('project', 'RP-1', 'RP-1', { title: 'Typed at once' }, 4))
+    expect(heard.mock.calls.flatMap(([ids]) => ids)).toEqual(['RP-1'])
+  })
+
+  it('tells its listeners when a Project takes another title, here or in another place', async () => {
+    let served = detail(4)
+    const heard = vi.fn()
+    const stop = projectRecords().onChange(heard)
+    const title = () => readProjectTitle('RP-1')
+    const { queue, el } = await openDetail(() => served)
+
+    heard.mockClear()
+    await editOverview(el, 'Later style')
+    expect(heard).toHaveBeenCalled()
+    await expect(title()).resolves.toBe('Later style')
+
+    heard.mockClear()
+    served = detail(6, 'Renamed elsewhere')
+    queue.acknowledge(queue.last('SET_PROJECT_FIELDS'), { project_id: 'RP-1', server_revision: 5 })
+    await flush()
+    expect(heard).toHaveBeenCalled()
+    await expect(title()).resolves.toBe('Renamed elsewhere')
+
+    heard.mockClear()
+    fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 404, body: { error: 'Research Project not found.' } }) })
+    await refreshProjects()
+    await flush()
+    expect(heard).toHaveBeenCalled()
+    await expect(title()).resolves.toBeNull()
+
+    // A read that gives the title it gave before names no change.
+    heard.mockClear()
+    await refreshProjects()
+    await flush()
+    expect(heard).not.toHaveBeenCalled()
+    stop()
+  })
+
+  it('gives each read of a Project its title, also the title it gave before a failed read', async () => {
+    let served: Reply = { status: 500, body: { error: 'Unavailable.' } }
+    const requests = fakeServer({ 'GET /api/projects/RP-1': () => served })
+    fakeQueue()
+    const changed = vi.fn()
+    const titled = vi.fn()
+    const records = projectRecords()
+    const stops = [records.onChange(changed), records.onTitle(titled)]
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    expect(titled).not.toHaveBeenCalled()
+
+    served = { status: 200, body: detail(4) }
+    ;(el.querySelector('[data-prks-project-detail-view] button') as HTMLButtonElement).click()
+    await flush()
+    expect(el.querySelector('.prks-page-title')?.textContent).toContain('Late style')
+    expect(titled).toHaveBeenLastCalledWith('RP-1', 'Late style')
+    // A first read fills the copy: it is no change, and nothing else is read for it.
+    expect(changed).not.toHaveBeenCalled()
+    expect(requests.map((request) => request.key)).toEqual(['GET /api/projects/RP-1', 'GET /api/projects/RP-1'])
+
+    served = { status: 500, body: { error: 'Unavailable.' } }
+    await refreshProjects()
+    await flush()
+    titled.mockClear()
+    served = { status: 200, body: detail(4) }
+    await refreshProjects()
+    await flush()
+    expect(titled).toHaveBeenCalledWith('RP-1', 'Late style')
+    expect(changed).not.toHaveBeenCalled()
+    stops.forEach((stop) => stop())
+  })
+
+  it('names no Project for an acknowledgement of another family or a queue notice', async () => {
+    const { queue } = await openDetail()
+    const changed = vi.fn()
+    const stop = projectRecords().onChange(changed)
+    queue.emit({ acknowledged: { server_revision: 2 }, operation: 'MARK_WORK_OPENED', op: { operation: 'MARK_WORK_OPENED' } })
+    queue.emit()
+    await flush()
+    expect(changed).not.toHaveBeenCalled()
+
+    await (window.prksSync?.store as unknown as {
+      saveProjectRecord(kind: string, projectId: string, id: string, changes: object, base: number): Promise<QueuedOperation>
+    }).saveProjectRecord('project', 'RP-1', 'RP-1', { title: 'Sent' }, 4)
+    queue.emit()
+    await flush()
+    expect(changed).toHaveBeenCalledWith(['RP-1'])
+    stop()
+  })
+
+  it('reports a Project list it cannot read, with the Projects made on this device', async () => {
+    let served: Reply = { status: 503, body: {} }
+    fakeServer({ 'GET /api/projects': () => served })
+    fakeQueue()
+    await (window.prksSync?.store as unknown as { createProject(fields: object): Promise<unknown> }).createProject({
+      title: 'Made offline',
+    })
+    const records = projectRecords()
+    const failure = await records.list().catch((err: unknown) => err)
+    expect(failure).toBeInstanceOf(ProjectCatalogUnavailable)
+    expect((failure as ProjectCatalogUnavailable).known.map((row) => row.title)).toEqual(['Made offline'])
+
+    served = { status: 200, body: [] }
+    expect((await records.list()).map((row) => row.title)).toEqual(['Made offline'])
+  })
+
+  it('reports a Project list when the waiting changes of this device cannot be read', async () => {
+    const served = {
+      id: 'RP-1', title: 'Served', purpose: '', state: 'active', revision: 1, question_count: 0,
+      open_question_count: 0, open_problem_count: 0, link_count: 0, created_at: NOW, updated_at: NOW,
+    }
+    fakeServer({ 'GET /api/projects': () => ({ status: 200, body: [served] }) })
+    fakeQueue()
+    await (window.prksSync?.store as unknown as { createProject(fields: object): Promise<unknown> }).createProject({
+      title: 'Made offline',
+    })
+    const read = window.prksProjectOperations
+    window.prksProjectOperations = () => Promise.reject(new Error('storage'))
+    const records = projectRecords()
+    const failure = await records.list().catch((err: unknown) => err)
+    expect(failure).toBeInstanceOf(ProjectCatalogUnavailable)
+    expect((failure as ProjectCatalogUnavailable).known.map((row) => row.title)).toEqual(['Served'])
+
+    window.prksProjectOperations = read
+    expect((await records.list()).map((row) => row.title)).toEqual(['Made offline', 'Served'])
+
+    window.prksProjectOperations = () => Promise.reject(new Error('storage'))
+    const later = await records.list().catch((err: unknown) => err)
+    expect(later).toBeInstanceOf(ProjectCatalogUnavailable)
+    expect((later as ProjectCatalogUnavailable).known.map((row) => row.title)).toEqual(['Served'])
+    window.prksProjectOperations = read
+  })
+
+  it('tells a waiting reader when the waiting changes of this device can be read again', async () => {
+    fakeServer({ 'GET /api/projects': () => ({ status: 200, body: [] }) })
+    const queue = fakeQueue()
+    await (window.prksSync?.store as unknown as { createProject(fields: object): Promise<unknown> }).createProject({
+      title: 'Made offline',
+    })
+    const read = window.prksProjectOperations
+    window.prksProjectOperations = () => Promise.reject(new Error('storage'))
+    const records = projectRecords()
+    const heard = vi.fn()
+    const stop = records.onChange(heard)
+    await flush()
+    expect(await records.list().catch((err: unknown) => err)).toBeInstanceOf(ProjectCatalogUnavailable)
+    expect(heard).not.toHaveBeenCalled()
+
+    window.prksProjectOperations = read
+    queue.emit({ acknowledged: { server_revision: 2 }, operation: 'MARK_WORK_OPENED', op: { operation: 'MARK_WORK_OPENED' } })
+    await flush()
+    expect(heard).toHaveBeenCalledTimes(1)
+    expect(heard).toHaveBeenCalledWith([])
+    expect((await records.list()).map((row) => row.title)).toEqual(['Made offline'])
+
+    window.prksProjectOperations = () => Promise.reject(new Error('storage'))
+    queue.emit()
+    await flush()
+    window.prksProjectOperations = read
+    queue.emit()
+    await flush()
+    expect(heard).toHaveBeenCalledTimes(2)
+    stop()
+  })
+
+  it('gives the palette the list this device kept, with a Project made on this device', async () => {
+    fakeServer({ 'GET /api/projects': () => ({ status: 503, body: {} }) })
+    const queue = fakeQueue()
+    window.prksOfflineReadEntity = async () => ({
+      source: 'cache',
+      value: [
+        {
+          id: 'RP-1', title: 'Kept on this device', purpose: '', state: 'active', revision: 1, question_count: 0,
+          open_question_count: 0, open_problem_count: 0, link_count: 0, created_at: NOW, updated_at: NOW,
+        },
+      ],
+    })
+    await (window.prksSync?.store as unknown as { createProject(fields: object): Promise<unknown> }).createProject({
+      title: 'Made offline',
+    })
+    const records = projectRecords()
+    expect((await records.list()).map((row) => row.title)).toEqual(['Kept on this device', 'Made offline'])
+
+    const heard = vi.fn()
+    const stop = records.onChange(heard)
+    queue.acknowledge(queue.last('CREATE_PROJECT'), { project_id: queue.last('CREATE_PROJECT').entity_id })
+    await flush()
+    expect(heard).toHaveBeenCalled()
+    stop()
+    delete window.prksOfflineReadEntity
   })
 
   it('edits on the revision it read when an acknowledgement skips a revision and the read fails', async () => {

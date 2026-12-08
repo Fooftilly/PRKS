@@ -48,7 +48,9 @@ const ENVELOPE = ['op_id', 'device_id', 'operation', 'entity_type', 'entity_id',
 
 /* ---- the server ---- */
 
-function createServer(records) {
+function createServer(known, mergedAway) {
+    const records = new Set(known);
+    const merged = new Map(mergedAway || []);
     const projects = new Map();
     const ledger = new Map();
     const applied = new Map();
@@ -207,6 +209,14 @@ function createServer(records) {
         const key = JSON.stringify(ENVELOPE.map(name => op[name]));
         const held = ledger.get(op.op_id);
         if (held) return held.key === key ? clone(held.answer) : [409, { code: 'OP_ID_REUSE' }];
+        const target = op.operation === 'CREATE_PROJECT_LINK' ? op.payload.target : null;
+        if (target && target.type === 'work' && merged.has(target.id)) {
+            // Terminal whatever the operation waits for.
+            const answer = refuse(409, { link_id: op.entity_id, project_id: op.payload.project_id }, 'WORK_MERGED',
+                { work_id: target.id, target_work_id: merged.get(target.id) });
+            ledger.set(op.op_id, { key, answer: clone(answer) });
+            return answer;
+        }
         for (const dep of op.depends_on || []) {
             const prerequisite = ledger.get(dep);
             if (!prerequisite || prerequisite.answer[1].code !== 'ACKNOWLEDGED') {
@@ -228,10 +238,40 @@ function createServer(records) {
         return out;
     }
 
-    return { projects, receive, apply, detail, applied, ledger,
+    /* A record deleted elsewhere: its links go with it. */
+    function deleteRecord(id) {
+        records.delete(id);
+        projects.forEach(function (project) {
+            project.links = project.links.filter(link => link.target.id !== id);
+        });
+    }
+
+    /* A Work merge: each link moves onto the Work kept, or joins the equal link that Work has. */
+    function mergeWork(source, target) {
+        records.delete(source);
+        merged.set(source, target);
+        projects.forEach(function (project) {
+            for (const link of project.links.filter(held => held.target.id === source)) {
+                const twin = project.links.find(other => other !== link &&
+                    sameLink(other, Object.assign({}, link, { target: { type: 'work', id: target } })));
+                if (!twin) {
+                    link.target = { type: 'work', id: target };
+                    link.revision += 1;
+                    continue;
+                }
+                if (link.note && link.note !== twin.note) {
+                    twin.note = twin.note ? twin.note + '\n\n---\n\n' + link.note : link.note;
+                    twin.revision += 1;
+                }
+                project.links = project.links.filter(held => held !== link);
+            }
+        });
+    }
+
+    return { projects, receive, apply, detail, applied, ledger, records, deleteRecord, mergeWork,
         /* A copy another sequence of operations can run on. */
         fork() {
-            const copy = createServer(records);
+            const copy = createServer(records, merged);
             projects.forEach((project, id) => copy.projects.set(id, clone(project)));
             return copy;
         } };
@@ -382,7 +422,7 @@ async function agrees(server, device, id, why) {
         content(comparable(await expected(server, device, id))), why);
 }
 
-const RECORDS = new Set(['W-1', 'W-2', 'W-3', 'P-1', 'C-1']);
+const RECORDS = new Set(['W-00000001', 'W-00000002', 'W-00000003', 'P-1', 'C-1']);
 const typeOf = id => ({ W: 'work', P: 'person', C: 'concept' })[id[0]];
 
 /* ---- named cases ---- */
@@ -398,7 +438,7 @@ async function offlineWorkSurvivesAReloadAndSyncsInOrder() {
     const sub = await device.store.createProjectQuestion(id,
         { statement: 'In the quartets?', parent_question_id: question.entity_id });
     const link = await device.store.createProjectLink(id,
-        { target: { type: 'work', id: 'W-1' }, question_id: sub.entity_id, role: 'supports' }, { label: 'Beethoven' });
+        { target: { type: 'work', id: 'W-00000001' }, question_id: sub.entity_id, role: 'supports' }, { label: 'Beethoven' });
     const edit = await device.store.saveProjectRecord('question', id, question.entity_id, { notes: 'Start here.' }, 0);
     await device.store.moveProjectQuestion(id, sub.entity_id, null, null);
     assert.deepEqual(question.depends_on, [project.op_id]);
@@ -462,7 +502,7 @@ async function deletingWhatWasNeverSentLeavesNothing() {
     const device = createDevice(server, 4);
     const id = (await device.store.createProject({ title: 'Typed by accident' })).entity_id;
     const question = await device.store.createProjectQuestion(id, { statement: 'Why?' });
-    await device.store.createProjectLink(id, { target: { type: 'work', id: 'W-1' }, question_id: question.entity_id,
+    await device.store.createProjectLink(id, { target: { type: 'work', id: 'W-00000001' }, question_id: question.entity_id,
         role: 'answer' }, {});
     assert.equal(await device.store.deleteProjectRecord('question', id, question.entity_id, 'Why?'), null);
     assert.deepEqual((await device.operations()).map(op => op.operation), ['CREATE_PROJECT'],
@@ -523,7 +563,7 @@ async function aRefusedCreationKeepsEveryIntentThatWaitedForIt() {
     await other.store.deleteProjectRecord('project', id, id, 'Doomed');
     await other.drain();
     const question = await device.store.createProjectQuestion(id, { statement: 'Still here?' });
-    await device.store.createProjectLink(id, { target: { type: 'work', id: 'W-2' }, question_id: question.entity_id,
+    await device.store.createProjectLink(id, { target: { type: 'work', id: 'W-00000002' }, question_id: question.entity_id,
         role: 'supports' }, { label: 'A Work' });
     await device.store.saveProjectRecord('project', id, id, { purpose: 'Late edit' }, 0);
     await device.drain();
@@ -605,7 +645,7 @@ async function aTwinLinkKeepsTheStoredOne() {
     await device.drain();
     await device.read(id);
     await other.read(id);
-    const link = { target: { type: 'work', id: 'W-1' }, role: 'related' };
+    const link = { target: { type: 'work', id: 'W-00000001' }, role: 'related' };
     const theirs = await other.store.createProjectLink(id, link, {});
     await other.drain();
     const mine = await device.store.createProjectLink(id, link, { label: 'Beethoven' });
@@ -620,8 +660,8 @@ async function aTwinLinkKeepsTheStoredOne() {
 
     await device.read(id);
     const again = await device.store.createProjectLink(id,
-        { target: { type: 'work', id: 'W-2' }, role: 'related' }, {});
-    await other.store.createProjectLink(id, { target: { type: 'work', id: 'W-2' }, role: 'related' }, {});
+        { target: { type: 'work', id: 'W-00000002' }, role: 'related' }, {});
+    await other.store.createProjectLink(id, { target: { type: 'work', id: 'W-00000002' }, role: 'related' }, {});
     await other.drain();
     await device.store.claimOperation(again.op_id);
     await device.store.deleteProjectRecord('link', id, again.entity_id, 'Second');
@@ -639,7 +679,7 @@ async function aLinkAddedAgainAfterAQueuedDeletionIsCreatedAgain() {
         const id = (await device.store.createProject({ title: 'Again' })).entity_id;
         await device.drain();
         await device.read(id);
-        const link = { target: { type: 'work', id: 'W-1' }, role: 'related' };
+        const link = { target: { type: 'work', id: 'W-00000001' }, role: 'related' };
         const first = await device.store.createProjectLink(id, link, {});
         if (lost) {
             device.loseResponses(1);
@@ -669,7 +709,7 @@ async function aQuestionDeletedElsewhereFirstLeavesNoCountedList() {
     const id = (await device.store.createProject({ title: 'Counted' })).entity_id;
     const question = await device.store.createProjectQuestion(id, { statement: 'Gone?' });
     await device.store.createProjectLink(id,
-        { target: { type: 'work', id: 'W-1' }, question_id: question.entity_id, role: 'answer' }, {});
+        { target: { type: 'work', id: 'W-00000001' }, question_id: question.entity_id, role: 'answer' }, {});
     await device.drain();
     await device.read(id);
     await device.hold('project-index:all', [state.prksProjectSummaryOf(server.detail(id))]);
@@ -691,7 +731,7 @@ async function aLinkEditedAwayLeavesItsFirstIdentityFree() {
         const question = await device.store.createProjectQuestion(id, { statement: 'Where?' });
         await device.drain();
         await device.read(id);
-        const link = { target: { type: 'work', id: 'W-1' }, question_id: question.entity_id, role: 'related' };
+        const link = { target: { type: 'work', id: 'W-00000001' }, question_id: question.entity_id, role: 'related' };
         const first = await device.store.createProjectLink(id, link, {});
         await device.store.saveProjectRecord('link', id, first.entity_id, change, 0);
         const second = await device.store.createProjectLink(id, link, {});
@@ -718,7 +758,7 @@ async function aDeletedQuestionLeavesNoGuessedCopy() {
     const child = await device.store.createProjectQuestion(id,
         { statement: 'Child?', parent_question_id: parent.entity_id });
     await device.store.createProjectLink(id,
-        { target: { type: 'work', id: 'W-1' }, question_id: child.entity_id, role: 'answer' }, {});
+        { target: { type: 'work', id: 'W-00000001' }, question_id: child.entity_id, role: 'answer' }, {});
     await device.drain();
     await device.read(id);
     await device.hold('project-index:all', [state.prksProjectSummaryOf(server.detail(id))]);
@@ -790,7 +830,7 @@ async function aLinkChangedWhileItsCreationSettlesNamesTheStoredOne() {
         await device.drain();
         await device.read(id);
         await other.read(id);
-        const link = { target: { type: 'work', id: 'W-1' }, role: 'related' };
+        const link = { target: { type: 'work', id: 'W-00000001' }, role: 'related' };
         const theirs = await other.store.createProjectLink(id, link, {});
         await other.drain();
         const mine = await device.store.createProjectLink(id, link, {});
@@ -819,7 +859,7 @@ function aLateAcknowledgementLeavesNewerRecordsAlone() {
         created_at: stamp, updated_at: stamp,
         questions: [{ id: 'RQ-1', parent_question_id: null, kind: 'question', statement: 'Newer?', notes: '',
             state: 'open', resolution: '', order_index: 0, revision: 3, created_at: stamp, updated_at: stamp }],
-        links: [{ id: 'RL-1', question_id: null, role: 'related', target: { type: 'work', id: 'W-1' }, locator: '',
+        links: [{ id: 'RL-1', question_id: null, role: 'related', target: { type: 'work', id: 'W-00000001' }, locator: '',
             note: 'Newer', revision: 1, created_at: stamp, updated_at: stamp }] };
     const edit = (operation, type, id, fields) => ({ operation, entity_type: type, entity_id: id,
         payload: type === 'project' ? { fields } : { project_id: 'RP-1', fields } });
@@ -898,21 +938,21 @@ async function referencesShowPendingLinks() {
     const device = createDevice(server, 15);
     const id = (await device.store.createProject({ title: 'Refs' })).entity_id;
     const question = await device.store.createProjectQuestion(id, { statement: 'Cited?' });
-    const link = await device.store.createProjectLink(id, { target: { type: 'work', id: 'W-1' },
+    const link = await device.store.createProjectLink(id, { target: { type: 'work', id: 'W-00000001' },
         question_id: question.entity_id, role: 'supports' }, {});
     const known = { get: async () => null };
     const shown = await device.shown(id);
     known.get = projectId => (projectId === id ? shown : null);
-    const rows = state.prksEffectiveProjectReferences([], { type: 'work', id: 'W-1' }, await device.operations(), known);
+    const rows = state.prksEffectiveProjectReferences([], { type: 'work', id: 'W-00000001' }, await device.operations(), known);
     assert.deepEqual(rows, [{ link_id: link.entity_id, role: 'supports', question_id: question.entity_id,
         question_statement: 'Cited?', question_kind: 'question', project_id: id, project_title: 'Refs',
         project_state: 'active' }]);
-    assert.deepEqual(state.prksEffectiveProjectReferences([], { type: 'work', id: 'W-2' },
+    assert.deepEqual(state.prksEffectiveProjectReferences([], { type: 'work', id: 'W-00000002' },
         await device.operations(), known), []);
     const reworded = { operation: 'SET_PROJECT_QUESTION_FIELDS', entity_type: 'project-question',
         entity_id: question.entity_id, status: 'pending', sequence: 99,
         payload: { project_id: id, fields: { statement: 'Quoted?', kind: 'open_problem' } } };
-    assert.deepEqual(state.prksEffectiveProjectReferences(rows, { type: 'work', id: 'W-1' }, [reworded], known)
+    assert.deepEqual(state.prksEffectiveProjectReferences(rows, { type: 'work', id: 'W-00000001' }, [reworded], known)
         .map(row => [row.question_statement, row.question_kind]), [['Quoted?', 'open_problem']],
     'a pending edit of the question shows on the record page');
     /* Deleting a question deletes the links under its subquestions. */
@@ -935,8 +975,83 @@ async function referencesShowPendingLinks() {
     assert.deepEqual(state.prksEffectiveProjectReferences(canonical, { type: 'work', id: 'W-1' },
         [adopted, removed], known), []);
     await device.store.deleteProjectRecord('project', id, id, 'Refs');
-    assert.deepEqual(state.prksEffectiveProjectReferences(rows, { type: 'work', id: 'W-1' },
+    assert.deepEqual(state.prksEffectiveProjectReferences(rows, { type: 'work', id: 'W-00000001' },
         await device.operations(), known), rows, 'cancelled creations leave the read rows as they are');
+}
+
+async function aLinkToAWorkMergedAwayIsRefusedWithItsText() {
+    const server = createServer(RECORDS);
+    const device = createDevice(server, 31);
+    const id = (await device.store.createProject({ title: 'Merged while offline' })).entity_id;
+    const link = await device.store.createProjectLink(id,
+        { target: { type: 'work', id: 'W-00000001' }, question_id: null, role: 'related', note: 'Read chapter 2' },
+        { label: 'Source' });
+    server.mergeWork('W-00000001', 'W-00000002');
+    await device.drain();
+    assert.deepEqual((await device.operations()).map(op => [op.operation, op.status]),
+        [['CREATE_PROJECT', 'acknowledged'], ['CREATE_PROJECT_LINK', 'conflict']],
+        'the Project is made and the link is refused');
+    const refused = (await device.operations())[1];
+    assert.deepEqual(refused.server_result,
+        { code: 'WORK_MERGED', work_id: 'W-00000001', target_work_id: 'W-00000002' });
+    assert.equal(refused.payload.note, 'Read chapter 2', 'the refused link keeps the note');
+    assert.equal(refused.entity_id, link.entity_id);
+    assert.deepEqual(server.detail(id).links, [], 'no link names the Work kept in its place');
+    await device.read(id);
+    assert.deepEqual((await device.shown(id)).links, [], 'a refused link is not shown as a link');
+    await device.store.resolveConflict(refused.op_id, false);
+    device.reload();
+    await device.drain();
+    assert.deepEqual(await device.operations(), []);
+}
+
+async function aLinkEditMadeBeforeAMergeConflictsAndAppliesToTheMovedLink() {
+    const server = createServer(RECORDS);
+    const device = createDevice(server, 32);
+    const id = (await device.store.createProject({ title: 'Edited before a merge' })).entity_id;
+    const link = await device.store.createProjectLink(id,
+        { target: { type: 'work', id: 'W-00000001' }, question_id: null, role: 'related' }, {});
+    await device.drain();
+    await device.read(id);
+    await device.store.saveProjectRecord('link', id, link.entity_id, { note: 'Typed before the merge' }, 0);
+    server.mergeWork('W-00000001', 'W-00000002');
+    await device.drain();
+    const [refused] = await device.operations();
+    assert.deepEqual([refused.status, refused.server_result.code, refused.server_result.changed_fields],
+        ['conflict', 'REVISION_CONFLICT', 'note']);
+    await device.read(id);
+    await device.store.resolveConflict(refused.op_id, true);
+    await device.drain();
+    assert.deepEqual(await device.operations(), []);
+    const [moved] = server.detail(id).links;
+    assert.deepEqual([moved.id, moved.target.id, moved.note],
+        [link.entity_id, 'W-00000002', 'Typed before the merge']);
+}
+
+async function changesToALinkOfADeletedRecordKeepTheirText() {
+    const server = createServer(RECORDS);
+    const device = createDevice(server, 33);
+    const id = (await device.store.createProject({ title: 'Deleted elsewhere' })).entity_id;
+    const link = await device.store.createProjectLink(id,
+        { target: { type: 'work', id: 'W-00000003' }, question_id: null, role: 'related' }, {});
+    await device.drain();
+    await device.read(id);
+    await device.store.saveProjectRecord('link', id, link.entity_id, { note: 'Kept' }, 0);
+    const late = await device.store.createProjectLink(id,
+        { target: { type: 'work', id: 'W-00000003' }, question_id: null, role: 'related', locator: 'p. 4' }, {});
+    server.deleteRecord('W-00000003');
+    await device.drain();
+    const refused = await device.operations();
+    assert.deepEqual(refused.map(op => [op.operation, op.status, op.server_result.code]), [
+        ['SET_PROJECT_LINK_FIELDS', 'conflict', 'ENTITY_NOT_FOUND'],
+        ['CREATE_PROJECT_LINK', 'conflict', 'TARGET_NOT_FOUND'],
+    ]);
+    assert.equal(refused[0].payload.fields.note, 'Kept');
+    assert.equal(refused[1].entity_id, late.entity_id);
+    await device.read(id);
+    assert.deepEqual((await device.shown(id)).links, []);
+    for (const op of refused) await device.store.resolveConflict(op.op_id, false);
+    assert.deepEqual(await device.operations(), []);
 }
 
 /* ---- generated sequences ---- */
@@ -1050,6 +1165,12 @@ async function sequence(seed, steps) {
             } else await other.store.createProjectQuestion(id, { statement: word() });
             await other.drain();
         },
+        async remoteRecord() {
+            remote = true;
+            const works = Array.from(server.records).filter(record => typeOf(record) === 'work');
+            if (works.length >= 2 && random() < 0.5) server.mergeWork(works[0], works[1]);
+            else if (server.records.size > 1) server.deleteRecord(pick(Array.from(server.records)));
+        },
     };
     const weighted = ['createProject', 'editProject', 'editProject', 'addQuestion', 'addQuestion', 'addQuestion',
         'editQuestion', 'editQuestion', 'moveQuestion', 'moveQuestion', 'deleteQuestion', 'addLink', 'addLink',
@@ -1059,7 +1180,8 @@ async function sequence(seed, steps) {
     try {
         await actions.createProject();
         for (let step = 0; step < steps; step += 1) {
-            const name = withRemote && random() < 0.12 ? 'remoteEdit' : pick(weighted);
+            const name = withRemote && random() < 0.12 ? pick(['remoteEdit', 'remoteEdit', 'remoteRecord'])
+                : pick(weighted);
             const id = pick(made);
             trace.push(name);
             try {
@@ -1125,6 +1247,9 @@ async function main() {
     aLateAcknowledgementLeavesNewerRecordsAlone();
     await theListFollowsAcknowledgements();
     await referencesShowPendingLinks();
+    await aLinkToAWorkMergedAwayIsRefusedWithItsText();
+    await aLinkEditMadeBeforeAMergeConflictsAndAppliesToTheMovedLink();
+    await changesToALinkOfADeletedRecordKeepTheirText();
     const seed = Number(process.env.PRKS_PROJECT_SEED || 315);
     const runs = Number(process.env.PRKS_PROJECT_RUNS || 60);
     for (let run = 0; run < runs; run += 1) await sequence(seed + run, 40);

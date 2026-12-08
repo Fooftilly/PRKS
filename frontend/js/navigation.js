@@ -571,6 +571,100 @@
         });
     }
 
+    /**
+     * A read gave a record's title while its tabs stay open: every tab on its
+     * route and, when Main shows it, the document take `title`. `gone` names
+     * a record that is not there: `title` is then the message its page shows.
+     */
+    function prksRetitleRecordRoute(hash, title, gone) {
+        const text = String(title == null ? '' : title).trim();
+        const route = prksParseRoute(hash);
+        if (!text || !route) return;
+        const canonical = route.canonicalHash || route.hash;
+        if (typeof root.prksWorkspaceRetitleRecord === 'function') root.prksWorkspaceRetitleRecord(canonical, text);
+        if (!prksMainTitleArgs || typeof document === 'undefined') return;
+        const shown = prksMainTitleArgs[0];
+        if (!shown || (shown.canonicalHash || shown.hash) !== canonical) return;
+        const options = Object.assign({}, prksMainTitleArgs[1]);
+        delete options.notFound;
+        delete options.notFoundTitle;
+        delete options.entityTitle;
+        if (gone) {
+            options.notFound = true;
+            options.notFoundTitle = text;
+        } else {
+            options.entityTitle = text;
+        }
+        prksMainTitleArgs = [shown, options];
+        document.title = prksDocumentTitleText(shown, options);
+    }
+
+    const prksProjectTitleReads = Object.create(null);
+
+    /** The route of each tab, parked tabs too, that shows one of `projectIds`: once per hash. */
+    function prksProjectTabRoutes(projectIds) {
+        if (typeof root.prksWorkspaceSnapshot !== 'function') return [];
+        const seen = Object.create(null);
+        return ((root.prksWorkspaceSnapshot() || {}).tabs || []).map(function (tab) {
+            const route = prksParseRoute(tab.route);
+            if (!route || route.name !== 'project-detail' || projectIds.indexOf(route.params.projectId) === -1) return null;
+            const hash = route.canonicalHash || route.hash;
+            if (seen[hash]) return null;
+            seen[hash] = true;
+            return { hash: hash, projectId: route.params.projectId };
+        }).filter(Boolean);
+    }
+
+    /** Names the tabs of one Research Project by a title a read gave; null is a Project that is gone. */
+    function prksNameProjectTabs(projectId, title) {
+        prksProjectTabRoutes([projectId]).forEach(function (tab) {
+            // A title read that is still out is older than this one.
+            prksProjectTitleReads[tab.hash] = (prksProjectTitleReads[tab.hash] || 0) + 1;
+            if (title === null) prksRetitleRecordRoute(tab.hash, T('projects.detail.notFound'), true);
+            else prksRetitleRecordRoute(tab.hash, title, false);
+        });
+    }
+
+    /**
+     * Reads the title of each changed Research Project a tab shows, parked
+     * tabs too, and names its tabs by it. A Project no tab shows is not read.
+     */
+    function prksRefreshProjectTitles(projectIds) {
+        if (typeof root.prksReadProjectTitle !== 'function' || !Array.isArray(projectIds)) return;
+        prksProjectTabRoutes(projectIds).forEach(function (tab) {
+            const hash = tab.hash;
+            const read = (prksProjectTitleReads[hash] || 0) + 1;
+            prksProjectTitleReads[hash] = read;
+            let pending = null;
+            try {
+                pending = root.prksReadProjectTitle(tab.projectId);
+            } catch (_e) {
+                return;
+            }
+            if (!pending || typeof pending.then !== 'function') return;
+            pending.then(
+                function (title) {
+                    if (prksProjectTitleReads[hash] !== read) return;
+                    if (title === null) prksRetitleRecordRoute(hash, T('projects.detail.notFound'), true);
+                    else prksRetitleRecordRoute(hash, title, false);
+                },
+                // No answer: the tabs keep the title they have.
+                function () {}
+            );
+        });
+    }
+
+    let prksProjectTitlesWatched = false;
+
+    /** Follows Research Project changes for the life of the workspace. A parked tab has no page that could. */
+    function prksWatchProjectTitles() {
+        const records = root.prksProjectRecords;
+        if (prksProjectTitlesWatched || !records || typeof records.onChange !== 'function') return;
+        prksProjectTitlesWatched = true;
+        records.onChange(prksRefreshProjectTitles);
+        if (typeof records.onTitle === 'function') records.onTitle(prksNameProjectTabs);
+    }
+
     /** The route's own title for `hash`, in the active language. */
     function prksRouteTitle(hash) {
         return prksResolvedRouteTitle(prksParseRoute(hash), {});
@@ -774,6 +868,9 @@
         prksEnglishRouteTitle: prksEnglishRouteTitle,
         prksRouteTabIcon: prksRouteTabIcon,
         prksRouteSupportsTile: prksRouteSupportsTile,
+        prksRetitleRecordRoute: prksRetitleRecordRoute,
+        prksRefreshProjectTitles: prksRefreshProjectTitles,
+        prksWatchProjectTitles: prksWatchProjectTitles,
         prksPublishMainShell: prksPublishMainShell,
         prksPublishRouteSidebar: prksPublishRouteSidebar,
         prksIsRouteGenCurrent: prksIsRouteGenCurrent,

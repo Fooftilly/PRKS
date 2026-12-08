@@ -117,6 +117,51 @@ class ProjectsOfflineTests(unittest.TestCase):
         self.assertIn("Adorno on Beethoven",
                       other.locator(f"{MAIN} [data-prks-role='project-purpose']").inner_text())
 
+    def test_a_renamed_project_names_its_tab_and_is_found_in_the_palette_offline(self):
+        _server, page, context = self.start()
+        self.index(page)
+        o._wait_entity_cached(page, "project-index", "all")
+        self.offline(page, context)
+
+        project_id = self.create(page, "Late style")
+        page.locator(f"{MAIN} #prks-project-overview-edit").click()
+        page.locator(f"{MAIN} [data-project-editor=overview] [data-field=title]").fill("Later style")
+        page.locator(f"{MAIN} #prks-project-overview-save").click()
+        page.wait_for_selector(f"{DETAIL} .prks-page-title:has-text('Later style')")
+        page.wait_for_selector(".prks-workspace-tab:has-text('Later style')")
+        page.wait_for_function("() => document.title.indexOf('Later style') !== -1")
+
+        self.index(page)
+        page.keyboard.press("Control+k")
+        page.wait_for_selector("#prks-command-palette:not([hidden])")
+        page.locator("#prks-command-palette-input").fill("later sty")
+        option = page.locator(".prks-command-palette__option", has_text="Later style")
+        option.first.wait_for()
+        option.first.click()
+        page.wait_for_function("id => location.hash === '#/projects/' + id", arg=project_id)
+        page.wait_for_selector(f"{DETAIL} .prks-page-title:has-text('Later style')")
+
+    def test_a_parked_project_tab_takes_a_title_changed_in_another_tab(self):
+        server, page, context = self.start()
+        self.index(page)
+        project_id = self.create(page, "Arcades")
+        self.drained(page)
+        page.evaluate("() => prksNavigate('#/projects', { target: 'new-tab', activate: true })")
+        page.wait_for_selector(f"{MAIN} [data-prks-projects-index-view]", timeout=15000)
+        page.wait_for_selector(".prks-workspace-tab:has-text('Arcades')")
+        self.assertEqual(page.locator("[data-prks-project-detail-view]").count(), 0)
+
+        other = context.new_page()
+        other.goto(server.origin + "/#/projects/" + project_id)
+        other.wait_for_selector(f"{DETAIL} .prks-page-title:has-text('Arcades')", timeout=15000)
+        other.locator(f"{MAIN} #prks-project-overview-edit").click()
+        other.locator(f"{MAIN} [data-project-editor=overview] [data-field=title]").fill("Passages")
+        other.locator(f"{MAIN} #prks-project-overview-save").click()
+        self.drained(other)
+
+        page.wait_for_selector(".prks-workspace-tab:has-text('Passages')", timeout=20000)
+        self.assertEqual(page.locator("[data-prks-project-detail-view]").count(), 0)
+
     def test_an_edit_refused_after_reconnect_keeps_its_text_and_applies_again(self):
         server, page, context = self.start()
         self.index(page)

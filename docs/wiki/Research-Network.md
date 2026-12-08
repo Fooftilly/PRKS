@@ -44,6 +44,16 @@ PRKS is reachable again. If another device changed the same fields first, the
 Project page lists your change with the text you typed. You can apply it again,
 copy the text, or discard it.
 
+Text in an open editor is kept on this device while you type. After a reload,
+a closed tab or a crash, the Project page lists it under "Unsaved text from an
+earlier session". Continue editing opens the form with the text typed in.
+
+If a Work is merged into another while a link to it waits to be sent, PRKS
+refuses that link and keeps its note for you to copy. Links that were already
+saved move to the Work kept. A link goes when its record is deleted.
+
+The command palette (Ctrl+K) finds a Project by its title. Offline, it finds the Projects in the cached Projects list and the Projects made on this device.
+
 ## Research Graph
 
 `#/graph` is a read-only map of existing research relationships. It does not store edges of its own.

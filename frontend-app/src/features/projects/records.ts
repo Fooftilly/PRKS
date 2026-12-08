@@ -94,22 +94,83 @@ export function projectOperations(): Readonly<ShallowRef<readonly ProjectOperati
   return operations
 }
 
+/** What the pending operations of each Project are, as text: equal text is an unchanged queue. */
+function pendingByProject(rows: readonly ProjectOperation[]): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const row of rows) {
+    const id = window.prksProjectIdOfOperation?.(row)
+    if (id) out.set(id, (out.get(id) ?? '') + JSON.stringify(row) + '\n')
+  }
+  return out
+}
+
+let startingQueue: Promise<void> | null = null
+/** Whether the newest read of the queue gave an answer. */
+let queueRead = false
+let queueFailed = false
+
+function queueAnswered(changed: readonly string[]): void {
+  const recovered = queueFailed
+  queueRead = true
+  queueFailed = false
+  if (recovered || changed.length) for (const listener of [...changeListeners]) listener(changed)
+}
+
+function queueUnread(): void {
+  queueRead = false
+  queueFailed = true
+}
+
 /**
- * Reads the durable queue again. A newer read wins: false when this read did not become the queue
- * the page holds. A read that fails leaves the queue as last read.
+ * Reads the queue as the session finds it. Those operations are no change:
+ * a restored tab reads nothing for an operation an earlier session left.
+ */
+function readStartingQueue(): Promise<void> {
+  const read = window.prksProjectOperations
+  if (typeof read !== 'function') return Promise.resolve()
+  startingQueue ??= read().then(
+    (rows) => {
+      operations.value = rows
+      queueAnswered([])
+    },
+    (err: unknown) => {
+      startingQueue = null
+      queueUnread()
+      throw err
+    },
+  )
+  return startingQueue
+}
+
+/**
+ * Reads the durable queue again and tells the change listeners which Projects it changed. A newer
+ * read wins: false when this read did not become the queue the page holds. A read that fails
+ * leaves the queue as last read.
  */
 export async function refreshProjectOperations(): Promise<boolean> {
   const read = window.prksProjectOperations
   if (typeof read !== 'function') return false
-  const mine = ++operationReads
+  if (!startingQueue) {
+    return readStartingQueue().then(
+      () => true,
+      () => false,
+    )
+  }
   let rows: ProjectOperation[]
+  let mine = 0
   try {
+    await startingQueue
+    mine = ++operationReads
     rows = await read()
+    if (mine !== operationReads) return false
   } catch {
+    if (mine === operationReads) queueUnread()
     return false
   }
-  if (mine !== operationReads) return false
+  const before = pendingByProject(operations.value)
+  const after = pendingByProject(rows)
   operations.value = rows
+  queueAnswered([...new Set([...before.keys(), ...after.keys()])].filter((id) => before.get(id) !== after.get(id)))
   return true
 }
 
@@ -121,6 +182,8 @@ export async function projectWrite<T>(run: (store: ProjectStore) => Promise<T>):
   const sync = window.prksSync
   const store = sync?.store as Partial<ProjectStore> | undefined
   if (!sync || !store || typeof store.createProject !== 'function') throw new Error(t('projects.error.save'))
+  // A queue that cannot be read fails the read after the write, as for any write.
+  await readStartingQueue().catch(() => undefined)
   try {
     return await run(store as ProjectStore)
   } finally {
@@ -140,6 +203,9 @@ export function effectiveProjectDetail(
 
 let watchedClient: QueryClient | null = null
 let mergeWatchedClient: QueryClient | null = null
+let titleWatchedClient: QueryClient | null = null
+/** Each Project's title as its last read gave it; null is a Project that is not there. */
+const readTitles = new Map<string, string | null>()
 
 /**
  * Read every Project again after a change elsewhere, such as a Work or Person
@@ -205,19 +271,27 @@ function applyAcknowledged(queryClient: QueryClient, ack: Acknowledgement): bool
  * Keeps the Projects reads current, once per QueryClient: the pending
  * operations after every queue change, and every read after sync
  * acknowledges or refuses a Project change, or acknowledges a change to a
- * record a link names, in
- * this tab or another, and after a merge another tab made.
+ * record a link names, in this tab or another, and after a merge another tab
+ * made. The change listeners hear the Projects whose queue changed or whose
+ * change the server acknowledged; an event of another family names none.
+ * Every read of a Project tells the title listeners its title. A read that
+ * gives another title than the read before, or finds the Project gone, is
+ * also a change: a retry, a reconnect and a refresh name no operation.
  */
 export function watchProjects(queryClient: QueryClient = prksQueryClient()): void {
   const sync = window.prksSync
   if (watchedClient !== queryClient && typeof sync?.subscribe === 'function') {
     watchedClient = queryClient
+    startingQueue = null
+    queueRead = false
+    queueFailed = false
     sync.subscribe((event) => {
       const ack = acknowledgementOf(event)
       const mine = !!ack && applyAcknowledged(queryClient, ack)
-      void refreshProjectOperations().then(() => {
-        if (mine || refusesProjectChange(event) || changesLinkTargets(event)) return refreshProjects(queryClient)
-      })
+      const projectId = mine && ack?.op ? window.prksProjectIdOfOperation?.(ack.op) : null
+      void refreshProjectOperations()
+        .then(() => (mine || refusesProjectChange(event) || changesLinkTargets(event) ? refreshProjects(queryClient) : undefined))
+        .then(() => notifyChanged(projectId ? [projectId] : []))
     })
     void refreshProjectOperations()
   }
@@ -225,6 +299,101 @@ export function watchProjects(queryClient: QueryClient = prksQueryClient()): voi
   if (mergeWatchedClient !== queryClient && typeof onMerged === 'function') {
     mergeWatchedClient = queryClient
     onMerged(() => void refreshProjects(queryClient))
+  }
+  if (titleWatchedClient !== queryClient) {
+    titleWatchedClient = queryClient
+    readTitles.clear()
+    const [family, kind] = prksQueryKeys.projects.detail('')
+    queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== 'updated' || event.action.type !== 'success') return
+      const key = event.query.queryKey
+      if (key.length !== 3 || key[0] !== family || key[1] !== kind || typeof key[2] !== 'string') return
+      const read = event.query.state.data as ProjectDetail | null | undefined
+      const id = key[2]
+      const title = effectiveProjectDetail(read ?? null, id, operations.value)?.title ?? null
+      const renamed = readTitles.has(id) && readTitles.get(id) !== title
+      readTitles.set(id, title)
+      // The listeners read through this cache: they run after it settled.
+      queueMicrotask(() => {
+        for (const listener of [...titleListeners]) listener(id, title)
+        if (renamed) notifyChanged([id])
+      })
+    })
+  }
+}
+
+const changeListeners = new Set<(projectIds: readonly string[]) => void>()
+const titleListeners = new Set<(projectId: string, title: string | null) => void>()
+
+function notifyChanged(projectIds: readonly string[]): void {
+  if (!projectIds.length) return
+  for (const listener of [...changeListeners]) listener(projectIds)
+}
+
+/** The Project list has no answer from the server and no kept copy. */
+export class ProjectCatalogUnavailable extends Error {
+  /** The Projects that are known: the rest of the catalog is unknown. */
+  readonly known: ProjectSummary[]
+
+  constructor(known: ProjectSummary[]) {
+    super('The Research Project list is not available.')
+    this.name = 'ProjectCatalogUnavailable'
+    this.known = known
+  }
+}
+
+/** Research Project reads for callers outside the Projects pages, such as the command palette. */
+export interface ProjectRecords {
+  /**
+   * The Projects with this device's pending changes. Without an answer from
+   * the server it gives the copy this device kept. Without that copy it
+   * rejects with `ProjectCatalogUnavailable`, which carries the Projects made
+   * on this device. It also rejects while the pending changes cannot be read,
+   * and then carries the Projects as read.
+   */
+  list(): Promise<ProjectSummary[]>
+  /**
+   * Calls `listener` with the Projects that changed in the queue or on the server. An empty list
+   * says that the pending changes can be read again after a failed read. Returns the unsubscribe.
+   */
+  onChange(listener: (projectIds: readonly string[]) => void): () => void
+  /** Calls `listener` with the title each read of a Project gives; null when the Project is gone. Returns the unsubscribe. */
+  onTitle(listener: (projectId: string, title: string | null) => void): () => void
+}
+
+export function projectRecords(queryClient: QueryClient = prksQueryClient()): ProjectRecords {
+  return {
+    async list() {
+      watchProjects(queryClient)
+      await refreshProjectOperations()
+      const project = window.prksEffectiveProjects
+      const effective = (rows: ProjectSummary[]): ProjectSummary[] =>
+        typeof project === 'function' ? project(rows, operations.value) : rows
+      let rows: ProjectSummary[]
+      try {
+        rows = await queryClient.fetchQuery({
+          queryKey: prksQueryKeys.projects.list(),
+          queryFn: ({ signal }) => readProjects(signal),
+          staleTime: 0,
+          meta: PROJECTS_READ_META,
+        })
+      } catch {
+        throw new ProjectCatalogUnavailable(effective([]))
+      }
+      // Only a queue that was read says what waits.
+      if (!queueRead && typeof window.prksProjectOperations === 'function') throw new ProjectCatalogUnavailable(rows)
+      return effective(rows)
+    },
+    onChange(listener) {
+      watchProjects(queryClient)
+      changeListeners.add(listener)
+      return () => changeListeners.delete(listener)
+    },
+    onTitle(listener) {
+      watchProjects(queryClient)
+      titleListeners.add(listener)
+      return () => titleListeners.delete(listener)
+    },
   }
 }
 
