@@ -145,13 +145,16 @@ def assess(current: Stat | None, reference: Stat | None, history: Sequence[float
     band = noise_band(reference, policy)
     ratio = current.median / reference.median
     worse = ratio - 1 if policy.higher_is_worse else 1 - ratio
+    slow_runner = control is not None and control - 1 > policy.floor and ratio <= control * (1 + policy.floor)
     if worse > band:
-        if control is not None and control - 1 > policy.floor and ratio <= control * (1 + policy.floor):
+        if slow_runner:
             return Assessment(INFRASTRUCTURE, ratio, band, f"control metric also x{control:.2f}")
         return Assessment(REGRESSED, ratio, band)
     if worse < -band:
         return Assessment(IMPROVED, ratio, band)
     if drifting([*history, current.median], policy):
+        if slow_runner:
+            return Assessment(INFRASTRUCTURE, ratio, band, f"control metric also x{control:.2f}")
         return Assessment(DRIFTING, ratio, band, f"rose over {policy.drift_points} reports")
     return Assessment(OK, ratio, band)
 

@@ -94,6 +94,12 @@ class AssessTests(unittest.TestCase):
         self.assertEqual(ps.assess(ps.Stat.of([140, 141, 139]), noisy).status, ps.OK)
         self.assertEqual(ps.assess(ps.Stat.of([140, 141, 139]), REFERENCE).status, ps.REGRESSED)
 
+    def test_a_creep_that_the_runner_explains_is_infrastructure(self):
+        reference = ps.Stat(5, 100, 10)
+        current = ps.Stat(5, 130, 0)
+        self.assertEqual(ps.assess(current, reference, [100, 110, 120]).status, ps.DRIFTING)
+        self.assertEqual(ps.assess(current, reference, [100, 110, 120], control=1.3).status, ps.INFRASTRUCTURE)
+
     def test_a_slower_runner_is_infrastructure_not_a_regression(self):
         slow = ps.Stat.of([140, 141, 139])
         self.assertEqual(ps.assess(slow, REFERENCE, control=1.45).status, ps.INFRASTRUCTURE)
