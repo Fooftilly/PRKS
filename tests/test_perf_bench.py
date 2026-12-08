@@ -419,7 +419,8 @@ class RunLifecycleTests(unittest.TestCase):
 
         server = mock.Mock()
         server.start.side_effect = RuntimeError("readiness timed out")
-        with mock.patch("tests.e2e.harness.AppServer", return_value=server):
+        with mock.patch("tests.e2e.harness.AppServer", return_value=server), \
+                mock.patch.object(run, "verify_cluster"):
             found = run.run_tier("medium", repetitions=3, browser=False, nonce="0" * 32)
         self.assertEqual(found["samples"], {})
         self.assertIn("readiness timed out", " ".join(found["failures"]))
@@ -428,6 +429,26 @@ class RunLifecycleTests(unittest.TestCase):
                             "failures": [], "context": {}}, found], repetitions=3, browser=False)
         self.assertFalse(done["complete"])
         self.assertIn("small:api:tags:ms", done["metrics"])
+
+
+    def test_an_unproven_cluster_is_refused_before_provisioning(self):
+        from unittest import mock
+
+        from scripts.perf import run
+
+        maintenance = mock.MagicMock()
+        maintenance.__enter__.return_value = maintenance
+        maintenance.execute.return_value.fetchone.return_value = {"cluster_name": "someone-elses-server"}
+        harness = mock.Mock(_admin_conninfo="postgresql://127.0.0.1:1/postgres")
+        with mock.patch("tests.e2e.harness.AppServer") as server, \
+                mock.patch("tests.pg.harness.get_harness", return_value=harness), \
+                mock.patch("psycopg.connect", return_value=maintenance) as connect:
+            with self.assertRaisesRegex(RuntimeError, "not this disposable profile cluster"):
+                run.run_tier("small", repetitions=3, browser=False, nonce="0" * 32)
+        connect.assert_called_once()
+        self.assertEqual(connect.call_args.args[0], harness._admin_conninfo)
+        server.assert_not_called()
+        harness.create_database.assert_not_called()
 
 
 class ABTests(unittest.TestCase):

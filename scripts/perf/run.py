@@ -394,10 +394,26 @@ def browser_part(rec: Recorder, base: str, ids: Mapping[str, Any]) -> None:
         rec.fail("browser", exc)
 
 
+def verify_cluster(nonce: str) -> None:
+    """Read-only proof that the maintenance connection is this run's disposable cluster."""
+    import psycopg
+    from psycopg.rows import dict_row
+
+    from scripts.pg_stat_profile import verify_disposable_cluster
+    from tests.pg.harness import get_harness
+
+    connect: Any = psycopg.connect
+    with connect(get_harness()._admin_conninfo, autocommit=True, row_factory=dict_row,
+                 options="-c pg_stat_statements.track=none") as maintenance:
+        verify_disposable_cluster(maintenance, nonce)
+
+
 def run_tier(tier: str, *, repetitions: int, browser: bool, nonce: str) -> dict[str, Any]:
     from tests.e2e.harness import AppServer
     from tests.pg.harness import get_harness
 
+    # Provisioning writes roles and databases: an unproven cluster MUST be refused first.
+    verify_cluster(nonce)
     rec = Recorder(tier)
     server = AppServer()
     b5._LIBRARY_EPOCH = None
