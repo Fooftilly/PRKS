@@ -588,7 +588,8 @@ async function aDeleteWinsOverEditsQueuedBeforeIt() {
     assert.deepEqual(shown.links, [], 'a link to a deleted question goes with it');
     await device.drain();
     assert.deepEqual(await device.operations(), []);
-    assert.deepEqual(comparable(device.cached(id)), comparable(server.detail(id)));
+    assert.deepEqual(server.detail(id).questions, []);
+    assert.equal(device.cached(id), null, 'a copy cannot prove what the server deleted under the question');
 }
 
 async function aTwinLinkKeepsTheStoredOne() {
@@ -624,6 +625,63 @@ async function aTwinLinkKeepsTheStoredOne() {
     assert.deepEqual(await device.operations(), []);
     assert.deepEqual(server.detail(id).links.map(held => held.id), [theirs.entity_id],
         'a delete that waited for the creation removes the link the server kept');
+}
+
+async function aLinkAddedAgainAfterAQueuedDeletionIsCreatedAgain() {
+    for (const lost of [true, false]) {
+        const server = createServer(RECORDS);
+        const device = createDevice(server, lost ? 18 : 19);
+        const id = (await device.store.createProject({ title: 'Again' })).entity_id;
+        await device.drain();
+        await device.read(id);
+        const link = { target: { type: 'work', id: 'W-1' }, role: 'related' };
+        const first = await device.store.createProjectLink(id, link, {});
+        if (lost) {
+            device.loseResponses(1);
+            await device.drain();
+        } else {
+            await device.store.claimOperation(first.op_id);
+        }
+        const removal = await device.store.deleteProjectRecord('link', id, first.entity_id, 'Beethoven');
+        assert.equal(removal.operation, 'DELETE_PROJECT_LINK', 'a creation that was sent cannot be cancelled');
+        const second = await device.store.createProjectLink(id, link, {});
+        assert.notEqual(second.op_id, first.op_id, 'the link added after its deletion is a creation of its own');
+        assert.equal((await device.store.createProjectLink(id, link, {})).op_id, second.op_id,
+            'one pending link per identity');
+        device.reload();
+        await device.drain();
+        assert.deepEqual(await device.operations(), []);
+        assert.deepEqual(server.detail(id).links.map(held => held.id), [second.entity_id],
+            'the server holds the link that was added last');
+    }
+}
+
+/* Another writer moved a subquestion out before the queued deletion ran.
+ * The answer names only the deleted question, so no copy can show what the
+ * server removed with it. */
+async function aDeletedQuestionLeavesNoGuessedCopy() {
+    const server = createServer(RECORDS);
+    const device = createDevice(server, 20);
+    const id = (await device.store.createProject({ title: 'Moved out' })).entity_id;
+    const parent = await device.store.createProjectQuestion(id, { statement: 'Parent?' });
+    const child = await device.store.createProjectQuestion(id,
+        { statement: 'Child?', parent_question_id: parent.entity_id });
+    await device.store.createProjectLink(id,
+        { target: { type: 'work', id: 'W-1' }, question_id: child.entity_id, role: 'answer' }, {});
+    await device.drain();
+    await device.read(id);
+    await device.hold('project-index:all', [state.prksProjectSummaryOf(server.detail(id))]);
+    const [status] = server.receive({ op_id: 'moved-elsewhere', operation: 'SET_PROJECT_QUESTION_FIELDS',
+        entity_type: 'project-question', entity_id: child.entity_id, base_revision: 0,
+        payload: { project_id: id, fields: { parent_question_id: null } } });
+    assert.equal(status, 200);
+    await device.store.deleteProjectRecord('question', id, parent.entity_id, 'Parent?');
+    await device.drain();
+    assert.deepEqual(await device.operations(), []);
+    assert.deepEqual(server.detail(id).questions.map(q => q.id), [child.entity_id], 'the server kept the moved question');
+    assert.equal(server.detail(id).links.length, 1);
+    assert.equal(device.cached(id), null, 'the copy is read again, not given a guessed deletion');
+    assert.equal(device.cache.has('project-index:all'), false, 'the list is read again, not given guessed counts');
 }
 
 /* The server applied the creation, its answer was lost, and the Project was
@@ -958,7 +1016,12 @@ async function sequence(seed, steps) {
                 if (!['scope_busy', 'entity_deleted', 'dependency_failed'].includes(error.prksLocalStoreCode)) throw error;
             }
             if (!remote) {
-                for (const project of made) await agrees(server, device, project, 'step ' + step + ' ' + name);
+                for (const project of made) {
+                    // A dropped copy shows nothing until the page reads again.
+                    if (device.cached(project) === null && server.detail(project)) await actions.read(project);
+                    if (device.cached(project) === null && server.detail(project)) continue;
+                    await agrees(server, device, project, 'step ' + step + ' ' + name);
+                }
             }
         }
         device.loseResponses(0);
@@ -978,6 +1041,8 @@ async function sequence(seed, steps) {
         assert.deepEqual((await device.operations()).map(op => op.operation + ':' + op.status), [], 'the queue drains');
         if (!remote) {
             for (const project of made) {
+                // A dropped copy is read again: only a held copy can be wrong.
+                if (device.cached(project) === null && server.detail(project)) continue;
                 assert.deepEqual(comparable(device.cached(project)), comparable(server.detail(project)),
                     'the cached Project equals the server');
             }
@@ -999,6 +1064,8 @@ async function main() {
     await aDeleteWinsOverEditsQueuedBeforeIt();
     await aTwinLinkKeepsTheStoredOne();
     await aLinkChangedWhileItsCreationSettlesNamesTheStoredOne();
+    await aLinkAddedAgainAfterAQueuedDeletionIsCreatedAgain();
+    await aDeletedQuestionLeavesNoGuessedCopy();
     await aCreationAnsweredAfterTheProjectWentLeavesNoCopy();
     aLateAcknowledgementLeavesNewerRecordsAlone();
     await theListFollowsAcknowledgements();

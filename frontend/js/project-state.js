@@ -468,6 +468,9 @@
                 if (isNewer(record, answer)) return Object.assign({ superseded: true }, keep);
                 return follows(record, answer) ? write() : unproven();
             case 'DELETE_PROJECT_QUESTION':
+                /* The server deletes what is under the question when it runs
+                 * the deletion. The answer names the question only. */
+                return record ? unproven() : keep;
             case 'DELETE_PROJECT_LINK':
                 return record ? write() : keep;
             case 'CREATE_PROJECT_QUESTION':

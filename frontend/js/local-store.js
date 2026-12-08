@@ -4628,8 +4628,11 @@
                 const rows = await request(STORE_OPERATIONS, s => s.getAll());
                 assertProjectRecordsLive(rows, projectId,
                     [questionId, targetType === 'question' ? payload.target.id : null], 'linked');
+                const removed = new Set(rows.filter(r => r.operation === 'DELETE_PROJECT_LINK' &&
+                    r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT).map(r => r.entity_id));
                 const same = rows.find(r => r.operation === 'CREATE_PROJECT_LINK' &&
                     r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT &&
+                    !removed.has(keptProjectLink(rows, r.entity_id)) &&
                     r.payload.project_id === projectId && r.payload.question_id === questionId &&
                     r.payload.role === payload.role && r.payload.locator === payload.locator &&
                     isPlainObject(r.payload.target) && r.payload.target.type === targetType &&

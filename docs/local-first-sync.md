@@ -2963,7 +2963,8 @@ live copies and then reads again.
 | Operation | Rule |
 | --- | --- |
 | An edit | The record's own `revision` orders it. A copy with a newer revision keeps its fields. A copy at the acknowledged revision, or one revision behind an answer with `changed: true`, takes the fields. Any other copy missed a write of another device and is dropped. |
-| A delete | It always applies. An id is never used again. |
+| A delete of a Project or a link | It always applies. An id is never used again. |
+| `DELETE_PROJECT_QUESTION` | The server deletes the question with what is under it when it runs the deletion. The answer names the question only, so a copy cannot prove which subquestions and links went with it. A copy that holds the question is dropped, and the list with it. An open page shows the copy without the question and what it held under it until it reads again. |
 | A create or a move | It applies to a copy read before the operation was queued. A copy that already shows it is kept. Any other copy is dropped. |
 | `CREATE_PROJECT` with no cached detail | The detail is made from the payload. Its read order is the operation's. |
 | `CREATE_PROJECT` after a read found no Project | A server read that finds no Project while its creation waits records `read_absent` on the queued creation (`noteProjectReadAbsent`). The read cannot tell "not created yet" from "created, then deleted elsewhere". The acknowledgement then asks the server once and carries the answer as `project_absent`, for the cache, for the open pages of this tab and for the tabs it is relayed to. Only a Project the server holds is made from the payload. Otherwise no detail and no list row is written, and the list is dropped. |
