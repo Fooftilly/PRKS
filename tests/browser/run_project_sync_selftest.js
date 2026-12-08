@@ -470,6 +470,10 @@ async function deletingWhatWasNeverSentLeavesNothing() {
     assert.equal(await device.store.deleteProjectRecord('project', id, id, 'Typed by accident'), null);
     assert.deepEqual(await device.operations(), []);
     await assert.rejects(device.store.createProject({ title: '   ' }), /needs a title/);
+    for (const field of ['toString', 'unknown']) {
+        await assert.rejects(device.store.saveProjectRecord('project', 'RP-1', 'RP-1', { [field]: 'x' }, 0),
+            error => error.prksLocalStoreCode === 'unknown_field', field + ' is not an editable field');
+    }
 }
 
 async function anEditOfAFieldChangedElsewhereIsRefusedAndReapplied() {

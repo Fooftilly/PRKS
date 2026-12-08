@@ -4372,8 +4372,11 @@
          * @returns {string}
          */
         function projectFieldValue(entityType, field, value) {
-            const rule = PROJECT_RECORD_FIELDS[entityType][field];
-            if (rule === undefined) throw localStoreError('unknown_field', 'Not an editable field: ' + field);
+            const rules = PROJECT_RECORD_FIELDS[entityType];
+            if (!Object.prototype.hasOwnProperty.call(rules, field)) {
+                throw localStoreError('unknown_field', 'Not an editable field: ' + field);
+            }
+            const rule = rules[field];
             if (typeof value !== 'string') throw localStoreError('invalid_envelope', 'Invalid value for ' + field + '.');
             if (typeof rule !== 'string') {
                 if (rule.indexOf(value) === -1) throw localStoreError('invalid_envelope', 'Invalid value for ' + field + '.');
