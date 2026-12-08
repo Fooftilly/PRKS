@@ -44,7 +44,7 @@ function stored(id, extra) {
         quote: "stored", prefix: "", suffix: "", geometry: [{ page_index: 0, rects: [[0, 0, 1, 1]] }],
         capture_method: "pdf_text", capture_detail: {}, annotation_id: null, corrects_passage_id: null,
         corrected_by: [], title: "", revision: 0,
-        created_at: "2026-12-01T00:00:00+00:00", updated_at: "2026-12-01T00:00:00+00:00",
+        created_at: "2026-12-01 00:00:00", updated_at: "2026-12-01 00:00:00",
     }, extra || {});
 }
 
@@ -249,6 +249,14 @@ async function theListKeepsTheServerOrder() {
     assert.deepEqual(list.map(row => row.id),
         ["PS-" + "F".repeat(32), early.entity_id, "PS-" + "E".repeat(32), late.entity_id],
         "by file, then page, then capture time");
+    const onPage = { page_index_start: 4, page_index_end: 4, geometry: [{ page_index: 4, rects: [[0, 0, 1, 1]] }] };
+    const waiting = Object.assign({}, await store.createPassage(capture(onPage)), { created_at: "2026-12-01T09:30:00.250Z" });
+    const around = [stored("PS-" + "1".repeat(32), { ...onPage, created_at: "2026-12-01 09:29:59" }),
+        stored("PS-" + "2".repeat(32), { ...onPage, created_at: "2026-12-01 10:00:00" })];
+    const sameDay = globalThis.prksEffectiveWorkPassages(around, [waiting], WORK);
+    assert.deepEqual(sameDay.map(row => row.id), [around[0].id, waiting.entity_id, around[1].id],
+        "a waiting capture takes its place by time among the rows of the server");
+    assert.equal(sameDay[1].created_at, "2026-12-01 09:30:00", "in the form the server gives a time");
     assert.equal(globalThis.prksEffectiveWorkPassages(null, await store.listOperations(), WORK), null,
         "a list that was never read is not invented from the queue");
 }
@@ -336,6 +344,20 @@ async function aRecordedCaptureJoinsAListReadBeforeIt() {
     assert.deepEqual((await listOf(cache)).map(row => row.id), [NEW, OLD], "in the server's order");
     assert.equal(await offline.reconcileCreatedPassage(ack, op), true);
     assert.equal((await listOf(cache)).length, 2, "a replayed ACK adds nothing");
+}
+
+async function aRecordedCorrectionIsNamedOnThePassageItCorrects() {
+    const { cache, offline } = caches();
+    const earlier = "PS-" + "6".repeat(32);
+    await cache.putEntity("work-passages", WORK, [stored(OLD, { corrected_by: [earlier] }), stored(earlier, { corrects_passage_id: OLD })]);
+    await later();
+    const op = readOrder.operation({ entity_id: NEW, ...context });
+    const ack = { passage_id: NEW, code: "ACKNOWLEDGED", changed: true, server_revision: 0,
+        passage: stored(NEW, { corrects_passage_id: OLD, created_at: "2026-12-02 00:00:00" }) };
+    assert.equal(await offline.reconcileCreatedPassage(ack, op), true);
+    const rows = await listOf(cache);
+    assert.deepEqual(rows.find(row => row.id === OLD).corrected_by, [earlier, NEW], "oldest first, as the server lists them");
+    assert.equal(rows.length, 3);
 }
 
 async function aListReadAfterTheCaptureIsNotGuessed() {
@@ -438,7 +460,8 @@ async function aWorkThatGoesTakesItsCachedPassages() {
         aTitleIsOneFieldOnTheRevision, aTitleOfAWaitingCaptureFollowsIt, aTitleSavedOnAnOlderRevisionIsKeptForADecision,
         deletingACaptureThatWasNeverSentSendsNothing, aDeletionHidesThePassageUntilTheServerAnswers,
         theListKeepsTheServerOrder, everyAnswerIsRecognized, aRefusedChangeSaysWhatAndWhy,
-        aRecordedCaptureJoinsAListReadBeforeIt, aListReadAfterTheCaptureIsNotGuessed,
+        aRecordedCaptureJoinsAListReadBeforeIt, aRecordedCorrectionIsNamedOnThePassageItCorrects,
+        aListReadAfterTheCaptureIsNotGuessed,
         anAcknowledgedTitleIsWrittenOnlyOverTheRevisionBeforeIt, aDeletedPassageLeavesTheList,
         aWorkThatGoesTakesItsCachedPassages,
     ];

@@ -3037,7 +3037,9 @@ holds the pending overlay, the durable writers and the sync handlers.
   depends on each waiting correction of that Passage.
 - `prksEffectiveWorkPassages(rows, operations, workId)` is the list a page
   shows: the rows last read, the waiting captures (`pending: true`), the
-  waiting titles, without the Passages whose deletion waits. A refused
+  waiting titles, without the Passages whose deletion waits. A waiting capture
+  has its time in the server form (UTC, `YYYY-MM-DD HH:MM:SS`), so it sorts
+  among the rows of the server. A refused
   operation changes nothing in the list. A list that was never read stays
   unread.
 
@@ -3047,7 +3049,7 @@ or merged Work drops it.
 
 | ACK | Cached list |
 | --- | --- |
-| `CREATE_PASSAGE`, `changed: true` | A list read before the operation takes `passage` in the server order. A list read later that lacks the Passage is dropped. |
+| `CREATE_PASSAGE`, `changed: true` | A list read before the operation takes `passage` in the server order. The Passage that it corrects names it last in `corrected_by`. A list read later that lacks the Passage is dropped. |
 | `CREATE_PASSAGE`, `changed: false` | A list that lacks the Passage is dropped. The answer carries no Passage. |
 | `SET_PASSAGE_FIELDS` | A row one revision behind the ACK, read before the operation, takes the title and the revision. A row at or after the ACK revision is kept. Every other list is dropped. |
 | `DELETE_PASSAGE` | The row is removed. No other row names it in `corrects_passage_id` or `corrected_by`. |

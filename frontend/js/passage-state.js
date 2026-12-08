@@ -35,13 +35,19 @@
         return context && typeof context.work_id === 'string' ? context.work_id : null;
     }
 
+    /* The server gives a time as UTC `YYYY-MM-DD HH:MM:SS`; rows are ordered by that text. */
+    function serverTime(iso) {
+        const at = new Date(typeof iso === 'string' ? iso : NaN);
+        return Number.isNaN(at.getTime()) ? '' : at.toISOString().slice(0, 19).replace('T', ' ');
+    }
+
     /** A capture that waits for the server, as a row of its Work's list. */
     function rowFromOp(op) {
         if (!op || op.operation !== 'CREATE_PASSAGE' || typeof op.entity_id !== 'string') return null;
         const payload = op.payload && typeof op.payload === 'object' ? op.payload : {};
         const context = op.local_context && typeof op.local_context === 'object' ? op.local_context : {};
         const label = name => (typeof context[name] === 'string' ? context[name] : '');
-        const at = typeof op.created_at === 'string' ? op.created_at : '';
+        const at = serverTime(op.created_at);
         return {
             id: op.entity_id, pending: true,
             work_id: workOf(op), manifestation_id: null, asset_id: payload.asset_id,

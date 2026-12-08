@@ -2901,8 +2901,16 @@
                 if (typeof revision !== 'number') return true;
                 return patchProvenEntity('work-passages', workId, revision, op,
                     rows => Array.isArray(rows) && rows.some(row => row && row.id === id),
-                    rows => (passage && Array.isArray(rows) && typeof order === 'function'
-                        ? rows.concat([passage]).sort(order) : UNSTATED_PATCH));
+                    function (rows) {
+                        if (!passage || !Array.isArray(rows) || typeof order !== 'function') return UNSTATED_PATCH;
+                        const corrects = passage.corrects_passage_id;
+                        /* The server lists the corrections of a Passage on that Passage, oldest first. */
+                        return rows.map(function (row) {
+                            if (!row || row.id !== corrects) return row;
+                            const by = /** @type {unknown[]} */ (Array.isArray(row.corrected_by) ? row.corrected_by : []);
+                            return Object.assign({}, row, { corrected_by: by.concat([id]) });
+                        }).concat([passage]).sort(order);
+                    });
             }
 
             /** A Passage title the server has answered.
