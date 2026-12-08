@@ -141,6 +141,9 @@ to Passages.
 
 A confirmation for a permanent delete of a Work MUST state how many
 Passages the delete removes. `GET /api/works/{work_id}/passages` gives them.
+When the delete removes no Passage, the confirmation says nothing about
+Passages. When the list cannot be read, the confirmation says that any
+Passages on the Work's files go too.
 
 ## API
 
