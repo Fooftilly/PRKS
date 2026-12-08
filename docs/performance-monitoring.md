@@ -132,7 +132,7 @@ scripts/test-postgres --bench run --tiers small,medium --output /tmp/bench.json 
 python -m scripts.perf.run compare /tmp/bench.json
 ```
 
-`--bench` starts a disposable PostgreSQL 18 server and refuses `PRKS_TEST_DATABASE_URL`. Before it provisions a library, each tier checks the cluster name nonce over a read-only maintenance connection, as `scripts/pg_stat_profile.py` does. An unproven server is refused before any write.
+`--bench` starts a disposable PostgreSQL 18 server and refuses `PRKS_TEST_DATABASE_URL`. Before it provisions a library, each tier checks the cluster name nonce over a read-only maintenance connection, as `scripts/pg_stat_profile.py` does. An unproven server is refused before any write. A failed check, or a failed maintenance connection, makes that tier incomplete; the result keeps the other tiers.
 
 ### Baselines
 

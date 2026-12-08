@@ -412,9 +412,14 @@ def run_tier(tier: str, *, repetitions: int, browser: bool, nonce: str) -> dict[
     from tests.e2e.harness import AppServer
     from tests.pg.harness import get_harness
 
-    # Provisioning writes roles and databases: an unproven cluster MUST be refused first.
-    verify_cluster(nonce)
     rec = Recorder(tier)
+    # Provisioning writes roles and databases: an unproven cluster MUST be refused first.
+    try:
+        verify_cluster(nonce)
+    except Exception as exc:  # noqa: BLE001
+        rec.fail("preflight", exc)
+        return {"tier": tier, "fixture": library.shape(tier).to_json(), "samples": rec.samples,
+                "failures": rec.failures, "context": rec.context}
     server = AppServer()
     b5._LIBRARY_EPOCH = None
     stats = None

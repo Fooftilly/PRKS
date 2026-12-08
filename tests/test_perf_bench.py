@@ -443,12 +443,42 @@ class RunLifecycleTests(unittest.TestCase):
         with mock.patch("tests.e2e.harness.AppServer") as server, \
                 mock.patch("tests.pg.harness.get_harness", return_value=harness), \
                 mock.patch("psycopg.connect", return_value=maintenance) as connect:
-            with self.assertRaisesRegex(RuntimeError, "not this disposable profile cluster"):
-                run.run_tier("small", repetitions=3, browser=False, nonce="0" * 32)
+            found = run.run_tier("small", repetitions=3, browser=False, nonce="0" * 32)
+        self.assertEqual(found["samples"], {})
+        self.assertIn("small:preflight: RuntimeError", " ".join(found["failures"]))
+        self.assertIn("not this disposable profile cluster", " ".join(found["failures"]))
         connect.assert_called_once()
         self.assertEqual(connect.call_args.args[0], harness._admin_conninfo)
         server.assert_not_called()
         harness.create_database.assert_not_called()
+
+    def test_a_later_preflight_failure_keeps_the_completed_tiers(self):
+        from unittest import mock
+
+        from scripts.perf import run
+
+        small = {"tier": "small", "fixture": {}, "samples": {"small:api:tags:ms": [1.0, 2.0, 3.0]},
+                 "failures": [], "context": {}}
+        real_run_tier = run.run_tier
+
+        def run_tier(tier, **kwargs):
+            return small if tier == "small" else real_run_tier(tier, **kwargs)
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(run, "run_tier", side_effect=run_tier), \
+                mock.patch.object(run, "verify_cluster", side_effect=OSError("connection refused")), \
+                mock.patch.dict(os.environ, {"PRKS_PG_PROFILE_NONCE": "0" * 32}), \
+                mock.patch.object(run, "emit_records") as emit, \
+                mock.patch("tests.e2e.harness.AppServer") as server:
+            output = Path(tmp, "result.json")
+            code = run.main(["run", "--tiers", "small,medium", "--output", str(output)])
+            data = json.loads(output.read_text())
+        self.assertEqual(code, 1)
+        self.assertFalse(data["complete"])
+        self.assertIn("small:api:tags:ms", data["metrics"])
+        self.assertIn("medium:preflight: OSError: connection refused", data["failures"])
+        emit.assert_called_once()
+        server.assert_not_called()
 
 
 class ABTests(unittest.TestCase):
