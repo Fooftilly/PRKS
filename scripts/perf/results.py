@@ -103,6 +103,7 @@ def record(data: Mapping[str, Any], tier: str) -> dict[str, Any]:
     return {"schema": RECORD_SCHEMA, "tier": tier, "sha": data["identity"]["sha"][:12],
             "complete": not any(f.startswith(prefix) for f in data["failures"]),
             "m": {name[len(prefix):]: [stat["n"], stat["median"], stat["mad"]]
+                  + ([stat["p90"]] if stat.get("p90") is not None else [])
                   for name, stat in sorted(data["metrics"].items()) if name.startswith(prefix)}}
 
 
@@ -134,9 +135,11 @@ def parse_records(annotations: Sequence[Mapping[str, Any]]) -> dict[str, dict[st
             for name, values in (data.get("m") or {}).items():
                 # One malformed metric is missing; the tier's other metrics still count.
                 try:
-                    n, median, mad = values
+                    n, median, mad, *tail = values
+                    if len(tail) > 1:
+                        continue
                     metrics[f"{data['tier']}:{name}"] = perf_signal.Stat.from_json(
-                        {"n": n, "median": median, "mad": mad})
+                        {"n": n, "median": median, "mad": mad, "p90": tail[0] if tail else None})
                 except (ValueError, TypeError, KeyError, OverflowError):
                     continue
         except (ValueError, TypeError, KeyError, AttributeError, OverflowError):

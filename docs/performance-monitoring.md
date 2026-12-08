@@ -148,7 +148,7 @@ python -m scripts.perf.run accept /tmp/bench.json --note "why the old baseline n
 
 Master CI starts `performance-benchmarks.yml` with the other weekly scans on Monday night: small and medium, plus large in the first week of a month. A pull request that changes the benchmark code runs the small tier. The job is advisory: its steps cannot fail a pull request, and it is not a required check.
 
-On master the job writes one notice annotation per tier, titled `PRKS benchmark record`: tier, commit, completeness, and per metric `n`, median and MAD. The weekly CI report reads the newest master run of the judged week and judges each metric against the baseline, with the shared rules and lifecycle (metric names `app:<tier>:<metric>`). The full result is a 30-day artifact.
+On master the job writes one notice annotation per tier, titled `PRKS benchmark record`: tier, commit, completeness, and per metric `n`, median, MAD and (from 10 samples) p90. The weekly CI report reads the newest master run of the judged week and judges each metric against the baseline, with the shared rules and lifecycle (metric names `app:<tier>:<metric>`). The full result is a 30-day artifact.
 
 ### Same-runner A/B
 

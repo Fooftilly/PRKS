@@ -106,6 +106,18 @@ class RecordTests(unittest.TestCase):
         self.assertFalse(parsed["complete"])
         self.assertEqual(parsed["metrics"]["small:api:works_catalog:ms"].median, 90.0)
 
+    def test_a_record_keeps_the_tail_of_a_long_metric(self):
+        samples = [100.0 + i for i in range(12)]
+        stat = perf_signal.Stat.of(samples)
+        assert stat is not None and stat.p90 is not None
+        data = _result(BASE)
+        data["metrics"]["small:api:works_catalog:ms"] = {**stat.to_json(), "samples": samples}
+        parsed = results.parse_records(self._annotations(data))["small"]["metrics"]
+        self.assertEqual(parsed["small:api:works_catalog:ms"].p90, stat.p90)
+        self.assertIsNone(parsed["small:api:search_any:ms"].p90)
+        tail = results.compare(parsed, results.stats_of(data))["small:api:works_catalog:ms" + perf_signal.TAIL]
+        self.assertEqual(tail.status, perf_signal.OK)
+
     def test_pull_requests_and_local_runs_write_no_record(self):
         for environ in ({}, {**MASTER, "GITHUB_EVENT_NAME": "pull_request"}, {**MASTER, "GITHUB_REF": "refs/heads/x"}):
             out = io.StringIO()
@@ -126,7 +138,7 @@ class RecordTests(unittest.TestCase):
 
     def test_a_malformed_metric_leaves_the_rest_of_its_tier(self):
         good = self._annotations(_result(BASE))[0]
-        for value in ("[3,1e309,0]", "[3,-1,0]", "[3]", '"x"'):
+        for value in ("[3,1e309,0]", "[3,-1,0]", "[3]", '"x"', "[3,1,0,-1]", "[3,1,0,1,1]"):
             message = good["message"].replace('"m":{', '"m":{"x:ms":%s,' % value)
             parsed = results.parse_records([{"title": results.RECORD_TITLE, "message": message}])["small"]
             self.assertNotIn("small:x:ms", parsed["metrics"])
