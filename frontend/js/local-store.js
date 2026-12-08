@@ -4403,13 +4403,15 @@
                 'This Passage could not be recorded on the server, so ' + consequence + '.');
         }
 
-        /** The annotation writes a capture made from the annotation is sent after.
+        /** Refuses a capture from an annotation that will not exist on the server.
+         * The capture names no annotation write: an edit replaces an unsent
+         * write, so the family's `readyToSend` orders the capture instead.
          * @param {readonly PrksStoredOperation[]} rows
          * @param {string} workId
          * @param {string} annotationId
-         * @returns {string[]}
+         * @returns {void}
          */
-        function annotationDependencies(rows, workId, annotationId) {
+        function assertAnnotationCanBeQuoted(rows, workId, annotationId) {
             const mine = rows.filter(row => !!row && row.entity_type === 'work' && row.entity_id === workId &&
                 PDF_ANNOTATION_OPERATIONS.indexOf(row.operation) !== -1 &&
                 row.payload.annotation_id === annotationId && !dependencySucceeded(row));
@@ -4421,7 +4423,6 @@
                 throw localStoreError('dependency_failed',
                     'This annotation could not be saved on the server, so no Passage can be made from it.');
             }
-            return mine.map(row => row.op_id);
         }
 
         /**
@@ -4488,7 +4489,7 @@
                         if (made) waitFor.push(made.op_id);
                     }
                     const annotation = /** @type {string | null} */ (payload.annotation_id);
-                    if (annotation) waitFor.push(...annotationDependencies(rows, shown.work_id, annotation));
+                    if (annotation) assertAnnotationCanBeQuoted(rows, shown.work_id, annotation);
                     setResult(await insertEnvelopeIn(request, {
                         operation: 'CREATE_PASSAGE', entity_type: 'passage',
                         entity_id: generateEntityId('PS', uuid), payload: payload,
@@ -4582,12 +4583,15 @@
                         setResult(null);
                         return;
                     }
-                    const waitFor = corrections.map(row => row.op_id);
+                    /* Only the capture must succeed. Titles and corrections that were
+                     * sent must settle first: the family's `readyToSend` orders them. */
+                    /** @type {string[]} */
+                    const waitFor = [];
                     for (const row of mine) {
-                        if (neverSent(row) && row.operation !== 'CREATE_PASSAGE') {
-                            await request(STORE_OPERATIONS, s => s.delete(row.op_id));
-                        } else {
+                        if (row.operation === 'CREATE_PASSAGE') {
                             waitFor.push(row.op_id);
+                        } else if (neverSent(row)) {
+                            await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                         }
                     }
                     setResult(await insertEnvelopeIn(request, {

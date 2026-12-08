@@ -148,7 +148,34 @@
         return !!data && data.passage_id === op.entity_id;
     }
 
+    const waits = op => op.status === 'pending' || op.status === 'syncing';
+
+    /* An edit of an unsent annotation write replaces it under another
+     * operation id, so the capture is ordered by the annotation, not by an id. */
+    function createReadyToSend(capture, byId) {
+        const annotation = capture.payload && capture.payload.annotation_id;
+        if (!annotation) return true;
+        for (const other of byId.values()) {
+            if (other.entity_type === 'work' && other.payload &&
+                other.payload.annotation_id === annotation && waits(other)) return false;
+        }
+        return true;
+    }
+
+    /* Titles and corrections that name the Passage settle before its
+     * deletion. Their success is not needed: a refused one must not hold it. */
+    function deleteReadyToSend(deletion, byId) {
+        for (const other of byId.values()) {
+            if (other.entity_type !== 'passage' || !waits(other)) continue;
+            if (other.operation === 'SET_PASSAGE_FIELDS' && other.entity_id === deletion.entity_id) return false;
+            if (other.operation === 'CREATE_PASSAGE' && other.payload &&
+                other.payload.corrects_passage_id === deletion.entity_id) return false;
+        }
+        return true;
+    }
+
     const createHandler = {
+        readyToSend: createReadyToSend,
         isResult: function (data, op) {
             if (!names(data, op)) return false;
             if (data.code !== 'ACKNOWLEDGED') return CREATE_REFUSALS.indexOf(data.code) !== -1;
@@ -183,6 +210,7 @@
     };
 
     const deleteHandler = {
+        readyToSend: deleteReadyToSend,
         isResult: (data, op) => names(data, op) && data.code === 'ACKNOWLEDGED' &&
             typeof data.changed === 'boolean',
         terminal: data => ({ conflict: { code: data.code } }),
