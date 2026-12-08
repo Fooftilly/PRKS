@@ -1309,6 +1309,8 @@ def perf_part(costs: list[WorkflowCost], previous: dict[str, Any] | None,
     samples = ci_timing.collect(timed for week in weeks for timed in week.judged) if available else {}
     verdicts = ci_timing.assess_week(samples, reference, history)
     counts, findings = perf_signal.advance(before, verdicts.assessments)
+    if repeat:
+        counts = ci_timing.keep_unmeasured(counts, ci_timing.read_state(stored, "", refs).counts, verdicts.assessments)
     attempts = [attempt for cost in costs for attempt in cost.review]
     review = review_gate.summarize_attempts(attempts) if attempts else None
     runs = {cost.workflow: sum(cost.counts.values()) for cost in costs}

@@ -287,6 +287,12 @@ class ComparableTests(unittest.TestCase):
         self.assertFalse(unread.defaults)
         self.assertEqual(ci_timing.comparable([_timed(1), unread], TWO), [_timed(1)])
         self.assertTrue(ci_timing.run_timing("test-gate.yml", _master(8, 24), [], kind="full", master=True).defaults)
+        measure, upload = ci_timing.COVERAGE_STEPS
+        for outcome, expected in (("success", True), ("skipped", False)):
+            unit = _job(80, "Unit / API / contract tests", NOW, [(measure, 5), ("Run", 60), (upload, 1)])
+            unit["steps"][-1]["conclusion"] = outcome
+            timed = ci_timing.run_timing("test-gate.yml", _master(8, 24), [unit], kind="full", master=True)
+            self.assertEqual(timed.defaults, expected)
         marker = _options_step(report.CLASSIC, 3)
         full = [_job(90 + n, f"{ci_timing.PACKAGED_FULL} ({n}/2)", NOW, [("Run", 60), (marker, 0)]) for n in (1, 2)]
         # Another local_jobs value skips the export step: the shard width alone cannot tell.
@@ -554,6 +560,20 @@ class ReportFlowTests(unittest.TestCase):
         self.gh.runs = runs
         self._report(2)
         self.assertIn("confirmed (regressed)", self._sticky())
+        self.assertEqual(len(self._notices()), 1)
+
+    def test_an_unmeasured_repeat_keeps_the_week_s_confirmed_count(self):
+        self._week(0, work=300)
+        self._week(1, work=450)
+        self._week(2, work=450)
+        self.assertEqual(len(self._notices()), 1)
+        self.gh.runs = {workflow: [] for workflow in report.CI_WORKFLOWS}
+        self._report(2)
+        state = report.ci_state(self._sticky())
+        assert state is not None
+        self.assertEqual(state["perf"]["c"]["e2e-gate.yml:work"], 2)
+        self._week(3, work=450)
+        self.assertIn("persistent (regressed)", self._sticky())
         self.assertEqual(len(self._notices()), 1)
 
     def test_a_new_reference_starts_the_lifecycle_over(self):

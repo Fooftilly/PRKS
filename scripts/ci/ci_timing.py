@@ -72,6 +72,9 @@ DEFAULT_OPTIONS_STEPS = {
     "e2e-classic-distribution-gate.yml": (PACKAGED_FULL, "Export packaged test timings (manual full benchmark only, "),
 }
 _STEP_WORKERS = re.compile(r"(\d+) workers per shard\)$")
+# A master Test Gate run measures coverage, and its tests run instrumented. The set-up may fail and leave the
+# tests uninstrumented; the upload runs only after a set-up that passed, so it proves the instrumentation.
+COVERAGE_STEPS = ("Measure coverage for SonarCloud on master CI's run", "Upload coverage data for SonarCloud")
 # Suffix of a metric's tail (p90) verdict, which is judged and tracked apart from its median.
 TAIL = ":p90"
 # Metrics a slower runner moves as much as the code: they get the control ratio.
@@ -238,11 +241,22 @@ def _option_workers(workflow: str, jobs: Sequence[Mapping[str, Any]]) -> set[int
     return found if tests else None
 
 
+def _instrumented(job: Mapping[str, Any]) -> bool:
+    """False when the job tried to measure coverage and the set-up did not pass."""
+    steps = {str(step.get("name")): step.get("conclusion") for step in job.get("steps") or []}
+    measure, upload = COVERAGE_STEPS
+    if steps.get(measure) in (None, "skipped"):
+        return True
+    return steps.get(upload) == "success"
+
+
 def default_options(workflow: str, jobs: Sequence[Mapping[str, Any]]) -> bool:
     """Positive evidence that the run used every test option's default; absent evidence is not."""
     families = {family(str(job.get("name"))) for job in jobs if ran(job)}
     # A packaged "compare" dispatch runs the smoke set beside the full shards.
     if PACKAGED_FULL in families and PACKAGED_SMOKE in families:
+        return False
+    if not all(_instrumented(job) for job in jobs if ran(job)):
         return False
     return workflow not in DEFAULT_OPTIONS_STEPS or _option_workers(workflow, jobs) is not None
 
@@ -576,6 +590,24 @@ def read_state(data: Any, period: str = "", refs: Mapping[str, str] | None = Non
         history = {metric: values for metric, values in history.items() if scope_of(metric) not in stale}
         counts = {metric: count for metric, count in counts.items() if scope_of(metric) not in stale}
     return State(history, counts, superseded, stored_refs)
+
+
+def keep_unmeasured(counts: Mapping[str, int], latest: Mapping[str, int],
+                    assessments: Mapping[str, perf_signal.Assessment]) -> dict[str, int]:
+    """A repeated report of a period keeps the period's last count of each metric it could not measure.
+
+    Without that, a repeat that cannot read a metric would rewind a confirmed finding to its count before the period.
+    """
+    kept = dict(counts)
+    for metric in set(counts) | set(latest):
+        verdict = assessments.get(metric)
+        if verdict is not None and verdict.status not in perf_signal.UNKNOWN:
+            continue
+        if metric in latest:
+            kept[metric] = latest[metric]
+        else:
+            kept.pop(metric, None)
+    return dict(sorted(kept.items()))
 
 
 def next_state(history: Mapping[str, Sequence[float | None]], current: Mapping[str, perf_signal.Stat],
