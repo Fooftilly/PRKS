@@ -178,6 +178,27 @@ class ServerZygoteTests(unittest.TestCase):
         self.assertFalse(worker.is_alive(), "a reentrant stop blocked on the process lock")
         self.assertEqual(proc.wait(timeout=30), -signal.SIGTERM)
 
+    def test_a_child_whose_setup_fails_leaves_its_siblings_alone(self):
+        sibling, out, _ = self.spawn("wait", "sibling")
+        self.report(out)
+        missing = os.path.join(self.tmp.name, "missing", "child")
+        failed = self.client.spawn([self.script, "0"], {}, missing + ".out", missing + ".err", self.tmp.name)
+        self.assertEqual(failed.wait(timeout=30), 127)
+        self.assertIsNone(sibling.poll())
+        with self.assertRaises(subprocess.TimeoutExpired):
+            sibling.wait(timeout=0.5)
+
+    def test_a_reply_that_comes_after_its_spawn_gave_up_goes_to_no_later_spawn(self):
+        with mock.patch.object(self.client, "SPAWN_TIMEOUT", 0):
+            with self.assertRaises(RuntimeError):
+                self.spawn("wait", "late")
+        proc, out, _ = self.spawn("wait", "next")
+        self.assertEqual(self.report(out)["env"], "next")
+        with self.client._changed:
+            self.assertTrue(self.client._changed.wait_for(lambda: 1 in self.client._exits, timeout=30))
+        self.assertEqual(self.client._exits[1], -signal.SIGKILL)
+        self.assertIsNone(proc.poll())
+
     def test_closing_the_zygote_terminates_live_children(self):
         proc, out, _ = self.spawn("wait", "orphan")
         self.report(out)
@@ -197,13 +218,14 @@ class SpawnIdentityTests(unittest.TestCase):
     def test_an_exit_of_an_earlier_spawn_with_the_same_pid_is_not_this_spawns(self):
         client = server_zygote.ZygoteClient.__new__(server_zygote.ZygoteClient)
         client._changed = threading.Condition()
-        client._spawns = []
+        client._spawned = {}
+        client._abandoned = set()
         client._exits = {}
         client._closed = False
         replies = [{"pid": 50, "id": 1}, {"exit": 1, "code": 0}, {"pid": 50, "id": 2}]
         client._proc = mock.Mock(stdout=io.StringIO("".join(json.dumps(r) + "\n" for r in replies)))
         client._read()
-        self.assertEqual(client._spawns, [(50, 1), (50, 2)])
+        self.assertEqual(client._spawned, {1: 50, 2: 50})
         self.assertEqual(client.exit_code(1), 0)
         self.assertIsNone(client.exit_code(2))
 

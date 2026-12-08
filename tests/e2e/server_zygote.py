@@ -118,10 +118,9 @@ def serve() -> None:
     selector = selectors.DefaultSelector()
     selector.register(0, selectors.EVENT_READ, "command")
     selector.register(wake_r, selectors.EVENT_READ, "signal")
-    # Keyed by spawn id: a reaped pid can be reused by a later spawn.
+    # Keyed by the client's spawn id: a reaped pid can be reused by a later spawn.
     children: dict[int, int] = {}
     watched: dict[int, int] = {}
-    spawned = 0
     pending = ""
 
     def reply(message: dict[str, Any]) -> None:
@@ -161,12 +160,22 @@ def serve() -> None:
                         watched[spawn_id] = children[spawn_id]
                         reap()
                         continue
+                    if "abandon" in message:
+                        spawn_id = int(message["abandon"])
+                        os.kill(children[spawn_id], signal.SIGKILL)
+                        watched[spawn_id] = children[spawn_id]
+                        reap()
+                        continue
                     pid = os.fork()
                     if pid == 0:
-                        _run_child(message, keep)
-                    spawned += 1
-                    children[spawned] = pid
-                    reply({"pid": pid, "id": spawned})
+                        # The child must never unwind into this loop's cleanup,
+                        # which signals its siblings.
+                        try:
+                            _run_child(message, keep)
+                        finally:
+                            os._exit(127)
+                    children[int(message["id"])] = pid
+                    reply({"pid": pid, "id": message["id"]})
     finally:
         for pid in children.values():
             try:
@@ -254,6 +263,8 @@ class ZygoteProcess:
 
 
 class ZygoteClient:
+    SPAWN_TIMEOUT = 30.0
+
     def __init__(self, python: str):
         self._proc = subprocess.Popen(
             [python, "-m", "tests.e2e.server_zygote"],
@@ -263,8 +274,11 @@ class ZygoteClient:
             text=True,
         )
         self._lock = threading.Lock()
+        self._send_lock = threading.Lock()
         self._changed = threading.Condition()
-        self._spawns: list[tuple[int, int]] = []
+        self._next_id = 0
+        self._spawned: dict[int, int] = {}
+        self._abandoned: set[int] = set()
         self._exits: dict[int, int] = {}
         self._closed = False
         self._reader = threading.Thread(target=self._read, name="prks-server-zygote", daemon=True)
@@ -277,7 +291,11 @@ class ZygoteClient:
             message = json.loads(line)
             with self._changed:
                 if "pid" in message:
-                    self._spawns.append((int(message["pid"]), int(message["id"])))
+                    spawn_id = int(message["id"])
+                    if spawn_id in self._abandoned:
+                        self.send({"abandon": spawn_id})
+                    else:
+                        self._spawned[spawn_id] = int(message["pid"])
                 else:
                     self._exits[int(message["exit"])] = int(message["code"])
                 self._changed.notify_all()
@@ -296,18 +314,24 @@ class ZygoteClient:
     def send(self, message: dict[str, Any]) -> None:
         stream = self._proc.stdin
         assert stream is not None
-        stream.write(json.dumps(message) + "\n")
-        stream.flush()
+        with self._send_lock:
+            stream.write(json.dumps(message) + "\n")
+            stream.flush()
 
     def spawn(self, argv: list[str], env: dict[str, str], stdout: str, stderr: str, cwd: str) -> ZygoteProcess:
         with self._lock:
-            self.send({"argv": argv, "env": env, "stdout": stdout, "stderr": stderr, "cwd": cwd})
+            self._next_id += 1
+            spawn_id = self._next_id
+            self.send({"id": spawn_id, "argv": argv, "env": env, "stdout": stdout, "stderr": stderr, "cwd": cwd})
             with self._changed:
-                if not self._changed.wait_for(lambda: self._spawns or self._closed, timeout=30):
+                self._changed.wait_for(lambda: spawn_id in self._spawned or self._closed, timeout=self.SPAWN_TIMEOUT)
+                if spawn_id not in self._spawned:
+                    # A late reply kills that child.
+                    self._abandoned.add(spawn_id)
+                    if self._closed:
+                        raise RuntimeError("the E2E server zygote exited")
                     raise RuntimeError("the E2E server zygote did not answer")
-                if not self._spawns:
-                    raise RuntimeError("the E2E server zygote exited")
-                pid, spawn_id = self._spawns.pop(0)
+                pid = self._spawned.pop(spawn_id)
             return ZygoteProcess(self, pid, spawn_id)
 
     def exit_code(self, spawn_id: int) -> int | None:
