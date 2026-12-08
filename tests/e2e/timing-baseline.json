@@ -559,7 +559,7 @@
   "tests.e2e.test_offline.OfflinePeopleCoherenceTests.test_group_membership_update_and_delete_reconcile_people": 4.363,
   "tests.e2e.test_offline.OfflinePeopleCoherenceTests.test_managed_pdf_save_invalidates_people_and_person_groups": 6.074,
   "tests.e2e.test_offline.OfflinePeopleCoherenceTests.test_people_invalidation_leaves_the_other_three_domains_alone": 4.427,
-  "tests.e2e.test_offline.OfflinePeopleCoherenceTests.test_person_create_update_and_delete_invalidate_people": 5.773,
+  "tests.e2e.test_offline.OfflinePeopleCoherenceTests.test_person_profile_edits_invalidate_people": 5.773,
   "tests.e2e.test_offline.OfflinePeopleCoherenceTests.test_playlist_work_rename_invalidates_people": 2.776,
   "tests.e2e.test_offline.OfflinePeopleCoherenceTests.test_role_changes_through_the_real_ui_invalidate_people_and_groups": 7.032,
   "tests.e2e.test_offline.OfflinePeopleCoherenceTests.test_stale_pre_invalidation_people_reads_cannot_repopulate_the_cache": 4.04,

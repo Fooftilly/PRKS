@@ -131,6 +131,8 @@ Per-family KEEP / SPLIT / MOVE decisions (rule in `tests/e2e/AGENTS.md`): which 
 | `FoldersOfflineTests.test_bulk_set_status_invalidates_folders_and_people` | The same Node bulk scenario | MOVE |
 | `OfflinePeopleCoherenceTests.test_bulk_status_invalidates_people_but_folder_and_tag_moves_do_not` | The same Node bulk scenario: the People list and Person entity are swept after `set_status` and kept after `move_folder` and `add_tags` | MOVE |
 | `PersonGroupsOfflineTests.test_work_role_changes_and_metadata_exclusion` | The test called `prksMarkWorkRoleChanged` and `prksMarkWorkTitleChanged` itself after its requests. Node covers both hooks for every role and keeps the cached Person Group on a title change, and the bulk scenario covers its `set_status` step | MOVE |
+| `OfflinePeopleCoherenceTests.test_person_create_update_and_delete_invalidate_people`, now `test_person_profile_edits_invalidate_people` | Its create and delete steps called `prksMarkPeopleDomainChanged` themselves; Node checks that helper moves People alone. The profile edits through the real editor stay | SPLIT |
+| `OfflineArgumentCoherenceTests.test_author_role_changes_invalidate_arguments` | Its Editor step called `prksMarkWorkAuthorDisplayChanged` itself; Node checks every non-Author role leaves Arguments alone. The Author unlink through the real UI stays | SPLIT |
 | `BrowseOfflineTests.test_display_changes_stale_all_three_projections` | Node now also checks `prksMarkWorkTitleChanged` against the source files. The packaged gate needs this test as its browse-invalidation obligation, so it stays | KEEP |
 
 ## Work-role and biography cache-domain helpers
