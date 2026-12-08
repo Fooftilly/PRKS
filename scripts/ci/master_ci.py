@@ -423,12 +423,14 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
             launch(workflow)
     release_held()
     blocked_until = 0.0
+    limited = False
     quota_waited = 0.0
     while held or len(finished) < len(pending):
         # A spent quota is not polled again before it resets.
-        blocked = max(0.0, blocked_until - time.time())
-        if blocked > POLL_SECONDS:
-            if quota_waited + blocked > QUOTA_WAIT_SECONDS:
+        wait = max(POLL_SECONDS, blocked_until - time.time())
+        if limited:
+            limited = False
+            if quota_waited + wait > QUOTA_WAIT_SECONDS:
                 passed = False
                 reset = time.strftime("%H:%M UTC", time.gmtime(blocked_until))
                 for workflow, run in pending.items():
@@ -444,8 +446,8 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
                     messages.append(message)
                 held.clear()
                 break
-            quota_waited += blocked
-        sleep(max(POLL_SECONDS, blocked))
+            quota_waited += wait
+        sleep(wait)
         waiting = {workflow: run for workflow, run in pending.items() if workflow not in finished}
         listed = poll_runs(client, list(waiting.values()))
         for workflow, run in waiting.items():
@@ -455,6 +457,7 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
                 if error.rate_limited:
                     print(f"{workflow}: run {run['id']} not read ({error}); read again after the reset", flush=True)
                     blocked_until = max(blocked_until, error.retry_at or time.time() + POLL_SECONDS)
+                    limited = True
                     break
                 pending[workflow] = dict(run, status="completed", conclusion=f"unknown ({error})")
             except Exception as error:  # noqa: BLE001 - one workflow's failure must not stop the others

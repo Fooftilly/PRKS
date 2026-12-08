@@ -110,6 +110,31 @@ class PollTests(unittest.TestCase):
         self.assertTrue(passed)
         self.assertEqual(slept[:2], [master_ci.POLL_SECONDS, 300.0])
 
+    def test_short_limits_count_toward_the_wait_budget(self):
+        from scripts.ci.github_api import RateLimited
+
+        gh = FakeActions([_run(1, OLD)])
+        original = gh.request
+        clock = {"now": 4_000_000_000.0}
+
+        def request(method, path, body=None):
+            if path.startswith("actions/runs/"):
+                raise RateLimited(403, "GET", path, kind="secondary-rate-limit", retry_at=clock["now"] + 30)
+            return original(method, path, body)
+
+        def sleep(seconds: float) -> None:
+            slept.append(seconds)
+            clock["now"] += seconds
+
+        gh.request = request  # type: ignore[method-assign]
+        slept: list[float] = []
+        with mock.patch.object(master_ci.time, "time", side_effect=lambda: clock["now"]), \
+                mock.patch.object(master_ci, "annotate"):
+            passed, _ = master_ci.run_workflow(gh, "e2e-gate.yml", sleep=sleep)
+        self.assertFalse(passed)
+        self.assertLessEqual(sum(slept[1:]), master_ci.QUOTA_WAIT_SECONDS)
+        self.assertEqual(len(slept), 1 + master_ci.QUOTA_WAIT_SECONDS // master_ci.POLL_SECONDS)
+
     def test_a_far_reset_stops_the_night_without_a_pass(self):
         from scripts.ci.github_api import RateLimited
 
