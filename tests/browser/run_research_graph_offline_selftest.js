@@ -9,7 +9,23 @@ const read = file => fs.readFileSync(path.join(base, file), 'utf8');
 const app = read('frontend/js/app.js');
 const api = read('frontend/js/api.js');
 const runtime = read('frontend/js/offline-runtime.js');
-const core = 'research-graph-core', people = 'research-graph-people';
+const core = 'research-graph-core', people = 'research-graph-people', projects = 'research-graph-projects';
+const LAYER_PATH = '/api/projects/graph';
+const emptyLayer = {nodes:[],edges:[],meta:{node_count:0,edge_count:0}};
+const layer = {
+    nodes: [
+        {id:'project:RP-1', record_id:'RP-1', type:'project', label:'Late style', route:'#/projects/RP-1', state:'active'},
+        {id:'work:W', record_id:'W', type:'work', label:'Work', route:'#/works/W'},
+        {id:'person:P-1', record_id:'P-1', type:'person', label:'Adorno', route:'#/people/P-1'},
+    ],
+    edges: [
+        {id:'project_link:project:RP-1>work:W', type:'project_link', source:'project:RP-1', target:'work:W',
+            roles:['related','supports'], count:2},
+        {id:'project_link:project:RP-1>person:P-1', type:'project_link', source:'project:RP-1', target:'person:P-1',
+            roles:['related'], count:1},
+    ],
+    meta:{node_count:3,edge_count:2},
+};
 const copy = value => JSON.parse(JSON.stringify(value));
 const snapshot = {
     nodes: [
@@ -25,6 +41,8 @@ function environment() {
     const entities = new Map();
     let request = async (..._args) => ({ok:true,status:200,json:async()=>copy(snapshot)});
     let sweep = async kind => { entities.delete(kind); return true; };
+    // The Projects layer has its own route. A test that does not set it gets no Projects.
+    let layerRequest = async () => ({ok:true,status:200,json:async()=>copy(emptyLayer)});
     const store = {
         putEntity: async (kind, id, value) => {entities.set(kind,{value,cachedAt:1000});return true;},
         getEntity: async kind => entities.get(kind) || null,
@@ -32,14 +50,15 @@ function environment() {
         deleteEntitiesByKind: kind => sweep(kind),
     };
     const ctx = {console, setTimeout:()=>0, clearTimeout:()=>{}, createPrksOfflineStore:()=>store,
-        prksRequest:(...args)=>request(...args)};
+        prksRequest:(...args)=>(String(args[0]).indexOf(LAYER_PATH)===0?layerRequest(...args):request(...args))};
     ctx.window = ctx;
     vm.createContext(ctx);
     vm.runInContext(read('frontend/js/sync-reconcile.js'),ctx);
     vm.runInContext(runtime,ctx);
     vm.runInContext(api,ctx);
+    vm.runInContext(read('frontend/js/components/research-graph.js'),ctx);
     vm.runInContext(app.slice(app.indexOf('async function prksOfflineDetailFetch'),app.indexOf('const PRKS_CONCEPTS_LIST_KEY')),ctx);
-    return {ctx,entities,store,setRequest:fn=>request=fn,setSweep:fn=>sweep=fn};
+    return {ctx,entities,store,setRequest:fn=>request=fn,setSweep:fn=>sweep=fn,setLayer:fn=>layerRequest=fn};
 }
 const tick = () => new Promise(resolve=>setImmediate(resolve));
 async function run() {
@@ -220,6 +239,166 @@ async function run() {
     }
     const e=environment();e.ctx.prksMarkWorkTitleChanged('W');
     assert.equal(e.ctx.prksOfflineDomainGeneration(core),1);assert.equal(e.ctx.prksOfflineDomainGeneration(people),1);
+    // Values made in the page's context have that context's prototypes.
+    const same=(actual,expected,message)=>assert.deepEqual(copy(actual),expected,message);
+    /* The Research Projects layer: validated, merged, cached, and swept with the Projects. */
+    {
+        const g=environment().ctx;
+        assert(g.prksIsProjectsGraphLayer(layer));assert(g.prksIsProjectsGraphLayer(emptyLayer));
+        const broken=[
+            l=>l.meta.node_count++, l=>l.nodes[0].type='question', l=>l.nodes[0].route='#/works/RP-1',
+            l=>l.nodes.push(l.nodes[0]), l=>l.edges[0].source='work:W', l=>l.edges[0].target='project:RP-1',
+            l=>l.edges[0].target='work:missing', l=>l.edges[0].roles=[], l=>l.edges[0].roles=['cites'],
+            l=>l.edges[0].count=0, l=>l.edges[0].id='wrong', l=>l.edges[0].type='work_author',
+        ];
+        for(const change of broken){
+            const l=copy(layer);change(l);
+            if(l.nodes.length!==3)l.meta.node_count=l.nodes.length;
+            assert.equal(g.prksIsProjectsGraphLayer(l),false,change.toString());
+        }
+        const merged=g.prksWithProjectsGraphLayer(snapshot,layer,{nodes:2500,edges:7500});
+        same(merged.meta,{node_count:6,edge_count:3,derived_note_edges_available:true,
+            people_included:false,projects_included:true});
+        same(merged.nodes.filter(n=>n.via_projects).map(n=>n.id),['person:P-1'],
+            'a record the graph already holds is not marked');
+        assert.equal(g.prksWithProjectsGraphLayer(snapshot,null).meta.projects_included,false);
+        const tight=g.prksWithProjectsGraphLayer(snapshot,layer,{nodes:5,edges:7500});
+        same([tight.nodes.length,tight.meta.projects_included],[4,false],'a merge past the bound adds nothing');
+
+        /* Projects and what only they bring show with the Projects filter alone. */
+        const on={concepts:true,positions:true,arguments:true,works:true,people:true,projects:true,
+            hierarchy:true,responds:true,sources:true,mentions:true};
+        const ids=f=>g.visibleGraph(merged,f).nodes.map(n=>n.id).sort();
+        same(ids(on).filter(id=>/^(project|person)/.test(id)),['person:P-1','project:RP-1']);
+        same(ids({...on,projects:false}).filter(id=>/^(project|person)/.test(id)),[]);
+        same(ids({...on,people:false}).filter(id=>/^(project|person)/.test(id)),['person:P-1','project:RP-1'],
+            'a Person that only a Project brings shows without the People choice');
+        const withWork=copy(layer);
+        withWork.nodes.push({id:'work:W2',record_id:'W2',type:'work',label:'Only linked',route:'#/works/W2'});
+        withWork.edges.push({id:'project_link:project:RP-1>work:W2',type:'project_link',source:'project:RP-1',
+            target:'work:W2',roles:['related'],count:1});
+        withWork.meta={node_count:4,edge_count:3};
+        const more=g.prksWithProjectsGraphLayer(snapshot,withWork,{nodes:2500,edges:7500});
+        const shown=g.visibleGraph(more,{...on,works:false});
+        same(shown.nodes.filter(n=>n.type==='work').map(n=>n.id),['work:W2'],
+            'a Work that only a Project brings shows without the Works choice');
+        same(shown.edges.map(x=>x.id).filter(id=>/W2/.test(id)),['project_link:project:RP-1>work:W2']);
+        same(g.visibleGraph(more,{...on,projects:false}).nodes.filter(n=>n.id==='work:W2'),[]);
+        same(g.visibleGraph(merged,{...on,projects:false}).edges.map(x=>x.type),['mentions_concept']);
+        assert.equal(g.projectsRequiredForFocus('project:RP-1'),true);
+        assert.equal(g.projectsRequiredForFocus('work:W'),false);
+        assert.equal(g.projectsRequiredForFocus('person:P-1',merged),true,'a focus only the Projects bring needs them');
+        assert.equal(g.projectsRequiredForFocus('work:W2',more),true);
+        assert.equal(g.projectsRequiredForFocus('work:W',merged),false,'a focus the graph holds itself needs no Projects');
+        assert.equal(g.projectsRequiredForFocus('person:P-9',merged),false);
+    }
+    {
+        const e=environment();e.setLayer(async()=>({ok:true,status:200,json:async()=>copy(layer)}));
+        const online=await e.ctx.prksOfflineResearchGraphFetch(false);
+        assert.equal(online.snapshot.meta.projects_included,true);
+        assert(e.entities.has(projects),'the layer is cached under its own kind');
+        e.ctx.prksOfflineNoteRequestFailure();
+        e.setLayer(async()=>{throw new Error('offline');});
+        const cached=await e.ctx.prksOfflineResearchGraphFetch(false);
+        same([cached.source,cached.snapshot.meta.projects_included],['cache',true]);
+
+        /* A change to a Project, or to a record a link names, drops the layer and keeps the graph. */
+        e.ctx.prksOfflineMarkProjectsChanged();await tick();
+        assert(!e.entities.has(projects));assert(e.entities.has(core));
+        const without=await e.ctx.prksOfflineResearchGraphFetch(false);
+        same([without.source,without.snapshot.meta.projects_included],['cache',false]);
+    }
+    {
+        /* A pending Work edit reaches a Work that only the layer holds. */
+        const withWork=copy(layer);
+        withWork.nodes.push({id:'work:W2',record_id:'W2',type:'work',label:'Only linked',route:'#/works/W2'});
+        withWork.edges.push({id:'project_link:project:RP-1>work:W2',type:'project_link',source:'project:RP-1',
+            target:'work:W2',roles:['related'],count:1});
+        withWork.meta={node_count:4,edge_count:3};
+        const e=environment();e.setLayer(async()=>({ok:true,status:200,json:async()=>withWork}));
+        e.ctx.prksEffectiveWorkReferences=(_kind,value)=>({...value,nodes:value.nodes.map(
+            n=>n.type==='work'&&n.record_id==='W2'?{...n,label:'Renamed offline',doc_type:'book'}:n)});
+        const got=await e.ctx.prksOfflineResearchGraphFetch(false);
+        same(got.snapshot.nodes.filter(n=>n.id==='work:W2').map(n=>[n.label,n.doc_type,n.via_projects]),
+            [['Renamed offline','book',true]]);
+        assert.equal(e.entities.get(projects).value.nodes.find(n=>n.id==='work:W2').label,'Only linked',
+            'the cached layer is not rewritten');
+    }
+    {
+        /* A pending Author draws on the Works of the graph itself: a Work that only a Project brings adds no Person. */
+        const withWork=copy(layer);
+        withWork.nodes.push({id:'work:W2',record_id:'W2',type:'work',label:'Only linked',route:'#/works/W2'});
+        withWork.edges.push({id:'project_link:project:RP-1>work:W2',type:'project_link',source:'project:RP-1',
+            target:'work:W2',roles:['related'],count:1});
+        withWork.meta={node_count:4,edge_count:3};
+        const e=environment();e.setLayer(async()=>({ok:true,status:200,json:async()=>withWork}));
+        const seen=[];
+        e.ctx.prksEffectiveResearchGraphRoles=value=>{
+            seen.push(value.nodes.filter(n=>n.type==='work').map(n=>n.id).sort().join());
+            return value.nodes.some(n=>n.id==='work:W2')?{...value,nodes:value.nodes.concat([
+                {id:'person:P-9',record_id:'P-9',type:'person',label:'Pending author',route:'#/people/P-9'}])}:value;
+        };
+        const got=await e.ctx.prksOfflineResearchGraphFetch(false);
+        same(seen,[snapshot.nodes.filter(n=>n.type==='work').map(n=>n.id).sort().join()],
+            'the role overlay reads the graph before the layer joins');
+        same(got.snapshot.nodes.filter(n=>n.id==='person:P-9'),[]);
+        const off={concepts:true,positions:true,arguments:true,works:true,people:true,projects:false,
+            hierarchy:true,responds:true,sources:true,mentions:true};
+        const base=await (()=>{const b=environment();return b.ctx.prksOfflineResearchGraphFetch(false);})();
+        same(e.ctx.visibleGraph(got.snapshot,off).nodes.map(n=>n.id).sort(),
+            e.ctx.visibleGraph(base.snapshot,off).nodes.map(n=>n.id).sort(),
+            'with Projects off the graph is the graph without the layer');
+    }
+    {
+        /* The banner tells of a cached part: the graph is as old as its oldest read. */
+        const e=environment();e.setLayer(async()=>({ok:true,status:200,json:async()=>copy(layer)}));
+        const fresh=await e.ctx.prksOfflineResearchGraphFetch(false);
+        assert.equal(fresh.source,'server');
+        e.setLayer(async()=>{throw new Error('offline');});
+        const mixed=await e.ctx.prksOfflineResearchGraphFetch(false);
+        same([mixed.source,mixed.cachedAt,mixed.snapshot.meta.projects_included],['cache',1000,true],
+            'a cached layer under a fresh graph is cached data');
+        e.setRequest(async()=>{throw new Error('offline');});
+        for(const [graphAge,layerAge] of [[700,500],[300,900]]){
+            e.entities.set(core,{value:copy(snapshot),cachedAt:graphAge});
+            e.entities.set(projects,{value:copy(layer),cachedAt:layerAge});
+            const both=await e.ctx.prksOfflineResearchGraphFetch(false);
+            same([both.source,both.cachedAt],['cache',Math.min(graphAge,layerAge)],'two cached parts take the older age');
+        }
+        e.ctx.prksOfflineNoteRequestSuccess&&e.ctx.prksOfflineNoteRequestSuccess();
+        e.setRequest(async()=>({ok:true,status:200,json:async()=>copy(snapshot)}));
+        e.setLayer(async()=>({ok:true,status:200,json:async()=>({nodes:[]})}));
+        const alone=await e.ctx.prksOfflineResearchGraphFetch(false);
+        same([alone.source,alone.snapshot.meta.projects_included],['server',false],
+            'a layer that is not used leaves the graph its own source');
+    }
+    {
+        /* A linked Work's document type is drawn on its node: its change drops the layer, not the Projects. */
+        const e=environment();e.setLayer(async()=>({ok:true,status:200,json:async()=>copy(layer)}));
+        vm.runInContext(read('frontend/js/project-state.js'),e.ctx);
+        await e.ctx.prksOfflineResearchGraphFetch(false);
+        e.entities.set('project',{value:{id:'RP-1'},cachedAt:1});
+        const op=field=>({op_id:'op-'+field,operation:'SET_WORK_METADATA_FIELD',entity_type:'work',entity_id:'W',
+            payload:{field,value:'book'}});
+        assert.equal(e.ctx.prksChangesProjectGraphTargets(op('doc_type')),true);
+        assert.equal(e.ctx.prksChangesProjectGraphTargets(op('title')),false);
+        assert.equal(e.ctx.prksChangesProjectGraphTargets(op('year')),false);
+        const answer=field=>({work_id:'W',field,value:'book',server_revision:2,changed:true});
+        await Promise.resolve(e.ctx.prksOfflineReconcileWorkField(answer('year'),op('year'))).catch(()=>false);await tick();
+        assert(e.entities.has(projects),'another Work field keeps the layer');
+        await Promise.resolve(e.ctx.prksOfflineReconcileWorkField(answer('doc_type'),op('doc_type'))).catch(()=>false);await tick();
+        assert(!e.entities.has(projects),'a document type change drops the layer');
+        assert(e.entities.has('project'),'and keeps the cached Projects');
+    }
+    {
+        /* A layer the page cannot read, or a refusal, leaves the graph without Projects. */
+        for(const answer of [{ok:true,status:200,json:async()=>({nodes:[]})},{ok:false,status:413,json:async()=>({code:'graph_too_large'})}]){
+            const e=environment();e.setLayer(async()=>answer);
+            const got=await e.ctx.prksOfflineResearchGraphFetch(false);
+            same([got.source,got.snapshot.meta.projects_included],['server',false]);
+            assert(!e.entities.has(projects));
+        }
+    }
     console.log('Research Graph offline validators, helpers, isolation and stale reads passed');
 }
 run().catch(err=>{console.error(err);process.exitCode=1;});

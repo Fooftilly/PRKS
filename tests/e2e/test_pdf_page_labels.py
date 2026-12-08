@@ -193,9 +193,9 @@ class PdfPageLabelTests(unittest.TestCase):
         self._wait_box(viewer, "2", "5")
         box.click()
         page.wait_for_function("(el) => document.activeElement === el", arg=box.element_handle())
-        page.unroute("**/api/works/*/page-labels", hold)
         for route in held:
             route.continue_()
+        page.unroute("**/api/works/*/page-labels", hold)
         # The labels are here: 2 is now the label of PDF page 4.
         page.wait_for_function(
             "(root) => root.querySelector('%s').textContent === 'PDF 2 / 5'" % _POSITION,

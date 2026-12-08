@@ -1,13 +1,9 @@
 /**
- * Typed client for the connection-required Research Projects family (#315).
- * Transport types come from docs/api/openapi.json; runtime parsers still
- * check each answer. This module does not own query caching.
- *
- * Creates are keyed requests: the caller passes one request key per user
- * action, so a resend of the same action never creates twice.
+ * Typed reads of the Research Projects family (#315). Transport types come
+ * from docs/api/openapi.json; runtime parsers still check each answer. This
+ * module does not own query caching. Writes go through the durable queue.
  */
 import { PrksApiError, prksApiRequest } from './http'
-import { PRKS_REQUEST_KEY_HEADER } from './request-id'
 import type {
   LinkTarget,
   ProjectDetail,
@@ -30,9 +26,6 @@ export type QuestionKind = (typeof QUESTION_KINDS)[number]
 export type QuestionState = (typeof QUESTION_STATES)[number]
 export type LinkRole = (typeof LINK_ROLES)[number]
 export type LinkTargetType = (typeof LINK_TARGET_TYPES)[number]
-
-/** The refusal code of an edit whose `base_revision` is no longer current. */
-export const PROJECT_REVISION_CONFLICT = 'revision_conflict'
 
 export interface ProjectFields {
   title?: string
@@ -184,7 +177,7 @@ export function parseProjectDetail(payload: unknown): ProjectDetail {
   }
 }
 
-function parseReference(payload: unknown): ProjectReference {
+export function parseProjectReference(payload: unknown): ProjectReference {
   const r = record(payload)
   return {
     link_id: text(r.link_id),
@@ -200,14 +193,6 @@ function parseReference(payload: unknown): ProjectReference {
 
 function projectPath(projectId: string, rest = ''): string {
   return `/api/projects/${encodeURIComponent(projectId)}${rest}`
-}
-
-function json(body: unknown): string {
-  return JSON.stringify(body)
-}
-
-function keyed(requestKey: string): Record<string, string> {
-  return { [PRKS_REQUEST_KEY_HEADER]: requestKey }
 }
 
 export async function listProjects(signal?: AbortSignal): Promise<ProjectSummary[]> {
@@ -233,101 +218,5 @@ export async function listProjectReferences(
     signal,
     query: { type: targetType, id: targetId },
   })
-  return list(payload, parseReference)
-}
-
-export async function createProject(fields: ProjectFields & { title: string }, requestKey: string): Promise<ProjectDetail> {
-  const payload = await prksApiRequest('/api/projects', {
-    method: 'POST', body: json(fields), headers: keyed(requestKey),
-  })
-  return parseProjectDetail(payload)
-}
-
-/** Rejects with a 409 {@link PROJECT_REVISION_CONFLICT} when the Project changed since `baseRevision`. */
-export async function updateProject(projectId: string, fields: ProjectFields, baseRevision: number): Promise<ProjectDetail> {
-  const payload = await prksApiRequest(projectPath(projectId), {
-    method: 'PATCH', body: json({ base_revision: baseRevision, ...fields }),
-  })
-  return parseProjectDetail(payload)
-}
-
-export async function deleteProject(projectId: string): Promise<void> {
-  const r = record(await prksApiRequest(projectPath(projectId), { method: 'DELETE' }))
-  if (r.status !== 'deleted') throw invalid()
-}
-
-export async function createQuestion(
-  projectId: string,
-  fields: QuestionFields & { statement: string },
-  requestKey: string,
-): Promise<ProjectQuestion> {
-  const payload = await prksApiRequest(projectPath(projectId, '/questions'), {
-    method: 'POST', body: json(fields), headers: keyed(requestKey),
-  })
-  return parseQuestion(payload)
-}
-
-export async function updateQuestion(
-  projectId: string,
-  questionId: string,
-  fields: QuestionFields,
-  baseRevision: number,
-): Promise<ProjectDetail> {
-  const payload = await prksApiRequest(projectPath(projectId, `/questions/${encodeURIComponent(questionId)}`), {
-    method: 'PATCH', body: json({ base_revision: baseRevision, ...fields }),
-  })
-  return parseProjectDetail(payload)
-}
-
-/**
- * Orders the questions under `list.parentId` (null: the top level), only those of `list.kind` when given.
- * `baseQuestionIds` is that list as the page showed it; the server refuses `order_changed` when it changed since.
- */
-export async function reorderQuestions(
-  projectId: string,
-  list: { parentId: string | null; kind: QuestionKind | null },
-  questionIds: readonly string[],
-  baseQuestionIds: readonly string[],
-): Promise<ProjectDetail> {
-  const payload = await prksApiRequest(projectPath(projectId, '/questions/order'), {
-    method: 'PUT',
-    body: json({
-      parent_question_id: list.parentId,
-      kind: list.kind,
-      question_ids: questionIds,
-      base_question_ids: baseQuestionIds,
-    }),
-  })
-  return parseProjectDetail(payload)
-}
-
-export async function deleteQuestion(projectId: string, questionId: string): Promise<ProjectDetail> {
-  const payload = await prksApiRequest(projectPath(projectId, `/questions/${encodeURIComponent(questionId)}`), {
-    method: 'DELETE',
-  })
-  return parseProjectDetail(payload)
-}
-
-export async function addLink(projectId: string, input: LinkInput): Promise<ProjectDetail> {
-  const payload = await prksApiRequest(projectPath(projectId, '/links'), { method: 'POST', body: json(input) })
-  return parseProjectDetail(payload)
-}
-
-export async function updateLink(
-  projectId: string,
-  linkId: string,
-  fields: LinkFields,
-  baseRevision: number,
-): Promise<ProjectDetail> {
-  const payload = await prksApiRequest(projectPath(projectId, `/links/${encodeURIComponent(linkId)}`), {
-    method: 'PATCH', body: json({ base_revision: baseRevision, ...fields }),
-  })
-  return parseProjectDetail(payload)
-}
-
-export async function deleteLink(projectId: string, linkId: string): Promise<ProjectDetail> {
-  const payload = await prksApiRequest(projectPath(projectId, `/links/${encodeURIComponent(linkId)}`), {
-    method: 'DELETE',
-  })
-  return parseProjectDetail(payload)
+  return list(payload, parseProjectReference)
 }

@@ -161,7 +161,7 @@ class FrontendSavedViewsTests(unittest.TestCase):
         for name in ("window.createSavedView", "window.updateSavedView", "window.deleteSavedView"):
             self.assertNotIn(name, src)
         palette = _read(_PALETTE)
-        self.assertIn("root.prksSavedViewRecords", palette)
+        self.assertIn("records: 'prksSavedViewRecords'", palette)
         self.assertNotIn("fetchSavedViews", palette)
         index = _read(_SV_INDEX)
         self.assertIn("saved-views-page", index)

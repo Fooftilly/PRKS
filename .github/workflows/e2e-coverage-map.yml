@@ -80,6 +80,27 @@ jobs:
           fi
           echo "PRKS_E2E_VUE_SOURCE_MAP=$out/prks-vue.js.map" >> "$GITHUB_ENV"
 
+      - name: Build source maps of the committed classic scripts
+        # Classic scripts built from frontend-app/src; the check refuses a map
+        # of any script that differs from the committed one.
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/prks-classic-source-maps"
+          mkdir -p "$out"
+          for script in frontend-app/scripts/build-*.mjs; do
+            if grep -q buildClassicScript "$script"; then
+              (cd frontend-app && PRKS_CLASSIC_SOURCE_MAP_DIR="$out" node "scripts/$(basename "$script")")
+            fi
+          done
+          for built in "$out"/*.js; do
+            if ! cmp -s "$built" "frontend/js/$(basename "$built")"; then
+              echo "::error::The rebuilt $(basename "$built") differs from frontend/js; rebuild it with npm run build."
+              exit 1
+            fi
+          done
+          echo "PRKS_E2E_CLASSIC_SOURCE_MAPS=$out" >> "$GITHUB_ENV"
+
       - name: Cache Playwright Chromium
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

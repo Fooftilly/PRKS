@@ -277,9 +277,9 @@ class ModalLifecycleTests(unittest.TestCase):
             self.assertEqual(page.locator("#folder-title").input_value(), "Early Work Folder")
             self.assertTrue(page.evaluate("() => !!window.__prksPendingWorkFolderAttach"))
         finally:
-            page.unroute("**/api/folders*", hold_catalogue)
             for route in held:
                 route.fallback()
+            page.unroute("**/api/folders*", hold_catalogue)
         page.keyboard.press("Escape")
         page.locator("#folder-modal").wait_for(state="hidden")
 

@@ -140,6 +140,23 @@ class World:
         self.acked(data)
         return data["entity_id"]
 
+    # -- Research Projects -------------------------------------------------------
+
+    def project(self) -> str:
+        project_id = generate("RP")
+        self.acked(self.op("CREATE_PROJECT", project_id, project_payload()))
+        return project_id
+
+    def question(self, project_id: Optional[str] = None, parent_id: Optional[str] = None) -> tuple[str, str]:
+        project_id, question_id = project_id or self.project(), generate("RQ")
+        self.acked(self.op("CREATE_PROJECT_QUESTION", question_id, question_payload(project_id, parent_id)))
+        return project_id, question_id
+
+    def link(self) -> tuple[str, str]:
+        project_id, link_id = self.project(), generate("RL")
+        self.acked(self.op("CREATE_PROJECT_LINK", link_id, link_payload(project_id, self.work())))
+        return project_id, link_id
+
     # -- Organization ------------------------------------------------------------
 
     def tag(self) -> str:
@@ -681,6 +698,108 @@ def _delete_argument_in_use(w: World) -> Envelope:
     return w.op("DELETE_ARGUMENT", argument_id, {})
 
 
+def project_payload() -> dict[str, Any]:
+    return {"title": unique("Project"), "purpose": "", "description": "", "scope": "", "state": "active"}
+
+
+def question_payload(project_id: str, parent_id: Optional[str] = None) -> dict[str, Any]:
+    return {"project_id": project_id, "statement": unique("Question"), "notes": "", "state": "open",
+            "resolution": "", "kind": "question", "parent_question_id": parent_id}
+
+
+def link_payload(project_id: str, work_id: str, question_id: Optional[str] = None) -> dict[str, Any]:
+    return {"project_id": project_id, "question_id": question_id, "role": "related",
+            "target": {"type": "work", "id": work_id}, "locator": "", "note": ""}
+
+
+def _aggregate(operation: str, entity: Callable[[World], tuple[Optional[str], str]],
+               field: str) -> tuple[Builder, Builder, Builder]:
+    """A change on the base read, the stored value again on a stale base, another value on a stale base."""
+    def build(kind: str) -> Builder:
+        def builder(w: World) -> Envelope:
+            project_id, entity_id = entity(w)
+
+            def op(value: str, base: int) -> Envelope:
+                payload: dict[str, Any] = {"fields": {field: value}}
+                if project_id is not None:
+                    payload["project_id"] = project_id
+                return w.op(operation, entity_id, payload, base)
+
+            if kind == "change":
+                return op("Mine", 0)
+            w.acked(op("First", 0))
+            return op("First" if kind == "same" else "Late", 0)
+
+        return builder
+
+    return build("change"), build("same"), build("stale")
+
+
+def _project_fields() -> tuple[Builder, Builder, Builder]:
+    return _aggregate("SET_PROJECT_FIELDS", lambda w: (None, w.project()), "purpose")
+
+
+def _question_fields() -> tuple[Builder, Builder, Builder]:
+    return _aggregate("SET_PROJECT_QUESTION_FIELDS", World.question, "notes")
+
+
+def _link_fields() -> tuple[Builder, Builder, Builder]:
+    return _aggregate("SET_PROJECT_LINK_FIELDS", World.link, "note")
+
+
+def _create_question(again: bool = False, missing: bool = False) -> Builder:
+    def build(w: World) -> Envelope:
+        data = w.op("CREATE_PROJECT_QUESTION", generate("RQ"),
+                    question_payload(generate("RP") if missing else w.project()))
+        if again:
+            w.acked(data)
+            return dict(data, op_id=str(uuid.uuid4()))
+        return data
+
+    return build
+
+
+def _move_question(kind: str) -> Builder:
+    def build(w: World) -> Envelope:
+        project_id, first = w.question()
+        _, second = w.question(project_id)
+        _, child = w.question(project_id, first)
+        after = {"first": None, "same": first, "elsewhere": child}[kind]
+        return w.op("MOVE_PROJECT_QUESTION", second, {"project_id": project_id, "after_question_id": after,
+                                                      "kind": None})
+
+    return build
+
+
+def _delete_question(missing: bool = False) -> Builder:
+    def build(w: World) -> Envelope:
+        project_id, question_id = w.question()
+        return w.op("DELETE_PROJECT_QUESTION", generate("RQ") if missing else question_id,
+                    {"project_id": project_id})
+
+    return build
+
+
+def _add_link(again: bool = False, missing: bool = False) -> Builder:
+    def build(w: World) -> Envelope:
+        data = w.op("CREATE_PROJECT_LINK", generate("RL"),
+                    link_payload(w.project(), generate("W") if missing else w.work()))
+        if again:
+            w.acked(data)
+            return dict(data, op_id=str(uuid.uuid4()))
+        return data
+
+    return build
+
+
+def _remove_link(missing: bool = False) -> Builder:
+    def build(w: World) -> Envelope:
+        project_id, link_id = w.link()
+        return w.op("DELETE_PROJECT_LINK", generate("RL") if missing else link_id, {"project_id": project_id})
+
+    return build
+
+
 def _create_argument(w: World) -> Envelope:
     return w.argument_op(sources=[source(w.work())], targets=[position_target(w.position())])
 
@@ -860,6 +979,23 @@ CASES: tuple[Case, ...] = (
          _delete_argument_in_use,
          _tables("arguments", "argument_sources", "argument_target_positions", "argument_target_arguments"),
          frozenset({"argument-field", "argument-sources", "argument-targets"})),
+    Case("CREATE_PROJECT", _create("CREATE_PROJECT", "RP", project_payload),
+         _create_again("CREATE_PROJECT", "RP", project_payload), None, _tables("research_projects")),
+    Case("SET_PROJECT_FIELDS", *_project_fields(), _tables("research_projects")),
+    Case("DELETE_PROJECT", _delete("DELETE_PROJECT", World.project), _delete_missing("DELETE_PROJECT", "RP"), None,
+         _tables("research_projects", "research_questions", "research_project_links")),
+    Case("CREATE_PROJECT_QUESTION", _create_question(), _create_question(again=True),
+         _create_question(missing=True), _tables("research_questions")),
+    Case("SET_PROJECT_QUESTION_FIELDS", *_question_fields(), _tables("research_questions")),
+    Case("MOVE_PROJECT_QUESTION", _move_question("first"), _move_question("same"), _move_question("elsewhere"),
+         _tables("research_questions")),
+    Case("DELETE_PROJECT_QUESTION", _delete_question(), _delete_question(missing=True), None,
+         _tables("research_questions", "research_project_links")),
+    Case("CREATE_PROJECT_LINK", _add_link(), _add_link(again=True), _add_link(missing=True),
+         _tables("research_project_links")),
+    Case("SET_PROJECT_LINK_FIELDS", *_link_fields(), _tables("research_project_links")),
+    Case("DELETE_PROJECT_LINK", _remove_link(), _remove_link(missing=True), None,
+         _tables("research_project_links")),
 )
 
 BY_OPERATION = {case.operation: case for case in CASES}
@@ -914,4 +1050,10 @@ REFUSALS: dict[str, tuple[int, str]] = {
     "SET_ARGUMENT_SOURCES": (404, "WORK_NOT_FOUND"),
     "SET_ARGUMENT_TARGETS": (404, "POSITION_NOT_FOUND"),
     "DELETE_ARGUMENT": (409, "ARGUMENT_IN_USE"),
+    "SET_PROJECT_FIELDS": (409, "REVISION_CONFLICT"),
+    "CREATE_PROJECT_QUESTION": (404, "PROJECT_NOT_FOUND"),
+    "SET_PROJECT_QUESTION_FIELDS": (409, "REVISION_CONFLICT"),
+    "MOVE_PROJECT_QUESTION": (409, "ORDER_CHANGED"),
+    "CREATE_PROJECT_LINK": (404, "TARGET_NOT_FOUND"),
+    "SET_PROJECT_LINK_FIELDS": (409, "REVISION_CONFLICT"),
 }

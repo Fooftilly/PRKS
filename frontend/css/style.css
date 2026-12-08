@@ -7283,6 +7283,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .prks-settings-workspace {
     display: flex;
     flex: 1 1 auto;
+    min-width: 0;
     min-height: 0;
 }
 .prks-settings-nav {
@@ -7372,6 +7373,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     }
     .prks-settings-nav__item {
         flex: 0 0 auto;
+        width: auto;
     }
     .prks-settings-content {
         padding: var(--space-lg);
@@ -11617,6 +11619,10 @@ a.prks-project-link__title:focus-visible {
     color: var(--status-paused-border);
 }
 
+.research-graph__legend-icon--project {
+    color: var(--text-primary);
+}
+
 .research-graph__swatch,
 .research-graph__line {
     width: 14px;
@@ -11690,6 +11696,11 @@ a.prks-project-link__title:focus-visible {
 
 .research-graph__line--author {
     border-style: dashed;
+}
+
+.research-graph__line--project {
+    border-style: dashed;
+    border-color: var(--text-primary);
 }
 
 .research-graph__stage {

@@ -1387,6 +1387,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/graph": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The Research Projects layer of the Research Graph */
+        get: operations["getProjectGraphLayer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/references": {
         parameters: {
             query?: never;
@@ -6176,6 +6193,90 @@ export interface components {
             /** Updated At */
             updated_at: string;
         };
+        ProjectGraphEdge: {
+            /**
+             * Count
+             * @description The number of those links.
+             */
+            count: number;
+            /**
+             * Id
+             * @description ``project_link:<source>><target>``.
+             */
+            id: string;
+            /**
+             * Roles
+             * @description The distinct roles of the Project's links to the record.
+             */
+            roles: ("related" | "supports" | "contrary" | "answer")[];
+            /**
+             * Source
+             * @description The Project's node.
+             */
+            source: string;
+            /**
+             * Target
+             * @description The linked record's node.
+             */
+            target: string;
+            /**
+             * Type
+             * @constant
+             */
+            type: "project_link";
+        };
+        /** @description ``GET /api/projects/graph``: every Project, the records its links name, and one edge per pair. */
+        ProjectGraphLayer: {
+            /** Edges */
+            edges: components["schemas"]["ProjectGraphEdge"][];
+            meta: components["schemas"]["ProjectGraphMeta"];
+            /** Nodes */
+            nodes: components["schemas"]["ProjectGraphNode"][];
+        };
+        ProjectGraphMeta: {
+            /** Edge Count */
+            edge_count: number;
+            /** Node Count */
+            node_count: number;
+        };
+        ProjectGraphNode: {
+            /**
+             * Doc Type
+             * @description A Work's document type, when it has one.
+             */
+            doc_type?: string;
+            /**
+             * Id
+             * @description ``<type>:<record id>``.
+             */
+            id: string;
+            /**
+             * Kind
+             * @description An Argument's kind.
+             * @enum {string}
+             */
+            kind?: "argument" | "stance";
+            /** Label */
+            label: string;
+            /** Record Id */
+            record_id: string;
+            /**
+             * Route
+             * @description The record's app route, ``#/<plural>/<id>``.
+             */
+            route: string;
+            /**
+             * State
+             * @description A Project's state.
+             * @enum {string}
+             */
+            state?: "active" | "paused" | "completed" | "archived";
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "project" | "work" | "person" | "concept" | "position" | "argument";
+        };
         /** @description A Project's reference to one record; ``question_id`` null is a Project-level association. */
         ProjectLink: {
             /** Created At */
@@ -8418,6 +8519,10 @@ export type ProcessingItemUploaded = components['schemas']['ProcessingItemUpload
 export type ProjectCreateRequest = components['schemas']['ProjectCreateRequest'];
 export type ProjectDeleted = components['schemas']['ProjectDeleted'];
 export type ProjectDetail = components['schemas']['ProjectDetail'];
+export type ProjectGraphEdge = components['schemas']['ProjectGraphEdge'];
+export type ProjectGraphLayer = components['schemas']['ProjectGraphLayer'];
+export type ProjectGraphMeta = components['schemas']['ProjectGraphMeta'];
+export type ProjectGraphNode = components['schemas']['ProjectGraphNode'];
 export type ProjectLink = components['schemas']['ProjectLink'];
 export type ProjectQuestion = components['schemas']['ProjectQuestion'];
 export type ProjectReference = components['schemas']['ProjectReference'];
@@ -13440,6 +13545,38 @@ export interface operations {
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    getProjectGraphLayer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every Project, the records its links name, and one edge per pair. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectGraphLayer"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Past the node or edge bound (graph_too_large), with the counts. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GraphTooLarge"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
         };
     };
     listProjectReferences: {
