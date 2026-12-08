@@ -52,7 +52,7 @@ How:
 - Freshness lists the open pull requests with each head's last verdict in one GraphQL query, reads master's tip once per run, and lists and reads pull request files with git (GitHub serves every pull request head by SHA, fork heads included). The API stays the fallback when git cannot answer or the query answer is incomplete.
 - The resume lists every workflow's runs of a head in one request, reads the threads before any job list, and the sweep starts from one list of failed runs instead of a run list per open pull request.
 - The bot comment job classifies a new comment from its event first; only a possible match reads the live comment. An edit has its own event.
-- Master CI reads its waiting runs from one run list per poll, and does not poll a spent quota before it resets.
+- Master CI reads its waiting runs from one run list per poll, and does not poll a spent quota before it resets. It waits at most 15 minutes in total for resets. A later reset stops the night as failed: the runs go on, and the next night reads them.
 - The SonarCloud coverage source polls every 60 seconds instead of 30 and reads a finished run's artifacts once.
 - Dependency Review skips its scan when no dependency changed (see below).
 
@@ -114,10 +114,16 @@ Generate a second private key on the App page, replace `PRKS_CI_APP_PRIVATE_KEY`
 
 Before the scan:
 
-- "Decide whether dependencies changed" compares the merge with master in git. The scan runs when a dependency manifest or the Dockerfile changed, or when a workflow or local action changed a `uses:` reference. A workflow edit that keeps every reference changes nothing the dependency graph tracks, so the scan is skipped and the summary says so. Any doubt runs the scan.
+- "Decide whether dependencies changed" compares the merge with master in git. The scan runs when a dependency manifest or the Dockerfile changed, or when a workflow or local action changed a `uses` value anywhere in its parsed YAML. A workflow edit that keeps every value changes nothing the dependency graph tracks, so the scan is skipped and the summary says so. Any doubt runs the scan: a file that does not parse, or a runner without PyYAML.
 - "Check the API quota for the scan" reads `GET /rate_limit`. With fewer than 20 core requests left, the scan does not start.
 
-When the scan did not complete, "Name why the scan did not complete" reads the quota again. A spent quota fails the step "Retry after the API quota resets"; any other cause fails "Dependency review could not complete".
+When the scan did not complete, "Name why the scan did not complete" names the cause:
+
+- The quota check stopped the scan. Its own answer is kept: a quota read later may have renewed.
+- The scan failed and the quota is spent now.
+- The scan failed on its first attempt with quota left. A secondary rate limit leaves no trace in the core quota, and the step outcome carries no error text, so the first failure gets one re-run.
+
+These fail the step "Retry after the API quota resets", which the resume sweep re-runs. A failure on a later attempt with quota left fails "Dependency review could not complete".
 
 Recovery: the review-aware CI resume re-runs a job that failed only at the quota step, once the job token has at least 100 core requests left, under the same attempt and age limits as deferred runs. Its run summary shows such runs as `waiting` until then. The resume runs while `PRKS_REVIEW_AWARE_CI` is `observe` or `enforce`. Any time, "Re-run failed jobs" on the run page works too.
 

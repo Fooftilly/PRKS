@@ -1586,7 +1586,8 @@ class WorkflowTests(unittest.TestCase):
                     )
 
     def test_reruns_never_cancel_a_newer_head(self):
-        for name, flow in self.flows.items():
+        resumed = {Path(path).name: _load(ROOT / path) for path in rg.RESUMABLE_WORKFLOWS}
+        for name, flow in resumed.items():
             with self.subTest(workflow=name):
                 group = flow["concurrency"]["group"]
                 self.assertTrue(

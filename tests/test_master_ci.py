@@ -105,10 +105,31 @@ class PollTests(unittest.TestCase):
 
         gh.request = request  # type: ignore[method-assign]
         slept: list[float] = []
-        with mock.patch.object(master_ci.time, "time", return_value=3_999_999_000.0):
+        with mock.patch.object(master_ci.time, "time", return_value=3_999_999_700.0):
             passed, _ = master_ci.run_workflow(gh, "e2e-gate.yml", sleep=slept.append)
         self.assertTrue(passed)
-        self.assertEqual(slept[:2], [master_ci.POLL_SECONDS, 1000.0])
+        self.assertEqual(slept[:2], [master_ci.POLL_SECONDS, 300.0])
+
+    def test_a_far_reset_stops_the_night_without_a_pass(self):
+        from scripts.ci.github_api import RateLimited
+
+        gh = FakeActions([_run(1, OLD)])
+        original = gh.request
+
+        def request(method, path, body=None):
+            if path.startswith("actions/runs/"):
+                raise RateLimited(403, "GET", path, kind="primary-rate-limit", retry_at=4_000_003_000.0)
+            return original(method, path, body)
+
+        gh.request = request  # type: ignore[method-assign]
+        slept: list[float] = []
+        with mock.patch.object(master_ci.time, "time", return_value=4_000_000_000.0), \
+                mock.patch.object(master_ci, "annotate") as annotate:
+            passed, messages = master_ci.run_workflow(gh, "e2e-gate.yml", sleep=slept.append)
+        self.assertFalse(passed)
+        self.assertEqual(slept, [master_ci.POLL_SECONDS])
+        self.assertIn("not read to its end, because the API quota resets at", messages)
+        annotate.assert_called()
 
 
 class DecideTests(unittest.TestCase):

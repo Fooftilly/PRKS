@@ -100,6 +100,9 @@ WEEKLY = (
     "visual-regression-pilot.yml",
 )
 POLL_SECONDS = 60
+# The most a night waits, in total, for spent API quotas to reset. A longer
+# reset stops the night: its runs go on, and the next night reads them.
+QUOTA_WAIT_SECONDS = 15 * 60
 # How long a dispatched run may take to appear in the run list.
 APPEAR_SECONDS = 300
 # Before any run has passed, diff_base() reads the whole history for the
@@ -420,9 +423,29 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
             launch(workflow)
     release_held()
     blocked_until = 0.0
+    quota_waited = 0.0
     while held or len(finished) < len(pending):
         # A spent quota is not polled again before it resets.
-        sleep(max(POLL_SECONDS, blocked_until - time.time()))
+        blocked = max(0.0, blocked_until - time.time())
+        if blocked > POLL_SECONDS:
+            if quota_waited + blocked > QUOTA_WAIT_SECONDS:
+                passed = False
+                reset = time.strftime("%H:%M UTC", time.gmtime(blocked_until))
+                for workflow, run in pending.items():
+                    if workflow not in finished:
+                        finished[workflow] = (f"{workflow}: run {run.get('id')} not read to its end, because the "
+                                              f"API quota resets at {reset}; the next night reads it "
+                                              f"{run.get('html_url')}")
+                        annotate(finished[workflow])
+                for workflow in held:
+                    message = (f"{workflow}: not started, because the API quota resets at {reset}, "
+                               f"before {AFTER[workflow]} could be read to its end")
+                    annotate(message)
+                    messages.append(message)
+                held.clear()
+                break
+            quota_waited += blocked
+        sleep(max(POLL_SECONDS, blocked))
         waiting = {workflow: run for workflow, run in pending.items() if workflow not in finished}
         listed = poll_runs(client, list(waiting.values()))
         for workflow, run in waiting.items():

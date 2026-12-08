@@ -9,7 +9,9 @@ import random
 import unittest
 import urllib.error
 import urllib.request
+import urllib.response
 from typing import Any
+from unittest import mock
 
 from scripts.ci import github_api as api
 
@@ -215,6 +217,22 @@ class TransportTests(unittest.TestCase):
         answer = _transport(Server(redirect), Clock()).call("GET", "repos/o/r/actions/artifacts/1/zip",
                                                              redirect=False)
         self.assertEqual(answer.status, 302)
+
+    def test_the_standard_openers_get_the_body_and_the_timeout_unchanged(self):
+        sent: list[tuple[str, Any, float | None]] = []
+
+        def https_open(handler: Any, request: urllib.request.Request) -> Any:
+            sent.append((request.get_method(), request.data, request.timeout))
+            response: Any = urllib.response.addinfourl(io.BytesIO(b"{}"), _headers(), request.full_url, 200)
+            response.msg = "OK"
+            return response
+
+        transport = api.Transport("t", sleep=lambda _: None)
+        with mock.patch.object(urllib.request.HTTPSHandler, "https_open", https_open):
+            transport.call("GET", "repos/o/r/pulls")
+            transport.call("POST", "repos/o/r/issues", {"title": "x"})
+            transport.call("GET", "repos/o/r/actions/artifacts/1/zip", redirect=False)
+        self.assertEqual(sent, [("GET", None, 30), ("POST", b'{"title": "x"}', 30), ("GET", None, 30)])
 
     def test_only_https_is_accepted(self):
         with self.assertRaises(api.ApiError):

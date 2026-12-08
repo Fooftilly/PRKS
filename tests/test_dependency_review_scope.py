@@ -5,10 +5,12 @@ from __future__ import annotations
 import io
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import yaml
 
@@ -50,7 +52,29 @@ class NeedsScanTests(unittest.TestCase):
                 self.assertTrue(self.check({".github/actions/x/action.yml": (before, after)})[0])
 
     def test_reference_quoting_and_comments_do_not_matter(self):
-        self.assertEqual(scope.uses("  - uses: \"a/b@1\" # v1\n    uses: c/d@2\n"), ["a/b@1", "c/d@2"])
+        self.assertEqual(scope.uses("- uses: \"a/b@1\" # v1\n- uses: c/d@2\n"), ["a/b@1", "c/d@2"])
+
+    def test_every_yaml_spelling_of_uses_is_read(self):
+        spellings = (
+            "jobs:\n  a:\n    steps:\n      - \"uses\": a/b@{v}\n",
+            "jobs:\n  a:\n    steps:\n      - 'uses': a/b@{v}\n",
+            "jobs: {{a: {{steps: [{{uses: a/b@{v}}}]}}}}\n",
+            "jobs:\n  a:\n    uses: ./.github/workflows/x.yml@{v}\n",
+        )
+        for text in spellings:
+            with self.subTest(text=text):
+                self.assertTrue(self.check({".github/workflows/ci.yml": (text.format(v=1), text.format(v=2))})[0])
+                self.assertFalse(self.check({".github/workflows/ci.yml": (text.format(v=1), text.format(v=1))})[0])
+
+    def test_a_workflow_that_does_not_parse_scans(self):
+        scan, reason = self.check({".github/workflows/ci.yml": ("jobs: [", "jobs: [")})
+        self.assertTrue(scan)
+        self.assertIn("does not parse", reason)
+
+    def test_without_a_yaml_parser_a_changed_workflow_scans(self):
+        with mock.patch.dict(sys.modules, {"yaml": None}):
+            scan, reason = self.check({".github/workflows/ci.yml": ("a: 1\n", "a: 2\n")})
+        self.assertEqual((scan, reason), (True, ".github/workflows/ci.yml: no YAML parser, so the scan runs"))
 
 
 class ScopeGitTests(unittest.TestCase):
@@ -109,6 +133,39 @@ class QuotaTests(unittest.TestCase):
         self.assertTrue(scope.quota_state(lambda: scope.rate_limit("t", "https://api.github.com", broken))[0])
         with self.assertRaises(ValueError):
             scope.rate_limit("t", "http://api.example")
+
+
+class IncompleteTests(unittest.TestCase):
+    @staticmethod
+    def quota(remaining: int) -> Any:
+        return lambda: {"remaining": remaining, "limit": 1000, "reset": 1_800_000_000}
+
+    def test_the_quota_checks_stop_is_kept_even_after_the_quota_renews(self):
+        def renewed() -> dict[str, Any]:
+            raise AssertionError("a stopped scan needs no second quota read")
+
+        self.assertEqual(scope.incomplete(True, 1, renewed)[0], "quota")
+        self.assertEqual(scope.incomplete(True, 3, renewed)[0], "quota")
+
+    def test_a_failed_scan_on_a_spent_quota_is_retried(self):
+        self.assertEqual(scope.incomplete(False, 2, self.quota(3))[0], "quota")
+
+    def test_a_failed_scan_with_quota_left_is_retried_once(self):
+        reason, text = scope.incomplete(False, 1, self.quota(900))
+        self.assertEqual(reason, "quota")
+        self.assertIn("secondary rate limit", text)
+        self.assertEqual(scope.incomplete(False, 2, self.quota(900))[0], "other")
+
+    def test_an_unreadable_quota_after_a_failed_retry_is_other(self):
+        def down() -> dict[str, Any]:
+            raise OSError("down")
+
+        self.assertEqual(scope.incomplete(False, 2, down)[0], "other")
+
+    def test_the_step_passes_the_quota_checks_answer(self):
+        flow = yaml.safe_load((ROOT / ".github/workflows/dependency-review.yml").read_text(encoding="utf-8"))
+        step = next(s for s in flow["jobs"]["dependency-review"]["steps"] if s.get("id") == "incomplete")
+        self.assertEqual(step["env"]["QUOTA_ENOUGH"], "${{ steps.quota.outputs.enough }}")
 
 
 class WorkflowTests(unittest.TestCase):

@@ -2,15 +2,18 @@
 
 ``scope`` compares the pull request merge with its first parent (master) in
 git, with no API request. The scan runs when a dependency manifest or the
-Dockerfile changed, or when a workflow or local action changed a ``uses:``
-reference. A workflow edit that keeps every reference changes no dependency
-that the dependency graph tracks, so it needs no scan. Any doubt runs it.
+Dockerfile changed, or when a workflow or local action changed a ``uses``
+value anywhere in its parsed YAML. A workflow edit that keeps every value
+changes no dependency that the dependency graph tracks, so it needs no scan.
+Any doubt runs it: a file that does not parse, or no YAML parser.
 
 ``quota`` reads ``GET /rate_limit`` (free for the primary limit) and says
 whether the job token has quota left for the scan.
 
-``incomplete`` names why the scan did not complete: ``quota`` when the token's
-quota is spent, so a later re-run can complete it, else ``other``.
+``incomplete`` names why the scan did not complete. ``quota`` means a later
+re-run can complete it: the quota check stopped the scan, the quota is spent
+now, or the scan failed on its first attempt with quota left (a secondary rate
+limit leaves no trace in the core quota). Any other failure is ``other``.
 
 Each writes its answer to ``GITHUB_OUTPUT`` and the job summary.
 """
@@ -35,7 +38,6 @@ MANIFESTS = re.compile(
     r"(^|/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|requirements[^/]*\.txt|pyproject\.toml"
     r"|poetry\.lock)$|^Dockerfile$"
 )
-USES = re.compile(r"""^\s*(?:-\s+)?uses:\s*(['"]?)([^'"\s#]+)\1""", re.MULTILINE)
 
 Git = Callable[..., str | None]
 
@@ -49,8 +51,34 @@ def _git(*args: str) -> str | None:
     return None if result.returncode else result.stdout
 
 
+class Unreadable(ValueError):
+    pass
+
+
 def uses(text: str | None) -> list[str]:
-    return sorted(match.group(2) for match in USES.finditer(text or ""))
+    """Every ``uses`` value in the parsed YAML. Raises Unreadable when that cannot be proved."""
+    if text is None:
+        return []
+    try:
+        import yaml
+    except ImportError as error:
+        raise Unreadable("no YAML parser") from error
+    try:
+        tree = yaml.safe_load(text)
+    except yaml.YAMLError as error:
+        raise Unreadable("the YAML does not parse") from error
+    found: list[str] = []
+    pending: list[Any] = [tree]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == "uses":
+                    found.append(str(value))
+                pending.append(value)
+        elif isinstance(node, list):
+            pending.extend(node)
+    return sorted(found)
 
 
 def needs_scan(changed: Iterable[str], before: Callable[[str], str | None],
@@ -63,7 +91,11 @@ def needs_scan(changed: Iterable[str], before: Callable[[str], str | None],
         if WORKFLOW_FILES.match(path):
             workflows.append(path)
     for path in workflows:
-        if uses(before(path)) != uses(after(path)):
+        try:
+            changed_uses = uses(before(path)) != uses(after(path))
+        except Unreadable as error:
+            return True, f"{path}: {error}, so the scan runs"
+        if changed_uses:
             return True, f"{path} changed a uses: reference"
     if workflows:
         return False, "workflow changes keep every uses: reference"
@@ -99,15 +131,39 @@ def rate_limit(token: str, api_url: str, opener: Callable[..., Any] = urllib.req
     return core
 
 
-def quota_state(read: Callable[[], dict[str, Any]]) -> tuple[bool, str]:
-    """(enough, text). An unreadable quota lets the scan try: the scan itself reports a failure."""
+def _read(read: Callable[[], dict[str, Any]]) -> tuple[dict[str, Any] | None, str]:
     try:
         core = read()
     except (OSError, ValueError, KeyError, TypeError) as error:
-        return True, f"the quota could not be read ({type(error).__name__}); the scan tries"
+        return None, f"the quota could not be read ({type(error).__name__})"
     reset = time.strftime("%H:%M UTC", time.gmtime(core["reset"]))
-    text = f"{core['remaining']} of {core['limit']} core requests left; the quota resets at {reset}"
+    return core, f"{core['remaining']} of {core['limit']} core requests left; the quota resets at {reset}"
+
+
+def quota_state(read: Callable[[], dict[str, Any]]) -> tuple[bool, str]:
+    """(enough, text). An unreadable quota lets the scan try: the scan itself reports a failure."""
+    core, text = _read(read)
+    if core is None:
+        return True, text + "; the scan tries"
     return core["remaining"] >= RESERVE, text
+
+
+def incomplete(stopped: bool, attempt: int, read: Callable[[], dict[str, Any]]) -> tuple[str, str]:
+    """(reason, text) for a scan that did not complete.
+
+    ``stopped`` is the quota check's own answer: a quota read later may have
+    renewed. A failed scan is read against the quota now; the first attempt
+    is retried even with quota left, because a secondary rate limit does not
+    show in the core quota and the step outcome carries no error text.
+    """
+    if stopped:
+        return "quota", "the quota check stopped the scan"
+    core, text = _read(read)
+    if core is not None and core["remaining"] < RESERVE:
+        return "quota", "the scan failed and the quota is spent (" + text + ")"
+    if attempt <= 1:
+        return "quota", "the scan failed with quota left, possibly a secondary rate limit; one re-run follows (" + text + ")"
+    return "other", "the scan failed again with quota left (" + text + ")"
 
 
 def _write(outputs: dict[str, str], summary: str) -> None:
@@ -131,16 +187,25 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     token = os.environ.get("GITHUB_TOKEN", "")
     api_url = os.environ.get("GITHUB_API_URL") or "https://api.github.com"
-    enough, text = quota_state(lambda: rate_limit(token, api_url))
+
+    def read() -> dict[str, Any]:
+        return rate_limit(token, api_url)
+
     if args.command == "quota":
+        enough, text = quota_state(read)
         _write({"enough": "true" if enough else "false"}, f"API quota for the scan: {text}.")
         print(text)
         return 0
-    reason = "other" if enough else "quota"
-    _write({"reason": reason}, "Dependency review did not complete: "
-           + ("the API quota is spent; the review-aware CI resume sweep re-runs it after the reset"
-              if reason == "quota" else "see the scan step log") + f" ({text}).")
-    print(reason)
+    stopped = os.environ.get("QUOTA_ENOUGH") == "false"
+    try:
+        attempt = int(os.environ.get("GITHUB_RUN_ATTEMPT", "1"))
+    except ValueError:
+        attempt = 1
+    reason, text = incomplete(stopped, attempt, read)
+    _write({"reason": reason}, "Dependency review did not complete: " + text
+           + ("; the review-aware CI resume sweep re-runs it after the quota allows." if reason == "quota"
+              else "; read the scan step log."))
+    print(reason, text)
     return 0
 
 

@@ -416,7 +416,7 @@ class Transport:
             opener = urllib.request.build_opener(_NoRedirect).open
         try:
             # The URL is always https (checked in __init__ and url()).
-            with opener(request, 30) as response:  # nosec B310
+            with opener(request, timeout=30) as response:  # nosec B310
                 return getattr(response, "status", 200), getattr(response, "headers", None), response.read(), None
         except urllib.error.HTTPError as error:
             try:

@@ -24,7 +24,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: dependency-review-${{ github.event.pull_request.number || github.ref }}
+  # The resume job re-runs a scan that the quota stopped. A re-run keeps its
+  # original commit, so it gets its own group and cannot cancel a newer head.
+  group: dependency-review-${{ github.event.pull_request.number || github.ref }}${{ github.run_attempt != '1' && format('-rerun-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -78,6 +80,7 @@ jobs:
           (steps.quota.outputs.enough != 'true' || steps.review.outcome == 'failure')
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          QUOTA_ENOUGH: ${{ steps.quota.outputs.enough }}
         run: python3 -I scripts/ci/dependency_review_scope.py incomplete
 
       - name: Retry after the API quota resets

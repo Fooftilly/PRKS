@@ -65,16 +65,22 @@ def _passed(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [run for run in runs if run.get("status") == "completed" and run.get("conclusion") == "success"]
 
 
-def _first_covered(client: Client, passed: list[dict[str, Any]], lacking: set[int] | None = None) -> int | None:
-    """``lacking`` keeps the passed runs already read without coverage: a finished run gains no artifact."""
+def _first_covered(client: Client, passed: list[dict[str, Any]],
+                   lacking: set[tuple[int, int]] | None = None) -> int | None:
+    """``lacking`` keeps the attempts already read without coverage: a finished attempt gains no artifact.
+
+    A re-run keeps the run ID, so the key is the attempt.
+    """
     for run in passed:
         run_id = int(run["id"])
-        if lacking is not None and run_id in lacking:
+        attempt = run.get("run_attempt")
+        key = (run_id, attempt) if isinstance(attempt, int) else None
+        if lacking is not None and key in lacking:
             continue
         if has_coverage(client, run_id):
             return run_id
-        if lacking is not None:
-            lacking.add(run_id)
+        if lacking is not None and key is not None:
+            lacking.add(key)
     return None
 
 
@@ -90,7 +96,7 @@ def find(client: Client, sha: str, *, sleep: Callable[[float], None] = time.slee
     if not _SHA.match(sha):
         raise NoCoverage(f"not a commit: {sha!r}")
     start = clock()
-    lacking: set[int] = set()
+    lacking: set[tuple[int, int]] = set()
     while True:
         runs = runs_of(client, sha)
         passed = _passed(runs)

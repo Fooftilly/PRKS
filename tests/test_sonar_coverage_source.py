@@ -13,8 +13,8 @@ SHA = "a" * 40
 
 
 def _run(run_id: int, status: str = "completed", conclusion: str | None = "success",
-         sha: str = SHA) -> dict[str, Any]:
-    return {"id": run_id, "head_sha": sha, "status": status, "conclusion": conclusion}
+         sha: str = SHA, attempt: int = 1) -> dict[str, Any]:
+    return {"id": run_id, "head_sha": sha, "status": status, "conclusion": conclusion, "run_attempt": attempt}
 
 
 class Clock:
@@ -99,6 +99,24 @@ class FindTests(unittest.TestCase):
         fake = Fake([_run(2)], [_run(2)], [_run(4), _run(2)], gone=frozenset({2}))
         self.assertEqual(fake.find(), 4)
         self.assertEqual(fake.artifact_reads, [2, 4])
+
+    def test_a_rerun_that_uploads_the_coverage_is_read_again(self):
+        class Rerun(Fake):
+            def request(self, method: str, path: str, body: Any = None) -> Any:
+                if not path.startswith("actions/runs/") and self.paths:
+                    self.gone = frozenset()
+                return super().request(method, path, body)
+
+        fake = Rerun([_run(2)], [_run(2, attempt=2)], gone=frozenset({2}))
+        self.assertEqual(fake.find(), 2)
+        self.assertEqual(fake.artifact_reads, [2, 2])
+
+    def test_a_run_without_an_attempt_number_is_never_cached(self):
+        run = _run(2)
+        del run["run_attempt"]
+        fake = Fake([run], [run], [_run(4), run], gone=frozenset({2}))
+        self.assertEqual(fake.find(), 4)
+        self.assertEqual(fake.artifact_reads, [2, 2, 4])
 
     def test_a_malformed_commit_is_refused(self):
         with self.assertRaises(source.NoCoverage):
