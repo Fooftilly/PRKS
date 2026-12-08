@@ -226,6 +226,21 @@
         return runtime;
     }
 
+    /**
+     * How many Passages a delete of the Work removes, or null when only the
+     * server can tell: a cached list can miss captures made elsewhere.
+     */
+    async function countWorkPassages(workId) {
+        try {
+            const read = await readWorkPassages(workId);
+            if (!read || read.source !== 'server' || !Array.isArray(read.value)) return null;
+            const operations = await sync().store.listOperations();
+            return effectiveWorkPassages(read.value, operations, workId).length;
+        } catch (_) {
+            return null;
+        }
+    }
+
     async function write(run) {
         const runtime = sync();
         const op = await run(runtime.store);
@@ -342,6 +357,7 @@
         prksWatchPassageSources: watchPassageSources,
         prksPassageCaptureFromSelection: captureFromSelection,
         prksPassageRectsOfAnnotation: rectsOfAnnotation,
+        prksCountWorkPassages: countWorkPassages,
         prksCreatePassageDurably: createPassageDurably,
         prksSavePassageTitleDurably: savePassageTitleDurably,
         prksDeletePassageDurably: deletePassageDurably,
