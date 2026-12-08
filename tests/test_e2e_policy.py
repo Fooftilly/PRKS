@@ -228,7 +228,7 @@ class PackagedGatePlanTests(unittest.TestCase):
                 self.assertIn(path, plan["reason"])
                 self.assertEqual(
                     plan["matrix"]["include"],
-                    [{"shard": i, "total": policy.PACKAGED_FULL_SHARDS} for i in range(1, 9)],
+                    policy.ci_matrix_include(policy.PACKAGED_FULL_SHARDS, policy.FULL_GATE_SHARD_JOBS),
                 )
 
     @staticmethod
@@ -1570,7 +1570,7 @@ class AffectedMappingTests(unittest.TestCase):
         self.assertEqual(refined["mode"], "affected")
         self.assertGreater(refined["test_count"], 0)
         self.assertEqual(refined["external_shards"], 1)
-        self.assertEqual(refined["local_jobs"], policy.CI_AFFECTED_LOCAL_JOBS)
+        self.assertEqual(refined["local_jobs"], policy.FULL_GATE_SHARD_JOBS)
         self.assertFalse(refined["pointer_capture"])
 
     def test_ci_pointer_capture_for_tiling_affected(self):

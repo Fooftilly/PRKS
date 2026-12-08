@@ -25,6 +25,7 @@ docs/performance-monitoring.md says when to accept one.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -33,7 +34,7 @@ import sys
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -256,6 +257,7 @@ def experimental(timing: RunTiming) -> bool:
 
 
 Widths = tuple[tuple[str, int], ...]
+Suites = tuple[str, ...]
 
 
 def shard_widths(timing: RunTiming) -> Widths:
@@ -268,6 +270,15 @@ def reference_widths(meta: Mapping[str, Any]) -> dict[str, Widths]:
     try:
         return {str(workflow): tuple(sorted((str(name), int(count)) for name, count in widths))
                 for workflow, widths in (meta.get("shards") or {}).items()}
+    except (TypeError, ValueError, AttributeError):
+        return {}
+
+
+def reference_suites(meta: Mapping[str, Any]) -> dict[str, Suites]:
+    """The suites (with worker counts) the reference was measured with, per workflow; none when unreadable."""
+    try:
+        return {str(workflow): tuple(sorted(str(name) for name in names))
+                for workflow, names in (meta.get("suites") or {}).items()}
     except (TypeError, ValueError, AttributeError):
         return {}
 
@@ -331,10 +342,21 @@ def candidates(timings: Iterable[RunTiming]) -> list[RunTiming]:
             and timing.attempts == 1 and timing.defaults and not experimental(timing)]
 
 
-def comparable(timings: Iterable[RunTiming], widths: Mapping[str, Widths]) -> list[RunTiming]:
-    """The candidates measured with the reference's shard widths; a workflow without widths has none."""
+def suites_of(timing: RunTiming) -> Suites:
+    """The test suites the run's records name, each with its processes per job (``e2e-w3``)."""
+    return tuple(sorted({suite_name(record) for record in timing.records}))
+
+
+def comparable(timings: Iterable[RunTiming], widths: Mapping[str, Widths],
+               suites: Mapping[str, Suites] | None = None) -> list[RunTiming]:
+    """The candidates measured with the reference's shard widths; a workflow without widths has none.
+
+    With ``suites``, a run must also show the reference's suites and worker counts in
+    its records. A run without records shows none, so it never matches a reference that has them.
+    """
     return [timing for timing in candidates(timings)
-            if timing.workflow in widths and shard_widths(timing) == widths[timing.workflow]]
+            if timing.workflow in widths and shard_widths(timing) == widths[timing.workflow]
+            and (suites is None or (timing.workflow in suites and suites_of(timing) == suites[timing.workflow]))]
 
 
 def usual_widths(timings: Iterable[RunTiming]) -> dict[str, Widths]:
@@ -343,6 +365,19 @@ def usual_widths(timings: Iterable[RunTiming]) -> dict[str, Widths]:
     for timing in candidates(timings):
         counts.setdefault(timing.workflow, Counter())[shard_widths(timing)] += 1
     found: dict[str, Widths] = {}
+    for workflow, seen in counts.items():
+        ranked = seen.most_common()
+        if len(ranked) == 1 or ranked[0][1] > ranked[1][1]:
+            found[workflow] = ranked[0][0]
+    return found
+
+
+def usual_suites(timings: Iterable[RunTiming]) -> dict[str, Suites]:
+    """Each workflow's most common suites (none for a workflow without records); a tie leaves the workflow out."""
+    counts: dict[str, Counter[Suites]] = {}
+    for timing in timings:
+        counts.setdefault(timing.workflow, Counter())[suites_of(timing)] += 1
+    found: dict[str, Suites] = {}
     for workflow, seen in counts.items():
         ranked = seen.most_common()
         if len(ranked) == 1 or ranked[0][1] > ranked[1][1]:
@@ -408,7 +443,8 @@ def load_reference(path: Path = REFERENCE) -> tuple[dict[str, perf_signal.Stat],
 def build_reference(timings: Iterable[RunTiming], *, since: str, until: str, note: str = "") -> dict[str, Any]:
     timings = list(timings)
     widths = usual_widths(timings)
-    chosen = comparable(timings, widths)
+    suites = usual_suites(comparable(timings, widths))
+    chosen = comparable(timings, widths, suites)
     samples = collect(chosen)
     runs: dict[str, list[int]] = {}
     for timing in chosen:
@@ -422,6 +458,7 @@ def build_reference(timings: Iterable[RunTiming], *, since: str, until: str, not
         "note": note,
         "runs": {workflow: sorted(ids) for workflow, ids in sorted(runs.items())},
         "shards": {workflow: [list(width) for width in found] for workflow, found in sorted(widths.items())},
+        "suites": {workflow: list(found) for workflow, found in sorted(suites.items())},
         "shas": sorted({timing.head_sha[:12] for timing in chosen}),
         "metrics": {metric: stat.to_json() for metric, values in sorted(samples.items())
                     if (stat := perf_signal.Stat.of(values))},
@@ -432,27 +469,75 @@ def build_reference(timings: Iterable[RunTiming], *, since: str, until: str, not
 _ELIGIBLE = frozenset({perf_signal.OK, perf_signal.IMPROVED, perf_signal.REGRESSED, perf_signal.DRIFTING})
 
 
-def read_state(data: Any, period: str = "") -> tuple[dict[str, list[float | None]], dict[str, int]]:
+def scope_of(metric: str) -> str:
+    """The part of the reference a metric belongs to: its workflow, or ``app:<tier>`` for a benchmark tier."""
+    head, _, rest = metric.partition(":")
+    return f"{head}:{rest.split(':', 1)[0]}" if head == "app" else head
+
+
+def fingerprints(reference: Mapping[str, perf_signal.Stat], meta: Mapping[str, Any]) -> dict[str, str]:
+    """Per scope, a digest of the accepted reference: its metrics and the configuration they were measured in."""
+    found: dict[str, str] = {}
+    for scope in sorted({scope_of(metric) for metric in reference}):
+        payload = {"m": {metric: stat.to_json() for metric, stat in sorted(reference.items()) if scope_of(metric) == scope},
+                   "shards": (meta.get("shards") or {}).get(scope), "suites": (meta.get("suites") or {}).get(scope)}
+        found[scope] = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:12]
+    return found
+
+
+def _week_index(period: str) -> int | None:
+    try:
+        year, week = period.split("-W")
+        return date.fromisocalendar(int(year), int(week), 1).toordinal() // 7
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
+@dataclass(frozen=True)
+class State:
+    history: dict[str, list[float | None]]
+    counts: dict[str, int]
+    #: Scopes whose accepted reference changed: their history and findings start over.
+    superseded: tuple[str, ...] = ()
+
+
+def read_state(data: Any, period: str = "", refs: Mapping[str, str] | None = None) -> State:
     """History and finding counts from the report's state block; anything malformed starts over.
 
     A report for the period the state already holds starts from the state before
-    that period, so publishing one week twice advances nothing twice.
+    that period, so publishing one week twice advances nothing twice. A week
+    with no published report is a gap in the history, never an adjacent point.
+    A scope measured against another accepted reference (``refs``) starts over:
+    its old findings are neither confirmed nor resolved by the new comparison.
     """
     try:
-        if period and (data or {}).get("p") == period:
+        stored_period = str((data or {}).get("p") or "")
+        if period and stored_period == period:
             data = (data or {}).get("b") or {}
         history = {str(metric): [None if value is None else float(value) for value in values][-HISTORY:]
                    for metric, values in (data or {}).get("h", {}).items()}
         counts = {str(metric): int(value) for metric, value in (data or {}).get("c", {}).items() if int(value) > 0}
+        stored_refs = {str(scope): str(value) for scope, value in ((data or {}).get("r") or {}).items()}
     except (ValueError, TypeError, AttributeError):
-        return {}, {}
-    return history, counts
+        return State({}, {})
+    now, then = _week_index(period), _week_index(stored_period)
+    if now is not None and then is not None and now - then > 1:
+        skipped = min(now - then - 1, HISTORY)
+        history = {metric: (values + [None] * skipped)[-HISTORY:] for metric, values in history.items()}
+    superseded: tuple[str, ...] = ()
+    if refs is not None:
+        stale = {scope_of(metric) for metric in (*history, *counts)} - {
+            scope for scope, digest in refs.items() if stored_refs.get(scope) == digest}
+        superseded = tuple(sorted(stale))
+        history = {metric: values for metric, values in history.items() if scope_of(metric) not in stale}
+        counts = {metric: count for metric, count in counts.items() if scope_of(metric) not in stale}
+    return State(history, counts, superseded)
 
 
 def next_state(history: Mapping[str, Sequence[float | None]], current: Mapping[str, perf_signal.Stat],
                counts: Mapping[str, int], assessments: Mapping[str, perf_signal.Assessment] | None = None,
                *, period: str = "", before: Mapping[str, int] | None = None,
-               notified: Iterable[str] = ()) -> dict[str, Any]:
+               notified: Iterable[str] = (), refs: Mapping[str, str] | None = None) -> dict[str, Any]:
     """The state for the next report. A metric whose week was not eligible gets a gap, never a point."""
     merged: dict[str, list[float | None]] = {metric: list(values) for metric, values in history.items()}
     for metric in sorted(set(current) | set(assessments or {})):
@@ -462,11 +547,15 @@ def next_state(history: Mapping[str, Sequence[float | None]], current: Mapping[s
     trimmed = {metric: values[-HISTORY:] for metric, values in sorted(merged.items())
                if any(value is not None for value in values[-HISTORY:])}
     state: dict[str, Any] = {"h": trimmed, "c": dict(sorted(counts.items()))}
+    if refs is not None:
+        state["r"] = dict(sorted(refs.items()))
     if period:
         state["p"] = period
         state["n"] = sorted(set(notified))
         state["b"] = {"h": {metric: list(values) for metric, values in sorted(history.items())},
                       "c": dict(sorted((before or {}).items()))}
+        if refs is not None:
+            state["b"]["r"] = dict(sorted(refs.items()))
     return state
 
 

@@ -265,6 +265,8 @@ function prksBindGroupSearchComboboxElements(input, results, hidden, excludedIds
     };
     input.onblur = () => {
         setTimeout(() => {
+            // A refocus within the delay reopened the list; this stale blur must not close it.
+            if (document.activeElement === input) return;
             if (stillLive()) prksHideInlineComboboxResults(results);
         }, 200);
     };

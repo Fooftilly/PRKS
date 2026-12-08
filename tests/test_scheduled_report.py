@@ -1368,7 +1368,7 @@ class WorkflowWiringTests(unittest.TestCase):
                              "github.event.pull_request.number || github.ref }}-${{ github.run_attempt > 1 && "
                              "github.run_id || 'first' }}",
             "e2e-gate.yml": "e2e-gate-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && "
-                            "'dispatch-' || '' }}${{ github.event_name != 'workflow_dispatch' && "
+                            "format('dispatch-j{0}-', inputs.local_jobs) || '' }}${{ github.event_name != 'workflow_dispatch' && "
                             "github.run_attempt != '1' && format('rerun-{0}-', github.event.pull_request.head.sha "
                             "|| github.sha) || '' }}${{ github.event.pull_request.number || github.ref }}",
             "static-analysis.yml": "static-analysis-${{ github.workflow }}-${{ github.event.pull_request.number "

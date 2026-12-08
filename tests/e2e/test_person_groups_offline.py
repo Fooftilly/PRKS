@@ -180,20 +180,21 @@ class PersonGroupsOfflineTests(unittest.TestCase):
         for text in ('Group description', 'Parent Branch', 'Child Branch', o.PERSON_DISPLAY, o.PERSON_UNVISITED_DISPLAY):
             self.assertIn(text, o._content_text(page))
         for key in ('group_child', 'person_group', 'group_parent', 'person_group'):
-            page.locator('a[href="#/people/groups/%s"]' % ids[key]).first.click()
+            # The back link can name the same record; follow the page's own link.
+            page.locator('a[href="#/people/groups/%s"]:not(.prks-nav-back)' % ids[key]).first.click()
             o._wait_offline_banner(page)
             page.wait_for_function('id => location.hash.endsWith(id)', arg=ids[key])
-        page.locator('a[href="#/people/%s"]' % ids['person_a']).click()
+        page.locator('a[href="#/people/%s"]:not(.prks-nav-back)' % ids['person_a']).click()
         o._wait_offline_banner(page)
         o._wait_content_contains(page, o.PERSON_A_ABOUT)
         self.detail(page, ids['person_group'])
         o._wait_offline_banner(page)
-        page.locator('a[href="#/people/%s"]' % ids['person_unvisited']).click()
+        page.locator('a[href="#/people/%s"]:not(.prks-nav-back)' % ids['person_unvisited']).click()
         o._wait_offline_unavailable(page)
         self.assertIn('Person not available offline', o._content_text(page))
         self.detail(page, ids['group_parent'])
         o._wait_offline_banner(page)
-        page.locator('a[href="#/people/groups/%s"]' % ids['group_unvisited']).click()
+        page.locator('a[href="#/people/groups/%s"]:not(.prks-nav-back)' % ids['group_unvisited']).click()
         o._wait_offline_unavailable(page)
         self.assertIn('Group not available offline', o._content_text(page))
 

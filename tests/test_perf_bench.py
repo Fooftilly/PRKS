@@ -164,6 +164,24 @@ class RecordTests(unittest.TestCase):
             self.assertIn("small:api:works_catalog:ms", parsed["metrics"])
 
 
+class BaselineScopeTests(unittest.TestCase):
+    def test_a_new_baseline_starts_over_only_its_own_tier(self):
+        from scripts.ci import ci_timing
+
+        small = {"app:" + name: stat for name, stat in _stats(_result(BASE)).items()}
+        medium = {"app:" + name: stat for name, stat in _stats(_result(BASE, tier="medium")).items()}
+        moved = {"app:" + name: stat for name, stat in _stats(_result({**BASE, "api:works_catalog:ms": 120.0},
+                                                                       tier="medium")).items()}
+        old, new = ci_timing.fingerprints({**small, **medium}, {}), ci_timing.fingerprints({**small, **moved}, {})
+        self.assertEqual(sorted(old), ["app:medium", "app:small"])
+        stored = {"h": {"app:small:api:works_catalog:ms": [90.0], "app:medium:api:works_catalog:ms": [90.0]},
+                  "c": {"app:medium:api:works_catalog:ms": 1}, "r": old}
+        state = ci_timing.read_state(stored, refs=new)
+        self.assertEqual(state.superseded, ("app:medium",))
+        self.assertEqual(list(state.history), ["app:small:api:works_catalog:ms"])
+        self.assertEqual(state.counts, {})
+
+
 class RunSummaryTests(unittest.TestCase):
     def test_a_run_is_judged_on_the_tiers_it_measured(self):
         from unittest import mock

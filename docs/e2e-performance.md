@@ -80,6 +80,37 @@ The gate does not read the map. It is evidence for deciding whether it should. N
 - any other pull request that matches the gate's `paths` filter runs only the `packaged-smoke` job (the 9 curated smoke tests plus 5 packaged PDF, offline and Graph boundaries). The required Full E2E gate already runs every test on the source tree, and an audit of three weeks of runs (November 2026) found no packaged-only failure outside the Docker build, which still runs on every such pull request with the service worker upgrade/rollback job;
 - manual `full` and `compare` runs, including the nightly master CI (`master-ci.yml`, which dispatches `full`), run every test, so the rest of the suite still runs on the packaged frontend once per night after merges. Manual `smoke` runs only the smoke job; manual `compare` runs both.
 
+## Local workers per CI shard
+
+Each of the 8 shards of both E2E gates runs `FULL_GATE_SHARD_JOBS` local workers (`tests/e2e/policy.py`, currently 3). The planner writes it into each matrix row as `jobs`.
+
+Measured in December 2026 on one commit, with the full suite (936 tests) on 8 shards of `ubuntu-latest`:
+
+| Workers per shard | Slowest shard job | Summed shard jobs | Result |
+| --- | ---: | ---: | --- |
+| 1 | 610 s | 73.2 min | pass |
+| 2 | 398 s | 47.5 min | pass |
+| 3 | 386 s | 42.7 min | pass |
+| 4 | 382 s | not counted | 4 failures in 3 shards |
+
+What the runner gives and what limits it:
+
+- A hosted runner has 4 vCPUs, 16 GB of memory, no swap and no CPU steal. The CPU model changes from job to job (AMD EPYC 7763, 9V74, 9V45; Intel Xeon 8370C, 6973P, 6975P). On an EPYC 7763 or a Xeon 8370C, a shard takes about 25% longer. The slowest shard of a gate is usually the one that got the slowest CPU.
+- CPU is the limit. At 3 workers the runner is 85-90% busy (CPU pressure 50-58%); at 4 it is 96-100% busy (pressure 67-72%). At 4, timing-sensitive tests fail, so 4 is not used.
+- Chromium uses about 40% of the CPU time, PRKS servers 17%, the Playwright driver and other processes 14%, the test processes 5%, PostgreSQL 3%. The rest is kernel time.
+- Memory is not a limit: the peak is below 4.5 GB at 4 workers. Disk I/O and PostgreSQL are not limits: at most 24 connections of 100, no lock waits and no deadlocks.
+- Fixed job cost is about 40 s (containers, checkout, Python, packages, Chromium cache). Workers inside one shard finish within 15 s of each other.
+
+A shard job takes 4.0-5.5 min on a fast CPU and 6.0-6.5 min on a slow one. A shorter slowest shard on every CPU needs less CPU per test, not more workers.
+
+To measure again, run **PRKS Full E2E Gate** manually:
+
+- `local_jobs`: workers per shard (`policy` keeps `FULL_GATE_SHARD_JOBS`).
+- `shards`: a comma-separated subset, for example `4,7`. A subset run always fails the `Full E2E gate` job, so it can never count as a gate result.
+- `resource_metrics`: samples CPU, CPU pressure, memory, disk, processes, CPU seconds per process kind and PostgreSQL connections and locks every 2 s (`scripts/ci/e2e_resource_sampler.py`). The job summary shows the table, and the `e2e-resources-*` artifact holds the samples.
+
+Runs with different `local_jobs` run at the same time. Compare first attempts only, and read the CPU model in the job summary before you compare two shards. The packaged gate has the same `local_jobs` input.
+
 ## Moving coverage out of the browser
 
 Decide by coverage, never by duration. Classify each contract as KEEP, SPLIT or MOVE (`tests/e2e/AGENTS.md`). Land the faster replacement before removing the browser scenario, and never delete an E2E only because a similarly named unit test exists.

@@ -251,12 +251,12 @@ class TimingRecordTests(unittest.TestCase):
 
 def _timed(run_id: int, *, attempt: int = 1, shards: tuple[float, ...] = (1.0, 1.0), config: tuple[str, ...] = (),
            records: bool = True, setup: float = 10, work: float = 300, tests: int = 400,
-           defaults: bool = True) -> ci_timing.RunTiming:
+           defaults: bool = True, workers: int = 1) -> ci_timing.RunTiming:
     run = dict(_master(run_id, 24), run_attempt=attempt)
     jobs = [dict(job, run_attempt=attempt)
             for job in _e2e_jobs(run_id, NOW, work=work, shards=shards, setup=setup, defaults=defaults)]
     timed = ci_timing.run_timing("e2e-gate.yml", run, jobs, kind="full", master=True)
-    message = json.dumps(timing_record.record("e2e", tests=tests, seconds=work, config=config))
+    message = json.dumps(timing_record.record("e2e", tests=tests, seconds=work, config=config, workers=workers))
     found = timing_record.parse([{"title": timing_record.TITLE, "message": message}] * len(shards)) if records else []
     return ci_timing.with_records(timed, found)
 
@@ -295,6 +295,15 @@ class ComparableTests(unittest.TestCase):
         self.assertEqual(built["shards"], {"e2e-gate.yml": [["E2E", 3]]})
         self.assertEqual(ci_timing.reference_widths(built), {"e2e-gate.yml": (("E2E", 3),)})
 
+    def test_a_same_width_run_with_another_worker_count_does_not_compare(self):
+        suites = {"e2e-gate.yml": ("e2e",)}
+        runs = [_timed(1), _timed(2, workers=3), _timed(3, records=False)]
+        self.assertEqual([timed.run_id for timed in ci_timing.comparable(runs, TWO, suites)], [1])
+        self.assertEqual([timed.run_id for timed in ci_timing.comparable(runs, TWO, {})], [])
+        built = ci_timing.build_reference([_timed(n, workers=3) for n in (4, 5)] + [_timed(6)], since="a", until="b")
+        self.assertEqual(ci_timing.reference_suites(built), {"e2e-gate.yml": ("e2e-w3",)})
+        self.assertEqual(built["runs"], {"e2e-gate.yml": [4, 5]})
+
     def test_a_suite_is_judged_by_the_control_of_its_own_runs(self):
         runs = [_timed(1, setup=100), _timed(2, setup=100), _timed(3, setup=300, records=False),
                 _timed(4, setup=300, records=False), _timed(5, setup=300, tests=0)]
@@ -319,12 +328,18 @@ class ComparableTests(unittest.TestCase):
         verdicts = ci_timing.assess_week({"w:work": [100] * 3}, reference, {})
         self.assertEqual(verdicts.assessments["w:work:p90"].status, perf_signal.INSUFFICIENT)
 
+    def test_weeks_without_a_published_report_are_gaps_across_a_year_boundary(self):
+        state = {"p": "2026-W52", "h": {"m:work": [100.0]}, "c": {}}
+        self.assertEqual(ci_timing.read_state(state, "2027-W02").history["m:work"], [100.0, None, None])
+        self.assertEqual(ci_timing.read_state(state, "2026-W52").history, {})
+        self.assertEqual(ci_timing.read_state(state, "2026-W53").history["m:work"], [100.0])
+
     def test_a_short_or_noisy_week_leaves_a_gap_in_the_drift_history(self):
         stat = perf_signal.Stat(1, 101.0, 0.0)
         state = ci_timing.next_state({"m:work": [100.0]}, {"m:work": stat},
                                      {}, {"m:work": perf_signal.Assessment(perf_signal.INSUFFICIENT)})
         self.assertEqual(state["h"]["m:work"], [100.0, None])
-        history, _ = ci_timing.read_state(state)
+        history = ci_timing.read_state(state).history
         self.assertEqual(history["m:work"], [100.0, None])
 
 
@@ -492,6 +507,30 @@ class ReportFlowTests(unittest.TestCase):
         self._report(2)
         self.assertIn("confirmed (regressed)", self._sticky())
         self.assertEqual(len(self._notices()), 1)
+
+    def test_a_new_reference_starts_the_lifecycle_over(self):
+        self._week(0, work=300)
+        self._week(1, work=450)
+        self.assertIn("suspected (regressed)", self._sticky())
+        _reference(self.reference, work=450)
+        self._week(2, work=600)
+        body = self._sticky()
+        self.assertIn("New accepted reference for `e2e-gate.yml`", body)
+        self.assertIn("suspected (regressed)", body)
+        self.assertNotIn("confirmed", body)
+        self.assertEqual(self._notices(), [])
+
+    def test_a_week_without_a_published_report_breaks_a_creep(self):
+        for week, work in ((0, 300), (1, 312), (2, 324)):
+            self._week(week, work=work)
+        self._week(4, work=336)
+        self.assertNotIn("drifting", self._sticky())
+        state = report.ci_state(self._sticky())
+        assert state is not None
+        self.assertEqual(state["perf"]["h"]["e2e-gate.yml:work"], [600.0, 624.0, 648.0, None, 672.0])
+        work = perf_signal.Stat(6, 672.0, 0.0)
+        reference = perf_signal.Stat(6, 600.0, 3.0)
+        self.assertEqual(perf_signal.assess(work, reference, [600.0, 624.0, 648.0]).status, perf_signal.DRIFTING)
 
     def test_a_run_with_a_missing_shard_record_is_not_judged_by_its_suite(self):
         self._week(0, work=300)
