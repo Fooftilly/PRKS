@@ -115,6 +115,7 @@ def disk_sectors() -> dict[str, int]:
 
 
 CATEGORIES = ("browser", "prks_server", "e2e_runner", "postgres", "other")
+ZYGOTE_MODULE = "tests.e2e.server_zygote"
 
 
 def _category(pid: str) -> str:
@@ -127,6 +128,11 @@ def _category(pid: str) -> str:
         cmdline = _read("/proc/%s/cmdline" % pid)
         if "prks_app.py" in cmdline:
             return "prks_server"
+        if ZYGOTE_MODULE in cmdline:
+            # A server forked from the zygote keeps the zygote's command line.
+            stat = _read("/proc/%s/stat" % pid)
+            ppid = stat.rsplit(")", 1)[-1].split()[1] if ")" in stat else ""
+            return "prks_server" if ZYGOTE_MODULE in _read("/proc/%s/cmdline" % ppid) else "e2e_runner"
         if "tests/e2e/run.py" in cmdline:
             return "e2e_runner"
     return "other"

@@ -63,6 +63,21 @@ class ResourceSummaryTests(unittest.TestCase):
         self.assertEqual(summary["pg_commits_per_s"], 20.0)
         self.assertEqual(summary["pg_rollbacks"], 2)
 
+    def test_a_server_forked_from_the_zygote_counts_as_a_server(self):
+        zygote = "/usr/bin/python3\0-m\0tests.e2e.server_zygote\0"
+        files = {
+            "/proc/10/comm": "python3\n", "/proc/10/cmdline": zygote,
+            "/proc/10/stat": "10 (python3) S 9 10 1", "/proc/9/cmdline": "python\0tests/e2e/run.py\0",
+            "/proc/11/comm": "python3\n", "/proc/11/cmdline": zygote,
+            "/proc/11/stat": "11 (python3) S 10 10 1",
+            "/proc/12/comm": "python3\n", "/proc/12/cmdline": "python\0prks_app.py\0--testing\0",
+        }
+        with mock.patch.object(sampler, "_read", side_effect=lambda path: files.get(path, "")):
+            self.assertEqual(
+                [sampler._category(pid) for pid in ("10", "11", "12")],
+                ["e2e_runner", "prks_server", "prks_server"],
+            )
+
     def test_summary_needs_two_samples(self):
         with self.assertRaises(ValueError):
             sampler.summarize([_row(0.0, 0, 0)], {})
