@@ -30,9 +30,9 @@ DEV_PROFILES: dict[str, tuple[str, ...]] = {
     "imports": ("import-linter",),
     # Mutation testing reruns the targets' unit tests, so it needs what they
     # import (Hypothesis, the docs validator's parser) beside mutmut itself.
-    # SonarCloud coverage (#1373) reruns the unit and PostgreSQL suites
-    # under coverage.py, so it needs what both import beside coverage itself.
-    "coverage": ("openapi-core", "hypothesis", "markdown-it-py", "mdurl", "requests", "coverage"),
+    # Master CI's Test Gate run adds coverage.py to the unit or PostgreSQL
+    # environment it has installed already (#1373).
+    "coverage": ("coverage",),
     "mutation": ("hypothesis", "markdown-it-py", "mdurl", "mutmut", "pytest"),
     # PostgreSQL requirements are part of the runtime image (#630); the
     # PostgreSQL HTTP contract tests validate against the OpenAPI slice (#641).
@@ -46,7 +46,7 @@ def pins_for_profile(root: Path, profile: str) -> list[str]:
         raise ValueError(f"unknown install profile: {profile}")
     runtime = read_requirements_pins(root / "requirements.txt")
     dev = read_requirements_pins(root / "requirements-dev.txt")
-    selected = dict(runtime) if profile not in ("plan", "docs", "imports") else {}
+    selected = dict(runtime) if profile not in ("plan", "docs", "imports", "coverage") else {}
     for name in DEV_PROFILES[profile]:
         if name not in dev:
             raise ValueError(f"missing required development pin: {name}")

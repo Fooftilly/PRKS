@@ -65,6 +65,12 @@ jobs:
           persist-credentials: false
 
       - name: Compare the shadow selections with the gate results (dry run)
+        id: advisory-1
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/ci/e2e_selection_accuracy.py --dry-run
+
+      - name: Warn that an advisory step did not pass
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && contains(steps.*.outcome, 'failure') }}
+        run: echo "::warning title=Advisory check did not pass::A step of this advisory job failed. It does not block the pull request. See the job log."

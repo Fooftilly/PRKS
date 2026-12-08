@@ -59,12 +59,17 @@ jobs:
         run: python scripts/ci/install_pinned_python.py e2e
 
       - name: Validate smoke isolation and completeness contracts
+        id: advisory-1
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
         run: python -m unittest -v tests.test_cross_browser_smoke
 
       - name: Install pinned Playwright Firefox and WebKit (pilot only)
         run: python -m playwright install --with-deps firefox webkit
 
       - name: Exercise isolated PRKS shell, setup, sign-in and offline edit in both engines
+        id: advisory-2
+        if: ${{ steps.advisory-1.outcome == 'success' }}
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -119,3 +124,7 @@ jobs:
           path: ${{ runner.temp }}/prks-cross-browser-smoke.json
           retention-days: 7
           if-no-files-found: warn
+
+      - name: Warn that an advisory step did not pass
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && contains(steps.*.outcome, 'failure') }}
+        run: echo "::warning title=Advisory check did not pass::A step of this advisory job failed. It does not block the pull request. See the job log."

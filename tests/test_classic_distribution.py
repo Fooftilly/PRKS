@@ -79,7 +79,7 @@ class ClassicDistributionTests(unittest.TestCase):
             "const vm = require('vm');"
             "const runtime = { t: (key) => key };"
             "const context = vm.createContext({ prksI18n: runtime, Intl });"
-            "vm.runInContext(require('fs').readFileSync(0, 'utf8'), context);"
+            "vm.runInContext(require('fs').readFileSync(0).toString('utf8'), context);"
             "process.stdout.write(JSON.stringify(["
             "runtime.t('dialogs.deleteAnnotation.message'),"
             "runtime.t('folders.panel.parent', { folder: 'Papers' })]));"

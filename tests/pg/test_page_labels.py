@@ -166,6 +166,54 @@ class ReadTests(PageLabelTestCase):
         with mock.patch.object(materialize, "read_native", side_effect=PageLabelsTimeout()):
             self.assertIsNone(self.read_labels(work_id)["page_count"])
 
+    def test_a_document_is_read_once_however_often_it_is_shown(self) -> None:
+        from backend.pdf import pdf_page_labels
+        from backend.pdf.pdf_page_labels import PageLabelsTimeout
+
+        work_id = self.add(pdf(3, native((0, "r", "", 1)), text=uuid.uuid4().hex))
+        real = pdf_page_labels.read
+        answers: list[Callable[[str], Any]] = [mock.Mock(side_effect=PageLabelsTimeout()), real]
+        with mock.patch.object(pdf_page_labels, "read", side_effect=lambda path: answers.pop(0)(path)) as reads:
+            self.assertIsNone(self.read_labels(work_id)["page_count"])
+            self.assertEqual(self.read_labels(work_id)["page_count"], 3)
+            self.assertEqual(self.read_labels(work_id)["ranges"], [rule(0, "roman_lower")])
+            self.assertEqual(reads.call_count, 2)
+
+    def test_a_document_with_a_prefix_too_long_to_store_is_read_each_time(self) -> None:
+        from backend.pdf import pdf_page_labels
+
+        work_id = self.add(pdf(3, native((0, "D", "x" * (rules.MAX_PREFIX_CHARS + 1), 1)), text=uuid.uuid4().hex))
+        with mock.patch.object(pdf_page_labels, "read", wraps=pdf_page_labels.read) as reads:
+            self.read_labels(work_id)
+            self.read_labels(work_id)
+        self.assertEqual(reads.call_count, 2)
+
+    def test_a_document_too_large_to_hash_is_read_each_time_without_hashing(self) -> None:
+        from backend.pdf import pdf_page_labels
+
+        work_id = self.add(pdf(3, native((0, "r", "", 1)), text=uuid.uuid4().hex))
+        with mock.patch.object(materialize, "MAX_HASHED_BYTES", 1), \
+                mock.patch.object(materialize, "_sha256", side_effect=AssertionError("hashed")), \
+                mock.patch.object(pdf_page_labels, "read", wraps=pdf_page_labels.read) as reads:
+            self.assertEqual(self.read_labels(work_id)["ranges"], [rule(0, "roman_lower")])
+            self.assertEqual(self.read_labels(work_id)["page_count"], 3)
+        self.assertEqual(reads.call_count, 2)
+
+    def test_a_read_answers_for_the_bytes_stored_now(self) -> None:
+        from backend.storage.objects import ObjectNotFound
+
+        work_id = self.add(pdf(3, native((0, "r", "", 1)), text=uuid.uuid4().hex))
+        self.assertEqual(self.read_labels(work_id)["page_count"], 3)
+        key = StorageKey(NAMESPACE_ASSET_OBJECTS, self.asset(work_id)["storage_locator"])
+        with self.objects.local_path(key) as path:
+            os.chmod(path, 0o600)
+            with open(path, "wb") as handle:
+                handle.write(pdf(5, native((0, "A", "", 1)), text=uuid.uuid4().hex))
+            self.assertEqual(self.read_labels(work_id)["page_count"], 5)
+            os.remove(path)
+        with self.assertRaises(ObjectNotFound):
+            self.read_labels(work_id)
+
     def test_a_store_failure_is_not_reported_as_a_file_without_labels(self) -> None:
         from backend.storage.objects import StorageObjectError
 
@@ -670,6 +718,26 @@ class ReplacementTests(PageLabelTestCase):
         with mock.patch.object(materialize, "read_native", replaced_meanwhile), self.assertRaises(commands.Stale):
             self.save(work_id, [rule(4)], 0)
         self.assertIsNone(self.row(work_id))
+
+    def test_a_replacement_settled_after_the_path_was_resolved_is_read_again(self) -> None:
+        work_id = self.add(pdf(6))
+        before = self.read_labels(work_id)
+        real = materialize._sha256
+        replaced: list[str] = []
+
+        def replaced_first(path: str) -> str:
+            if not replaced:
+                replaced.append(path)
+                self.replace(work_id, pdf(5, text="second edition"))
+                self.settle_all()
+                self.assertFalse(os.path.exists(path))
+            return real(path)
+
+        with mock.patch.object(materialize, "_sha256", replaced_first):
+            after = self.read_labels(work_id)
+        self.assertEqual(len(replaced), 1)
+        self.assertEqual(after["page_count"], 5)
+        self.assertNotEqual(after["document_version"], before["document_version"])
 
     def test_a_mapping_read_from_the_replaced_document_is_stale_at_the_same_revision(self) -> None:
         work_id = self.add(pdf(6))

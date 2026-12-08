@@ -148,7 +148,7 @@
       "runtime_files": [
         {
           "path": "/js/editor-recovery.js",
-          "sha256": "6aaa52149383d36d7aef99fd83ec9d53526a71b3bf4060ab810035a2c5a65ee5"
+          "sha256": "32e88bca0aab73479dd986735fee18484c51d8c7db157bf38d6f14f7beed81d3"
         }
       ],
       "source_category": "frontend-app:editor-recovery",
@@ -259,7 +259,7 @@
       "runtime_files": [
         {
           "path": "/vue/prks-vue.js",
-          "sha256": "11f0a522302cc18e45d72602f698d9b0205ac6f3d7fcb3476686d0a2d36b2b93"
+          "sha256": "dac6dc026888cf304b616a25f9c95e6e9d4aaf335428b4eea873fdc89f7c7cb9"
         }
       ],
       "source_category": "npm:frontend-app",
