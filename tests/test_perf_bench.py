@@ -164,6 +164,19 @@ class RecordTests(unittest.TestCase):
             self.assertIn("small:api:works_catalog:ms", parsed["metrics"])
 
 
+class RunSummaryTests(unittest.TestCase):
+    def test_a_run_is_judged_on_the_tiers_it_measured(self):
+        from unittest import mock
+
+        from scripts.perf import run
+
+        baselines = {**_stats(_result(BASE)), **_stats(_result(BASE, tier="medium"))}
+        with mock.patch.object(run, "load_baselines", return_value=baselines):
+            verdicts = run._verdicts(_result(BASE))
+        self.assertIn("small:api:works_catalog:ms", verdicts)
+        self.assertFalse(any(name.startswith("medium:") for name in verdicts))
+
+
 class SettleTests(unittest.TestCase):
     def test_a_failed_job_fails_the_measurement(self):
         from unittest import mock

@@ -582,7 +582,9 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _verdicts(data: Mapping[str, Any]) -> dict[str, perf_signal.Assessment]:
-    return compare(stats_of(data), load_baselines())
+    """This run's tiers against their baselines; the weekly report judges the tiers a week lacks."""
+    tiers = tuple(f"{tier}:" for tier in data["fixtures"])
+    return compare(stats_of(data), {name: stat for name, stat in load_baselines().items() if name.startswith(tiers)})
 
 
 if __name__ == "__main__":
