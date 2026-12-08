@@ -297,6 +297,32 @@ describe('Research Projects session', () => {
     expect(el.querySelector('[data-prks-project-link="RL-1"]')).toBeNull()
   })
 
+  it('reads the Project again once the server refuses one of its changes', async () => {
+    let served = detail(4)
+    const requests = fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: served }) })
+    let hear: (event?: unknown) => void = () => {}
+    window.prksSync = { subscribe: vi.fn((listener) => { hear = listener; return () => {} }) }
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    const reads = () => requests.filter((request) => request.key === 'GET /api/projects/RP-1').length
+    const before = reads()
+    served = { ...detail(5), title: 'Named elsewhere' }
+    hear({
+      refused: {
+        operation: 'SET_PROJECT_FIELDS',
+        entity_type: 'project',
+        entity_id: 'RP-1',
+        status: 'conflict',
+        payload: { fields: { title: 'Mine' } },
+        server_result: { code: 'REVISION_CONFLICT' },
+      },
+    })
+    await flush()
+    expect(reads()).toBe(before + 1)
+    expect(el.textContent).toContain('Named elsewhere')
+  })
+
   it('reads the Project again once a rename of a linked record is acknowledged', async () => {
     let served = detail(4)
     const requests = fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: served }) })
