@@ -42,6 +42,23 @@ class LabelTests(unittest.TestCase):
                 ranges = rules.parse(vector["ranges"])
                 self.assertEqual(rules.labels(ranges, vector["page_count"]), vector["labels"])
 
+    def test_one_page_label_is_the_label_of_every_vector(self) -> None:
+        for vector in load_vectors():
+            ranges = rules.parse(vector["ranges"])
+            with self.subTest(vector["name"]):
+                self.assertEqual([rules.label(ranges, page) for page in range(vector["page_count"])],
+                                 vector["labels"])
+                self.assertEqual(rules.listed(ranges, vector["page_count"], 10**9), vector["labels"])
+
+    def test_listed_labels_stop_at_the_limit_without_making_the_rest(self) -> None:
+        ranges = (Range(0, "decimal", "p", 1),)
+        self.assertEqual(rules.listed(ranges, 3, 6), ["p1", "p2", "p3"])
+        self.assertIsNone(rules.listed(ranges, 3, 5))
+        huge = (Range(0, "alpha_lower", "", rules.MAX_FIRST_NUMBER),)
+        # Every label is thousands of letters: the whole list would hold hundreds of millions.
+        self.assertIsNone(rules.listed(huge, 100_000, 1_000_000))
+        self.assertEqual(len(rules.label(huge, 99_999)), (rules.MAX_FIRST_NUMBER + 99_999 - 1) // 26 + 1)
+
     def test_a_pdf_written_from_the_ranges_reads_back_as_the_same_ranges(self) -> None:
         with tempfile.TemporaryDirectory() as scratch:
             for number, vector in enumerate(load_vectors()):

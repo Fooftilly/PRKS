@@ -15,6 +15,7 @@ A label never identifies a page: two pages may carry the same one.
 
 from __future__ import annotations
 
+import bisect
 import re
 from dataclasses import dataclass
 from typing import Any, Iterable, Optional, Sequence
@@ -161,6 +162,33 @@ def numeral(style: str, number: int) -> str:
     if style == "alpha_upper":
         return _alpha(number).upper()
     return ""
+
+
+def label(ranges: Sequence[Range], page: int) -> str:
+    """The label of one page; ``""`` for a page without one. ``ranges`` are in page order."""
+    at = bisect.bisect_right([item.page_index for item in ranges], page) - 1
+    if at < 0:
+        return ""
+    item = ranges[at]
+    return item.prefix + numeral(item.style, item.first_number + page - item.page_index)
+
+
+def listed(ranges: Sequence[Range], page_count: int, chars: int) -> Optional[list[str]]:
+    """The label of each page; None as soon as the labels together pass ``chars`` characters.
+
+    An alphabetic label grows by one letter every 26 numbers, so a whole
+    long document can hold far more text than any answer may carry.
+    """
+    out = [""] * min(page_count, ranges[0].page_index if ranges else page_count)
+    for position, item in enumerate(ranges):
+        end = ranges[position + 1].page_index if position + 1 < len(ranges) else page_count
+        for page in range(item.page_index, min(end, page_count)):
+            text = item.prefix + numeral(item.style, item.first_number + page - item.page_index)
+            chars -= len(text)
+            if chars < 0:
+                return None
+            out.append(text)
+    return out
 
 
 def labels(ranges: Sequence[Range], page_count: int) -> list[str]:
