@@ -1,5 +1,6 @@
 """The E2E server zygote forks a fresh process per request (no Chromium, no PostgreSQL)."""
 
+import contextlib
 import errno
 import io
 import json
@@ -274,7 +275,10 @@ class AvailabilityTests(unittest.TestCase):
         def pidfd_open(pid, *args):
             raise OSError(code, os.strerror(code))
 
-        return mock.patch.object(server_zygote.os, "pidfd_open", pidfd_open, create=True)
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(server_zygote.os, "pidfd_open", pidfd_open, create=True))
+        stack.enter_context(mock.patch.object(server_zygote.signal, "pidfd_send_signal", mock.Mock(), create=True))
+        return stack
 
     def test_a_kernel_without_pidfds_selects_plain_processes(self):
         with self.failing_pidfd_open(errno.ENOSYS):
@@ -361,7 +365,6 @@ class SpawnIdentityTests(unittest.TestCase):
 
 class EarlyExitReportTests(unittest.TestCase):
     def test_a_server_that_exited_on_its_own_reaches_the_worker_failure_output(self):
-        import contextlib
         import io
 
         from tests.e2e import harness, run
