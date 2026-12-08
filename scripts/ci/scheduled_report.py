@@ -1134,12 +1134,17 @@ class BenchWeek:
     sources: dict[str, str] = field(default_factory=dict)
 
 
-def benchmark_week(client: Client, repo: str, server: str, window: tuple[datetime, datetime]) -> BenchWeek | None:
+def benchmark_week(client: Client, repo: str, server: str, window: tuple[datetime, datetime],
+                   workloads: Mapping[str, str] | None = None) -> BenchWeek | None:
     """Each tier's newest measurement among the judged week's completed master benchmark runs; None when there is none.
 
     A dispatch may measure fewer tiers than the weekly run: a tier it skipped keeps an older run's
-    measurement. An A/B dispatch skips the measuring step, and its rounds write no record.
+    measurement. An A/B dispatch skips the measuring step, and its rounds write no record. A measurement of the
+    accepted baseline's workload wins over a newer one of another workload, which is kept only when none matches.
     """
+    def matches(tier: str, records: Mapping[str, Any]) -> bool:
+        return workloads is None or tier not in workloads or records.get("workload") == workloads[tier]
+
     last = window[1] - timedelta(seconds=1)
     stamp = quote(f"{window[0]:%Y-%m-%dT%H:%M:%SZ}..{last:%Y-%m-%dT%H:%M:%SZ}", safe="")
     try:
@@ -1162,10 +1167,10 @@ def benchmark_week(client: Client, repo: str, server: str, window: tuple[datetim
             week.url, week.sha = found.url, found.sha
         week.note = week.note or found.note
         for tier, records in found.tiers.items():
-            if tier not in week.tiers:
+            if tier not in week.tiers or (not matches(tier, week.tiers[tier]) and matches(tier, records)):
                 week.tiers[tier] = records
                 week.sources[tier] = found.url
-        if set(bench_results.TIERS) <= set(week.tiers):
+        if all(tier in week.tiers and matches(tier, week.tiers[tier]) for tier in bench_results.TIERS):
             break
     return week if week.url or week.note else None
 
@@ -1645,9 +1650,10 @@ def report_ci(client: ArtifactClient, run_url: str, server: str, repo: str, *, d
     sticky = next((c for c in ours if str(c.get("body", "")).startswith(_CI_MARKER)), None)
     previous = ci_state(sticky["body"]) if sticky else None
     week = start.isocalendar()
+    workloads = bench_results.load_workloads(bench_baselines)
     perf = perf_part(costs, previous, reference, reference_meta, f"{week.year}-W{week.week:02d}",
-                     benchmark_week(client, repo, server, (start, end)), bench_results.load_baselines(bench_baselines),
-                     bench_results.load_workloads(bench_baselines))
+                     benchmark_week(client, repo, server, (start, end), workloads),
+                     bench_results.load_baselines(bench_baselines), workloads)
     body, notices = ci_comment(costs, reads, previous, run_url, since, key, perf)
     notice = ""
     posted = False

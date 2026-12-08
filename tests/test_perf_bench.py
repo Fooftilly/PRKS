@@ -198,6 +198,10 @@ class BaselineScopeTests(unittest.TestCase):
         self.assertFalse(any("New accepted reference" in line for line in part.lines))
 
 
+def _verdicts_of(run: Any) -> tuple[dict[str, perf_signal.Assessment], list[str]]:
+    return run._verdicts(_result(BASE))
+
+
 class RunSummaryTests(unittest.TestCase):
     def test_a_run_is_judged_on_the_tiers_it_measured(self):
         from unittest import mock
@@ -209,11 +213,32 @@ class RunSummaryTests(unittest.TestCase):
                      for tier in ("small", "medium")}
         with mock.patch.object(run, "load_baselines", return_value=baselines), \
                 mock.patch.object(run, "load_workloads", return_value=workloads):
-            verdicts = run._verdicts(_result(BASE))
+            verdicts, other = run._verdicts(_result(BASE))
             self.assertIn("small:api:works_catalog:ms", verdicts)
             self.assertFalse(any(name.startswith("medium:") for name in verdicts))
+            self.assertEqual(other, [])
             with mock.patch.object(run, "load_workloads", return_value={**workloads, "small": "older"}):
-                self.assertEqual(run._verdicts(_result(BASE)), {})
+                verdicts, other = run._verdicts(_result(BASE))
+                self.assertEqual((verdicts, other), ({}, ["small"]))
+                self.assertIn("Unverified: small measured another workload", results.summary(_result(BASE), *_verdicts_of(run)))
+
+    def test_a_tier_without_a_baseline_gets_no_baseline_verdicts(self):
+        from unittest import mock
+
+        from scripts.perf import run
+
+        data = _result(BASE, tier="large")
+        with mock.patch.object(run, "load_baselines", return_value=_stats(_result(BASE))), \
+                mock.patch.object(run, "load_workloads",
+                                  return_value={"small": results.baseline_from([_result(BASE)], "small", "")["workload"]}):
+            verdicts, other = run._verdicts(data)
+            text = results.summary(data, verdicts, other)
+        self.assertEqual(other, [])
+        self.assertTrue(verdicts)
+        self.assertTrue(all(name.startswith("large:") for name in verdicts))
+        self.assertEqual({verdict.status for verdict in verdicts.values()}, {perf_signal.NO_BASELINE})
+        self.assertIn(f"| large:api:works_catalog:ms | {BASE['api:works_catalog:ms']:g} | no-baseline |", text)
+        self.assertIn(f"{len(verdicts)} without a verdict", text)
 
 
 class SettleTests(unittest.TestCase):
@@ -315,6 +340,40 @@ class WeekSelectionTests(unittest.TestCase):
         self.assertIn("small", week.tiers)
         client.jobs[1] = job(1, False)
         self.assertIsNone(report.benchmark_week(client, "o/r", "https://github.com", window))  # type: ignore[arg-type]
+
+    def test_a_newer_measurement_of_another_workload_does_not_hide_the_matching_one(self):
+        def run(run_id: int) -> dict[str, Any]:
+            return {"id": run_id, "head_sha": f"{run_id:040x}", "head_branch": "master", "event": "workflow_dispatch",
+                    "head_repository": {"full_name": "o/r"}}
+
+        def annotations(data: dict[str, Any]) -> list[dict[str, Any]]:
+            out = io.StringIO()
+            results.emit_records(data, stream=out, environ=MASTER)
+            return [{"title": title, "message": message} for line in out.getvalue().splitlines()
+                    for title, _, message in [line.removeprefix("::notice title=").partition("::")]]
+
+        manual = _result(BASE)
+        manual["configuration"] = {**manual["configuration"], "browser": not manual["configuration"].get("browser")}
+
+        class Client:
+            def request(self, method: str, path: str, body: Any = None) -> Any:
+                if "/runs?" in path:
+                    return {"workflow_runs": [run(2), run(1)]}
+                if path.startswith("actions/runs/"):
+                    run_id = int(path.split("/")[2])
+                    return {"jobs": [{"id": run_id * 10, "steps": [{"name": report.BENCH_STEP, "conclusion": "success"}]}]}
+                return annotations(manual if path.startswith("check-runs/20/") else _result(BASE))
+
+        accepted = {"small": results.baseline_from([_result(BASE)], "small", "")["workload"]}
+        self.assertNotEqual(results.workload_of(manual, "small"), accepted["small"])
+        window = (datetime(2026, 12, 7, tzinfo=UTC), datetime(2026, 12, 14, tzinfo=UTC))
+        week = report.benchmark_week(Client(), "o/r", "https://github.com", window, accepted)  # type: ignore[arg-type]
+        assert week is not None
+        self.assertTrue(week.sources["small"].endswith("/runs/1"))
+        self.assertEqual(week.tiers["small"]["workload"], accepted["small"])
+        alone = report.benchmark_week(Client(), "o/r", "https://github.com", window)  # type: ignore[arg-type]
+        assert alone is not None
+        self.assertTrue(alone.sources["small"].endswith("/runs/2"))
 
     def test_a_later_partial_dispatch_keeps_the_weekly_run_s_other_tiers(self):
         def run(run_id: int) -> dict[str, Any]:

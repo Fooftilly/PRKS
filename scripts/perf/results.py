@@ -203,7 +203,8 @@ def parse_records(annotations: Sequence[Mapping[str, Any]]) -> dict[str, dict[st
     return found
 
 
-def summary(data: Mapping[str, Any], verdicts: Mapping[str, perf_signal.Assessment]) -> str:
+def summary(data: Mapping[str, Any], verdicts: Mapping[str, perf_signal.Assessment],
+            other_workload: Sequence[str] = ()) -> str:
     """A short Markdown summary for the job summary and the A/B answer."""
     lines = ["## Application benchmarks", ""]
     lines.append(f"Commit `{data['identity']['sha'][:12]}`, tiers {', '.join(data['fixtures'])}. "
@@ -220,4 +221,7 @@ def summary(data: Mapping[str, Any], verdicts: Mapping[str, perf_signal.Assessme
     lines.append("")
     lines.append(f"{len(bad)} regressed or drifting, {len(unknown)} without a verdict "
                  f"(missing, insufficient, no baseline or infrastructure).")
+    if other_workload:
+        lines.append(f"Unverified: {', '.join(other_workload)} measured another workload than the accepted baseline "
+                     "(fixture, configuration or protocol), so these tiers were not judged.")
     return "\n".join(lines) + "\n"

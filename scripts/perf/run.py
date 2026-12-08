@@ -602,11 +602,11 @@ def main(argv: list[str] | None = None) -> int:
         args.output.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8")
         emit_records(data)
         if args.summary:
-            args.summary.write_text(summary(data, _verdicts(data)), encoding="utf-8")
+            args.summary.write_text(summary(data, *_verdicts(data)), encoding="utf-8")
         return 0 if data["complete"] else 1
     if args.command == "compare":
         data = json.loads(args.result.read_text(encoding="utf-8"))
-        text = summary(data, _verdicts(data))
+        text = summary(data, *_verdicts(data))
         if args.summary:
             args.summary.write_text(text, encoding="utf-8")
         print(text)
@@ -641,13 +641,18 @@ def main(argv: list[str] | None = None) -> int:
               repetitions=args.repetitions, output=args.output.resolve(), browser=args.browser)
 
 
-def _verdicts(data: Mapping[str, Any]) -> dict[str, perf_signal.Assessment]:
-    """This run's tiers against their baselines; the weekly report judges the tiers a week lacks."""
-    measured = {tier: workload_of(data, tier) for tier in data["fixtures"]}
-    tiers = tuple(f"{tier}:" for tier in comparable_tiers(measured, load_workloads()))
-    return compare({name: stat for name, stat in stats_of(data).items() if name.startswith(tiers)},
-                   {name: stat for name, stat in load_baselines().items() if name.startswith(tiers)})
+def _verdicts(data: Mapping[str, Any]) -> tuple[dict[str, perf_signal.Assessment], list[str]]:
+    """This run's tiers against their baselines, and the tiers whose baseline measured another workload.
 
+    A tier without a baseline is compared too, so its metrics get no-baseline; the weekly report judges the tiers a
+    run lacks.
+    """
+    measured = {tier: workload_of(data, tier) for tier in data["fixtures"]}
+    workloads = load_workloads()
+    other = sorted(tier for tier in measured if tier in workloads and tier not in comparable_tiers(measured, workloads))
+    tiers = tuple(f"{tier}:" for tier in measured if tier not in other)
+    return (compare({name: stat for name, stat in stats_of(data).items() if name.startswith(tiers)},
+                    {name: stat for name, stat in load_baselines().items() if name.startswith(tiers)}), other)
 
 if __name__ == "__main__":
     raise SystemExit(main())
