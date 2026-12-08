@@ -930,6 +930,7 @@ class WorkflowCost:
 
 def workflow_cost(client: Client, workflow: str, repo: str, since: datetime, *,
                   widths: Mapping[str, ci_timing.Widths] | None = None,
+                  suites: Mapping[str, ci_timing.Suites] | None = None,
                   window: tuple[datetime, datetime] | None = None) -> WorkflowCost:
     """Every run of the week, pull requests included, by class; job-minutes from a spread sample.
 
@@ -1001,7 +1002,8 @@ def workflow_cost(client: Client, workflow: str, repo: str, since: datetime, *,
             timed = _run_timing(workflow, repo, run, jobs)
             if timed is not None:
                 timing.sampled.append(timed)
-    master_week(client, workflow, repo, completed, jobs, timing, widths=widths, window=window, earlier=earlier)
+    master_week(client, workflow, repo, completed, jobs, timing, widths=widths, suites=suites, window=window,
+                earlier=earlier)
     review: list[review_gate.Attempt] = []
     review_runs = 0
     if workflow in DEFERRING:
@@ -1059,10 +1061,12 @@ def _records(client: Client, timed: ci_timing.RunTiming, listed: list[dict[str, 
 def master_week(client: Client, workflow: str, repo: str, completed: list[dict[str, Any]], jobs: Jobs,
                 timing: ci_timing.WeekTiming, *, record_runs: int = ci_timing.RECORD_RUNS,
                 record_reads: int = ci_timing.RECORD_READS, widths: Mapping[str, ci_timing.Widths] | None = None,
+                suites: Mapping[str, ci_timing.Suites] | None = None,
                 window: tuple[datetime, datetime] | None = None, earlier: Sequence[dict[str, Any]] = ()) -> None:
     """The week's master runs: their timing, runner-minutes, and the newest judged runs' timing records.
 
     Without ``widths`` (a new reference) each workflow's usual widths are used.
+    With ``suites``, a judged run must also show the reference's suites and worker counts in its records.
     ``earlier`` runs count only towards the judged ``window``, not the week's totals.
     """
     week_ids = {int(run["id"]) for run in completed}
@@ -1079,10 +1083,10 @@ def master_week(client: Client, workflow: str, repo: str, completed: list[dict[s
         timing.master.append(timed)
     chosen_widths = ci_timing.usual_widths(timing.master) if widths is None else widths
 
-    def judged() -> list[ci_timing.RunTiming]:
+    def judged(configuration: Mapping[str, ci_timing.Suites] | None = None) -> list[ci_timing.RunTiming]:
         inside = [timed for timed in timing.master if window is None
                   or ((created := _time(timed.created)) is not None and window[0] <= created < window[1])]
-        return ci_timing.comparable(inside, chosen_widths)
+        return ci_timing.comparable(inside, chosen_widths, configuration)
 
     budget = [record_reads]
     newest = sorted(judged(), key=lambda timed: timed.created, reverse=True)
@@ -1098,8 +1102,8 @@ def master_week(client: Client, workflow: str, repo: str, completed: list[dict[s
         if spent:
             timing.notes.append("timing record read budget spent")
             break
-    # Records may name a non-default option the run's steps did not show.
-    timing.judged = judged()
+    # Records may name a non-default option or a worker count the run's steps did not show.
+    timing.judged = judged(suites)
 
 
 def master_timings(client: Client, repo: str, since: datetime, until: datetime) -> list[ci_timing.RunTiming]:
@@ -1283,9 +1287,12 @@ def perf_part(costs: list[WorkflowCost], previous: dict[str, Any] | None,
     """
     weeks = [cost.timing for cost in costs if cost.timing is not None]
     stored = (previous or {}).get("perf")
-    history, before = ci_timing.read_state(stored, period)
+    refs = ci_timing.fingerprints(reference, reference_meta)
+    state = ci_timing.read_state(stored, period, refs)
+    history, before = state.history, state.counts
     repeat = bool(period) and isinstance(stored, dict) and stored.get("p") == period
-    notified = {str(metric) for metric in stored.get("n") or ()} if repeat and isinstance(stored, dict) else set()
+    notified = {str(metric) for metric in stored.get("n") or ()
+                if ci_timing.scope_of(str(metric)) not in state.superseded} if repeat and isinstance(stored, dict) else set()
     samples = ci_timing.collect(timed for week in weeks for timed in week.judged)
     verdicts = ci_timing.assess_week(samples, reference, history)
     counts, findings = perf_signal.advance(before, verdicts.assessments)
@@ -1297,6 +1304,9 @@ def perf_part(costs: list[WorkflowCost], previous: dict[str, Any] | None,
                              sum(cost.review_runs for cost in costs), escapes)
     if period:
         lines.insert(4, f"Judged week: {period} (master runs created Monday to Sunday, UTC).")
+    if state.superseded:
+        lines += ["", "New accepted reference for " + ", ".join(f"`{scope}`" for scope in state.superseded)
+                  + ": their history and findings start over. Earlier findings there are unverified, not resolved."]
     unmeasured = sorted(metric for metric, verdict in verdicts.assessments.items()
                         if verdict.status in (perf_signal.MISSING, perf_signal.INSUFFICIENT, perf_signal.NO_BASELINE))
     if unmeasured:
@@ -1310,7 +1320,7 @@ def perf_part(costs: list[WorkflowCost], previous: dict[str, Any] | None,
                 f"band {'-' if finding.assessment.band is None else f'±{finding.assessment.band:.0%}'} |")
                for finding in fresh]
     return PerfPart(lines, ci_timing.next_state(history, verdicts.current, counts, verdicts.assessments,
-                                                period=period, before=before,
+                                                period=period, before=before, refs=refs,
                                                 notified=notified | {finding.metric for finding in fresh}), notices)
 
 
@@ -1476,7 +1486,8 @@ def report_ci(client: ArtifactClient, run_url: str, server: str, repo: str, *, d
     start = end - timedelta(days=7)
     reference, reference_meta = ci_timing.load_reference(reference_path)
     widths = ci_timing.reference_widths(reference_meta)
-    costs = [workflow_cost(client, workflow, repo, since, widths=widths, window=(start, end))
+    suites = ci_timing.reference_suites(reference_meta)
+    costs = [workflow_cost(client, workflow, repo, since, widths=widths, suites=suites, window=(start, end))
              for workflow in CI_WORKFLOWS]
     reads = [read_advisory(client, advisory, server, repo, since) for advisory in ADVISORIES]
     issue = _open_issue(client, CI_LABEL, CI_TITLE)

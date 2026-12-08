@@ -263,7 +263,7 @@
    "n": 6
   }
  },
- "note": "provisional: master runs before #1721 and #1723 changed the Test Gate",
+ "note": "provisional: master runs before #1721 and #1723 changed the Test Gate, before timing records and three E2E workers per shard; refresh after 3 nights",
  "runs": {
   "deployment-validation.yml": [
    47240883704,
@@ -353,6 +353,14 @@
   "bb47a5b5d82a",
   "c03714782cd1"
  ],
+ "suites": {
+  "deployment-validation.yml": [],
+  "e2e-classic-distribution-gate.yml": [],
+  "e2e-gate.yml": [],
+  "sonarcloud.yml": [],
+  "static-analysis.yml": [],
+  "test-gate.yml": []
+ },
  "window": {
   "since": "2026-11-30",
   "until": "2026-12-07"

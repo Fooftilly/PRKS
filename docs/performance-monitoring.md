@@ -29,7 +29,7 @@ All findings are advisory. No check is required and no threshold blocks a pull r
 | unverified | A suspected or confirmed metric was not measured, or the runner was slow | None; the count is kept |
 | resolved | A measured report inside the band | None |
 
-The CI timing section judges the last whole ISO week (master runs created Monday to Sunday, UTC), whatever day the report runs. Two reports never judge the same runs as two different weeks. The state block records that week and the metrics it already notified. A second report for the same week (a manual dispatch) starts from the state before that week. It advances no finding again and never notifies a metric the week already notified.
+The CI timing section judges the last whole ISO week (master runs created Monday to Sunday, UTC), whatever day the report runs. Two reports never judge the same runs as two different weeks. The state block records that week and the metrics it already notified. A second report for the same week (a manual dispatch) starts from the state before that week. It advances no finding again and never notifies a metric the week already notified. A week with no published report (a failed report job) is a gap in each metric's history, also across a year boundary, so two weeks apart never read as adjacent points of a creep.
 
 A same-runner A/B (`perf_signal.same_runner_ab`) can also confirm a regression. It alternates baseline and candidate runs on one machine. It needs a ratio outside the band and more than half of the candidate samples above the baseline median.
 
@@ -63,11 +63,11 @@ Each test job writes one notice annotation, titled `PRKS timing record`, at its 
 - `tests/e2e/run.py` (suite `e2e`, also in the packaged gate);
 - `scripts/ci/timed_unittest.py`, which `scripts/test-postgres` uses (suite `pg`).
 
-Records are written on master runs only (`GITHUB_REF` is `refs/heads/master` and the event is not `pull_request`), so pull request and branch checks stay clean. An E2E run in a benchmark mode writes its record with a `config` list, which keeps the run out of comparisons. A record also names its test processes per job (`workers`) when there are more than one. They are part of the suite's name (`e2e-w3`), because contention changes every test's time: a suite run with three workers never compares with one run serially. A change of worker count gives the new suite `no-baseline` until the reference is refreshed. The report reads them from the check-run annotations of the newest 5 master full runs per workflow, at most 60 reads per workflow. This needs no artifact download and no log download. A test job without a record is listed as missing. A run whose records are not all read gives no suite measurement: a suite is never judged on some of its shards. Each suite's control is the setup and install time of the runs that gave records.
+Records are written on master runs only (`GITHUB_REF` is `refs/heads/master` and the event is not `pull_request`), so pull request and branch checks stay clean. An E2E run in a benchmark mode writes its record with a `config` list, which keeps the run out of comparisons. A record also names its test processes per job (`workers`) when there are more than one. They are part of the suite's name (`e2e-w3`), because contention changes every test's time: a suite run with three workers never compares with one run serially. The reference records each workflow's suites with their worker counts. A run whose records name other suites or worker counts, or that has no records where the reference has them, is left out of every metric of its workflow, wall and runner time included. A manual dispatch with another `local_jobs` value is therefore never compared with the reference. The report reads them from the check-run annotations of the newest 5 master full runs per workflow, at most 60 reads per workflow. This needs no artifact download and no log download. A test job without a record is listed as missing. A run whose records are not all read gives no suite measurement: a suite is never judged on some of its shards. Each suite's control is the setup and install time of the runs that gave records.
 
 ### Reference baseline
 
-The accepted reference is `scripts/ci/ci_perf_reference.json`. It records the window, the runs, the commit SHAs, the configuration, each workflow's shard widths and, per metric, `n`, median, MAD and (from 10 samples) p90. The builder takes each workflow's most common widths in the window; a tie leaves the workflow out. Check the widths before you accept a candidate.
+The accepted reference is `scripts/ci/ci_perf_reference.json`. It records the window, the runs, the commit SHAs, the configuration, each workflow's shard widths and suites (with worker counts) and, per metric, `n`, median, MAD and (from 10 samples) p90. The builder takes each workflow's most common widths in the window; a tie leaves the workflow out. Check the widths before you accept a candidate.
 
 Build a candidate:
 
@@ -82,7 +82,7 @@ Accept a new reference in a pull request, only when:
 - a change to what master runs do has merged (new jobs, new coverage, new shards), and
 - at least 3 master full runs of each changed workflow ran after it.
 
-Never accept a reference to hide a regression. The pull request names the change that justifies it. Rolling weekly medians (12 weeks) stay in the report's hidden state block, beside the fixed reference.
+Never accept a reference to hide a regression. The pull request names the change that justifies it. Rolling weekly medians (12 weeks) stay in the report's hidden state block, beside the fixed reference. The state block also stores a digest of each workflow's part of the reference. When that part changes, the workflow's history and finding counts start over, and the report says so: an earlier finding there is unverified, never confirmed or resolved by a comparison with the new reference. Other workflows keep their history.
 
 ### Budget
 
