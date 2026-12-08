@@ -6,6 +6,7 @@ import io
 import json
 import os
 import select
+import shlex
 import signal
 import subprocess
 import sys
@@ -60,6 +61,22 @@ raise SystemExit(int(mode))
 """
 
 
+FORK_FAILS_ONCE = """
+import errno, os, sys
+sys.path.insert(0, os.getcwd())
+from tests.e2e import server_zygote
+real_fork = os.fork
+forks = []
+def fork():
+    forks.append(1)
+    if len(forks) == 2:
+        raise OSError(errno.EAGAIN, os.strerror(errno.EAGAIN))
+    return real_fork()
+os.fork = fork
+server_zygote.serve()
+"""
+
+
 @unittest.skipUnless(server_zygote.available(), "needs Linux pidfds")
 class ServerZygoteTests(unittest.TestCase):
     def setUp(self):
@@ -77,10 +94,19 @@ class ServerZygoteTests(unittest.TestCase):
         err = os.path.join(self.tmp.name, name + ".err")
         env = {"ZYGOTE_TEST_VALUE": name, "PATH": os.environ.get("PATH", "")}
         proc = self.client.spawn([self.script, mode], env, out, err, self.tmp.name)
+        self.addCleanup(self.settle, proc)
         return proc, out, err
 
-    def assert_ends(self, pidfd, message):
+    def settle(self, proc):
+        proc.kill()
+        proc.wait(timeout=30)
+
+    def owned_pidfd(self, pid):
+        pidfd = os.pidfd_open(pid)
         self.addCleanup(os.close, pidfd)
+        return pidfd
+
+    def assert_ends(self, pidfd, message):
         poller = select.poll()
         poller.register(pidfd, select.POLLIN)
         self.assertTrue(poller.poll(30000), message)
@@ -222,6 +248,8 @@ class ServerZygoteTests(unittest.TestCase):
         def no_descriptors(pid, *args):
             calls.append(real(pid))
             if len(calls) == 1:
+                self.addCleanup(os.close, calls[0])
+            if len(calls) == 1:
                 if zygote_action is not None:
                     zygote_action(self.client._proc)
                 raise OSError(errno.EMFILE, "Too many open files")
@@ -286,14 +314,31 @@ class ServerZygoteTests(unittest.TestCase):
         self.report(out)
         os.kill(proc.pid, signal.SIGSTOP)
         self.client.close()
-        waiter = threading.Thread(target=lambda: proc.wait(timeout=5))
+        outcome = []
+        entered = threading.Event()
+        waiting = proc._ended_without_report
+
+        def ended_without_report(timeout):
+            entered.set()
+            return waiting(timeout)
+
+        proc._ended_without_report = ended_without_report
+
+        def wait():
+            try:
+                outcome.append(proc.wait(timeout=5))
+            except BaseException as error:
+                outcome.append(error)
+
+        waiter = threading.Thread(target=wait)
         waiter.start()
-        time.sleep(0.3)
+        self.assertTrue(entered.wait(10))
+        time.sleep(0.2)
         started = time.monotonic()
         proc.kill()
         self.assertLess(time.monotonic() - started, 1.0)
         waiter.join(10)
-        self.assertFalse(waiter.is_alive())
+        self.assertEqual(outcome, [server_zygote.LOST_EXIT])
 
     def test_a_lost_zygote_leaves_poll_kill_and_wait_working_without_free_descriptors(self):
         import resource
@@ -329,10 +374,27 @@ class ServerZygoteTests(unittest.TestCase):
             proc.wait(timeout=0.5)
         self.assertLess(time.monotonic() - started, 0.75)
 
+    def test_a_fork_that_fails_fails_only_its_own_spawn(self):
+        launcher = os.path.join(self.tmp.name, "zygote-without-a-second-fork")
+        Path(launcher).write_text(
+            "#!/bin/sh\nexec %s -c %s\n" % (sys.executable, shlex.quote(FORK_FAILS_ONCE)), encoding="utf-8"
+        )
+        os.chmod(launcher, 0o700)
+        self.client = server_zygote.ZygoteClient(launcher)
+        self.addCleanup(self.client.close)
+        first, first_out, _ = self.spawn("wait", "first")
+        self.report(first_out)
+        with self.assertRaisesRegex(RuntimeError, "could not start a server"):
+            self.spawn("wait", "second")
+        third, third_out, _ = self.spawn("wait", "third")
+        self.assertEqual(self.report(third_out)["env"], "third")
+        self.assertIsNone(first.poll())
+        self.assertIsNone(third.poll())
+
     def test_closing_the_zygote_terminates_live_children(self):
         proc, out, _ = self.spawn("wait", "orphan")
         self.report(out)
-        pidfd = os.pidfd_open(proc.pid)
+        pidfd = self.owned_pidfd(proc.pid)
         self.client.close()
         self.assert_ends(pidfd, "a child outlived its zygote")
 
@@ -387,6 +449,7 @@ class SpawnIdentityTests(unittest.TestCase):
         client._changed = threading.Condition()
         client._spawned = {}
         client._abandoned = set()
+        client._failed = {}
         client._exits = {}
         client._closed = False
         replies = [{"pid": 50, "id": 1}, {"exit": 1, "code": 0}, {"pid": 50, "id": 2}]
@@ -402,6 +465,7 @@ class SpawnIdentityTests(unittest.TestCase):
         client._send_lock = threading.Lock()
         client._spawned = {}
         client._abandoned = {1}
+        client._failed = {}
         client._exits = {}
         client._closed = False
         stdin = mock.Mock()
@@ -412,6 +476,65 @@ class SpawnIdentityTests(unittest.TestCase):
         self.assertTrue(client.closed)
         self.assertEqual(client._spawned, {2: 51})
         self.assertIsNone(client.wait_exit(2, timeout=5))
+
+    def reader_client(self, stdin, replies):
+        client = server_zygote.ZygoteClient.__new__(server_zygote.ZygoteClient)
+        client._changed = threading.Condition()
+        client._send_lock = threading.Lock()
+        client._spawned = {}
+        client._abandoned = {1}
+        client._failed = {}
+        client._exits = {}
+        client._closed = False
+        stdout = io.StringIO("".join(json.dumps(r) + "\n" for r in replies))
+        client._proc = mock.Mock(stdin=stdin, stdout=stdout)
+        return client
+
+    def test_the_reader_sends_an_abandon_without_holding_the_condition(self):
+        held = []
+        stdin = mock.Mock(closed=False)
+        client = self.reader_client(stdin, [{"pid": 50, "id": 1}])
+        stdin.write.side_effect = lambda text: held.append(client._changed._is_owned())
+        client._read()
+        self.assertEqual(held, [False])
+
+    def test_the_reader_keeps_reading_after_close_closed_the_command_stream(self):
+        stdin = mock.Mock(closed=True)
+        stdin.write.side_effect = ValueError("I/O operation on closed file.")
+        client = self.reader_client(stdin, [{"pid": 50, "id": 1}, {"exit": 2, "code": 4}])
+        client._read()
+        self.assertEqual(client._exits, {2: 4})
+
+    def test_the_reader_does_not_hide_a_value_error_of_an_open_stream(self):
+        stdin = mock.Mock(closed=False)
+        stdin.write.side_effect = ValueError("unrelated")
+        client = self.reader_client(stdin, [{"pid": 50, "id": 1}])
+        with self.assertRaisesRegex(ValueError, "unrelated"):
+            client._read()
+
+    @unittest.skipUnless(server_zygote.available(), "needs Linux pidfds")
+    def test_poll_waits_for_the_report_of_a_child_that_has_ended(self):
+        ended = subprocess.Popen([sys.executable, "-c", "pass"])
+        pidfd = os.pidfd_open(ended.pid)
+        ended.wait()
+        exits = {}
+
+        class InTransitClient:
+            closed = False
+
+            def send(self, message):
+                pass
+
+            def exit_code(self, spawn_id):
+                return exits.get(spawn_id)
+
+            def wait_exit(self, spawn_id, timeout):
+                exits[spawn_id] = 3
+                return 3
+
+        with mock.patch.object(server_zygote.os, "pidfd_open", return_value=pidfd):
+            proc = server_zygote.ZygoteProcess(cast(Any, InTransitClient()), ended.pid, 1)
+        self.assertEqual(proc.poll(), 3)
 
     def test_a_settled_process_keeps_its_own_exit_code(self):
         client = mock.Mock(closed=False)
@@ -427,6 +550,7 @@ class SpawnIdentityTests(unittest.TestCase):
     def test_a_report_stored_while_the_channel_closes_is_not_taken_for_a_lost_exit(self):
         ended = subprocess.Popen([sys.executable, "-c", "pass"])
         pidfd = os.pidfd_open(ended.pid)
+        self.addCleanup(os.close, pidfd)
         ended.wait()
         exits = {}
 
@@ -451,7 +575,6 @@ class SpawnIdentityTests(unittest.TestCase):
                 with mock.patch.object(server_zygote.os, "pidfd_open", return_value=os.dup(pidfd)):
                     proc = server_zygote.ZygoteProcess(cast(Any, ClosingClient()), ended.pid, 1)
                 self.assertEqual(proc.poll() if read == "poll" else proc.wait(timeout=0), 3)
-        os.close(pidfd)
 
 
 class EarlyExitReportTests(unittest.TestCase):

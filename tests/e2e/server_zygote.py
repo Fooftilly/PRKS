@@ -193,8 +193,18 @@ def serve() -> None:
                             watched[spawn_id] = children[spawn_id]
                             reap()
                         continue
-                    gate_r, gate_w = os.pipe()
-                    pid = os.fork()
+                    try:
+                        gate_r, gate_w = os.pipe()
+                    except OSError as error:
+                        reply({"failed": message["id"], "error": str(error)})
+                        continue
+                    try:
+                        pid = os.fork()
+                    except OSError as error:
+                        os.close(gate_r)
+                        os.close(gate_w)
+                        reply({"failed": message["id"], "error": str(error)})
+                        continue
                     if pid == 0:
                         # The child must never unwind into this loop's cleanup,
                         # which signals its siblings.
@@ -220,6 +230,7 @@ def serve() -> None:
 
 # A child that ends after its zygote is reaped by init: its status is lost.
 LOST_EXIT = 255
+REPORT_TIMEOUT = 2.0
 
 
 class ZygoteProcess:
@@ -257,17 +268,20 @@ class ZygoteProcess:
         deadline = None if timeout is None else time.monotonic() + timeout
         # Short probes, so a waiter never holds the lock that kill() needs.
         while True:
-            with self._lock:
-                if self._pidfd < 0:
-                    return True
-                poller = select.poll()
-                poller.register(self._pidfd, select.POLLIN)
-                if poller.poll(0):
-                    return True
+            if self._exited():
+                return True
             left = None if deadline is None else deadline - time.monotonic()
             if left is not None and left <= 0:
                 return False
             time.sleep(0.02 if left is None else min(0.02, left))
+
+    def _exited(self) -> bool:
+        with self._lock:
+            if self._pidfd < 0:
+                return True
+            poller = select.poll()
+            poller.register(self._pidfd, select.POLLIN)
+            return bool(poller.poll(0))
 
     @property
     def returncode(self) -> int | None:
@@ -275,6 +289,9 @@ class ZygoteProcess:
             return self._code
         # The reader stores every report before it publishes closure.
         ended = self._ended_without_report(0)
+        if not ended and self._client.exit_code(self._spawn_id) is None and self._exited():
+            # The report is on its way.
+            self._client.wait_exit(self._spawn_id, REPORT_TIMEOUT)
         code = self._client.exit_code(self._spawn_id)
         if code is None and ended:
             code = LOST_EXIT
@@ -334,6 +351,7 @@ class ZygoteClient:
         self._spawned: dict[int, int] = {}
         self._abandoned: set[int] = set()
         self._exits: dict[int, int] = {}
+        self._failed: dict[int, str] = {}
         self._closed = False
         self._reader = threading.Thread(target=self._read, name="prks-server-zygote", daemon=True)
         self._reader.start()
@@ -344,19 +362,23 @@ class ZygoteClient:
         try:
             for line in stream:
                 message = json.loads(line)
+                late = None
                 with self._changed:
                     if "pid" in message:
                         spawn_id = int(message["id"])
                         if spawn_id in self._abandoned:
-                            try:
-                                self.send({"abandon": spawn_id})
-                            except OSError:
-                                pass  # The zygote is gone, which closed the gate.
+                            late = spawn_id
                         else:
                             self._spawned[spawn_id] = int(message["pid"])
+                    elif "failed" in message:
+                        self._failed[int(message["failed"])] = str(message["error"])
                     else:
                         self._exits[int(message["exit"])] = int(message["code"])
                     self._changed.notify_all()
+                if late is not None:
+                    # Sent without the condition: a signal handler on the
+                    # sending thread may wait for it.
+                    self._release(late)
         finally:
             with self._changed:
                 self._closed = True
@@ -383,7 +405,12 @@ class ZygoteClient:
             spawn_id = self._next_id
             self.send({"id": spawn_id, "argv": argv, "env": env, "stdout": stdout, "stderr": stderr, "cwd": cwd})
             with self._changed:
-                self._changed.wait_for(lambda: spawn_id in self._spawned or self._closed, timeout=self.SPAWN_TIMEOUT)
+                self._changed.wait_for(
+                    lambda: spawn_id in self._spawned or spawn_id in self._failed or self._closed,
+                    timeout=self.SPAWN_TIMEOUT,
+                )
+                if spawn_id in self._failed:
+                    raise RuntimeError("the E2E server zygote could not start a server: " + self._failed.pop(spawn_id))
                 if spawn_id not in self._spawned:
                     # A late reply kills that child.
                     self._abandoned.add(spawn_id)
@@ -394,15 +421,22 @@ class ZygoteClient:
             try:
                 return ZygoteProcess(self, pid, spawn_id)
             except BaseException:
-                self._reclaim(spawn_id)
+                self._release(spawn_id)
                 raise
 
-    def _reclaim(self, spawn_id: int) -> None:
+    def _release(self, spawn_id: int) -> None:
         """Release a child that has no handle. It has not passed its start gate."""
         try:
             self.send({"abandon": spawn_id})
         except OSError:
             pass  # The zygote is gone, which closed the gate.
+        except ValueError:
+            if not self._stdin_closed():
+                raise  # close() closed the stream; the zygote then closes every gate.
+
+    def _stdin_closed(self) -> bool:
+        stream = self._proc.stdin
+        return stream is None or stream.closed
 
     def exit_code(self, spawn_id: int) -> int | None:
         with self._changed:
