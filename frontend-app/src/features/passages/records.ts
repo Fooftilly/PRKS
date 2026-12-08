@@ -66,6 +66,44 @@ export function unsettledOf(waiting: readonly unknown[], workId: string): string
   return ids
 }
 
+export interface RefusedCapture {
+  opId: string
+  quote: string
+  /** The server's refusal code. */
+  code: string
+  pageIndex: number
+}
+
+/** The Work's captures that the server refused. Their text exists only in the queue. */
+export function refusedOf(waiting: readonly unknown[], workId: string): RefusedCapture[] {
+  const refused: RefusedCapture[] = []
+  for (const entry of waiting) {
+    const op = entry as {
+      op_id?: unknown
+      operation?: unknown
+      status?: unknown
+      payload?: { quote?: unknown; page_index_start?: unknown } | null
+      server_result?: { code?: unknown } | null
+      local_context?: { work_id?: unknown }
+    }
+    if (op?.operation !== 'CREATE_PASSAGE' || op.status !== 'conflict' || op.local_context?.work_id !== workId) continue
+    if (typeof op.op_id !== 'string') continue
+    refused.push({
+      opId: op.op_id,
+      quote: typeof op.payload?.quote === 'string' ? op.payload.quote : '',
+      code: typeof op.server_result?.code === 'string' ? op.server_result.code : '',
+      pageIndex: Number(op.payload?.page_index_start) || 0,
+    })
+  }
+  return refused
+}
+
+export async function discardRefused(opId: string): Promise<void> {
+  const resolve = window.prksSync?.store?.resolveConflict
+  if (typeof resolve !== 'function') throw new Error('The durable queue is not available.')
+  await resolve(opId, false)
+}
+
 /** `answeredElsewhere` is true when another tab had a Passage operation answered: this tab's queue never held it. */
 export function watchQueue(listener: (answeredElsewhere: boolean) => void): () => void {
   const stop = window.prksSync?.subscribe?.((event) => {

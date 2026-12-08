@@ -181,6 +181,12 @@ Work. Delete asks first.
 The capture, the title and the deletion are the three sync operations, so
 they work without a connection and stay after a reload.
 
+A capture that the server refuses stays in the queue with its text. The
+Passages card shows it above the list with the reason, **Copy text** and
+**Discard**. Discard asks first and removes the operation from this device.
+PRKS does not send a refused capture again: the user selects the text again,
+so the new capture names the document that the reader shows.
+
 ## Sync operations
 
 The server accepts three durable operations (`docs/local-first-sync.md`).

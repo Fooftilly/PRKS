@@ -164,6 +164,31 @@ describe('Passages in the Work panel', () => {
     expect(state.reads).toBe(3)
   })
 
+  it('keeps the text of a refused capture with the reason until the user discards it', async () => {
+    const refused = {
+      op_id: 'op-PS-9', operation: 'CREATE_PASSAGE', entity_type: 'passage', entity_id: 'PS-9', status: 'conflict',
+      payload: { quote: 'words the server refused', page_index_start: 2 },
+      server_result: { code: 'SOURCE_CHANGED' }, local_context: { work_id: WORK },
+    }
+    const state = world([], [refused])
+    const resolveConflict = vi.fn(async () => {
+      state.operations = []
+      return null
+    })
+    window.prksSync!.store!.resolveConflict = resolveConflict
+    window.prksConfirmDestructive = vi.fn(async () => true)
+    const view = open('')
+    await flushPromises()
+    const item = view.get('[data-prks-role="work-passage-refused"]')
+    expect(item.text()).toContain('words the server refused')
+    expect(item.text()).toContain('The file changed before the server recorded this capture')
+    expect(view.findAll('[data-prks-role="work-passage"]')).toHaveLength(0)
+    await item.get('[data-prks-role="work-passage-refused-discard"]').trigger('click')
+    await flushPromises()
+    expect(resolveConflict).toHaveBeenCalledWith('op-PS-9', false)
+    expect(view.find('[data-prks-role="work-passage-refused"]').exists()).toBe(false)
+  })
+
   it('saves on the title and the revision the editor opened on, also after the row changed', async () => {
     const state = world([row({ title: 'Old' })])
     window.prksSavePassageTitleDurably = vi.fn(async () => null)

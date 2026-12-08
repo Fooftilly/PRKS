@@ -143,6 +143,29 @@ class PassageViewerTests(unittest.TestCase):
         page.get_by_text("PRKS has not read this file yet.").wait_for()
         self.assertEqual(page.evaluate("(" + _WAITING + ")()"), 0)
 
+    def test_a_capture_the_server_refuses_keeps_its_text_until_it_is_discarded(self):
+        # The capture names a document that the server does not hold for this file.
+        def other_document(route):
+            answer = route.fetch()
+            body = answer.json()
+            body["document_version"] = "0" * len(body["document_version"])
+            route.fulfill(response=answer, json=body)
+
+        server, page, _context = self.start(
+            lambda page: page.route("**/api/assets/*/pages", other_document))
+        self.capture(page)
+        refused = page.locator('[data-prks-role="work-passage-refused"]')
+        refused.wait_for()
+        self.assertIn("The file changed before the server recorded this capture", refused.inner_text())
+        self.assertTrue(refused.locator("blockquote").inner_text().strip())
+        self.assertEqual(page.locator(_ROW).count(), 0)
+        self.assertEqual(page.evaluate(_SERVER_ROWS, server.ids["work_a"]), [])
+
+        refused.locator('[data-prks-role="work-passage-refused-discard"]').click()
+        page.get_by_role("button", name="Discard capture").click()
+        refused.wait_for(state="detached")
+        self.assertEqual(page.evaluate("(" + _WAITING + ")()"), 0)
+
     def test_a_highlight_is_saved_as_a_passage_that_names_it(self):
         server, page, _context = self.start()
         work_id = server.ids["work_a"]

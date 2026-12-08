@@ -1526,6 +1526,23 @@ var prksI18nEnglish = (function() {
 				"failed": "The Passage was not saved",
 				"nothing": "The selection has no text that PRKS can save.",
 				"noDocument": "PRKS has not read this file yet. Connect to the server and open the Work again."
+			},
+			refused: {
+				"title": "Captures that were not saved",
+				"sourceChanged": "Not saved. The file changed before the server recorded this capture. Select the text again.",
+				"annotationGone": "Not saved. The highlight of this capture does not exist on the server.",
+				"pageGone": "Not saved. The file does not have this page.",
+				"sourceGone": "Not saved. The server cannot read the file of this capture.",
+				"other": "Not saved. The server refused this capture.",
+				"copy": "Copy text",
+				"copied": "Text copied.",
+				"notCopied": "PRKS could not copy the text.",
+				"discard": "Discard",
+				"discardDialog": {
+					"title": "Discard this capture?",
+					"message": "PRKS removes the unsaved capture “{{quote}}” from this device.",
+					"confirm": "Discard capture"
+				}
 			}
 		},
 		"./locales/en/people.json": {

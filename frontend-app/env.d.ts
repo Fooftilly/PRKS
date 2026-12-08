@@ -403,7 +403,10 @@ interface PrksClassicGlobals {
   __prksFolderLibraryBrandHomeReset?: boolean
   prksSync?: {
     subscribe?: (listener: (event?: unknown) => void) => () => void
-    store?: { listOperations?: () => Promise<unknown> }
+    store?: {
+      listOperations?: () => Promise<unknown>
+      resolveConflict?: (opId: string, apply: boolean) => Promise<unknown>
+    }
   }
   prksReadWorkPassages?: (workId: string) => Promise<{ value?: unknown } | null | undefined>
   prksEffectiveWorkPassages?: (rows: unknown, operations: readonly unknown[], workId: string) => unknown

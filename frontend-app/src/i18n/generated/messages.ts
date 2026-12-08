@@ -1208,6 +1208,19 @@ export interface MessageParams {
   'passages.pages': { first: string | number; last: string | number; lastPage: string | number; page: string | number }
   'passages.pdfPage': { page: string | number }
   'passages.pdfPages': { lastPage: string | number; page: string | number }
+  'passages.refused.annotationGone': never
+  'passages.refused.copied': never
+  'passages.refused.copy': never
+  'passages.refused.discard': never
+  'passages.refused.discardDialog.confirm': never
+  'passages.refused.discardDialog.message': { quote: string | number }
+  'passages.refused.discardDialog.title': never
+  'passages.refused.notCopied': never
+  'passages.refused.other': never
+  'passages.refused.pageGone': never
+  'passages.refused.sourceChanged': never
+  'passages.refused.sourceGone': never
+  'passages.refused.title': never
   'passages.rename': never
   'passages.renameNamed': { name: string | number }
   'passages.replaced': never
