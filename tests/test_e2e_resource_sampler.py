@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from scripts.ci import e2e_resource_sampler as sampler
 
@@ -65,17 +67,59 @@ class ResourceSummaryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             sampler.summarize([_row(0.0, 0, 0)], {})
 
-    def test_cli_writes_markdown_and_json(self):
-        with tempfile.TemporaryDirectory() as raw:
-            samples = Path(raw) / "s.jsonl"
+    def test_cli_writes_summary_beside_the_samples(self):
+        with tempfile.TemporaryDirectory() as raw, mock.patch.dict(
+            os.environ, {"RUNNER_TEMP": raw}
+        ):
+            directory = sampler.output_dir()
+            directory.mkdir()
             lines = [json.dumps({"machine": {"cpus": 4, "memory_bytes": 16 << 30}})]
             lines += [json.dumps(_row(t, int(t * 50), int(t * 50))) for t in (0.0, 2.0)]
-            samples.write_text("\n".join(lines) + "\n", encoding="utf-8")
-            out = Path(raw) / "summary.json"
-            self.assertEqual(
-                sampler.main(["summarize", str(samples), "--json", str(out)]), 0
+            (directory / sampler.SAMPLES_NAME).write_text(
+                "\n".join(lines) + "\n", encoding="utf-8"
             )
-            self.assertEqual(json.loads(out.read_text())["machine"]["cpus"], 4)
+            with mock.patch("sys.stdout"):
+                self.assertEqual(sampler.main(["summarize"]), 0)
+            summary = json.loads((directory / sampler.SUMMARY_NAME).read_text())
+            self.assertEqual(summary["machine"]["cpus"], 4)
+
+
+class _Cursor:
+    def __init__(self, answers):
+        self.answers = answers
+        self.query = ""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, query):
+        self.query = query
+
+    def fetchone(self):
+        return (5, 1, 0, 0, 0, 3, 100)
+
+    def fetchall(self):
+        return self.answers.pop(0)
+
+
+class PostgresProbeTests(unittest.TestCase):
+    def test_counters_keep_dropped_databases(self):
+        answers = [
+            [(1, 10, 0, 0), (7, 50, 2, 0)],
+            [(1, 12, 0, 0)],
+            [(1, 13, 0, 0), (9, 4, 0, 1)],
+        ]
+        probe = sampler.PostgresProbe("postgresql://unused")
+        probe.conn = mock.Mock(cursor=lambda: _Cursor(answers))
+        commits = []
+        for _ in range(3):
+            row = probe.sample()
+            assert row is not None
+            commits.append((row["xact_commit"], row["xact_rollback"], row["deadlocks"]))
+        self.assertEqual(commits, [(60, 2, 0), (62, 2, 0), (67, 2, 1)])
 
 
 if __name__ == "__main__":

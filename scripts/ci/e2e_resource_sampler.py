@@ -3,6 +3,7 @@
 
 ``sample`` appends one JSON line per interval until it receives SIGTERM.
 ``summarize`` turns the samples into a Markdown table and a JSON summary.
+Both use fixed files under ``$RUNNER_TEMP/prks-e2e-resources``.
 Samples hold machine counters only: no test IDs, paths, URLs or queries.
 """
 from __future__ import annotations
@@ -14,6 +15,7 @@ import platform
 import shutil
 import signal
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -26,9 +28,6 @@ select
      where backend_type = 'client backend' and state like 'idle in transaction%'),
   (select count(*) from pg_stat_activity where wait_event_type = 'Lock'),
   (select count(*) from pg_locks where not granted),
-  (select coalesce(sum(xact_commit), 0) from pg_stat_database),
-  (select coalesce(sum(xact_rollback), 0) from pg_stat_database),
-  (select coalesce(sum(deadlocks), 0) from pg_stat_database),
   (select count(*) from pg_database where not datistemplate),
   current_setting('max_connections')::int
 """
@@ -38,13 +37,24 @@ PG_FIELDS = (
     "idle_in_tx",
     "lock_waiters",
     "ungranted_locks",
-    "xact_commit",
-    "xact_rollback",
-    "deadlocks",
     "databases",
     "max_connections",
 )
+PG_DB_SQL = """
+select datid, xact_commit, xact_rollback, deadlocks
+from pg_stat_database where datid <> 0
+"""
+PG_COUNTERS = ("xact_commit", "xact_rollback", "deadlocks")
 BROWSER_NAMES = ("chrome", "chromium", "headless_shell")
+SAMPLES_NAME = "samples.jsonl"
+SUMMARY_NAME = "summary.json"
+PID_NAME = "sampler.pid"
+
+
+def output_dir() -> Path:
+    """Fixed sampler directory, so that no file path comes from the command line."""
+    base = os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()
+    return Path(base) / "prks-e2e-resources"
 
 
 def _read(path: str) -> str:
@@ -168,10 +178,17 @@ class ProcessTable:
 
 
 class PostgresProbe:
+    """Cluster gauges and transaction counters.
+
+    Counters are summed over the last value seen for each database, because
+    disposable test databases drop their pg_stat_database row.
+    """
+
     def __init__(self, url: str | None):
         self.url = url
         self.conn = None
         self.error = None
+        self.counters: dict[int, tuple[int, ...]] = {}
 
     def sample(self) -> dict[str, int] | None:
         if not self.url or self.error:
@@ -184,12 +201,19 @@ class PostgresProbe:
             with self.conn.cursor() as cur:
                 cur.execute(PG_SQL)
                 row = cur.fetchone()
+                cur.execute(PG_DB_SQL)
+                databases = cur.fetchall()
         except Exception as exc:  # noqa: BLE001 - a probe failure must not stop sampling
             self.error = type(exc).__name__
             return None
         if row is None:
             return None
-        return dict(zip(PG_FIELDS, (int(v) for v in row)))
+        for datid, *values in databases:
+            self.counters[int(datid)] = tuple(int(v) for v in values)
+        out: dict[str, int] = dict(zip(PG_FIELDS, (int(v) for v in row)))
+        for index, name in enumerate(PG_COUNTERS):
+            out[name] = sum(values[index] for values in self.counters.values())
+        return out
 
 
 def machine() -> dict:
@@ -211,7 +235,7 @@ def machine() -> dict:
     }
 
 
-def sample_loop(out: Path, interval: float, pg_every: int) -> int:
+def sample_loop(interval: float, pg_every: int) -> int:
     stop = False
 
     def _stop(_signum, _frame):
@@ -223,7 +247,10 @@ def sample_loop(out: Path, interval: float, pg_every: int) -> int:
     probe = PostgresProbe(os.environ.get("PRKS_TEST_DATABASE_URL"))
     table = ProcessTable()
     workspace = os.environ.get("GITHUB_WORKSPACE") or "."
-    with out.open("w", encoding="utf-8") as handle:
+    directory = output_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / PID_NAME).write_text("%d\n" % os.getpid(), encoding="utf-8")
+    with (directory / SAMPLES_NAME).open("w", encoding="utf-8") as handle:
         handle.write(json.dumps({"machine": machine()}) + "\n")
         tick = 0
         while not stop:
@@ -375,9 +402,9 @@ def markdown(summary: dict, label: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def load(path: Path) -> tuple[dict, list[dict]]:
+def load(directory: Path) -> tuple[dict, list[dict]]:
     header, samples = {}, []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in (directory / SAMPLES_NAME).read_text(encoding="utf-8").splitlines():
         try:
             row = json.loads(line)
         except ValueError:
@@ -393,20 +420,19 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("sample")
-    run.add_argument("--out", type=Path, required=True)
     run.add_argument("--interval", type=float, default=2.0)
     run.add_argument("--pg-every", type=int, default=2)
     report = sub.add_parser("summarize")
-    report.add_argument("samples", type=Path)
     report.add_argument("--label", default="E2E shard")
-    report.add_argument("--json", type=Path)
     args = parser.parse_args(argv)
     if args.command == "sample":
-        return sample_loop(args.out, args.interval, max(1, args.pg_every))
-    header, samples = load(args.samples)
+        return sample_loop(args.interval, max(1, args.pg_every))
+    directory = output_dir()
+    header, samples = load(directory)
     summary = summarize(samples, header)
-    if args.json:
-        args.json.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    (directory / SUMMARY_NAME).write_text(
+        json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
     sys.stdout.write(markdown(summary, args.label))
     return 0
 

@@ -334,9 +334,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.resource_metrics
         shell: bash
         run: |
-          nohup python scripts/ci/e2e_resource_sampler.py sample \
-            --out "$RUNNER_TEMP/prks-e2e-resources.jsonl" > /dev/null 2>&1 &
-          echo "$!" > "$RUNNER_TEMP/prks-e2e-resources.pid"
+          nohup python scripts/ci/e2e_resource_sampler.py sample > /dev/null 2>&1 &
 
       - name: Run E2E selection shard
         id: tests
@@ -400,13 +398,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          kill "$(cat "$RUNNER_TEMP/prks-e2e-resources.pid")"
+          dir="$RUNNER_TEMP/prks-e2e-resources"
+          kill "$(cat "$dir/sampler.pid")"
           sleep 1
-          mkdir -p "$RUNNER_TEMP/prks-e2e-resources"
-          cp "$RUNNER_TEMP/prks-e2e-resources.jsonl" "$RUNNER_TEMP/prks-e2e-resources/samples.jsonl"
+          rm -f "$dir/sampler.pid"
           python scripts/ci/e2e_resource_sampler.py summarize \
-            "$RUNNER_TEMP/prks-e2e-resources.jsonl" --label "$RESOURCE_LABEL" \
-            --json "$RUNNER_TEMP/prks-e2e-resources/summary.json" >> "$GITHUB_STEP_SUMMARY"
+            --label "$RESOURCE_LABEL" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload runner resources (manual benchmark only)
         if: >-
