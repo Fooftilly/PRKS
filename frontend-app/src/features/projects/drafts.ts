@@ -113,8 +113,7 @@ export function parseDraftText(body: string): DraftText | null {
  */
 export function projectDrafts(projectId: string, paneId: string): ProjectDrafts {
   const recovered = shallowRef<readonly RecoveredDraft[]>([])
-  /** `adopted`: a recovered draft that its editor has not written since. */
-  const held = new Map<string, { writer: DraftWriter; generation: number; adopted?: boolean }>()
+  const held = new Map<string, { writer: DraftWriter; generation: number }>()
   /** Writers of a closed page whose Save has not ended. */
   const leaving = new Map<string, DraftWriter>()
   let closed = false
@@ -171,7 +170,6 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
         held.set(key, entry)
         void runtime.start().catch(() => undefined)
       }
-      entry.adopted = false
       entry.generation += 1
       entry.writer.edit(entry.generation, JSON.stringify(text, null, 1))
     },
@@ -227,7 +225,7 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
       recovered.value = recovered.value.filter((other) => other.draftId !== draft.draftId)
       const before = held.get(key)
       if (before) letGo(before.writer)
-      held.set(key, { writer, generation: Math.max(draft.source.generation, writer.committedGeneration()), adopted: true })
+      held.set(key, { writer, generation: Math.max(draft.source.generation, writer.committedGeneration()) })
       return true
     },
 
@@ -273,8 +271,6 @@ export function projectDrafts(projectId: string, paneId: string): ProjectDrafts 
       lists.get(projectId)?.delete(listed)
       for (const [key, entry] of held) {
         if (saving.has(key)) leaving.set(key, entry.writer)
-        // Its text was never shown to be saved: the next page lists it.
-        else if (entry.adopted) void entry.writer.release().catch(() => undefined)
         else letGo(entry.writer)
       }
       held.clear()

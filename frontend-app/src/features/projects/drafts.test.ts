@@ -501,19 +501,50 @@ describe('Research Project editor drafts', () => {
     startPage()
     const cached = { ...detail(5), purpose: 'Same as the copy' }
     window.prksOfflineReadEntity = (async () => ({ source: 'cache', value: cached })) as unknown as typeof window.prksOfflineReadEntity
-    const { el, tab } = await openDetail()
+    const { el } = await openDetail()
     const draft = await recoveredDraft(el)
     ;(draft.querySelector('[data-prks-role=project-recovered-resume]') as HTMLButtonElement).click()
     await flush()
     await settle()
     await flush()
     expect(el.querySelector('[data-project-editor=overview]')).not.toBeNull()
-    expect(await stored()).toHaveLength(1)
+    expect(await stored()).toEqual([{ record: { kind: 'project', id: 'RP-1' }, changes: { purpose: 'Same as the copy' } }])
+  })
 
-    dismissRouteSurface(tab)
+  it('keeps a recovered field that equals the cached copy as a change of the resumed draft', async () => {
+    const first = await openDetail()
+    await typePurpose(first.el, 'Same as the copy')
+    type(first.el.querySelector('[data-project-editor=overview] [data-field=scope]'), 'Only the late quartets')
+    await flush()
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    startPage()
+    let answer: { source: string; value: unknown } = { source: 'cache', value: { ...detail(5), purpose: 'Same as the copy' } }
+    window.prksOfflineReadEntity = (async () => answer) as unknown as typeof window.prksOfflineReadEntity
+    const { el } = await openDetail()
+    const draft = await recoveredDraft(el)
+    ;(draft.querySelector('[data-prks-role=project-recovered-resume]') as HTMLButtonElement).click()
     await flush()
     await settle()
-    expect(await stored()).toHaveLength(1)
+    await flush()
+    type(el.querySelector('[data-project-editor=overview] [data-field=description]'), 'Typed after the resume')
+    await flush()
+    expect(await stored()).toEqual([
+      {
+        record: { kind: 'project', id: 'RP-1' },
+        changes: { purpose: 'Same as the copy', scope: 'Only the late quartets', description: 'Typed after the resume' },
+      },
+    ])
+
+    answer = { source: 'server', value: { ...detail(6), purpose: 'Saved on the server' } }
+    await refreshProjects()
+    await flush()
+    await settle()
+    await flush()
+    const purpose = el.querySelector('[data-project-editor=overview] [data-field=purpose]') as HTMLTextAreaElement
+    expect(purpose.value).toBe('Same as the copy')
+    expect(el.querySelector('[data-project-editor=overview]')!.textContent).toContain('Saved on the server')
   })
 
   it('lists a draft again when its Discard could not be stored', async () => {

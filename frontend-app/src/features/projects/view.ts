@@ -238,6 +238,23 @@ export function resumedClashes<T extends Fields>(
   return clashed
 }
 
+/**
+ * The values that recovered fields were typed on, for the fields whose recovered text the
+ * current copy already holds. The editor counts them as changes until a copy saved in another
+ * place moves the draft: a copy from the cache does not show that the text was saved.
+ */
+export function resumedBaseline<T extends Fields>(
+  current: T,
+  changes: Readonly<Record<string, string>>,
+  opened: Readonly<Record<string, string>>,
+): Partial<T> {
+  const typedOn: Record<string, string> = {}
+  for (const key of Object.keys(current)) {
+    if (changes[key] === current[key] && typeof opened[key] === 'string' && opened[key] !== current[key]) typedOn[key] = opened[key]
+  }
+  return typedOn as Partial<T>
+}
+
 let editorSeq = 0
 
 /** A DOM id prefix unique in the document. Vue useId() restarts in each route-surface render root, so two panes would share ids. */

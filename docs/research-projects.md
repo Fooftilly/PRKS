@@ -150,9 +150,10 @@ the server's own answer to this page holds those values and no queued
 operation changes them. The page reads the durable queue again before it
 drops a draft: a new page has not read the queue yet, and another tab can
 replace a waiting Save. A cached copy does not drop a draft on any revision:
-the draft can reverse a queued change that the server refused. A draft that
-Continue editing opens on a copy with the same text stays stored until a
-Save, a Cancel or a typed change. The comparison
+the draft can reverse a queued change that the server refused. For the same
+reason, a recovered field whose text the shown copy already holds stays a
+change of the resumed draft: the form counts it from the value it was typed
+on, until a copy saved in another place moves the draft. The comparison
 uses the value the durable queue would store (`projectFieldReading`) for the
 text as the editor sends it, not another whitespace rule. Text typed before a Library restore is shown for
 copying only and is never dropped as saved. The same applies to a draft

@@ -17,6 +17,7 @@ import {
   linkTargetHref,
   projectEditorDomId,
   rebasedDraft,
+  resumedBaseline,
   resumedClashes,
   resumedDraft,
   targetTypeLabel,
@@ -43,10 +44,15 @@ function blankEditor() {
     /** The link as the editor opened on it; its revision is the save's base. */
     base: props.link,
     elsewhere: {} as Partial<ReturnType<typeof fieldsOf>>,
+    typedOn: {} as Partial<ReturnType<typeof fieldsOf>>,
   }
 }
+/** The values the draft counts its changes from. */
+function baseline(state: ReturnType<typeof blankEditor>): ReturnType<typeof fieldsOf> {
+  return { ...fieldsOf(state.base), ...state.typedOn }
+}
 function dirty(state: ReturnType<typeof blankEditor>): boolean {
-  return state.open && !state.saving && Object.keys(changedFields(state.draft, fieldsOf(state.base))).length > 0
+  return state.open && !state.saving && Object.keys(changedFields(state.draft, baseline(state))).length > 0
 }
 function describe(state: ReturnType<typeof blankEditor>) {
   const fields: { name: string; label: string; value: string; choice?: boolean }[] = [
@@ -61,12 +67,13 @@ const spec = {
   create: blankEditor,
   dirty,
   describe,
-  changes: (state: Editor) => changedFields(state.draft, fieldsOf(state.base)),
+  changes: (state: Editor) => changedFields(state.draft, baseline(state)),
   baseRevision: (state: Editor) => state.base.revision,
-  opened: (state: Editor) => fieldsOf(state.base),
+  opened: (state: Editor) => baseline(state),
   resume(state: Editor, changes: Record<string, string>, opened: Record<string, string>) {
     Object.assign(state, blankEditor())
     state.elsewhere = resumedClashes(state.draft, changes, opened)
+    state.typedOn = resumedBaseline(state.draft, changes, opened)
     state.draft = resumedDraft(state.draft, changes)
     state.open = true
   },
@@ -75,11 +82,12 @@ const editor = editing ? editing.recordEditor({ kind: 'link', id: props.link.id 
 const { open, busy, saving, status, draft, base, elsewhere } = toRefs(editor)
 
 function rebase(): void {
-  const opened = fieldsOf(base.value)
+  const opened = baseline(editor)
   const current = fieldsOf(props.link)
   elsewhere.value = clashedFields(elsewhere.value, draft.value, opened, current)
   draft.value = rebasedDraft(draft.value, opened, current)
   base.value = props.link
+  editor.typedOn = {}
 }
 // A copy saved in another place moves an open draft onto it: the next Save names its revision.
 // A refresh can also remount this link in another role group.
@@ -107,6 +115,7 @@ function startEdit(): void {
   base.value = props.link
   draft.value = fieldsOf(props.link)
   elsewhere.value = {}
+  editor.typedOn = {}
   status.value = null
   open.value = true
 }
@@ -118,7 +127,7 @@ function cancel(): void {
 
 async function save(): Promise<void> {
   if (!editing || busy.value) return
-  const opened = fieldsOf(base.value)
+  const opened = baseline(editor)
   const fields: LinkFields = {}
   if (props.onQuestion && draft.value.role !== opened.role) fields.role = draft.value.role
   if (props.link.target.type === 'work' && draft.value.locator.trim() !== opened.locator) {

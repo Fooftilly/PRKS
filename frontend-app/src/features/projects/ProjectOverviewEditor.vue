@@ -15,6 +15,7 @@ import {
   projectEditorDomId,
   projectStateLabel,
   rebasedDraft,
+  resumedBaseline,
   resumedClashes,
   resumedDraft,
 } from './view'
@@ -49,10 +50,15 @@ function blankEditor() {
     opened: fieldsOf(props.project),
     draft: fieldsOf(props.project),
     elsewhere: {} as Partial<ReturnType<typeof fieldsOf>>,
+    typedOn: {} as Partial<ReturnType<typeof fieldsOf>>,
   }
 }
+/** The values the draft counts its changes from. */
+function baseline(state: ReturnType<typeof blankEditor>): ReturnType<typeof fieldsOf> {
+  return { ...state.opened, ...state.typedOn }
+}
 function dirty(state: ReturnType<typeof blankEditor>): boolean {
-  return state.open && !state.busy && Object.keys(changedFields(state.draft, state.opened)).length > 0
+  return state.open && !state.busy && Object.keys(changedFields(state.draft, baseline(state))).length > 0
 }
 function describe(state: ReturnType<typeof blankEditor>) {
   const fields = [
@@ -69,12 +75,13 @@ const spec = {
   create: blankEditor,
   dirty,
   describe,
-  changes: (state: Editor) => changedFields(state.draft, state.opened),
+  changes: (state: Editor) => changedFields(state.draft, baseline(state)),
   baseRevision: (state: Editor) => state.baseRevision,
-  opened: (state: Editor) => state.opened,
+  opened: (state: Editor) => baseline(state),
   resume(state: Editor, changes: Record<string, string>, opened: Record<string, string>) {
     Object.assign(state, blankEditor())
     state.elsewhere = resumedClashes(state.draft, changes, opened)
+    state.typedOn = resumedBaseline(state.draft, changes, opened)
     state.draft = resumedDraft(state.draft, changes)
     state.open = true
   },
@@ -88,9 +95,11 @@ if (!editor.open) {
 
 function rebase(): void {
   const current = fieldsOf(props.project)
-  elsewhere.value = clashedFields(elsewhere.value, draft.value, editor.opened, current)
-  draft.value = rebasedDraft(draft.value, editor.opened, current)
+  const opened = baseline(editor)
+  elsewhere.value = clashedFields(elsewhere.value, draft.value, opened, current)
+  draft.value = rebasedDraft(draft.value, opened, current)
   editor.opened = current
+  editor.typedOn = {}
   editor.baseRevision = props.project.revision
 }
 // A copy saved in another place moves the open draft onto it: the next Save names its revision.
@@ -124,7 +133,7 @@ async function save(): Promise<void> {
     titleInput.value?.focus()
     return
   }
-  const changes = changedFields({ ...draft.value, title }, editor.opened)
+  const changes = changedFields({ ...draft.value, title }, baseline(editor))
   if (Object.keys(changes).length === 0) {
     done()
     return

@@ -125,8 +125,6 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
   const resuming = shallowReactive(new Map<string, Pick<RecoveredDraft, 'changes' | 'opened'>>())
   /** Editor keys of records whose removal is being queued: their recovered text stays for copy. */
   const removing = shallowReactive(new Map<string, number>())
-  /** Editor keys that hold a recovered draft the researcher has not typed on since. */
-  const adopted = new Set<string>()
   void drafts.load()
   // Editors register from their own setup; their guard watchers must outlive that component.
   const scope = effectScope(true)
@@ -465,17 +463,14 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
       const typed = () => {
         if (!state.open) return null
         const changes = spec.changes(state)
-        return Object.keys(changes).length ? JSON.stringify([spec.baseRevision(state), changes]) : ''
+        return Object.keys(changes).length ? JSON.stringify([spec.baseRevision(state), changes]) : null
       }
       scope.run(() => {
         watch(dirty, () => guard.sync())
         watch(
           typed,
           (now) => {
-            // A recovered draft that equals the copy shown is not shown to be saved: it stays until Save, Cancel or a typed change.
-            if (now === '' && adopted.has(key)) return
-            adopted.delete(key)
-            if (!now) {
+            if (now === null) {
               drafts.hold(key, null)
               return
             }
@@ -534,7 +529,6 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
       // A read during the adoption may have removed the record or opened its editor, and a removal may have started.
       const usable = () => present(draft.record) && !removing.has(key) && !editors.get(key)?.state.open
       if (!this.canResume(draft) || !(await drafts.take(key, draft, usable))) return
-      adopted.add(key)
       const tracked = editors.get(key)
       if (tracked?.resume) tracked.resume(draft.changes, draft.opened)
       else resuming.set(key, { changes: draft.changes, opened: draft.opened })
