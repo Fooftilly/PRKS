@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import gzip
+import http.client
 import io
 import json
 import os
+import socket
 import tempfile
+import threading
 import unittest
 import urllib.error
+import urllib.request
 import zipfile
 from email.message import Message
 from pathlib import Path
@@ -131,6 +135,62 @@ class DownloadTests(unittest.TestCase):
             shadow._download("tok", "https://api.example.test", "o/r", 7)
 
 
+class RetryTests(unittest.TestCase):
+    def _error(self, code: int) -> urllib.error.HTTPError:
+        return urllib.error.HTTPError("https://storage", code, "x", Message(), None)
+
+    def test_a_dropped_or_cut_off_download_is_tried_again_with_a_growing_wait(self):
+        answers: list[Any] = [TimeoutError("read"), http.client.IncompleteRead(b""), b"zip"]
+
+        def once(*_: Any) -> bytes:
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        with mock.patch.object(shadow, "_download", side_effect=once), \
+                mock.patch.object(shadow.time, "sleep") as sleep:
+            self.assertEqual(shadow._download_with_retries("tok", "https://api.example.test", "o/r", 7), b"zip")
+        self.assertEqual([c.args[0] for c in sleep.call_args_list],
+                         [shadow.DOWNLOAD_RETRY_SECONDS, 2 * shadow.DOWNLOAD_RETRY_SECONDS])
+
+    def test_a_client_error_and_the_last_server_error_are_raised(self):
+        with mock.patch.object(shadow, "_download", side_effect=self._error(404)) as once, \
+                mock.patch.object(shadow.time, "sleep"), self.assertRaises(urllib.error.HTTPError):
+            shadow._download_with_retries("tok", "https://api.example.test", "o/r", 7)
+        self.assertEqual(once.call_count, 1)
+        with mock.patch.object(shadow, "_download", side_effect=self._error(503)) as once, \
+                mock.patch.object(shadow.time, "sleep"), self.assertRaises(urllib.error.HTTPError):
+            shadow._download_with_retries("tok", "https://api.example.test", "o/r", 7)
+        self.assertEqual(once.call_count, shadow.DOWNLOAD_ATTEMPTS)
+
+
+    def _serve_once(self, reply: bytes) -> str:
+        server = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(server.close)
+
+        def answer() -> None:
+            connection, _ = server.accept()
+            with connection:
+                connection.recv(65536)
+                connection.sendall(reply)
+
+        thread = threading.Thread(target=answer, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+        return f"http://127.0.0.1:{server.getsockname()[1]}/zip"
+
+    def test_a_body_cut_short_of_its_length_raises_so_it_is_tried_again(self):
+        url = self._serve_once(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\n" + b"x" * 10)
+        with urllib.request.urlopen(url, timeout=5) as response, self.assertRaises(ConnectionError):
+            shadow._read_body(response)
+
+    def test_a_whole_body_is_returned(self):
+        url = self._serve_once(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nzip")
+        with urllib.request.urlopen(url, timeout=5) as response:
+            self.assertEqual(shadow._read_body(response), b"zip")
+
+
 class SummaryTests(unittest.TestCase):
     PLAN = {"mode": "affected", "test_count": 40, "reason": "affected features"}
 
@@ -173,7 +233,7 @@ class MainTests(unittest.TestCase):
 
 
 class MainWithMapTests(unittest.TestCase):
-    def _main(self, raw, ids):
+    def _main(self, raw, ids, download: Any = b"zip"):
         plan_file = Path(raw) / "plan.json"
         plan_file.write_text(json.dumps({"base_sha": "b" * 40, "head_sha": "b" * 40, "plan": {"mode": "skip"}}),
                              encoding="utf-8")
@@ -184,7 +244,9 @@ class MainWithMapTests(unittest.TestCase):
                 mock.patch.object(shadow, "planner", side_effect=AssertionError("plan was given")), \
                 mock.patch.object(shadow, "_rev", return_value="b" * 40), \
                 mock.patch.object(shadow, "latest_map_artifacts", return_value=(run, [{"id": 7, "name": "m"}], "")), \
-                mock.patch.object(shadow, "_download", return_value=b"zip"), \
+                mock.patch.object(shadow, "_download", side_effect=lambda *_: download() if callable(download)
+                                  else download), \
+                mock.patch.object(shadow.time, "sleep"), \
                 mock.patch.object(shadow, "read_map", return_value={}), \
                 mock.patch("tests.e2e.run.discover_test_ids", return_value=ids), \
                 mock.patch("tests.e2e.coverage_map.select_for_diff",
@@ -210,6 +272,25 @@ class MainWithMapTests(unittest.TestCase):
         select.assert_not_called()
         self.assertIsNone(report["shadow"])
         self.assertIn("E2E discovery failed: unittest.loader._FailedTest", report["unavailable"])
+
+    def test_a_map_github_will_not_send_is_reported_not_failed(self):
+        def refused() -> bytes:
+            raise urllib.error.HTTPError("https://storage", 503, "Egress is over the account limit.", Message(), None)
+
+        with tempfile.TemporaryDirectory() as raw:
+            report, select = self._main(raw, ["tests.e2e.test_a.A.test_x"], refused)
+        select.assert_not_called()
+        self.assertIsNone(report["shadow"])
+        self.assertEqual(report["unavailable"], "the coverage map could not be downloaded "
+                                                "(HTTP 503: Egress is over the account limit.)")
+
+    def test_a_map_cut_off_mid_download_is_reported_not_failed(self):
+        def cut() -> bytes:
+            raise http.client.IncompleteRead(b"")
+
+        with tempfile.TemporaryDirectory() as raw:
+            report, _ = self._main(raw, ["tests.e2e.test_a.A.test_x"], cut)
+        self.assertEqual(report["unavailable"], "the coverage map could not be downloaded (IncompleteRead)")
 
     def test_plan_only_writes_the_gate_plan_and_needs_no_token(self):
         with tempfile.TemporaryDirectory() as raw, \

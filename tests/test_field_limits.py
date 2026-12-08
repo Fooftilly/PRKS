@@ -27,7 +27,7 @@ process.stdout.write(JSON.stringify(store.PRKS_LOCAL_FIELD_LIMITS));
 
 _REFUSALS_JS = """
 const store = require(process.argv[1] + '/frontend/js/local-store.js');
-const cases = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+const cases = JSON.parse(require('fs').readFileSync(0).toString('utf8'));
 process.stdout.write(JSON.stringify(cases.map(c => store.prksServerRuleRefusal(c[0], c[1]))));
 """
 

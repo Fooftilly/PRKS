@@ -82,12 +82,18 @@ async function settled(read: (() => Promise<unknown>) | undefined): Promise<unkn
   }
 }
 
+/** The rows of a classic read that answers from the server, or from this device when it cannot reach it. */
+function held(read: unknown): (() => Promise<unknown>) | undefined {
+  if (typeof read !== 'function') return undefined
+  return async () => ((await (read as () => Promise<{ value?: unknown } | null>)())?.value ?? [])
+}
+
 /** The classic catalogs the picker lists. A catalog that fails to load lists nothing. */
 export async function loadPickerCatalogs(): Promise<PickerCatalogs> {
   const w = window
   const [works, persons, concepts, positions, args] = await Promise.all([
-    settled(w.fetchWorks ? () => w.fetchWorks!() : undefined),
-    settled(w.fetchPersons ? () => w.fetchPersons!() : undefined),
+    settled(held(w.prksOfflineWorksBrowseFetch)),
+    settled(held(w.prksOfflinePeopleFetch)),
     settled(typeof w.fetchConcepts === 'function' ? (w.fetchConcepts as () => Promise<unknown>) : undefined),
     settled(w.fetchPositions ? () => w.fetchPositions!() : undefined),
     settled(w.fetchArguments ? () => w.fetchArguments!() : undefined),

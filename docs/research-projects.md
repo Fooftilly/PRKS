@@ -154,6 +154,10 @@ links, never a record.
   with no answer leaves the titles as they are.
 - The palette keeps a failed read per source. A source that reads again
   clears its own failure while the palette stays open.
+- The link picker lists Works and People through the offline readers
+  (`prksOfflineWorksBrowseFetch`, `prksOfflinePeopleFetch`). Without a
+  connection it lists the records this device holds. A catalog the device
+  cannot read lists nothing.
 - Link and evidence buttons open the shared research picker
   (`prksOpenResearchPicker`) over Works, People, Concepts, Positions, Arguments
   and the Project's own questions. A Project-level link is `related`; an open

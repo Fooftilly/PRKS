@@ -68,7 +68,7 @@ class FolderSyncFrontendTests(unittest.TestCase):
             const canonical = globalThis.prksCanonicalFolderFieldValue;
             const limit = globalThis.PRKS_MAX_FOLDER_TEXT_BYTES;
             const bytes = (t) => new TextEncoder().encode(t).length;
-            const input = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+            const input = JSON.parse(require('fs').readFileSync(0).toString('utf8'));
             const stripped = [];
             for (let cp = 0; cp <= 0x10ffff; cp++) {
                 if (cp >= 0xd800 && cp <= 0xdfff) continue;

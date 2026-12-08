@@ -36,10 +36,13 @@ bytes survive; a kept source is never touched.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import shutil
 import tempfile
+import threading
+from collections import OrderedDict
 from typing import Callable, LiteralString, Optional, Sequence, TypeVar
 
 from backend.db.database import Transaction
@@ -55,8 +58,10 @@ from backend.pdf import pdf_page_labels
 from backend.storage.objects import (
     IO_CHUNK_SIZE,
     NAMESPACE_ASSET_OBJECTS,
+    ObjectNotFound,
     StorageBackend,
     StorageKey,
+    StorageObjectError,
     WriteSink,
     readable_path,
 )
@@ -144,10 +149,58 @@ def document_replaced(scope: LibraryScope, asset_id: str, *, kept: Optional[Nati
     enqueue(scope, asset_id)
 
 
+# Labels are a function of the bytes, and each read costs a PDF child process:
+# every Work open asks for the native labels until a row holds them. Reads
+# are keyed by the hash of the bytes parsed, never by the catalogue's.
+_READS: OrderedDict[str, tuple[int, list[PdfRule]]] = OrderedDict()
+_READS_LOCK = threading.Lock()
+MAX_CACHED_READS = 256
+MAX_CACHED_RULES = 1024
+# A child read takes about 165 ms whatever the size; hashing takes about
+# 0.75 ms per MiB, so a larger file is read without the cache.
+MAX_HASHED_BYTES = 64 * 1024 * 1024
+
+
+def _sha256(path: str) -> str:
+    digest = hashlib.sha256()
+    try:
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(IO_CHUNK_SIZE), b""):
+                digest.update(chunk)
+    except FileNotFoundError as exc:
+        # A replacement can settle the old object after its path was resolved.
+        raise ObjectNotFound("key does not exist") from exc
+    except OSError as exc:
+        raise StorageObjectError(f"object could not be read: {exc.strerror}") from exc
+    return digest.hexdigest()
+
+
+def _read(storage: StorageBackend, key: StorageKey) -> tuple[int, list[PdfRule]]:
+    """``pdf_page_labels.read`` of the object at ``key``."""
+    info = storage.stat(key)
+    if info is not None and info.size > MAX_HASHED_BYTES:
+        with readable_path(storage, key) as path:
+            return pdf_page_labels.read(path)
+    with readable_path(storage, key) as path:
+        sha256 = _sha256(path)
+        with _READS_LOCK:
+            found = _READS.get(sha256)
+            if found is not None:
+                _READS.move_to_end(sha256)
+                return found[0], list(found[1])
+        found = pdf_page_labels.read(path)
+    if len(found[1]) <= MAX_CACHED_RULES and all(len(rule[2]) <= rules.MAX_PREFIX_CHARS for rule in found[1]):
+        with _READS_LOCK:
+            _READS[sha256] = found
+            _READS.move_to_end(sha256)
+            while len(_READS) > MAX_CACHED_READS:
+                _READS.popitem(last=False)
+    return found[0], list(found[1])
+
+
 def read_upload(storage: StorageBackend, key: StorageKey) -> Native:
     """``(page_count, ranges)`` of the uploaded PDF at ``key``."""
-    with readable_path(storage, key) as path:
-        page_count, found = pdf_page_labels.read(path)
+    page_count, found = _read(storage, key)
     return page_count, rules.from_pdf_rules(found, page_count)
 
 
@@ -177,8 +230,7 @@ def refresh_native(scope: LibraryScope, seen: store.Asset, page_count: int, nati
 
 def _upload_rules(storage: StorageBackend, asset: store.Asset) -> list[PdfRule]:
     """The upload's own labels: what the working bytes hold while the user has set no mapping."""
-    with readable_path(storage, StorageKey(NAMESPACE_ASSET_OBJECTS, asset.pristine_locator)) as path:
-        page_count, found = pdf_page_labels.read(path)
+    page_count, found = _read(storage, StorageKey(NAMESPACE_ASSET_OBJECTS, asset.pristine_locator))
     return rules.in_force(found, page_count)
 
 
@@ -250,13 +302,16 @@ def _one_pass(command: Command, storage: StorageBackend, asset_id: str) -> Optio
         return "current"
     custom = labels.custom
     wanted = _upload_rules(storage, asset) if custom is None else rules.to_pdf_rules(rules.pdf_form(custom))
-    with readable_path(storage, StorageKey(NAMESPACE_ASSET_OBJECTS, asset.storage_locator)) as path:
-        page_count, found = pdf_page_labels.read(path)
-        if custom is None:
-            held = rules.in_force(found, page_count) == wanted
-        else:
-            held = rules.held_in_pdf(found, page_count) == rules.pdf_form(custom)
-        written = None if held else _labeled(storage, path, wanted)
+    working = StorageKey(NAMESPACE_ASSET_OBJECTS, asset.storage_locator)
+    page_count, found = _read(storage, working)
+    if custom is None:
+        held = rules.in_force(found, page_count) == wanted
+    else:
+        held = rules.held_in_pdf(found, page_count) == rules.pdf_form(custom)
+    written = None
+    if not held:
+        with readable_path(storage, working) as path:
+            written = _labeled(storage, path, wanted)
     if not command(lambda scope: commit(scope, storage, state, written)):
         return None
     return "marked" if written is None else "written"

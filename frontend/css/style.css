@@ -7283,6 +7283,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .prks-settings-workspace {
     display: flex;
     flex: 1 1 auto;
+    min-width: 0;
     min-height: 0;
 }
 .prks-settings-nav {
@@ -7372,6 +7373,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     }
     .prks-settings-nav__item {
         flex: 0 0 auto;
+        width: auto;
     }
     .prks-settings-content {
         padding: var(--space-lg);
