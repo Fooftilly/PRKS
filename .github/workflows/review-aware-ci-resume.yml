@@ -56,6 +56,10 @@ jobs:
       github.event.workflow_run.conclusion == 'failure'))))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # The App key lives only in this environment, which admits master alone.
+    environment:
+      name: prks-ci-app
+      deployment: false
     permissions:
       actions: write
       contents: read
@@ -64,13 +68,28 @@ jobs:
       - name: Checkout the default-branch policy
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: scripts/ci/review_gate.py
+          sparse-checkout: |
+            scripts/ci/review_gate.py
+            scripts/ci/github_api.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
+      # Reads use the PRKS CI GitHub App's own API quota when the maintainer
+      # configured it; writes keep the job token. docs/github-api-usage.md.
+      - name: Mint a read-only PRKS CI App token
+        id: app
+        if: vars.PRKS_CI_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.PRKS_CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.PRKS_CI_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-actions: read
+          permission-pull-requests: read
       - name: Re-run deferred runs whose review threads are resolved
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          PRKS_CI_READ_TOKEN: ${{ steps.app.outputs.token }}
           PRKS_REVIEW_AWARE_CI: ${{ vars.PRKS_REVIEW_AWARE_CI }}
           PR_INPUT: ${{ inputs.pr }}
           DRY_RUN: ${{ inputs.dry_run }}
