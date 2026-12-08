@@ -1897,7 +1897,7 @@ def build_parser():
             "for targeted development feedback. "
             "--jobs N shards individual test IDs across N processes. "
             "--shard INDEX/TOTAL selects one external slice of the same partition "
-            "(CI matrix; prefer TOTAL runners × --jobs 1)."
+            "(CI matrix: TOTAL runners, each with FULL_GATE_SHARD_JOBS workers)."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
@@ -1910,7 +1910,7 @@ def build_parser():
             "  python tests/e2e/run.py --last-failed\n"
             "  python tests/e2e/run.py --jobs 4   # full regression gate "
             "(runner hard-limits at 1200s)\n"
-            "  python tests/e2e/run.py --jobs 1 --shard 2/%d  # external CI shard\n"
+            "  python tests/e2e/run.py --jobs 3 --shard 2/%d  # external CI shard\n"
             "  python tests/e2e/run.py --ci-plan --base origin/master\n"
             "  python tests/e2e/run.py --jobs 1 tests.e2e.test_app.AppShellAndNavigationTests\n"
             % FULL_GATE_EXTERNAL_SHARDS
@@ -2602,8 +2602,7 @@ def _main(argv=None) -> int:
     try:
         # Serial-by-default so debugging stays deterministic. Cloud-agent mode
         # chooses a conservative width from effective cgroup CPU/memory limits;
-        # explicit --jobs / PRKS_E2E_JOBS still wins. External CI shards prefer
-        # --jobs 1 (one Chromium stack per matrix runner).
+        # explicit --jobs / PRKS_E2E_JOBS still wins.
         default_jobs = agent_default_jobs() if args.agent else 1
         jobs = parse_jobs(args.jobs, os.environ.get("PRKS_E2E_JOBS"), default=default_jobs)
     except ValueError as exc:
