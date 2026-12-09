@@ -173,6 +173,9 @@ export function regionDrag() {
             drag = null;
             return true;
         },
+        reset() {
+            drag = null;
+        },
     };
 }
 

@@ -92,6 +92,11 @@ check('a page without a size gives no region', regionRect({ x: 0, y: 0 }, { x: 5
     drag.down(2, { x: 3, y: 3 });
     check('a cancel of the pointer ends its drag', drag.cancel(2), true);
     check('after a cancel the pointer gives no corners', drag.up(2, { x: 9, y: 9 }), null);
+    drag.down(1, { x: 1, y: 1 });
+    drag.reset();
+    check('a reset ends the drag of any pointer', drag.up(1, { x: 9, y: 9 }), null);
+    check('after a reset a new drag starts', drag.down(1, { x: 4, y: 4 }), true);
+    check('the new drag starts where it began', drag.up(1, { x: 8, y: 8 }), { from: { x: 4, y: 4 }, to: { x: 8, y: 8 } });
 }
 
 {

@@ -43,6 +43,13 @@ export function PassageRegionPicker({
     const finish = useContext(PassageRegionContext);
     const drag = useRef(regionDrag());
     const [drawn, setDrawn] = useState<{ from: Point; to: Point } | null>(null);
+    const waiting = finish !== null;
+    useEffect(() => {
+        // A pick that ended mid-drag never hears the pointer's release.
+        if (waiting) return;
+        drag.current.reset();
+        setDrawn(null);
+    }, [waiting]);
     if (!finish) return null;
     const point = (event: React.PointerEvent<HTMLDivElement>): Point => {
         const box = event.currentTarget.getBoundingClientRect();

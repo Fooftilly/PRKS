@@ -214,6 +214,36 @@ class PassageViewerTests(unittest.TestCase):
         page.wait_for_function("sel => !document.querySelector(sel).innerText.includes('Drag a rectangle')", arg=_CARD)
         self.assertEqual(page.evaluate("(" + _WAITING + ")()"), 0)
 
+    def test_a_region_drag_cancelled_with_escape_does_not_start_the_next_pick(self):
+        server, page, _context = self.start()
+        page.locator('[data-prks-role="work-passage-region"]').click()
+        cover = page.locator('[data-prks-role="pdf-passage-region"]').first
+        cover.wait_for()
+        box = cover.bounding_box()
+        page.mouse.move(box["x"] + 4, box["y"] + 4)
+        page.mouse.down()
+        page.mouse.move(box["x"] + 40, box["y"] + 40, steps=3)
+        page.keyboard.press("Escape")
+        cover.wait_for(state="detached")
+        page.mouse.up()
+
+        page.locator('[data-prks-role="work-passage-region"]').click()
+        cover.wait_for()
+        geo = _pdf_selection_geometry(page)
+        page.mouse.move(geo["sx"], geo["sy"] - 12)
+        page.mouse.down()
+        page.mouse.move(geo["ex"], geo["ey"] + 12, steps=6)
+        page.mouse.up()
+        field = page.locator("textarea.prks-modal-prompt__input")
+        field.wait_for()
+        field.fill("Words of the second pick")
+        page.locator("#prks-modal-confirm-ok").click()
+        page.locator(_ROW).wait_for()
+        self.settled(page)
+        stored = page.evaluate(_SERVER_ROWS, server.ids["work_a"])
+        rect = stored[0]["geometry"][0]["rects"][0]
+        self.assertGreater(rect[1], 40, "the region starts where the second drag began, not at the cancelled one")
+
     def test_a_region_drag_starts_over_the_selection_menu(self):
         _server, page, _context = self.start()
         page.locator('[data-prks-role="pdf-viewer"] .prks-pdf-toolbar [aria-label="Pointer"]').click()
