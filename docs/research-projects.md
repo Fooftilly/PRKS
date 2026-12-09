@@ -61,7 +61,9 @@ A Passage link is evidence at a place in a source. Its label is the
 Passage's title, else the start of its quote. Its `target.passage` gives the
 quote, the Work and its title, the Asset, and the captured pages and page
 labels, and whether the file still holds the document of the Passage
-(`asset_state`, `source_sha256`, `source_state`). A Passage link takes no
+(`asset_state`, `source_sha256`, `source_state`). `asset_primary` tells
+whether the Work opens that file. After a Work merge, a Passage can stay on
+a file that the Work does not open. A Passage link takes no
 `locator`: the Passage is the place. The
 reading of the Passage is the link's `note`, never a field of the Passage,
 so one Passage can be evidence for many questions with a reading for each.
@@ -73,7 +75,8 @@ page** opens the Work and shows the Passage's first page once the reader
 proves that it shows the Passage's document (`prksOpenPassagePage`). The
 jump belongs to the focused pane and to that navigation: a refused or later
 navigation drops it, and no other pane takes it. A link has no Go to page
-when the file was replaced or is in the trash.
+when the file was replaced, is in the trash, or is not the file that the
+Work opens. A queued link has no Go to page until the server answers.
 
 **Add to Project** in the selection menu of the reader asks for a Research
 Project, then queues the capture and a Project-level `related` link to it.

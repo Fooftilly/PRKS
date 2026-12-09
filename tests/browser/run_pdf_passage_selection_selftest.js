@@ -123,6 +123,18 @@ check('a page without a size gives no region', regionRect({ x: 0, y: 0 }, { x: 5
     check('the host can end a region pick with nothing', await Promise.race([pick, new Promise((done) => setTimeout(() => done('never'), 50))]), null);
 }
 
+{
+    const controller = new ViewerController();
+    const handle = controller.asHandle();
+    const went = [];
+    let restoring = true;
+    controller.bindInitialPageRestore(() => { restoring = false; });
+    controller.attach({ goToPage: (page) => went.push(page) }, () => {});
+    handle.goToPage(7);
+    check('a jump goes to its page', went, [7]);
+    check('a jump ends the restore of the last page read', restoring, false);
+}
+
 const settled = (promise) => Promise.race([promise, new Promise((done) => setTimeout(() => done('never'), 50))]);
 {
     const controller = new ViewerController();

@@ -318,7 +318,7 @@ export function openPassagePage(place: NonNullable<LinkTarget['passage']>): bool
 }
 
 export function canOpenPassagePage(place: NonNullable<LinkTarget['passage']>): boolean {
-  return place.asset_state === 'active' && place.source_state === 'current' && !!place.source_sha256
+  return place.asset_primary && place.asset_state === 'active' && place.source_state === 'current' && !!place.source_sha256
 }
 
 /** The next capture in the owning pane's reader corrects `row`. `null` ends that. False when the reader does not show the file. */

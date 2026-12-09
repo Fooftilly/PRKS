@@ -4669,8 +4669,9 @@ const PRKS_PASSAGE_JUMP_MS = 60000;
 window.prksOpenPassagePage = function (workId, assetId, pageIndex, source) {
     const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
     if (!ctx || !ctx.ui) return;
+    // The pane's next route is this navigation's; a later route of the pane drops the jump.
     const jump = { workId: String(workId), assetId: String(assetId), pageIndex: pageIndex, source: source,
-        at: Date.now(), after: ctx.generation, generation: null };
+        at: Date.now(), generation: ctx.generation + 1 };
     ctx.ui.passageJump = jump;
     const end = function () {
         if (ctx.ui.passageJump === jump) ctx.ui.passageJump = null;
@@ -4678,14 +4679,12 @@ window.prksOpenPassagePage = function (workId, assetId, pageIndex, source) {
     Promise.resolve(prksNavigate('#/works/' + encodeURIComponent(String(workId)), { tabId: ctx.tabId }))
         .then(function (went) {
             if (went === false) end();
-            else jump.generation = ctx.generation;
         }, end);
 };
 
 function prksTakePendingPassagePage(ctx, generation, runtime) {
     const jump = ctx.ui && ctx.ui.passageJump;
-    if (!jump || jump.workId !== String(runtime.workId) || generation <= jump.after ||
-        (jump.generation !== null && jump.generation !== generation) ||
+    if (!jump || jump.workId !== String(runtime.workId) || jump.generation !== generation ||
         (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation))) return;
     ctx.ui.passageJump = null;
     if (Date.now() - jump.at > PRKS_PASSAGE_JUMP_MS || !runtime.viewer ||

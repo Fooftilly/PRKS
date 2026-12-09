@@ -70,6 +70,7 @@ class LinkedPassage(BaseModel):
     work_title: str
     asset_id: str
     asset_state: AssetState
+    asset_primary: bool = Field(..., description="The Work opens this file: its page can be shown.")
     source_sha256: Optional[str] = Field(..., description="The document the Passage was captured on.")
     source_state: SourceState = Field(
         ..., description="`replaced`: the file holds another document; the page no longer applies.")

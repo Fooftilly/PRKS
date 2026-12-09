@@ -1032,6 +1032,18 @@ async function scenarioAJumpFromAnotherPageShowsThePassageOnceItsDocumentIsKnown
         release(true);
         await settle();
         assertEq('a later navigation of the pane ends the jump', (await show(main, 'hash-b')).length, 0);
+
+        answer = function (tabId) {
+            rendered(tabId);
+            return new Promise(function (done) { release = done; });
+        };
+        jump('hash-b');
+        await settle();
+        main.ctx.beginRoute({ name: 'folders', hash: '#/folders' });
+        assertEq('the Work opened again while the jump navigates does not take it',
+            (await show(main, 'hash-b')).length, 0);
+        release(true);
+        await settle();
     } finally {
         window.prksNavigate = beforeNavigate;
         window.prksReadAssetPages = beforeRead;

@@ -4105,6 +4105,11 @@ export interface components {
             /** Asset Id */
             asset_id: string;
             /**
+             * Asset Primary
+             * @description The Work opens this file: its page can be shown.
+             */
+            asset_primary: boolean;
+            /**
              * Asset State
              * @enum {string}
              */

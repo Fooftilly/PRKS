@@ -9,11 +9,14 @@ from __future__ import annotations
 from typing import Any
 
 from backend.domain.annotations import annotation_commands
+from backend.domain.identity.library_scope import library_query
 from backend.domain.projects import commands as project_commands
+from backend.domain.projects import links
 from backend.domain.works import work_commands
 from tests.pg.test_annotations_materialize import writing
 from tests.pg.test_page_labels import pdf
 from tests.pg.test_passages import PassageTestCase
+from tests.request_keys import test_key as request_key
 
 
 class PassageEvidenceTests(PassageTestCase):
@@ -44,7 +47,8 @@ class PassageEvidenceTests(PassageTestCase):
         self.assertEqual(first["target"], {
             "type": "passage", "id": passage["id"], "label": "The mixed act", "passage": {
                 "title": "The mixed act", "quote": "page 3", "work_id": work_id, "work_title": "Book",
-                "asset_id": asset_id, "asset_state": "active", "source_sha256": passage["source_sha256"],
+                "asset_id": asset_id, "asset_state": "active", "asset_primary": True,
+                "source_sha256": passage["source_sha256"],
                 "source_state": "current", "page_index_start": 3, "page_index_end": 3,
                 "page_label_start": "1", "page_label_end": "1"}})
         self.assertEqual(second["target"]["label"], "x" * 80)
@@ -61,6 +65,19 @@ class PassageEvidenceTests(PassageTestCase):
         annotation_commands.replace_pdf(self.db, self.ctx, self.objects, work_id, writing(pdf(2, text="other")))
         shown = self.ok("GET", f"/api/projects/{pid}")["links"][0]["target"]["passage"]
         self.assertEqual((shown["source_state"], shown["source_sha256"]), ("replaced", passage["source_sha256"]))
+
+    def test_a_link_tells_whether_the_work_opens_the_file_of_the_passage(self) -> None:
+        source, asset_id = self.book()
+        target = self.add(pdf(2), "other.pdf")
+        passage = self.captured(asset_id)
+        pid = self.project()
+        self.link(pid, passage["id"])
+        preview = work_commands.merge_preview(self.db, self.ctx, source, target)
+        work_commands.merge_works(self.db, self.ctx, source, target, preview["plan_token"],
+                                  {name: "target" for name in preview["choices"]},
+                                  request_key("POST /api/works/{work_id}/merge"))
+        shown = self.ok("GET", f"/api/projects/{pid}")["links"][0]["target"]["passage"]
+        self.assertEqual((shown["work_id"], shown["asset_id"], shown["asset_primary"]), (target, asset_id, False))
 
     def test_the_same_link_again_is_the_stored_link(self) -> None:
         _work_id, asset_id = self.book()
@@ -117,6 +134,7 @@ class PassageEvidenceTests(PassageTestCase):
         other = self.other_actor().context
 
         self.assertIsNone(project_commands.detail(self.db, other, pid))
+        self.assertEqual(library_query(self.db, other, lambda scope: links.of_project(scope, pid)), [])
         self.assertEqual(project_commands.references(self.db, other, "passage", passage["id"]), [])
         theirs = project_commands.graph_layer(self.db, other)
         self.assertEqual((theirs["nodes"], theirs["edges"]), ([], []))
