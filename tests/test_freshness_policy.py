@@ -506,7 +506,7 @@ class DependencyTests(unittest.TestCase):
                   'ROUTES = (route("GET", COLLECTION, read), route("GET", _ID + "/pdf", read))\n')
         after = before.replace('"/api/works"', '"/api/replacement"')
         self.assertEqual(fp.route_families(before), {"works"})
-        chain = "".join(f'A{n} = A{n + 1} + "/x"\n' for n in range(8000)) + 'A8000 = "/api/works"\n'
+        chain = "".join(f'A{n} = A{n + 1} + "/x"\n' for n in range(80000)) + 'A80000 = "/api/works"\n'
         start = time.monotonic()
         self.assertEqual(fp.route_families(chain + 'R = route("GET", A0, read)\n'), {"works"})
         self.assertLess(time.monotonic() - start, 2)

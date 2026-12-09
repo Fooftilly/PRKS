@@ -559,10 +559,12 @@ def route_families(text: str) -> set[str]:
     unresolved: set[str] = set()
     for start in chained:
         path: list[str] = []
+        visited: set[str] = set()
         current = start
         while current in chained and current not in constants and current not in unresolved \
-                and current not in path:
+                and current not in visited:
             path.append(current)
+            visited.add(current)
             current = chained[current]
         family = constants.get(current)
         for name in path:
