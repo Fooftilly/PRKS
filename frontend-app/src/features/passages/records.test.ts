@@ -35,8 +35,21 @@ describe('Passage records', () => {
     const read = await readWorkPassages(WORK)
     expect(read.unread).toBe(false)
     expect(read.rows.map((entry) => entry.id)).toEqual(['PS-1', 'PS-2'])
-    expect(window.prksReadWorkPassages).toHaveBeenCalledWith(WORK)
+    // A read after an answer must not join a request that started before it.
+    expect(window.prksReadWorkPassages).toHaveBeenCalledWith(WORK, { requestPolicy: { dedupe: false } })
     expect(window.prksEffectiveWorkPassages).toHaveBeenCalledWith([row()], operations, WORK)
+  })
+
+  it('tells an unreadable queue from an empty one', async () => {
+    window.prksSync = {
+      store: { listOperations: async () => { throw new Error('IndexedDB closed') } },
+      subscribe: () => () => undefined,
+    }
+    window.prksReadWorkPassages = vi.fn(async () => ({ value: [row()] }))
+    window.prksEffectiveWorkPassages = vi.fn((rows: unknown) => rows as PassageRow[])
+    expect((await readWorkPassages(WORK)).queueRead).toBe(false)
+    queue([])
+    expect((await readWorkPassages(WORK)).queueRead).toBe(true)
   })
 
   it('still shows the captures that wait when the list cannot be read', async () => {

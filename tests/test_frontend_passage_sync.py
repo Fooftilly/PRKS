@@ -58,7 +58,7 @@ class PassageSyncFrontendTests(unittest.TestCase):
     def test_a_capture_sends_the_keys_the_server_takes(self):
         at = self.store.index('function createPassage(')
         body = self.store[at: self.store.index('\n        /**', at)]
-        payload = body[body.index('payload = {'): body.index('shown = {')]
+        payload = body[body.index('payload = {'): body.index('const labels = {')]
         self.assertEqual(set(re.findall(r'\b([a-z_]+):', payload)), set(operations.CREATE_KEYS))
         self.assertIn("generateEntityId('%s', uuid)" % operations.PREFIX, body)
 

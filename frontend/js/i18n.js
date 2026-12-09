@@ -1526,6 +1526,9 @@ var prksI18nRuntime = (function() {
 			title: "Passages",
 			hint: "Select text in the PDF and choose Save as Passage.",
 			unread: "PRKS could not read the saved Passages.",
+			discardTitle: "Discard the title?",
+			discardBody: "Your unsaved Passage title will be discarded.",
+			queueUnread: "PRKS could not read the changes that wait to sync.",
 			waiting: "Waiting to sync",
 			transcription: "Transcription",
 			replaced: "The file was replaced after this capture",
@@ -1535,11 +1538,13 @@ var prksI18nRuntime = (function() {
 			nowPages: "Now pages {{first}}–{{last}}",
 			pdfPage: "PDF page {{page}}",
 			pdfPages: "PDF pages {{page}}–{{lastPage}}",
+			wholeQuote: "Show the whole quote",
 			goTo: "Go to page",
 			goToNamed: "Go to the page of {{name}}",
 			rename: "Title",
 			renameNamed: "Edit the title of {{name}}",
 			titleLabel: "Title",
+			titleTooLong: "The title is too long. Make it shorter.",
 			save: "Save",
 			saving: "Saving…",
 			cancel: "Cancel",
@@ -1549,6 +1554,15 @@ var prksI18nRuntime = (function() {
 			notSaved: "The title was not saved.",
 			notDeleted: "The Passage was not deleted.",
 			notShown: "The reader does not show this file now.",
+			stranded: {
+				"gone": "This Passage was deleted in another place. Your unsaved title is below. Copy it before you discard it.",
+				"copy": "Copy text",
+				"discard": "Discard",
+				"discardConfirm": {
+					"title": "Discard this unsaved title?",
+					"message": "The title is not saved in any other place."
+				}
+			},
 			blocked: {
 				"busy": "An earlier change of this title is syncing or needs your decision.",
 				"deleting": "PRKS is deleting what this change names.",
@@ -1562,6 +1576,7 @@ var prksI18nRuntime = (function() {
 			},
 			capture: {
 				"action": "Save as Passage",
+				"busy": "Saving as Passage…",
 				"failed": "The Passage was not saved",
 				"refused": "PRKS could not save this Passage.",
 				"nothing": "The selection has no text that PRKS can save.",

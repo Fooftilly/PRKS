@@ -621,9 +621,12 @@ AFFECTED_RULES = (
         "name": "passages",
         "paths": (
             "frontend/js/passage-state.js",
+            "frontend/js/components/works-pdf.js",
             "frontend-app/src/features/passages/**",
             "tools/pdf-viewer/src/passage-selection.ts",
             "tools/pdf-viewer/src/selection-menu.tsx",
+            "tools/pdf-viewer/src/viewer.tsx",
+            "tools/pdf-viewer/src/page-view.tsx",
             "backend/domain/passages/**",
             "backend/api/passages.py",
             "backend/sync/handlers/passage.py",

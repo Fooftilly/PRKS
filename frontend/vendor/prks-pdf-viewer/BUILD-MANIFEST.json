@@ -17,7 +17,7 @@
     "node_modules/react/jsx-runtime.js"
   ],
   "outputSha256": {
-    "js": "eddb89841e9d938f61631cdcc2a2f9a869c37d03a7de33b519498a9967719356",
+    "js": "6aaecd3849d45380f3eb4ef7eb87dc398cfd92ebb1805f4edbc3030834265f3f",
     "css": "626b90f86065706e01ee3731a23cbb352cd0168f539d3327bb58329cc53bdbff",
     "wasm": "5e4cd023c3dad4a895b3571ca573d3fc51bac6de48360d95283134385b954eaa"
   },

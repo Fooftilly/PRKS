@@ -29,6 +29,7 @@ from backend.pdf.pdf_page_labels import PageLabelsUnavailable
 from backend.storage.objects import StorageObjectError
 from tests.pg.test_annotations import HIGHLIGHT
 from tests.pg.test_annotations_materialize import writing
+from tests import works_fixtures
 from tests.pg.test_page_labels import ROMAN, PageLabelTestCase, native, pdf
 from tests.request_keys import test_key
 from tests.route_calls import call_route
@@ -174,6 +175,49 @@ class CaptureTests(PassageTestCase):
         self.assertEqual(self.ok("GET", f"/api/works/{self.add(pdf(2), 'other.pdf')}/passages"), [])
         self.refused(404, "not_found", "GET", "/api/works/W-" + "0" * 32 + "/passages")
         self.refused(404, "not_found", "GET", f"/api/passages/{_MISSING}")
+
+    def test_passages_made_in_one_second_are_listed_by_id(self) -> None:
+        work_id, asset_id = self.book()
+        first, second = sorted((self.capture(asset_id, 2), self.capture(asset_id, 2)), key=lambda item: item["id"])
+        self.sql("UPDATE prks.passages SET created_at = date_trunc('second', now()) + "
+                 "CASE WHEN id = %s THEN interval '0.9 seconds' ELSE interval '0.1 seconds' END "
+                 "WHERE id IN (%s, %s)", (first["id"], first["id"], second["id"]))
+        listed = self.ok("GET", f"/api/works/{work_id}/passages")
+        self.assertEqual(listed[0]["created_at"], listed[1]["created_at"])
+        self.assertEqual([item["id"] for item in listed], [first["id"], second["id"]],
+                         "a client orders the listed second, then the id")
+
+    def test_the_ids_of_a_works_passages_are_listed_without_their_text(self) -> None:
+        work_id, asset_id = self.book()
+        made = sorted((self.capture(asset_id, 2)["id"], self.capture(asset_id, 0)["id"]))
+        self.assertEqual(self.ok("GET", f"/api/works/{work_id}/passage-ids"), {"ids": made})
+        self.assertEqual(self.ok("GET", f"/api/works/{self.add(pdf(2), 'other.pdf')}/passage-ids"), {"ids": []})
+        self.refused(404, "not_found", "GET", "/api/works/W-" + "0" * 32 + "/passage-ids")
+        other = self.other_actor().context
+        self.assertIsNone(passage_commands.ids_of_work(self.db, other, work_id))
+
+    def test_each_library_reads_only_the_pages_of_its_own_files(self) -> None:
+        _work_id, asset_id = self.book()
+        other = self.other_actor().context
+        theirs = self.asset(works_fixtures.add_work_with_pdf(self.db, other, self.storage, "theirs.pdf",
+                                                             lambda sink: sink.write(pdf(2)), title="Theirs"))["id"]
+        mine = self.ok("GET", f"/api/assets/{asset_id}/pages")
+        seen = passage_commands.pages(self.db, other, self.objects, theirs)
+        assert seen is not None
+        self.assertEqual((seen["asset_id"], seen["source_sha256"], seen["page_count"]),
+                         (theirs, self.ingested(theirs), 2))
+        self.assertIn(theirs, seen["content_url"])
+        self.assertNotEqual(seen["source_sha256"], mine["source_sha256"])
+        self.assertIsNone(passage_commands.pages(self.db, other, self.objects, asset_id))
+        self.refused(404, "not_found", "GET", f"/api/assets/{theirs}/pages")
+        self.assertEqual(self.ok("GET", f"/api/assets/{asset_id}/pages"), mine)
+
+    def test_another_library_cannot_list_the_passages_of_a_work(self) -> None:
+        work_id, asset_id = self.book()
+        made = self.capture(asset_id)
+        other = self.other_actor().context
+        self.assertIsNone(passage_commands.of_work(self.db, other, self.objects, work_id))
+        self.assertEqual([item["id"] for item in self.ok("GET", f"/api/works/{work_id}/passages")], [made["id"]])
 
     def test_the_same_request_key_answers_the_first_capture(self) -> None:
         _work_id, asset_id = self.book()

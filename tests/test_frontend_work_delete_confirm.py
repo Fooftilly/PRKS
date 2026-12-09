@@ -20,7 +20,7 @@ class WorkDeleteConfirmTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stdout + "\n" + result.stderr)
-        self.assertIn("5 passed, 0 failed", result.stdout)
+        self.assertIn("6 passed, 0 failed", result.stdout)
 
 
 if __name__ == "__main__":
