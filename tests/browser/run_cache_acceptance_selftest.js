@@ -392,6 +392,26 @@ async function anOlderAnswerCannotLiftAFailedDrop() {
     }
 }
 
+/* A stalled cache must not hold back the server's not-found answer. */
+async function aStalledCacheDoesNotHoldBackA404() {
+    for (const list of [false, true]) {
+        const read = list ? readIndex : readConcept;
+        const path = list ? LIST_PATH : PATH;
+        const world = await browser();
+        world.server.routes[path] = [200, list ? [{ id: CONCEPT }] : concept('Old')];
+        await read(world.fastTab());
+        await settle();
+        const store = world.cache();
+        store.readClock = () => new Promise(() => {});
+        const page = world.pageTab(store);
+        delete world.server.routes[path];
+        assert.equal((await read(page.runtime)).value, null,
+            (list ? 'list' : 'entity') + ': the 404 answers although the cache clock never settles');
+        page.offline = true;
+        assert.equal((await read(page.runtime)).source, 'unavailable', 'and the key is not served here');
+    }
+}
+
 async function anOlderListPublishedDuringTheDropIsDroppedToo() {
     const world = await browser();
     world.server.routes[LIST_PATH] = [200, [{ id: CONCEPT }]];
@@ -423,6 +443,7 @@ async function main() {
     await aDropThatNeverCommitsLeavesTheValueUnservable();
     await anOlderListPublishedDuringTheDropIsDroppedToo();
     await anOlderAnswerCannotLiftAFailedDrop();
+    await aStalledCacheDoesNotHoldBackA404();
     console.log('All ' + checks + ' cache acceptance checks passed');
 }
 

@@ -297,12 +297,13 @@
         /** @type {Set<string>} */
         const ineligibleLists = new Set();
         const CACHE_DROP_ATTEMPTS = 4;
-        // Keys a 404 answered, by `absenceKey`: the cache clock when the
-        // answer arrived (null: unknown) and the last read mark this page had
-        // taken then. Until a drop of the key commits, a server answer or a
-        // patch is written only when its read began after the answer: a 200
-        // begun earlier may have seen the server before the deletion.
-        /** @type {Map<string, { readonly clock: number | null, readonly page: number }>} */
+        // Keys a 404 answered, by `absenceKey`: the last read mark this page
+        // had taken when the answer arrived, and the cache clock then (null
+        // until read, or unknown). Until a drop of the key commits, a server
+        // answer or a patch is written only when its read began after the
+        // answer: a 200 begun earlier may have seen the server before the
+        // deletion.
+        /** @type {Map<string, { clock: number | null, readonly page: number }>} */
         const answeredAbsent = new Map();
         let pageMarks = 0;
         /** Counts dropUnprovenList fences per list, so a release lifts only its own.
@@ -760,19 +761,17 @@
          * meanwhile makes the unit conflict: the next attempt decides again on
          * what the cache holds then, so a newer value stays. A drop that never
          * commits leaves the key unservable here until a server read replaces it.
-         * `absentAt`, for a 404, records when the answer arrived: until the
-         * drop commits, only a write that `writeAfterAbsence` admits lands on
-         * the key.
+         * `absentAt` is the 404's `answeredAbsent` record, cleared when the
+         * drop commits.
          * @param {string | null} kind
          * @param {string} key the entity id or the list key
          * @param {(held: { readonly value: unknown, readonly readClock?: number | null } | null) => boolean} stale
-         * @param {{ readonly clock: number | null, readonly page: number }} [absentAt]
+         * @param {{ clock: number | null, readonly page: number }} [absentAt]
          * @returns {Promise<void>}
          */
         async function dropCachedIf(kind, key, stale, absentAt) {
             if (!store || typeof store.unit !== 'function') return;
             const absence = absenceKey(kind, key);
-            if (absentAt !== undefined) answeredAbsent.set(absence, absentAt);
             for (let attempt = 0; attempt < CACHE_DROP_ATTEMPTS; attempt += 1) {
                 let outcome = 'failed';
                 try {
@@ -793,16 +792,39 @@
             else ineligibleEntities.add(entityKey(kind, key));
         }
 
-        /** When a server answer arrived: the cache clock (null when unknown)
-         * and the last read mark this page had taken. */
-        async function answeredAt() {
-            const page = pageMarks;
-            let clock = null;
-            try {
-                const read = store && typeof store.readClock === 'function' ? await store.readClock() : null;
-                if (typeof read === 'number') clock = read;
-            } catch (_e) { /* unknown: no cached value outlives the answer */ }
-            return { clock, page };
+        /** For a 404: records the answer at once, then drops the cached copy
+         * of `key` unless it is newer than the answer. The server answer does
+         * not wait on a stalled cache: past the deadline the key stays
+         * unservable here, and the drop goes on.
+         * @param {string | null} kind
+         * @param {string} key the entity id or the list key
+         * @returns {Promise<void>}
+         */
+        function dropAfterAbsence(kind, key) {
+            if (!store || typeof store.unit !== 'function') return Promise.resolve();
+            /** @type {{ clock: number | null, readonly page: number }} */
+            const answered = { clock: null, page: pageMarks };
+            answeredAbsent.set(absenceKey(kind, key), answered);
+            const dropped = (async function () {
+                try {
+                    const read = typeof store.readClock === 'function' ? await store.readClock() : null;
+                    if (typeof read === 'number') answered.clock = read;
+                } catch (_e) { /* unknown: no cached copy outlives the answer */ }
+                await dropCachedIf(kind, key, olderThanAnswer(answered.clock), answered);
+            })();
+            if (!setTimer) return dropped;
+            /** @type {ReturnType<typeof setTimeout> | null} */
+            let timer = null;
+            const late = new Promise(function (resolve) {
+                timer = setTimer(function () {
+                    if (kind === null) ineligibleLists.add(key);
+                    else ineligibleEntities.add(entityKey(kind, key));
+                    resolve(undefined);
+                }, WATERMARK_TIMEOUT_MS);
+            });
+            return Promise.race([dropped, late]).finally(function () {
+                if (timer !== null && clearTimer) clearTimer(timer);
+            });
         }
 
         /** For a 404 that arrived at cache clock `answered`: only a value read
@@ -894,8 +916,7 @@
                 if (isDomainError(err)) {
                     noteRequestSuccess(networkToken);
                     if (err.status === 404) {
-                        const answered = await answeredAt();
-                        await dropCachedIf(kind, id, olderThanAnswer(answered.clock), answered);
+                        await dropAfterAbsence(kind, id);
                         return { value: null, source: 'server', cachedAt: null };
                     }
                     throw err;
@@ -6346,8 +6367,7 @@
                 if (isDomainError(err)) {
                     noteRequestSuccess(networkToken);
                     if (err.status === 404) {
-                        const answered = await answeredAt();
-                        await dropCachedIf(null, listKey, olderThanAnswer(answered.clock), answered);
+                        await dropAfterAbsence(null, listKey);
                         return { value: null, source: 'server', cachedAt: null };
                     }
                     throw err;
