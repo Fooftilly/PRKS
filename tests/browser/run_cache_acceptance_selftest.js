@@ -23,6 +23,9 @@ let uuidSequence = 0;
 const uuid = () => '00000000-0000-4000-8000-' + (++uuidSequence).toString(16).padStart(12, '0');
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 const settle = async () => { for (let i = 0; i < 40; i += 1) await tick(); };
+/* Past the runtime's 1 s cache deadline: a read still pending then waits on the cache. */
+const answered = promise => Promise.race([promise,
+    new Promise(resolve => setTimeout(() => resolve({ source: 'still waiting' }), 3000))]);
 
 const concept = name => ({ id: CONCEPT, name });
 const isConcept = value => !!value && typeof value === 'object' && value.id === CONCEPT &&
@@ -517,6 +520,94 @@ async function aStalledCacheDoesNotHoldBackA404() {
     }
 }
 
+/* A malformed copy is never served, so its cleanup must not hold back the
+ * reader: a stalled deletion leaves the server read and the unavailable
+ * answer to go on, and a valid value written meanwhile stays. */
+async function aStalledShapeDropDoesNotHoldBackTheRead() {
+    for (const list of [false, true]) {
+        const read = list ? readIndex : readConcept;
+        const path = list ? LIST_PATH : PATH;
+        const label = list ? 'list: ' : 'entity: ';
+        const world = await browser();
+        const malformed = () => (list ? world.cache().putList(LIST, { rows: 'bad' }, '', null)
+            : world.cache().putEntity('concept', CONCEPT, { id: CONCEPT }, '', null));
+        assert.equal(await malformed(), true);
+        const store = world.cache();
+        const unit = store.unit;
+        const stalled = [];
+        store.unit = () => {
+            const u = unit();
+            const commit = u.commit;
+            u.commit = () => new Promise(resolve => stalled.push(() => resolve(commit())));
+            return u;
+        };
+        const fresh = list ? [{ id: CONCEPT, name: 'Fresh' }] : concept('Fresh');
+        world.server.routes[path] = [200, fresh];
+        const link = world.switchTab(store);
+        link.runtime.noteRequestFailure();
+        const fast = await answered(read(link.runtime, { preferCacheWhenOffline: true }));
+        assert.equal(fast.source, 'server', label + 'the fast path reads the server while the drop stalls');
+        await settle();
+        stalled.splice(0).forEach(go => go());
+        await settle();
+        link.offline = true;
+        const kept = await read(link.runtime);
+        assert.deepEqual(kept.value, fresh, label + 'the stalled drop does not erase the value read meanwhile');
+
+        assert.equal(await malformed(), true);
+        const fallback = await answered(read(world.offlineTab(store)));
+        assert.equal(fallback.source, 'unavailable', label + 'the fallback answers while the drop stalls');
+        stalled.splice(0).forEach(go => go());
+        await settle();
+        assert.equal(list ? await world.cache().getList(LIST) : await world.cache().getEntity('concept', CONCEPT),
+            null, label + 'the drop commits once the cache answers');
+    }
+}
+
+/* A read that saw the server before the 404's cleanup failed and answers
+ * after a fresh read: the fresh value stays, in this page and in another. */
+async function aFreshReadKeepsTheAbsenceOrder() {
+    for (const list of [false, true]) {
+        for (const elsewhere of [false, true]) {
+            const read = list ? readIndex : readConcept;
+            const path = list ? LIST_PATH : PATH;
+            const body = name => (list ? [{ id: CONCEPT, name }] : concept(name));
+            const name = value => (list ? value[0].name : value.name);
+            const label = (list ? 'list' : 'entity') + (elsewhere ? ' in another page: ' : ': ');
+            const world = await browser();
+            const store = world.cache();
+            store.unit = () => ({ getEntity: async () => ({ value: concept('Stale'), readClock: 0 }),
+                getList: async () => ({ value: [{ id: CONCEPT, name: 'Stale' }], readClock: 0 }),
+                deleteEntity: async () => true, deleteList: async () => true,
+                commit: async () => 'failed', afterCommit() {} });
+            const page = world.pageTab(store);
+            const other = elsewhere ? world.pageTab() : page;
+            const separate = { requestPolicy: { dedupe: false } };
+            page.hold = true;
+            other.hold = true;
+            const absent = read(page.runtime, separate);
+            await settle();
+            world.server.routes[path] = [200, body('Stale')];
+            const older = read(other.runtime, separate);
+            await settle();
+            world.server.held.shift()();
+            assert.equal((await absent).value, null);
+            await settle();
+            page.hold = false;
+            world.server.routes[path] = [200, body('Fresh')];
+            assert.equal(name((await read(page.runtime, separate)).value), 'Fresh');
+            await settle();
+            await world.release();
+            assert.equal(name((await older).value), 'Stale', 'the older answer still reaches its reader');
+            await settle();
+            const held = list ? await world.cache().getList(LIST) : await world.cache().getEntity('concept', CONCEPT);
+            assert.equal(name(held.value), 'Fresh', label + 'the older answer does not replace the fresh value');
+            page.offline = true;
+            assert.equal(name((await read(page.runtime)).value), 'Fresh', label + 'the fallback serves the fresh value');
+        }
+    }
+}
+
 async function anOlderListPublishedDuringTheDropIsDroppedToo() {
     const world = await browser();
     world.server.routes[LIST_PATH] = [200, [{ id: CONCEPT }]];
@@ -552,6 +643,8 @@ async function main() {
     await aPending404DropBlocksEveryReader();
     await aSamePageReadDuringTheDropStays();
     await aLater404KeepsTheBlock();
+    await aStalledShapeDropDoesNotHoldBackTheRead();
+    await aFreshReadKeepsTheAbsenceOrder();
     console.log('All ' + checks + ' cache acceptance checks passed');
 }
 

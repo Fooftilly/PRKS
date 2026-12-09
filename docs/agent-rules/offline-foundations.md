@@ -132,8 +132,10 @@ a check with a write.
   tab writes no server answer or patch to the
   key unless its read began after the 404 arrived. A drop that never
   commits keeps the key unservable in that tab until such a read replaces
-  it. The 404 answer does not wait on a stalled cache: past a short
-  deadline the key is unservable in that tab and the drop goes on. A
+  it. That server answer fences its key in the cache up to its own start,
+  so no tab later writes an answer to a read begun before it. Neither the
+  404 nor a read waits on a stalled drop: past a short deadline the drop
+  goes on behind it, and a 404's key stays unservable in that tab. A
   reader MUST NOT re-check the shape of a cached answer to delete it; it
   passes `validate` instead. Readers of one key MUST accept every shape the
   key holds (for example a merged Person's redirect), or the strictest

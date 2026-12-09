@@ -18,6 +18,8 @@ interface PrksServerRead {
   readonly afterSweeps?: readonly string[]
   /** The order this page took the mark in. */
   readonly page?: number
+  /** The answer replaces a 404: the cache refuses every later answer to a read begun up to `cacheStart`. */
+  readonly fencesEarlier?: boolean
 }
 
 /** An entity snapshot as offline-store.js keeps it. */

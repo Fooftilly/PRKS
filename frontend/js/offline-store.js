@@ -648,6 +648,9 @@
                          * every envelope with a version up to this one. */
                         envelope.readClock = isClock(op.serverRead.cacheStart) ? op.serverRead.cacheStart : null;
                         envelope.fence = fenceOf(held);
+                        if (op.serverRead.fencesEarlier && isClock(op.serverRead.cacheStart)) {
+                            envelope.fence = Math.max(envelope.fence, op.serverRead.cacheStart + 1);
+                        }
                         if (held && held.sweeps) envelope.sweeps = held.sweeps;
                     } else {
                         /* A merge or a patch keeps the clock of the content it
@@ -831,7 +834,9 @@
          * clock, both taken before the request. The answer is not written
          * when a write fenced the key after `cacheStart`, or when the held
          * read is provably later; the call then resolves false, as for a
-         * failed write: the value is not in the cache.
+         * failed write: the value is not in the cache. With `fencesEarlier`
+         * the stored answer also refuses later answers to reads begun up to
+         * its `cacheStart`.
          *
          * Every other write is unconditional. A value an acknowledgement
          * produced MUST reach the cache: a skipped write would let its

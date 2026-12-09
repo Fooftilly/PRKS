@@ -757,6 +757,25 @@
             return typeof answered.clock === 'number' && typeof read === 'number' && read > answered.clock;
         }
 
+        /** A server answer that replaces a 404 fences, in the cache, the
+         * reads begun up to its start: the 404's record is in this page only.
+         * @param {PrksAbsence | undefined} answered
+         * @param {PrksServerRead | undefined} serverRead
+         * @returns {PrksServerRead | undefined}
+         */
+        function overAbsence(answered, serverRead) {
+            return answered && serverRead ? Object.assign({}, serverRead, { fencesEarlier: true }) : serverRead;
+        }
+
+        /** Whether the write orders every read begun before the 404 in the
+         * cache: a write that is not a server answer fences at its commit,
+         * and a server answer fences up to its start, when that is known.
+         * @param {PrksServerRead | undefined} serverRead
+         */
+        function retiresAbsence(serverRead) {
+            return !serverRead || typeof serverRead.cacheStart === 'number';
+        }
+
         /** Deletes a cached entity (`kind` given) or list in one cache unit,
          * and only while `stale(held)` holds, `held` null when nothing is
          * cached. The deletion fences reads begun before it. A write that lands
@@ -859,13 +878,23 @@
                 answered.release = null;
                 if (release) release();
             })();
-            if (!setTimer) return dropped;
+            return notLongerThanWatermark(dropped);
+        }
+
+        /** Waits for a cache cleanup up to WATERMARK_TIMEOUT_MS; past that
+         * the cleanup goes on behind the caller.
+         * @param {Promise<unknown>} cleanup
+         * @returns {Promise<void>}
+         */
+        function notLongerThanWatermark(cleanup) {
+            const done = cleanup.then(function () { return undefined; }, function () { return undefined; });
+            if (!setTimer) return done;
             /** @type {ReturnType<typeof setTimeout> | null} */
             let timer = null;
             const late = new Promise(function (resolve) {
                 timer = setTimer(function () { resolve(undefined); }, WATERMARK_TIMEOUT_MS);
             });
-            return Promise.race([dropped, late]).finally(function () {
+            return Promise.race([done, late]).finally(function () {
                 if (timer !== null && clearTimer) clearTimer(timer);
             });
         }
@@ -929,7 +958,7 @@
                     catch (_e) { /* a cache failure keeps the normal read-through path */ }
                 }
                 if (cached && !cachedShapeOk(options2.validate, cached.value)) {
-                    await dropCachedIf(kind, id, failsShape(options2.validate));
+                    await notLongerThanWatermark(dropCachedIf(kind, id, failsShape(options2.validate)));
                     cached = null;
                 }
                 if (cached && state === STATE_OFFLINE &&
@@ -983,7 +1012,7 @@
                     // resurrect that stale row, even after a sweep unblocks.
                     throwIfSignalAborted(options2.signal);
                     if (cached && !cachedShapeOk(options2.validate, cached.value)) {
-                        await dropCachedIf(kind, id, failsShape(options2.validate));
+                        await notLongerThanWatermark(dropCachedIf(kind, id, failsShape(options2.validate)));
                         return { value: null, source: 'unavailable', cachedAt: null };
                     }
                     if (cached &&
@@ -1358,13 +1387,14 @@
                 if (coherenceToken !== currentEntityGeneration(kind, id)) return Promise.resolve(false);
                 if (!writeAfterAbsence(key, serverRead, basis)) return Promise.resolve(false);
                 const absence = answeredAbsent.get(key);
+                const read = overAbsence(absence, serverRead);
                 try {
-                    return Promise.resolve(store.putEntity(kind, id, value, coherenceToken, readOrder || null, serverRead, basis)).then(function (ok) {
+                    return Promise.resolve(store.putEntity(kind, id, value, coherenceToken, readOrder || null, read, basis)).then(function (ok) {
                         if (!ok || coherenceToken !== currentEntityGeneration(kind, id)) return false;
                         afterCommit(function () {
                             if (coherenceToken !== currentEntityGeneration(kind, id)) return;
                             if (answeredAbsent.has(key)) {
-                                if (answeredAbsent.get(key) !== absence) return;
+                                if (answeredAbsent.get(key) !== absence || !retiresAbsence(read)) return;
                                 answeredAbsent.delete(key);
                             }
                             ineligibleEntities.delete(key);
@@ -5244,14 +5274,15 @@
                 const absence = absenceKey(null, listKey);
                 if (!writeAfterAbsence(absence, serverRead, basis)) return false;
                 const answered = answeredAbsent.get(absence);
+                const read = overAbsence(answered, serverRead);
                 try {
-                    return Promise.resolve(store.putList(listKey, value, '', readOrder || null, serverRead, basis || null))
+                    return Promise.resolve(store.putList(listKey, value, '', readOrder || null, read, basis || null))
                         .then(function (ok) {
                             if (!ok) return false;
                             if (storedReadStays(domain, domainToken, serverRead)) {
                                 afterCommit(function () {
                                     if (answeredAbsent.has(absence)) {
-                                        if (answeredAbsent.get(absence) !== answered) return;
+                                        if (answeredAbsent.get(absence) !== answered || !retiresAbsence(read)) return;
                                         answeredAbsent.delete(absence);
                                     }
                                     ineligibleLists.delete(listKey);
@@ -6382,7 +6413,7 @@
                 }
                 throwIfSignalAborted(options2.signal);
                 if (cached && !cachedShapeOk(options2.validate, cached.value)) {
-                    await dropCachedIf(null, listKey, failsShape(options2.validate));
+                    await notLongerThanWatermark(dropCachedIf(null, listKey, failsShape(options2.validate)));
                     cached = null;
                 }
                 if (cached && state === STATE_OFFLINE &&
@@ -6431,7 +6462,7 @@
                     // the generation and reachability after the await.
                     throwIfSignalAborted(options2.signal);
                     if (cached && !cachedShapeOk(options2.validate, cached.value)) {
-                        await dropCachedIf(null, listKey, failsShape(options2.validate));
+                        await notLongerThanWatermark(dropCachedIf(null, listKey, failsShape(options2.validate)));
                         return { value: null, source: 'unavailable', cachedAt: null };
                     }
                     if (cached &&
