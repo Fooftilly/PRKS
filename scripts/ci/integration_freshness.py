@@ -607,7 +607,7 @@ def check(client: Client, repo: Repo, numbers: list[int] | None, run_url: str, *
                     written = _publish(client, pr, verdict, stamp, run_url, dry_run)
                     errors += written
                     settled.add(int(pr["number"]))
-                    if judged is not None and base and known_tip:
+                    if judged is not None and base and known_tip and not written:
                         judged.append({"pr": int(pr["number"]), "head": str(pr["head"]["sha"]), "base": base,
                                        "tip": known_tip, "state": verdict.state,
                                        "description": verdict.description})
@@ -631,6 +631,12 @@ def check(client: Client, repo: Repo, numbers: list[int] | None, run_url: str, *
                     evidence[int(pr["number"])] = newer
                     # The verdict just written is now the live status; the next round reads it.
                     lasts.pop(int(pr["number"]), None)
+                else:
+                    # The last round's verdict is older than the evidence it found.
+                    if judged and judged[-1]["pr"] == int(pr["number"]):
+                        judged.pop()
+                    errors += _publish(client, pr, Verdict("error", "Newer test records kept arriving during the check"),
+                                       _stamp("", "", ""), run_url, dry_run)
             if not skipped:
                 break
             try:
@@ -683,6 +689,11 @@ def _check_one(client: Client, repo: Repo, pr: dict[str, Any], lasts: dict[int, 
             merge = (tested or {}).get(number)
             base = tested_base(repo, pr, merge, last, tip)
             if number not in evidence and unchanged(last, _stamp(base, tip, revision)):
+                # The listing may predate a record written since; a skip trusts only the history.
+                if history is None:
+                    history = status_history(client, head)
+                    last = latest(history)
+                    base = tested_base(repo, pr, merge, last, tip)
                 # Its writer may have stopped before the post-write history read, over a newer record.
                 newer = newer_evidence(client, repo, head, base, tip, history)
                 if newer is not None:

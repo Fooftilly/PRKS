@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 from typing import Any
@@ -523,10 +524,38 @@ class ShadowTests(GitRepoCase):
         return client, judged
 
     def test_the_check_runs_no_candidate_code(self):
-        probe = ("import sys; import scripts.ci.integration_freshness; "
-                 "sys.exit('scripts.ci.freshness_policy' in sys.modules or 'yaml' in sys.modules)")
-        result = subprocess.run([sys.executable, "-c", probe], cwd=fresh.ROOT, capture_output=True, check=False)
+        probe = textwrap.dedent("""
+            import json, sys
+            from pathlib import Path
+            from scripts.ci import integration_freshness as fresh
+            root, tip, pr = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
+
+            class Client:
+                written = []
+
+                def request(self, method, path, body=None):
+                    if method == "POST":
+                        self.written.append(body)
+                        return {}
+                    if path == "branches/master":
+                        return {"commit": {"sha": tip}}
+                    if "/statuses" in path:
+                        return []
+                    if "/files" in path:
+                        return [{"filename": "backend/api/folders.py"}] if path.endswith("page=1") else []
+                    return pr
+
+            repo = fresh.Repo(Path(root))
+            repo.refresh = lambda tip: None
+            client = Client()
+            fresh.check(client, repo, [7], "")
+            print(json.dumps([body["state"] for body in client.written]))
+            sys.exit("scripts.ci.freshness_policy" in sys.modules or "yaml" in sys.modules)
+        """)
+        result = subprocess.run([sys.executable, "-c", probe, str(self.root), self.t1, json.dumps(self._pr(self.t0))],
+                                cwd=fresh.ROOT, capture_output=True, check=False, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout.splitlines()[-1]), ["failure"])
 
     def test_every_head_gets_its_status_and_its_inputs(self):
         client, judged = self._judged(7, 8, 9)
@@ -559,9 +588,9 @@ class ShadowTests(GitRepoCase):
         (self.root / "assets/blob.bin").write_bytes(b"\xff\xfe")
         sha = self._commit()
         texts = shadow.read_many(self.repo, sha, ["docs/two\nlines.txt", "backend/legacy.py", "assets/blob.bin",
-                                                  "gone\n.py"], shadow.Budget(1 << 20))
+                                                  "gone\n.py", "absent blob"], shadow.Budget(1 << 20))
         self.assertEqual(texts, {"docs/two\nlines.txt": "one\n", "backend/legacy.py": "# -*- coding: latin-1 -*-\n"
-                                 "name = '\u00e9'\n", "assets/blob.bin": None, "gone\n.py": None})
+                                 "name = '\u00e9'\n", "assets/blob.bin": None, "gone\n.py": None, "absent blob": None})
         with self.assertRaises(shadow.freshness_policy.Unreadable):
             shadow.read_many(self.repo, sha, ["backend/broken.js"], shadow.Budget(1 << 20))
 
@@ -592,6 +621,44 @@ class ShadowTests(GitRepoCase):
         self.assertEqual(decision.state, "error")
         self.assertIn("Too large", decision.description())
 
+    def test_a_rejected_write_is_not_reported_as_judged(self):
+        head, _ = self._merge(self.t0, "backend/api/folders.py")
+        client = FakeClient([self.t1], {7: self._real_pr(self.t0, head)}, {7: []})
+        original = client.request
+
+        def reject_writes(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+            if method == "POST":
+                raise ApiError(422, method, path)
+            return original(method, path, body)
+
+        client.request = reject_writes  # type: ignore[method-assign]
+        judged: list[dict[str, Any]] = []
+        self.assertEqual(fresh.check(client, self.repo, None, "", judged=judged), 1)
+        self.assertEqual(judged, [])
+
+    def test_evidence_found_by_the_last_round_is_never_left_behind(self):
+        head, _ = self._merge(self.t0, "backend/api/folders.py")
+        masters = [self.t0, self.t1]
+        for n in range(fresh.EVIDENCE_ROUNDS - 1):
+            self._write(f"docs/note_{n}.md", "x\n")
+            masters.append(self._commit())
+        client = FakeClient([masters[-1]], {7: self._real_pr(self.t0, head)}, {7: []})
+
+        def a_newer_record_each_time(client: Any, repo: Any, head: str, base: str, tip: str,
+                                     history: Any = None) -> dict[str, Any] | None:
+            later = masters[masters.index(base) + 1:]
+            return {"context": fresh.CONTEXT, "state": "pending",
+                    "description": f"Recorded [{later[0][:7]}..{later[0][:7]}/{'a' * 7}]"} if later else None
+
+        judged: list[dict[str, Any]] = []
+        with mock.patch.object(fresh, "newer_evidence", a_newer_record_each_time):
+            fresh.check(client, self.repo, None, "", judged=judged)
+        written = [body for _, body in client.statuses]
+        self.assertEqual(len(written), fresh.EVIDENCE_ROUNDS + 1)
+        self.assertEqual(written[-1]["state"], "error")
+        self.assertIn("Newer test records", written[-1]["description"])
+        self.assertEqual(len(judged), fresh.EVIDENCE_ROUNDS - 1)
+
     def test_the_summary_and_records(self):
         _, judged = self._judged(7)
         results = [shadow.compare(self.repo, item) for item in judged]
@@ -619,6 +686,20 @@ class RecordTests(GitRepoCase):
                         encoding="utf-8")
         return mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_EVENT_PATH": str(path),
                                             "GITHUB_SHA": merge})
+
+    def test_a_record_newer_than_the_listing_is_judged_not_skipped(self):
+        head, _ = self._merge(self.t1, "backend/api/folders.py")
+        client = GraphClient([self.t1], {7: self._real_pr(self.t1, head)}, {7: [{"filename": "backend/api/folders.py"}]})
+        with mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}):
+            fresh.check(client, self.repo, None, "")
+            listed = client.graphql("", {})
+            client.graphql = lambda query, variables: listed  # type: ignore[method-assign]
+            # A record job that read the history before that verdict was written.
+            client.statuses.append((f"statuses/{head}", {
+                "state": "pending", "context": fresh.CONTEXT,
+                "description": "Waiting for the freshness check" + fresh._stamp(self.t1, self.t1, self.repo.revision())}))
+            fresh.check(client, self.repo, None, "")
+        self.assertEqual(client.statuses[-1][1]["state"], "success")
 
     def test_a_superseded_run_keeps_the_tested_master(self):
         head, merge = self._merge(self.t0, "backend/api/folders.py")
