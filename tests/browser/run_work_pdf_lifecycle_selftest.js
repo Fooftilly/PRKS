@@ -906,6 +906,47 @@ async function scenarioPassagePageNeedsTheDocumentOfThePassage() {
     assertEq('no page when the source read is of another file', show({ source_sha256: 'hash-b' }), false);
 }
 
+async function scenarioPassageMarksFollowTheDocumentOfTheReader() {
+    resetWorld();
+    const watched = [];
+    let pages = null;
+    const beforeWatch = window.prksWatchPassageMarkers;
+    const beforeRead = window.prksReadAssetPages;
+    window.prksReadAssetPages = function () { return new Promise(function (done) { pages = done; }); };
+    window.prksWatchPassageMarkers = function (workId, assetId, show, shown) {
+        const stop = function () {};
+        stop.repaint = function () { watched[watched.length - 1].repaints += 1; };
+        watched.push({ assetId: assetId, show: show, shown: shown, repaints: 0 });
+        return stop;
+    };
+    viewerFactory = function (opts) {
+        return defaultViewerFactory(opts).then(function (viewer) {
+            viewer.marks = null;
+            viewer.setPassageMarkers = function (marks) { viewer.marks = marks; };
+            return viewer;
+        });
+    };
+    try {
+        const pane = openTab('marks');
+        initPdfViewerForWork(pane.ctx, { id: 'work-marks', file_path: '/api/assets/AS-marks/content' });
+        flushLiveTimers();
+        await settle();
+        const watch = watched[watched.length - 1];
+        assertEq('the reader watches the marks of its file', watch && watch.assetId, 'AS-marks');
+        assertEq('no document while the pages read waits', watch.shown(), null);
+        const runtime = pane.ctx.getResource('pdf');
+        const source = { asset_id: 'AS-marks', document_version: 'doc-b', source_sha256: 'hash-b',
+            content_url: runtime.viewerFilePath };
+        pages({ value: source });
+        await settle();
+        assertEq('the marks take the document the reader shows', watch.shown(), source);
+        assertEq('the document of the reader repaints the marks', watch.repaints, 1);
+    } finally {
+        window.prksWatchPassageMarkers = beforeWatch;
+        window.prksReadAssetPages = beforeRead;
+    }
+}
+
 async function scenarioGoToPageReadsAMissingDocumentAgain() {
     const previous = window.prksReadAssetPages;
     let reads = 0;
@@ -1142,6 +1183,89 @@ async function scenarioASelectionKeepsTheCorrectionHeldWhenItStarted() {
     h.restore();
 }
 
+async function scenarioATranscribedRegionKeepsTheCorrectionHeldWhenItStarted() {
+    const savedTabs = global.prksGetTabContext;
+    const savedPrompt = global.prksPromptTextDialog;
+    const captures = [];
+    const h = annotationQuoteHarness({
+        create: function (capture) { captures.push(capture); return Promise.resolve(); },
+    });
+    h.pdf.viewerFilePath = '/api/assets/AS-q/content';
+    let picked = null;
+    h.pdf.viewer.pickPassageRegion = function () { return new Promise(function (resolve) { picked = resolve; }); };
+    global.prksGetTabContext = function () { return h.owner; };
+    global.prksPromptTextDialog = function () { return Promise.resolve('typed words'); };
+    const choose = function (passageId) {
+        return window.prksSetPdfPassageCorrection('tab-q', 1, 'work-q', 'AS-q', passageId);
+    };
+    const region = { pageIndex: 0, rect: [1, 2, 3, 4] };
+
+    choose('PS-a');
+    const held = window.prksBeginPdfPassageRegion('tab-q', 1, 'work-q', 'AS-q');
+    picked(region);
+    assertEq('a region transcribed with a correction held is saved', await answered(held), 'saved');
+    await settle();
+    assertEq('the region corrects the Passage held when the pick started', captures[0].corrects_passage_id, 'PS-a');
+    assertEq('the transcription names its method', captures[0].capture_method, 'transcription');
+    assertEq('the used correction ends', h.pdf.passageCorrection, null);
+
+    const plain = window.prksBeginPdfPassageRegion('tab-q', 1, 'work-q', 'AS-q');
+    choose('PS-b');
+    picked(region);
+    assertEq('a region transcribed after a later choice is saved', await answered(plain), 'saved');
+    await settle();
+    assertEq('a region started before the choice corrects nothing', captures[1].corrects_passage_id, undefined);
+    assertEq('the later choice stays for the next capture', h.pdf.passageCorrection && h.pdf.passageCorrection.passageId, 'PS-b');
+    h.restore();
+    global.prksGetTabContext = savedTabs;
+    global.prksPromptTextDialog = savedPrompt;
+}
+
+async function scenarioParkingEndsTheRegionPickOfItsReader() {
+    resetWorld();
+    const pane = openTab('pick');
+    initPdfViewerForWork(pane.ctx, { id: 'work-pick', file_path: '/api/assets/AS-pick/content' });
+    flushLiveTimers();
+    await settle();
+    const viewer = pane.ctx.getResource('pdf').viewer;
+    let cancelled = 0;
+    viewer.cancelPassageRegion = function () { cancelled += 1; };
+    assert('warm park keeps the reader', prksWarmParkTabContext('pick', hostBox()) === true);
+    assertEq('a parked reader waits for no region', cancelled, 1);
+}
+
+async function scenarioARefusedTranscriptionKeepsItsTextForTheRetry() {
+    const savedTabs = global.prksGetTabContext;
+    const savedPrompt = global.prksPromptTextDialog;
+    let refuse = true;
+    const captures = [];
+    const h = annotationQuoteHarness({
+        create: function (capture) {
+            captures.push(capture);
+            return refuse ? Promise.reject({ prksLocalStoreCode: 'invalid_envelope' }) : Promise.resolve();
+        },
+    });
+    h.pdf.viewerFilePath = '/api/assets/AS-q/content';
+    h.pdf.viewer.pickPassageRegion = function () { return Promise.resolve({ pageIndex: 0, rect: [1, 2, 3, 4] }); };
+    global.prksGetTabContext = function () { return h.owner; };
+    const prompts = [];
+    global.prksPromptTextDialog = function (options) {
+        prompts.push(options);
+        if (prompts.length === 2) refuse = false;
+        return Promise.resolve(prompts.length === 1 ? 'typed words' : options.defaultValue + ' again');
+    };
+    const outcome = await answered(window.prksBeginPdfPassageRegion('tab-q', 1, 'work-q', 'AS-q'));
+    assertEq('a transcription saved on the retry is saved', outcome, 'saved');
+    assertEq('the prompt opens again after a refusal', prompts.length, 2);
+    assertEq('the prompt keeps the typed text', (prompts[1] || {}).defaultValue, 'typed words');
+    assertEq('the prompt says why PRKS refused it', (prompts[1] || {}).message, 'passages.capture.refused');
+    assertEq('the refusal opens no alert over the prompt', h.alerts.length, 0);
+    assertEq('the retry saves the corrected text', captures.length, 2);
+    h.restore();
+    global.prksGetTabContext = savedTabs;
+    global.prksPromptTextDialog = savedPrompt;
+}
+
 async function scenarioAnOlderRefusedCaptureDoesNotTakeBackALaterCorrection() {
     const savedSync = window.prksSync;
     const savedTabs = global.prksGetTabContext;
@@ -1275,6 +1399,136 @@ async function scenarioAParkedPaneFinishesItsQuoteWithoutAlerts() {
     window.prksPassageRefusalKey = savedKey;
 }
 
+async function scenarioAParkedReaderDoesNotReopenItsTranscriptionPrompt() {
+    const savedTabs = global.prksGetTabContext;
+    const savedPrompt = global.prksPromptTextDialog;
+    const h = annotationQuoteHarness({
+        create: function () {
+            h.owner.suspended = true;
+            return Promise.reject({ prksLocalStoreCode: 'invalid_envelope' });
+        },
+    });
+    h.pdf.viewerFilePath = '/api/assets/AS-q/content';
+    h.pdf.viewer.pickPassageRegion = function () { return Promise.resolve({ pageIndex: 0, rect: [1, 2, 3, 4] }); };
+    global.prksGetTabContext = function () { return h.owner; };
+    let prompts = 0;
+    global.prksPromptTextDialog = function () { prompts += 1; return Promise.resolve(prompts < 3 ? 'typed words' : null); };
+    const outcome = await answered(window.prksBeginPdfPassageRegion('tab-q', 1, 'work-q', 'AS-q'));
+    assertEq('a transcription refused after its pane parked is unavailable', outcome, 'unavailable');
+    assertEq('the parked reader opens no prompt over the tab that replaced it', prompts, 1);
+    assertEq('and no alert', h.alerts.length, 0);
+    h.restore();
+    global.prksGetTabContext = savedTabs;
+    global.prksPromptTextDialog = savedPrompt;
+}
+
+async function scenarioARegionRefusedForItsCorrectionAsksBeforeSavingANewPassage() {
+    const savedTabs = global.prksGetTabContext;
+    const savedPrompt = global.prksPromptTextDialog;
+    const captures = [];
+    const h = annotationQuoteHarness({
+        create: function (capture) {
+            captures.push(capture);
+            return capture.corrects_passage_id ? Promise.reject({ prksLocalStoreCode: 'entity_deleted' }) : Promise.resolve();
+        },
+    });
+    h.pdf.viewerFilePath = '/api/assets/AS-q/content';
+    h.pdf.viewer.pickPassageRegion = function () { return Promise.resolve({ pageIndex: 0, rect: [1, 2, 3, 4] }); };
+    global.prksGetTabContext = function () { return h.owner; };
+    const prompts = [];
+    let answer = 'typed words';
+    global.prksPromptTextDialog = function (options) { prompts.push(options); return Promise.resolve(answer); };
+    window.prksSetPdfPassageCorrection('tab-q', 1, 'work-q', 'AS-q', 'PS-gone');
+    let picks = 0;
+    const outcome = await answered(window.prksBeginPdfPassageRegion('tab-q', 1, 'work-q', 'AS-q', function () { picks += 1; }));
+    assertEq('the rectangle is announced once', picks, 1);
+    assertEq('the first prompt saves the correction', (prompts[0] || {}).okLabel, 'passages.capture.action');
+    assertEq('the retry names the new Passage it saves', (prompts[1] || {}).okLabel, 'passages.region.saveNew');
+    assertEq('the retry says what was refused', (prompts[1] || {}).message, 'passages.capture.refused');
+    assertEq('a confirmed retry is saved', outcome, 'saved');
+    assertEq('the retry saved a new Passage', JSON.stringify(captures.map(function (c) { return c.corrects_passage_id || null; })),
+        '["PS-gone",null]');
+
+    prompts.length = 0;
+    captures.length = 0;
+    window.prksSetPdfPassageCorrection('tab-q', 1, 'work-q', 'AS-q', 'PS-gone');
+    global.prksPromptTextDialog = function (options) {
+        prompts.push(options);
+        return Promise.resolve(prompts.length === 1 ? 'typed words' : null);
+    };
+    assertEq('a retry the user declines saves nothing',
+        await answered(window.prksBeginPdfPassageRegion('tab-q', 1, 'work-q', 'AS-q')), 'cancelled');
+    assertEq('only the refused correction was tried', captures.length, 1);
+    h.pdf.viewer.pickPassageRegion = function () { return Promise.resolve(null); };
+    picks = 0;
+    await answered(window.prksBeginPdfPassageRegion('tab-q', 1, 'work-q', 'AS-q', function () { picks += 1; }));
+    assertEq('a cancelled pick announces no rectangle', picks, 0);
+    h.restore();
+    global.prksGetTabContext = savedTabs;
+    global.prksPromptTextDialog = savedPrompt;
+}
+
+async function scenarioTheConnectionBackReadsAMissingDocumentAgain() {
+    const saved = { read: window.prksReadAssetPages, watch: window.prksWatchPassageMarkers,
+        state: global.prksOfflineRuntimeState, subscribe: global.prksOfflineRuntimeSubscribe };
+    let reads = 0;
+    let fail = true;
+    let heard = null;
+    let released = 0;
+    let unwatched = 0;
+    window.prksReadAssetPages = function (id) {
+        reads += 1;
+        if (fail) return Promise.reject(new Error('offline'));
+        return Promise.resolve({ value: { asset_id: id, document_version: 'doc-b', source_sha256: 'hash-b',
+            content_url: '/api/assets/' + id + '/content' } });
+    };
+    window.prksWatchPassageMarkers = function () {
+        const stop = function () { unwatched += 1; };
+        stop.repaint = function () {};
+        return stop;
+    };
+    global.prksOfflineRuntimeState = function () { return 'online'; };
+    global.prksOfflineRuntimeSubscribe = function (listener) {
+        heard = listener;
+        return function () { released += 1; };
+    };
+    try {
+        resetWorld();
+        viewerFactory = function (opts) {
+            return defaultViewerFactory(opts).then(function (viewer) {
+                viewer.setPassageMarkers = function () {};
+                return viewer;
+            });
+        };
+        const pane = openTab('again');
+        initPdfViewerForWork(pane.ctx, { id: 'work-again', file_path: '/api/assets/AS-again/content' });
+        flushLiveTimers();
+        await settle();
+        const runtime = pane.ctx.getResource('pdf');
+        assertEq('the first read of the document failed', JSON.stringify([reads, runtime.passageSource]), '[1,null]');
+        fail = false;
+        assert('the reader listens to the connection', typeof heard === 'function');
+        heard('offline');
+        await settle();
+        assertEq('going offline reads nothing', reads, 1);
+        heard('online');
+        await settle();
+        assertEq('the connection back reads the missing document', reads, 2);
+        assertEq('the reader knows its document', runtime.passageSource && runtime.passageSource.source_sha256, 'hash-b');
+        heard('offline');
+        heard('online');
+        await settle();
+        assertEq('a known document is not read again', reads, 2);
+        runtime._stopPassageMarkers();
+        assertEq('stopping the marks stops listening', JSON.stringify([unwatched, released]), '[1,1]');
+    } finally {
+        window.prksReadAssetPages = saved.read;
+        window.prksWatchPassageMarkers = saved.watch;
+        global.prksOfflineRuntimeState = saved.state;
+        global.prksOfflineRuntimeSubscribe = saved.subscribe;
+    }
+}
+
 async function main() {
     assertPdfSourceContract();
     const app = fs.readFileSync(path.join(rootDir, 'frontend/js/app.js'), 'utf8');
@@ -1298,6 +1552,7 @@ async function main() {
     await scenarioStaleCompletion();
     await scenarioWarmPendingLeave();
     await scenarioPassagePageNeedsTheDocumentOfThePassage();
+    await scenarioPassageMarksFollowTheDocumentOfTheReader();
     await scenarioGoToPageReadsAMissingDocumentAgain();
     await scenarioARefusedCaptureOfALeftPaneAlertsNobody();
     await scenarioARepeatedAnnotationQuoteSavesOnePassage();
@@ -1308,6 +1563,12 @@ async function main() {
     await scenarioALocallyRefusedCorrectionStaysForTheRetry();
     await scenarioASelectionKeepsTheCorrectionHeldWhenItStarted();
     await scenarioAnOlderRefusedCaptureDoesNotTakeBackALaterCorrection();
+    await scenarioATranscribedRegionKeepsTheCorrectionHeldWhenItStarted();
+    await scenarioParkingEndsTheRegionPickOfItsReader();
+    await scenarioARefusedTranscriptionKeepsItsTextForTheRetry();
+    await scenarioAParkedReaderDoesNotReopenItsTranscriptionPrompt();
+    await scenarioARegionRefusedForItsCorrectionAsksBeforeSavingANewPassage();
+    await scenarioTheConnectionBackReadsAMissingDocumentAgain();
     console.log((failed ? 'FAILED ' : 'OK ') + passed + ' passed, ' + failed + ' failed');
     process.exit(failed ? 1 : 0);
 }

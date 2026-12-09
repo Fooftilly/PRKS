@@ -72,6 +72,121 @@ export function textSlicesUnder(
     return slices;
 }
 
+/** A Passage on one page, for the reader to mark. Each rectangle is two corners in the space annotations use. */
+export interface PrksPassageMarker {
+    id: string;
+    pageIndex: number;
+    rects: readonly unknown[];
+}
+
+export interface PrksPassageMarkerBox {
+    id: string;
+    /** Parts of the page, in percent. */
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+}
+
+/** The marks of one page as parts of the page, so they follow the zoom. */
+export function markerBoxes(
+    markers: readonly PrksPassageMarker[] | null | undefined,
+    pageIndex: number,
+    size: { width: number; height: number } | null | undefined,
+): PrksPassageMarkerBox[] {
+    if (!markers || !size || !(size.width > 0) || !(size.height > 0)) return [];
+    const boxes: PrksPassageMarkerBox[] = [];
+    for (const marker of markers) {
+        if (!marker || marker.pageIndex !== pageIndex || !Array.isArray(marker.rects)) continue;
+        for (const rect of marker.rects) {
+            if (!Array.isArray(rect) || rect.length !== 4 || !rect.every(Number.isFinite)) continue;
+            const x0 = Math.max(0, Math.min(rect[0], rect[2]));
+            const y0 = Math.max(0, Math.min(rect[1], rect[3]));
+            const x1 = Math.min(size.width, Math.max(rect[0], rect[2]));
+            const y1 = Math.min(size.height, Math.max(rect[1], rect[3]));
+            if (x1 <= x0 || y1 <= y0) continue;
+            boxes.push({
+                id: marker.id,
+                left: (x0 / size.width) * 100,
+                top: (y0 / size.height) * 100,
+                width: ((x1 - x0) / size.width) * 100,
+                height: ((y1 - y0) / size.height) * 100,
+            });
+        }
+    }
+    return boxes;
+}
+
+export interface PrksPassageRegion {
+    pageIndex: number;
+    /** Two corners in the space annotations use. */
+    rect: number[];
+}
+
+const REGION_MIN_PX = 4;
+
+/**
+ * The rectangle a user dragged on a page, in page units. `shown` is the size
+ * of the page on screen, in the units of the two points. Null for a click.
+ */
+export function regionRect(
+    from: { x: number; y: number },
+    to: { x: number; y: number },
+    shown: { width: number; height: number },
+    size: { width: number; height: number } | null | undefined,
+): number[] | null {
+    if (!size || !(size.width > 0) || !(size.height > 0) || !(shown.width > 0) || !(shown.height > 0)) return null;
+    const clamp = (value: number, max: number) => Math.max(0, Math.min(max, value));
+    const x0 = clamp(Math.min(from.x, to.x), shown.width);
+    const x1 = clamp(Math.max(from.x, to.x), shown.width);
+    const y0 = clamp(Math.min(from.y, to.y), shown.height);
+    const y1 = clamp(Math.max(from.y, to.y), shown.height);
+    if (x1 - x0 < REGION_MIN_PX || y1 - y0 < REGION_MIN_PX) return null;
+    const fx = size.width / shown.width;
+    const fy = size.height / shown.height;
+    return [x0 * fx, y0 * fy, x1 * fx, y1 * fy];
+}
+
+type Point = { x: number; y: number };
+
+/** One region drag. Only the pointer that started it, on the page where it started, moves, ends or cancels it. */
+export type RegionDrag = ReturnType<typeof regionDrag>;
+
+export function regionDrag() {
+    let drag: { id: number; page: number | undefined; from: Point } | null = null;
+    const own = (id: number, page: number | undefined) => drag !== null && drag.id === id && drag.page === page;
+    return {
+        down(id: number, at: Point, page?: number): boolean {
+            if (drag) return false;
+            drag = { id, page, from: at };
+            return true;
+        },
+        move(id: number, at: Point, page?: number): { from: Point; to: Point } | null {
+            return own(id, page) && drag ? { from: drag.from, to: at } : null;
+        },
+        up(id: number, at: Point, page?: number): { from: Point; to: Point } | null {
+            if (!own(id, page) || !drag) return null;
+            const from = drag.from;
+            drag = null;
+            return { from, to: at };
+        },
+        cancel(id: number, page?: number): boolean {
+            if (!own(id, page)) return false;
+            drag = null;
+            return true;
+        },
+        /** Ends the drag that started on `page`: that page left, so its pointer's release never comes. */
+        release(page: number): boolean {
+            if (!drag || drag.page !== page) return false;
+            drag = null;
+            return true;
+        },
+        reset() {
+            drag = null;
+        },
+    };
+}
+
 type ReadText = (done: (text: unknown) => void, failed: () => void) => void;
 
 /** The host answers true once the capture waits in the durable queue. */
