@@ -798,17 +798,8 @@ class RecordTests(GitRepoCase):
         client = FakeClient([tip], {}, {7: [{"filename": "backend/api/works.py"}]})
         self.assertEqual(fresh.evaluate(client, self.repo, self._pr(side), side, tip).state, "error")
 
-    def test_no_sweep_publishes_a_success_that_a_newer_record_refutes(self):
-        # B adds lib.py and the tip reverts it: the net diff A..T is empty, B..T is not.
-        a = self.t1
-        self._write("backend/jobs/lib.py", "def new(): pass\n")
-        b = self._commit()
-        head, merge = self._merge(a, "backend/jobs/use.py")
-        _git(self.root, "rm", "-q", "backend/jobs/lib.py")
-        tip = self._commit()
-        client = FakeClient([tip], {7: self._real_pr(a, head)}, {7: [{"filename": "backend/jobs/use.py"}]},
-                            {"backend/jobs/use.py": "from backend.jobs.lib import new\n"})
-        self.assertEqual(fresh.evaluate(client, self.repo, self._real_pr(a, head), b, tip).state, "failure")
+    def _publish_with_a_record_landing_mid_sweep(self, client: FakeClient, head: str, merge: str) -> list[dict[str, Any]]:
+        """Run a sweep that a rate limit stops right after the merge's record lands, then a full sweep."""
         original = client.request
         recorded: list[bool] = []
         written: list[bool] = []
@@ -831,9 +822,48 @@ class RecordTests(GitRepoCase):
             fresh.check(client, self.repo, None, "")
         client.request = original  # type: ignore[method-assign]
         fresh.check(client, self.repo, None, "")
-        published = [body for _, body in client.statuses if body["state"] != "pending"]
+        return [body for _, body in client.statuses if body["state"] != "pending"]
+
+    def test_no_sweep_publishes_a_success_that_a_newer_record_refutes(self):
+        # B adds lib.py and the tip reverts it: the net diff A..T is empty, B..T is not.
+        a = self.t1
+        self._write("backend/jobs/lib.py", "def new(): pass\n")
+        b = self._commit()
+        head, merge = self._merge(a, "backend/jobs/use.py")
+        _git(self.root, "rm", "-q", "backend/jobs/lib.py")
+        tip = self._commit()
+        client = FakeClient([tip], {7: self._real_pr(a, head)}, {7: [{"filename": "backend/jobs/use.py"}]},
+                            {"backend/jobs/use.py": "from backend.jobs.lib import new\n"})
+        self.assertEqual(fresh.evaluate(client, self.repo, self._real_pr(a, head), b, tip).state, "failure")
+        published = self._publish_with_a_record_landing_mid_sweep(client, head, merge)
         self.assertEqual([body["state"] for body in published], ["failure", "failure"])
         self.assertIn(f"[{b[:7]}..{tip[:7]}/", published[-1]["description"])
+
+    def test_a_path_master_removed_meanwhile_does_not_hide_an_import_target(self):
+        # A..B creates and removes features/foo.ts; T then imports '../foo', which resolves to foo/index.ts.
+        features = "frontend-app/src/features"
+        self._write(f"{features}/foo/index.ts", "export const old = 1;\nexport const newValue = 2;\n")
+        a = self._commit()
+        self._write(f"{features}/foo.ts", "export const temporary = 1;\n")
+        self._commit()
+        _git(self.root, "rm", "-q", f"{features}/foo.ts")
+        b = self._commit()
+        _git(self.root, "checkout", "-q", "--detach", a)
+        self._write(f"{features}/foo/index.ts", "export const old = 1;\n")
+        head = self._commit()
+        _git(self.root, "checkout", "-q", "master")
+        tree = _git(self.root, "rev-parse", "master^{tree}")
+        merge = _git(self.root, "commit-tree", tree, "-p", "master", "-p", head, "-m", "merge")
+        self._write(f"{features}/bar/use.ts", "import { newValue } from '../foo';\n")
+        tip = self._commit()
+        client = FakeClient([tip], {7: self._real_pr(a, head)}, {})
+        for base in (a, b):
+            with self.subTest(base=base[:7]):
+                verdict = fresh.evaluate(client, self.repo, self._real_pr(a, head), base, tip)
+                self.assertEqual(verdict.state, "failure", verdict.description)
+                self.assertIn(f"{features}/foo/index.ts", verdict.description)
+        published = self._publish_with_a_record_landing_mid_sweep(client, head, merge)
+        self.assertEqual([body["state"] for body in published], ["failure", "failure"])
 
     def test_a_failed_history_read_is_an_error_for_that_head_only(self):
         head, _ = self._merge(self.t0, "backend/api/folders.py")

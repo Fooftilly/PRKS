@@ -201,9 +201,9 @@ def _js_imports(path: str, text: str, exists: Callable[[str], bool]) -> set[str]
     folder = posixpath.dirname(path)
     for spec in _JS_IMPORT.findall(text):
         target = posixpath.normpath(posixpath.join(folder, spec))
-        match = next((target + suffix for suffix in _JS_SUFFIXES if exists(target + suffix)), None)
-        if match:
-            found.add(match)
+        # Every match, not the bundler's first: a path that master removed
+        # meanwhile must not hide the file the import resolves to now.
+        found.update(target + suffix for suffix in _JS_SUFFIXES if exists(target + suffix))
     return found
 
 
