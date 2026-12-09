@@ -514,6 +514,7 @@ class EditTests(QueueTestCase):
         from datetime import datetime, timezone
 
         from backend.db import database
+        from backend.sync.families import Environment
         from backend.sync.handlers import tag as tag_handlers
 
         item = self.ready()
@@ -535,7 +536,7 @@ class EditTests(QueueTestCase):
                 with facade_context.acting_as(ctx):
                     merged["answer"] = library_command(
                         self.db, ctx, Capability.EDIT_LIBRARY,
-                        lambda scope: tag_handlers.apply_merge(scope, op, datetime.now(timezone.utc), None),
+                        lambda scope: tag_handlers.apply_merge(scope, op, datetime.now(timezone.utc), Environment()),
                         isolation=Isolation.SERIALIZABLE)
             except BaseException as exc:  # noqa: BLE001 - returned to the test
                 merged["answer"] = exc
