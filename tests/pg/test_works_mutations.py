@@ -437,6 +437,22 @@ class IsolationTests(MutationTestCase):
         self.assertEqual(require(work_commands.detail(self.db, self.ctx, work_id))["title"], "Mine")
         self.assertEqual(self.revisions_of(work_id), {})
 
+    def test_touch_works_moves_only_this_librarys_works(self) -> None:
+        mine = works_fixtures.add_work(self.db, self.ctx, self.storage, "Mine")
+        untouched = works_fixtures.add_work(self.db, self.ctx, self.storage, "Not asked for")
+        with facade_context.acting_as(self.other_actor().context):
+            theirs = works_fixtures.add_work(self.db, self.ctx, self.storage, "Theirs")
+        every = [mine, untouched, theirs]
+        old = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        with psycopg.connect(self.db_conninfo, autocommit=True, options="-c prks.scope=instance") as conn:
+            conn.execute("UPDATE prks.works SET updated_at = %s WHERE id = ANY(%s)", (old, every))
+            self.run_command(lambda scope: revisions.touch_works(scope, [mine, theirs]))
+            stamps = dict(conn.execute("SELECT id, updated_at FROM prks.works WHERE id = ANY(%s)",
+                                       (every,)).fetchall())
+        self.assertGreater(stamps[mine], old)
+        self.assertEqual(stamps[untouched], old)
+        self.assertEqual(stamps[theirs], old)
+
     def test_a_reader_cannot_change_a_work(self) -> None:
         work_id = works_fixtures.add_work(self.db, self.ctx, self.storage, "Mine", source_url=_VIDEO)
         with facade_context.acting_as(self.reader_context()):
