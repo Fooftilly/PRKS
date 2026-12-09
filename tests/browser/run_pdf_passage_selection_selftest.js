@@ -100,6 +100,15 @@ check('a page without a size gives no region', regionRect({ x: 0, y: 0 }, { x: 5
 }
 
 {
+    const drag = regionDrag();
+    check('one pointer starts the drag of the pick on its page', drag.down(1, { x: 1, y: 1 }, 0), true);
+    check('a second pointer on another page starts nothing', drag.down(2, { x: 5, y: 5 }, 1), false);
+    check('the pointer over another page draws nothing there', drag.move(1, { x: 5, y: 5 }, 1), null);
+    check('the pointer lifted over another page ends nothing there', drag.up(1, { x: 5, y: 5 }, 1), null);
+    check('the pointer lifted on its page gives its corners', drag.up(1, { x: 9, y: 9 }, 0), { from: { x: 1, y: 1 }, to: { x: 9, y: 9 } });
+}
+
+{
     const controller = new ViewerController();
     const handle = controller.asHandle();
     const pick = handle.pickPassageRegion();

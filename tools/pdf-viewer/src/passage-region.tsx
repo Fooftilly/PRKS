@@ -1,18 +1,25 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { ViewerController } from './controller';
-import { regionDrag, regionRect, type PrksPassageRegion } from './passage-selection';
+import { regionDrag, regionRect, type PrksPassageRegion, type RegionDrag } from './passage-selection';
 
 type Finish = (region: PrksPassageRegion | null) => void;
+type Pick = { finish: Finish; drag: RegionDrag };
 
-export const PassageRegionContext = createContext<Finish | null>(null);
+export const PassageRegionContext = createContext<Pick | null>(null);
 
 /**
  * The way to end the region pick that the host asked for, or null when none waits. The pick takes the focus into
  * the reader, and Escape cancels it only there: another pane keeps its own Escape.
  */
-export function useControllerPassageRegion(controller: ViewerController): Finish | null {
+export function useControllerPassageRegion(controller: ViewerController): Pick | null {
     const [active, setActive] = useState(false);
+    // One pointer draws the region, on the page where it went down: every page of the pick shares the drag.
+    const drag = useRef(regionDrag()).current;
     useEffect(() => controller.bindPassageRegionChrome(setActive), [controller]);
+    useEffect(() => {
+        // A pick that ended mid-drag never hears the pointer's release.
+        if (!active) drag.reset();
+    }, [active, drag]);
     useEffect(() => {
         const host = controller.host;
         if (!active || !host) return undefined;
@@ -27,7 +34,9 @@ export function useControllerPassageRegion(controller: ViewerController): Finish
         host.addEventListener('keydown', onKey, true);
         return () => host.removeEventListener('keydown', onKey, true);
     }, [active, controller]);
-    return active ? (region) => controller.finishPassageRegion(region) : null;
+    return active
+        ? { finish: (region) => controller.finishPassageRegion(region), drag }
+        : null;
 }
 
 type Point = { x: number; y: number };
@@ -40,17 +49,14 @@ export function PassageRegionPicker({
     pageIndex: number;
     pageSize: { width: number; height: number } | null | undefined;
 }) {
-    const finish = useContext(PassageRegionContext);
-    const drag = useRef(regionDrag());
+    const pick = useContext(PassageRegionContext);
     const [drawn, setDrawn] = useState<{ from: Point; to: Point } | null>(null);
-    const waiting = finish !== null;
+    const waiting = pick !== null;
     useEffect(() => {
-        // A pick that ended mid-drag never hears the pointer's release.
-        if (waiting) return;
-        drag.current.reset();
-        setDrawn(null);
+        if (!waiting) setDrawn(null);
     }, [waiting]);
-    if (!finish) return null;
+    if (!pick) return null;
+    const { finish, drag } = pick;
     const point = (event: React.PointerEvent<HTMLDivElement>): Point => {
         const box = event.currentTarget.getBoundingClientRect();
         return { x: event.clientX - box.left, y: event.clientY - box.top };
@@ -64,16 +70,16 @@ export function PassageRegionPicker({
                 event.preventDefault();
                 event.stopPropagation();
                 const at = point(event);
-                if (!drag.current.down(event.pointerId, at)) return;
+                if (!drag.down(event.pointerId, at, pageIndex)) return;
                 event.currentTarget.setPointerCapture(event.pointerId);
                 setDrawn({ from: at, to: at });
             }}
             onPointerMove={(event) => {
-                const drawing = drag.current.move(event.pointerId, point(event));
+                const drawing = drag.move(event.pointerId, point(event), pageIndex);
                 if (drawing) setDrawn(drawing);
             }}
             onPointerUp={(event) => {
-                const ended = drag.current.up(event.pointerId, point(event));
+                const ended = drag.up(event.pointerId, point(event), pageIndex);
                 if (!ended) return;
                 setDrawn(null);
                 event.stopPropagation();
@@ -82,7 +88,7 @@ export function PassageRegionPicker({
                 if (rect) finish({ pageIndex, rect });
             }}
             onPointerCancel={(event) => {
-                if (drag.current.cancel(event.pointerId)) setDrawn(null);
+                if (drag.cancel(event.pointerId, pageIndex)) setDrawn(null);
             }}
         >
             {drawn ? (

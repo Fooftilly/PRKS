@@ -129,11 +129,21 @@ class PdfViewerPassageTests(unittest.TestCase):
         saved = region.index("prksSavePdfPassage(")
         self.assertLess(picked, typed)
         self.assertLess(typed, saved)
-        self.assertEqual(region.count("prksPdfRuntimeShowing(tabId, generation, workId, assetId || '') !== runtime"), 1)
-        self.assertLess(typed, region.index("if (!shown()) return 'unavailable';"))
+        self.assertIn("prksPdfPaneShown(ctx, generation)", region)
+        self.assertLess(region.index("if (!shown()) return 'unavailable';"), typed)
+        self.assertLess(typed, region.rindex("if (!shown()) return 'unavailable';"))
         self.assertIn("'transcription'", region)
         self.assertNotIn("prksRequest(", region)
 
+
+    def test_every_page_of_a_region_pick_shares_one_drag(self):
+        picker = (SRC / "passage-region.tsx").read_text(encoding="utf-8")
+        self.assertEqual(picker.count("regionDrag()"), 1)
+        hook = picker[picker.index("export function useControllerPassageRegion"):picker.index("export function PassageRegionPicker")]
+        self.assertIn("useRef(regionDrag())", hook)
+        for call in ("drag.down(", "drag.move(", "drag.up(", "drag.cancel("):
+            self.assertIn(call, picker)
+            self.assertIn(", pageIndex)", picker[picker.index(call):picker.index("\n", picker.index(call))])
 
     def test_the_runtime_names_a_highlight_whose_create_failed(self):
         source = WORKS_PDF.read_text(encoding="utf-8")

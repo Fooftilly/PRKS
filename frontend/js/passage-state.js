@@ -217,43 +217,69 @@
         /* Only the title is editable, so a title write moves no mark. */
         const movesMarks = op => !!op && op.entity_type === 'passage' && op.operation !== 'SET_PASSAGE_FIELDS';
         /* A Work merge moves Passages without changing the Work their waiting writes name. */
-        const ours = op => movesMarks(op) && (workOf(op) === workId ||
+        const names = op => !!op && op.entity_type === 'passage' && (workOf(op) === workId ||
             (!!op.payload && op.payload.asset_id === assetId) ||
             (Array.isArray(held) && held.some(row => row && row.id === op.entity_id)));
+        const ours = op => movesMarks(op) && names(op);
+        /* A title refused because the Passage is gone: another device deleted it. */
+        const goneBy = op => !!op && !!op.server_result && op.server_result.code === 'ENTITY_NOT_FOUND' &&
+            (names(op) || held === null || reading > 0);
         const unsettledIds = queue => queue
             .filter(op => ours(op) && (op.status === 'pending' || op.status === 'syncing'))
             .map(op => op.op_id);
+        /* One list read per piece of evidence: a queue change alone waits for the read on its way. */
+        let evidence = 0;
+        let reader = null;
+        function load(queue) {
+            if (reader && reader.evidence === evidence) return reader.read;
+            // A shared request can be one that started before the answer.
+            const newer = fresh;
+            const unrecorded = queue.some(op => op && op.operation === 'CREATE_WORK' &&
+                op.entity_id === workId && op.status !== 'acknowledged');
+            const read = unrecorded ? Promise.resolve([]) : (async () => {
+                reading += 1;
+                try {
+                    const result = await readWorkPassages(workId, newer ? { requestPolicy: { dedupe: false } } : undefined);
+                    return result && Array.isArray(result.value) ? result.value : null;
+                } catch (_) {
+                    return null;
+                } finally {
+                    reading -= 1;
+                }
+            })();
+            const entry = { evidence, read };
+            reader = entry;
+            // A failed read is tried again on the next queue change.
+            void read.then(list => { if (list === null && reader === entry) reader = null; });
+            return read;
+        }
         async function refresh(whole, answered) {
             if (whole) owed = true;
             if (answered) fresh = true;
+            if (whole || answered) evidence += 1;
             const mine = ++run;
             let queue = await queued();
             if (stopped || mine !== run) return;
             const now = unsettledIds(queue);
-            const settled = waiting.some(id => now.indexOf(id) === -1);
-            if (owed || held === null || settled) {
-                // A shared request can be one that started before the answer.
-                const newer = fresh || settled;
-                const unrecorded = queue.some(op => op && op.operation === 'CREATE_WORK' &&
-                    op.entity_id === workId && op.status !== 'acknowledged');
-                let read = [];
-                if (!unrecorded) {
-                    reading += 1;
-                    read = await Promise.resolve()
-                        .then(() => readWorkPassages(workId, newer ? { requestPolicy: { dedupe: false } } : undefined))
-                        .then(result => (result && Array.isArray(result.value) ? result.value : null), () => null);
-                    reading -= 1;
-                }
+            if (waiting.some(id => now.indexOf(id) === -1)) {
+                owed = true;
+                fresh = true;
+                evidence += 1;
+            }
+            waiting = now;
+            if (owed || held === null) {
+                const basis = evidence;
+                const read = await load(queue);
                 if (stopped || mine !== run) return;
-                if (read !== null) {
+                if (read !== null && basis === evidence) {
                     owed = false;
                     fresh = false;
                 }
                 held = read;
                 queue = await queued();
                 if (stopped || mine !== run) return;
+                waiting = unsettledIds(queue);
             }
-            waiting = unsettledIds(queue);
             show(markersOf(effectiveWorkPassages(held || [], queue, workId), assetId,
                 typeof shown === 'function' ? shown() : null));
         }
@@ -264,7 +290,8 @@
                 const answer = event && (event.relayed || event);
                 const op = answer && answer.acknowledged ? answer.op : null;
                 // A list still on its way may hold a Passage that this answer names.
-                const marked = ours(op) || (movesMarks(op) && (held === null || reading > 0));
+                const marked = ours(op) || (movesMarks(op) && (held === null || reading > 0)) ||
+                    goneBy(event && event.refused);
                 void refresh(marked, marked);
             }));
         }

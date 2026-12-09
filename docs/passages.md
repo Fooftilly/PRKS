@@ -209,18 +209,25 @@ connection returned, or the server answered a capture or a deletion of this
 Work, this file or a Passage in the list. A Work merge moves Passages, so a
 waiting deletion can still name the Work they came from. While the list is
 unread or a read is on its way, any capture or deletion answer reads it again. The read
-after an answer does not share an earlier request. A title answer moves no
-mark and reads nothing.
+after an answer does not share an earlier request. A queue change alone
+starts no read: it waits for the read on its way. A title answer moves no
+mark and reads nothing, but a title refused with `ENTITY_NOT_FOUND` reads the
+list again: another device deleted the Passage. The marks need the document
+of the reader (`prksReadAssetPages`): a read of it that failed is tried again
+when the connection returns.
 
 **Transcribe a region** in the Passages card saves a part of a page that has
 no text layer. The reader takes the focus and lets the user drag one
-rectangle with one pointer (`pickPassageRegion` of the viewer). Escape in the
-reader, Cancel in the card (`cancelPassageRegion`) or parking the pane ends
-that. PRKS then asks for the text in a dialog and saves the capture with
+rectangle with one pointer on one page (`pickPassageRegion` of the viewer).
+Escape in the reader, Cancel in the card (`cancelPassageRegion`) or parking
+the pane ends that. The card offers Cancel only until the rectangle is
+picked. PRKS then asks for the text in a dialog and saves the capture with
 `capture_method` `transcription`, the typed text as the quote and the
 rectangle as the geometry. PRKS reads no text from the page for it. When the
 device refuses the capture, the dialog opens again with the typed text and
-the reason.
+the reason, unless the pane was parked. When the refusal also ended the
+correction that the capture carried, the confirm control of that dialog is
+`Save as a new Passage`.
 
 **Capture again** on a Passage of the file that the reader shows starts a
 correction, also when that file was replaced: the new capture is made on the

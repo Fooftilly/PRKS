@@ -50,6 +50,8 @@ const refused = ref<RefusedCapture[]>([])
 /** The Passage that the reader's next capture corrects. The reader owns it. */
 const correcting = ref('')
 const picking = ref(false)
+/* The reader waits for the rectangle: once it is picked, the text prompt owns the capture. */
+const selecting = ref(false)
 const regionFailure = ref('')
 const copiedRefused = ref<{ id: string; ok: boolean } | null>(null)
 const queueUnread = ref(false)
@@ -210,12 +212,16 @@ function meta(row: PassageRow): string[] {
 async function pickRegion(): Promise<void> {
   if (picking.value) return
   picking.value = true
+  selecting.value = true
   regionFailure.value = ''
   try {
-    const outcome = await captureRegion(props.ownerTabId, props.ownerGeneration, props.workId, props.pdfAssetId)
+    const outcome = await captureRegion(props.ownerTabId, props.ownerGeneration, props.workId, props.pdfAssetId, () => {
+      selecting.value = false
+    })
     if (mounted && outcome === 'unavailable') regionFailure.value = t('passages.notShown')
   } finally {
     picking.value = false
+    selecting.value = false
   }
 }
 
@@ -379,7 +385,7 @@ async function remove(row: PassageRow): Promise<void> {
         {{ t('passages.region.action') }}
       </PrksButton>
     </div>
-    <div v-if="picking" class="prks-work-passages__actions">
+    <div v-if="selecting" class="prks-work-passages__actions">
       <PrksInlineMessage status>{{ t('passages.region.picking') }}</PrksInlineMessage>
       <PrksButton
         variant="ghost"

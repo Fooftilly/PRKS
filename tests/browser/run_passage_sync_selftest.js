@@ -952,6 +952,91 @@ async function aDeletionAnsweredDuringTheFirstReadReadsAFreshList() {
     }
 }
 
+async function aTitleSaveRefusedForAGonePassageReadsTheMarksAgain() {
+    const beforeRead = globalThis.prksOfflineReadEntity;
+    const beforeSync = globalThis.prksSync;
+    let server = [stored(NEW, { asset_id: ASSET })];
+    const reads = [];
+    let listener = null;
+    globalThis.prksOfflineReadEntity = async (kind, id, path, options) => {
+        reads.push(!!(options && options.requestPolicy && options.requestPolicy.dedupe === false));
+        return { value: server };
+    };
+    globalThis.prksSync = { store: { listOperations: async () => [] }, subscribe: heard => { listener = heard; return () => {}; } };
+    const reader = { asset_id: ASSET, source_sha256: "ab", document_version: "doc-1" };
+    const refusal = code => ({ refused: { entity_type: "passage", operation: "SET_PASSAGE_FIELDS", entity_id: NEW,
+        op_id: "op-title", status: "conflict", server_result: { code }, payload: {}, local_context: { work_id: WORK } } });
+    try {
+        const shown = [];
+        const stop = globalThis.prksWatchPassageMarkers(WORK, ASSET, marks => shown.push(marks.map(mark => mark.id)), () => reader);
+        await later();
+        assert.deepEqual([reads, shown.at(-1)], [[false], [NEW]]);
+        listener(refusal("REVISION_CONFLICT"));
+        await later();
+        assert.equal(reads.length, 1, "a title refused for its revision moves no mark");
+        server = [];
+        listener(refusal("ENTITY_NOT_FOUND"));
+        await later();
+        assert.deepEqual([reads, shown.at(-1)], [[false, true], []],
+            "a title refused because the Passage is gone reads a fresh list");
+        stop();
+    } finally {
+        globalThis.prksOfflineReadEntity = beforeRead;
+        globalThis.prksSync = beforeSync;
+    }
+}
+
+async function aQueueChangeKeepsTheFreshReadOnItsWay() {
+    const beforeRead = globalThis.prksOfflineReadEntity;
+    const beforeSync = globalThis.prksSync;
+    const reads = [];
+    let second = null;
+    let listener = null;
+    globalThis.prksOfflineReadEntity = (kind, id, path, options) => {
+        reads.push(!!(options && options.requestPolicy && options.requestPolicy.dedupe === false));
+        if (reads.length === 2) return new Promise(resolve => { second = resolve; });
+        return Promise.resolve({ value: [] });
+    };
+    globalThis.prksSync = { store: { listOperations: async () => [] }, subscribe: heard => { listener = heard; return () => {}; } };
+    const reader = { asset_id: ASSET, source_sha256: "ab", document_version: "doc-1" };
+    try {
+        const shown = [];
+        const stop = globalThis.prksWatchPassageMarkers(WORK, ASSET, marks => shown.push(marks.map(mark => mark.id)), () => reader);
+        await later();
+        listener({ acknowledged: { code: "ACKNOWLEDGED" }, operation: "CREATE_PASSAGE",
+            op: { entity_type: "passage", operation: "CREATE_PASSAGE", entity_id: NEW, payload: { asset_id: ASSET },
+                local_context: { work_id: WORK } } });
+        await later();
+        listener({ changed: true });
+        listener({ changed: true });
+        stop.repaint();
+        await later();
+        assert.deepEqual(reads, [false, true], "queue changes while the fresh read runs start no other read");
+        second({ value: [stored(NEW, { asset_id: ASSET })] });
+        await later();
+        assert.deepEqual(shown.at(-1), [NEW], "the fresh read paints its list");
+        assert.equal(reads.length, 2);
+        stop();
+
+        reads.length = 0;
+        globalThis.prksOfflineReadEntity = async () => {
+            reads.push(true);
+            if (reads.length === 1) throw new Error("offline");
+            return { value: [stored(NEW, { asset_id: ASSET })] };
+        };
+        const again = [];
+        const stopAgain = globalThis.prksWatchPassageMarkers(WORK, ASSET, marks => again.push(marks.map(mark => mark.id)), () => reader);
+        await later();
+        listener({ changed: true });
+        await later();
+        assert.deepEqual([reads.length, again.at(-1)], [2, [NEW]], "a failed read is tried again on the next queue change");
+        stopAgain();
+    } finally {
+        globalThis.prksOfflineReadEntity = beforeRead;
+        globalThis.prksSync = beforeSync;
+    }
+}
+
 async function theListKeepsTheServerOrder() {
     const store = newStore();
     const late = await store.createPassage(capture({ page_index_start: 5, page_index_end: 5,
@@ -1211,7 +1296,7 @@ async function aWorkThatGoesTakesItsCachedPassages() {
         aTitleBackToAShownWaitingTitleStaysAWrite,
         aTitleOfAWaitingCaptureFollowsIt, aTitleSavedOnAnOlderRevisionIsKeptForADecision,
         deletingACaptureThatWasNeverSentSendsNothing, aDeletionHidesThePassageUntilTheServerAnswers,
-        aWaitingDeletionAlsoHidesWhatNamedThePassage, aRefusalOfTheStoreIsNamedByACatalogKey, theMarksFollowAnAnswerOfThisTab, theMarksReadAFreshListOnlyForAnAnswerThatCanMoveThem, theMarksReadAgainWhenTheConnectionReturns, theMarksFollowTheDeletionOfAPassageThatAWorkMergeMoved, aDeletionAnsweredDuringTheFirstReadReadsAFreshList, theListKeepsTheServerOrder, everyAnswerIsRecognized, aRefusedChangeSaysWhatAndWhy,
+        aWaitingDeletionAlsoHidesWhatNamedThePassage, aRefusalOfTheStoreIsNamedByACatalogKey, theMarksFollowAnAnswerOfThisTab, theMarksReadAFreshListOnlyForAnAnswerThatCanMoveThem, theMarksReadAgainWhenTheConnectionReturns, theMarksFollowTheDeletionOfAPassageThatAWorkMergeMoved, aDeletionAnsweredDuringTheFirstReadReadsAFreshList, aTitleSaveRefusedForAGonePassageReadsTheMarksAgain, aQueueChangeKeepsTheFreshReadOnItsWay, theListKeepsTheServerOrder, everyAnswerIsRecognized, aRefusedChangeSaysWhatAndWhy,
         aRecordedCaptureJoinsAListReadBeforeIt, aRecordedCorrectionIsNamedOnThePassageItCorrects,
         aListReadAfterTheCaptureIsNotGuessed,
         anAcknowledgedTitleIsWrittenOnlyOverTheRevisionBeforeIt, aDeletedPassageLeavesTheList,

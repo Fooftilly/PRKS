@@ -517,7 +517,7 @@ describe('Passages in the Work panel', () => {
     await flushPromises()
     await view.get('[data-prks-role="work-passage-region"]').trigger('click')
     await flushPromises()
-    expect(window.prksBeginPdfPassageRegion).toHaveBeenCalledWith('main', 3, WORK, 'AS-1')
+    expect(window.prksBeginPdfPassageRegion).toHaveBeenCalledWith('main', 3, WORK, 'AS-1', expect.any(Function))
     expect(view.text()).toContain('Drag a rectangle on the page in the PDF. Esc cancels.')
     done('saved')
     await flushPromises()
@@ -544,6 +544,29 @@ describe('Passages in the Work panel', () => {
     expect(window.prksCancelPdfPassageRegion).toHaveBeenCalledWith('main', 3, WORK, 'AS-1')
     expect(view.text()).not.toContain('Drag a rectangle')
     expect(view.find('[data-prks-role="work-passage-region-cancel"]').exists()).toBe(false)
+  })
+
+  it('offers no Cancel once the rectangle is picked, and no second region until the text is saved', async () => {
+    world([row()])
+    let done: (outcome: string) => void = () => undefined
+    let picked: () => void = () => undefined
+    window.prksBeginPdfPassageRegion = vi.fn((_tab, _generation, _work, _asset, onPicked?: () => void) => {
+      picked = onPicked ?? (() => undefined)
+      return new Promise<string>((resolve) => { done = resolve })
+    })
+    const view = open()
+    await flushPromises()
+    await view.get('[data-prks-role="work-passage-region"]').trigger('click')
+    await flushPromises()
+    expect(view.find('[data-prks-role="work-passage-region-cancel"]').exists()).toBe(true)
+    picked()
+    await flushPromises()
+    expect(view.find('[data-prks-role="work-passage-region-cancel"]').exists()).toBe(false)
+    expect(view.text()).not.toContain('Drag a rectangle')
+    expect(view.get('[data-prks-role="work-passage-region"]').attributes('disabled')).toBeDefined()
+    done('saved')
+    await flushPromises()
+    expect(view.get('[data-prks-role="work-passage-region"]').attributes('disabled')).toBeUndefined()
   })
 
   it('offers a region only when the pane has a PDF', async () => {

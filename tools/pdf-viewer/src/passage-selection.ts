@@ -149,27 +149,29 @@ export function regionRect(
 
 type Point = { x: number; y: number };
 
-/** One region drag. Only the pointer that started it moves, ends or cancels it. */
+/** One region drag. Only the pointer that started it, on the page where it started, moves, ends or cancels it. */
+export type RegionDrag = ReturnType<typeof regionDrag>;
+
 export function regionDrag() {
-    let drag: { id: number; from: Point } | null = null;
-    const own = (id: number) => drag !== null && drag.id === id;
+    let drag: { id: number; page: number | undefined; from: Point } | null = null;
+    const own = (id: number, page: number | undefined) => drag !== null && drag.id === id && drag.page === page;
     return {
-        down(id: number, at: Point): boolean {
+        down(id: number, at: Point, page?: number): boolean {
             if (drag) return false;
-            drag = { id, from: at };
+            drag = { id, page, from: at };
             return true;
         },
-        move(id: number, at: Point): { from: Point; to: Point } | null {
-            return own(id) && drag ? { from: drag.from, to: at } : null;
+        move(id: number, at: Point, page?: number): { from: Point; to: Point } | null {
+            return own(id, page) && drag ? { from: drag.from, to: at } : null;
         },
-        up(id: number, at: Point): { from: Point; to: Point } | null {
-            if (!own(id) || !drag) return null;
+        up(id: number, at: Point, page?: number): { from: Point; to: Point } | null {
+            if (!own(id, page) || !drag) return null;
             const from = drag.from;
             drag = null;
             return { from, to: at };
         },
-        cancel(id: number): boolean {
-            if (!own(id)) return false;
+        cancel(id: number, page?: number): boolean {
+            if (!own(id, page)) return false;
             drag = null;
             return true;
         },
