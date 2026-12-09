@@ -262,7 +262,6 @@ beforeAll(() => {
     source: 'server',
     cachedAt: ++clock,
   })
-  win.prksOfflineInvalidateEntity = async () => undefined
   win.eval(ownerResourceSource)
   win.eval(tabContextSource)
   win.eval(workNotesStateSource)

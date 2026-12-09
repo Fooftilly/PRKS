@@ -39,10 +39,6 @@
         const result = await root.prksOfflineReadList('tags:index', '/api/tags', {
             ...options, domain: 'tags', validate: tagsShape,
         });
-        if (result.value !== null && !tagsShape(result.value)) {
-            await root.prksOfflineInvalidateList('tags:index');
-            return { value: null, source: 'unavailable', cachedAt: null };
-        }
         /* The catalogue a caller gets is the EFFECTIVE one: a Tag created on
          * this device is a real Tag the picker can attach, and one deleted here
          * must stop being offered. The acknowledged list is never written
@@ -54,15 +50,10 @@
         return result;
     }
     async function readOptions(workId, options = {}) {
-        const result = await root.prksOfflineReadEntity('work-tag-options', workId,
+        return root.prksOfflineReadEntity('work-tag-options', workId,
             '/api/works/' + encodeURIComponent(workId) + '/tag-options', {
                 ...options, validate: v => optionsShape(v, workId),
             });
-        if (result.value !== null && !optionsShape(result.value, workId)) {
-            await root.prksOfflineInvalidateEntity('work-tag-options', workId);
-            return { value: null, source: 'unavailable', cachedAt: null };
-        }
-        return result;
     }
     function base(options, tagId) {
         const row = options.assigned.find(t => t.tag_id === tagId);

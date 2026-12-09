@@ -187,7 +187,8 @@
             const result = await root.prksOfflineReadEntity('person', personId,
                 '/api/persons/' + encodeURIComponent(personId), {
                     validate: v => typeof root.prksIsPersonShape !== 'function' ||
-                        root.prksIsPersonShape(v, personId),
+                        root.prksIsPersonShape(v, personId) ||
+                        (typeof root.prksMergedPersonTarget === 'function' && !!root.prksMergedPersonTarget(personId, v)),
                 });
             person = result && result.value;
         } catch (_e) { person = null; }
