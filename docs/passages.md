@@ -206,7 +206,8 @@ pointer input, so selection and annotations work as before. The host gives
 them to the viewer (`setPassageMarkers`) from `prksWatchPassageMarkers`,
 which reads the Work's list once, then again when a file changed, the
 connection returned, or the server answered a capture or a deletion of this
-Work or this file. The read
+Work, this file or a Passage in the list. A Work merge moves Passages, so a
+waiting deletion can still name the Work they came from. The read
 after an answer does not share an earlier request. A title answer moves no
 mark and reads nothing.
 

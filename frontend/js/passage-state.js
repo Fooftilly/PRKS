@@ -215,8 +215,12 @@
             .then(rows => (Array.isArray(rows) ? rows : []), () => []);
         /* Only the title is editable, so a title write moves no mark. */
         const movesMarks = op => !!op && op.entity_type === 'passage' && op.operation !== 'SET_PASSAGE_FIELDS';
+        /* A Work merge moves Passages without changing the Work their waiting writes name. */
+        const ours = op => movesMarks(op) && (workOf(op) === workId ||
+            (!!op.payload && op.payload.asset_id === assetId) ||
+            (Array.isArray(held) && held.some(row => row && row.id === op.entity_id)));
         const unsettledIds = queue => queue
-            .filter(op => movesMarks(op) && workOf(op) === workId && (op.status === 'pending' || op.status === 'syncing'))
+            .filter(op => ours(op) && (op.status === 'pending' || op.status === 'syncing'))
             .map(op => op.op_id);
         async function refresh(whole, answered) {
             if (whole) owed = true;
@@ -255,9 +259,7 @@
             stops.push(root.prksSync.subscribe(function (event) {
                 /* An answer from this tab or another one: a queue read that raced it may never have seen the operation. */
                 const answer = event && (event.relayed || event);
-                const op = answer && answer.acknowledged ? answer.op : null;
-                const marked = movesMarks(op) && (workOf(op) === workId ||
-                    (!!op.payload && op.payload.asset_id === assetId));
+                const marked = ours(answer && answer.acknowledged ? answer.op : null);
                 void refresh(marked, marked);
             }));
         }

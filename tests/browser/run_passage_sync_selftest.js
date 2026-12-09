@@ -877,6 +877,47 @@ async function theMarksReadAgainWhenTheConnectionReturns() {
     }
 }
 
+async function theMarksFollowTheDeletionOfAPassageThatAWorkMergeMoved() {
+    const beforeRead = globalThis.prksOfflineReadEntity;
+    const beforeSync = globalThis.prksSync;
+    const OTHER_WORK = "W-" + "3".repeat(32);
+    let server = [stored(NEW, { asset_id: ASSET })];
+    let queue = [];
+    let reads = 0;
+    let listener = null;
+    globalThis.prksOfflineReadEntity = async () => { reads += 1; return { value: server }; };
+    globalThis.prksSync = { store: { listOperations: async () => queue }, subscribe: heard => { listener = heard; return () => {}; } };
+    const deletion = { entity_type: "passage", operation: "DELETE_PASSAGE", entity_id: NEW, op_id: "op-delete",
+        status: "pending", payload: {}, local_context: { work_id: OTHER_WORK } };
+    const reader = { asset_id: ASSET, source_sha256: "ab", document_version: "doc-1" };
+    try {
+        const shown = [];
+        const stop = globalThis.prksWatchPassageMarkers(WORK, ASSET, marks => shown.push(marks.map(mark => mark.id)), () => reader);
+        await later();
+        assert.deepEqual([reads, shown.at(-1)], [1, [NEW]], "the merged Work holds the moved Passage");
+        queue = [deletion];
+        listener({ changed: true });
+        await later();
+        assert.deepEqual(shown.at(-1), [], "a waiting deletion under the old Work hides it");
+        server = [];
+        queue = [];
+        listener({ acknowledged: { code: "ACKNOWLEDGED" }, operation: "DELETE_PASSAGE", op: deletion });
+        await later();
+        assert.deepEqual([reads, shown.at(-1)], [2, []], "the answer reads the list again and the deleted Passage stays gone");
+
+        server = [stored(NEW, { asset_id: ASSET })];
+        stop.repaint();
+        listener({ acknowledged: { code: "ACKNOWLEDGED" }, operation: "DELETE_PASSAGE",
+            op: Object.assign({}, deletion, { entity_id: "PS-" + "8".repeat(32) }) });
+        await later();
+        assert.equal(reads, 2, "a deletion of a Passage the reader does not hold reads nothing");
+        stop();
+    } finally {
+        globalThis.prksOfflineReadEntity = beforeRead;
+        globalThis.prksSync = beforeSync;
+    }
+}
+
 async function theListKeepsTheServerOrder() {
     const store = newStore();
     const late = await store.createPassage(capture({ page_index_start: 5, page_index_end: 5,
@@ -1136,7 +1177,7 @@ async function aWorkThatGoesTakesItsCachedPassages() {
         aTitleBackToAShownWaitingTitleStaysAWrite,
         aTitleOfAWaitingCaptureFollowsIt, aTitleSavedOnAnOlderRevisionIsKeptForADecision,
         deletingACaptureThatWasNeverSentSendsNothing, aDeletionHidesThePassageUntilTheServerAnswers,
-        aWaitingDeletionAlsoHidesWhatNamedThePassage, aRefusalOfTheStoreIsNamedByACatalogKey, theMarksFollowAnAnswerOfThisTab, theMarksReadAFreshListOnlyForAnAnswerThatCanMoveThem, theMarksReadAgainWhenTheConnectionReturns, theListKeepsTheServerOrder, everyAnswerIsRecognized, aRefusedChangeSaysWhatAndWhy,
+        aWaitingDeletionAlsoHidesWhatNamedThePassage, aRefusalOfTheStoreIsNamedByACatalogKey, theMarksFollowAnAnswerOfThisTab, theMarksReadAFreshListOnlyForAnAnswerThatCanMoveThem, theMarksReadAgainWhenTheConnectionReturns, theMarksFollowTheDeletionOfAPassageThatAWorkMergeMoved, theListKeepsTheServerOrder, everyAnswerIsRecognized, aRefusedChangeSaysWhatAndWhy,
         aRecordedCaptureJoinsAListReadBeforeIt, aRecordedCorrectionIsNamedOnThePassageItCorrects,
         aListReadAfterTheCaptureIsNotGuessed,
         anAcknowledgedTitleIsWrittenOnlyOverTheRevisionBeforeIt, aDeletedPassageLeavesTheList,
