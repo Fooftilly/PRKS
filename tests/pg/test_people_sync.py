@@ -155,7 +155,7 @@ class IsolationDeclarationTests(unittest.TestCase):
                                         "ADD_FOLDER_TAG", "SET_WORK_FOLDER", "SET_WORK_PLAYLIST",
                                         "SET_WORK_RESEARCH_NOTE", "SET_WORK_PRIVATE_NOTE",
                                         "CREATE_ARGUMENT", "SET_ARGUMENT_SOURCES", "MERGE_WORKS",
-                                        "CREATE_PROJECT_LINK", "SET_PROJECT_LINK_FIELDS"})
+                                        "CREATE_PROJECT_LINK", "SET_PROJECT_LINK_FIELDS", "MOVE_PROJECT_LINK"})
 
 
 class LedgerTests(PeopleSyncTestCase):

@@ -155,6 +155,7 @@
         'CREATE_PROJECT_LINK',
         'SET_PROJECT_LINK_FIELDS',
         'DELETE_PROJECT_LINK',
+        'MOVE_PROJECT_LINK',
         'SET_WORK_RESEARCH_NOTE',
         'SET_WORK_PRIVATE_NOTE',
         'CREATE_PDF_ANNOTATION',
@@ -388,11 +389,10 @@
      * is the same one: nothing on this device is destroyed, and a refusal
      * brings the entity back.
      */
-    /* Creations whose conflict only a discard ends: the entity will never
-     * exist, so nothing may wait on it. Keep in sync with the families'
-     * `failDependentsOnConflict`. */
-    const TERMINAL_CREATE_CONFLICTS = Object.freeze(['CREATE_ARGUMENT', 'CREATE_FOLDER', 'CREATE_PASSAGE',
-        'CREATE_PERSON', 'CREATE_PROJECT', 'CREATE_PROJECT_QUESTION', 'CREATE_PROJECT_LINK']);
+    /* Operations whose conflict only a discard ends, so nothing may wait on
+     * them. Keep in sync with the families' `failDependentsOnConflict`. */
+    const TERMINAL_CONFLICTS = Object.freeze(['CREATE_ARGUMENT', 'CREATE_FOLDER', 'CREATE_PASSAGE',
+        'CREATE_PERSON', 'CREATE_PROJECT', 'CREATE_PROJECT_QUESTION', 'CREATE_PROJECT_LINK', 'MOVE_PROJECT_LINK']);
 
     /** An unsent or refused row changed nothing on the server, so a delete
      * of an entity made only of such rows folds it away locally.
@@ -856,6 +856,15 @@
     }
 
     /**
+     * @param {string} text
+     * @param {number} bytes
+     * @returns {string}
+     */
+    function shownPart(text, bytes) {
+        return jsonByteLength(text) > bytes ? jsonPrefix(text, bytes - 10).trimEnd() + '\u2026' : text;
+    }
+
+    /**
      * What a Project page shows of a Passage until the server names it. A
      * quote, a Work title and page labels can each be longer than the
      * 4,096 bytes of a local context; the page shows less of each.
@@ -868,12 +877,33 @@
             // A Project page shows 280 characters of a quote: one more keeps its ellipsis.
             out.quote = Array.from(out.quote.replace(/\s+/g, ' ').trim()).slice(0, 282).join('');
         }
-        if (typeof out.work_title === 'string' && jsonByteLength(out.work_title) > 300) {
-            out.work_title = jsonPrefix(out.work_title, 290).trimEnd() + '\u2026';
-        }
+        if (typeof out.work_title === 'string') out.work_title = shownPart(out.work_title, 300);
         if (jsonByteLength([out.page_label_start, out.page_label_end]) > 256) {
             out.page_label_start = '';
             out.page_label_end = '';
+        }
+        return out;
+    }
+
+    /**
+     * What a Project page shows of a moved link until the server names it.
+     * The texts of the link, its Passage and its Project share the 4,096
+     * bytes of a local context.
+     * @param {Record<string, unknown>} context
+     * @returns {Record<string, unknown>}
+     */
+    function movedLinkHint(context) {
+        const passage = passagePlaceHint(/** @type {Record<string, unknown>} */ (context.passage));
+        if (typeof passage.title === 'string') passage.title = shownPart(passage.title, 300);
+        const out = Object.assign({}, context, { passage });
+        if (typeof out.label === 'string') out.label = shownPart(out.label, 300);
+        if (isPlainObject(out.reference)) {
+            const reference = Object.assign({}, out.reference);
+            if (typeof reference.project_title === 'string') reference.project_title = shownPart(reference.project_title, 300);
+            if (typeof reference.question_statement === 'string') {
+                reference.question_statement = shownPart(reference.question_statement, 900);
+            }
+            out.reference = reference;
         }
         return out;
     }
@@ -5056,9 +5086,17 @@
                 const rows = await request(STORE_OPERATIONS, s => s.getAll());
                 const recordId = kind === 'link' ? keptProjectLink(rows, entityId) : entityId;
                 assertProjectRecordsLive(rows, projectId, kind === 'question' ? [recordId] : [], 'edited');
-                const existing = rows.find(r => r.operation === spec.set && r.entity_id === recordId &&
-                    r.status !== STATUS_ACKNOWLEDGED);
-                if (existing) {
+                const moves = kind !== 'link' ? [] : rows.filter(r => r.operation === 'MOVE_PROJECT_LINK' &&
+                    r.entity_id === recordId && r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT);
+                const edits = rows.filter(r => r.operation === spec.set && r.entity_id === recordId &&
+                    r.status !== STATUS_ACKNOWLEDGED).sort((a, b) => a.sequence - b.sequence);
+                const existing = edits[edits.length - 1];
+                // An edit before a waiting move runs on the Passage the link names before it.
+                const movedSince = !!existing && moves.some(move => move.sequence > existing.sequence);
+                if (movedSince && existing.status === STATUS_CONFLICT) {
+                    throw localStoreError('scope_busy', 'This ' + spec.noun + ' is syncing or needs resolution.');
+                }
+                if (existing && !movedSince) {
                     if (!neverSent(existing)) {
                         throw localStoreError('scope_busy', 'This ' + spec.noun + ' is syncing or needs resolution.');
                     }
@@ -5075,16 +5113,71 @@
                     return;
                 }
                 const waitFor = projectDependencies(rows, projectId, kind === 'question' ? [recordId] : []);
+                let base = baseRevision;
                 if (kind === 'link') {
                     const created = creationDependency(rows, spec.create, spec.type, recordId,
                         'This link could not be created on the server, so it cannot be edited.');
                     if (created && waitFor.indexOf(created.op_id) === -1) waitFor.push(created.op_id);
+                    // Edits before a waiting move: the move ends their merging.
+                    const before = moves.concat(edits);
+                    if (!before.every(neverSent)) {
+                        throw localStoreError('scope_busy', 'This link is syncing or needs resolution.');
+                    }
+                    // The page shows the revision before them; each raises it once unless its answer says
+                    // it changed nothing (`settleLinkEditBase`). Any other rise is another device's edit.
+                    base += before.length;
+                    for (const row of before) if (waitFor.indexOf(row.op_id) === -1) waitFor.push(row.op_id);
+                    setResult(await insertEnvelopeIn(request, {
+                        operation: spec.set, entity_type: spec.type, entity_id: recordId,
+                        payload: { project_id: projectId, fields }, base_revision: base, depends_on: waitFor,
+                    }, null).then(made => withBaseSteps(request, made, before.map(row => row.op_id))));
+                    return;
                 }
                 setResult(await insertEnvelopeIn(request, {
                     operation: spec.set, entity_type: spec.type, entity_id: recordId,
                     payload: kind === 'project' ? { fields } : { project_id: projectId, fields },
-                    base_revision: baseRevision, depends_on: waitFor,
+                    base_revision: base, depends_on: waitFor,
                 }, null));
+            });
+        }
+
+        /**
+         * @param {PrksIntentRequest} request
+         * @param {PrksStoredOperation} row
+         * @param {string[]} steps the operations whose answers `row.base_revision` counts
+         * @returns {Promise<PrksStoredOperation>}
+         */
+        async function withBaseSteps(request, row, steps) {
+            if (!steps.length) return row;
+            const kept = Object.assign({}, row, { base_steps: steps });
+            await request(STORE_OPERATIONS, s => s.put(kept));
+            return kept;
+        }
+
+        /**
+         * After a link move or link edit is answered: a never-sent link edit that
+         * counted it in its base keeps that step only when the answer changed the link.
+         * @param {unknown} opId
+         * @param {unknown} changed
+         * @returns {Promise<void>}
+         */
+        function settleLinkEditBase(opId, changed) {
+            if (!isNonBlankString(opId) || typeof changed !== 'boolean') {
+                return Promise.reject(localStoreError('invalid_envelope', 'Invalid link answer.'));
+            }
+            return runTransaction([STORE_OPERATIONS], 'readwrite', async (request, setResult) => {
+                const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                for (const row of rows) {
+                    const steps = /** @type {{ base_steps?: unknown }} */ (row).base_steps;
+                    const base = row.base_revision;
+                    if (row.operation !== 'SET_PROJECT_LINK_FIELDS' || !neverSent(row) || !Array.isArray(steps) ||
+                        steps.indexOf(opId) === -1 || typeof base !== 'number') continue;
+                    await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, {
+                        base_steps: steps.filter(step => step !== opId),
+                        base_revision: changed ? base : Math.max(0, base - 1),
+                    })));
+                }
+                setResult(undefined);
             });
         }
 
@@ -5113,6 +5206,84 @@
                     base_revision: null, depends_on: projectDependencies(rows, projectId, [questionId, after]),
                 }, null));
             });
+        }
+
+        /**
+         * Point a link to a Passage at the Passage that corrects it. The
+         * server refuses any other Passage.
+         * @param {unknown} projectId
+         * @param {unknown} linkId
+         * @param {unknown} passageId
+         * @param {unknown} [context] what the page showed for the correcting Passage
+         * @returns {Promise<PrksStoredOperation>}
+         */
+        function moveProjectLink(projectId, linkId, passageId, context) {
+            return moveProjectLinks([{ project_id: projectId, link_id: linkId, passage_id: passageId, context }])
+                .then(made => made[0]);
+        }
+
+        /**
+         * The moves of one choice, in one transaction: a refusal of any queues none.
+         * @param {unknown} moves `{project_id, link_id, passage_id, context}` of each link
+         * @returns {Promise<PrksStoredOperation[]>}
+         */
+        function moveProjectLinks(moves) {
+            const asked = Array.isArray(moves) ? moves.map(move => (isPlainObject(move) ? move : {})) : null;
+            if (!asked || !asked.length || asked.some(move => !isNonBlankString(move.project_id) ||
+                !isNonBlankString(move.link_id) || !isNonBlankString(move.passage_id) ||
+                !(isPlainObject(move.context) && isPlainObject(move.context.passage)))) {
+                return Promise.reject(localStoreError('invalid_envelope', 'Invalid move.'));
+            }
+            return runIntent(async (request, setResult) => {
+                let rows = await request(STORE_OPERATIONS, s => s.getAll());
+                const made = [];
+                for (const move of asked) {
+                    const row = await queueMoveIn(request, rows, /** @type {string} */ (move.project_id),
+                        /** @type {string} */ (move.link_id), /** @type {string} */ (move.passage_id),
+                        /** @type {Record<string, unknown>} */ (move.context));
+                    if (rows.indexOf(row) === -1) rows = rows.concat([row]);
+                    made.push(row);
+                }
+                setResult(made);
+            });
+        }
+
+        /**
+         * @param {PrksIntentRequest} request
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} projectId
+         * @param {string} linkId
+         * @param {string} passageId
+         * @param {Record<string, unknown>} context
+         * @returns {Promise<PrksStoredOperation>}
+         */
+        async function queueMoveIn(request, rows, projectId, linkId, passageId, context) {
+            const recordId = keptProjectLink(rows, linkId);
+            const shown = isPlainObject(context.reference) ? context.reference.question_id : null;
+            assertProjectRecordsLive(rows, projectId, isNonBlankString(shown) ? [shown] : [], 'moved');
+            if (rows.some(r => r.operation === 'DELETE_PROJECT_LINK' && r.status !== STATUS_ACKNOWLEDGED &&
+                r.status !== STATUS_CONFLICT && keptProjectLink(rows, r.entity_id) === recordId)) {
+                throw localStoreError('entity_deleted', 'This link is being deleted, so it cannot be moved.');
+            }
+            const waiting = rows.filter(r => r.operation === 'MOVE_PROJECT_LINK' && r.entity_id === recordId &&
+                r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT)
+                .sort((a, b) => (a.sequence || 0) - (b.sequence || 0));
+            const last = waiting[waiting.length - 1];
+            // The server answers a repeated move without a new revision; a later edit counts one per move.
+            if (last && last.payload.passage_id === passageId) return last;
+            const waitFor = projectDependencies(rows, projectId, []);
+            const made = [
+                creationDependency(rows, 'CREATE_PROJECT_LINK', 'project-link', recordId,
+                    'This link could not be created on the server, so it cannot be moved.'),
+                creationDependency(rows, 'CREATE_PASSAGE', 'passage', passageId,
+                    'The Passage could not be created on the server, so nothing can move to it.'),
+            ];
+            for (const row of made) if (row && waitFor.indexOf(row.op_id) === -1) waitFor.push(row.op_id);
+            return insertEnvelopeIn(request, {
+                operation: 'MOVE_PROJECT_LINK', entity_type: 'project-link', entity_id: recordId,
+                payload: { project_id: projectId, passage_id: passageId }, base_revision: null,
+                depends_on: waitFor,
+            }, movedLinkHint(context));
         }
 
         /**
@@ -5188,10 +5359,10 @@
                 if (r.operation !== 'CREATE_PROJECT_LINK' || r.status === STATUS_ACKNOWLEDGED ||
                     r.status === STATUS_CONFLICT || removed.has(keptProjectLink(rows, r.entity_id)) ||
                     r.payload.project_id !== projectId || r.payload.question_id !== questionId ||
-                    !isPlainObject(r.payload.target) || r.payload.target.type !== targetType ||
-                    r.payload.target.id !== payload.target.id) return false;
+                    !isPlainObject(r.payload.target) || r.payload.target.type !== targetType) return false;
                 const now = queuedLinkIdentity(rows, r);
-                return now.role === payload.role && now.locator === payload.locator;
+                return now.target === payload.target.id && now.role === payload.role &&
+                    now.locator === payload.locator;
             });
             if (same) return same;
             const waitFor = projectDependencies(rows, projectId, [questionId]);
@@ -5273,19 +5444,24 @@
         }
 
         /**
-         * The role and locator a waiting link creation has once the edits
-         * queued after it apply.
+         * The record, role and locator a waiting link creation has once the
+         * edits and moves queued after it apply.
          * @param {readonly PrksStoredOperation[]} rows
          * @param {PrksStoredOperation} creation
-         * @returns {{ role: unknown, locator: unknown }}
+         * @returns {{ target: unknown, role: unknown, locator: unknown }}
          */
         function queuedLinkIdentity(rows, creation) {
             const ids = [creation.entity_id, keptProjectLink(rows, creation.entity_id)];
-            const now = { role: creation.payload.role, locator: creation.payload.locator };
-            rows.filter(r => r && r.operation === 'SET_PROJECT_LINK_FIELDS' && r.status !== STATUS_ACKNOWLEDGED &&
-                    r.status !== STATUS_CONFLICT && ids.indexOf(r.entity_id) !== -1)
+            const target = isPlainObject(creation.payload.target) ? creation.payload.target.id : null;
+            const now = { target: target, role: creation.payload.role, locator: creation.payload.locator };
+            rows.filter(r => r && (r.operation === 'SET_PROJECT_LINK_FIELDS' || r.operation === 'MOVE_PROJECT_LINK') &&
+                    r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT && ids.indexOf(r.entity_id) !== -1)
                 .sort((a, b) => a.sequence - b.sequence)
                 .forEach(function (edit) {
+                    if (edit.operation === 'MOVE_PROJECT_LINK') {
+                        now.target = edit.payload.passage_id;
+                        return;
+                    }
                     const fields = isPlainObject(edit.payload.fields) ? edit.payload.fields : {};
                     if ('role' in fields) now.role = fields.role;
                     if ('locator' in fields) now.locator = fields.locator;
@@ -7277,7 +7453,7 @@
          */
         function dependencyTerminallyFailed(row) {
             if (!row) return false;
-            if (row.status === STATUS_CONFLICT) return TERMINAL_CREATE_CONFLICTS.indexOf(row.operation) !== -1;
+            if (row.status === STATUS_CONFLICT) return TERMINAL_CONFLICTS.indexOf(row.operation) !== -1;
             return row.status === STATUS_ACKNOWLEDGED && !dependencySucceeded(row);
         }
 
@@ -7903,7 +8079,8 @@
             savePositionFields: savePositionFields,
             deletePosition: deletePosition,
             createPassage, createPassageWithProjectLink, savePassageTitle, deletePassage,
-            createProject, createProjectQuestion, saveProjectRecord, moveProjectQuestion, createProjectLink,
+            createProject, createProjectQuestion, saveProjectRecord, moveProjectQuestion, createProjectLink, moveProjectLink,
+            moveProjectLinks, settleLinkEditBase,
             deleteProjectRecord, renameProjectLink, noteProjectReadAbsent, projectFieldReading,
             createArgument: createArgument,
             saveArgumentFields: saveArgumentFields,

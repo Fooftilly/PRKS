@@ -237,6 +237,7 @@ register("DELETE_PROJECT_QUESTION", entity_type="project-question")
 register("CREATE_PROJECT_LINK", entity_type="project-link")
 register("SET_PROJECT_LINK_FIELDS", entity_type="project-link")
 register("DELETE_PROJECT_LINK", entity_type="project-link")
+register("MOVE_PROJECT_LINK", entity_type="project-link")
 # Work notes. Each whole body is one aggregate and the two columns deliberately
 # do not share a revision: Research Notes run semantic markup processing;
 # Private Notes never do.

@@ -3,8 +3,11 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { t } from '../../i18n'
-import { countLinkingProjects } from '../projects/records'
+import type { ProjectReference } from '../../api/projects'
+import { passageLabel, passagePlace } from '../projects/picker'
+import { countLinkingProjects, moveLinksToCorrection, passageLinks, projectActionMessage } from '../projects/records'
 import { useConnected } from '../projects/connected'
+import { linkRoleLabel } from '../projects/view'
 import { currentReference, excerpt, pageReference, passageName, refusalMessage, titleTooLong, type PassageRow } from './model'
 import {
   type TitleDraft,
@@ -43,6 +46,7 @@ const props = defineProps<{
   ownerGeneration: number
   /** The file the owning pane's reader shows: a Passage can be captured on it and its pages shown. Empty without a PDF. */
   pdfAssetId: string
+  workTitle?: string
 }>()
 
 const rows = ref<PassageRow[]>([])
@@ -61,6 +65,9 @@ const draft = ref('')
 const busy = ref<string | null>(null)
 const failure = ref<{ id: string; message: string } | null>(null)
 const titleField = ref<HTMLInputElement[]>([])
+/** The links of a corrected Passage that the researcher chooses to move to a correction. */
+const moving = ref<{ id: string; links: ProjectReference[]; chosen: string[]; to: string } | null>(null)
+const moved = ref<{ id: string; message: string } | null>(null)
 const stranded = ref<TitleDraft[]>([])
 const copied = ref<{ passageId: string; ok: boolean } | null>(null)
 
@@ -153,6 +160,7 @@ async function refresh(full: boolean): Promise<void> {
   }
   correcting.value = target
   if (editing.value && !answer.unread && !answer.rows.some((row) => row.id === editing.value)) closeGoneEditor()
+  if (moving.value && !answer.unread && !answer.rows.some((row) => row.id === moving.value?.id)) moving.value = null
 }
 
 // Changes made elsewhere during an outage reach this page only through a new read.
@@ -182,6 +190,8 @@ watch(
     editing.value = null
     stranded.value = []
     failure.value = null
+    moving.value = null
+    moved.value = null
     void refresh(true)
   },
 )
@@ -328,6 +338,60 @@ async function settleSave(submitted: TitleDraft, done: Promise<void>): Promise<v
   } finally {
     if (busy.value === submitted.passageId) busy.value = null
   }
+}
+
+function correctionsOf(row: PassageRow): PassageRow[] {
+  return (row.corrected_by ?? []).flatMap((id) => rows.value.filter((other) => other.id === id))
+}
+
+async function chooseLinks(row: PassageRow): Promise<void> {
+  const workId = props.workId
+  if (busy.value) return
+  busy.value = row.id
+  failure.value = null
+  moved.value = null
+  moving.value = null
+  let links: ProjectReference[] | null
+  try {
+    links = await passageLinks(row.id, row.pending === true)
+  } catch {
+    links = null
+  } finally {
+    busy.value = null
+  }
+  if (!owned(workId)) return
+  const to = correctionsOf(row)[0]
+  if (links === null) moved.value = { id: row.id, message: t('passages.moveLinks.unread') }
+  else if (!links.length || !to) moved.value = { id: row.id, message: t('passages.moveLinks.none') }
+  else moving.value = { id: row.id, links, chosen: [], to: to.id }
+}
+
+async function moveLinks(row: PassageRow): Promise<void> {
+  const workId = props.workId
+  const choice = moving.value
+  const to = rows.value.find((other) => other.id === choice?.to)
+  if (busy.value || !choice || !to || !choice.chosen.length || !owned(workId)) return
+  busy.value = row.id
+  try {
+    const links = choice.links.filter((link) => choice.chosen.includes(link.link_id))
+    await moveLinksToCorrection(links, to.id, {
+      label: passageLabel(to), kind: null, passage: passagePlace(to, props.workTitle ?? ''),
+    })
+    moving.value = null
+    moved.value = { id: row.id, message: t('passages.moveLinks.done', { count: links.length }) }
+  } catch (err) {
+    const reason = projectActionMessage(err, '')
+    failure.value = {
+      id: row.id,
+      message: reason ? t('passages.moveLinks.refused', { reason }) : t('passages.moveLinks.failed'),
+    }
+  } finally {
+    busy.value = null
+  }
+}
+
+function linkName(link: ProjectReference): string {
+  return [link.project_title, link.question_statement, linkRoleLabel(link.role)].filter(Boolean).join(' · ')
 }
 
 /** The delete confirmation names how many Research Projects lose a link; without a server answer it says that links go too. */
@@ -516,6 +580,18 @@ async function remove(row: PassageRow): Promise<void> {
             {{ t('passages.correct') }}
           </PrksButton>
           <PrksButton
+            v-if="correctionsOf(row).length"
+            variant="ghost"
+            size="sm"
+            data-prks-role="work-passage-move-links"
+            :busy="busy === row.id && !moving"
+            :busy-label="t('passages.moveLinks.reading')"
+            :aria-label="t('passages.moveLinks.actionNamed', { name: passageName(row) })"
+            @click="chooseLinks(row)"
+          >
+            {{ t('passages.moveLinks.action') }}
+          </PrksButton>
+          <PrksButton
             variant="ghost"
             size="sm"
             :disabled="busy !== null"
@@ -534,6 +610,49 @@ async function remove(row: PassageRow): Promise<void> {
             {{ t('passages.delete') }}
           </PrksButton>
         </div>
+        <form
+          v-if="moving && moving.id === row.id"
+          class="prks-work-passages__edit"
+          data-prks-role="work-passage-move"
+          @submit.prevent="moveLinks(row)"
+        >
+          <p class="meta-row">
+            {{ t('passages.moveLinks.intro', { name: passageLabel(correctionsOf(row).find((to) => to.id === moving?.to) ?? row) }) }}
+          </p>
+          <template v-if="correctionsOf(row).length > 1">
+            <label class="meta-row" :for="`prks-passage-move-to-${row.id}`">{{ t('passages.moveLinks.to') }}</label>
+            <select :id="`prks-passage-move-to-${row.id}`" v-model="moving.to" class="prks-input" data-prks-role="work-passage-move-to">
+              <option v-for="to in correctionsOf(row)" :key="to.id" :value="to.id">{{ passageLabel(to) }}</option>
+            </select>
+          </template>
+          <label v-for="link in moving.links" :key="link.link_id" class="prks-work-passages__choice" data-prks-role="work-passage-move-choice">
+            <input v-model="moving.chosen" type="checkbox" :value="link.link_id" />
+            <span>{{ linkName(link) }}</span>
+          </label>
+          <div class="prks-work-passages__actions">
+            <PrksButton
+              variant="primary"
+              size="sm"
+              type="submit"
+              data-prks-role="work-passage-move-confirm"
+              :disabled="!moving.chosen.length"
+              :busy="busy === row.id"
+              :busy-label="t('passages.moveLinks.moving')"
+            >
+              {{ t('passages.moveLinks.confirm') }}
+            </PrksButton>
+            <PrksButton
+              variant="ghost"
+              size="sm"
+              data-prks-role="work-passage-move-cancel"
+              :disabled="busy === row.id"
+              @click="moving = null"
+            >
+              {{ t('passages.cancel') }}
+            </PrksButton>
+          </div>
+        </form>
+        <PrksInlineMessage v-if="moved && moved.id === row.id" status>{{ moved.message }}</PrksInlineMessage>
         <div v-if="correcting === row.id" class="prks-work-passages__correction">
           <PrksInlineMessage status>{{ t('passages.correcting') }}</PrksInlineMessage>
           <PrksButton variant="ghost" size="sm" data-prks-role="work-passage-correction-cancel" @click="correct(null, row)">
@@ -588,6 +707,13 @@ async function remove(row: PassageRow): Promise<void> {
   display: grid;
   gap: var(--space-xs);
   margin-top: var(--space-xs);
+}
+
+.prks-work-passages__choice {
+  display: flex;
+  gap: var(--space-xs);
+  align-items: baseline;
+  overflow-wrap: anywhere;
 }
 
 .prks-work-passages__correction {

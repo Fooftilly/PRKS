@@ -746,6 +746,7 @@
             CREATE_PROJECT_LINK: root.prksProjectCreateSyncHandler,
             SET_PROJECT_LINK_FIELDS: root.prksProjectSyncHandler,
             DELETE_PROJECT_LINK: root.prksProjectSyncHandler,
+            MOVE_PROJECT_LINK: root.prksProjectMoveSyncHandler,
         },
         lock: root.navigator.locks ? fn => root.navigator.locks.request('prks-sync', { ifAvailable: true }, lock => lock ? fn() : undefined) : null,
     });

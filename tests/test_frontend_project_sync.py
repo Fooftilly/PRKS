@@ -13,7 +13,7 @@ FRONTEND = ROOT / 'frontend' / 'js'
 FAMILIES = {
     'CREATE_PROJECT', 'SET_PROJECT_FIELDS', 'DELETE_PROJECT',
     'CREATE_PROJECT_QUESTION', 'SET_PROJECT_QUESTION_FIELDS', 'MOVE_PROJECT_QUESTION', 'DELETE_PROJECT_QUESTION',
-    'CREATE_PROJECT_LINK', 'SET_PROJECT_LINK_FIELDS', 'DELETE_PROJECT_LINK',
+    'CREATE_PROJECT_LINK', 'SET_PROJECT_LINK_FIELDS', 'MOVE_PROJECT_LINK', 'DELETE_PROJECT_LINK',
 }
 
 
@@ -46,9 +46,10 @@ class ProjectSyncFrontendTests(unittest.TestCase):
         runtime = (FRONTEND / 'sync-runtime.js').read_text()
         diagnostics = (FRONTEND / 'sync-diagnostics.js').read_text()
         registered = dict(re.findall(r'\b([A-Z_]*_PROJECT[A-Z_]*): root\.(prksProject\w+),', runtime))
-        # A record the server refused to create cannot take what waits for it.
+        # A record the server refused to create, or a refused move, cannot take what waits for it.
         self.assertEqual(registered, {
-            family: 'prksProjectCreateSyncHandler' if family.startswith('CREATE_') else 'prksProjectSyncHandler'
+            family: 'prksProjectCreateSyncHandler' if family.startswith('CREATE_')
+            else 'prksProjectMoveSyncHandler' if family == 'MOVE_PROJECT_LINK' else 'prksProjectSyncHandler'
             for family in FAMILIES})
         for family in sorted(FAMILIES):
             with self.subTest(family=family):

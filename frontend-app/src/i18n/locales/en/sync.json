@@ -98,7 +98,9 @@
     "createProjectLinkUnnamed": "Link a record",
     "editProjectLink": "Edit a link: {{fields}}",
     "deleteProjectLink": "Remove link to \"{{name}}\"",
-    "deleteProjectLinkUnnamed": "Remove a link"
+    "deleteProjectLinkUnnamed": "Remove a link",
+    "moveProjectLink": "Move a link to the correction \"{{name}}\"",
+    "moveProjectLinkUnnamed": "Move a link to a correction"
   },
   "refusal": {
     "nameTaken": "Something else already has that name.",

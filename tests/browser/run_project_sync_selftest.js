@@ -48,9 +48,11 @@ const ENVELOPE = ['op_id', 'device_id', 'operation', 'entity_type', 'entity_id',
 
 /* ---- the server ---- */
 
-function createServer(known, mergedAway) {
+function createServer(known, mergedAway, corrected) {
     const records = new Set(known);
     const merged = new Map(mergedAway || []);
+    /* A correcting Passage id -> the Passage it corrects. */
+    const corrections = new Map(corrected || []);
     const projects = new Map();
     const ledger = new Map();
     const applied = new Map();
@@ -194,6 +196,22 @@ function createServer(known, mergedAway) {
                 }
                 return edited(result, link, differing, p.fields);
             }
+            case 'MOVE_PROJECT_LINK': {
+                const result = { link_id: id, project_id: p.project_id };
+                const link = project && project.links.find(held => held.id === id);
+                if (!link) return refuse(404, result, 'ENTITY_NOT_FOUND');
+                if (link.target.type !== 'passage') return refuse(400, result, 'INVALID_TARGET');
+                if (link.target.id === p.passage_id) return ack(result, false, { server_revision: link.revision });
+                if (!records.has(p.passage_id)) return refuse(404, result, 'TARGET_NOT_FOUND');
+                if (corrections.get(p.passage_id) !== link.target.id) return refuse(400, result, 'NOT_A_CORRECTION');
+                const after = Object.assign({}, link, { target: { type: 'passage', id: p.passage_id } });
+                if (project.links.some(other => other !== link && sameLink(other, after))) {
+                    return refuse(409, result, 'DUPLICATE_LINK');
+                }
+                link.target = after.target;
+                link.revision += 1;
+                return ack(result, true, { server_revision: link.revision });
+            }
             case 'DELETE_PROJECT_LINK': {
                 const result = { link_id: id, project_id: p.project_id };
                 if (!project || !project.links.some(link => link.id === id)) return ack(result, false);
@@ -268,10 +286,10 @@ function createServer(known, mergedAway) {
         });
     }
 
-    return { projects, receive, apply, detail, applied, ledger, records, deleteRecord, mergeWork,
+    return { projects, receive, apply, detail, applied, ledger, records, corrections, deleteRecord, mergeWork,
         /* A copy another sequence of operations can run on. */
         fork() {
-            const copy = createServer(records, merged);
+            const copy = createServer(records, merged, corrections);
             projects.forEach((project, id) => copy.projects.set(id, clone(project)));
             return copy;
         } };
@@ -329,7 +347,7 @@ function createDevice(server, seed) {
                 ['SET_PROJECT_QUESTION_FIELDS', 'prksProjectSyncHandler'],
                 ['MOVE_PROJECT_QUESTION', 'prksProjectSyncHandler'], ['DELETE_PROJECT_QUESTION', 'prksProjectSyncHandler'],
                 ['CREATE_PROJECT_LINK', 'prksProjectCreateSyncHandler'], ['SET_PROJECT_LINK_FIELDS', 'prksProjectSyncHandler'],
-                ['DELETE_PROJECT_LINK', 'prksProjectSyncHandler'],
+                ['DELETE_PROJECT_LINK', 'prksProjectSyncHandler'], ['MOVE_PROJECT_LINK', 'prksProjectMoveSyncHandler'],
             ].map(([operation, name]) => [operation, globalThis[name]])),
         });
         globalThis.prksSync = runtime;
@@ -979,6 +997,344 @@ async function referencesShowPendingLinks() {
         await device.operations(), known), rows, 'cancelled creations leave the read rows as they are');
 }
 
+const PLACE = { title: '', quote: 'the law', work_id: 'W-00000001', work_title: 'A Work', asset_id: 'A-1',
+    asset_state: 'active', source_sha256: null, source_state: 'current',
+    page_index_start: 0, page_index_end: 0, page_label_start: '1', page_label_end: '1' };
+
+/* A link to a Passage moves to the Passage that corrects it: at once on the
+ * page, in queue order on the server, and only there. */
+async function aLinkMovesToACorrectingPassage() {
+    const server = createServer(new Set(['PS-A', 'PS-B', 'PS-C']), [], [['PS-B', 'PS-A']]);
+    const device = createDevice(server, 41);
+    const id = (await device.store.createProject({ title: 'Evidence' })).entity_id;
+    const question = await device.store.createProjectQuestion(id, { statement: 'Said?' });
+    const sent = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' },
+        question_id: question.entity_id, role: 'supports', note: 'Mine' }, { label: 'First reading', passage: PLACE });
+    await device.drain();
+    await device.read(id);
+    const shownPassage = { title: 'Second reading', quote: 'the law', work_id: 'W-00000001' };
+    const move = await device.store.moveProjectLink(id, sent.entity_id, 'PS-B',
+        { label: 'Second reading', kind: null, passage: shownPassage });
+    assert.equal(move.operation, 'MOVE_PROJECT_LINK');
+    assert.deepEqual(move.payload, { project_id: id, passage_id: 'PS-B' });
+    assert.equal(move.base_revision, null, 'a move has no base');
+    const shown = (await device.shown(id)).links[0];
+    assert.deepEqual([shown.target.type, shown.target.id, shown.target.label, shown.target.passage],
+        ['passage', 'PS-B', 'Second reading', shownPassage], 'the page shows the move before it syncs');
+    assert.deepEqual([shown.role, shown.note, shown.question_id], ['supports', 'Mine', question.entity_id]);
+
+    const titles = { get: projectId => (projectId === id ? device.cached(id) : null) };
+    const ops = await device.operations();
+    assert.deepEqual(state.prksEffectiveProjectReferences([{ link_id: sent.entity_id, role: 'supports',
+        question_id: question.entity_id, question_statement: 'Said?', question_kind: 'question', project_id: id,
+        project_title: 'Evidence', project_state: 'active' }], { type: 'passage', id: 'PS-A' }, ops, titles), [],
+    'the corrected Passage no longer lists the moved link');
+    assert.deepEqual(state.prksEffectiveProjectReferences([], { type: 'passage', id: 'PS-B' }, ops, titles)
+        .map(row => [row.link_id, row.role, row.question_statement, row.project_title]),
+    [[sent.entity_id, 'supports', 'Said?', 'Evidence']], 'the correction lists it');
+    assert(state.prksProjectReferenceChanges.includes('MOVE_PROJECT_LINK'));
+    assert(state.prksProjectGraphChanges.includes('MOVE_PROJECT_LINK'));
+
+    await device.drain();
+    assert.deepEqual(await device.operations(), []);
+    assert.deepEqual(server.detail(id).links.map(link => [link.target.id, link.note]), [['PS-B', 'Mine']]);
+    assert.equal(device.cached(id), null, 'the answer names no Passage fields: the page reads again');
+
+    /* A move waits for the link's creation and for the correcting Passage's creation. */
+    await device.read(id);
+    const waiting = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, { passage: PLACE });
+    const twice = await device.store.moveProjectLink(id, waiting.entity_id, 'PS-B', { label: 'B', passage: PLACE });
+    assert.deepEqual(twice.depends_on, [waiting.op_id]);
+    await device.drain();
+    assert.deepEqual(server.detail(id).links.map(link => link.target.id).sort(), ['PS-B', 'PS-B']);
+
+    /* The server moves only to a correction of the link's Passage. */
+    await device.read(id);
+    const wrong = await device.store.moveProjectLink(id, sent.entity_id, 'PS-C', { label: 'C', passage: PLACE });
+    await device.drain();
+    const [refused] = await device.operations();
+    assert.equal(refused.op_id, wrong.op_id);
+    assert.equal(refused.server_result.code, 'NOT_A_CORRECTION');
+    assert.equal((await device.shown(id)).links.find(link => link.id === sent.entity_id).target.id, 'PS-B',
+        'a refused move shows nothing');
+    await device.store.resolveConflict(wrong.op_id, false);
+
+    const long = Object.assign({}, PLACE, { quote: 'the law '.repeat(1250), page_label_start: 'a'.repeat(2500),
+        page_label_end: 'a'.repeat(2500) });
+    const moved = await device.store.moveProjectLink(id, sent.entity_id, 'PS-C', { label: 'C', passage: long });
+    assert(moved.local_context.passage.quote.length < long.quote.length, 'a long quote is shown in part');
+
+    await assert.rejects(device.store.moveProjectLink(id, sent.entity_id, '', {}), /Invalid move/);
+    await assert.rejects(device.store.moveProjectLink(id, '', 'PS-B', {}), /Invalid move/);
+    await assert.rejects(device.store.moveProjectLink(id, sent.entity_id, 'PS-B', { label: 'B' }), /Invalid move/,
+        'the page cannot show a moved link without the place of its Passage');
+    await assert.rejects(device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-B' } }, { label: 'B' }),
+        /Invalid link/, 'nor a new one');
+}
+
+async function aMovedLinkIsListedWithoutItsProjectAndANewLinkToTheOldPassageIsQueued() {
+    const server = createServer(new Set(['PS-A', 'PS-B', 'PS-C']), [], [['PS-B', 'PS-A'], ['PS-C', 'PS-B']]);
+    const device = createDevice(server, 43);
+    const id = (await device.store.createProject({ title: 'Unread' })).entity_id;
+    const sent = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, { passage: PLACE });
+    const reference = { role: 'related', question_id: null, question_statement: null, question_kind: null,
+        project_title: 'Unread', project_state: 'active' };
+    await device.store.moveProjectLink(id, sent.entity_id, 'PS-B', { label: 'B', reference: reference, passage: PLACE });
+    const ops = await device.operations();
+    const nobody = { get: () => null };
+    assert.deepEqual(state.prksEffectiveProjectReferences([], { type: 'passage', id: 'PS-B' }, ops, nobody)
+        .map(row => [row.link_id, row.role, row.project_id, row.project_title, row.project_state]),
+    [[sent.entity_id, 'related', id, 'Unread', 'active']], 'the move carries what the correction lists');
+
+    const again = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, { passage: PLACE });
+    assert.notEqual(again.op_id, sent.op_id, 'the moved link no longer names the first Passage');
+    const onward = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-B' } }, { passage: PLACE });
+    assert.equal(onward.op_id, sent.op_id, 'the moved link already names the correction');
+}
+
+/* Each display text of a move can be longer than the 4,096 bytes of a local
+ * context; the page shows less of each. */
+async function aMoveWithLongDisplayTextsIsQueued() {
+    const server = createServer(new Set(['PS-A', 'PS-B']), [], [['PS-B', 'PS-A']]);
+    const device = createDevice(server, 49);
+    const id = (await device.store.createProject({ title: 'Long' })).entity_id;
+    const sent = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, { passage: PLACE });
+    const wide = '\u{1F600}';
+    const statement = '法'.repeat(1500);
+    const reference = { role: 'supports', question_id: 'RQ-' + 'f'.repeat(32), question_statement: statement,
+        question_kind: 'hypothesis', project_title: wide.repeat(240), project_state: 'archived' };
+    const passage = Object.assign({}, PLACE, { title: wide.repeat(240), quote: wide.repeat(10000),
+        work_title: wide.repeat(5000), asset_id: 'A-' + 'f'.repeat(32), source_sha256: 'f'.repeat(64),
+        page_index_start: 100000, page_index_end: 100000,
+        page_label_start: 'x'.repeat(120), page_label_end: 'x'.repeat(120) });
+    const move = await device.store.moveProjectLink(id, sent.entity_id, 'PS-B',
+        { label: wide.repeat(240), kind: null, reference: reference, passage: passage });
+    const shown = move.local_context.reference;
+    assert(shown.question_statement.endsWith('…') && statement.startsWith(shown.question_statement.slice(0, -1)),
+        'a long statement is shown in part');
+    assert(shown.project_title.endsWith('…') && shown.project_title.length < reference.project_title.length);
+    assert.deepEqual([shown.role, shown.question_id, shown.question_kind, shown.project_state],
+        ['supports', reference.question_id, 'hypothesis', 'archived']);
+
+    const short = { role: 'related', question_id: null, question_statement: null, question_kind: null,
+        project_title: 'Long', project_state: 'active' };
+    const kept = await device.store.moveProjectLink(id, sent.entity_id, 'PS-A',
+        { label: 'A', reference: short, passage: PLACE });
+    assert.deepEqual(kept.local_context.reference, short, 'a reference that fits is kept as it is');
+    assert.equal(kept.local_context.label, 'A');
+}
+
+/* A Save after a waiting move names the revision the move makes, so this
+ * device's own move is no change elsewhere. */
+async function aRepeatedMoveIsQueuedOnce() {
+    const server = createServer(new Set(['PS-A', 'PS-B']), [], [['PS-B', 'PS-A']]);
+    const device = createDevice(server, 48);
+    const id = (await device.store.createProject({ title: 'Two panes' })).entity_id;
+    const link = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, { passage: PLACE });
+    await device.drain();
+    await device.read(id);
+    const move = await device.store.moveProjectLink(id, link.entity_id, 'PS-B', { label: 'B', passage: PLACE });
+    const again = await device.store.moveProjectLink(id, link.entity_id, 'PS-B', { label: 'B', passage: PLACE });
+    assert.equal(again.op_id, move.op_id, 'the same waiting move is not queued twice');
+    const edit = await device.store.saveProjectRecord('link', id, link.entity_id, { note: 'After one move' }, 0);
+    assert.equal(edit.base_revision, 1);
+    await device.drain();
+    assert.deepEqual(await device.operations(), [], 'nothing is refused');
+    assert.deepEqual(server.detail(id).links.map(row => [row.target.id, row.note, row.revision]),
+        [['PS-B', 'After one move', 2]]);
+}
+
+async function anEditAfterAWaitingMoveAppliesAfterIt() {
+    const server = createServer(new Set(['PS-A', 'PS-B', 'PS-C']), [], [['PS-B', 'PS-A'], ['PS-C', 'PS-B']]);
+    const device = createDevice(server, 47);
+    const id = (await device.store.createProject({ title: 'Evidence' })).entity_id;
+    const link = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, { passage: PLACE });
+    await device.drain();
+    await device.read(id);
+    const move = await device.store.moveProjectLink(id, link.entity_id, 'PS-B', { label: 'B', passage: PLACE });
+    const onward = await device.store.moveProjectLink(id, link.entity_id, 'PS-C', { label: 'C', passage: PLACE });
+    const edit = await device.store.saveProjectRecord('link', id, link.entity_id, { note: 'After the moves' }, 0);
+    assert.equal(edit.base_revision, 2, 'each waiting move raises the revision once');
+    assert.deepEqual(edit.depends_on.filter(opId => opId === move.op_id || opId === onward.op_id),
+        [move.op_id, onward.op_id]);
+    await device.drain();
+    assert.deepEqual(await device.operations(), [], 'nothing is refused');
+    assert.deepEqual(server.detail(id).links.map(row => [row.target.id, row.note, row.revision]),
+        [['PS-C', 'After the moves', 3]]);
+
+    await device.read(id);
+    const sending = await device.store.moveProjectLink(id, link.entity_id, 'PS-B', { label: 'B', passage: PLACE });
+    device.loseResponses(50);
+    await device.drain();
+    assert.equal((await device.operations()).find(row => row.op_id === sending.op_id).attempt_count > 0, true);
+    await assert.rejects(device.store.saveProjectRecord('link', id, link.entity_id, { note: 'Unknown base' }, 3),
+        /syncing or needs resolution/, 'a sent move has no known revision yet');
+}
+
+async function anEditAfterAMoveTheServerAlreadyMadeKeepsItsBase() {
+    const server = createServer(new Set(['PS-A', 'PS-B', 'PS-C']), [], [['PS-B', 'PS-A'], ['PS-C', 'PS-B']]);
+    const device = createDevice(server, 48);
+    const other = createDevice(server, 49);
+    const id = (await device.store.createProject({ title: 'Evidence' })).entity_id;
+    const link = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, { passage: PLACE });
+    await device.drain();
+    await other.store.moveProjectLink(id, link.entity_id, 'PS-B', { label: 'B', passage: PLACE });
+    await other.drain();
+    await device.read(id);
+    assert.deepEqual(device.cached(id).links.map(row => [row.target.id, row.revision]), [['PS-B', 1]]);
+    // A chooser opened before that read still moves the link to the same Passage.
+    await device.store.moveProjectLink(id, link.entity_id, 'PS-B', { label: 'B', passage: PLACE });
+    await device.store.moveProjectLink(id, link.entity_id, 'PS-C', { label: 'C', passage: PLACE });
+    const edit = await device.store.saveProjectRecord('link', id, link.entity_id, { note: 'After the moves' }, 1);
+    assert.equal(edit.base_revision, 3);
+    await device.drain();
+    assert.deepEqual(await device.operations(), [], 'the move that changed nothing does not refuse the edit');
+    assert.deepEqual(server.detail(id).links.map(row => [row.target.id, row.note, row.revision]),
+        [['PS-C', 'After the moves', 3]]);
+}
+
+async function aMoveOfALinkBeingDeletedIsRefusedAndNotListed() {
+    const server = createServer(new Set(['PS-A', 'PS-B']), [], [['PS-B', 'PS-A']]);
+    const device = createDevice(server, 50);
+    const id = (await device.store.createProject({ title: 'Evidence' })).entity_id;
+    const parent = await device.store.createProjectQuestion(id, { statement: 'Why?' });
+    const question = await device.store.createProjectQuestion(id,
+        { statement: 'Said?', parent_question_id: parent.entity_id });
+    const plain = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, { passage: PLACE });
+    const asked = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' },
+        question_id: question.entity_id, role: 'supports' }, { passage: PLACE });
+    await device.drain();
+    await device.read(id);
+    const reference = questionId => ({ role: questionId ? 'supports' : 'related', question_id: questionId,
+        question_statement: questionId ? 'Said?' : null, question_kind: questionId ? 'question' : null,
+        project_title: 'Evidence', project_state: 'active' });
+    const context = questionId => ({ label: 'B', passage: PLACE, reference: reference(questionId) });
+
+    await device.store.deleteProjectRecord('link', id, plain.entity_id, 'quote');
+    await assert.rejects(device.store.moveProjectLink(id, plain.entity_id, 'PS-B', context(null)),
+        /being deleted/, 'a removed link cannot move');
+    await device.store.deleteProjectRecord('question', id, question.entity_id, 'Said?');
+    await assert.rejects(device.store.moveProjectLink(id, asked.entity_id, 'PS-B', context(question.entity_id)),
+        /being deleted/, 'a link of a removed question cannot move');
+
+    /* A move queued before this device saw the deletion: the projection keeps the deletion. */
+    const move = (linkId, questionId, sequence) => ({ op_id: 'move-' + sequence, operation: 'MOVE_PROJECT_LINK',
+        entity_type: 'project-link', entity_id: linkId, status: 'pending', sequence,
+        payload: { project_id: id, passage_id: 'PS-B' }, local_context: context(questionId) });
+    const removal = (operation, entityId, sequence) => ({ op_id: 'delete-' + sequence, operation,
+        entity_type: operation === 'DELETE_PROJECT_LINK' ? 'project-link' : 'project-question', entity_id: entityId,
+        status: 'pending', sequence, payload: { project_id: id } });
+    const before = device.cached(id);
+    const titles = { get: projectId => (projectId === id ? before : null), before: () => before };
+    const target = { type: 'passage', id: 'PS-B' };
+    assert.deepEqual(state.prksEffectiveProjectReferences([], target,
+        [removal('DELETE_PROJECT_LINK', plain.entity_id, 1), move(plain.entity_id, null, 2)], null), []);
+    assert.deepEqual(state.prksEffectiveProjectReferences([], target,
+        [removal('DELETE_PROJECT_QUESTION', parent.entity_id, 1), move(asked.entity_id, question.entity_id, 2)],
+        titles), [], 'a link under a removed parent question stays removed');
+    assert.deepEqual(state.prksEffectiveProjectReferences([], target,
+        [removal('DELETE_PROJECT', id, 1), move(plain.entity_id, null, 2)], null), []);
+}
+
+async function aRefusedMoveFailsTheEditThatWaitsForIt() {
+    const server = createServer(new Set(['PS-A', 'PS-B']), [], [['PS-B', 'PS-A']]);
+    const device = createDevice(server, 51);
+    const id = (await device.store.createProject({ title: 'Evidence' })).entity_id;
+    const link = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, { passage: PLACE });
+    await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-B' } }, { passage: PLACE });
+    await device.drain();
+    await device.read(id);
+    const move = await device.store.moveProjectLink(id, link.entity_id, 'PS-B', { label: 'B', passage: PLACE });
+    const edit = await device.store.saveProjectRecord('link', id, link.entity_id, { note: 'On B' }, 0);
+    await device.drain();
+    const settled = () => device.operations().then(rows => rows.map(row => [row.op_id, row.status,
+        row.server_result && row.server_result.code]));
+    assert.deepEqual(await settled(), [[move.op_id, 'conflict', 'DUPLICATE_LINK'],
+        [edit.op_id, 'conflict', 'DEPENDENCY_FAILED']], 'the edit is not sent to the Passage the link still names');
+    device.reload();
+    await device.drain();
+    assert.deepEqual(await settled(), [[move.op_id, 'conflict', 'DUPLICATE_LINK'],
+        [edit.op_id, 'conflict', 'DEPENDENCY_FAILED']]);
+    assert.deepEqual(server.detail(id).links.map(row => [row.target.id, row.note || '']), [['PS-A', ''], ['PS-B', '']]);
+}
+
+async function anEditAfterAMoveIsNotFoldedIntoAnEditBeforeIt() {
+    const server = createServer(new Set(['PS-A', 'PS-B']), [], [['PS-B', 'PS-A']]);
+    const device = createDevice(server, 52);
+    const id = (await device.store.createProject({ title: 'Evidence' })).entity_id;
+    const question = (await device.store.createProjectQuestion(id, { statement: 'Said?' })).entity_id;
+    const link = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' },
+        question_id: question }, { passage: PLACE });
+    await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' }, question_id: question,
+        role: 'supports' }, { passage: PLACE });
+    await device.drain();
+    await device.read(id);
+    const before = await device.store.saveProjectRecord('link', id, link.entity_id, { note: 'Read again' }, 0);
+    await device.store.moveProjectLink(id, link.entity_id, 'PS-B', { label: 'B', passage: PLACE });
+    // A supports link to PS-A exists: this role fits only the moved link.
+    const after = await device.store.saveProjectRecord('link', id, link.entity_id, { role: 'supports' }, 0);
+    assert.notEqual(after.op_id, before.op_id, 'the edit after the move is its own operation');
+    assert.deepEqual(before.payload.fields, { note: 'Read again' });
+    const again = await device.store.saveProjectRecord('link', id, link.entity_id, { note: 'On B' }, 0);
+    assert.equal(again.op_id, after.op_id, 'a later edit joins the edit after the move');
+    await device.drain();
+    assert.deepEqual(await device.operations(), [], 'nothing is refused');
+    const moved = server.detail(id).links.find(row => row.id === link.entity_id);
+    assert.deepEqual([moved.target.id, moved.role, moved.note, moved.revision], ['PS-B', 'supports', 'On B', 3]);
+}
+
+async function oneChoiceOfMovesIsQueuedWholeOrNotAtAll() {
+    const server = createServer(new Set(['PS-A', 'PS-B']), [], [['PS-B', 'PS-A']]);
+    const device = createDevice(server, 53);
+    const kept = (await device.store.createProject({ title: 'Kept' })).entity_id;
+    const doomed = (await device.store.createProject({ title: 'Doomed' })).entity_id;
+    const first = await device.store.createProjectLink(kept, { target: { type: 'passage', id: 'PS-A' } }, { passage: PLACE });
+    const second = await device.store.createProjectLink(doomed, { target: { type: 'passage', id: 'PS-A' } },
+        { passage: PLACE });
+    await device.drain();
+    await device.store.deleteProjectRecord('project', doomed, doomed, 'Doomed');
+    const move = (projectId, linkId) => ({ project_id: projectId, link_id: linkId, passage_id: 'PS-B',
+        context: { label: 'B', passage: PLACE } });
+    await assert.rejects(device.store.moveProjectLinks([move(kept, first.entity_id), move(doomed, second.entity_id)]),
+        /being deleted/);
+    assert.deepEqual((await device.operations()).filter(row => row.operation === 'MOVE_PROJECT_LINK'), [],
+        'the move of the first link is not queued either');
+    const made = await device.store.moveProjectLinks([move(kept, first.entity_id), move(kept, first.entity_id)]);
+    assert.equal(made.length, 2);
+    assert.equal(made[1].op_id, made[0].op_id, 'one choice that names a link twice queues one move');
+}
+
+async function anEditAfterAMoveStillMeetsAnEditFromAnotherDevice() {
+    const server = createServer(new Set(['PS-A', 'PS-B']), [], [['PS-B', 'PS-A']]);
+    const device = createDevice(server, 54);
+    const other = createDevice(server, 55);
+    const id = (await device.store.createProject({ title: 'Evidence' })).entity_id;
+    const link = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, { passage: PLACE });
+    await device.drain();
+    await device.read(id);
+    await other.store.saveProjectRecord('link', id, link.entity_id, { note: 'Theirs' }, 0);
+    await other.drain();
+    const move = await device.store.moveProjectLink(id, link.entity_id, 'PS-B', { label: 'B', passage: PLACE });
+    const edit = await device.store.saveProjectRecord('link', id, link.entity_id, { note: 'Mine' }, 0);
+    assert.equal(edit.base_revision, 1);
+    await device.drain();
+    const refused = (await device.operations()).find(row => row.op_id === edit.op_id);
+    assert.equal(refused && refused.server_result && refused.server_result.code, 'REVISION_CONFLICT',
+        'the move does not hide the other device\'s note');
+    assert.equal(server.detail(id).links[0].note, 'Theirs');
+    assert.equal(server.detail(id).links[0].target.id, 'PS-B');
+
+    /* An answer that reaches the store twice counts once. */
+    await device.store.resolveConflict(edit.op_id, false);
+    await device.read(id);
+    const again = await device.store.moveProjectLink(id, link.entity_id, 'PS-A', { label: 'A', passage: PLACE });
+    const waiting = await device.store.saveProjectRecord('link', id, link.entity_id, { note: 'Later' }, 2);
+    assert.equal(waiting.base_revision, 3);
+    await device.store.settleLinkEditBase(again.op_id, false);
+    await device.store.settleLinkEditBase(again.op_id, false);
+    assert.equal((await device.operations()).find(row => row.op_id === waiting.op_id).base_revision, 2);
+}
+
 async function aLinkToAWorkMergedAwayIsRefusedWithItsText() {
     const server = createServer(RECORDS);
     const device = createDevice(server, 31);
@@ -1247,6 +1603,17 @@ async function main() {
     aLateAcknowledgementLeavesNewerRecordsAlone();
     await theListFollowsAcknowledgements();
     await referencesShowPendingLinks();
+    await aLinkMovesToACorrectingPassage();
+    await aMovedLinkIsListedWithoutItsProjectAndANewLinkToTheOldPassageIsQueued();
+    await anEditAfterAWaitingMoveAppliesAfterIt();
+    await anEditAfterAMoveTheServerAlreadyMadeKeepsItsBase();
+    await aMoveOfALinkBeingDeletedIsRefusedAndNotListed();
+    await aRefusedMoveFailsTheEditThatWaitsForIt();
+    await anEditAfterAMoveIsNotFoldedIntoAnEditBeforeIt();
+    await oneChoiceOfMovesIsQueuedWholeOrNotAtAll();
+    await anEditAfterAMoveStillMeetsAnEditFromAnotherDevice();
+    await aRepeatedMoveIsQueuedOnce();
+    await aMoveWithLongDisplayTextsIsQueued();
     await aLinkToAWorkMergedAwayIsRefusedWithItsText();
     await aLinkEditMadeBeforeAMergeConflictsAndAppliesToTheMovedLink();
     await changesToALinkOfADeletedRecordKeepTheirText();

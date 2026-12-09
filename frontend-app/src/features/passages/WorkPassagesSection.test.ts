@@ -1,9 +1,15 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('../projects/records', () => ({ countLinkingProjects: vi.fn(async () => 0) }))
+vi.mock('../projects/records', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../projects/records')>()),
+  countLinkingProjects: vi.fn(async () => 0),
+  passageLinks: vi.fn(async () => []),
+  moveLinksToCorrection: vi.fn(async () => undefined),
+}))
 import WorkPassagesSection from './WorkPassagesSection.vue'
-import { countLinkingProjects } from '../projects/records'
+import { countLinkingProjects, moveLinksToCorrection, passageLinks } from '../projects/records'
+import type { ProjectReference } from '../../api/projects'
 import { pageLeaveGuard, resetPageLeaveGuardForTests } from '../../lifecycle/page-leave-guard'
 import type { PassageRow } from './model'
 
@@ -64,7 +70,7 @@ const capture = (id: string, status = 'pending') =>
 
 function open(pdfAssetId = 'AS-1') {
   return mount(WorkPassagesSection, {
-    props: { workId: WORK, ownerTabId: 'main', ownerGeneration: 3, pdfAssetId },
+    props: { workId: WORK, ownerTabId: 'main', ownerGeneration: 3, pdfAssetId, workTitle: 'Book' },
     attachTo: document.body,
   })
 }
@@ -1027,5 +1033,124 @@ describe('Passages in the Work panel', () => {
     await remove.trigger('click')
     await flushPromises()
     expect(window.prksDeletePassageDurably).toHaveBeenCalledWith('PS-1', { work_id: WORK, label: 'the quoted text' })
+  })
+
+  describe('moving Research Project links to a correction', () => {
+    const reference = (linkId: string, project: string, question: string | null = null): ProjectReference => ({
+      link_id: linkId, role: 'supports', question_id: question ? 'RQ-1' : null, question_statement: question,
+      question_kind: question ? 'question' : null, project_id: `RP-${linkId}`, project_title: project, project_state: 'active',
+    })
+    const corrected = () => [
+      row({ corrected_by: ['PS-2'] }),
+      row({ id: 'PS-2', title: 'Right', quote: 'the right text', corrects_passage_id: 'PS-1', page_index_start: 6 }),
+    ]
+
+    it('moves only the links the researcher chose, after the confirmation', async () => {
+      world(corrected())
+      const links = [reference('RL-1', 'Benjamin'), reference('RL-2', 'Kafka', 'Said?')]
+      vi.mocked(passageLinks).mockResolvedValueOnce(links)
+      const view = open()
+      await flushPromises()
+      const rows = view.findAll('[data-prks-role="work-passage"]')
+      expect(rows[1].find('[data-prks-role="work-passage-move-links"]').exists()).toBe(false)
+      await rows[0].get('button[aria-label="Move Research Project links of the Passage “the quoted text” to its correction"]').trigger('click')
+      await flushPromises()
+      expect(passageLinks).toHaveBeenCalledWith('PS-1', false)
+      const choices = view.findAll('[data-prks-role="work-passage-move-choice"]')
+      expect(choices.map((choice) => choice.text())).toEqual(['Benjamin · Supports', 'Kafka · Said? · Supports'])
+      expect(view.text()).toContain('Choose the Research Project links that move to the correction “Right”.')
+      const confirm = view.get('[data-prks-role="work-passage-move-confirm"]')
+      expect(confirm.attributes('disabled')).toBeDefined()
+      await choices[1].get('input').setValue(true)
+      await confirm.trigger('click')
+      await flushPromises()
+      expect(moveLinksToCorrection).toHaveBeenCalledTimes(1)
+      expect(moveLinksToCorrection).toHaveBeenCalledWith([links[1]], 'PS-2', {
+        label: 'Right', kind: null, passage: expect.objectContaining({ title: 'Right', work_title: 'Book', page_index_start: 6 }),
+      })
+      expect(view.find('[data-prks-role="work-passage-move"]').exists()).toBe(false)
+      expect(view.text()).toContain('1 Research Project link moves to the correction.')
+    })
+
+    it('reads the links of a capture that waits from the queue alone', async () => {
+      world([row({ corrected_by: ['PS-2'], pending: true }),
+        row({ id: 'PS-2', title: 'Right', quote: 'the right text', corrects_passage_id: 'PS-1' })])
+      vi.mocked(passageLinks).mockClear()
+      vi.mocked(passageLinks).mockResolvedValueOnce([reference('RL-1', 'Benjamin')])
+      const view = open()
+      await flushPromises()
+      await view.get('[data-prks-role="work-passage-move-links"]').trigger('click')
+      await flushPromises()
+      expect(passageLinks).toHaveBeenCalledWith('PS-1', true)
+    })
+
+    it('moves nothing on Cancel', async () => {
+      world(corrected())
+      vi.mocked(passageLinks).mockResolvedValueOnce([reference('RL-1', 'Benjamin')])
+      vi.mocked(moveLinksToCorrection).mockClear()
+      const view = open()
+      await flushPromises()
+      await view.get('[data-prks-role="work-passage-move-links"]').trigger('click')
+      await flushPromises()
+      await view.get('[data-prks-role="work-passage-move-choice"] input').setValue(true)
+      await view.get('[data-prks-role="work-passage-move-cancel"]').trigger('click')
+      expect(view.find('[data-prks-role="work-passage-move"]').exists()).toBe(false)
+      expect(moveLinksToCorrection).not.toHaveBeenCalled()
+    })
+
+    it('says when no link waits for a move, when the links cannot be read and when the move fails', async () => {
+      world(corrected())
+      const view = open()
+      await flushPromises()
+      const action = view.get('[data-prks-role="work-passage-move-links"]')
+      vi.mocked(passageLinks).mockResolvedValueOnce([])
+      await action.trigger('click')
+      await flushPromises()
+      expect(view.text()).toContain('No Research Project links to this Passage.')
+      vi.mocked(passageLinks).mockRejectedValueOnce(new Error('offline'))
+      await action.trigger('click')
+      await flushPromises()
+      expect(view.text()).toContain('PRKS could not read the Research Project links of this Passage.')
+      vi.mocked(passageLinks).mockResolvedValueOnce([reference('RL-1', 'Benjamin')])
+      vi.mocked(moveLinksToCorrection).mockRejectedValueOnce(new Error('store text'))
+      await action.trigger('click')
+      await flushPromises()
+      await view.get('[data-prks-role="work-passage-move-choice"] input').setValue(true)
+      await view.get('[data-prks-role="work-passage-move-confirm"]').trigger('click')
+      await flushPromises()
+      expect(view.text()).toContain('PRKS could not move the links. None of them moved.')
+      expect(view.text()).not.toContain('store text')
+      vi.mocked(passageLinks).mockResolvedValueOnce([reference('RL-1', 'Benjamin'), reference('RL-2', 'Hannah')])
+      vi.mocked(moveLinksToCorrection).mockRejectedValueOnce(Object.assign(
+        new Error('This Research Project is being deleted, so it cannot be moved.'), { prksLocalStoreCode: 'entity_deleted' }))
+      await action.trigger('click')
+      await flushPromises()
+      for (const input of view.findAll('[data-prks-role="work-passage-move-choice"] input')) await input.setValue(true)
+      await view.get('[data-prks-role="work-passage-move-confirm"]').trigger('click')
+      await flushPromises()
+      expect(view.text()).toContain(
+        'None of the chosen links moved. This Research Project is being deleted, so it cannot be moved.')
+    })
+
+    it('asks which correction takes the links when the Passage has several', async () => {
+      world([
+        row({ corrected_by: ['PS-2', 'PS-3'] }),
+        row({ id: 'PS-2', title: 'Right', corrects_passage_id: 'PS-1' }),
+        row({ id: 'PS-3', title: 'Better', corrects_passage_id: 'PS-1' }),
+      ])
+      vi.mocked(passageLinks).mockResolvedValueOnce([reference('RL-1', 'Benjamin')])
+      vi.mocked(moveLinksToCorrection).mockClear()
+      const view = open()
+      await flushPromises()
+      await view.get('[data-prks-role="work-passage-move-links"]').trigger('click')
+      await flushPromises()
+      const to = view.get('[data-prks-role="work-passage-move-to"]')
+      expect(to.findAll('option').map((option) => option.text())).toEqual(['Right', 'Better'])
+      await to.setValue('PS-3')
+      await view.get('[data-prks-role="work-passage-move-choice"] input').setValue(true)
+      await view.get('[data-prks-role="work-passage-move-confirm"]').trigger('click')
+      await flushPromises()
+      expect(vi.mocked(moveLinksToCorrection).mock.calls[0][1]).toBe('PS-3')
+    })
   })
 })

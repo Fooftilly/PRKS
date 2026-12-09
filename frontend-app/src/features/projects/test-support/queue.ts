@@ -111,6 +111,10 @@ export function fakeQueue() {
     },
     moveProjectQuestion: async (projectId: string, questionId: string, after: string | null, kind: string | null) =>
       add('MOVE_PROJECT_QUESTION', 'project-question', questionId, { project_id: projectId, after_question_id: after, kind }),
+    moveProjectLinks: async (
+      moves: readonly { project_id: string; link_id: string; passage_id: string; context: Record<string, unknown> }[],
+    ) => moves.map((move) => add('MOVE_PROJECT_LINK', 'project-link', move.link_id,
+      { project_id: move.project_id, passage_id: move.passage_id }, null, move.context)),
     createProjectLink: async (projectId: string, link: Record<string, unknown>, context: Record<string, unknown>) =>
       add('CREATE_PROJECT_LINK', 'project-link', `RL-NEW-${made + 1}`, {
         project_id: projectId, question_id: null, role: 'related', locator: '', note: '', ...link,

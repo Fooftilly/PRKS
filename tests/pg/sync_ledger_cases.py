@@ -792,6 +792,25 @@ def _add_link(again: bool = False, missing: bool = False) -> Builder:
     return build
 
 
+def _move_link(kind: str) -> Builder:
+    def build(w: World) -> Envelope:
+        _work_id, asset_id, document = w.book()
+        first = w.passage_op(asset_id, document)
+        w.acked(first)
+        correction = w.passage_op(asset_id, document, corrects_passage_id=first["entity_id"])
+        w.acked(correction)
+        other = w.passage_op(asset_id, document)
+        w.acked(other)
+        project_id, link_id = w.project(), generate("RL")
+        named = correction if kind == "same" else first
+        w.acked(w.op("CREATE_PROJECT_LINK", link_id, dict(link_payload(project_id, ""),
+                                                           target={"type": "passage", "id": named["entity_id"]})))
+        to = other if kind == "other" else correction
+        return w.op("MOVE_PROJECT_LINK", link_id, {"project_id": project_id, "passage_id": to["entity_id"]})
+
+    return build
+
+
 def _remove_link(missing: bool = False) -> Builder:
     def build(w: World) -> Envelope:
         project_id, link_id = w.link()
@@ -994,6 +1013,8 @@ CASES: tuple[Case, ...] = (
     Case("CREATE_PROJECT_LINK", _add_link(), _add_link(again=True), _add_link(missing=True),
          _tables("research_project_links")),
     Case("SET_PROJECT_LINK_FIELDS", *_link_fields(), _tables("research_project_links")),
+    Case("MOVE_PROJECT_LINK", _move_link("change"), _move_link("same"), _move_link("other"),
+         _tables("research_project_links")),
     Case("DELETE_PROJECT_LINK", _remove_link(), _remove_link(missing=True), None,
          _tables("research_project_links")),
 )
@@ -1056,4 +1077,5 @@ REFUSALS: dict[str, tuple[int, str]] = {
     "MOVE_PROJECT_QUESTION": (409, "ORDER_CHANGED"),
     "CREATE_PROJECT_LINK": (404, "TARGET_NOT_FOUND"),
     "SET_PROJECT_LINK_FIELDS": (409, "REVISION_CONFLICT"),
+    "MOVE_PROJECT_LINK": (400, "NOT_A_CORRECTION"),
 }

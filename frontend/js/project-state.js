@@ -106,6 +106,41 @@
         return out;
     }
 
+    /* What the page shows for the correcting Passage a link moves to. */
+    function movedTarget(op) {
+        const shown = op.local_context && typeof op.local_context === 'object' ? op.local_context : {};
+        const out = { type: 'passage', id: text(op.payload && op.payload.passage_id), label: text(shown.label),
+            kind: shown.kind == null ? null : text(shown.kind), project_id: null, project_title: null };
+        if (shown.passage && typeof shown.passage === 'object') out.passage = Object.assign({}, shown.passage);
+        return out;
+    }
+
+    function referenceOf(link, known, linkId, projectId) {
+        const question = link.question_id == null ? null
+            : (known.questions || []).find(q => q.id === link.question_id) || null;
+        return {
+            link_id: linkId, role: link.role, question_id: link.question_id == null ? null : link.question_id,
+            question_statement: question ? question.statement : null,
+            question_kind: question ? question.kind : null,
+            project_id: projectId, project_title: text(known.title), project_state: text(known.state) || 'active',
+        };
+    }
+
+    /* The reference the page chose to move, kept with the move: this page
+     * need not have read the link's Project. */
+    function movedReference(op) {
+        const shown = op.local_context && typeof op.local_context === 'object' ? op.local_context.reference : null;
+        if (!shown || typeof shown !== 'object' || typeof shown.role !== 'string') return null;
+        const asked = typeof shown.question_id === 'string' && shown.question_id ? shown.question_id : null;
+        return {
+            link_id: op.entity_id, role: shown.role, question_id: asked,
+            question_statement: asked && typeof shown.question_statement === 'string' ? shown.question_statement : null,
+            question_kind: asked && typeof shown.question_kind === 'string' ? shown.question_kind : null,
+            project_id: op.payload.project_id, project_title: text(shown.project_title),
+            project_state: text(shown.project_state) || 'active',
+        };
+    }
+
     /* The server keeps one link per question, role, record and locator. */
     function sameLink(link, payload) {
         const target = payload.target || {};
@@ -243,6 +278,10 @@
                     link => withFields(link, p.fields, answer.server_revision)) });
             case 'DELETE_PROJECT_LINK':
                 return Object.assign({}, detail, { links: detail.links.filter(link => link.id !== op.entity_id) });
+            case 'MOVE_PROJECT_LINK':
+                return Object.assign({}, detail, { links: replaced(detail.links, op.entity_id, link => (
+                    link.target && link.target.type === 'passage' && link.target.id !== p.passage_id
+                        ? withFields(link, { target: movedTarget(op) }, answer.server_revision) : link)) });
             default:
                 return detail;
         }
@@ -337,14 +376,21 @@
     function effectiveReferences(rows, target, operations, titles) {
         if (!Array.isArray(rows) || !target) return rows;
         let out = rows.slice();
+        /* What a later move must not bring back. */
+        const removed = new Set();
         (operations || []).filter(awaitsServer).slice().sort(bySequence).forEach(function (op) {
             const p = op.payload || {};
-            if (op.operation === 'DELETE_PROJECT') out = out.filter(row => row.project_id !== op.entity_id);
-            else if (op.operation === 'DELETE_PROJECT_LINK') out = out.filter(row => row.link_id !== op.entity_id);
-            else if (op.operation === 'DELETE_PROJECT_QUESTION') {
+            if (op.operation === 'DELETE_PROJECT') {
+                removed.add(op.entity_id);
+                out = out.filter(row => row.project_id !== op.entity_id);
+            } else if (op.operation === 'DELETE_PROJECT_LINK') {
+                removed.add(op.entity_id);
+                out = out.filter(row => row.link_id !== op.entity_id);
+            } else if (op.operation === 'DELETE_PROJECT_QUESTION') {
                 const known = titles && (typeof titles.before === 'function'
                     ? titles.before(p.project_id, op) : titles.get(p.project_id));
                 const gone = subtree((known && known.questions) || [], op.entity_id);
+                gone.forEach(id => removed.add(id));
                 out = out.filter(row => !gone.has(row.question_id));
             } else if (op.operation === 'SET_PROJECT_LINK_FIELDS' && p.fields && typeof p.fields.role === 'string') {
                 out = out.map(row => (row.link_id === op.entity_id ? Object.assign({}, row, { role: p.fields.role }) : row));
@@ -356,6 +402,18 @@
                 out = out.map(row => (row.project_id !== op.entity_id ? row : Object.assign({}, row,
                     typeof p.fields.title === 'string' ? { project_title: p.fields.title } : {},
                     typeof p.fields.state === 'string' ? { project_state: p.fields.state } : {})));
+            } else if (op.operation === 'MOVE_PROJECT_LINK' && target.type === 'passage') {
+                if (p.passage_id !== target.id) {
+                    out = out.filter(row => row.link_id !== op.entity_id);
+                    return;
+                }
+                if (out.some(row => row.link_id === op.entity_id)) return;
+                const known = titles && titles.get(p.project_id);
+                const link = known && (known.links || []).find(held => held.id === op.entity_id);
+                const row = link ? referenceOf(link, known, op.entity_id, p.project_id) : movedReference(op);
+                if (row && !removed.has(row.link_id) && !removed.has(row.project_id) && !removed.has(row.question_id)) {
+                    out.push(row);
+                }
             } else if (op.operation === 'CREATE_PROJECT_LINK' && p.target && p.target.type === target.type &&
                 p.target.id === target.id && !out.some(row => row.link_id === keptLinkId(op, {}))) {
                 const known = titles && titles.get(p.project_id);
@@ -378,7 +436,8 @@
 
     /* The operations that change what a record page lists under "In Research Projects". */
     const REFERENCE_CHANGES = Object.freeze(['SET_PROJECT_FIELDS', 'DELETE_PROJECT', 'SET_PROJECT_QUESTION_FIELDS',
-        'DELETE_PROJECT_QUESTION', 'CREATE_PROJECT_LINK', 'SET_PROJECT_LINK_FIELDS', 'DELETE_PROJECT_LINK']);
+        'DELETE_PROJECT_QUESTION', 'CREATE_PROJECT_LINK', 'SET_PROJECT_LINK_FIELDS', 'DELETE_PROJECT_LINK',
+        'MOVE_PROJECT_LINK']);
 
     /* Operations that remove a record a Project link names: the server cascades or moves the links. */
     const LINK_TARGET_REMOVALS = Object.freeze(['DELETE_WORK', 'DELETE_PERSON', 'DELETE_CONCEPT', 'DELETE_POSITION',
@@ -423,7 +482,8 @@
 
     /* The operations that change a Project node or a Project edge of the Research Graph. */
     const GRAPH_CHANGES = Object.freeze(['CREATE_PROJECT', 'SET_PROJECT_FIELDS', 'DELETE_PROJECT',
-        'DELETE_PROJECT_QUESTION', 'CREATE_PROJECT_LINK', 'SET_PROJECT_LINK_FIELDS', 'DELETE_PROJECT_LINK']);
+        'DELETE_PROJECT_QUESTION', 'CREATE_PROJECT_LINK', 'SET_PROJECT_LINK_FIELDS', 'DELETE_PROJECT_LINK',
+        'MOVE_PROJECT_LINK']);
 
     function isRevision(value) {
         return Number.isSafeInteger(value) && value >= 0;
@@ -506,6 +566,10 @@
                 return record ? unproven() : keep;
             case 'DELETE_PROJECT_LINK':
                 return record ? write() : keep;
+            case 'MOVE_PROJECT_LINK':
+                if (!record || isNewer(record, answer)) return keep;
+                /* The answer names no field of the Passage the link now shows. */
+                return record.target && record.target.id !== (op.payload || {}).passage_id ? unproven() : keep;
             case 'CREATE_PROJECT_QUESTION':
                 if (record) return keep;
                 break;
@@ -639,6 +703,10 @@
     async function reconcile(data, op) {
         if (projectIdOf(op) === null) return true;
         await noteAbsence(data, op);
+        if ((op.operation === 'MOVE_PROJECT_LINK' || op.operation === 'SET_PROJECT_LINK_FIELDS') &&
+            data.code === 'ACKNOWLEDGED') {
+            await sync().store.settleLinkEditBase(op.op_id, data.changed === true);
+        }
         return await adoptStoredLink(data, op) && root.prksOfflineReconcileProjectOperation(data, op);
     }
 
@@ -673,6 +741,8 @@
     /* A record the server refused to create cannot take what waits for it. */
     const createHandler = Object.freeze({ isResult, terminal, reconcile, failDependentsOnConflict: true });
     const handler = Object.freeze({ isResult, terminal, reconcile });
+    /* An edit queued after a refused move would change the link on the Passage it still names. */
+    const moveHandler = Object.freeze({ isResult, terminal, reconcile, failDependentsOnConflict: true });
 
     /* ---- reads ---- */
 
@@ -710,6 +780,7 @@
         prksReconcileProjectOperation: reconcile,
         prksProjectCreateSyncHandler: createHandler,
         prksProjectSyncHandler: handler,
+        prksProjectMoveSyncHandler: moveHandler,
     };
     Object.assign(root, api);
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

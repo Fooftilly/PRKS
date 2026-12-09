@@ -9,7 +9,10 @@ import { projectEditing } from './editing'
 import type { ProjectIntents } from './intents'
 import {
   ProjectCatalogUnavailable,
+  ProjectUnavailable,
   countLinkingProjects,
+  moveLinksToCorrection,
+  passageLinks,
   projectRecords,
   projectWrite,
   readProjectTitle,
@@ -18,7 +21,7 @@ import {
 } from './records'
 import { NOW, detail, fakeServer, flush, host, owner, type Reply } from './test-support/page'
 import { fakeQueue, installProjectState, type QueuedOperation } from './test-support/queue'
-import type { ProjectDetail } from '../../api/projects'
+import type { ProjectDetail, ProjectReference } from '../../api/projects'
 import { presentProjectDetail, presentProjectsIndex, registerProjectsBridge } from './session'
 
 installProjectState()
@@ -574,6 +577,119 @@ describe('Research Projects session', () => {
     await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBeNull()
   })
 
+  it('queues a move of each chosen link and lists the links of both Passages with the moves this device still sends', async () => {
+    const queue = fakeQueue()
+    const reference = (projectId: string): ProjectReference => ({
+      link_id: `RL-${projectId}`, role: 'related', question_id: null, question_statement: null,
+      question_kind: null, project_id: projectId, project_title: projectId, project_state: 'active',
+    })
+    const read: Record<string, unknown[]> = { 'passage:PS-1': [reference('RP-1'), reference('RP-2')], 'passage:PS-2': [] }
+    window.prksOfflineReadEntity = vi.fn(async (_kind: string, id: string) => ({ value: read[id], source: 'server' as const }))
+    const client = prksQueryClient()
+    client.setQueryData(prksQueryKeys.projects.detail('RP-1'), {
+      ...detail(), id: 'RP-1', title: 'RP-1',
+      links: [{ ...detail().links[0], id: 'RL-RP-1', question_id: null, target: { type: 'passage', id: 'PS-1' } }],
+    })
+    await moveLinksToCorrection([reference('RP-1')], 'PS-2', { label: 'Right', kind: null })
+    expect(queue.last('MOVE_PROJECT_LINK')).toMatchObject({
+      entity_id: 'RL-RP-1', payload: { project_id: 'RP-1', passage_id: 'PS-2' },
+      local_context: { label: 'Right', reference: { role: 'related', question_id: null, project_title: 'RP-1', project_state: 'active' } },
+    })
+    await expect(passageLinks('PS-1')).resolves.toEqual([reference('RP-2')])
+    expect((await passageLinks('PS-2')).map((row) => [row.link_id, row.project_id])).toEqual([['RL-RP-1', 'RP-1']])
+    // A move in a Project this device has not read counts too.
+    await moveLinksToCorrection([reference('RP-9')], 'PS-2', { label: 'Right', kind: null })
+    await expect(countLinkingProjects('passage', 'PS-2')).resolves.toBe(2)
+    expect((await passageLinks('PS-2')).map((row) => [row.link_id, row.project_title]))
+      .toEqual([['RL-RP-1', 'RP-1'], ['RL-RP-9', 'RP-9']])
+  })
+
+  it('lists the waiting links of a capture that was never read, and refuses an unread Passage the server holds', async () => {
+    fakeQueue()
+    window.prksOfflineReadEntity = vi.fn(async () => ({ value: null, source: 'unavailable' as const }))
+    const reference: ProjectReference = {
+      link_id: 'RL-1', role: 'supports', question_id: 'RQ-1', question_statement: 'Said?', question_kind: 'question',
+      project_id: 'RP-1', project_title: 'Unread', project_state: 'active',
+    }
+    await moveLinksToCorrection([reference], 'PS-NEW', { label: 'New', kind: null })
+    expect((await passageLinks('PS-NEW', true)).map((row) => [row.link_id, row.role, row.question_statement]))
+      .toEqual([['RL-1', 'supports', 'Said?']])
+    await expect(passageLinks('PS-NEW')).rejects.toBeInstanceOf(ProjectUnavailable)
+  })
+
+  it('queues the moves of one choice in one store write', async () => {
+    const queue = fakeQueue()
+    const write = vi.spyOn(queue.store, 'moveProjectLinks')
+    const reference = (projectId: string): ProjectReference => ({
+      link_id: `RL-${projectId}`, role: 'related', question_id: null, question_statement: null,
+      question_kind: null, project_id: projectId, project_title: projectId, project_state: 'active',
+    })
+    await moveLinksToCorrection([reference('RP-1'), reference('RP-2')], 'PS-2', { label: 'Right', kind: null })
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(write.mock.calls[0][0].map((move) => [move.project_id, move.link_id, move.passage_id]))
+      .toEqual([['RP-1', 'RL-RP-1', 'PS-2'], ['RP-2', 'RL-RP-2', 'PS-2']])
+  })
+
+  it('offers no links to move when the waiting changes cannot be read', async () => {
+    const queue = fakeQueue()
+    const reference: ProjectReference = {
+      link_id: 'RL-1', role: 'related', question_id: null, question_statement: null, question_kind: null,
+      project_id: 'RP-1', project_title: 'RP-1', project_state: 'active',
+    }
+    await queue.store.deleteProjectRecord('link', 'RP-1', 'RL-1', 'quote')
+    window.prksOfflineReadEntity = vi.fn(async () => ({ value: [reference], source: 'server' as const }))
+    await expect(passageLinks('PS-1')).resolves.toEqual([])
+    const read = window.prksProjectOperations
+    window.prksProjectOperations = () => Promise.reject(new Error('storage'))
+    onTestFinished(() => {
+      window.prksProjectOperations = read
+    })
+    window.prksOfflineReadEntity = vi.fn(async () => ({ value: null, source: 'unavailable' as const }))
+    await expect(passageLinks('PS-NEW', true)).rejects.toBeInstanceOf(ProjectUnavailable)
+    window.prksOfflineReadEntity = vi.fn(async () => ({ value: [reference], source: 'server' as const }))
+    await expect(passageLinks('PS-1')).rejects.toBeInstanceOf(ProjectUnavailable)
+  })
+
+  it('counts a link that a waiting move takes to another Passage: the server holds it here until the move is answered', async () => {
+    const queue = fakeQueue()
+    const reference: ProjectReference = {
+      link_id: 'RL-1', role: 'related', question_id: null, question_statement: null, question_kind: null,
+      project_id: 'RP-1', project_title: 'RP-1', project_state: 'active',
+    }
+    window.prksOfflineReadEntity = vi.fn(async () => ({ value: [reference], source: 'server' as const }))
+    await moveLinksToCorrection([reference], 'PS-2', { label: 'Right', kind: null })
+    const waiting = await queue.store.createProjectLink('RP-2', { target: { type: 'passage', id: 'PS-1' } }, { label: 'quote' })
+    await moveLinksToCorrection([{ ...reference, link_id: (waiting as QueuedOperation).entity_id, project_id: 'RP-2' }],
+      'PS-2', { label: 'Right', kind: null })
+    await expect(passageLinks('PS-1')).resolves.toEqual([])
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(2)
+  })
+
+  it('reads the links again when a move is answered while they are read', async () => {
+    const reference: ProjectReference = {
+      link_id: 'RL-1', role: 'related', question_id: null, question_statement: null, question_kind: null,
+      project_id: 'RP-1', project_title: 'RP-1', project_state: 'active',
+    }
+    const held = (before: boolean) => (id: string) => ((id === 'passage:PS-1') === before ? [reference] : [])
+    for (const [passageId, listed] of [['PS-1', []], ['PS-2', ['RL-1']]] as const) {
+      resetPrksQueryClientForTests()
+      const queue = fakeQueue()
+      window.prksOfflineReadEntity = vi.fn(async (_kind: string, id: string) => ({ value: held(true)(id), source: 'server' as const }))
+      await moveLinksToCorrection([reference], 'PS-2', { label: 'Right', kind: null })
+      const move = queue.last('MOVE_PROJECT_LINK') as QueuedOperation
+      let answer: (value: unknown) => void = () => undefined
+      window.prksOfflineReadEntity = vi.fn(
+        () => new Promise<{ value: unknown; source: 'server' }>((resolve) => (answer = resolve as (value: unknown) => void)),
+      )
+      const links = passageLinks(passageId)
+      await flush()
+      queue.acknowledge(move)
+      window.prksOfflineReadEntity = vi.fn(async (_kind: string, id: string) => ({ value: held(false)(id), source: 'server' as const }))
+      answer({ value: held(true)(`passage:${passageId}`), source: 'server' })
+      expect((await links).map((row) => row.link_id)).toEqual(listed)
+    }
+  })
+
   it('does not know the count when a link is acknowledged while the references are read', async () => {
     const reference = { link_id: 'RL-1', role: 'related', question_id: null, question_statement: null,
       question_kind: null, project_id: 'RP-3', project_title: 'RP-3', project_state: 'active' }
@@ -625,6 +741,20 @@ describe('Research Projects session', () => {
     await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(0)
     await link('RP-7')
     await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(1)
+    const moving = await link('RP-8')
+    await queue.store.moveProjectLinks([{ project_id: 'RP-8', link_id: moving.entity_id, passage_id: 'PS-2', context: { label: 'Right', passage: {} } }])
+    // Until the move is answered, the link may stay on this Passage.
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(2)
+  })
+
+  it('counts a moved link for each Passage its waiting moves name', async () => {
+    const queue = fakeQueue()
+    window.prksOfflineReadEntity = vi.fn(async () => ({ value: [], source: 'server' as const }))
+    await queue.store.moveProjectLinks([{ project_id: 'RP-9', link_id: 'RL-9', passage_id: 'PS-B', context: { label: 'Right', passage: {} } }])
+    await queue.store.moveProjectLinks([{ project_id: 'RP-9', link_id: 'RL-9', passage_id: 'PS-C', context: { label: 'Right', passage: {} } }])
+    await expect(countLinkingProjects('passage', 'PS-B')).resolves.toBe(1)
+    await expect(countLinkingProjects('passage', 'PS-C')).resolves.toBe(1)
+    await expect(countLinkingProjects('passage', 'PS-D')).resolves.toBe(0)
   })
 
   it('does not count a waiting link under a question whose parent is being deleted', async () => {

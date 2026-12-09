@@ -43,6 +43,8 @@ PROJECT_ROLE = ("invalid_role", "A link of the Research Project itself is always
 LOCATOR_NOT_WORK = ("invalid_locator", "Only a link to a Work has a locator.", 400)
 SELF_LINK = ("invalid_target", "A question cannot link to itself.", 400)
 DUPLICATE = ("duplicate_link", "This Research Project already has that link.", 409)
+NOT_PASSAGE = ("invalid_target", "Only a link to a Passage moves to a correction.", 400)
+NOT_A_CORRECTION = ("not_a_correction", "A link moves only to a Passage that corrects its Passage.", 400)
 CHANGED_ELSEWHERE = ("revision_conflict",
                      "This link changed in another tab, on another device or by a merge after you started editing.",
                      409)
@@ -146,6 +148,14 @@ WHERE library_id = %(library_id)s AND project_id = %(project_id)s
 _UPDATE_SQL: LiteralString = """
 UPDATE prks.research_project_links
 SET role = %(role)s, locator = %(locator)s, note = %(note)s, revision = revision + 1, updated_at = now()
+WHERE library_id = %(library_id)s AND project_id = %(project_id)s AND id = %(link_id)s
+"""
+_CORRECTS_SQL: LiteralString = """
+SELECT corrects_passage_id FROM prks.passages WHERE library_id = %(library_id)s AND id = %(target_id)s
+FOR KEY SHARE
+"""
+_MOVE_SQL: LiteralString = """
+UPDATE prks.research_project_links SET passage_id = %(passage_id)s, revision = revision + 1, updated_at = now()
 WHERE library_id = %(library_id)s AND project_id = %(project_id)s AND id = %(link_id)s
 """
 _DELETE_SQL: LiteralString = """
@@ -308,6 +318,32 @@ def write(scope: LibraryScope, project_id: str, current: dict[str, Any], changes
         if twin is not None:
             raise projects.refuse(DUPLICATE)
     scope.execute(_UPDATE_SQL, {"project_id": project_id, "link_id": current["id"], **after})
+    return True
+
+
+def move_to_correction(scope: LibraryScope, project_id: str, current: dict[str, Any], passage_id: str) -> bool:
+    """Point the Passage link held as ``current`` at ``passage_id``, a Passage that corrects its Passage.
+
+    True when it changed. The role, the question and the note stay. The
+    caller holds the Project.
+    """
+    if current["passage_id"] is None:
+        raise projects.refuse(NOT_PASSAGE)
+    if current["passage_id"] == passage_id:
+        return False
+    found = scope.execute(_CORRECTS_SQL, {"target_id": passage_id}).fetchone() if projects.usable(
+        passage_id) else None
+    if found is None:
+        raise projects.refuse(TARGET_NOT_FOUND)
+    if found["corrects_passage_id"] != current["passage_id"]:
+        raise projects.refuse(NOT_A_CORRECTION)
+    twin = scope.execute(_FIND_SQL, {
+        "project_id": project_id, "question_id": current["question_id"], "role": current["role"],
+        "locator": current["locator"],
+        **{column: None for column in rules.TARGET_COLUMNS.values()}, "passage_id": passage_id}).fetchone()
+    if twin is not None:
+        raise projects.refuse(DUPLICATE)
+    scope.execute(_MOVE_SQL, {"project_id": project_id, "link_id": current["id"], "passage_id": passage_id})
     return True
 
 

@@ -123,6 +123,76 @@ class PassageEvidenceTests(PassageTestCase):
                          [(f"project:{pid}", f"work:{work_id}", ["contrary", "related", "supports"], 3)])
         self.assertEqual(sorted(n["id"] for n in layer["nodes"]), [f"project:{pid}", f"work:{work_id}"])
 
+    def move_op(self, project_id: str, link_id: str, passage_id: str, **changes: Any) -> dict[str, Any]:
+        return self.envelope("MOVE_PROJECT_LINK", link_id, {"project_id": project_id, "passage_id": passage_id},
+                             None, entity_type="project-link", **changes)
+
+    def test_a_link_moves_to_the_passage_that_corrects_its_passage(self) -> None:
+        _work_id, asset_id = self.book()
+        wrong = self.captured(asset_id, title="Wrong")
+        right = self.captured(asset_id, 4, title="Right", corrects_passage_id=wrong["id"])
+        pid = self.project()
+        qid = self.question(pid)
+        link = self.link(pid, wrong["id"], question_id=qid, role="contrary", note="My reading.")["links"][0]
+        kept = next(row for row in self.link(pid, wrong["id"])["links"] if row["id"] != link["id"])
+
+        status, answer = self.send(self.move_op(pid, link["id"], right["id"]))
+        self.assertEqual((status, answer), (200, {"link_id": link["id"], "project_id": pid, "code": "ACKNOWLEDGED",
+                                                  "changed": True, "server_revision": 1}))
+        links = {row["id"]: row for row in self.ok("GET", f"/api/projects/{pid}")["links"]}
+        moved = links[link["id"]]
+        self.assertEqual((moved["question_id"], moved["role"], moved["note"], moved["revision"]),
+                         (qid, "contrary", "My reading.", 1))
+        self.assertEqual((moved["target"]["id"], moved["target"]["label"]), (right["id"], "Right"))
+        self.assertEqual(links[kept["id"]]["target"]["id"], wrong["id"], "only the chosen link moves")
+
+        status, again = self.send(self.move_op(pid, link["id"], right["id"]))
+        self.assertEqual((status, again["code"], again["changed"]), (200, "ACKNOWLEDGED", False))
+        refs = self.ok("GET", f"/api/projects/references?type=passage&id={right['id']}")
+        self.assertEqual([r["link_id"] for r in refs], [link["id"]])
+
+    def test_a_link_moves_only_to_a_correction_of_its_passage(self) -> None:
+        work_id, asset_id = self.book()
+        wrong = self.captured(asset_id, title="Wrong")
+        right = self.captured(asset_id, 4, corrects_passage_id=wrong["id"])
+        other = self.captured(asset_id, 5)
+        pid = self.project()
+        link = self.link(pid, wrong["id"])["links"][0]
+        work_link = self.ok("POST", f"/api/projects/{pid}/links", {"target": {"type": "work", "id": work_id}},
+                            201)["links"]
+        work_link_id = next(row["id"] for row in work_link if row["target"]["type"] == "work")
+        refusals = [
+            (self.move_op(pid, link["id"], other["id"]), 400, "NOT_A_CORRECTION"),
+            (self.move_op(pid, work_link_id, right["id"]), 400, "INVALID_TARGET"),
+            (self.move_op(pid, link["id"], "PS-" + "0" * 32), 404, "TARGET_NOT_FOUND"),
+            (self.move_op(pid, "RL-" + "0" * 32, right["id"]), 404, "ENTITY_NOT_FOUND"),
+        ]
+        for data, status, code in refusals:
+            with self.subTest(code=code):
+                got, result = self.send(data)
+                self.assertEqual((got, result["code"]), (status, code), result)
+        # The correction already has that link: the move would make a second one.
+        self.link(pid, right["id"])
+        got, result = self.send(self.move_op(pid, link["id"], right["id"]))
+        self.assertEqual((got, result["code"]), (409, "DUPLICATE_LINK"), result)
+        self.assertEqual(self.ok("GET", f"/api/projects/{pid}")["links"][0]["revision"], 0)
+
+    def test_what_a_move_envelope_may_not_hold(self) -> None:
+        pid, link_id, passage_id = "RP-" + "1" * 32, "RL-" + "2" * 32, "PS-" + "3" * 32
+        invalid = [
+            self.move_op(pid, link_id, "W-1"),
+            self.move_op("RP-1", link_id, passage_id),
+            self.move_op(pid, "PS-" + "4" * 32, passage_id),
+            dict(self.move_op(pid, link_id, passage_id), payload={"project_id": pid}),
+            dict(self.move_op(pid, link_id, passage_id), payload={"project_id": pid, "passage_id": passage_id,
+                                                                    "role": "supports"}),
+        ]
+        for data in invalid:
+            with self.subTest(payload=data["payload"], entity=data["entity_id"]):
+                self.assertEqual(self.send(data), (400, {"code": "INVALID_ENVELOPE"}))
+        self.assertEqual(self.send(dict(self.move_op(pid, link_id, passage_id), base_revision=0)),
+                         (400, {"code": "INVALID_BASE_REVISION"}))
+
     def test_another_library_reads_no_passage_evidence(self) -> None:
         work_id, asset_id = self.book()
         passage = self.captured(asset_id)

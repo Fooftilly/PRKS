@@ -56,6 +56,10 @@ export interface ProjectStore {
     link: Record<string, unknown>,
     context: Record<string, unknown>,
   ): Promise<ProjectOperation>
+  /** The server moves a link only to a Passage that corrects the link's Passage. All are queued, or none. */
+  moveProjectLinks(
+    moves: readonly { project_id: string; link_id: string; passage_id: string; context: Record<string, unknown> }[],
+  ): Promise<ProjectOperation[]>
   /** A capture and a Project-level link to it: both are queued, or neither. */
   createPassageWithProjectLink(
     capture: object,
@@ -530,6 +534,54 @@ export async function readProjectReferences(
   return rows ?? []
 }
 
+/** The links to a Passage as this device shows them: the read answer with the pending changes applied. */
+export async function passageLinks(passageId: string, unsent = false): Promise<ProjectReference[]> {
+  watchProjects()
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    // An unread queue would offer links already moved or deleted, or none at all.
+    if (!(await readQueueNow())) throw new ProjectUnavailable()
+    // A change that settles during the read can be in neither the answer nor the queue read after it.
+    const turn = referenceTurn
+    const before = waitingIds(operations.value)
+    let rows: ProjectReference[]
+    try {
+      rows = await readProjectReferences('passage', passageId)
+    } catch (error) {
+      // A capture the server has not stored has no link but those this device sends.
+      if (!unsent || !(error instanceof ProjectUnavailable)) throw error
+      rows = []
+    }
+    if (!(await readQueueNow())) throw new ProjectUnavailable()
+    const after = waitingIds(operations.value)
+    if (turn === referenceTurn && [...before].every((id) => after.has(id))) {
+      return effectiveProjectReferences(rows, 'passage', passageId, operations.value)
+    }
+  }
+  throw new ProjectUnavailable()
+}
+
+/**
+ * Queue the move of each chosen link to `passageId`, a Passage that corrects
+ * the Passage the links name. Each move keeps the reference it moves, so the
+ * correction lists it without a read of its Project.
+ */
+export async function moveLinksToCorrection(
+  links: readonly ProjectReference[],
+  passageId: string,
+  context: Record<string, unknown>,
+): Promise<void> {
+  await projectWrite((store) => store.moveProjectLinks(links.map((link) => ({
+    project_id: link.project_id, link_id: link.link_id, passage_id: passageId,
+    context: {
+      ...context,
+      reference: {
+        role: link.role, question_id: link.question_id, question_statement: link.question_statement,
+        question_kind: link.question_kind, project_title: link.project_title, project_state: link.project_state,
+      },
+    },
+  }))))
+}
+
 const REMOVALS = new Set(['DELETE_PROJECT', 'DELETE_PROJECT_QUESTION', 'DELETE_PROJECT_LINK'])
 
 const isWaiting = (op: ProjectOperation): boolean => op.status !== 'conflict' && op.status !== 'acknowledged'
@@ -567,7 +619,10 @@ export async function countLinkingProjects(targetType: LinkTargetType, targetId:
   const after = waitingIds(pending)
   if (turn !== referenceTurn || [...before].some((id) => !after.has(id))) return null
   const queryClient = prksQueryClient()
-  const waiting = pending.filter(isWaiting)
+  // The server holds a link here until its move away is answered, and a refused move leaves it here.
+  const counting = pending.filter((op) => !(op.operation === 'MOVE_PROJECT_LINK' && isWaiting(op) &&
+    (targetType !== 'passage' || (op.payload as { passage_id?: unknown } | null)?.passage_id !== targetId)))
+  const waiting = counting.filter(isWaiting)
   const removed = new Set(waiting.filter((op) => REMOVALS.has(op.operation)).map((op) => op.entity_id))
   const deletingQuestions = new Set(waiting.filter((op) => op.operation === 'DELETE_PROJECT_QUESTION')
     .map((op) => (op.payload as { project_id?: unknown } | null)?.project_id))
@@ -582,20 +637,27 @@ export async function countLinkingProjects(targetType: LinkTargetType, targetId:
     if (questionId == null || !deletingQuestions.has(projectId) || heldDetail(projectId)) counted.add(projectId)
     else unsure.add(projectId)
   }
-  for (const row of effectiveProjectReferences(rows ?? [], targetType, targetId, pending, queryClient)) {
+  for (const row of effectiveProjectReferences(rows ?? [], targetType, targetId, counting, queryClient)) {
     note(row.project_id, row.question_id)
   }
   // A waiting link to a Project this device has not read is not a reference yet, but it goes too.
   for (const op of waiting) {
-    const payload = op.payload as { project_id?: unknown; question_id?: unknown; target?: { type?: unknown; id?: unknown } } | null
-    if (op.operation !== 'CREATE_PROJECT_LINK' || payload?.target?.type !== targetType ||
-        payload.target.id !== targetId || typeof payload.project_id !== 'string') continue
+    const payload = op.payload as {
+      project_id?: unknown; question_id?: unknown; passage_id?: unknown; target?: { type?: unknown; id?: unknown }
+    } | null
+    if (typeof payload?.project_id !== 'string') continue
     const projectId = payload.project_id
+    const kept = (op as { stored_link_id?: unknown }).stored_link_id
+    let questionId = payload.question_id
+    if (op.operation === 'CREATE_PROJECT_LINK') {
+      if (payload.target?.type !== targetType || payload.target.id !== targetId) continue
+    } else if (op.operation === 'MOVE_PROJECT_LINK') {
+      questionId = (op.local_context?.reference as { question_id?: unknown } | undefined)?.question_id
+    } else continue
     // A held detail is counted from its effective references.
     if (heldDetail(projectId)) continue
-    const kept = (op as { stored_link_id?: unknown }).stored_link_id
-    if ([projectId, payload.question_id, op.entity_id, kept].some((id) => typeof id === 'string' && removed.has(id))) continue
-    note(projectId, payload.question_id)
+    if ([projectId, questionId, op.entity_id, kept].some((id) => typeof id === 'string' && removed.has(id))) continue
+    note(projectId, questionId)
   }
   return [...unsure].some((projectId) => !counted.has(projectId)) ? null : counted.size
 }

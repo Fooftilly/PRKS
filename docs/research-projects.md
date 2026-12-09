@@ -85,6 +85,14 @@ waits for the capture, so both work without a connection. Without a
 choice nothing is saved. When the Projects cannot be read and the device
 knows none, the reader says so and keeps the selection.
 
+A link moves from a Passage to a Passage that corrects it
+(`MOVE_PROJECT_LINK`, chosen in the Work panel). It keeps its id, role,
+question, locator and note. The server refuses any other Passage
+(`not_a_correction`) and a move onto a link the Project already holds
+(`duplicate_link`). A refused move fails the link edits queued after it. The
+delete confirmation of a Passage counts a link that a waiting move takes
+away: the link stays on the Passage until the server answers the move.
+
 - A link without `question_id` is a Project-level association. Its role is
   always `related`.
 - A question's link has a role: `related`, `supports` (supporting evidence),
