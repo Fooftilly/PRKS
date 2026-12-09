@@ -129,7 +129,8 @@ class PdfViewerPassageTests(unittest.TestCase):
         saved = region.index("prksSavePdfPassage(")
         self.assertLess(picked, typed)
         self.assertLess(typed, saved)
-        self.assertEqual(region.count("prksPdfRuntimeShowing(tabId, generation, workId, assetId || '') !== runtime"), 2)
+        self.assertEqual(region.count("prksPdfRuntimeShowing(tabId, generation, workId, assetId || '') !== runtime"), 1)
+        self.assertLess(typed, region.index("if (!shown()) return 'unavailable';"))
         self.assertIn("'transcription'", region)
         self.assertNotIn("prksRequest(", region)
 

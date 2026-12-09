@@ -657,6 +657,7 @@ export async function createPrksPdfViewer(
         /* engine load reports wasm failures */
     }
     const controller = new ViewerController();
+    controller.host = host;
     const root = createRoot(host);
     // `currentMode` is the one piece of live-mutable viewer state. Re-rendering
     // the same `<ViewerTree>` element type with a new `mode` prop is an

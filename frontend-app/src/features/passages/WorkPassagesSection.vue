@@ -7,6 +7,7 @@ import { useConnected } from '../projects/connected'
 import { currentReference, excerpt, pageReference, passageName, refusalMessage, titleTooLong, type PassageRow } from './model'
 import {
   type TitleDraft,
+  cancelRegion,
   captureRegion,
   correctionOf,
   deletePassage,
@@ -378,7 +379,17 @@ async function remove(row: PassageRow): Promise<void> {
         {{ t('passages.region.action') }}
       </PrksButton>
     </div>
-    <PrksInlineMessage v-if="picking" status>{{ t('passages.region.picking') }}</PrksInlineMessage>
+    <div v-if="picking" class="prks-work-passages__actions">
+      <PrksInlineMessage status>{{ t('passages.region.picking') }}</PrksInlineMessage>
+      <PrksButton
+        variant="ghost"
+        size="sm"
+        data-prks-role="work-passage-region-cancel"
+        @click="cancelRegion(props.ownerTabId, props.ownerGeneration, props.workId, props.pdfAssetId)"
+      >
+        {{ t('common.action.cancel') }}
+      </PrksButton>
+    </div>
     <PrksInlineMessage v-if="regionFailure" tone="error" status>{{ regionFailure }}</PrksInlineMessage>
     <PrksInlineMessage v-if="unread" tone="warning">{{ t('passages.unread') }}</PrksInlineMessage>
     <ul v-if="refused.length" class="prks-work-passages" :aria-label="t('passages.refused.title')">

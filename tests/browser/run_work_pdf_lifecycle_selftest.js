@@ -1221,6 +1221,51 @@ async function scenarioATranscribedRegionKeepsTheCorrectionHeldWhenItStarted() {
     global.prksPromptTextDialog = savedPrompt;
 }
 
+async function scenarioParkingEndsTheRegionPickOfItsReader() {
+    resetWorld();
+    const pane = openTab('pick');
+    initPdfViewerForWork(pane.ctx, { id: 'work-pick', file_path: '/api/assets/AS-pick/content' });
+    flushLiveTimers();
+    await settle();
+    const viewer = pane.ctx.getResource('pdf').viewer;
+    let cancelled = 0;
+    viewer.cancelPassageRegion = function () { cancelled += 1; };
+    assert('warm park keeps the reader', prksWarmParkTabContext('pick', hostBox()) === true);
+    assertEq('a parked reader waits for no region', cancelled, 1);
+}
+
+async function scenarioARefusedTranscriptionKeepsItsTextForTheRetry() {
+    const savedTabs = global.prksGetTabContext;
+    const savedPrompt = global.prksPromptTextDialog;
+    let refuse = true;
+    const captures = [];
+    const h = annotationQuoteHarness({
+        create: function (capture) {
+            captures.push(capture);
+            return refuse ? Promise.reject({ prksLocalStoreCode: 'invalid_envelope' }) : Promise.resolve();
+        },
+    });
+    h.pdf.viewerFilePath = '/api/assets/AS-q/content';
+    h.pdf.viewer.pickPassageRegion = function () { return Promise.resolve({ pageIndex: 0, rect: [1, 2, 3, 4] }); };
+    global.prksGetTabContext = function () { return h.owner; };
+    const prompts = [];
+    global.prksPromptTextDialog = function (options) {
+        prompts.push(options);
+        if (prompts.length === 2) refuse = false;
+        return Promise.resolve(prompts.length === 1 ? 'typed words' : options.defaultValue + ' again');
+    };
+    const outcome = await answered(window.prksBeginPdfPassageRegion('tab-q', 1, 'work-q', 'AS-q'));
+    assertEq('a transcription saved on the retry is saved', outcome, 'saved');
+    assertEq('the prompt opens again after a refusal', prompts.length, 2);
+    assertEq('the prompt keeps the typed text', (prompts[1] || {}).defaultValue, 'typed words');
+    assertEq('the prompt says why PRKS refused it', (prompts[1] || {}).message, 'passages.capture.refused');
+    assertEq('the refusal opens no alert over the prompt', h.alerts.length, 0);
+    assertEq('the retry saves the corrected text', captures.length, 2);
+    h.restore();
+    global.prksGetTabContext = savedTabs;
+    global.prksPromptTextDialog = savedPrompt;
+}
+
 async function scenarioAnOlderRefusedCaptureDoesNotTakeBackALaterCorrection() {
     const savedSync = window.prksSync;
     const savedTabs = global.prksGetTabContext;
@@ -1389,6 +1434,8 @@ async function main() {
     await scenarioASelectionKeepsTheCorrectionHeldWhenItStarted();
     await scenarioAnOlderRefusedCaptureDoesNotTakeBackALaterCorrection();
     await scenarioATranscribedRegionKeepsTheCorrectionHeldWhenItStarted();
+    await scenarioParkingEndsTheRegionPickOfItsReader();
+    await scenarioARefusedTranscriptionKeepsItsTextForTheRetry();
     console.log((failed ? 'FAILED ' : 'OK ') + passed + ' passed, ' + failed + ' failed');
     process.exit(failed ? 1 : 0);
 }

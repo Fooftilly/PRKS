@@ -431,6 +431,7 @@ interface PrksClassicGlobals {
   prksSetPdfPassageCorrection?: (tabId: string, generation: number, workId: string, assetId: string, passageId: string) => boolean
   prksPdfPassageCorrection?: (tabId: string, generation: number, workId: string) => string
   prksBeginPdfPassageRegion?: (tabId: string, generation: number, workId: string, assetId: string) => Promise<string>
+  prksCancelPdfPassageRegion?: (tabId: string, generation: number, workId: string, assetId: string) => boolean
   /** Published by `project-state.js`: Research Project overlays over the durable queue. */
   PRKS_PROJECT_INDEX_KIND?: string
   PRKS_PROJECT_INDEX_ID?: string

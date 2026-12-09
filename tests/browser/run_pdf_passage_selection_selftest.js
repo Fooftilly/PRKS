@@ -9,7 +9,7 @@ const modulePath = path.join(rootDir, 'tools/pdf-viewer/src/passage-selection.ts
 const controllerPath = path.join(rootDir, 'tools/pdf-viewer/src/controller.ts');
 
 const runner = `
-import { markerBoxes, oneCaptureAtATime, passageSelection, regionRect, sameSelection, textSlicesUnder } from ${JSON.stringify(modulePath)};
+import { markerBoxes, oneCaptureAtATime, passageSelection, regionDrag, regionRect, sameSelection, textSlicesUnder } from ${JSON.stringify(modulePath)};
 import { ViewerController } from ${JSON.stringify(controllerPath)};
 const rows = [];
 const check = (name, got, want) => rows.push({ name, got, want });
@@ -78,6 +78,29 @@ check('a click or a sliver is no region',
     [regionRect({ x: 10, y: 10 }, { x: 12, y: 200 }, shown, page), regionRect({ x: 10, y: 10 }, { x: 10, y: 10 }, shown, page)],
     [null, null]);
 check('a page without a size gives no region', regionRect({ x: 0, y: 0 }, { x: 50, y: 50 }, shown, null), null);
+
+{
+    const drag = regionDrag();
+    check('a pointer starts a drag', drag.down(1, { x: 1, y: 2 }), true);
+    check('a second pointer during the drag starts nothing', drag.down(2, { x: 50, y: 60 }), false);
+    check('a move of another pointer draws nothing', drag.move(2, { x: 70, y: 80 }), null);
+    check('a move of the pointer draws from its start', drag.move(1, { x: 9, y: 9 }), { from: { x: 1, y: 2 }, to: { x: 9, y: 9 } });
+    check('another pointer lifted ends nothing', drag.up(2, { x: 70, y: 80 }), null);
+    check('another pointer cancelled ends nothing', drag.cancel(2), false);
+    check('the pointer lifted gives its corners', drag.up(1, { x: 20, y: 30 }), { from: { x: 1, y: 2 }, to: { x: 20, y: 30 } });
+    check('after the drag no move draws', drag.move(1, { x: 5, y: 5 }), null);
+    drag.down(2, { x: 3, y: 3 });
+    check('a cancel of the pointer ends its drag', drag.cancel(2), true);
+    check('after a cancel the pointer gives no corners', drag.up(2, { x: 9, y: 9 }), null);
+}
+
+{
+    const controller = new ViewerController();
+    const handle = controller.asHandle();
+    const pick = handle.pickPassageRegion();
+    handle.cancelPassageRegion();
+    check('the host can end a region pick with nothing', await Promise.race([pick, new Promise((done) => setTimeout(() => done('never'), 50))]), null);
+}
 
 const settled = (promise) => Promise.race([promise, new Promise((done) => setTimeout(() => done('never'), 50))]);
 {

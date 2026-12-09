@@ -197,6 +197,48 @@ class PassageViewerTests(unittest.TestCase):
         page.wait_for_function("sel => !document.querySelector(sel).innerText.includes('Drag a rectangle')", arg=_CARD)
         self.assertEqual(page.evaluate("(" + _WAITING + ")()"), 0)
 
+    def test_a_region_pick_ends_from_the_card_and_leaves_escape_elsewhere_alone(self):
+        _server, page, _context = self.start()
+        page.locator('[data-prks-role="work-passage-region"]').click()
+        cover = page.locator('[data-prks-role="pdf-passage-region"]').first
+        cover.wait_for()
+        self.assertTrue(page.evaluate(
+            "() => !!document.activeElement.closest('[data-prks-role=\"pdf-viewer\"]')"),
+            "the pick takes the focus into the reader")
+        page.evaluate("() => document.activeElement.blur()")
+        page.keyboard.press("Escape")
+        self.assertGreater(page.locator('[data-prks-role="pdf-passage-region"]').count(), 0,
+                           "Escape outside the reader leaves the pick")
+        page.locator('[data-prks-role="work-passage-region-cancel"]').click()
+        cover.wait_for(state="detached")
+        page.wait_for_function("sel => !document.querySelector(sel).innerText.includes('Drag a rectangle')", arg=_CARD)
+        self.assertEqual(page.evaluate("(" + _WAITING + ")()"), 0)
+
+    def test_a_region_drag_starts_over_the_selection_menu(self):
+        _server, page, _context = self.start()
+        page.locator('[data-prks-role="pdf-viewer"] .prks-pdf-toolbar [aria-label="Pointer"]').click()
+        geo = _pdf_selection_geometry(page)
+        page.mouse.move(geo["sx"], geo["sy"])
+        page.mouse.down()
+        page.mouse.move(geo["ex"], geo["ey"], steps=12)
+        page.mouse.up()
+        menu = page.locator(".prks-pdf-selection-popup")
+        menu.wait_for(state="visible", timeout=8000)
+
+        page.locator('[data-prks-role="work-passage-region"]').click()
+        page.locator('[data-prks-role="pdf-passage-region"]').first.wait_for()
+        menu.wait_for(state="visible")
+        box = menu.bounding_box()
+        self.assertTrue(page.evaluate(
+            "([x, y]) => !!document.elementFromPoint(x, y).closest('[data-prks-role=\"pdf-passage-region\"]')",
+            [box["x"] + box["width"] / 2, box["y"] + box["height"] / 2]),
+            "the picker takes the pointer over the selection menu")
+        page.mouse.move(box["x"] + 2, box["y"] + 2)
+        page.mouse.down()
+        page.mouse.move(box["x"] + box["width"] - 2, box["y"] + box["height"] + 30, steps=6)
+        page.mouse.up()
+        page.locator("textarea.prks-modal-prompt__input").wait_for()
+
     def test_a_capture_is_refused_when_the_file_changed_after_the_reader_loaded_it(self):
         # Another upload lands between the reader's bytes and its read of the document:
         # the answer then describes bytes that the reader does not show.

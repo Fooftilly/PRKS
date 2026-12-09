@@ -204,15 +204,21 @@ The reader marks each Passage of the file it shows: a line under the captured
 rectangles, also for a capture that waits for the server. The marks take no
 pointer input, so selection and annotations work as before. The host gives
 them to the viewer (`setPassageMarkers`) from `prksWatchPassageMarkers`,
-which reads the Work's list once and again when the server answered a
-Passage operation or a file changed.
+which reads the Work's list once, then again when a file changed, the
+connection returned, or the server answered a capture or a deletion of this
+Work or this file. The read
+after an answer does not share an earlier request. A title answer moves no
+mark and reads nothing.
 
 **Transcribe a region** in the Passages card saves a part of a page that has
-no text layer. The reader lets the user drag one rectangle
-(`pickPassageRegion` of the viewer); Escape ends that. PRKS then asks for
-the text in a dialog and saves the capture with `capture_method`
-`transcription`, the typed text as the quote and the rectangle as the
-geometry. PRKS reads no text from the page for it.
+no text layer. The reader takes the focus and lets the user drag one
+rectangle with one pointer (`pickPassageRegion` of the viewer). Escape in the
+reader, Cancel in the card (`cancelPassageRegion`) or parking the pane ends
+that. PRKS then asks for the text in a dialog and saves the capture with
+`capture_method` `transcription`, the typed text as the quote and the
+rectangle as the geometry. PRKS reads no text from the page for it. When the
+device refuses the capture, the dialog opens again with the typed text and
+the reason.
 
 **Capture again** on a Passage of the file that the reader shows starts a
 correction, also when that file was replaced: the new capture is made on the

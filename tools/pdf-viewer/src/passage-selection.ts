@@ -147,6 +147,35 @@ export function regionRect(
     return [x0 * fx, y0 * fy, x1 * fx, y1 * fy];
 }
 
+type Point = { x: number; y: number };
+
+/** One region drag. Only the pointer that started it moves, ends or cancels it. */
+export function regionDrag() {
+    let drag: { id: number; from: Point } | null = null;
+    const own = (id: number) => drag !== null && drag.id === id;
+    return {
+        down(id: number, at: Point): boolean {
+            if (drag) return false;
+            drag = { id, from: at };
+            return true;
+        },
+        move(id: number, at: Point): { from: Point; to: Point } | null {
+            return own(id) && drag ? { from: drag.from, to: at } : null;
+        },
+        up(id: number, at: Point): { from: Point; to: Point } | null {
+            if (!own(id) || !drag) return null;
+            const from = drag.from;
+            drag = null;
+            return { from, to: at };
+        },
+        cancel(id: number): boolean {
+            if (!own(id)) return false;
+            drag = null;
+            return true;
+        },
+    };
+}
+
 type ReadText = (done: (text: unknown) => void, failed: () => void) => void;
 
 /** The host answers true once the capture waits in the durable queue. */

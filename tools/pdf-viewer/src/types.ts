@@ -142,6 +142,8 @@ export interface PrksPdfViewerHandle {
      * Escape, when another pick started, or when the viewer was destroyed.
      */
     pickPassageRegion(): Promise<PrksPassageRegion | null>;
+    /** Ends a waiting region pick with null. */
+    cancelPassageRegion(): void;
 }
 
 export interface PrksPdfSearchDriver {

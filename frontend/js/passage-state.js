@@ -198,7 +198,8 @@
     /**
      * Gives `show` the marks of the Work's Passages on one file, and again
      * when they change. The list is read from the server once, then only
-     * when the server answered a Passage operation or a file changed.
+     * when the server answered a Passage operation, a file changed or the
+     * connection returned.
      * `shown()` gives the document of the reader; call `repaint` on the
      * returned stop function when it changes.
      */
@@ -207,30 +208,40 @@
         let waiting = [];
         let run = 0;
         let owed = true;
+        let fresh = false;
         let stopped = false;
         const queued = () => Promise.resolve()
             .then(() => root.prksSync.store.listOperations())
             .then(rows => (Array.isArray(rows) ? rows : []), () => []);
+        /* Only the title is editable, so a title write moves no mark. */
+        const movesMarks = op => !!op && op.entity_type === 'passage' && op.operation !== 'SET_PASSAGE_FIELDS';
         const unsettledIds = queue => queue
-            .filter(op => op && op.entity_type === 'passage' && workOf(op) === workId &&
-                (op.status === 'pending' || op.status === 'syncing'))
+            .filter(op => movesMarks(op) && workOf(op) === workId && (op.status === 'pending' || op.status === 'syncing'))
             .map(op => op.op_id);
-        async function refresh(whole) {
+        async function refresh(whole, answered) {
             if (whole) owed = true;
+            if (answered) fresh = true;
             const mine = ++run;
             let queue = await queued();
             if (stopped || mine !== run) return;
             const now = unsettledIds(queue);
-            if (owed || held === null || waiting.some(id => now.indexOf(id) === -1)) {
+            const settled = waiting.some(id => now.indexOf(id) === -1);
+            if (owed || held === null || settled) {
+                // A shared request can be one that started before the answer.
+                const newer = fresh || settled;
                 const unrecorded = queue.some(op => op && op.operation === 'CREATE_WORK' &&
                     op.entity_id === workId && op.status !== 'acknowledged');
                 let read = [];
                 if (!unrecorded) {
-                    read = await Promise.resolve().then(() => readWorkPassages(workId))
+                    read = await Promise.resolve()
+                        .then(() => readWorkPassages(workId, newer ? { requestPolicy: { dedupe: false } } : undefined))
                         .then(result => (result && Array.isArray(result.value) ? result.value : null), () => null);
                 }
                 if (stopped || mine !== run) return;
-                if (read !== null) owed = false;
+                if (read !== null) {
+                    owed = false;
+                    fresh = false;
+                }
                 held = read;
                 queue = await queued();
                 if (stopped || mine !== run) return;
@@ -244,7 +255,20 @@
             stops.push(root.prksSync.subscribe(function (event) {
                 /* An answer from this tab or another one: a queue read that raced it may never have seen the operation. */
                 const answer = event && (event.relayed || event);
-                void refresh(!!(answer && answer.acknowledged && answer.op && answer.op.entity_type === 'passage'));
+                const op = answer && answer.acknowledged ? answer.op : null;
+                const marked = movesMarks(op) && (workOf(op) === workId ||
+                    (!!op.payload && op.payload.asset_id === assetId));
+                void refresh(marked, marked);
+            }));
+        }
+        if (typeof root.prksOfflineRuntimeSubscribe === 'function') {
+            /* Another device may have changed the list while this one was offline. */
+            const online = state => state === undefined || state === 'online';
+            let connected = online(typeof root.prksOfflineRuntimeState === 'function' ? root.prksOfflineRuntimeState() : undefined);
+            stops.push(root.prksOfflineRuntimeSubscribe(function (state) {
+                const was = connected;
+                connected = online(state);
+                if (!was && connected) void refresh(true, true);
             }));
         }
         void refresh(true);

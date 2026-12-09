@@ -1,24 +1,31 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { ViewerController } from './controller';
-import { regionRect, type PrksPassageRegion } from './passage-selection';
+import { regionDrag, regionRect, type PrksPassageRegion } from './passage-selection';
 
 type Finish = (region: PrksPassageRegion | null) => void;
 
 export const PassageRegionContext = createContext<Finish | null>(null);
 
-/** The way to end the region pick that the host asked for, or null when none waits. */
+/**
+ * The way to end the region pick that the host asked for, or null when none waits. The pick takes the focus into
+ * the reader, and Escape cancels it only there: another pane keeps its own Escape.
+ */
 export function useControllerPassageRegion(controller: ViewerController): Finish | null {
     const [active, setActive] = useState(false);
     useEffect(() => controller.bindPassageRegionChrome(setActive), [controller]);
     useEffect(() => {
-        if (!active) return undefined;
+        const host = controller.host;
+        if (!active || !host) return undefined;
+        if (!host.contains(document.activeElement)) {
+            host.querySelector<HTMLElement>('.prks-pdf-viewport')?.focus({ preventScroll: true });
+        }
         const onKey = (event: KeyboardEvent) => {
             if (event.key !== 'Escape') return;
             event.stopPropagation();
             controller.finishPassageRegion(null);
         };
-        document.addEventListener('keydown', onKey, true);
-        return () => document.removeEventListener('keydown', onKey, true);
+        host.addEventListener('keydown', onKey, true);
+        return () => host.removeEventListener('keydown', onKey, true);
     }, [active, controller]);
     return active ? (region) => controller.finishPassageRegion(region) : null;
 }
@@ -34,7 +41,7 @@ export function PassageRegionPicker({
     pageSize: { width: number; height: number } | null | undefined;
 }) {
     const finish = useContext(PassageRegionContext);
-    const from = useRef<Point | null>(null);
+    const drag = useRef(regionDrag());
     const [drawn, setDrawn] = useState<{ from: Point; to: Point } | null>(null);
     if (!finish) return null;
     const point = (event: React.PointerEvent<HTMLDivElement>): Point => {
@@ -49,26 +56,26 @@ export function PassageRegionPicker({
                 if (event.button !== 0) return;
                 event.preventDefault();
                 event.stopPropagation();
+                const at = point(event);
+                if (!drag.current.down(event.pointerId, at)) return;
                 event.currentTarget.setPointerCapture(event.pointerId);
-                from.current = point(event);
-                setDrawn({ from: from.current, to: from.current });
+                setDrawn({ from: at, to: at });
             }}
             onPointerMove={(event) => {
-                if (from.current) setDrawn({ from: from.current, to: point(event) });
+                const drawing = drag.current.move(event.pointerId, point(event));
+                if (drawing) setDrawn(drawing);
             }}
             onPointerUp={(event) => {
-                const start = from.current;
-                from.current = null;
+                const ended = drag.current.up(event.pointerId, point(event));
+                if (!ended) return;
                 setDrawn(null);
-                if (!start) return;
                 event.stopPropagation();
                 const box = event.currentTarget.getBoundingClientRect();
-                const rect = regionRect(start, point(event), { width: box.width, height: box.height }, pageSize);
+                const rect = regionRect(ended.from, ended.to, { width: box.width, height: box.height }, pageSize);
                 if (rect) finish({ pageIndex, rect });
             }}
-            onPointerCancel={() => {
-                from.current = null;
-                setDrawn(null);
+            onPointerCancel={(event) => {
+                if (drag.current.cancel(event.pointerId)) setDrawn(null);
             }}
         >
             {drawn ? (

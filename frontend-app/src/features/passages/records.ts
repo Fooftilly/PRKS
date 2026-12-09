@@ -322,3 +322,7 @@ export async function captureRegion(ownerTabId: string, ownerGeneration: number,
   const outcome = await window.prksBeginPdfPassageRegion?.(ownerTabId, ownerGeneration, workId, assetId)
   return typeof outcome === 'string' ? outcome : 'unavailable'
 }
+
+export function cancelRegion(ownerTabId: string, ownerGeneration: number, workId: string, assetId: string): void {
+  window.prksCancelPdfPassageRegion?.(ownerTabId, ownerGeneration, workId, assetId)
+}
