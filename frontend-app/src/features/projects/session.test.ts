@@ -549,6 +549,41 @@ describe('Research Projects session', () => {
     await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBeNull()
   })
 
+  it('does not know the count when a link is acknowledged while the references are read', async () => {
+    const reference = { link_id: 'RL-1', role: 'related', question_id: null, question_statement: null,
+      question_kind: null, project_id: 'RP-3', project_title: 'RP-3', project_state: 'active' }
+    const sends = [
+      (queue: ReturnType<typeof fakeQueue>, op: QueuedOperation) => queue.acknowledge(op),
+      (queue: ReturnType<typeof fakeQueue>, op: QueuedOperation) => {
+        // Another tab sent it: the queue drops it before this tab hears the relayed answer.
+        op.status = 'acknowledged'
+        queue.rows.splice(queue.rows.indexOf(op), 1)
+      },
+      async (queue: ReturnType<typeof fakeQueue>) => {
+        // Queued and sent while the references are read: no queue read holds it.
+        queue.acknowledge(await queue.store.createProjectLink('RP-4', { target: { type: 'passage', id: 'PS-1' } }, { label: 'quote' }) as QueuedOperation)
+      },
+    ]
+    for (const send of sends) {
+      resetPrksQueryClientForTests()
+      const queue = fakeQueue()
+      const link = await queue.store.createProjectLink('RP-3', { target: { type: 'passage', id: 'PS-1' } }, { label: 'quote' })
+      let answer: (value: unknown) => void = () => undefined
+      window.prksOfflineReadEntity = vi.fn(
+        () => new Promise<{ value: unknown; source: 'server' }>((resolve) => (answer = resolve as (value: unknown) => void)),
+      )
+      const counted = countLinkingProjects('passage', 'PS-1')
+      await flush()
+      expect(window.prksOfflineReadEntity).toHaveBeenCalledWith('project-references', 'passage:PS-1',
+        expect.any(String), expect.objectContaining({ requestPolicy: { dedupe: false } }))
+      await send(queue, link as QueuedOperation)
+      answer({ value: [], source: 'server' })
+      await expect(counted).resolves.toBeNull()
+      window.prksOfflineReadEntity = vi.fn(async () => ({ value: [reference], source: 'server' as const }))
+      await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(1)
+    }
+  })
+
   it('does not count a refused or removed link to a Project this device has not read', async () => {
     const queue = fakeQueue()
     const link = (projectId: string, questionId: string | null = null) =>
