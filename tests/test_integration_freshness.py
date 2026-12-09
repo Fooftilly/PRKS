@@ -560,9 +560,14 @@ class ShadowTests(GitRepoCase):
 
         with mock.patch.object(shadow, "_cat_file", spy):
             with self.assertRaises(shadow.freshness_policy.TooLarge):
-                shadow.read_many(self.repo, big, ["big.txt", "backend/api/works.py"], 1024)
+                shadow.read_many(self.repo, big, ["big.txt", "backend/api/works.py"], shadow.Budget(1024))
         self.assertEqual(modes, ["--batch-check"])
-        self.assertEqual(shadow.read_many(self.repo, big, ["big.txt", "gone.py"], 4 * 1024 * 1024)["gone.py"], None)
+        self.assertEqual(shadow.read_many(self.repo, big, ["big.txt", "gone.py"], shadow.Budget(4 << 20))["gone.py"],
+                         None)
+        shared = shadow.Budget(3 << 20)
+        shadow.read_many(self.repo, big, ["big.txt"], shared)
+        with self.assertRaises(shadow.freshness_policy.TooLarge):
+            shadow.read_many(self.repo, big, ["big.txt"], shared)
         with mock.patch.object(shadow.freshness_policy, "MAX_TREE_BYTES", 3):
             shadow._UNIVERSE.clear()
             decision = shadow.candidate(self.repo, head, self.t0, self.t1)
@@ -677,6 +682,28 @@ class RecordTests(GitRepoCase):
             fresh.record(client, self.repo)
         fresh.check(client, self.repo, [7], "", tested={7: older})
         self.assertIn(f"[{self.t1[:7]}..{self.t1[:7]}/", client.statuses[-1][1]["description"])
+
+    def test_a_failed_history_read_is_an_error_for_that_head_only(self):
+        head, _ = self._merge(self.t0, "backend/api/folders.py")
+        other, _ = self._merge(self.t0, "backend/api/tags.py")
+        prs = {7: self._real_pr(self.t0, head), 8: self._real_pr(self.t0, other, 8)}
+        client = FakeClient([self.t1], prs, {7: [{"filename": "backend/api/folders.py"}],
+                                              8: [{"filename": "backend/api/tags.py"}]},
+                            {"backend/api/folders.py": "x = 1\n", "backend/api/tags.py": "x = 1\n"})
+        original = client.request
+
+        def history_fails_for_head(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+            # The read after the verdict fails; the read before it, for the last verdict, works.
+            if path.startswith(f"commits/{head}/statuses") and ("statuses/" + head) in dict(client.statuses):
+                raise ApiError(502, method, path)
+            return original(method, path, body)
+
+        client.request = history_fails_for_head  # type: ignore[method-assign]
+        fresh.check(client, self.repo, None, "")
+        last = {posted: body for posted, body in client.statuses}
+        self.assertEqual(last["statuses/" + head]["state"], "error")
+        self.assertIn("status history not read", last["statuses/" + head]["description"])
+        self.assertIn("Update branch", last["statuses/" + other]["description"])
 
     def test_only_a_merge_of_the_event_head_is_recorded(self):
         head, merge = self._merge(self.t0, "backend/api/folders.py")

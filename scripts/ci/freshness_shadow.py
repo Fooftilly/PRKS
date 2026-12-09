@@ -31,7 +31,7 @@ if str(ROOT) not in sys.path:
 from scripts.ci import freshness_policy  # noqa: E402
 from scripts.ci import integration_freshness as fresh  # noqa: E402
 
-# The changed files whose texts the candidate reads, per side.
+# Both versions of every changed file on both sides, together.
 MAX_DIFF_BYTES = 64 * 1024 * 1024
 
 
@@ -47,10 +47,22 @@ def _cat_file(repo: fresh.Repo, mode: str, specs: list[str]) -> bytes:
     return result.stdout
 
 
-def read_many(repo: fresh.Repo, sha: str, paths: Iterable[str], budget: int) -> dict[str, str | None]:
+class Budget:
+    """Bytes that one comparison may still read; reads that share it share the limit."""
+
+    def __init__(self, limit: int) -> None:
+        self.limit = self.left = limit
+
+    def take(self, size: int) -> None:
+        if size > self.left:
+            raise freshness_policy.TooLarge(f"more than {self.limit // (1024 * 1024)} MiB of files")
+        self.left -= size
+
+
+def read_many(repo: fresh.Repo, sha: str, paths: Iterable[str], budget: Budget) -> dict[str, str | None]:
     """Texts at ``sha``: None for a missing, non-file or binary path.
 
-    The sizes come first, so contents past ``budget`` bytes are never read.
+    The sizes come first, so contents past the budget are never read.
     """
     wanted = list(paths)
     if not fresh._SHA.fullmatch(sha):
@@ -63,10 +75,7 @@ def read_many(repo: fresh.Repo, sha: str, paths: Iterable[str], budget: int) -> 
         header = line.split()
         if len(header) == 3 and header[1] == b"blob":
             sizes[path] = int(header[2])
-    total = sum(sizes.values())
-    if total > budget:
-        raise freshness_policy.TooLarge(f"{total // (1024 * 1024)} MiB of files, more than "
-                                        f"{budget // (1024 * 1024)} MiB")
+    budget.take(sum(sizes.values()))
     present = [path for path in wanted if path in sizes]
     out, index, texts = _cat_file(repo, "--batch", [f"{sha}:{path}" for path in present]), 0, {}
     for path in present:
@@ -90,7 +99,7 @@ def universe(repo: fresh.Repo, tip: str) -> freshness_policy.Universe:
         if files is None:
             raise freshness_policy.Unreadable(f"master's files at {tip[:12]}")
         texts = read_many(repo, tip, sorted(path for path in files if freshness_policy.Universe.reads(path)),
-                          freshness_policy.MAX_TREE_BYTES)
+                          Budget(freshness_policy.MAX_TREE_BYTES))
         _UNIVERSE.clear()
         _UNIVERSE[tip] = freshness_policy.Universe(files, {path: text for path, text in texts.items()
                                                            if text is not None})
@@ -139,20 +148,21 @@ def _candidate(repo: fresh.Repo, head: str, base: str, tip: str) -> freshness_po
     if len(pull) > fresh.MAX_PR_FILES:
         return freshness_policy.Decision("error", message="Too many changed files to compare; update branch")
     tree = universe(repo, tip)
-    return freshness_policy.Judge(tree, [*_changed(repo, master, base, tip, freshness_policy.MASTER),
-                                         *_changed(repo, pull, fork, head, freshness_policy.PULL)]).decide()
+    budget = Budget(MAX_DIFF_BYTES)
+    return freshness_policy.Judge(tree, [*_changed(repo, master, base, tip, freshness_policy.MASTER, budget),
+                                         *_changed(repo, pull, fork, head, freshness_policy.PULL, budget)]).decide()
 
 
 def _changed(repo: fresh.Repo, listed: list[dict[str, Any]], old: str, new: str,
-             side: str) -> list[freshness_policy.Changed]:
+             side: str, budget: Budget) -> list[freshness_policy.Changed]:
     def wanted(entry: dict[str, Any]) -> bool:
         return freshness_policy.counts(str(entry["filename"]), str(entry.get("previous_filename") or ""))
 
     befores = [str(e.get("previous_filename") or e["filename"]) for e in listed
                if e["status"] not in ("added", "copied") and wanted(e)]
     afters = [str(e["filename"]) for e in listed if e["status"] != "removed" and wanted(e)]
-    before = read_many(repo, old, befores, MAX_DIFF_BYTES)
-    after = read_many(repo, new, afters, MAX_DIFF_BYTES)
+    before = read_many(repo, old, befores, budget)
+    after = read_many(repo, new, afters, budget)
     return [freshness_policy.Changed(
         str(e["filename"]), side,
         None if e["status"] in ("added", "copied") else before.get(str(e.get("previous_filename") or e["filename"])),

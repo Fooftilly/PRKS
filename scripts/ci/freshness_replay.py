@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from collections import Counter
@@ -136,8 +137,7 @@ def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
     rules = Counter(rule for r in stale if blocks(r["candidate"]["state"]) for rule in r["candidate"]["rules"])
     only = Counter(r["candidate"]["rules"][0] for r in stale
                    if blocks(r["candidate"]["state"]) and len(r["candidate"]["rules"]) == 1)
-    legacy_rules = Counter(r["legacy"]["description"].split(":")[1].split()[0] if ":" in r["legacy"]["description"]
-                           else r["legacy"]["description"] for r in stale if blocks(r["legacy"]["state"]))
+    legacy_rules = Counter(legacy_kind(r["legacy"]["description"]) for r in stale if blocks(r["legacy"]["state"]))
     seconds = sorted(r["candidate"]["seconds"] for r in stale)
     legacy_seconds = sorted(r["legacy"]["seconds"] for r in stale)
     return {
@@ -160,13 +160,31 @@ def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _median(values: list[float]) -> float:
-    return values[len(values) // 2] if values else 0.0
+    if not values:
+        return 0.0
+    middle = len(values) // 2
+    return values[middle] if len(values) % 2 else round((values[middle - 1] + values[middle]) / 2, 3)
+
+
+# The legacy messages, by the rule that wrote them.
+_LEGACY_KINDS = (
+    ("shared path", re.compile(r"changed shared ")),
+    ("module", re.compile(r" also changed module ")),
+    ("import by master", re.compile(r"master's \S+ imports ")),
+    ("import by pull request", re.compile(r" imports \S+, changed on master")),
+    ("too many files", re.compile(r"too many changed (code )?files")),
+    ("git or API error", re.compile(r"^(Cannot|Freshness check failed|Pull request base|Master kept moving)")),
+)
+
+
+def legacy_kind(description: str) -> str:
+    return next((kind for kind, pattern in _LEGACY_KINDS if pattern.search(description)), "other")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("--since", default="", help="first merge date, YYYY-MM-DD")
-    parser.add_argument("--until", default="", help="last merge date, YYYY-MM-DD")
+    parser.add_argument("--until", default="9999-12-31", help="last merge date, YYYY-MM-DD (default: no limit)")
     parser.add_argument("--open", action="store_true", help="also replay the open pull requests")
     parser.add_argument("--points", help="JSON list of recorded decisions to replay instead: pr, head, base, tip")
     parser.add_argument("--save-points", help="write the replayed decisions here, for --points")
@@ -175,7 +193,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     client = GitHubClient(os.environ["GITHUB_TOKEN"], os.environ["GITHUB_REPOSITORY"],
                           os.environ.get("GITHUB_API_URL") or "https://api.github.com")
-    repo = _worker_repo()
+    repo = fresh.Repo(ROOT)
     if args.points:
         items = [{"title": "", "evidence": "status", "merged_at": None, "merge": None, **point}
                  for point in json.loads(Path(args.points).read_text(encoding="utf-8"))]  # NOSONAR pythonsecurity:S8707 -- operator's file

@@ -279,10 +279,18 @@ class DependencyTests(unittest.TestCase):
             "frontend/js/scope.js": "/* tests/fixtures/vectors.json */\n// frontend/css/style.css\nconst a = 1\n",
             "scripts/run.sh": "# tests/fixtures/vectors.json\necho ok\n",
         }
-        for reader in cited:
-            with self.subTest(reader=reader):
+        for reader, text in cited.items():
+            with self.subTest(reader=reader, where="tip"):
                 self.assertEqual(decide(mod("tests/fixtures/vectors.json", MASTER), mod(reader, PULL),
                                         extra=cited).state, "success")
+            with self.subTest(reader=reader, where="changed version"):
+                self.assertEqual(decide(mod("tests/fixtures/vectors.json", MASTER),
+                                        Changed(reader, PULL, None, text)).state, "success")
+                quoted = text + ('X = "tests/fixtures/vectors.json"\n' if reader.endswith(".py") else
+                                 'const x = "tests/fixtures/vectors.json"\n' if reader.endswith(".js") else
+                                 "cat tests/fixtures/vectors.json\n")
+                self.assertEqual(decide(mod("tests/fixtures/vectors.json", MASTER),
+                                        Changed(reader, PULL, None, quoted)).state, "failure")
         read = {"scripts/load.py": 'PATH = f"tests/fixtures/{name}"\nOTHER = "tests/fixtures/vectors.json"\n'}
         self.assertEqual(decide(mod("tests/fixtures/vectors.json", MASTER), mod("scripts/load.py", PULL),
                                 extra=read).state, "failure")
@@ -324,6 +332,35 @@ class DependencyTests(unittest.TestCase):
         self.assertEqual(decide(mod("tests/fixtures/vectors.json", PULL, new="{}"),
                                 Changed("scripts/ci/read_vectors.py", MASTER, None, 'P = "tests/fixtures/vectors.json"\n')
                                 ).state, "failure")
+
+    def test_an_unchanged_rename_still_relates_at_its_old_name(self):
+        moved = Changed(".github/workflows/gate-renamed.yml", PULL, TEST_GATE, TEST_GATE,
+                        previous=".github/workflows/test-gate.yml")
+        self.assertEqual(decide(mod(".github/workflows/test-gate.yml", MASTER), moved).state, "failure")
+
+    def test_a_rename_reads_its_old_text_as_the_old_kind(self):
+        moved = Changed("scripts/ci/run.py", PULL, "#!/bin/sh\nfor f in *; do echo $f; done\n",
+                        "from backend.db.database import query\n", previous="scripts/ci/run.sh")
+        self.assertEqual(decide(mod("backend/db/database.py", MASTER), moved).state, "failure")
+
+    def test_a_typescript_config_relates_to_the_files_it_checks(self):
+        config = json.dumps({"compilerOptions": {"strict": True},
+                             "files": ["../frontend/js/app.js"], "include": ["src/widgets/**/*.tsx"]})
+        extra = {"frontend-app/tsconfig.classic.json": config}
+        stricter = config.replace("true", "false")
+        configured = Changed("frontend-app/tsconfig.classic.json", MASTER, config, stricter)
+        self.assertEqual(decide(configured, mod("frontend/js/app.js", PULL), extra=extra).state, "failure")
+        self.assertEqual(decide(mod("frontend/js/app.js", MASTER),
+                                Changed("frontend-app/tsconfig.classic.json", PULL, config, stricter),
+                                extra=extra).state, "failure")
+        self.assertEqual(decide(mod("frontend-app/tsconfig.classic.json", MASTER, new=config.replace("true", "false")),
+                                mod("frontend-app/src/widgets/toolbar.jsx", PULL), extra=extra).state, "success")
+        for added, state in (("frontend-app/src/widgets/viewer.tsx", "failure"),
+                             ("frontend-app/src/widgets/deep/panel.tsx", "failure"),
+                             ("frontend-app/src/widgets/deep/panel.ts", "success")):
+            with self.subTest(added=added):
+                decision = decide(configured, Changed(added, PULL, None, "export {};\n"), extra=extra)
+                self.assertEqual(decision.state, state, decision.reasons)
 
     def test_renames_count_at_both_names(self):
         decision = decide(mod("backend/db/database.py", MASTER),
@@ -368,6 +405,29 @@ class SharedAndEvidenceTests(unittest.TestCase):
         both_ways(self, ".github/workflows/e2e-gate.yml", "scripts/ci/other.py", related=False)
         both_ways(self, ".github/workflows/actionlint.yml", "backend/jobs/worker.py", related=False)
         both_ways(self, ".github/workflows/actionlint.yml", ".github/workflows/scheduled-report.yml", related=True)
+
+    def test_every_dockerfile_version_bounds_the_image(self):
+        dropped = mod("Dockerfile", MASTER, new="FROM python:3.14-slim\nCOPY prks_app.py /app/\n")
+        extra = {"assets/theme/palette.json": "{}"}
+        self.assertEqual(decide(dropped, mod("backend/jobs/worker.py", PULL), extra=extra).state, "failure")
+
+    def test_the_named_chain_only_walks_strong_edges(self):
+        extra = {"tests/test_first.py": "from backend.domain import works\n",
+                 "tests/test_pkg.py": "import backend.domain.works.commands\n"}
+        decision = decide(mod("backend/db/database.py", MASTER),
+                          Changed("tests/test_first.py", PULL, None, extra["tests/test_first.py"]),
+                          Changed("tests/test_pkg.py", PULL, None, extra["tests/test_pkg.py"]))
+        chains = [reason.detail for reason in decision.reasons if reason.rule == "dependency"]
+        self.assertTrue(chains)
+        self.assertFalse(any(chain.startswith("backend/domain/__init__.py") for chain in chains), chains)
+
+    def test_a_long_run_of_path_characters_stays_cheap(self):
+        import time
+        start = time.monotonic()
+        fp.named_paths("scripts/x.sh", "a" * 64000 + " " + "b." * 32000, lambda path: False)
+        self.assertLess(time.monotonic() - start, 1.0)
+        self.assertEqual(fp.named_paths("scripts/x.sh", "python scripts/ci/a.py ./b.sh", {
+            "scripts/ci/a.py", "scripts/b.sh"}.__contains__), {"scripts/ci/a.py", "scripts/b.sh"})
 
     def test_deployment_files_and_validation_reach_image_sources(self):
         both_ways(self, "Dockerfile", "backend/jobs/worker.py", related=True, rule="evidence")
@@ -487,6 +547,7 @@ class SourceOfTruthTests(unittest.TestCase):
                    if path not in evidence and path not in imported and path != "tests/conftest.py"]
         self.assertEqual(missing, [])
         self.assertNotIn("tests/pg/sync_ledger_cases.py", evidence)
+        self.assertLess(max(len(name) for name in names), fp.MAX_PATH_CHARS)
 
 
 if __name__ == "__main__":

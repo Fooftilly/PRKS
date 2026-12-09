@@ -42,7 +42,7 @@ import json
 import posixpath
 import re
 from collections import deque
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -267,7 +267,10 @@ _TOKEN = re.compile(r"[A-Za-z_$][\w$]*")
 _EVENT = re.compile(r"""(?:CustomEvent|addEventListener|removeEventListener|\$emit|\bemit)\s*\(\s*['"`]([\w.-]*:[\w:.-]+|prks[\w:.-]+)['"`]""")
 _API_USE = re.compile(r"""['"`]/api/([a-z0-9][\w-]*)""")
 _API_ROUTE = re.compile(r"""\broute\(\s*"[A-Z]+",\s*"/api/([a-z0-9][\w-]*)""")
+_PATH_RUN = re.compile(r"[\w.@/-]+")
 _PATH_TOKEN = re.compile(r"[\w.@-]+(?:/[\w.@-]+)+|[\w-]+\.(?:py|sh|js|mjs|ts|json|yml|yaml|html|css|sql|txt|toml)\b")
+# Longer runs of path characters name no repository file; skipping them keeps the scan linear.
+MAX_PATH_CHARS = 256
 _USES_ACTION = re.compile(r"""uses['"]?:\s*['"]?\./(\.github/actions/[\w.-]+)""")
 
 
@@ -420,11 +423,59 @@ def literal_text(path: str, text: str) -> str:
     return text
 
 
+def is_tsconfig(path: str) -> bool:
+    name = posixpath.basename(path)
+    return name.startswith("tsconfig") and name.endswith(".json")
+
+
+def has_edges(path: str) -> bool:
+    """A file whose own text names what it depends on."""
+    return is_code(path) or names_paths(path) or is_tsconfig(path)
+
+
+_JSON_COMMENT = re.compile(r'"(?:[^"\\]|\\.)*"|//[^\n]*|/\*.*?\*/', re.S)
+
+
+def _ts_glob(pattern: str) -> Callable[[str], object]:
+    """TypeScript's ``include`` glob: ``**/`` is any folder depth, zero included; ``*`` and ``?`` stay in one folder."""
+    parts = re.split(r"(\*\*/|\*|\?)", pattern)
+    wild = {"**/": "(?:[^/]+/)*", "*": "[^/]*", "?": "[^/]"}
+    return re.compile("".join(wild.get(part, re.escape(part)) for part in parts) + r"\Z").match
+
+
+def tsconfig_edges(path: str, text: str, files: Iterable[str], exists: Callable[[str], bool]) -> Edges:
+    """The files that a TypeScript config checks (``files``, ``include``) and the config it extends."""
+    try:
+        config = json.loads(_JSON_COMMENT.sub(lambda m: m.group(0) if m.group(0).startswith('"') else "", text))
+    except ValueError:
+        config = None
+    if not isinstance(config, dict):
+        return Edges(dynamic="unparsable TypeScript config")
+    folder = posixpath.dirname(path)
+    edges = Edges()
+
+    def under(entry: object) -> str:
+        return posixpath.normpath(posixpath.join(folder, str(entry)))
+
+    extends = config.get("extends")
+    for entry in [*(config.get("files") or []), *([extends] if isinstance(extends, str) else [])]:
+        if exists(under(entry)):
+            edges.strong.add(under(entry))
+    patterns = [under(entry) for entry in config.get("include") or []]
+    if patterns:
+        matches = [_ts_glob(pattern) for pattern in patterns]
+        edges.strong.update(name for name in files if is_code(name) and any(
+            match(name) or name.startswith(pattern + "/") for match, pattern in zip(matches, patterns)))
+    edges.strong.discard(path)
+    return edges
+
+
 def named_paths(path: str, text: str, exists: Callable[[str], bool]) -> set[str]:
     """Repository paths that a script, workflow or page names, from the root or its folder."""
     folder = posixpath.dirname(path)
     found = set()
-    for token in set(_PATH_TOKEN.findall(text)):
+    runs = {run for run in _PATH_RUN.findall(text) if len(run) <= MAX_PATH_CHARS}
+    for token in {token for run in runs for token in _PATH_TOKEN.findall(run)}:
         token = token.strip("./") if token.startswith("./") else token
         for candidate in (token, posixpath.normpath(posixpath.join(folder, token))):
             if candidate != path and exists(candidate):
@@ -458,8 +509,7 @@ class Universe:
     @staticmethod
     def reads(path: str) -> bool:
         """Files whose text the graph needs."""
-        return counts(path) and (is_code(path) or names_paths(path) or posixpath.basename(path) in (
-            "package.json", "Dockerfile"))
+        return counts(path) and (has_edges(path) or posixpath.basename(path) in ("package.json", "Dockerfile"))
 
     def dependencies(self, root: str) -> frozenset[str]:
         if root not in self._dependencies:
@@ -472,26 +522,29 @@ class Universe:
             self._dependencies[root] = frozenset(names)
         return self._dependencies[root]
 
-    def edges(self, path: str, text: str | None = None, exists: Callable[[str], bool] | None = None) -> Edges:
-        """The file's edges; ``text`` judges another version of it."""
+    def edges(self, path: str, text: str | None = None, known: Collection[str] | None = None) -> Edges:
+        """The file's edges; ``text`` judges another version of it, among the ``known`` paths."""
         if text is None:
             if path in self._edges:
                 return self._edges[path]
             text = self.texts.get(path)
             if text is None:
                 return Edges()
-        found = self._parse(path, text, exists or self.files.__contains__)
-        if exists is None and path in self.texts and text is self.texts[path]:
+        found = self._parse(path, text, self.files if known is None else known)
+        if known is None and path in self.texts and text is self.texts[path]:
             self._edges[path] = found
         return found
 
-    def _parse(self, path: str, text: str, exists: Callable[[str], bool]) -> Edges:
+    def _parse(self, path: str, text: str, known: Collection[str]) -> Edges:
+        exists = known.__contains__
         if path.endswith(".py"):
             edges = python_edges(path, text, exists)
         elif is_code(path):
             edges = script_edges(path, text, exists, self.dependencies, self.generated)
             edges.strong.update(self._symbol_targets(path, text))
             edges.weak.update(self._api_targets(path, text))
+        elif is_tsconfig(path):
+            edges = tsconfig_edges(path, text, known, exists)
         elif names_paths(path):
             named = named_paths(path, literal_text(path, text), exists)
             # A workflow that names a file checks or passes it; what that file runs is the gate harness's concern.
@@ -744,8 +797,7 @@ class Judge:
         self.changes = [change for change in changes if counts(change.path, change.previous)]
         self.paths = {side: {c.path for c in self.changes if c.side == side} | {
             c.previous for c in self.changes if c.side == side and c.previous} for side in (MASTER, PULL)}
-        known = set(universe.files) | self.paths[MASTER] | self.paths[PULL]
-        self.exists = known.__contains__
+        self.known = set(universe.files) | self.paths[MASTER] | self.paths[PULL]
         self.overlay: dict[str, Edges] = {}
         self.substance: dict[tuple[str, str], Substance] = {}
         self.dynamic: dict[tuple[str, str], str] = {}
@@ -760,7 +812,8 @@ class Judge:
     def _decide(self) -> Decision:
         inert = []
         for change in self.changes:
-            found = substance(change.path, change.old, change.new)
+            # A rename moves a path that the other side can still name.
+            found = SUBSTANTIVE if change.previous else substance(change.path, change.old, change.new)
             self.substance[(change.side, change.path)] = found
             if found.inert:
                 inert.append(f"{change.side}: {change.path} ({found.why})")
@@ -793,10 +846,11 @@ class Judge:
     def _overlay(self) -> None:
         """Both versions of every changed file add their edges: a removed import still relates."""
         for change in self.changes:
-            for text in (change.old, change.new):
-                if text is None or not (is_code(change.path) or names_paths(change.path)):
+            # A rename's old text is read as the file it was.
+            for name, text in ((change.previous or change.path, change.old), (change.path, change.new)):
+                if text is None or not has_edges(name):
                     continue
-                edges = self.universe.edges(change.path, text, self.exists)
+                edges = self.universe.edges(name, text, self.known)
                 merged = self.overlay.setdefault(change.path, Edges())
                 merged.strong |= edges.strong
                 merged.weak |= edges.weak
@@ -810,10 +864,10 @@ class Judge:
         data = {name for change in self.changes if not is_code(change.path)
                 for name in (change.path, change.previous) if name}
         for change in self.changes:
-            for text in (change.old, change.new):
+            for version, text in ((change.previous or change.path, change.old), (change.path, change.new)):
                 if text is None or not data:
                     continue
-                literal = literal_text(change.path, text)
+                literal = literal_text(version, text)
                 for name in data - {change.path}:
                     if self.universe.names(name, literal):
                         self.overlay.setdefault(change.path, Edges()).weak.add(name)
@@ -851,27 +905,30 @@ class Judge:
         edge reaches that node too.
         """
         found: dict[str, list[str]] = {}
+        # The node a strong edge first reached each walked node from; chains follow these only.
         parent: dict[str, str | None] = {start: None for start in starts}
-        expanded: set[str] = set()
         queue = deque(starts)
+
+        def chain(node: str, last: str) -> list[str]:
+            steps = [node]
+            step: str | None = last
+            while step is not None:
+                steps.append(step)
+                step = parent[step]
+            return steps[::-1]
+
         while queue:
             node = queue.popleft()
-            if node in expanded:
-                continue
-            expanded.add(node)
             strong, weak = self.neighbours(node)
-            for nxt, expand in [*((n, True) for n in strong), *((n, False) for n in weak)]:
+            for nxt in strong:
                 if nxt not in parent:
                     parent[nxt] = node
-                    if nxt in targets and nxt not in found:
-                        chain = [nxt]
-                        step: str | None = node
-                        while step is not None:
-                            chain.append(step)
-                            step = parent[step]
-                        found[nxt] = chain[::-1]
-                if expand and nxt not in expanded:
                     queue.append(nxt)
+                if nxt in targets and nxt not in found:
+                    found[nxt] = chain(nxt, node)
+            for nxt in weak:
+                if nxt in targets and nxt not in found:
+                    found[nxt] = chain(nxt, node)
         return found
 
     def _same_file(self, side: list[Changed], other: list[Changed]) -> None:
@@ -906,7 +963,7 @@ class Judge:
         name = posixpath.basename(path)
         root = npm_root(path)
         if name in ("requirements.txt", "requirements-lock.txt") and "/" not in path:
-            sources = self.universe.image_sources()
+            sources = self._image_sources()
             return "runtime dependencies", lambda p: p.endswith(".py") or sources is None or \
                 deploy_scope.is_relevant(p, sources)
         if path == "requirements-dev.txt":
@@ -927,6 +984,21 @@ class Judge:
             return "frontend build", lambda p: p.startswith(("frontend-app/", "tools/", *BUILT_FRONTEND))
         return None
 
+    def _image_sources(self) -> frozenset[str] | None:
+        """What any Dockerfile version on either side copies into the image; None when one is unbounded."""
+        sources = self.universe.image_sources()
+        for change in self.changes:
+            if change.path != "Dockerfile" and change.previous != "Dockerfile":
+                continue
+            for text in (change.old, change.new):
+                if text is None or sources is None:
+                    continue
+                try:
+                    sources = sources | deploy_scope.image_sources(text)
+                except deploy_scope.Unbounded:
+                    sources = None
+        return sources
+
     def _shared(self, side: list[Changed], other: list[Changed]) -> None:
         for change in side:
             scope = self._scope(change)
@@ -944,7 +1016,7 @@ class Judge:
             return lambda p: p.startswith(".github/")
         if name == "e2e":
             return _e2e_relevant
-        sources = self.universe.image_sources()
+        sources = self._image_sources()
         return lambda p: sources is None or deploy_scope.is_relevant(p, sources)
 
     def _evidence(self, side: list[Changed], other: list[Changed]) -> None:
@@ -969,7 +1041,7 @@ class Judge:
     def _fallback(self, side: list[Changed], other: list[Changed]) -> None:
         for change in side:
             why = self.dynamic.get((change.side, change.path))
-            if not why and not (is_code(change.path) or names_paths(change.path) or _is_manifest(change.path)) \
+            if not why and not (has_edges(change.path) or _is_manifest(change.path)) \
                     and not self._scope(change) and not self._gates_of(change) \
                     and not self.universe.readers(change.path):
                 why = "no file names it"

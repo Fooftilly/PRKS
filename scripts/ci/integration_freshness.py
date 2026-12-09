@@ -574,7 +574,17 @@ def check(client: Client, repo: Repo, numbers: list[int] | None, run_url: str, *
                         break
                     # The record job writes outside this queue: a stamp it wrote before
                     # this read must not stay covered by an older one.
-                    newer = newer_evidence(client, repo, str(pr["head"]["sha"]), base, known_tip)
+                    try:
+                        newer = newer_evidence(client, repo, str(pr["head"]["sha"]), base, known_tip)
+                    except github_api.RateLimited:
+                        raise
+                    except (ApiError, RuntimeError) as error:
+                        # The verdict may cover a newer record, so it never stays.
+                        print(f"#{pr['number']}: status history not read: {error}", file=sys.stderr)
+                        errors += _publish(client, pr, Verdict("error", "Freshness check failed: status history "
+                                                               f"not read ({type(error).__name__})"),
+                                           _stamp("", "", ""), run_url, dry_run)
+                        break
                     if newer is None:
                         break
                     lasts[int(pr["number"])] = newer
