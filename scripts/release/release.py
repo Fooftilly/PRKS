@@ -46,6 +46,8 @@ SHA = re.compile(r"[0-9a-f]{40}\Z")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 VERSION_FILE = "backend/version.py"
 IMAGE_ARCHIVE = "prks-image.oci.tar"
+#: The ``frontend/`` directory copied out of the built image.
+IMAGE_FRONTEND = "image-frontend"
 CHANGELOG = "CHANGELOG.md"
 _VERSION_LINE = re.compile(r'^PRKS_VERSION = "([^"]+)"$', re.MULTILINE)
 # The maintainer, who alone may approve a publish.
@@ -339,11 +341,7 @@ def main(argv: list[str] | None = None) -> int:
     environment = commands.add_parser("environment")
     environment.add_argument("--name", required=True)
     for command in ("runnable", "check-runnable"):
-        runnable = commands.add_parser(command)
-        runnable.add_argument("--version", required=True)
-        runnable.add_argument("--source", type=Path, required=True)
-        runnable.add_argument("--frontend", type=Path, required=True)
-        runnable.add_argument("--output" if command == "runnable" else "--archive", type=Path, required=True)
+        commands.add_parser(command).add_argument("--version", required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == "candidate":
@@ -356,10 +354,11 @@ def main(argv: list[str] | None = None) -> int:
             _output(oci_digests(Path(IMAGE_ARCHIVE)))
         elif args.command == "published":
             print(check_published(Path.cwd(), args.version, args.manifest))
-        elif args.command == "runnable":
-            print(make_runnable(args.version, args.source, args.frontend, args.output))
-        elif args.command == "check-runnable":
-            print(check_runnable(args.version, args.source, args.frontend, args.archive))
+        elif args.command in ("runnable", "check-runnable"):
+            work = Path.cwd()
+            paths = (work / source_archive(args.version), work / IMAGE_FRONTEND, work / runnable_archive(args.version))
+            action = make_runnable if args.command == "runnable" else check_runnable
+            print(action(args.version, *paths))
         else:
             print(check_environment(_client(), args.name))
     except ReleaseError as error:

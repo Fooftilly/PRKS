@@ -323,6 +323,12 @@ class RunnableArchiveTests(unittest.TestCase):
         release.make_runnable("1.0.0", self.source, self.frontend, output or self.archive)
         return output or self.archive
 
+    def test_the_commands_take_their_files_from_the_working_directory(self):
+        with contextlib.chdir(self.tmp), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(release.main(["runnable", "--version", "1.0.0"]), 0)
+            self.assertTrue(self.archive.is_file())
+            self.assertEqual(release.main(["check-runnable", "--version", "1.0.0"]), 0)
+
     def test_the_archive_is_the_source_with_the_image_frontend(self):
         self._make()
         with tarfile.open(self.archive) as tar:
@@ -523,10 +529,12 @@ class WorkflowTests(unittest.TestCase):
     def test_the_runnable_archive_comes_from_the_built_image_and_is_checked_on_the_tested_one(self):
         build = next(s["run"] for s in self.jobs["build"]["steps"] if "docker build" in s.get("run", ""))
         self.assertLess(build.index("docker build"), build.index('docker cp "$cid:/app/frontend"'))
-        self.assertIn("release.py runnable --version", build)
+        self.assertIn("release.py\" runnable --version", build)
+        # The copied frontend must not reach SHA256SUMS, which covers the whole release directory.
+        self.assertLess(build.index("runnable --version"), build.index('rm -rf "$out/image-frontend"'))
         test = [s.get("run", "") for s in self.jobs["test"]["steps"]]
         load = next(i for i, run in enumerate(test) if "docker load" in run)
-        check = next(i for i, run in enumerate(test) if "release.py check-runnable" in run)
+        check = next(i for i, run in enumerate(test) if "check-runnable --version" in run)
         self.assertLess(load, check)
         self.assertIn('docker cp "$cid:/app/frontend"', test[check])
         verify = "\n".join(s.get("run", "") for s in self.jobs["verify"]["steps"])
