@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { bindFloatingPosition } from '../../floating/bind-floating-position'
 import { popupDraftForSession, type PopupDraftIdentity } from './pdf-annotation-popup-draft'
@@ -59,14 +59,14 @@ function ticket() {
 }
 
 // Per annotation, not per popup session: the writer refuses a second save of the same annotation.
-const quoting = shallowRef<{ annId: string } | null>(null)
-const quoteBusy = computed(() => quoting.value?.annId === props.state.annId)
+const quoting = reactive(new Set<string>())
+const quoteBusy = computed(() => quoting.has(props.state.annId))
 
 function quote() {
   const onPassage = props.onPassage
-  if (!onPassage || quoteBusy.value) return
-  const current = { annId: props.state.annId }
-  quoting.value = current
+  const annId = props.state.annId
+  if (!onPassage || quoting.has(annId)) return
+  quoting.add(annId)
   let answer: unknown
   try {
     answer = onPassage(ticket())
@@ -76,7 +76,7 @@ function quote() {
   void Promise.resolve(answer)
     .catch(() => {})
     .then(() => {
-      if (quoting.value === current) quoting.value = null
+      quoting.delete(annId)
     })
 }
 
