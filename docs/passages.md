@@ -174,7 +174,9 @@ recorded, and its `op_id` stays free.
 `CREATE_PASSAGE` applies the checks of `POST /api/passages`. The server
 derives the Work, the source hash and the page labels when it records the
 capture. A capture made without a connection takes the labels the pages show
-at that time, not the labels the device showed. The answers:
+at that time, not the labels the device showed. Until the answer, the device
+shows its own labels. When those two labels take more than 1,024 JSON bytes,
+it shows PDF page numbers. The answers:
 
 | Case | Answer |
 | --- | --- |

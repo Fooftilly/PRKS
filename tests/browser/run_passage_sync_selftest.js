@@ -122,6 +122,25 @@ async function aCaptureTheServerWouldRefuseIsNotQueued() {
     assert.equal((await store.listOperations()).length, 0);
 }
 
+/* The page-label rules give `alpha_lower` page 65,000 a label of 2,500 letters. */
+function alphaLabel(number) {
+    return String.fromCharCode(97 + (number - 1) % 26).repeat(Math.floor((number - 1) / 26) + 1);
+}
+
+async function aCaptureOnAPageWithALongLabelIsQueued() {
+    const store = newStore();
+    const long = alphaLabel(65000);
+    assert.equal(long.length, 2500);
+    const op = await store.createPassage(capture({ page_label_start: long, page_label_end: long }));
+    assert.deepEqual(op.local_context, { work_id: WORK, page_label_start: "", page_label_end: "" },
+        "labels too long to keep beside the operation are not shown before the server answers");
+    const row = globalThis.prksEffectiveWorkPassages([], await store.listOperations(), WORK)[0];
+    assert.deepEqual([row.page_label_start, row.page_label_end], ["", ""]);
+    const kept = await store.createPassage(capture({ page_label_start: alphaLabel(2600), page_label_end: "iii" }));
+    assert.deepEqual([kept.local_context.page_label_start, kept.local_context.page_label_end],
+        [alphaLabel(2600), "iii"]);
+}
+
 async function aCaptureOfAWorkThatIsBeingDeletedIsNotQueued() {
     const store = newStore();
     await store.deleteWork(WORK);
@@ -628,7 +647,7 @@ async function aWorkThatGoesTakesItsCachedPassages() {
 
 (async () => {
     const cases = [
-        aCaptureIsOneOperationWithEveryKey, aCaptureTheServerWouldRefuseIsNotQueued,
+        aCaptureIsOneOperationWithEveryKey, aCaptureTheServerWouldRefuseIsNotQueued, aCaptureOnAPageWithALongLabelIsQueued,
         aCaptureOfAWorkThatIsBeingDeletedIsNotQueued, aWorkDeleteCountsThePassagesItRemoves,
         aCaptureIsSentAtTheServersPrecision, aRefusedCaptureEndsWhatWaitsOnIt, aCaptureWaitsForWhatItNames, aDeletionIsSentAfterARefusedTitle,
         aTitleIsOneFieldOnTheRevision, aTitleSavedAgainKeepsTheOldestRevisionAnyEditorRead,

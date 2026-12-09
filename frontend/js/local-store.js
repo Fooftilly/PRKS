@@ -700,6 +700,8 @@
     const PASSAGE_RECTS_MAX = 500;
     const PASSAGE_COORDINATE_MAX = 1000000;
     const PASSAGE_DETAIL_BYTES_MAX = 4000;
+    /* Page labels have no length limit; the local context has 4,096 bytes. */
+    const PASSAGE_LABEL_HINTS_BYTES_MAX = 1024;
     const PASSAGE_CAPTURE_METHODS = Object.freeze(['pdf_text', 'transcription']);
     /* A quote of the largest size in four-byte characters, with the largest geometry. */
     const PASSAGE_PAYLOAD_BYTES = 256 * 1024;
@@ -4514,11 +4516,13 @@
                     annotation_id: src.annotation_id == null ? null : src.annotation_id,
                     corrects_passage_id: src.corrects_passage_id == null ? null : src.corrects_passage_id,
                 };
-                shown = {
-                    work_id: src.work_id,
+                const labels = {
                     page_label_start: src.page_label_start == null ? '' : String(src.page_label_start),
                     page_label_end: src.page_label_end == null ? '' : String(src.page_label_end),
                 };
+                shown = jsonByteLength(labels) > PASSAGE_LABEL_HINTS_BYTES_MAX
+                    ? { work_id: src.work_id, page_label_start: '', page_label_end: '' }
+                    : Object.assign({ work_id: src.work_id }, labels);
             } catch (error) {
                 return Promise.reject(error);
             }
