@@ -6,7 +6,7 @@
  * whose heading reads the exposed `title`. The openers (`prksOpenSavedViewModal` and the Search
  * and current-view variants) are installed while this form is mounted.
  */
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
 import PrksField from '../../components/PrksField.vue'
@@ -49,7 +49,7 @@ let opening = 0
  * its key. It outlives the opening that sent it until PRKS settles it, and
  * until then every create opening shows it again.
  */
-const unconfirmed = ref<SavedViewCreateAttempt | null>(null)
+const unconfirmed = shallowRef<SavedViewCreateAttempt | null>(null)
 /** The create on the wire. */
 let sending: SavedViewCreateAttempt | null = null
 /** The close of a left create, while it runs. */

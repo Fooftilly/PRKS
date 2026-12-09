@@ -415,6 +415,22 @@ describe('Saved View form', () => {
       expect(input('saved-view-name').readOnly).toBe(false)
     })
 
+    it('reports a create left while it was on the wire once its close answers committed', async () => {
+      h.records.create.mockImplementationOnce(() => new Promise(() => {}))
+      h.records.closeCreate.mockResolvedValueOnce({ id: 'SV-LEFT' })
+      window.prksOpenSavedViewModal?.({ name: 'Sent', definition: { mode: 'all', q: 'x' } })
+      await flush()
+      await clickSave()
+      shell().classList.add('hidden')
+      dialogsClosed()
+      await flush()
+      window.prksOpenSavedViewModal?.({ name: 'Next', definition: { mode: 'all', q: 'y' } })
+      await flush()
+      expect(h.records.closeCreate).toHaveBeenCalledTimes(1)
+      expect(status()).toBe('An earlier save created “Sent”.')
+      expect(input('saved-view-name').value).toBe('Next')
+    })
+
     it('an edit neither shows nor drops a held create', async () => {
       h.records.closeCreate.mockRejectedValue(offline())
       await leaveUnanswered('Left')
