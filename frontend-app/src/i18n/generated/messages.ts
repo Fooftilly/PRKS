@@ -1214,6 +1214,8 @@ export interface MessageParams {
   'passages.deleteDialog.message': { quote: string | number }
   'passages.deleteDialog.title': never
   'passages.deleteNamed': { name: string | number }
+  'passages.discardBody': never
+  'passages.discardTitle': never
   'passages.goTo': never
   'passages.goToNamed': { name: string | number }
   'passages.hint': never

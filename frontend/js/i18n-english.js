@@ -1505,6 +1505,8 @@ var prksI18nEnglish = (function() {
 			title: "Passages",
 			hint: "Select text in the PDF and choose Save as Passage.",
 			unread: "PRKS could not read the saved Passages.",
+			discardTitle: "Discard the title?",
+			discardBody: "Your unsaved Passage title will be discarded.",
 			queueUnread: "PRKS could not read the changes that wait to sync.",
 			waiting: "Waiting to sync",
 			transcription: "Transcription",

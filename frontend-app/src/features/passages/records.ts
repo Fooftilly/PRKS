@@ -123,7 +123,7 @@ interface OwnerPane {
   ui?: Record<string, unknown>
 }
 
-const DRAFT_KEY = 'passageTitleDraft'
+export const DRAFT_KEY = 'passageTitleDraft'
 
 /** The pane's UI state while it still shows that generation: the panel unmounts each time another pane takes focus. */
 function paneUi(ownerTabId: string, ownerGeneration: number): Record<string, unknown> | null {
