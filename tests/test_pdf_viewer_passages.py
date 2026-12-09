@@ -53,5 +53,15 @@ class PdfViewerPassageTests(unittest.TestCase):
         self.assertNotIn("prksRequest(", capture)
 
 
+    def test_a_saved_export_reads_the_document_again(self):
+        # The export changes the bytes and can move them to a new key: the held
+        # and cached document must follow, or a capture names the old one.
+        source = WORKS_PDF.read_text(encoding="utf-8")
+        export = source[source.index("async function exportAndPersistPdfCopy("):]
+        export = export[: export.index("async function restoreEffectiveViewerAnnotations(")]
+        done = export[export.index("if (cowRemountFailed) {"):]
+        self.assertIn("prksReadPdfPassageSource(runtime.filePath, runtime);", done)
+
+
 if __name__ == "__main__":
     unittest.main()

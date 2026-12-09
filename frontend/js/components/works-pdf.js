@@ -2639,6 +2639,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         if (cowRemountFailed) {
             throw cowRemountFailed;
         }
+        // The export changed the document a capture names; this read also caches it for an offline reload.
+        if (stillLive()) prksReadPdfPassageSource(runtime.filePath, runtime);
         if (typeof prksOfflineMarkEntityChanged === 'function') {
             prksOfflineMarkEntityChanged('work', workId, { refill: true });
         }
