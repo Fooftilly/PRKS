@@ -754,7 +754,7 @@ async function editBaseFence() {
         const base = { [key]: id, fields: Object.fromEntries(names.map(name => [name, { value: 'Old', revision: 3 }])) };
         await cache.putEntity(kind, id, base);
         root.prksOfflinePeekEntity = (k, i) => offline.peekEntity(k, i);
-        root.prksOfflineMergeEntity = (k, i, merge) => offline.mergeEntity(k, i, merge);
+        root.prksOfflineCacheEditBase = (k, i, read) => offline.cacheEditBase(k, i, read);
         /* An offline Position or Argument base also needs the cached detail that shows it. */
         const shown = { position: { id, name: 'Old', description: 'Old' },
             argument: { id, name: 'Old', kind: 'Old', main_text: 'Old', sources: [], targets: [] },
@@ -768,12 +768,16 @@ async function editBaseFence() {
         assert.notEqual(await value(cache, kind, id), null, kind + ': the stale base is still on disk');
         assert.equal(await offline.peekEntity(kind, id), null, kind + ': the cache-only reader does not serve it');
         assert.equal(await readBase(), null, kind + ': the offline edit base is unknown');
-        const fresh = { [key]: id, fields: Object.fromEntries(names.map(name => [name, { value: 'New', revision: 5 }])) };
-        let seen;
-        assert.equal(await offline.mergeEntity(kind, id, held => { seen = held; return fresh; }), true);
-        assert.equal(seen, null, kind + ': the merge does not start from the stale base');
-        assert.deepEqual(await offline.peekEntity(kind, id), fresh, kind + ': the merged base is served again');
+        /* The first field is read; the others are not, and a merge from the stale base would keep them. */
+        const read = Object.fromEntries(names.map((name, at) => [name, at ? null : { value: 'New', revision: 5 }]));
+        assert.equal(await offline.cacheEditBase(kind, id, { fields: read }), true);
+        assert.deepEqual(await offline.peekEntity(kind, id), { [key]: id, fields: read },
+            kind + ': the merge does not start from the stale base, and the merged base is served again');
     }
+    const { cache, offline } = setup();
+    assert.equal(await offline.cacheEditBase('work', 'W', { fields: { title: { value: 'T', revision: 1 } } }), false,
+        'the edit-base command writes no other kind');
+    assert.equal(await value(cache, 'work', 'W'), null);
 }
 
 /* The people Graph snapshot is swept after an Argument rename, so its

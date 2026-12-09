@@ -1,26 +1,42 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { ViewerController } from './controller';
-import { regionRect, type PrksPassageRegion } from './passage-selection';
+import { regionDrag, regionRect, type PrksPassageRegion, type RegionDrag } from './passage-selection';
 
 type Finish = (region: PrksPassageRegion | null) => void;
+type Pick = { finish: Finish; drag: RegionDrag };
 
-export const PassageRegionContext = createContext<Finish | null>(null);
+export const PassageRegionContext = createContext<Pick | null>(null);
 
-/** The way to end the region pick that the host asked for, or null when none waits. */
-export function useControllerPassageRegion(controller: ViewerController): Finish | null {
+/**
+ * The way to end the region pick that the host asked for, or null when none waits. The pick takes the focus into
+ * the reader, and Escape cancels it only there: another pane keeps its own Escape.
+ */
+export function useControllerPassageRegion(controller: ViewerController): Pick | null {
     const [active, setActive] = useState(false);
+    // One pointer draws the region, on the page where it went down: every page of the pick shares the drag.
+    const drag = useRef(regionDrag()).current;
     useEffect(() => controller.bindPassageRegionChrome(setActive), [controller]);
     useEffect(() => {
-        if (!active) return undefined;
+        // A pick that ended mid-drag never hears the pointer's release.
+        if (!active) drag.reset();
+    }, [active, drag]);
+    useEffect(() => {
+        const host = controller.host;
+        if (!active || !host) return undefined;
+        if (!host.contains(document.activeElement)) {
+            host.querySelector<HTMLElement>('.prks-pdf-viewport')?.focus({ preventScroll: true });
+        }
         const onKey = (event: KeyboardEvent) => {
             if (event.key !== 'Escape') return;
             event.stopPropagation();
             controller.finishPassageRegion(null);
         };
-        document.addEventListener('keydown', onKey, true);
-        return () => document.removeEventListener('keydown', onKey, true);
+        host.addEventListener('keydown', onKey, true);
+        return () => host.removeEventListener('keydown', onKey, true);
     }, [active, controller]);
-    return active ? (region) => controller.finishPassageRegion(region) : null;
+    return active
+        ? { finish: (region) => controller.finishPassageRegion(region), drag }
+        : null;
 }
 
 type Point = { x: number; y: number };
@@ -33,10 +49,23 @@ export function PassageRegionPicker({
     pageIndex: number;
     pageSize: { width: number; height: number } | null | undefined;
 }) {
-    const finish = useContext(PassageRegionContext);
-    const from = useRef<Point | null>(null);
+    const pick = useContext(PassageRegionContext);
     const [drawn, setDrawn] = useState<{ from: Point; to: Point } | null>(null);
-    if (!finish) return null;
+    const waiting = pick !== null;
+    const shared = pick ? pick.drag : null;
+    useEffect(() => {
+        if (!waiting) setDrawn(null);
+    }, [waiting]);
+    useEffect(() => {
+        if (!shared) return undefined;
+        const drag = shared;
+        // A virtualized page leaves with its pointer captured: no release or cancel reaches it.
+        return () => {
+            drag.release(pageIndex);
+        };
+    }, [shared, pageIndex]);
+    if (!pick) return null;
+    const { finish, drag } = pick;
     const point = (event: React.PointerEvent<HTMLDivElement>): Point => {
         const box = event.currentTarget.getBoundingClientRect();
         return { x: event.clientX - box.left, y: event.clientY - box.top };
@@ -49,26 +78,29 @@ export function PassageRegionPicker({
                 if (event.button !== 0) return;
                 event.preventDefault();
                 event.stopPropagation();
+                const at = point(event);
+                if (!drag.down(event.pointerId, at, pageIndex)) return;
                 event.currentTarget.setPointerCapture(event.pointerId);
-                from.current = point(event);
-                setDrawn({ from: from.current, to: from.current });
+                setDrawn({ from: at, to: at });
             }}
             onPointerMove={(event) => {
-                if (from.current) setDrawn({ from: from.current, to: point(event) });
+                const drawing = drag.move(event.pointerId, point(event), pageIndex);
+                if (drawing) setDrawn(drawing);
             }}
             onPointerUp={(event) => {
-                const start = from.current;
-                from.current = null;
+                const ended = drag.up(event.pointerId, point(event), pageIndex);
+                if (!ended) return;
                 setDrawn(null);
-                if (!start) return;
                 event.stopPropagation();
                 const box = event.currentTarget.getBoundingClientRect();
-                const rect = regionRect(start, point(event), { width: box.width, height: box.height }, pageSize);
+                const rect = regionRect(ended.from, ended.to, { width: box.width, height: box.height }, pageSize);
                 if (rect) finish({ pageIndex, rect });
             }}
-            onPointerCancel={() => {
-                from.current = null;
-                setDrawn(null);
+            onPointerCancel={(event) => {
+                if (drag.cancel(event.pointerId, pageIndex)) setDrawn(null);
+            }}
+            onLostPointerCapture={(event) => {
+                if (drag.cancel(event.pointerId, pageIndex)) setDrawn(null);
             }}
         >
             {drawn ? (

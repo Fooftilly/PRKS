@@ -48,6 +48,13 @@ describe('Passage model', () => {
     expect(currentReference(row({ ...captured, current_page_label_start: '', current_page_label_end: '' }))).toBe('')
     expect(currentReference(row({ page_label_start: '', page_label_end: '', current_page_label_start: '', current_page_label_end: '' }))).toBe('')
     expect(currentReference(row({ ...captured }))).toBe('')
+    // One end has no label now: its PDF position stands for it.
+    expect(currentReference(row({ ...captured, page_index_start: 1, page_index_end: 2, page_label_start: '', page_label_end: '',
+      current_page_label_start: '', current_page_label_end: '7' }))).toBe('Now pages PDF 2–7')
+    expect(currentReference(row({ ...captured, page_index_start: 1, page_index_end: 2, page_label_start: 'a', page_label_end: 'b',
+      current_page_label_start: 'a', current_page_label_end: '' }))).toBe('Now pages a–PDF 3')
+    expect(currentReference(row({ ...captured, page_index_start: 1, page_index_end: 2, page_label_start: '', page_label_end: '7',
+      current_page_label_start: '', current_page_label_end: '7' }))).toBe('')
     expect(currentReference(row({ ...captured, source_state: 'replaced', current_page_label_start: '', current_page_label_end: '' }))).toBe('')
   })
 })

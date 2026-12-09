@@ -60,7 +60,7 @@
  * idle page with an empty queue also notices another account.
  *
  * The record of the last confirmed scope lives in its own small IndexedDB
- * database, so the service worker can read it too (`frontend/sw.js` names
+ * database, so the service worker can read it too (`frontend/sw.source.js` names
  * the same database, stores and keys). The page also tells the worker which
  * scope it is bound to, so the worker serves each page its own PDF cache.
  */
@@ -99,7 +99,7 @@
      * Base names of the per-scope stores. The full name is `<base>:<scope key>`;
      * the PDF cache's is `<base>:<scope key>:<page epoch>` (§10.4): it holds
      * file bytes, which carry no epoch of their own to filter by, so each
-     * Library epoch has its own cache (frontend/sw.js).
+     * Library epoch has its own cache (frontend/sw.source.js).
      */
     const STORE_BASES = Object.freeze({
         local: 'prks-local-v2',

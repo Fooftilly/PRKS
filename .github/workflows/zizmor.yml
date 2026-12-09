@@ -29,13 +29,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Classify documentation-only PR (fail closed)
-        id: docs-scope
-        uses: ./.github/actions/docs-scope
-
       # Publish findings to code scanning; do not fail CI for security findings.
       - name: Audit GitHub Actions workflows
-        if: steps.docs-scope.outputs.docs_only != 'true'
         uses: zizmorcore/zizmor-action@a818f16177a5395fc11d3c73577caabaa7119391 # v0.9.1
         with:
           version: "1.30.1"

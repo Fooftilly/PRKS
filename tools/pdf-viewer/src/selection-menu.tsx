@@ -1,11 +1,11 @@
 import { useAnnotation } from '@embedpdf/plugin-annotation/react';
 import { useSelectionCapability } from '@embedpdf/plugin-selection/react';
 import type { SelectionSelectionMenuProps } from '@embedpdf/plugin-selection/react';
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { PRKS_MARKUP } from './markup';
 import { FloatingMenu, MenuButton } from './floating-menu';
 import { Icon, ICONS } from './icons';
-import { passageSelection, type PrksPassageSelection } from './passage-selection';
+import { oneCaptureAtATime, sameSelection, type CaptureStart } from './passage-selection';
 
 export function SelectionMenu({
     documentId,
@@ -15,14 +15,18 @@ export function SelectionMenu({
     placement,
     onPassageCaptureRequest,
     passageCaptureLabel,
+    passageCaptureBusyLabel,
 }: SelectionSelectionMenuProps & {
     documentId: string;
-    onPassageCaptureRequest?: (selection: PrksPassageSelection) => void;
+    onPassageCaptureRequest?: CaptureStart;
     passageCaptureLabel?: string;
+    passageCaptureBusyLabel?: string;
 }) {
     const { provides: annotation } = useAnnotation(documentId);
     const { provides: selectionCap } = useSelectionCapability();
     const formattedRef = useRef(selectionCap?.forDocument(documentId)?.getFormattedSelection() || []);
+    const [capturing, setCapturing] = useState(false);
+    const captureOnce = useRef(oneCaptureAtATime(setCapturing)).current;
     formattedRef.current = selectionCap?.forDocument(documentId)?.getFormattedSelection() || [];
 
     const dismiss = useCallback(() => {
@@ -63,16 +67,18 @@ export function SelectionMenu({
         if (!scope || !onPassageCaptureRequest) return;
         const live = scope.getFormattedSelection() || [];
         const formatted = live.length ? live : formattedRef.current;
-        scope.getSelectedText().wait(
-            (text) => {
-                const selection = passageSelection(formatted, text);
-                if (!selection) return;
-                onPassageCaptureRequest(selection);
-                scope.clear();
+        captureOnce(
+            (done, failed) => scope.getSelectedText().wait(done, failed),
+            formatted,
+            onPassageCaptureRequest,
+            (saved) => {
+                // A refused capture stays for another try; a newer selection stays.
+                if (saved && sameSelection(scope.getFormattedSelection() || [], formatted)) scope.clear();
             },
-            () => undefined,
         );
     };
+
+    const captureLabel = (capturing && passageCaptureBusyLabel) || passageCaptureLabel;
 
     return (
         <FloatingMenu
@@ -89,7 +95,12 @@ export function SelectionMenu({
                 <Icon d={ICONS.underline} size={18} />
             </MenuButton>
             {onPassageCaptureRequest && passageCaptureLabel ? (
-                <MenuButton title={passageCaptureLabel} aria-label={passageCaptureLabel} onActivate={capture}>
+                <MenuButton
+                    title={captureLabel || ''}
+                    aria-label={captureLabel || ''}
+                    busy={capturing}
+                    onActivate={capture}
+                >
                     <Icon d={ICONS.passage} size={18} />
                 </MenuButton>
             ) : null}

@@ -292,7 +292,6 @@ function stubCaches(person, revisions) {
         }
         return { value: null, source: 'unavailable', cachedAt: null };
     };
-    globalThis.prksOfflineInvalidateEntity = async () => true;
 }
 
 /* The editor, in the three steps the component takes: open from the EFFECTIVE

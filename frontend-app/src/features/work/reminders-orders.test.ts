@@ -610,7 +610,6 @@ beforeAll(() => {
     if (opening) return Promise.resolve(answer)
     return new Promise((resolve) => { heldReads.push({ answer, resolve, page: pageSeq }) })
   }
-  win.prksOfflineInvalidateEntity = async () => undefined
   win.eval(ownerResourceSource)
   win.eval(tabContextSource)
   win.eval(workNotesStateSource)

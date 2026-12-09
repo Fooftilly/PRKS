@@ -325,27 +325,17 @@
     }
 
     async function readFolderState(folderId, options) {
-        const result = await root.prksOfflineReadEntity('folder-state', folderId,
+        return root.prksOfflineReadEntity('folder-state', folderId,
             '/api/folders/' + encodeURIComponent(folderId) + '/sync-state',
             Object.assign({}, options || {},
                 { validate: v => isFolderStateShape(v, folderId) }));
-        if (result.value !== null && !isFolderStateShape(result.value, folderId)) {
-            await root.prksOfflineInvalidateEntity('folder-state', folderId);
-            return { value: null, source: 'unavailable', cachedAt: null };
-        }
-        return result;
     }
 
     async function readWorkFolderState(workId, options) {
-        const result = await root.prksOfflineReadEntity('work-folder-state', workId,
+        return root.prksOfflineReadEntity('work-folder-state', workId,
             '/api/works/' + encodeURIComponent(workId) + '/folder-state',
             Object.assign({}, options || {},
                 { validate: v => isWorkFolderStateShape(v, workId) }));
-        if (result.value !== null && !isWorkFolderStateShape(result.value, workId)) {
-            await root.prksOfflineInvalidateEntity('work-folder-state', workId);
-            return { value: null, source: 'unavailable', cachedAt: null };
-        }
-        return result;
     }
 
     function newFolderState(folderId) {

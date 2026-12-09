@@ -32,6 +32,7 @@ import { registerPrivateNotesRecoveryBridge } from './features/work/private-note
 import { registerFolderPrivateNotesRecoveryBridge } from './features/folder-detail/private-notes-recovery'
 import { registerWorkDetailBridge } from './features/work/session'
 import { registerWorkPdfAnnotationPopupBridge } from './features/work/pdf-annotation-popup'
+import { registerPassageTitleLeave } from './features/passages/leave'
 import { registerWorkPdfAnnotationDrawerBridge } from './features/work/pdf-annotation-drawer'
 import { registerCitationsBridge } from './features/citations/session'
 import { registerPageLabelsBridge } from './features/page-labels/session'
@@ -80,6 +81,7 @@ registerPrivateNotesRecoveryBridge(window)
 registerFolderPrivateNotesRecoveryBridge(window)
 registerWorkDetailBridge(window)
 registerWorkPdfAnnotationPopupBridge(window)
+registerPassageTitleLeave(window)
 registerWorkPdfAnnotationDrawerBridge(window)
 registerCitationsBridge(window)
 registerPageLabelsBridge(window)

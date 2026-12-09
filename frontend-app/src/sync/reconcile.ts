@@ -497,6 +497,54 @@ export function newerEditBase(held: unknown, read: FieldBase | null): FieldBase 
 }
 
 /**
+ * The cached edit-base snapshot of record `id` after a read. `read` maps each
+ * group (`fields`, and `lists` on an Argument) to the pair read per name, or
+ * null where the read holds none. A null keeps the held pair. A name the read
+ * does not list is dropped.
+ */
+export function editBaseAfterRead(
+  held: unknown,
+  idKey: string,
+  id: string,
+  read: Readonly<Record<string, Readonly<Record<string, FieldBase | null>>>>,
+): Record<string, unknown> {
+  const own = !!held && typeof held === 'object' && (held as Record<string, unknown>)[idKey] === id
+  const next: Record<string, unknown> = { [idKey]: id }
+  for (const [group, entries] of Object.entries(read)) {
+    const keptGroup = own ? (held as Record<string, unknown>)[group] : undefined
+    const kept = keptGroup && typeof keptGroup === 'object' ? (keptGroup as Record<string, unknown>) : {}
+    const out: Record<string, unknown> = {}
+    for (const [name, entry] of Object.entries(entries)) {
+      out[name] = entry ? newerEditBase(kept[name], entry) : kept[name] === undefined ? null : kept[name]
+    }
+    next[group] = out
+  }
+  return next
+}
+
+/** A Playlist's order and its revision, read as one pair. */
+export interface OrderBase {
+  work_ids: readonly string[]
+  revision: number
+}
+
+/** The cached order base of Playlist `id` after a read: a newer held pair stays. */
+export function orderBaseAfterRead(
+  held: unknown,
+  id: string,
+  read: OrderBase,
+): { playlist_id: string; work_ids: string[]; revision: number } {
+  if (held && typeof held === 'object') {
+    const pair = held as { playlist_id?: unknown; work_ids?: unknown; revision?: unknown }
+    if (pair.playlist_id === id && Array.isArray(pair.work_ids) && isRevision(pair.revision) &&
+      pair.revision > read.revision) {
+      return { playlist_id: id, work_ids: pair.work_ids.map(String), revision: pair.revision }
+    }
+  }
+  return { playlist_id: id, work_ids: read.work_ids.slice(), revision: read.revision }
+}
+
+/**
  * An edit base, read as one value/revision pair, after this device's own
  * write of that field is acknowledged. `undefined` keeps the entry: it is
  * past the ACK. An unstamped entry at the ACK revision comes back as it is,

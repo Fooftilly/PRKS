@@ -409,6 +409,38 @@ authorize inside each transaction. `backend/library.py` keeps
 `NotPortedError` (answered 501). Tests call the same domain commands
 directly (#1426).
 
+### 5.6 Mutation owners
+
+Each kind of state has one module that changes it. Other code calls that
+module's semantic commands. Several commands and concurrent transactions
+per owner are normal: one owner is not one function or one lock. This table
+is the maintained inventory (#1752, #179). It names write sites found in
+the code, not only the intended design. Update it when a write site, an
+owner or a guard changes.
+
+| State | Owner and commands | Other entry points | Guard | Status |
+| --- | --- | --- | --- | --- |
+| Browser disposable cache | `frontend/js/offline-store.js` (`commit`, one transaction per write); `offline-runtime.js` decides publication, invalidation and which cached value a read may serve | reads (`prksOfflineReadEntity`/`ReadList`, fetch helpers in `app.js`), `prksOfflineCacheServerEntity` with a read mark, `markEntityChanged` and the domain `mark*Changed` helpers, ACK reconcilers | IndexedDB owners (ESLint `prks-io`); `tests/test_frontend_offline_store_owner.py` (no raw cache writer on the page, no store writer outside the owners, with negative cases); `run_cache_acceptance_selftest.js` | Adequate |
+| Durable browser operations | `frontend/js/local-store.js` (queue, coalescing, edit bases); `sync-runtime.js` sends them | family state modules call `prksSync.store` commands | ESLint `prks-io`; `test_semantic_transport_owned_by_coordinator`; generated queue sequences (#1465) | Adequate |
+| ACK reconciliation | `frontend-app/src/sync/reconcile.ts` (`prksSyncReconcile`) for ordering; each ACK runs in one cache unit (`runAckUnit`) | none | `test_ack_handlers_reach_the_cache_only_through_their_unit`; ACK ordering selftests per family | Adequate. The PDF ACK continuity rule is still duplicated (#1677) |
+| Discard of a durable operation | `sync-diagnostics.js` `invalidate(op)` holds the per-family cache invalidation for a discarded operation | Sync diagnostics UI | none | Needs consolidation: this invalidation table lives outside the runtime |
+| Edit-base pins in the cache | `offline-runtime.js` `cacheEditBase` and `cacheOrderBase` (read side) and the field ACK reconcilers (ACK side); merge rules in `reconcile.ts` (`editBaseAfterRead`, `orderBaseAfterRead`, `acknowledgeEditBase`) | `argument-`, `position-`, `person-group-` and `playlist-state.js` call `prksOfflineCacheEditBase` / `prksOfflineCacheOrderBase` | `tests/test_frontend_offline_store_owner.py` (no generic merge on the page, with a negative case); Vitest rule cases; `run_ack_projection_write_selftest.js` | Adequate |
+| Server sync ledger | `backend/sync/protocol.py`; one handler per family calls the domain | none | Import Linter `sync-above-domain`; ledger outcome tests (#1464) | Adequate |
+| Mutation outcome by request key | `backend/domain/request_outcomes.py` | keyed routes through `dispatch.run_keyed` | pinned `UNPROTECTED`/`KEYED` route sets in `tests/test_web_routing.py` | Partly done (#822) |
+| PDF annotation rows | `backend/domain/annotations/store.py` (+ `materialize.py`) | HTTP, sync handler `pdf_annotation.py` | Import Linter; PG race tests | Adequate on the server |
+| PDF annotation client state | `frontend/js/pdf-annotation-state.js` (`runtime.annotationRevisions`, export claim); `store.savePdfAnnotation` | viewer events in `works-pdf.js` | static test from #1687 | Open: viewer events, one export coordinator (#1677) |
+| Managed PDF bytes, page labels | `backend/pdf/work_pdf_replace.py`; `backend/domain/page_labels/` | HTTP | storage invariants (`scripts/check_invariants.py`) | Adequate |
+| Note save and drafts | `frontend-app/src/lifecycle/note-save.ts` (`prksNoteSave`); drafts in `editor-recovery` | Research Notes, Reminders | Vitest static check (#1684) | Open: acceptance cases on master (#1678) |
+| Work records, bulk, merge | `backend/domain/works/` commands; bulk changes Works through the single-Work writers (`bulk.py`) | HTTP, sync handlers, keyed create and merge (#822) | Import Linter; DML gate on revisioned tables (§5.2) | Adequate for rows and revisions |
+| Work `updated_at` | `backend/domain/works/revisions.py` `touch_works`; `metadata.py` sets it in the same statement as a Work column | metadata, source, notes, roles, Folder filing, PDF annotations and page labels call `touch_works`. Tag links and Playlist membership do not move it | `scripts/check_invariants.py` `INV-OWNER-001` | Adequate |
+| Research entities | `backend/domain/research/` commands | HTTP, sync handlers | Import Linter | Not yet audited in detail |
+| Jobs | `backend/jobs/queue.py`; `prune.py` (retention) | worker, embedded worker, restore | job tests | Adequate |
+| Workspace | `frontend/js/workspace-model.js`; `workspace-persistence.js` (IndexedDB) | tabs, named workspaces | ESLint `prks-io` | Open (#1679) |
+| Library settings | `backend/domain/settings/app_settings.py` (`patch`); a setting that names a deleted imported style reads as the default | the browser writes only through `prksPatchAppSettings` | `INV-OWNER-001`; `tests/test_frontend_settings_categories.py` (one settings PATCH sender) | Adequate |
+
+"Adequate" means no second write path was found. It does not mean every
+caller was proven correct.
+
 ---
 
 ## 6. Schema

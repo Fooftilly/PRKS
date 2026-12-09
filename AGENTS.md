@@ -30,6 +30,35 @@ Keep nested files additive: do not override load-bearing root invariants (storag
 
 For test-only changes, follow `tests/AGENTS.md` and also load the production scope of the behavior under test.
 
+## Code Review Rules
+
+- Review the complete change against the accepted requirements and current
+  contracts. Follow affected callers, state owners, alternative entry points
+  and failure paths, including across directories. Load applicable scoped
+  instructions and design sections; use matching `.agents/checks/*.md`
+  (their `files` globs) as review aids, not independent design authorities.
+- Flag introduced or worsened defects, incomplete required workflows and
+  fixes that leave the underlying cause intact. Flag a bypassed canonical
+  owner, duplicated domain rules or temporary workaround when it causes
+  a concrete correctness, reliability or maintainability problem. Prefer
+  the existing owner to a parallel implementation; respect approved
+  migrations and explicit exceptions.
+- Distinguish implemented contracts from target architecture. The pre-1.0
+  release policy in `docs/postgresql-architecture.md` permits incompatible
+  changes to prerelease interfaces and schemas; it does not permit unintended
+  functionality loss or unsafe handling of personal files.
+- Check regression coverage at the appropriate layer. For CI changes, check
+  that test selection, required gates, deferral and failure propagation
+  preserve effective coverage; a faster or green run is not sufficient if
+  required behavior is no longer checked. Follow `docs/review-aware-ci.md`
+  and the applicable test policy. Leave purely mechanical checks to CI.
+- Report only actionable, nonduplicate findings with a changed location,
+  reachable trigger, material consequence and required correction. Do not
+  flag unrelated existing defects, style preferences or speculative cleanup.
+  Distinguish verified evidence from uncertainty; do not claim tests ran
+  or requirements passed when unverified. Do not approve, merge or queue
+  a PR; report findings rather than posting clean-review or CI summaries.
+
 ## Choosing work (Project #3)
 
 Before choosing new work, check the Project #3 custom **Agent** field (not issue Assignees): `bash scripts/agent-queue.sh cursor|claude|chatgpt` (see `docs/agent-workflows/agent-queue.md`, including the hosted-agent fallback). An assigned issue is not automatically actionable: verify Status/Execution, acceptance labels, open blockers, other owners, roadmap supersession and overlapping PRs first. Never change Project fields or labels to make a task look ready. If Project data cannot be read, treat readiness as unknown.
@@ -103,8 +132,9 @@ Rules for all issues:
 - `backend/runtime/readiness.py`: `GET /readyz`. `docker-compose.yml`: the only Compose file (`db`, `migrate`, `web`, `worker`); README "Docker" is the operator doc.
 - `backend/domain/text_identity.py`: the name identity key, twin of SQL `prks.identity_key` (shared vectors in `tests/fixtures/text_identity_vectors.json`).
 - Processing is a managed upload queue (`backend/domain/processing/`); do not bring back a scanned inbox directory.
-- `frontend/`: legacy UI shell and runtime (`js/tab-context.js`, `js/workspace-tabs.js`, `js/offline-store.js`, `js/offline-runtime.js`, `sw.js`); see `frontend/AGENTS.md` "Offline / PWA".
-- `frontend-app/`: Vue 3 + TypeScript source and Vite build (`src/app-shell/` holds the New File split button); `frontend/vue/` is the committed bundle.
+- `frontend/`: legacy UI shell and runtime (`js/tab-context.js`, `js/workspace-tabs.js`, `js/offline-store.js`, `js/offline-runtime.js`, service worker source `sw.source.js`); see `frontend/AGENTS.md` "Offline / PWA".
+- `frontend-app/`: Vue 3 + TypeScript source and Vite build (`src/app-shell/` holds the New File split button).
+- Frontend build outputs (`frontend/vue/`, the npm vendors in `frontend/vendor/`, the generated `frontend/js/` bridges, `frontend/sw.js`, `DEPENDENCY-MANIFEST.json`) are not in Git. Build them with `python scripts/build_frontend.py` (Node 24) after a clone or a frontend change; never commit or hand-edit them. List and checks: `docs/frontend-build-outputs.md`.
 - `tests/`: unittest. Tests build their Library as `backend.library.PostgresLibrary` and call domain commands directly; shared setup helpers live in `tests/<family>_fixtures.py`, and `tests/route_calls.py` `call_route` runs one route in-process. PostgreSQL tests spell out answers with `tests/pg/answers.py` and check only the keys they name, so add a field without touching unrelated tests.
 
 New File creates a PDF Work through Files for Processing (upload, draft `PATCH`, import) and a YouTube Work through durable `CREATE_WORK`. Never add a second creation API.

@@ -55,6 +55,9 @@ jobs:
         with:
           python-version: "3.14"
 
+      - name: Build the frontend
+        uses: ./.github/actions/frontend-build
+
       - name: Install existing pinned E2E dependencies
         run: python scripts/ci/install_pinned_python.py e2e
 

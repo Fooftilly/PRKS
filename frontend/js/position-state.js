@@ -230,15 +230,10 @@
     }
 
     async function readPositionState(positionId, options) {
-        const result = await root.prksOfflineReadEntity('position-state', positionId,
+        return root.prksOfflineReadEntity('position-state', positionId,
             '/api/positions/' + encodeURIComponent(positionId) + '/sync-state',
             Object.assign({}, options || {},
                 { validate: v => isPositionStateShape(v, positionId) }));
-        if (result.value !== null && !isPositionStateShape(result.value, positionId)) {
-            await root.prksOfflineInvalidateEntity('position-state', positionId);
-            return { value: null, source: 'unavailable', cachedAt: null };
-        }
-        return result;
     }
 
     function newPositionState(positionId) {
@@ -365,21 +360,12 @@
         return base;
     }
 
-    /* Merged in one store transaction, so a newer pair another tab
-     * published or acknowledged meanwhile is kept. */
     async function cacheEditBase(positionId, base) {
-        if (typeof root.prksOfflineMergeEntity !== 'function') return;
+        if (typeof root.prksOfflineCacheEditBase !== 'function') return;
+        const fields = {};
+        for (const name of FIELDS) fields[name] = base[name] || null;
         try {
-            await root.prksOfflineMergeEntity(POSITION_EDIT_BASE, positionId, function (held) {
-                const kept = held && held.position_id === positionId && held.fields &&
-                    typeof held.fields === 'object' ? held.fields : {};
-                const fields = {};
-                for (const name of FIELDS) {
-                    fields[name] = base[name] ? reconcileCore.newerEditBase(kept[name], base[name])
-                        : (kept[name] === undefined ? null : kept[name]);
-                }
-                return { position_id: positionId, fields: fields };
-            });
+            await root.prksOfflineCacheEditBase(POSITION_EDIT_BASE, positionId, { fields: fields });
         } catch (_e) { /* the next online Save writes it again */ }
     }
 

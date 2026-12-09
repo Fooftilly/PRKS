@@ -1,0 +1,67 @@
+name: Frontend build
+description: >-
+  Gives the checkout a valid frontend build. The build runs at most once for
+  each set of inputs: the cache key is the digest of every build input and
+  the pinned Node version. Every restored build is checked before use.
+  Needs Python on PATH.
+
+runs:
+  using: composite
+  steps:
+    - name: Read the frontend build key
+      id: key
+      shell: bash
+      run: |
+        set -euo pipefail
+        {
+          echo "fingerprint=$(python scripts/build_frontend.py --fingerprint)"
+          echo "node=$(python scripts/build_frontend.py --node-version)"
+          echo "paths<<PRKS_FRONTEND_OUTPUTS"
+          python scripts/build_frontend.py --outputs
+          echo "PRKS_FRONTEND_OUTPUTS"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Restore the frontend build
+      id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.key.outputs.paths }}
+        key: frontend-build-v1-${{ steps.key.outputs.fingerprint }}
+
+    - name: Check the restored frontend build
+      id: restored
+      if: steps.restore.outputs.cache-hit == 'true'
+      shell: bash
+      run: |
+        if python scripts/build_frontend.py --check; then
+          echo "valid=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "::warning title=Frontend build cache::The restored build does not match its inputs. A clean build replaces it."
+          echo "valid=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Set up the pinned Node.js for the frontend build
+      if: steps.restored.outputs.valid != 'true'
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: ${{ steps.key.outputs.node }}
+        cache: npm
+        cache-dependency-path: |
+          frontend-app/package-lock.json
+          tools/frontend-vendor/package-lock.json
+          tools/research-graph/package-lock.json
+          tools/pdf-viewer/package-lock.json
+
+    - name: Build the frontend from the lockfiles
+      if: steps.restored.outputs.valid != 'true'
+      shell: bash
+      run: python scripts/build_frontend.py --clean
+
+    # A clean build replaced a cache entry that failed its check. The key
+    # already exists, so only a missing entry is saved.
+    - name: Save the frontend build
+      if: steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.key.outputs.paths }}
+        key: frontend-build-v1-${{ steps.key.outputs.fingerprint }}

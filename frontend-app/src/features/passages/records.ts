@@ -6,6 +6,7 @@
  * module calls them and keeps no state.
  */
 import { excerpt, type PassageRow } from './model'
+import { pageLeaveGuard } from '../../lifecycle/page-leave-guard'
 
 export interface WorkPassages {
   rows: PassageRow[]
@@ -14,20 +15,28 @@ export interface WorkPassages {
   /** The rows of the server as last read, without the overlay; null when unread. */
   read: PassageRow[] | null
   operations: unknown[]
+  /** False when the durable queue could not be read: the rows then lack the changes that wait. */
+  queueRead: boolean
 }
 
-async function operations(): Promise<unknown[]> {
+/** Null when the queue exists but could not be read: an unknown queue is never an empty one. */
+async function operations(): Promise<unknown[] | null> {
+  const store = window.prksSync?.store
+  if (!store?.listOperations) return []
   try {
-    const rows = await window.prksSync?.store?.listOperations?.()
-    return Array.isArray(rows) ? rows : []
+    const rows = await store.listOperations()
+    return Array.isArray(rows) ? rows : null
   } catch {
-    return []
+    return null
   }
 }
 
+/** Each read follows an answer or a reconnect: one that joins an earlier request can miss that change. */
+const FRESH = { requestPolicy: { dedupe: false } }
+
 async function readRows(workId: string): Promise<PassageRow[] | null> {
   try {
-    const result = await window.prksReadWorkPassages?.(workId)
+    const result = await window.prksReadWorkPassages?.(workId, FRESH)
     return result && Array.isArray(result.value) ? (result.value as PassageRow[]) : null
   } catch {
     return null
@@ -47,11 +56,18 @@ export async function readWorkPassages(workId: string, held?: PassageRow[] | nul
   let waiting = await operations()
   let read = held
   if (read === undefined) {
-    read = unrecorded(waiting, workId) ? [] : await readRows(workId)
-    waiting = await operations()
+    read = waiting !== null && unrecorded(waiting, workId) ? [] : await readRows(workId)
+    if (waiting !== null) waiting = await operations()
   }
+  if (waiting === null) return { rows: read ?? [], unread: read === null, read, operations: [], queueRead: false }
   const shown = window.prksEffectiveWorkPassages?.(read ?? [], waiting, workId)
-  return { rows: Array.isArray(shown) ? (shown as PassageRow[]) : (read ?? []), unread: read === null, read, operations: waiting }
+  return {
+    rows: Array.isArray(shown) ? (shown as PassageRow[]) : (read ?? []),
+    unread: read === null,
+    read,
+    operations: waiting,
+    queueRead: true,
+  }
 }
 
 /** The ids of the Work's Passage operations that still wait for the server. */
@@ -102,6 +118,33 @@ export async function discardRefused(opId: string): Promise<void> {
   const resolve = window.prksSync?.store?.resolveConflict
   if (typeof resolve !== 'function') throw new Error('The durable queue is not available.')
   await resolve(opId, false)
+  // The store tells only other tabs about a resolved conflict.
+  window.prksSync?.changed?.()
+}
+
+/**
+ * The list after a failed read: the held list under the current queue knows only the rows that waiting operations
+ * name. A row whose operation the server answered since it was shown stays as it was shown, so an answered
+ * deletion does not bring its Passage back.
+ */
+export function keepShown(shown: readonly PassageRow[], kept: readonly PassageRow[], waiting: readonly unknown[], workId: string): PassageRow[] {
+  const named = new Set<string>()
+  for (const entry of waiting) {
+    const op = entry as { entity_id?: unknown; status?: unknown; entity_type?: unknown; local_context?: { work_id?: unknown } }
+    if (op?.entity_type !== 'passage' || op.local_context?.work_id !== workId) continue
+    if ((op.status === 'pending' || op.status === 'syncing') && typeof op.entity_id === 'string') named.add(op.entity_id)
+  }
+  const before = new Map(shown.map((row) => [row.id, row]))
+  const rows: PassageRow[] = []
+  const placed = new Set<string>()
+  for (const row of kept) {
+    const pick = named.has(row.id) ? row : before.get(row.id)
+    if (!pick) continue
+    rows.push(pick)
+    placed.add(row.id)
+  }
+  for (const row of shown) if (!placed.has(row.id) && !named.has(row.id)) rows.push(row)
+  return rows
 }
 
 interface Answered {
@@ -141,6 +184,112 @@ export interface TitleBase {
   revision: number
 }
 
+export interface TitleDraft {
+  workId: string
+  passageId: string
+  value: string
+  base: TitleBase
+}
+
+interface OwnerPane {
+  generation?: unknown
+  destroyed?: boolean
+  ui?: Record<string, unknown>
+}
+
+export const DRAFT_KEY = 'passageTitleDraft'
+/** Changed titles whose Passage left the list: each waits for Copy text or Discard. */
+const STRANDED_KEY = 'passageTitlesStranded'
+const LEAVE_KEY = 'passage-title:'
+
+function ownerPane(ownerTabId: string): OwnerPane | null {
+  const get = window.prksGetTabContext as ((tabId: string) => OwnerPane | null | undefined) | undefined
+  const pane = typeof get === 'function' ? get(ownerTabId) : null
+  return pane && !pane.destroyed ? pane : null
+}
+
+/** The pane's UI state while it still shows that generation: the panel unmounts each time another pane takes focus. */
+function paneUi(ownerTabId: string, ownerGeneration: number): Record<string, unknown> | null {
+  const pane = ownerPane(ownerTabId)
+  if (!pane || pane.generation !== ownerGeneration) return null
+  if (!pane.ui || typeof pane.ui !== 'object') pane.ui = {}
+  return pane.ui
+}
+
+interface Stranded {
+  workId: string
+  generation: number
+  drafts: TitleDraft[]
+}
+
+/** Whether the pane holds a changed title for the route it shows now. */
+export function titleDraftChanged(pane: unknown): boolean {
+  const owner = pane && typeof pane === 'object' ? (pane as OwnerPane) : null
+  if (!owner || owner.destroyed) return false
+  const held = owner.ui?.[DRAFT_KEY] as (TitleDraft & { generation?: unknown }) | undefined
+  const stranded = owner.ui?.[STRANDED_KEY] as Stranded | undefined
+  return (!!held && held.generation === owner.generation && held.value !== held.base.title)
+    || (!!stranded && stranded.generation === owner.generation && stranded.drafts.length > 0)
+}
+
+function syncLeave(ownerTabId: string): void {
+  const still = () => titleDraftChanged(ownerPane(ownerTabId))
+  pageLeaveGuard().sync(LEAVE_KEY + ownerTabId, still(), still)
+}
+
+export function heldTitleDraft(ownerTabId: string, ownerGeneration: number, workId: string): TitleDraft | null {
+  const held = paneUi(ownerTabId, ownerGeneration)?.[DRAFT_KEY] as (TitleDraft & { generation?: number }) | undefined
+  return held && held.workId === workId && held.generation === ownerGeneration ? held : null
+}
+
+/** Holds the draft on the pane; a changed title also holds the browser's leave warning while the pane shows that route. */
+export function holdTitleDraft(ownerTabId: string, ownerGeneration: number, draft: TitleDraft | null): void {
+  const ui = paneUi(ownerTabId, ownerGeneration)
+  if (!ui) return
+  if (draft) ui[DRAFT_KEY] = { ...draft, generation: ownerGeneration }
+  else delete ui[DRAFT_KEY]
+  syncLeave(ownerTabId)
+}
+
+export function strandedTitles(ownerTabId: string, ownerGeneration: number, workId: string): TitleDraft[] {
+  const held = paneUi(ownerTabId, ownerGeneration)?.[STRANDED_KEY] as Stranded | undefined
+  return held && held.workId === workId && held.generation === ownerGeneration ? held.drafts : []
+}
+
+export function holdStrandedTitles(ownerTabId: string, ownerGeneration: number, workId: string, drafts: TitleDraft[]): void {
+  const ui = paneUi(ownerTabId, ownerGeneration)
+  if (!ui) return
+  if (drafts.length) ui[STRANDED_KEY] = { workId, generation: ownerGeneration, drafts: [...drafts] }
+  else delete ui[STRANDED_KEY]
+  syncLeave(ownerTabId)
+}
+
+/** Ends the held draft after its Save, unless the pane holds a later one. */
+export function settleTitleDraft(ownerTabId: string, ownerGeneration: number, saved: TitleDraft): void {
+  const held = heldTitleDraft(ownerTabId, ownerGeneration, saved.workId)
+  if (!held || held.passageId !== saved.passageId || held.value !== saved.value || held.base.revision !== saved.base.revision) return
+  holdTitleDraft(ownerTabId, ownerGeneration, null)
+}
+
+const titleSaves = new Map<string, { draft: TitleDraft; done: Promise<void> }>()
+
+/** The Save of that pane's title that still runs: a panel mounted again waits for it instead of starting another. */
+export function runningTitleSave(ownerTabId: string, ownerGeneration: number, passageId: string): { draft: TitleDraft; done: Promise<void> } | null {
+  return titleSaves.get(`${ownerTabId}:${ownerGeneration}:${passageId}`) ?? null
+}
+
+export function saveTitleOfPane(ownerTabId: string, ownerGeneration: number, draft: TitleDraft): Promise<void> {
+  const key = `${ownerTabId}:${ownerGeneration}:${draft.passageId}`
+  const done = saveTitle(draft.passageId, draft.value, draft.base, draft.workId)
+  const entry = { draft, done }
+  titleSaves.set(key, entry)
+  const end = () => {
+    if (titleSaves.get(key) === entry) titleSaves.delete(key)
+  }
+  done.then(end, end)
+  return done
+}
+
 export async function saveTitle(passageId: string, title: string, base: TitleBase, workId: string): Promise<void> {
   if (!window.prksSavePassageTitleDurably) throw new Error('Passages are not available.')
   await window.prksSavePassageTitleDurably(passageId, title, { value: base.title, revision: base.revision }, workId)
@@ -168,8 +317,17 @@ export function correctionOf(ownerTabId: string, ownerGeneration: number, workId
   return typeof id === 'string' ? id : ''
 }
 
-/** Lets the user drag a region in the owning pane's reader and type its text. Resolves 'saved', 'cancelled' or 'unavailable'. */
-export async function captureRegion(ownerTabId: string, ownerGeneration: number, workId: string, assetId: string): Promise<string> {
-  const outcome = await window.prksBeginPdfPassageRegion?.(ownerTabId, ownerGeneration, workId, assetId)
+/**
+ * Lets the user drag a region in the owning pane's reader and type its text.
+ * `picked` hears that the rectangle is chosen. Resolves 'saved', 'cancelled' or 'unavailable'.
+ */
+export async function captureRegion(
+  ownerTabId: string, ownerGeneration: number, workId: string, assetId: string, picked: () => void,
+): Promise<string> {
+  const outcome = await window.prksBeginPdfPassageRegion?.(ownerTabId, ownerGeneration, workId, assetId, picked)
   return typeof outcome === 'string' ? outcome : 'unavailable'
+}
+
+export function cancelRegion(ownerTabId: string, ownerGeneration: number, workId: string, assetId: string): void {
+  window.prksCancelPdfPassageRegion?.(ownerTabId, ownerGeneration, workId, assetId)
 }

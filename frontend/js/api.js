@@ -507,8 +507,6 @@ function prksMarkProcessingImportChanged() {
     prksMarkRecentlyAddedChanged();
 }
 
-/** Legacy device-only key; migrated once to server via prksLoadAppSettings. */
-const PRKS_LS_ANNOTATION_AUTHOR_LEGACY = 'prks-annotation-author';
 
 let __prksAppSettingsPromise = null;
 
@@ -546,24 +544,9 @@ function prksLoadAppSettings() {
             return r.json();
         })
         .then((data) => {
-            const raw =
-                data && typeof data.annotation_author === 'string' ? data.annotation_author.trim() : '';
-            let author = raw;
-            try {
-                const legacy = (localStorage.getItem(PRKS_LS_ANNOTATION_AUTHOR_LEGACY) || '').trim();
-                if (!author && legacy) {
-                    author = legacy;
-                    prksRequest('/api/settings', {
-                        method: 'PATCH',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ annotation_author: legacy }),
-                    }).catch(() => {});
-                    localStorage.removeItem(PRKS_LS_ANNOTATION_AUTHOR_LEGACY);
-                }
-            } catch (_e) {
-                /* ignore */
-            }
-            prksSetAnnotationAuthorCache(author);
+            prksSetAnnotationAuthorCache(
+                data && typeof data.annotation_author === 'string' ? data.annotation_author.trim() : '',
+            );
             if (data && typeof data.bibtex_export_fields === 'object' && data.bibtex_export_fields !== null) {
                 prksSetBibtexExportFieldsCache(data.bibtex_export_fields);
             }

@@ -50,6 +50,7 @@ from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import lifecycle
 from backend.domain.objects.ingest import IngestedPdf
 from backend.domain.page_labels import materialize as page_labels
+from backend.domain.works import revisions
 from backend.pdf.pdf_materialization import STALE_CODE
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageBackend, StorageKey, StorageObjectError
 
@@ -60,10 +61,6 @@ _MARK: LiteralString = """
 UPDATE prks.assets SET materialized_pdf_annotation_revision = %(revision)s, updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(asset_id)s
 """
-# SQLite keeps both revisions on the Work row and touches it with each mark.
-_TOUCH_WORK: LiteralString = (
-    "UPDATE prks.works SET updated_at = now() WHERE library_id = %(library_id)s AND id = %(work_id)s"
-)
 _STORED: LiteralString = """
 SELECT storage_locator, byte_size FROM prks.assets
 WHERE library_id = %(library_id)s AND id = %(asset_id)s
@@ -123,7 +120,7 @@ def commit(scope: LibraryScope, storage: StorageBackend, work_id: str, written: 
     if written.source.key != written.working.key:
         lifecycle.release(scope, written.source.key)
     scope.execute(_MARK, decided.params(revision=decided.canonical))
-    scope.execute(_TOUCH_WORK, decided.params())
+    revisions.touch_works(scope, [decided.work_id])
     page_labels.bytes_rewritten(scope, asset_id)
     return Materialized(work_id, asset_id, decided.canonical, written.working.key.name,
                         written.working.sha256, written.working.size, old)
@@ -167,5 +164,5 @@ def lower(scope: LibraryScope, work_id: str, at_revision: Any) -> Union[int, Ref
     if revision is None or revision < 0 or revision > target.materialized:
         return STALE_CODE
     scope.execute(_MARK, target.params(revision=revision))
-    scope.execute(_TOUCH_WORK, target.params())
+    revisions.touch_works(scope, [target.work_id])
     return revision

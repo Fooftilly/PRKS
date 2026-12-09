@@ -1,0 +1,6 @@
+rules:
+  # TODO: switch local `uses:` to `$/` and drop this once actionlint accepts it.
+  # actionlint 1.7.12 refuses `$/` ("ref is missing") and checks local action
+  # inputs only for `./`.
+  self-repository:
+    disable: true

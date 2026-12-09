@@ -296,29 +296,18 @@ class SelectForDiffTests(unittest.TestCase):
     def _vue_repo(self):
         (self.repo / "frontend-app" / "src" / "components").mkdir(parents=True)
         (self.repo / VUE).write_text(CARD)
-        (self.repo / "frontend" / "vue").mkdir(parents=True)
-        (self.repo / "frontend" / "vue" / "prks-vue.js").write_text("bundle1\n")
-        (self.repo / "frontend" / "sw.js").write_text("a\n    const DEPENDENCY_REVISION = 'aaa111';\nb\n")
         self._commit()
         self.base = _git(self.repo, "rev-parse", "HEAD")
         return {"commit": self.base, "files": {VUE: [[2, 2, 0], [6, 6, 1], [9, 9, 1]]},
                 "code_lines": {VUE: [[2, 2], [6, 6], [9, 9]]}}
 
-    def _rebuild(self, revision="bbb222"):
-        (self.repo / "frontend" / "vue" / "prks-vue.js").write_text("bundle2\n")
-        sw = self.repo / "frontend" / "sw.js"
-        sw.write_text(sw.read_text().replace("aaa111", revision))
-
-    def test_a_vue_change_with_its_rebuilt_bundle_selects_from_the_map(self):
+    def test_a_vue_change_selects_from_the_map(self):
         overrides = self._vue_repo()
         (self.repo / VUE).write_text(CARD.replace("function go() { return 1 }", "function go() { return 2 }"))
-        self._rebuild()
         self._commit()
         result = self._select(**overrides)
         self.assertEqual(result["mode"], "subset")
         self.assertEqual(result["selected"], [self.IDS[1]])
-        self.assertEqual(result["files"]["frontend/vue/prks-vue.js"], {"rule": "derived"})
-        self.assertEqual(result["files"]["frontend/sw.js"], {"rule": "derived"})
 
     def test_a_vue_line_without_code_selects_through_its_neighbours(self):
         overrides = self._vue_repo()
@@ -340,16 +329,6 @@ class SelectForDiffTests(unittest.TestCase):
         (self.repo / VUE).write_text(CARD + "<style>\n.x { margin: 0 }\n</style>\n")
         self._commit()
         self.assertEqual(self._select(**overrides)["files"][VUE]["why"], "vue-style")
-
-    def test_a_moved_or_deleted_revision_line_is_not_derived(self):
-        overrides = self._vue_repo()
-        sw = self.repo / "frontend" / "sw.js"
-        sw.write_text("a\nb\n    const DEPENDENCY_REVISION = 'aaa111';\n")
-        self._commit()
-        self.assertEqual(self._select(**overrides)["files"]["frontend/sw.js"]["rule"], "full")
-        sw.write_text("a\nb\n")
-        self._commit()
-        self.assertEqual(self._select(**overrides)["files"]["frontend/sw.js"]["rule"], "full")
 
     def test_an_insertion_just_above_a_style_block_is_not_a_style_change(self):
         overrides = self._vue_repo()
@@ -379,15 +358,6 @@ class SelectForDiffTests(unittest.TestCase):
         self.assertEqual(result["mode"], "skip")
         self.assertEqual(result["files"]["frontend-app/src/components/Card.test.ts"]["rule"], "skip")
 
-    def test_any_other_sw_change_is_not_derived(self):
-        overrides = self._vue_repo()
-        sw = self.repo / "frontend" / "sw.js"
-        sw.write_text(sw.read_text().replace("b\n", "c\n"))
-        self._commit()
-        result = self._select(**overrides)
-        self.assertEqual(result["mode"], "full")
-        self.assertEqual(result["files"]["frontend/sw.js"]["rule"], "full")
-
     def test_an_island_source_change_with_its_rebuilt_script_selects_from_the_map(self):
         island, script = "frontend-app/src/lifecycle/note-save.ts", "frontend/js/note-save.js"
         (self.repo / island).parent.mkdir(parents=True)
@@ -413,12 +383,6 @@ class SelectForDiffTests(unittest.TestCase):
         result = self._select(**overrides)
         self.assertEqual(result["mode"], "full")
         self.assertEqual(result["files"]["frontend-app/src/types.ts"]["why"], "frontend-full")
-
-    def test_a_bundle_change_alone_is_a_skip(self):
-        overrides = self._vue_repo()
-        self._rebuild()
-        self._commit()
-        self.assertEqual(self._select(**overrides)["mode"], "skip")
 
     def test_a_map_commit_that_is_not_a_sha_is_refused(self):
         for commit in ("--output=/tmp/x", "main", ""):

@@ -12,12 +12,13 @@ TEST_GATE = ROOT / ".github/workflows/test-gate.yml"
 
 VUE_HEAVY_STEPS = (
     "Set up Node.js",
+    "Set up Python for the frontend build",
+    "Production build from the lockfiles",
     "Install Vue toolchain from the lockfile",
     "OpenAPI TypeScript types match checked-in artifacts",
     "Vue/TypeScript ESLint",
     "Typecheck",
     "Vitest",
-    "Production build matches committed assets",
     "Storybook build when frontend tooling changes",
 )
 # Non-blocking upload after Vitest; its guard spans several lines.

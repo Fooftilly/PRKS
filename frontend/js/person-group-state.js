@@ -392,27 +392,17 @@
     }
 
     async function readPersonGroupState(groupId, options) {
-        const result = await root.prksOfflineReadEntity('person-group-state', groupId,
+        return root.prksOfflineReadEntity('person-group-state', groupId,
             '/api/person-groups/' + encodeURIComponent(groupId) + '/sync-state',
             Object.assign({}, options || {},
                 { validate: v => isGroupStateShape(v, groupId) }));
-        if (result.value !== null && !isGroupStateShape(result.value, groupId)) {
-            await root.prksOfflineInvalidateEntity('person-group-state', groupId);
-            return { value: null, source: 'unavailable', cachedAt: null };
-        }
-        return result;
     }
 
     async function readPersonGroupsStateForPerson(personId, options) {
-        const result = await root.prksOfflineReadEntity('person-group-memberships', personId,
+        return root.prksOfflineReadEntity('person-group-memberships', personId,
             '/api/persons/' + encodeURIComponent(personId) + '/group-state',
             Object.assign({}, options || {},
                 { validate: v => isPersonGroupStateShape(v, personId) }));
-        if (result.value !== null && !isPersonGroupStateShape(result.value, personId)) {
-            await root.prksOfflineInvalidateEntity('person-group-memberships', personId);
-            return { value: null, source: 'unavailable', cachedAt: null };
-        }
-        return result;
     }
 
     /** Every field at revision 0, for a group the server has never seen. */
@@ -525,20 +515,12 @@
         return base;
     }
 
-    /* Merged in one store transaction, so a newer pair another tab
-     * published or acknowledged meanwhile is kept. */
     async function cacheEditBase(groupId, base) {
-        if (typeof root.prksOfflineMergeEntity !== 'function') return;
+        if (typeof root.prksOfflineCacheEditBase !== 'function') return;
+        const fields = {};
+        for (const name of FIELDS) fields[name] = base[name] || null;
         try {
-            await root.prksOfflineMergeEntity(PERSON_GROUP_EDIT_BASE, groupId, function (held) {
-                const kept = held && held.group_id === groupId && held.fields && typeof held.fields === 'object' ? held.fields : {};
-                const fields = {};
-                for (const name of FIELDS) {
-                    fields[name] = base[name] ? reconcileCore.newerEditBase(kept[name], base[name])
-                        : (kept[name] === undefined ? null : kept[name]);
-                }
-                return { group_id: groupId, fields: fields };
-            });
+            await root.prksOfflineCacheEditBase(PERSON_GROUP_EDIT_BASE, groupId, { fields: fields });
         } catch (_e) { /* the next online Edit writes it again */ }
     }
 

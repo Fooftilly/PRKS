@@ -27,6 +27,7 @@ def tearDownModule():
 
 _CARD = "[data-prks-work-passages]"
 _ROW = _CARD + ' [data-prks-role="work-passage"]'
+_PASSAGE_SOURCE_READ = "() => { const pdf = prksGetFocusedTabContext().getResource('pdf'); return !!(pdf && pdf.passageSource); }"
 
 _SERVER_ROWS = """async (id) => {
     const answer = await fetch('/api/works/' + encodeURIComponent(id) + '/passages');
@@ -58,8 +59,7 @@ class PassageViewerTests(unittest.TestCase):
         _open_details_drawer_if_tiled(page)
         page.locator(_CARD).wait_for()
         # A capture names the document the reader shows.
-        page.wait_for_function(
-            "() => { const pdf = prksGetFocusedTabContext().getResource('pdf'); return !!(pdf && pdf.passageSource); }")
+        page.wait_for_function(_PASSAGE_SOURCE_READ)
         return server, page, context
 
     def capture(self, page):
@@ -110,7 +110,17 @@ class PassageViewerTests(unittest.TestCase):
         _open_details_drawer_if_tiled(page)
         row = page.locator(_ROW)
         row.locator(".prks-work-passages__title", has_text="On method").wait_for()
+        page.wait_for_function(_PASSAGE_SOURCE_READ)
+        # How the viewer scrolls to a page is its own behavior: here the jump must name the Passage's page.
+        page.evaluate("""() => {
+            const viewer = prksGetFocusedTabContext().getResource('pdf').viewer;
+            const goToPage = viewer.goToPage;
+            window.__passageJumps = [];
+            viewer.goToPage = function (number) { window.__passageJumps.push(number); return goToPage.apply(this, arguments); };
+        }""")
         row.get_by_role("button", name="Go to the page of On method").click()
+        page.wait_for_function("() => window.__passageJumps.join() === '1'")
+        self.assertNotIn("The reader does not show this file now.", page.locator(_CARD).inner_text())
 
         row.get_by_role("button", name="Delete On method").click()
         page.locator("#prks-modal-confirm-ok", has_text="Delete Passage").click()
@@ -187,6 +197,78 @@ class PassageViewerTests(unittest.TestCase):
         page.wait_for_function("sel => !document.querySelector(sel).innerText.includes('Drag a rectangle')", arg=_CARD)
         self.assertEqual(page.evaluate("(" + _WAITING + ")()"), 0)
 
+    def test_a_region_pick_ends_from_the_card_and_leaves_escape_elsewhere_alone(self):
+        _server, page, _context = self.start()
+        page.locator('[data-prks-role="work-passage-region"]').click()
+        cover = page.locator('[data-prks-role="pdf-passage-region"]').first
+        cover.wait_for()
+        self.assertTrue(page.evaluate(
+            "() => !!document.activeElement.closest('[data-prks-role=\"pdf-viewer\"]')"),
+            "the pick takes the focus into the reader")
+        page.evaluate("() => document.activeElement.blur()")
+        page.keyboard.press("Escape")
+        self.assertGreater(page.locator('[data-prks-role="pdf-passage-region"]').count(), 0,
+                           "Escape outside the reader leaves the pick")
+        page.locator('[data-prks-role="work-passage-region-cancel"]').click()
+        cover.wait_for(state="detached")
+        page.wait_for_function("sel => !document.querySelector(sel).innerText.includes('Drag a rectangle')", arg=_CARD)
+        self.assertEqual(page.evaluate("(" + _WAITING + ")()"), 0)
+
+    def test_a_region_drag_cancelled_with_escape_does_not_start_the_next_pick(self):
+        server, page, _context = self.start()
+        page.locator('[data-prks-role="work-passage-region"]').click()
+        cover = page.locator('[data-prks-role="pdf-passage-region"]').first
+        cover.wait_for()
+        box = cover.bounding_box()
+        page.mouse.move(box["x"] + 4, box["y"] + 4)
+        page.mouse.down()
+        page.mouse.move(box["x"] + 40, box["y"] + 40, steps=3)
+        page.keyboard.press("Escape")
+        cover.wait_for(state="detached")
+        page.mouse.up()
+
+        page.locator('[data-prks-role="work-passage-region"]').click()
+        cover.wait_for()
+        geo = _pdf_selection_geometry(page)
+        page.mouse.move(geo["sx"], geo["sy"] - 12)
+        page.mouse.down()
+        page.mouse.move(geo["ex"], geo["ey"] + 12, steps=6)
+        page.mouse.up()
+        field = page.locator("textarea.prks-modal-prompt__input")
+        field.wait_for()
+        field.fill("Words of the second pick")
+        page.locator("#prks-modal-confirm-ok").click()
+        page.locator(_ROW).wait_for()
+        self.settled(page)
+        stored = page.evaluate(_SERVER_ROWS, server.ids["work_a"])
+        rect = stored[0]["geometry"][0]["rects"][0]
+        self.assertGreater(rect[1], 40, "the region starts where the second drag began, not at the cancelled one")
+
+    def test_a_region_drag_starts_over_the_selection_menu(self):
+        _server, page, _context = self.start()
+        page.locator('[data-prks-role="pdf-viewer"] .prks-pdf-toolbar [aria-label="Pointer"]').click()
+        geo = _pdf_selection_geometry(page)
+        page.mouse.move(geo["sx"], geo["sy"])
+        page.mouse.down()
+        page.mouse.move(geo["ex"], geo["ey"], steps=12)
+        page.mouse.up()
+        menu = page.locator(".prks-pdf-selection-popup")
+        menu.wait_for(state="visible", timeout=8000)
+
+        page.locator('[data-prks-role="work-passage-region"]').click()
+        page.locator('[data-prks-role="pdf-passage-region"]').first.wait_for()
+        menu.wait_for(state="visible")
+        box = menu.bounding_box()
+        self.assertTrue(page.evaluate(
+            "([x, y]) => !!document.elementFromPoint(x, y).closest('[data-prks-role=\"pdf-passage-region\"]')",
+            [box["x"] + box["width"] / 2, box["y"] + box["height"] / 2]),
+            "the picker takes the pointer over the selection menu")
+        page.mouse.move(box["x"] + 2, box["y"] + 2)
+        page.mouse.down()
+        page.mouse.move(box["x"] + box["width"] - 2, box["y"] + box["height"] + 30, steps=6)
+        page.mouse.up()
+        page.locator("textarea.prks-modal-prompt__input").wait_for()
+
     def test_a_capture_is_refused_when_the_file_changed_after_the_reader_loaded_it(self):
         # Another upload lands between the reader's bytes and its read of the document:
         # the answer then describes bytes that the reader does not show.
@@ -201,10 +283,9 @@ class PassageViewerTests(unittest.TestCase):
 
         _server, page, _context = self.start(
             lambda page: page.route("**/api/assets/*/pages", other_bytes))
-        for _ in range(100):
-            if answers:
-                break
-            page.wait_for_timeout(100)
+        page.wait_for_function(
+            "() => performance.getEntriesByType('resource').some(e => /\\/api\\/assets\\/[^/]+\\/pages/.test(e.name))",
+            timeout=10000)
         self.assertTrue(answers, "the reader never read the document")
         # The reader's own read settles before this second one does.
         page.evaluate("id => prksReadAssetPages(id).then(() => new Promise(done => setTimeout(done, 0)))",
@@ -285,8 +366,8 @@ class PassageViewerTests(unittest.TestCase):
         self.assertEqual(len(stored), 1)
         self.assertEqual(stored[0]["annotation_id"], annotation_id)
         self.assertEqual(stored[0]["capture_method"], "pdf_text")
-        self.assertTrue(stored[0]["quote"].strip())
-        self.assertIn(stored[0]["quote"].split()[0], row.locator("blockquote").inner_text())
+        # The drag marks words 0..2 of the fixture: the quote is that text, not text near it.
+        self.assertEqual(" ".join(stored[0]["quote"].split()), "Hello page one")
         self.assertTrue(popup.is_visible(), "saving a Passage keeps the comment popup")
 
     def test_a_passage_keeps_its_captured_label_and_names_the_label_the_page_shows_now(self):
