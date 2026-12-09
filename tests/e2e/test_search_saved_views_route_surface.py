@@ -172,7 +172,7 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
             """async () => (await window.prksSavedViewRecords.create({
                 name: 'E2E Second Search',
                 search: { mode: 'all', q: 'Related Work', tag: '', author: '', publisher: '' },
-            })).id"""
+            }, crypto.randomUUID())).id"""
         )
         # A write that lands while the detail's search read is still loading
         # is not missed: the detail re-resolves without another write.
