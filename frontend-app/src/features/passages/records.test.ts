@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { deletePassage, readWorkPassages, saveTitle, showPage, unsettledOf, watchQueue } from './records'
+import { deletePassage, discardRefused, readWorkPassages, refusedOf, saveTitle, showPage, unsettledOf, watchQueue } from './records'
 import type { PassageRow } from './model'
 
 const WORK = 'W-1'
@@ -27,6 +27,36 @@ afterEach(() => {
 })
 
 describe('Passage records', () => {
+  it('names the refused captures of the Work with their text and the reason', () => {
+    const refused = (id: string, workId: string, status = 'conflict') => ({
+      op_id: `op-${id}`, operation: 'CREATE_PASSAGE', entity_type: 'passage', entity_id: id, status,
+      payload: { quote: `words of ${id}`, page_index_start: 4 },
+      server_result: { code: 'SOURCE_CHANGED' }, local_context: { work_id: workId },
+    })
+    const title = { ...refused('PS-4', WORK), operation: 'SET_PASSAGE_FIELDS' }
+    expect(refusedOf([refused('PS-1', WORK), refused('PS-2', 'W-2'), refused('PS-3', WORK, 'pending'), title], WORK)).toEqual([
+      { opId: 'op-PS-1', quote: 'words of PS-1', code: 'SOURCE_CHANGED', pageIndex: 4 },
+    ])
+  })
+
+  it('discards a refused capture without a new operation', async () => {
+    const resolveConflict = vi.fn(async () => null)
+    const changed = vi.fn()
+    window.prksSync = { store: { listOperations: async () => [], resolveConflict }, subscribe: () => () => undefined, changed }
+    await discardRefused('op-PS-1')
+    expect(resolveConflict).toHaveBeenCalledWith('op-PS-1', false)
+    // The store tells only other tabs; this tab's queue ribbon hears it from sync.
+    expect(changed).toHaveBeenCalledTimes(1)
+  })
+
+  it('tells sync nothing when the discard fails', async () => {
+    const changed = vi.fn()
+    const resolveConflict = vi.fn(async () => { throw new Error('gone') })
+    window.prksSync = { store: { listOperations: async () => [], resolveConflict }, subscribe: () => () => undefined, changed }
+    await expect(discardRefused('op-PS-1')).rejects.toThrow('gone')
+    expect(changed).not.toHaveBeenCalled()
+  })
+
   it('shows the rows that were read under the operations that wait', async () => {
     const operations = [{ op_id: 'op-1' }]
     queue(operations)

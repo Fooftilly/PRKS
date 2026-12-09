@@ -77,6 +77,12 @@ type ReadText = (done: (text: unknown) => void, failed: () => void) => void;
 /** The host answers true once the capture waits in the durable queue. */
 export type CaptureAnswer = boolean | Promise<boolean> | void;
 
+/**
+ * The host hears the activation before the text is read, so the capture keeps the state the host held then. The
+ * answer saves the selection once it is read.
+ */
+export type CaptureStart = () => ((selection: PrksPassageSelection | null) => CaptureAnswer) | null | void;
+
 function placeKey(selection: readonly PageSelection[]): string {
     return JSON.stringify(selection.map((item) => [item.pageIndex, item.rect.origin, item.rect.size]));
 }
@@ -95,10 +101,12 @@ export function oneCaptureAtATime(onBusy: (busy: boolean) => void = () => undefi
     return function capture(
         read: ReadText,
         formatted: readonly PageSelection[],
-        deliver: (selection: PrksPassageSelection | null) => CaptureAnswer,
+        start: CaptureStart,
         settle: (saved: boolean) => void = () => undefined,
     ): boolean {
         if (busy) return false;
+        const deliver = start();
+        if (typeof deliver !== 'function') return false;
         busy = true;
         onBusy(true);
         const finish = (saved: unknown) => {

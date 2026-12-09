@@ -5,7 +5,7 @@ import { SearchLayer } from '@embedpdf/plugin-search/react';
 import { SelectionLayer } from '@embedpdf/plugin-selection/react';
 import { AnnotationLayer } from '@embedpdf/plugin-annotation/react';
 import type { PageLayout } from '@embedpdf/plugin-scroll';
-import type { CaptureAnswer, PrksPassageSelection } from './passage-selection';
+import type { CaptureStart } from './passage-selection';
 import { SelectionMenu } from './selection-menu';
 import { AnnotationMenu } from './annotation-menu';
 
@@ -30,7 +30,7 @@ export function PageView({
     }) => void;
     onCommentDismiss?: (info: { annotationId: string }) => void;
     onDeleteRequest?: (info: { annotationId: string; pageIndex: number }) => void;
-    onPassageCaptureRequest?: (selection: PrksPassageSelection | null) => CaptureAnswer;
+    onPassageCaptureRequest?: CaptureStart;
     passageCaptureLabel?: string;
     passageCaptureBusyLabel?: string;
 }) {

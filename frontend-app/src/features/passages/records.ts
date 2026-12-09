@@ -82,6 +82,46 @@ export function unsettledOf(waiting: readonly unknown[], workId: string): string
   return ids
 }
 
+export interface RefusedCapture {
+  opId: string
+  quote: string
+  /** The server's refusal code. */
+  code: string
+  pageIndex: number
+}
+
+/** The Work's captures that the server refused. Their text exists only in the queue. */
+export function refusedOf(waiting: readonly unknown[], workId: string): RefusedCapture[] {
+  const refused: RefusedCapture[] = []
+  for (const entry of waiting) {
+    const op = entry as {
+      op_id?: unknown
+      operation?: unknown
+      status?: unknown
+      payload?: { quote?: unknown; page_index_start?: unknown } | null
+      server_result?: { code?: unknown } | null
+      local_context?: { work_id?: unknown }
+    }
+    if (op?.operation !== 'CREATE_PASSAGE' || op.status !== 'conflict' || op.local_context?.work_id !== workId) continue
+    if (typeof op.op_id !== 'string') continue
+    refused.push({
+      opId: op.op_id,
+      quote: typeof op.payload?.quote === 'string' ? op.payload.quote : '',
+      code: typeof op.server_result?.code === 'string' ? op.server_result.code : '',
+      pageIndex: Number(op.payload?.page_index_start) || 0,
+    })
+  }
+  return refused
+}
+
+export async function discardRefused(opId: string): Promise<void> {
+  const resolve = window.prksSync?.store?.resolveConflict
+  if (typeof resolve !== 'function') throw new Error('The durable queue is not available.')
+  await resolve(opId, false)
+  // The store tells only other tabs about a resolved conflict.
+  window.prksSync?.changed?.()
+}
+
 /**
  * The list after a failed read: the held list under the current queue knows only the rows that waiting operations
  * name. A row whose operation the server answered since it was shown stays as it was shown, so an answered
@@ -264,4 +304,15 @@ export async function deletePassage(row: PassageRow, workId: string): Promise<vo
 export function showPage(ownerTabId: string, ownerGeneration: number, workId: string, row: PassageRow): boolean {
   const source = { source_sha256: row.source_sha256, base_document_version: row.base_document_version }
   return window.prksShowWorkPdfPage?.(ownerTabId, ownerGeneration, workId, row.asset_id, row.page_index_start, source) === true
+}
+
+/** The next capture in the owning pane's reader corrects `row`. `null` ends that. False when the reader does not show the file. */
+export function setCorrection(ownerTabId: string, ownerGeneration: number, workId: string, assetId: string, row: PassageRow | null): boolean {
+  return window.prksSetPdfPassageCorrection?.(ownerTabId, ownerGeneration, workId, assetId, row ? row.id : '') === true
+}
+
+/** The Passage that the next capture in the owning pane's reader corrects, or ''. */
+export function correctionOf(ownerTabId: string, ownerGeneration: number, workId: string): string {
+  const id = window.prksPdfPassageCorrection?.(ownerTabId, ownerGeneration, workId)
+  return typeof id === 'string' ? id : ''
 }

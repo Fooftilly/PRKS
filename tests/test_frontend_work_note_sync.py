@@ -18,6 +18,13 @@ class WorkNoteSyncFrontendTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('Work note checks passed', result.stdout)
 
+    def test_overlapping_diagnostics_renders_list_each_change_once(self):
+        result = subprocess.run(
+            ['node', str(ROOT / 'tests/browser/run_sync_diagnostics_render_selftest.js')],
+            cwd=ROOT, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('OK 2 passed, 0 failed', result.stdout)
+
     def test_reminders_status_survives_a_language_change(self):
         result = subprocess.run(
             ['node', str(ROOT / 'tests/browser/run_private_notes_status_locale_selftest.js')],
