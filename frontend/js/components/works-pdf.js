@@ -4313,6 +4313,7 @@ function prksPdfPassageCaptureRequest(ctx, work, runtime, generation) {
             return false;
         }
         return window.prksCreatePassageDurably(capture).then(function () { return true; }, function (err) {
+            if (runtime._destroyed || (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation))) return false;
             refuse(prksI18n.t(window.prksPassageRefusalKey(err, 'passages.capture.refused')));
             return false;
         });

@@ -27,6 +27,7 @@ def tearDownModule():
 
 _CARD = "[data-prks-work-passages]"
 _ROW = _CARD + ' [data-prks-role="work-passage"]'
+_PASSAGE_SOURCE_READ = "() => { const pdf = prksGetFocusedTabContext().getResource('pdf'); return !!(pdf && pdf.passageSource); }"
 
 _SERVER_ROWS = """async (id) => {
     const answer = await fetch('/api/works/' + encodeURIComponent(id) + '/passages');
@@ -58,8 +59,7 @@ class PassageViewerTests(unittest.TestCase):
         _open_details_drawer_if_tiled(page)
         page.locator(_CARD).wait_for()
         # A capture names the document the reader shows.
-        page.wait_for_function(
-            "() => { const pdf = prksGetFocusedTabContext().getResource('pdf'); return !!(pdf && pdf.passageSource); }")
+        page.wait_for_function(_PASSAGE_SOURCE_READ)
         return server, page, context
 
     def capture(self, page):
@@ -110,6 +110,7 @@ class PassageViewerTests(unittest.TestCase):
         _open_details_drawer_if_tiled(page)
         row = page.locator(_ROW)
         row.locator(".prks-work-passages__title", has_text="On method").wait_for()
+        page.wait_for_function(_PASSAGE_SOURCE_READ)
         # How the viewer scrolls to a page is its own behavior: here the jump must name the Passage's page.
         page.evaluate("""() => {
             const viewer = prksGetFocusedTabContext().getResource('pdf').viewer;

@@ -1239,6 +1239,7 @@ export interface MessageParams {
   'passages.stranded.gone': never
   'passages.title': never
   'passages.titleLabel': never
+  'passages.titleTooLong': never
   'passages.transcription': never
   'passages.unread': never
   'passages.untitled': { quote: string | number }

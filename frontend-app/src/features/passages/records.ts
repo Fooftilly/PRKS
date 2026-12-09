@@ -82,6 +82,31 @@ export function unsettledOf(waiting: readonly unknown[], workId: string): string
   return ids
 }
 
+/**
+ * The list after a failed read: the held list under the current queue knows only the rows that waiting operations
+ * name. A row whose operation the server answered since it was shown stays as it was shown, so an answered
+ * deletion does not bring its Passage back.
+ */
+export function keepShown(shown: readonly PassageRow[], kept: readonly PassageRow[], waiting: readonly unknown[], workId: string): PassageRow[] {
+  const named = new Set<string>()
+  for (const entry of waiting) {
+    const op = entry as { entity_id?: unknown; status?: unknown; entity_type?: unknown; local_context?: { work_id?: unknown } }
+    if (op?.entity_type !== 'passage' || op.local_context?.work_id !== workId) continue
+    if ((op.status === 'pending' || op.status === 'syncing') && typeof op.entity_id === 'string') named.add(op.entity_id)
+  }
+  const before = new Map(shown.map((row) => [row.id, row]))
+  const rows: PassageRow[] = []
+  const placed = new Set<string>()
+  for (const row of kept) {
+    const pick = named.has(row.id) ? row : before.get(row.id)
+    if (!pick) continue
+    rows.push(pick)
+    placed.add(row.id)
+  }
+  for (const row of shown) if (!placed.has(row.id) && !named.has(row.id)) rows.push(row)
+  return rows
+}
+
 interface Answered {
   acknowledged?: unknown
   op?: { entity_type?: unknown }
@@ -196,6 +221,25 @@ export function settleTitleDraft(ownerTabId: string, ownerGeneration: number, sa
   const held = heldTitleDraft(ownerTabId, ownerGeneration, saved.workId)
   if (!held || held.passageId !== saved.passageId || held.value !== saved.value || held.base.revision !== saved.base.revision) return
   holdTitleDraft(ownerTabId, ownerGeneration, null)
+}
+
+const titleSaves = new Map<string, { draft: TitleDraft; done: Promise<void> }>()
+
+/** The Save of that pane's title that still runs: a panel mounted again waits for it instead of starting another. */
+export function runningTitleSave(ownerTabId: string, ownerGeneration: number, passageId: string): { draft: TitleDraft; done: Promise<void> } | null {
+  return titleSaves.get(`${ownerTabId}:${ownerGeneration}:${passageId}`) ?? null
+}
+
+export function saveTitleOfPane(ownerTabId: string, ownerGeneration: number, draft: TitleDraft): Promise<void> {
+  const key = `${ownerTabId}:${ownerGeneration}:${draft.passageId}`
+  const done = saveTitle(draft.passageId, draft.value, draft.base, draft.workId)
+  const entry = { draft, done }
+  titleSaves.set(key, entry)
+  const end = () => {
+    if (titleSaves.get(key) === entry) titleSaves.delete(key)
+  }
+  done.then(end, end)
+  return done
 }
 
 export async function saveTitle(passageId: string, title: string, base: TitleBase, workId: string): Promise<void> {

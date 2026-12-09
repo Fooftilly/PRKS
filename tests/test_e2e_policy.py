@@ -225,6 +225,10 @@ class PackagedGatePlanTests(unittest.TestCase):
         self.assertEqual(policy.plan_ci_e2e(["frontend-app/src/features/work/WorkPanelRead.vue",
                                              "frontend/vue/prks-vue.js"])["mode"], "full")
 
+    def test_the_viewer_capture_wiring_selects_the_passage_tests(self):
+        for path in ("tools/pdf-viewer/src/viewer.tsx", "tools/pdf-viewer/src/page-view.tsx"):
+            self.assertEqual(policy.classify_affected_path(path)["features"], ["pdf-viewer", "passages"], path)
+
     def test_packaging_paths_exist_and_force_the_full_run(self):
         root = Path(_PROJECT_DIR)
         for path in policy.PACKAGED_FULL_PATHS:

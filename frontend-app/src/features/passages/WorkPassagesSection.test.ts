@@ -277,6 +277,23 @@ describe('Passages in the Work panel', () => {
     expect(view.find('[data-prks-role="stranded-title"]').exists()).toBe(false)
   })
 
+  it('does not show a deleted Passage again when the read after its answer fails', async () => {
+    const remove = { op_id: 'op-del', entity_id: 'PS-1', entity_type: 'passage', op_type: 'DELETE_PASSAGE', status: 'pending', local_context: { work_id: WORK } }
+    const state = world([row({ title: 'Gone' }), row({ id: 'PS-2', title: 'Kept' })], [remove])
+    window.prksEffectiveWorkPassages = (rows, waiting) => (rows as PassageRow[]).filter((item) =>
+      !waiting.some((op) => (op as { status: string }).status === 'pending' && (op as { entity_id: string }).entity_id === item.id))
+    const view = open()
+    await flushPromises()
+    expect(view.text()).not.toContain('Gone')
+    state.operations = [{ ...remove, status: 'acknowledged' }]
+    state.server = null
+    state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
+    await flushPromises()
+    expect(view.text()).toContain('PRKS could not read the saved Passages.')
+    expect(view.text()).toContain('Kept')
+    expect(view.text()).not.toContain('Gone')
+  })
+
   it('reads the list again when another tab had an operation of the Work answered', async () => {
     const state = world([row()])
     const view = open()
@@ -590,6 +607,49 @@ describe('Passages in the Work panel', () => {
     await view.get('button[aria-label="Edit the title of Other"]').trigger('click')
     await flushPromises()
     expect((view.get('input').element as HTMLInputElement).value).toBe('Other')
+  })
+
+  it('keeps the title editor fixed while its Save waits, also in a panel mounted again', async () => {
+    world([row({ title: 'Old' })])
+    const pane = { generation: 3, ui: {} as Record<string, unknown> }
+    window.prksGetTabContext = () => pane
+    let done: (value: null) => void = () => undefined
+    window.prksSavePassageTitleDurably = vi.fn(() => new Promise<null>((resolve) => { done = resolve }))
+    const first = open()
+    await flushPromises()
+    await first.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await first.get('input').setValue('New')
+    await first.get('form').trigger('submit')
+    await flushPromises()
+    first.unmount()
+    const again = open()
+    await flushPromises()
+    expect((again.get('input').element as HTMLInputElement).readOnly).toBe(true)
+    await again.get('form').trigger('submit')
+    await flushPromises()
+    expect(window.prksSavePassageTitleDurably).toHaveBeenCalledTimes(1)
+    done(null)
+    await flushPromises()
+    expect(again.find('input').exists()).toBe(false)
+  })
+
+  it('takes a title as long as the store takes, counted in characters', async () => {
+    world([row({ title: 'Old' })])
+    window.prksSavePassageTitleDurably = vi.fn(async () => null)
+    const view = open()
+    await flushPromises()
+    await view.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    const field = view.get('input')
+    expect(field.attributes('maxlength')).toBeUndefined()
+    await field.setValue('😀'.repeat(240))
+    expect(view.find('[data-prks-role="title-too-long"]').exists()).toBe(false)
+    await field.setValue(`${'😀'.repeat(240)}  `)
+    expect(view.find('[data-prks-role="title-too-long"]').exists()).toBe(false)
+    await field.setValue('😀'.repeat(241))
+    expect(view.get('[data-prks-role="title-too-long"]').text()).toBe('The title is too long. Make it shorter.')
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(window.prksSavePassageTitleDurably).not.toHaveBeenCalled()
   })
 
   it('keeps the title editor fixed while its Save waits', async () => {

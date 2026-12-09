@@ -184,11 +184,13 @@ function sliceBetween(source, startMarker, endMarker) {
 
 const worksPdf = loadScript(
     pdfSource + '\nmodule.exports = { initPdfViewerForWork: initPdfViewerForWork, ' +
-        'prksReadPdfPassageSource: prksReadPdfPassageSource };\n',
+        'prksReadPdfPassageSource: prksReadPdfPassageSource, ' +
+        'prksPdfPassageCaptureRequest: prksPdfPassageCaptureRequest };\n',
     'works-pdf.cjs'
 );
 const initPdfViewerForWork = worksPdf.initPdfViewerForWork;
 const prksReadPdfPassageSource = worksPdf.prksReadPdfPassageSource;
+const prksPdfPassageCaptureRequest = worksPdf.prksPdfPassageCaptureRequest;
 
 function loadRouteFlush(app) {
     const body = sliceBetween(
@@ -936,6 +938,36 @@ async function scenarioGoToPageReadsAMissingDocumentAgain() {
     window.prksReadAssetPages = previous;
 }
 
+async function scenarioARefusedCaptureOfALeftPaneAlertsNobody() {
+    const saved = {
+        create: window.prksCreatePassageDurably, from: window.prksPassageCaptureFromSelection,
+        key: window.prksPassageRefusalKey, alert: global.prksAlertDialog,
+    };
+    const alerts = [];
+    let refuse = null;
+    window.prksPassageCaptureFromSelection = function () { return { passage_id: 'PS-left' }; };
+    window.prksPassageRefusalKey = function (err, fallback) { return fallback; };
+    window.prksCreatePassageDurably = function () { return new Promise(function (_, reject) { refuse = reject; }); };
+    global.prksAlertDialog = function (options) { alerts.push(options.message); return Promise.resolve(); };
+    let current = true;
+    const ctx = { isCurrent: function () { return current; } };
+    const runtime = { mode: 'work', passageSource: { asset_id: 'AS-left' }, pageLabels: null };
+    const answer = prksPdfPassageCaptureRequest(ctx, { id: 'work-left' }, runtime, 1)({ text: 'words' });
+    current = false;
+    refuse(new Error('write_failed'));
+    assertEq('the refused capture answers false', await answer, false);
+    assertEq('no alert over the route that replaced it', alerts.length, 0);
+    current = true;
+    const shown = prksPdfPassageCaptureRequest(ctx, { id: 'work-left' }, runtime, 1)({ text: 'words' });
+    refuse(new Error('write_failed'));
+    await shown;
+    assertEq('the pane that still shows the Work hears the refusal', alerts.join(), 'passages.capture.refused');
+    window.prksCreatePassageDurably = saved.create;
+    window.prksPassageCaptureFromSelection = saved.from;
+    window.prksPassageRefusalKey = saved.key;
+    global.prksAlertDialog = saved.alert;
+}
+
 async function scenarioOnlyTheLatestDocumentReadDecides() {
     const answers = {};
     const previous = window.prksReadAssetPages;
@@ -984,6 +1016,7 @@ async function main() {
     await scenarioWarmPendingLeave();
     await scenarioPassagePageNeedsTheDocumentOfThePassage();
     await scenarioGoToPageReadsAMissingDocumentAgain();
+    await scenarioARefusedCaptureOfALeftPaneAlertsNobody();
     console.log((failed ? 'FAILED ' : 'OK ') + passed + ' passed, ' + failed + ' failed');
     process.exit(failed ? 1 : 0);
 }

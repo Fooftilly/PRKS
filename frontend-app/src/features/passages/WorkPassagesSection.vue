@@ -4,16 +4,18 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { t } from '../../i18n'
 import { useConnected } from '../projects/connected'
-import { excerpt, pageReference, passageName, refusalMessage, type PassageRow } from './model'
+import { excerpt, pageReference, passageName, refusalMessage, titleTooLong, type PassageRow } from './model'
 import {
   type TitleDraft,
   deletePassage,
   heldTitleDraft,
   holdStrandedTitles,
   holdTitleDraft,
+  keepShown,
   panelShows,
   readWorkPassages,
-  saveTitle,
+  runningTitleSave,
+  saveTitleOfPane,
   settleTitleDraft,
   showPage,
   strandedTitles,
@@ -33,8 +35,6 @@ const props = defineProps<{
   /** The file the owning pane's reader shows: a Passage can be captured on it and its pages shown. Empty without a PDF. */
   pdfAssetId: string
 }>()
-
-const TITLE_MAX = 240
 
 const rows = ref<PassageRow[]>([])
 const unread = ref(false)
@@ -69,6 +69,8 @@ function resumeDraft(): void {
   editing.value = held.passageId
   draft.value = held.value
   base = held.base
+  const running = runningTitleSave(props.ownerTabId, props.ownerGeneration, held.passageId)
+  if (running) void settleSave(running.draft, running.done)
 }
 
 watch([editing, draft], keepDraft)
@@ -109,7 +111,7 @@ async function refresh(full: boolean): Promise<void> {
     // A failed read proves nothing about the list: keep the last one under the current queue.
     const kept = await readWorkPassages(workId, held)
     if (mine !== reads) return
-    if (kept.queueRead) answer = { ...kept, unread: true }
+    if (kept.queueRead) answer = { ...kept, rows: keepShown(rows.value, kept.rows, kept.operations, workId), unread: true }
   }
   queueUnread.value = !answer.queueRead
   if (!answer.queueRead) {
@@ -200,21 +202,28 @@ function cancelEdit(): void {
   failure.value = null
 }
 
+const tooLong = computed(() => editing.value !== null && titleTooLong(draft.value))
+
 async function save(row: PassageRow): Promise<void> {
   const workId = props.workId
-  if (busy.value || !base || !owned(workId)) return
+  if (busy.value || !base || !owned(workId) || titleTooLong(draft.value)) return
   const submitted = { workId, passageId: row.id, value: draft.value, base }
-  busy.value = row.id
+  await settleSave(submitted, saveTitleOfPane(props.ownerTabId, props.ownerGeneration, submitted))
+}
+
+/** Ends a Save of this pane, also one that a panel unmounted since then started. */
+async function settleSave(submitted: TitleDraft, done: Promise<void>): Promise<void> {
+  busy.value = submitted.passageId
   failure.value = null
   try {
-    await saveTitle(row.id, submitted.value, base, workId)
+    await done
     // The panel may be gone: the pane still holds the draft.
     settleTitleDraft(props.ownerTabId, props.ownerGeneration, submitted)
-    if (editing.value === row.id) editing.value = null
+    if (editing.value === submitted.passageId && draft.value === submitted.value) editing.value = null
   } catch (error) {
-    failure.value = { id: row.id, message: refusalMessage(error, 'passages.notSaved') }
+    if (mounted) failure.value = { id: submitted.passageId, message: refusalMessage(error, 'passages.notSaved') }
   } finally {
-    busy.value = null
+    if (busy.value === submitted.passageId) busy.value = null
   }
 }
 
@@ -305,13 +314,14 @@ async function remove(row: PassageRow): Promise<void> {
             v-model="draft"
             class="prks-input"
             type="text"
-            :maxlength="TITLE_MAX"
+            :aria-invalid="tooLong ? 'true' : undefined"
             :readonly="busy === row.id"
             autocomplete="off"
             @keydown.esc.stop.prevent="cancelEdit"
           />
+          <PrksInlineMessage v-if="tooLong" tone="warning" data-prks-role="title-too-long">{{ t('passages.titleTooLong') }}</PrksInlineMessage>
           <div class="prks-work-passages__actions">
-            <PrksButton variant="primary" size="sm" type="submit" :busy="busy === row.id" :busy-label="t('passages.saving')">
+            <PrksButton variant="primary" size="sm" type="submit" :disabled="tooLong" :busy="busy === row.id" :busy-label="t('passages.saving')">
               {{ t('passages.save') }}
             </PrksButton>
             <PrksButton variant="ghost" size="sm" :disabled="busy === row.id" @click="cancelEdit">

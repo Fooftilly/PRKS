@@ -1542,6 +1542,7 @@ var prksI18nRuntime = (function() {
 			rename: "Title",
 			renameNamed: "Edit the title of {{name}}",
 			titleLabel: "Title",
+			titleTooLong: "The title is too long. Make it shorter.",
 			save: "Save",
 			saving: "Saving…",
 			cancel: "Cancel",
