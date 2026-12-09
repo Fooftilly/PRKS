@@ -12,3 +12,15 @@ Tests encode production contracts, so a test-only change must also load the scop
 - UX Interaction Tour work: also follow `tests/ux_tour/AGENTS.md`.
 
 Do not copy the full domain policies into tests. Load the smallest applicable scoped policy and the canonical documentation it routes to.
+
+## Code Review Rules
+
+- A regression test must reach the changed production behavior, assert the
+  relevant outcome and fail when that contract is broken. Flag fixtures,
+  mocks, assertions or skipped paths that conceal the defect.
+- Check important failure, retry and competing-operation cases where the
+  changed contract requires them. Use the smallest test layer that proves
+  the behavior, following the scoped production and browser policies.
+- Flag removed or weakened coverage without a demonstrated equivalent
+  replacement, inflated timeouts or retries that merely hide failures,
+  and tests that can reach live storage or share unsafe mutable state.
