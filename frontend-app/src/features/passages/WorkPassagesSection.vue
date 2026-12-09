@@ -7,6 +7,8 @@ import { useConnected } from '../projects/connected'
 import { currentReference, excerpt, pageReference, passageName, refusalMessage, titleTooLong, type PassageRow } from './model'
 import {
   type TitleDraft,
+  cancelRegion,
+  captureRegion,
   correctionOf,
   deletePassage,
   discardRefused,
@@ -47,6 +49,10 @@ const unread = ref(false)
 const refused = ref<RefusedCapture[]>([])
 /** The Passage that the reader's next capture corrects. The reader owns it. */
 const correcting = ref('')
+const picking = ref(false)
+/* The reader waits for the rectangle: once it is picked, the text prompt owns the capture. */
+const selecting = ref(false)
+const regionFailure = ref('')
 const copiedRefused = ref<{ id: string; ok: boolean } | null>(null)
 const queueUnread = ref(false)
 const editing = ref<string | null>(null)
@@ -203,6 +209,22 @@ function meta(row: PassageRow): string[] {
   return parts
 }
 
+async function pickRegion(): Promise<void> {
+  if (picking.value) return
+  picking.value = true
+  selecting.value = true
+  regionFailure.value = ''
+  try {
+    const outcome = await captureRegion(props.ownerTabId, props.ownerGeneration, props.workId, props.pdfAssetId, () => {
+      selecting.value = false
+    })
+    if (mounted && outcome === 'unavailable') regionFailure.value = t('passages.notShown')
+  } finally {
+    picking.value = false
+    selecting.value = false
+  }
+}
+
 function reason(capture: RefusedCapture): string {
   if (capture.code === 'SOURCE_CHANGED') return t('passages.refused.sourceChanged')
   if (capture.code === 'ANNOTATION_NOT_FOUND') return t('passages.refused.annotationGone')
@@ -352,7 +374,29 @@ async function remove(row: PassageRow): Promise<void> {
   <div v-if="visible" class="doc-meta-card" data-prks-work-passages>
     <div class="card-heading-row card-heading-row--wrap">
       <h3 :id="headingId">{{ t('passages.title') }}</h3>
+      <PrksButton
+        v-if="pdfAssetId"
+        variant="ghost"
+        size="sm"
+        data-prks-role="work-passage-region"
+        :disabled="picking"
+        @click="pickRegion"
+      >
+        {{ t('passages.region.action') }}
+      </PrksButton>
     </div>
+    <div v-if="selecting" class="prks-work-passages__actions">
+      <PrksInlineMessage status>{{ t('passages.region.picking') }}</PrksInlineMessage>
+      <PrksButton
+        variant="ghost"
+        size="sm"
+        data-prks-role="work-passage-region-cancel"
+        @click="cancelRegion(props.ownerTabId, props.ownerGeneration, props.workId, props.pdfAssetId)"
+      >
+        {{ t('common.action.cancel') }}
+      </PrksButton>
+    </div>
+    <PrksInlineMessage v-if="regionFailure" tone="error" status>{{ regionFailure }}</PrksInlineMessage>
     <PrksInlineMessage v-if="unread" tone="warning">{{ t('passages.unread') }}</PrksInlineMessage>
     <ul v-if="refused.length" class="prks-work-passages" :aria-label="t('passages.refused.title')">
       <li v-for="capture in refused" :key="capture.opId" class="prks-work-passages__row" data-prks-role="work-passage-refused">

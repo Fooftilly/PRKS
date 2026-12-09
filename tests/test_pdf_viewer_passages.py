@@ -119,6 +119,38 @@ class PdfViewerPassageTests(unittest.TestCase):
         self.assertIn("ctx.isCurrent(generation)", shows)
         self.assertIn("prksPdfAssetId(runtime.viewerFilePath) !== String(assetId)", shows)
 
+    def test_a_region_is_saved_as_typed_text_only_for_the_reader_that_was_asked(self):
+        source = WORKS_PDF.read_text(encoding="utf-8")
+        region = source[source.index("window.prksBeginPdfPassageRegion = async function"):]
+        region = region[: region.index("\n};\n")]
+        self.assertIn("prksPdfRuntimeShowing(tabId, generation, workId, assetId || '')", region)
+        picked = region.index("await viewer.pickPassageRegion()")
+        typed = region.index("await prksPromptTextDialog(")
+        saved = region.index("prksSavePdfPassage(")
+        self.assertLess(picked, typed)
+        self.assertLess(typed, saved)
+        self.assertIn("prksPdfPaneShown(ctx, generation)", region)
+        self.assertLess(region.index("if (!shown()) return 'unavailable';"), typed)
+        self.assertLess(typed, region.rindex("if (!shown()) return 'unavailable';"))
+        self.assertIn("'transcription'", region)
+        self.assertNotIn("prksRequest(", region)
+
+
+    def test_every_page_of_a_region_pick_shares_one_drag(self):
+        picker = (SRC / "passage-region.tsx").read_text(encoding="utf-8")
+        self.assertEqual(picker.count("regionDrag()"), 1)
+        hook = picker[picker.index("export function useControllerPassageRegion"):picker.index("export function PassageRegionPicker")]
+        self.assertIn("useRef(regionDrag())", hook)
+        for call in ("drag.down(", "drag.move(", "drag.up(", "drag.cancel("):
+            self.assertIn(call, picker)
+            self.assertIn(", pageIndex)", picker[picker.index(call):picker.index("\n", picker.index(call))])
+
+    def test_a_page_that_leaves_ends_only_its_own_drag(self):
+        picker = (SRC / "passage-region.tsx").read_text(encoding="utf-8")
+        page = picker[picker.index("export function PassageRegionPicker"):]
+        self.assertIn("return () => {\n            drag.release(pageIndex);", page)
+        self.assertIn("onLostPointerCapture", page)
+        self.assertLess(page.index("drag.release(pageIndex)"), page.index("if (!pick) return null;"))
 
     def test_the_runtime_names_a_highlight_whose_create_failed(self):
         source = WORKS_PDF.read_text(encoding="utf-8")
