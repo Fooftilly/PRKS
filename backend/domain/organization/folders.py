@@ -201,9 +201,6 @@ _FILE_WORKS_SQL: LiteralString = """
 INSERT INTO prks.folder_files (library_id, work_id, folder_id)
 SELECT %(library_id)s, w.id, %(folder_id)s FROM unnest(%(work_ids)s::text[]) AS w(id)
 """
-_TOUCH_WORKS_SQL: LiteralString = """
-UPDATE prks.works SET updated_at = now() WHERE library_id = %(library_id)s AND id = ANY(%(work_ids)s)
-"""
 _WORK_EXISTS_SQL: LiteralString = "SELECT 1 FROM prks.works WHERE library_id = %(library_id)s AND id = %(work_id)s"
 # Held like any filing target (``share``), so its delete waits for the filing.
 _UNCATEGORIZED_SQL: LiteralString = """
@@ -556,7 +553,7 @@ def set_works_folder(scope: LibraryScope, work_ids: Iterable[str], folder_id: Op
         scope.execute(_FILE_WORKS_SQL, params)
     revisions.advance_many(scope, keys)
     # A cached Work detail embeds `folder_title`, and both Folders' counts move.
-    scope.execute(_TOUCH_WORKS_SQL, params)
+    revisions.touch_works(scope, changing)
     return changing
 
 

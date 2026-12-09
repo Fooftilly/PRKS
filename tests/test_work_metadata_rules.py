@@ -16,8 +16,6 @@ revision, and every offline device would overwrite it on its next save.
 
 from __future__ import annotations
 
-import ast
-from typing import TypeGuard
 import json
 import pathlib
 import re
@@ -25,107 +23,11 @@ import unittest
 
 from backend.domain.works import metadata_rules as meta
 from backend.domain.works import metadata as pg_metadata
+from scripts.invariants.sql_writes import COMPOSED, DYNAMIC, may_name, sql_literals, updates, writes
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 _TABLES = {"work": "prks.works", "manifestation": "prks.manifestations", "asset": "prks.assets"}
-# An UPDATE statement up to its SET, in any form PostgreSQL accepts: ONLY,
-# a trailing ``*``, quoted names, an alias with or without AS, a composed
-# ``{t}`` target. The SET list is read item by item, so FROM, WHERE and
-# RETURNING are all optional.
-_UPDATE = re.compile(r"""\bUPDATE\s+(?:ONLY\s+)?(?:"?(?P<schema>\w+)"?\s*\.\s*)?"""
-                     r"""(?:"?(?P<table>\w+)"?|(?P<composed>\{\w*\}|%s|%\(\w+\)s))"""
-                     r"""(?:\s*\*)?(?:\s+(?:AS\s+)?(?!SET\b)\w+)?\s+SET\b\s*""", re.IGNORECASE)
-# Every UPDATE that is not part of FOR UPDATE, ON CONFLICT DO UPDATE, a
-# trigger event or a foreign key action must be a statement _UPDATE reads.
-# Any case: PostgreSQL keywords are case-insensitive. An upper-case UPDATE
-# the parser cannot read fails the audit; in another case it may be prose
-# ("Update the fields"), so it counts only when it reads as a statement.
-_UPDATE_WORD = re.compile(r"\bUPDATE\b", re.IGNORECASE)
-_NOT_A_STATEMENT_BEFORE = re.compile(r"\b(?:FOR|DO|OR|ON|BEFORE|AFTER|KEY|INSTEAD\s+OF)\s*$", re.IGNORECASE)
-_NOT_A_STATEMENT_AFTER = re.compile(r"\s+(?:OF|NOTHING|CASCADE|RESTRICT|NO\s+ACTION|SET\s+(?:NULL|DEFAULT))\b"
-                                    r"""|\s*[^\s\w"{%]""", re.IGNORECASE)  # or prose: "UPDATE … SET"
-# SQL comments, which PostgreSQL treats as whitespace anywhere in a statement.
-_SQL_COMMENT = re.compile(r"/\*.*?\*/|--[^\n]*", re.DOTALL)
-_CLAUSE_END = re.compile(r"(?:FROM|WHERE|RETURNING)\b", re.IGNORECASE)
-_SINGLE_TARGET = re.compile(r'\s*"?(\w+)"?\s*=', re.DOTALL)
-_COMPOSED_COLUMN = re.compile(r"\s*(?:\{\w*\}|%s|%\(\w+\)s)\s*(?:=|$)")  # a column or a whole list
-_TUPLE_TARGET = re.compile(r'\s*\(([^()]*)\)\s*=', re.DOTALL)
 _SQLITE_BIND = re.compile(r"[=(,]\s*\?(?![\w?|&])")
-DYNAMIC = "*"  # a SET list the code appends at run time: it may write any column
-
-
-def _set_items(sql: str, start: int) -> list[str]:
-    """The SET clause from ``start``, split on its top-level commas."""
-    items, depth, item_start, i, quote = [], 0, start, start, ""
-    while i < len(sql):
-        ch = sql[i]
-        if quote:
-            if ch == quote:
-                quote = ""
-        elif ch in "'\"":
-            quote = ch
-        elif ch == "(":
-            depth += 1
-        elif ch == ")":
-            if depth == 0:
-                break
-            depth -= 1
-        elif ch == ";" and depth == 0:
-            break
-        elif depth == 0 and ch == ",":
-            items.append(sql[item_start:i])
-            item_start = i + 1
-        elif depth == 0 and (i == 0 or not (sql[i - 1].isalnum() or sql[i - 1] in "_.")) \
-                and _CLAUSE_END.match(sql, i):
-            break
-        i += 1
-    items.append(sql[item_start:i])
-    return items
-
-
-def _updates(sql: str) -> list[tuple[str, set[str]]]:
-    """``(target, assigned columns)`` for every UPDATE statement in ``sql``.
-
-    ``target`` is ``schema.table`` (an unqualified table resolves to
-    ``prks``) or the composed placeholder (``{t}``). A SET list built at run
-    time yields ``DYNAMIC``. Raises ``ValueError`` for a SET item it cannot
-    read, so the audit fails closed.
-    """
-    found = []
-    sql = _SQL_COMMENT.sub(" ", sql)
-    for word in _UPDATE_WORD.finditer(sql):
-        if _NOT_A_STATEMENT_BEFORE.search(sql, 0, word.start()):
-            continue
-        if not sql[word.end():].strip():  # a fragment: the statement is assembled elsewhere
-            raise ValueError("unresolved UPDATE fragment: %r" % sql[max(0, word.start() - 40):])
-        if _NOT_A_STATEMENT_AFTER.match(sql, word.end()):
-            continue
-        update = _UPDATE.match(sql, word.start())
-        if update is None and word.group(0) != "UPDATE":
-            continue
-        if update is None:
-            raise ValueError("unresolved UPDATE: %r" % sql[word.start(): word.start() + 80])
-        if update.group("composed") or update.group("table") is None:
-            found.append(("{composed: %s}" % update.group(0).strip(), set()))  # its columns may be too
-            continue
-        table = "%s.%s" % ((update.group("schema") or "prks").lower(), update.group("table").lower())
-        columns: set[str] = set()
-        items = _set_items(sql, update.end())
-        if items == [""] and not sql[update.end():].strip():
-            found.append((table, {DYNAMIC}))
-            continue
-        for item in items:
-            single, many = _SINGLE_TARGET.match(item), _TUPLE_TARGET.match(item)
-            if _COMPOSED_COLUMN.match(item):
-                columns.add(DYNAMIC)  # the column is chosen at run time
-            elif single:
-                columns.add(single.group(1).lower())
-            elif many:
-                columns.update(part.strip().strip('"').lower() for part in many.group(1).split(","))
-            else:
-                raise ValueError("unparsed SET item in %r: %r" % (sql[update.start(): update.start() + 80], item))
-        found.append((table, columns))
-    return found
 
 
 class RegistryTests(unittest.TestCase):
@@ -372,117 +274,6 @@ class ResultBoundTests(unittest.TestCase):
         self.assertEqual(meta.fit_terminal_result(result, "", ""), {"code": "X" * 3000})
 
 
-_PSYCOPG_SQL = {"SQL", "Identifier", "Literal", "Placeholder", "Composed"}
-
-
-def _call_name(node: ast.Call) -> str:
-    func = node.func
-    return func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
-
-
-def _render(node: ast.expr) -> str:
-    """A SQL expression's text, with each value Python fills in as ``{}``.
-
-    Strings and ``psycopg.sql`` objects compose the same way: an f-string, a
-    ``+`` chain, a ``%`` template, ``.format``, ``sql.SQL``, ``sql.Identifier``
-    (rendered quoted, as PostgreSQL would see it) and ``sql.Composed``.
-    """
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return node.value
-    if isinstance(node, ast.JoinedStr):
-        return "".join(_render(part) if isinstance(part, ast.Constant) else "{}" for part in node.values)
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-        return _render(node.left) + _render(node.right)
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
-        return _render(node.left)  # its %s placeholders stay visible
-    if isinstance(node, ast.Call):
-        name = _call_name(node)
-        if name == "format" and isinstance(node.func, ast.Attribute) and _is_text(node.func.value):
-            return _render(node.func.value)  # its {} placeholders stay visible
-        if name == "SQL" and len(node.args) == 1:
-            return _render(node.args[0])
-        if name == "Identifier":
-            parts = [arg.value for arg in node.args if isinstance(arg, ast.Constant) and isinstance(arg.value, str)]
-            return ".".join('"%s"' % part for part in parts) if parts and len(parts) == len(node.args) else "{}"
-        if name in ("Literal", "Placeholder"):
-            return "%s"
-        if name == "Composed" and len(node.args) == 1 and isinstance(node.args[0], (ast.List, ast.Tuple)):
-            return "".join(_render(part) for part in node.args[0].elts)
-        joined = _joined_parts(node)
-        if joined is not None and isinstance(node.func, ast.Attribute):
-            return _render(node.func.value).join(_render(part) for part in joined)
-    return "{}"
-
-
-def _joined_parts(node: ast.Call) -> list[ast.expr] | None:
-    """The parts of ``sep.join([...])`` over a literal list, which render joined."""
-    if _call_name(node) == "join" and isinstance(node.func, ast.Attribute) and _is_text(node.func.value) \
-            and len(node.args) == 1 and isinstance(node.args[0], (ast.List, ast.Tuple)):
-        return list(node.args[0].elts)
-    return None
-
-
-def _is_text(node: ast.AST) -> TypeGuard[ast.expr]:
-    if isinstance(node, ast.Constant):
-        return isinstance(node.value, str)
-    if isinstance(node, ast.JoinedStr):
-        return True
-    if isinstance(node, ast.Call):
-        name = _call_name(node)
-        return name in _PSYCOPG_SQL or (name in ("format", "join") and isinstance(node.func, ast.Attribute)
-                                        and _is_text(node.func.value))
-    return isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mod)) \
-        and (_is_text(node.left) or _is_text(node.right))
-
-
-def _consumed(node: ast.AST) -> list[ast.AST]:
-    """The sub-expressions ``_render`` folds into ``node``'s text.
-
-    Anything else inside it (a ``.format`` argument, or a ``.join`` over a
-    sequence built elsewhere) is read as an expression of its own, so a
-    statement passed there is still seen.
-    """
-    if not isinstance(node, ast.Call):
-        return list(ast.iter_child_nodes(node))
-    name = _call_name(node)
-    parts = _joined_parts(node)
-    if parts is not None and isinstance(node.func, ast.Attribute):
-        return [node.func.value, node.args[0], *parts]
-    if name in ("format", "join"):
-        return [node.func.value] if isinstance(node.func, ast.Attribute) else []
-    if name == "Composed" and node.args and isinstance(node.args[0], (ast.List, ast.Tuple)):
-        return list(node.args[0].elts)
-    return list(node.args)
-
-
-def _sql_literals(source: str) -> list[str]:
-    """Every string expression of a module, assembled as far as the source shows.
-
-    An f-string, a ``+`` chain, a ``%`` template and ``psycopg.sql``
-    composition are rendered whole, with each value Python supplies as
-    ``{}``, so a target composed in Python reads as composed instead of as
-    unrelated fragments. A ``.join`` over a literal list renders joined, and
-    any other literal list or tuple of strings is read space-joined, as the
-    statement it may become elsewhere (each of its statements still parses
-    on its own). A bare ``UPDATE`` left outside such a list is refused.
-    Docstrings are prose.
-    """
-    tree = ast.parse(source)
-    inner: set[int] = set()
-    docstrings: set[int] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
-            docstrings.add(id(node.value))
-        if _is_text(node):
-            inner.update(id(part) for part in _consumed(node))
-    sequences = [node for node in ast.walk(tree) if isinstance(node, (ast.List, ast.Tuple))
-                 and id(node) not in inner and any(_is_text(part) for part in node.elts)]
-    for node in sequences:
-        inner.update(id(part) for part in node.elts)
-    return [_render(node) for node in ast.walk(tree)
-            if _is_text(node) and id(node) not in inner and id(node) not in docstrings] \
-        + [" ".join(_render(part) for part in node.elts) for node in sequences]
-
 
 # The SQLite runtime PG-C2 deletes; its statements never reach PostgreSQL.
 SQLITE_RUNTIME = {"backend/db_manager.py", "backend/db_migrations.py"}
@@ -509,26 +300,30 @@ class WriterAuditTests(unittest.TestCase):
     def offences(self, name: str, literal: str) -> list[str]:
         columns = self.synced_columns()
         offenders = []
-        for table, written in _updates(literal):
-            if table.startswith("{"):
-                if name not in self.COMPOSED:
+        for _verb, table, written in writes(literal):
+            if written is None:
+                continue  # a whole-row write sets no column of an existing Work
+            if table.endswith("." + COMPOSED):
+                if name not in self.COMPOSED and any(may_name(table, protected) for protected in columns):
                     offenders.append("%s: composed UPDATE %s" % (name, table))
                 continue
-            synced = columns.get(table, set())
-            hits = synced if DYNAMIC in written else written & synced
-            if hits and name not in self.SANCTIONED:
-                offenders.append("%s: %s %s" % (name, table, sorted(hits)))
+            for protected, synced in columns.items():
+                if not may_name(table, protected):
+                    continue  # a target whose schema Python composes may still be a protected table
+                hits = synced if DYNAMIC in written else set(written) & synced
+                if hits and name not in self.SANCTIONED:
+                    offenders.append("%s: %s %s" % (name, table, sorted(hits)))
         return offenders
 
     def module_offences(self, name: str, source: str) -> tuple[int, list[str]]:
         """``(UPDATE statements read, offences)`` for one module's source."""
         offenders: list[str] = []
         statements = 0
-        for literal in _sql_literals(source):
+        for literal in sql_literals(source):
             if _SQLITE_BIND.search(literal):
                 continue  # psycopg cannot bind ``?``: SQLite runtime SQL
             try:
-                statements += len(_updates(literal))
+                statements += len(updates(literal))
                 offenders.extend(self.offences(name, literal))
             except ValueError as error:
                 offenders.append("%s: %s" % (name, error))
@@ -564,6 +359,10 @@ class WriterAuditTests(unittest.TestCase):
             'sql = "update works set status = %s"',
             'sql = "Update manifestations set doi = %s"',
             'sql = "uPdAtE ONLY works AS w sEt author_text = %s"',
+            'sql = "update works w x set status = %s"',
+            'sql = f"UPDATE prks.works SET (seen, {column}) = (now(), %s)"',
+            'sql = f"UPDATE {schema}.manifestations SET doi = %(value)s WHERE id = %(id)s"',
+            'sql = f"UPDATE {schema}.assets SET url = %s"',
             'sql = f"update {table} set status = %s"',
             'sql = "update works set " + column + " = %s"',
             'sql = "update /* change status */ works set status = %s"',
@@ -593,8 +392,11 @@ class WriterAuditTests(unittest.TestCase):
         for source in ('"""Merges re-point rows (UPDATE … SET work_id)."""',
                        'NOTE = "re-pointed by the merge (UPDATE … SET work_id)"',
                        'LABEL = "Update Position fields"',
+                       'LABEL = "Update"',
                        'HELP = "update the abstract, then save"',
                        'sql = f"UPDATE prks.jobs SET status = %s WHERE id = {job}"',
+                       'sql = f"UPDATE {schema}.manifestations SET created_at = now()"',
+                       'sql = f"UPDATE derived.{table} SET status = %s"',
                        'sql = "SELECT 1 FROM prks.works FOR UPDATE"',
                        'raise ResearchError("nothing_to_update", "Nothing to update.")',
                        'ACTIONS = ("create", "update", "delete")',
@@ -615,12 +417,16 @@ class WriterAuditTests(unittest.TestCase):
             "UPDATE prks.works SET status = %s RETURNING id",
             "update ONLY prks.works * set author_text = %s from prks.people p where true",
             'UPDATE "prks"."works" SET "author_text" = %s',
+            'update prks.works as "w" set status = %s where "w".id = %s',
+            "UPDATE prks.works SET seen = a IS DISTINCT FROM b, status = %s",
             "UPDATE prks.works SET revision = revision + 1, author_text = %s",
             "UPDATE prks.works SET seen = (SELECT max(x) FROM t WHERE a = 1), status = %s",
             "UPDATE prks.works SET (status, author_text) = (%s, %s) WHERE id = %s",
             "UPDATE prks.manifestations m SET doi = %s",
             "WITH x AS (SELECT 1) UPDATE prks.works SET status = 'read'",
             "UPDATE works SET status = %s",  # the search_path resolves it to prks
+            "MERGE INTO prks.works w USING t ON true WHEN MATCHED THEN UPDATE SET status = %s",
+            "INSERT INTO prks.works (id) VALUES (';') ON CONFLICT (id) DO UPDATE SET status = %s",
             "UPDATE prks.works SET ",  # a SET list appended at run time
         ):
             with self.subTest(sql=sql):
@@ -630,12 +436,13 @@ class WriterAuditTests(unittest.TestCase):
                     "UPDATE prks.jobs j SET status = 'done'",
                     "UPDATE derived.work_search s SET doc = %s FROM prks.works w",
                     "INSERT INTO prks.works (status) VALUES (%s) ON CONFLICT (id) DO UPDATE SET x = 1",
+                    "MERGE INTO prks.works w USING t ON true WHEN MATCHED THEN UPDATE SET x = 1",
                     "SELECT 1 FROM prks.works FOR UPDATE OF w"):
             with self.subTest(sql=sql):
                 self.assertEqual(self.offences(rogue, sql), [])
         self.assertTrue(self.offences(rogue, "UPDATE {t} SET {c} = 1"))
         with self.assertRaises(ValueError):
-            _updates("UPDATE prks.works SET status + 1")
+            updates("UPDATE prks.works SET status + 1")
 
     def test_the_field_writer_builds_its_statements_from_the_field_registry_only(self) -> None:
         owned = {column for _owner, column in pg_metadata.FIELD_COLUMNS.values()} | {"url", "media_type"}

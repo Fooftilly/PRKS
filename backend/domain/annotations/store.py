@@ -98,10 +98,6 @@ SET canonical_annotation_set_revision = canonical_annotation_set_revision + 1, u
 WHERE library_id = %(library_id)s AND id = %(asset_id)s
 RETURNING canonical_annotation_set_revision AS canonical
 """
-# SQLite keeps the set revision on the Work row and touches it with each change.
-_TOUCH_WORK: LiteralString = (
-    "UPDATE prks.works SET updated_at = now() WHERE library_id = %(library_id)s AND id = %(work_id)s"
-)
 _TOMBSTONES: LiteralString = """
 SELECT scope_id, revision FROM prks.entity_revisions
 WHERE library_id = %(library_id)s AND scope_type = %(scope_type)s
@@ -292,7 +288,7 @@ def bump_set(scope: LibraryScope, target: Target) -> int:
     row = scope.execute(_BUMP_SET, target.params()).fetchone()
     if row is None:  # pragma: no cover - the Asset row is locked by this transaction
         raise RuntimeError("bump_set() needs the Asset locked first")
-    scope.execute(_TOUCH_WORK, target.params())
+    revisions.touch_works(scope, [target.work_id])
     return int(row["canonical"])
 
 

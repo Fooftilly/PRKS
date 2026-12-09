@@ -61,6 +61,10 @@ NULL-Library rows, and add the module and reason to `INSTANCE_SCOPE_CALLERS`
 in `tests/pg/test_library_isolation.py`. PRKS never connects as a superuser
 or `BYPASSRLS` role; startup refuses one.
 
+## Mutation owners
+
+Each kind of state has one owner module (`docs/postgresql-architecture.md` §5.6). Call its commands. Never write its SQL elsewhere. `INV-OWNER-001` (`scripts/invariants/boundaries.py` `OWNED_SQL_WRITES`) guards Library settings (`app_settings.py`) and a Work's `updated_at` (`revisions.touch_works`; `metadata.py` also sets it in the same statement that edits a Work field). It reads SQL with `scripts/invariants/sql_writes.py`, the reader the Work metadata writer audit uses. Library restore and its staging (`COMPOSED_SQL_WRITERS`) replace rows with their archived values, `updated_at` included, so they write through composed table names. Anywhere else, a composed write target that may name an owned table fails the check. A composed target that cannot name one, such as `derived.{table}`, passes.
+
 ## Mutation outcomes (#822)
 
 - Every mutation route MUST declare `outcome` (`backend/web/routing.py`, `Outcome`). Choose the strongest class that is true. A new route MUST NOT be `unprotected`: `tests/test_web_routing.py` pins that set.
