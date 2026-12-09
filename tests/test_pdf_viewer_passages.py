@@ -94,6 +94,31 @@ class PdfViewerPassageTests(unittest.TestCase):
         self.assertLess(stored, quote.index("pdf.viewer !== viewer"))
         self.assertLess(stored, quote.index("prksSavePdfPassage("))
 
+    def test_a_capture_takes_the_correction_the_reader_holds_for_its_file_once(self):
+        source = WORKS_PDF.read_text(encoding="utf-8")
+        save = source[source.index("function prksSavePdfPassage("):]
+        save = save[: save.index("\n}\n")]
+        self.assertIn("correction.assetId === capture.asset_id", save)
+        self.assertIn("runtime.passageCorrection === correction", save)
+        self.assertIn("capture.corrects_passage_id = target.passageId", save)
+        self.assertLess(
+            save.index("turn = prksHoldPdfPassageCorrection(runtime, null)"),
+            save.index("prksCreatePassageDurably(capture)"),
+        )
+        keep = source[source.index("function prksKeepRefusedPdfPassageCorrection("):]
+        self.assertIn("runtime._passageCorrectionTurn === turn", keep[: keep.index("\n}\n")])
+        request = source[source.index("function prksPdfPassageCaptureRequest("):]
+        request = request[: request.index("\n}\n")]
+        self.assertLess(request.index("const correction = runtime ? runtime.passageCorrection : null;"),
+                        request.index("return function (selection) {"))
+        setter = source[source.index("window.prksSetPdfPassageCorrection = function"):]
+        setter = setter[: setter.index("\n};\n")]
+        self.assertIn("prksPdfRuntimeShowing(tabId, generation, workId, assetId || '')", setter)
+        shows = source[source.index("function prksPdfRuntimeShowing("):]
+        shows = shows[: shows.index("\n}\n")]
+        self.assertIn("ctx.isCurrent(generation)", shows)
+        self.assertIn("prksPdfAssetId(runtime.viewerFilePath) !== String(assetId)", shows)
+
 
     def test_the_runtime_names_a_highlight_whose_create_failed(self):
         source = WORKS_PDF.read_text(encoding="utf-8")

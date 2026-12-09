@@ -74,6 +74,9 @@ afterEach(() => {
   delete window.prksSavePassageTitleDurably
   delete window.prksDeletePassageDurably
   delete window.prksShowWorkPdfPage
+  delete window.prksCopyTextToClipboard
+  delete window.prksSetPdfPassageCorrection
+  delete window.prksPdfPassageCorrection
   delete window.prksConfirmDestructive
   delete window.prksCapturedWorkPanelStill
   delete window.prksWatchPassageSources
@@ -342,6 +345,59 @@ describe('Passages in the Work panel', () => {
     expect(state.reads).toBe(3)
   })
 
+  it('keeps the text of a refused capture with the reason until the user discards it', async () => {
+    const refused = {
+      op_id: 'op-PS-9', operation: 'CREATE_PASSAGE', entity_type: 'passage', entity_id: 'PS-9', status: 'conflict',
+      payload: { quote: 'words the server refused', page_index_start: 2 },
+      server_result: { code: 'SOURCE_CHANGED' }, local_context: { work_id: WORK },
+    }
+    const state = world([], [refused])
+    const resolveConflict = vi.fn(async () => {
+      state.operations = []
+      return null
+    })
+    window.prksSync!.store!.resolveConflict = resolveConflict
+    window.prksConfirmDestructive = vi.fn(async () => true)
+    const view = open('')
+    await flushPromises()
+    const item = view.get('[data-prks-role="work-passage-refused"]')
+    expect(item.text()).toContain('words the server refused')
+    expect(item.text()).toContain('The file changed before the server recorded this capture')
+    expect(view.findAll('[data-prks-role="work-passage"]')).toHaveLength(0)
+    await item.get('[data-prks-role="work-passage-refused-discard"]').trigger('click')
+    await flushPromises()
+    expect(resolveConflict).toHaveBeenCalledWith('op-PS-9', false)
+    expect(view.find('[data-prks-role="work-passage-refused"]').exists()).toBe(false)
+  })
+
+  it('says beside a refused capture that the device could not discard it', async () => {
+    const refused = {
+      op_id: 'op-PS-9', operation: 'CREATE_PASSAGE', entity_type: 'passage', entity_id: 'PS-9', status: 'conflict',
+      payload: { quote: 'words the server refused', page_index_start: 2 },
+      server_result: { code: 'SOURCE_CHANGED' }, local_context: { work_id: WORK },
+    }
+    const state = world([], [refused])
+    window.prksSync!.store!.resolveConflict = vi.fn(async () => {
+      throw Object.assign(new Error('no transaction'), { prksLocalStoreCode: 'transaction_failed' })
+    })
+    window.prksConfirmDestructive = vi.fn(async () => true)
+    const view = open('')
+    await flushPromises()
+    await view.get('[data-prks-role="work-passage-refused-discard"]').trigger('click')
+    await flushPromises()
+    const item = view.get('[data-prks-role="work-passage-refused"]')
+    expect(item.text()).toContain('PRKS could not discard this capture. Try again.')
+
+    window.prksSync!.store!.resolveConflict = vi.fn(async () => {
+      state.operations = []
+      throw Object.assign(new Error('gone'), { prksLocalStoreCode: 'not_conflict' })
+    })
+    await item.get('[data-prks-role="work-passage-refused-discard"]').trigger('click')
+    await flushPromises()
+    expect(view.find('[data-prks-role="work-passage-refused"]').exists()).toBe(false)
+    expect(view.text()).not.toContain('PRKS could not discard this capture.')
+  })
+
   it('saves on the title and the revision the editor opened on, also after the row changed', async () => {
     const state = world([row({ title: 'Old' })])
     window.prksSavePassageTitleDurably = vi.fn(async () => null)
@@ -404,6 +460,106 @@ describe('Passages in the Work panel', () => {
     await flushPromises()
     expect(state.reads).toBe(2)
     expect(view.text()).toContain('Page iv (PDF 6) · Now page v')
+  })
+
+  it('asks the reader for a correction of one Passage and says what to do until the reader took it', async () => {
+    const state = world([row()])
+    let target = ''
+    window.prksSetPdfPassageCorrection = vi.fn((_tab, _generation, _work, _asset, passageId) => {
+      target = passageId
+      return true
+    })
+    window.prksPdfPassageCorrection = () => target
+    const view = open()
+    await flushPromises()
+    await view.get('button[aria-label="Capture the Passage “the quoted text” again"]').trigger('click')
+    await flushPromises()
+    expect(window.prksSetPdfPassageCorrection).toHaveBeenCalledWith('main', 3, WORK, 'AS-1', 'PS-1')
+    expect(view.text()).toContain('Select the right text in the PDF and choose Save as Passage.')
+
+    target = ''
+    state.server = [row({ corrected_by: ['PS-2'] }), row({ id: 'PS-2', quote: 'the right text', corrects_passage_id: 'PS-1' })]
+    state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
+    await flushPromises()
+    expect(view.text()).not.toContain('Select the right text in the PDF')
+    const lines = view.findAll('[data-prks-role="work-passage"]').map((item) => item.text())
+    expect(lines[0]).toContain('A later capture corrects this one')
+    expect(lines[1]).toContain('Corrects an earlier capture')
+  })
+
+  it('copies the whole text of a refused capture through the shared helper and says when it cannot', async () => {
+    const quote = 'word '.repeat(100).trim()
+    world([], [{
+      op_id: 'op-PS-9', operation: 'CREATE_PASSAGE', entity_type: 'passage', entity_id: 'PS-9', status: 'conflict',
+      payload: { quote, page_index_start: 2 }, server_result: { code: 'SOURCE_CHANGED' }, local_context: { work_id: WORK },
+    }])
+    const copy = vi.fn(async () => undefined)
+    window.prksCopyTextToClipboard = copy
+    const view = open('')
+    await flushPromises()
+    await view.get('[data-prks-role="work-passage-refused-copy"]').trigger('click')
+    await flushPromises()
+    expect(copy).toHaveBeenCalledWith(quote)
+    expect(view.text()).toContain('Text copied.')
+    copy.mockRejectedValueOnce(new Error('refused'))
+    await view.get('[data-prks-role="work-passage-refused-copy"]').trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('PRKS could not copy the text.')
+  })
+
+  it('ends a correction when its Passage left the list', async () => {
+    const state = world([row()])
+    let target = 'PS-1'
+    window.prksSetPdfPassageCorrection = vi.fn((_tab, _generation, _work, _asset, passageId) => {
+      target = passageId
+      return true
+    })
+    window.prksPdfPassageCorrection = () => target
+    const view = open()
+    await flushPromises()
+    expect(view.text()).toContain('Select the right text in the PDF')
+    expect(window.prksSetPdfPassageCorrection).not.toHaveBeenCalled()
+    state.server = []
+    state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
+    await flushPromises()
+    expect(window.prksSetPdfPassageCorrection).toHaveBeenLastCalledWith('main', 3, WORK, 'AS-1', '')
+    expect(target).toBe('')
+  })
+
+  it('keeps a correction while the list cannot be read', async () => {
+    world(null)
+    window.prksSetPdfPassageCorrection = vi.fn(() => true)
+    window.prksPdfPassageCorrection = () => 'PS-1'
+    open()
+    await flushPromises()
+    expect(window.prksSetPdfPassageCorrection).not.toHaveBeenCalled()
+  })
+
+  it('stops a correction on Cancel and offers one only for the file the reader shows', async () => {
+    world([row(), row({ id: 'PS-2', asset_id: 'AS-2', quote: 'other file' })])
+    let target = ''
+    window.prksSetPdfPassageCorrection = vi.fn((_tab, _generation, _work, _asset, passageId) => {
+      target = passageId
+      return true
+    })
+    window.prksPdfPassageCorrection = () => target
+    const view = open()
+    await flushPromises()
+    expect(view.find('button[aria-label="Capture the Passage “other file” again"]').exists()).toBe(false)
+    await view.get('button[aria-label="Capture the Passage “the quoted text” again"]').trigger('click')
+    await flushPromises()
+    await view.get('[data-prks-role="work-passage-correction-cancel"]').trigger('click')
+    await flushPromises()
+    expect(window.prksSetPdfPassageCorrection).toHaveBeenLastCalledWith('main', 3, WORK, 'AS-1', '')
+    expect(view.text()).not.toContain('Select the right text in the PDF')
+  })
+
+  it('offers a correction of a Passage whose file was replaced, and no page for it', async () => {
+    world([row({ source_state: 'replaced' })])
+    const view = open()
+    await flushPromises()
+    expect(view.find('button[aria-label="Capture the Passage “the quoted text” again"]').exists()).toBe(true)
+    expect(view.find('button[aria-label="Go to the page of the Passage “the quoted text”"]').exists()).toBe(false)
   })
 
   it('shows the page in the pane that owns the Work', async () => {

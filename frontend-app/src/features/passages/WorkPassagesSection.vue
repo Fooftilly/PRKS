@@ -7,21 +7,26 @@ import { useConnected } from '../projects/connected'
 import { currentReference, excerpt, pageReference, passageName, refusalMessage, titleTooLong, type PassageRow } from './model'
 import {
   type TitleDraft,
+  correctionOf,
   deletePassage,
+  discardRefused,
   heldTitleDraft,
   holdStrandedTitles,
   holdTitleDraft,
   keepShown,
   panelShows,
   readWorkPassages,
+  refusedOf,
   runningTitleSave,
   saveTitleOfPane,
+  setCorrection,
   settleTitleDraft,
   showPage,
   strandedTitles,
   unsettledOf,
   watchQueue,
   watchSources,
+  type RefusedCapture,
   type TitleBase,
 } from './records'
 
@@ -39,6 +44,10 @@ const props = defineProps<{
 
 const rows = ref<PassageRow[]>([])
 const unread = ref(false)
+const refused = ref<RefusedCapture[]>([])
+/** The Passage that the reader's next capture corrects. The reader owns it. */
+const correcting = ref('')
+const copiedRefused = ref<{ id: string; ok: boolean } | null>(null)
 const queueUnread = ref(false)
 const editing = ref<string | null>(null)
 const draft = ref('')
@@ -128,6 +137,14 @@ async function refresh(full: boolean): Promise<void> {
   waiting = unsettledOf(answer.operations, workId)
   rows.value = answer.rows
   unread.value = answer.unread
+  refused.value = refusedOf(answer.operations, workId)
+  let target = correctionOf(props.ownerTabId, props.ownerGeneration, workId)
+  // The row holds the only Cancel: a correction of a Passage that left the list could not be ended.
+  if (target && !answer.unread && !answer.rows.some((row) => row.id === target)) {
+    setCorrection(props.ownerTabId, props.ownerGeneration, workId, props.pdfAssetId, null)
+    target = correctionOf(props.ownerTabId, props.ownerGeneration, workId)
+  }
+  correcting.value = target
   if (editing.value && !answer.unread && !answer.rows.some((row) => row.id === editing.value)) closeGoneEditor()
 }
 
@@ -151,6 +168,9 @@ watch(
     held = null
     waiting = []
     rows.value = []
+    refused.value = []
+    correcting.value = ''
+    copiedRefused.value = null
     queueUnread.value = false
     editing.value = null
     stranded.value = []
@@ -165,7 +185,9 @@ onBeforeUnmount(() => {
   stop?.()
 })
 
-const visible = computed(() => rows.value.length > 0 || stranded.value.length > 0 || props.pdfAssetId !== '')
+const visible = computed(
+  () => rows.value.length > 0 || refused.value.length > 0 || stranded.value.length > 0 || props.pdfAssetId !== '',
+)
 const QUOTE_PREVIEW = 280
 const headingId = computed(() => `prks-work-passages-h-${props.ownerTabId}`)
 
@@ -175,13 +197,63 @@ function meta(row: PassageRow): string[] {
   if (now) parts.push(now)
   if (row.capture_method === 'transcription') parts.push(t('passages.transcription'))
   if (row.source_state === 'replaced') parts.push(t('passages.replaced'))
+  if (row.corrects_passage_id) parts.push(t('passages.corrects'))
+  if (row.corrected_by?.length) parts.push(t('passages.corrected'))
   if (row.pending) parts.push(t('passages.waiting'))
   return parts
+}
+
+function reason(capture: RefusedCapture): string {
+  if (capture.code === 'SOURCE_CHANGED') return t('passages.refused.sourceChanged')
+  if (capture.code === 'ANNOTATION_NOT_FOUND') return t('passages.refused.annotationGone')
+  if (capture.code === 'PAGE_OUT_OF_RANGE') return t('passages.refused.pageGone')
+  if (capture.code.startsWith('SOURCE_')) return t('passages.refused.sourceGone')
+  return t('passages.refused.other')
+}
+
+async function copyRefused(capture: RefusedCapture): Promise<void> {
+  try {
+    if (!window.prksCopyTextToClipboard) throw new Error('clipboard unavailable')
+    await window.prksCopyTextToClipboard(capture.quote)
+    copiedRefused.value = { id: capture.opId, ok: true }
+  } catch {
+    copiedRefused.value = { id: capture.opId, ok: false }
+  }
+}
+
+async function discard(capture: RefusedCapture): Promise<void> {
+  if (busy.value || !window.prksConfirmDestructive) return
+  const workId = props.workId
+  const confirmed = await window.prksConfirmDestructive({
+    title: t('passages.refused.discardDialog.title'),
+    message: t('passages.refused.discardDialog.message', { quote: excerpt(capture.quote, 120) }),
+    confirmLabel: t('passages.refused.discardDialog.confirm'),
+  })
+  if (!confirmed || !owned(workId)) return
+  busy.value = capture.opId
+  failure.value = null
+  try {
+    await discardRefused(capture.opId)
+  } catch (error) {
+    // `not_conflict`: the capture left the queue in another tab, and the read below shows that.
+    if ((error as { prksLocalStoreCode?: unknown } | null)?.prksLocalStoreCode !== 'not_conflict' && owned(workId)) {
+      failure.value = { id: capture.opId, message: t('passages.refused.notDiscarded') }
+    }
+  } finally {
+    busy.value = null
+  }
+  if (owned(workId)) await refresh(false)
 }
 
 function goTo(row: PassageRow): void {
   const shown = showPage(props.ownerTabId, props.ownerGeneration, props.workId, row)
   failure.value = shown ? null : { id: row.id, message: t('passages.notShown') }
+}
+
+function correct(row: PassageRow | null, target: PassageRow): void {
+  const held = setCorrection(props.ownerTabId, props.ownerGeneration, props.workId, target.asset_id, row)
+  correcting.value = correctionOf(props.ownerTabId, props.ownerGeneration, props.workId)
+  failure.value = held ? null : { id: target.id, message: t('passages.notShown') }
 }
 
 /** A changed title of another row gives way only after the user agrees to discard it. */
@@ -282,6 +354,31 @@ async function remove(row: PassageRow): Promise<void> {
       <h3 :id="headingId">{{ t('passages.title') }}</h3>
     </div>
     <PrksInlineMessage v-if="unread" tone="warning">{{ t('passages.unread') }}</PrksInlineMessage>
+    <ul v-if="refused.length" class="prks-work-passages" :aria-label="t('passages.refused.title')">
+      <li v-for="capture in refused" :key="capture.opId" class="prks-work-passages__row" data-prks-role="work-passage-refused">
+        <PrksInlineMessage tone="warning">{{ reason(capture) }}</PrksInlineMessage>
+        <blockquote class="prks-work-passages__quote">{{ excerpt(capture.quote, 280) }}</blockquote>
+        <p class="meta-row prks-work-passages__meta">{{ t('passages.pdfPage', { page: capture.pageIndex + 1 }) }}</p>
+        <div class="prks-work-passages__actions">
+          <PrksButton variant="ghost" size="sm" data-prks-role="work-passage-refused-copy" @click="copyRefused(capture)">
+            {{ t('passages.refused.copy') }}
+          </PrksButton>
+          <PrksButton
+            variant="quiet-danger"
+            size="sm"
+            data-prks-role="work-passage-refused-discard"
+            :disabled="busy === capture.opId"
+            @click="discard(capture)"
+          >
+            {{ t('passages.refused.discard') }}
+          </PrksButton>
+        </div>
+        <PrksInlineMessage v-if="copiedRefused && copiedRefused.id === capture.opId" :tone="copiedRefused.ok ? 'neutral' : 'error'" status>
+          {{ copiedRefused.ok ? t('passages.refused.copied') : t('passages.refused.notCopied') }}
+        </PrksInlineMessage>
+        <PrksInlineMessage v-if="failure && failure.id === capture.opId" tone="error" status>{{ failure.message }}</PrksInlineMessage>
+      </li>
+    </ul>
     <PrksInlineMessage v-if="queueUnread" tone="warning">{{ t('passages.queueUnread') }}</PrksInlineMessage>
     <div
       v-for="held in stranded"
@@ -304,7 +401,7 @@ async function remove(row: PassageRow): Promise<void> {
         </span>
       </div>
     </div>
-    <p v-if="rows.length === 0 && !unread" class="meta-row">{{ t('passages.hint') }}</p>
+    <p v-if="rows.length === 0 && refused.length === 0 && !unread" class="meta-row">{{ t('passages.hint') }}</p>
     <ul v-if="rows.length" class="prks-work-passages" :aria-labelledby="headingId">
       <li v-for="row in rows" :key="row.id" class="prks-work-passages__row" data-prks-role="work-passage">
         <p v-if="row.title && editing !== row.id" class="prks-work-passages__title">{{ row.title }}</p>
@@ -348,6 +445,15 @@ async function remove(row: PassageRow): Promise<void> {
             {{ t('passages.goTo') }}
           </PrksButton>
           <PrksButton
+            v-if="row.asset_id === pdfAssetId && correcting !== row.id"
+            variant="ghost"
+            size="sm"
+            :aria-label="t('passages.correctNamed', { name: passageName(row) })"
+            @click="correct(row, row)"
+          >
+            {{ t('passages.correct') }}
+          </PrksButton>
+          <PrksButton
             variant="ghost"
             size="sm"
             :disabled="busy !== null"
@@ -364,6 +470,12 @@ async function remove(row: PassageRow): Promise<void> {
             @click="remove(row)"
           >
             {{ t('passages.delete') }}
+          </PrksButton>
+        </div>
+        <div v-if="correcting === row.id" class="prks-work-passages__correction">
+          <PrksInlineMessage status>{{ t('passages.correcting') }}</PrksInlineMessage>
+          <PrksButton variant="ghost" size="sm" data-prks-role="work-passage-correction-cancel" @click="correct(null, row)">
+            {{ t('passages.cancel') }}
           </PrksButton>
         </div>
         <PrksInlineMessage v-if="failure && failure.id === row.id" tone="error" status>{{ failure.message }}</PrksInlineMessage>
@@ -413,6 +525,13 @@ async function remove(row: PassageRow): Promise<void> {
 .prks-work-passages__edit {
   display: grid;
   gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}
+
+.prks-work-passages__correction {
+  display: grid;
+  gap: var(--space-xs);
+  justify-items: start;
   margin-top: var(--space-xs);
 }
 

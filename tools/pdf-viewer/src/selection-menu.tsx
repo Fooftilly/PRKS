@@ -5,7 +5,7 @@ import { useCallback, useRef, useState } from 'react';
 import { PRKS_MARKUP } from './markup';
 import { FloatingMenu, MenuButton } from './floating-menu';
 import { Icon, ICONS } from './icons';
-import { oneCaptureAtATime, sameSelection, type CaptureAnswer, type PrksPassageSelection } from './passage-selection';
+import { oneCaptureAtATime, sameSelection, type CaptureStart } from './passage-selection';
 
 export function SelectionMenu({
     documentId,
@@ -18,7 +18,7 @@ export function SelectionMenu({
     passageCaptureBusyLabel,
 }: SelectionSelectionMenuProps & {
     documentId: string;
-    onPassageCaptureRequest?: (selection: PrksPassageSelection | null) => CaptureAnswer;
+    onPassageCaptureRequest?: CaptureStart;
     passageCaptureLabel?: string;
     passageCaptureBusyLabel?: string;
 }) {

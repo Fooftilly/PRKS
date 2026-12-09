@@ -1210,6 +1210,11 @@ export interface MessageParams {
   'passages.capture.noDocument': never
   'passages.capture.nothing': never
   'passages.capture.refused': never
+  'passages.correct': never
+  'passages.correctNamed': { name: string | number }
+  'passages.corrected': never
+  'passages.correcting': never
+  'passages.corrects': never
   'passages.delete': never
   'passages.deleteDialog.confirm': never
   'passages.deleteDialog.message': { quote: string | number }
@@ -1230,6 +1235,20 @@ export interface MessageParams {
   'passages.pdfPage': { page: string | number }
   'passages.pdfPages': { lastPage: string | number; page: string | number }
   'passages.queueUnread': never
+  'passages.refused.annotationGone': never
+  'passages.refused.copied': never
+  'passages.refused.copy': never
+  'passages.refused.discard': never
+  'passages.refused.discardDialog.confirm': never
+  'passages.refused.discardDialog.message': { quote: string | number }
+  'passages.refused.discardDialog.title': never
+  'passages.refused.notCopied': never
+  'passages.refused.notDiscarded': never
+  'passages.refused.other': never
+  'passages.refused.pageGone': never
+  'passages.refused.sourceChanged': never
+  'passages.refused.sourceGone': never
+  'passages.refused.title': never
   'passages.rename': never
   'passages.renameNamed': { name: string | number }
   'passages.replaced': never
