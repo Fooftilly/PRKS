@@ -110,7 +110,16 @@ class PassageViewerTests(unittest.TestCase):
         _open_details_drawer_if_tiled(page)
         row = page.locator(_ROW)
         row.locator(".prks-work-passages__title", has_text="On method").wait_for()
+        # How the viewer scrolls to a page is its own behavior: here the jump must name the Passage's page.
+        page.evaluate("""() => {
+            const viewer = prksGetFocusedTabContext().getResource('pdf').viewer;
+            const goToPage = viewer.goToPage;
+            window.__passageJumps = [];
+            viewer.goToPage = function (number) { window.__passageJumps.push(number); return goToPage.apply(this, arguments); };
+        }""")
         row.get_by_role("button", name="Go to the page of On method").click()
+        page.wait_for_function("() => window.__passageJumps.join() === '1'")
+        self.assertNotIn("The reader does not show this file now.", page.locator(_CARD).inner_text())
 
         row.get_by_role("button", name="Delete On method").click()
         page.locator("#prks-modal-confirm-ok", has_text="Delete Passage").click()

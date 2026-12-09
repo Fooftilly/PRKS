@@ -904,6 +904,38 @@ async function scenarioPassagePageNeedsTheDocumentOfThePassage() {
     assertEq('no page when the source read is of another file', show({ source_sha256: 'hash-b' }), false);
 }
 
+async function scenarioGoToPageReadsAMissingDocumentAgain() {
+    const previous = window.prksReadAssetPages;
+    let reads = 0;
+    let fail = true;
+    window.prksReadAssetPages = function (id) {
+        reads += 1;
+        if (fail) return Promise.reject(new Error('offline'));
+        return Promise.resolve({ value: { asset_id: id, document_version: 'doc-b', source_sha256: 'hash-b',
+            content_url: '/api/assets/' + id + '/content' } });
+    };
+    resetWorld();
+    const pane = openTab('passage');
+    initPdfViewerForWork(pane.ctx, { id: 'work-passage', file_path: '/api/assets/AS-passage/content' });
+    flushLiveTimers();
+    await settle();
+    const runtime = pane.ctx.getResource('pdf');
+    const went = [];
+    runtime.viewer.goToPage = function (page) { went.push(page); };
+    const show = function () {
+        return window.prksShowWorkPdfPage('passage', pane.ctx.generation, 'work-passage', 'AS-passage', 3, { source_sha256: 'hash-b' });
+    };
+    assertEq('the first read of the document failed', JSON.stringify([reads, runtime.passageSource]), '[1,null]');
+    fail = false;
+    assertEq('no page while the document is unknown', show(), false);
+    assertEq('a second click while that read runs starts no other one', show(), false);
+    await settle();
+    assertEq('Go to page read the document again', reads, 2);
+    assertEq('the next Go to page shows the page', show(), true);
+    assertEq('page shown', went.join(','), '4');
+    window.prksReadAssetPages = previous;
+}
+
 async function scenarioOnlyTheLatestDocumentReadDecides() {
     const answers = {};
     const previous = window.prksReadAssetPages;
@@ -951,6 +983,7 @@ async function main() {
     await scenarioStaleCompletion();
     await scenarioWarmPendingLeave();
     await scenarioPassagePageNeedsTheDocumentOfThePassage();
+    await scenarioGoToPageReadsAMissingDocumentAgain();
     console.log((failed ? 'FAILED ' : 'OK ') + passed + ' passed, ' + failed + ' failed');
     process.exit(failed ? 1 : 0);
 }

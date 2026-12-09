@@ -2,7 +2,7 @@ export type ViewerMode = 'work' | 'preview';
 export type InteractionMode = 'pointer' | 'pan';
 export type MarkupTool = 'highlight' | 'underline';
 
-import type { PrksPassageSelection } from './passage-selection';
+import type { CaptureAnswer, PrksPassageSelection } from './passage-selection';
 
 export type { PrksPassageSelection };
 
@@ -36,7 +36,7 @@ export interface PrksPdfViewerOptions {
     onAnnotationCommentDismiss?: (info: { annotationId: string }) => void;
     onAnnotationDeleteRequest?: (info: { annotationId: string; pageIndex: number }) => void;
     /** The reader asked to save the selected text as a Passage. The host owns the save. */
-    onPassageCaptureRequest?: (selection: PrksPassageSelection | null) => void;
+    onPassageCaptureRequest?: (selection: PrksPassageSelection | null) => CaptureAnswer;
     /** The name of that control, in the interface language. Without it the control is absent. */
     passageCaptureLabel?: string;
     passageCaptureBusyLabel?: string;

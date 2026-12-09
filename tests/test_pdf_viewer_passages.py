@@ -44,6 +44,11 @@ class PdfViewerPassageTests(unittest.TestCase):
         self.assertIn("aria-busy={busy || undefined}", button)
         self.assertIn("passageCaptureBusyLabel", BUNDLE.read_text(encoding="utf-8"))
 
+    def test_the_selection_stays_until_the_host_saved_that_capture(self):
+        menu = (SRC / "selection-menu.tsx").read_text(encoding="utf-8")
+        self.assertIn("if (saved && sameSelection(scope.getFormattedSelection() || [], formatted)) scope.clear();", menu)
+        self.assertNotIn("if (selection) scope.clear();", menu)
+
     def test_reader_saves_through_the_durable_writer_for_the_document_it_shows(self):
         source = WORKS_PDF.read_text(encoding="utf-8")
         mount = source[source.index("async function prksMountPdfViewer("):]
@@ -60,7 +65,8 @@ class PdfViewerPassageTests(unittest.TestCase):
         capture = source[source.index("function prksPdfPassageCaptureRequest("):]
         capture = capture[: capture.index("\n}\n")]
         self.assertIn("runtime.mode !== 'work'", capture)
-        self.assertIn("window.prksCreatePassageDurably(capture)", capture)
+        self.assertIn("return window.prksCreatePassageDurably(capture).then(function () { return true; }, function (err) {", capture)
+        self.assertNotIn("return;", capture)
         self.assertNotIn("prksRequest(", capture)
 
 

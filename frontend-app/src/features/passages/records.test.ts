@@ -35,7 +35,8 @@ describe('Passage records', () => {
     const read = await readWorkPassages(WORK)
     expect(read.unread).toBe(false)
     expect(read.rows.map((entry) => entry.id)).toEqual(['PS-1', 'PS-2'])
-    expect(window.prksReadWorkPassages).toHaveBeenCalledWith(WORK)
+    // A read after an answer must not join a request that started before it.
+    expect(window.prksReadWorkPassages).toHaveBeenCalledWith(WORK, { requestPolicy: { dedupe: false } })
     expect(window.prksEffectiveWorkPassages).toHaveBeenCalledWith([row()], operations, WORK)
   })
 

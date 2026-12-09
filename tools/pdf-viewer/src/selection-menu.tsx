@@ -5,7 +5,7 @@ import { useCallback, useRef, useState } from 'react';
 import { PRKS_MARKUP } from './markup';
 import { FloatingMenu, MenuButton } from './floating-menu';
 import { Icon, ICONS } from './icons';
-import { oneCaptureAtATime, type PrksPassageSelection } from './passage-selection';
+import { oneCaptureAtATime, sameSelection, type CaptureAnswer, type PrksPassageSelection } from './passage-selection';
 
 export function SelectionMenu({
     documentId,
@@ -18,7 +18,7 @@ export function SelectionMenu({
     passageCaptureBusyLabel,
 }: SelectionSelectionMenuProps & {
     documentId: string;
-    onPassageCaptureRequest?: (selection: PrksPassageSelection | null) => void;
+    onPassageCaptureRequest?: (selection: PrksPassageSelection | null) => CaptureAnswer;
     passageCaptureLabel?: string;
     passageCaptureBusyLabel?: string;
 }) {
@@ -67,11 +67,15 @@ export function SelectionMenu({
         if (!scope || !onPassageCaptureRequest) return;
         const live = scope.getFormattedSelection() || [];
         const formatted = live.length ? live : formattedRef.current;
-        captureOnce((done, failed) => scope.getSelectedText().wait(done, failed), formatted, (selection) => {
-            onPassageCaptureRequest(selection);
-            // A selection that could not be saved stays for another try.
-            if (selection) scope.clear();
-        });
+        captureOnce(
+            (done, failed) => scope.getSelectedText().wait(done, failed),
+            formatted,
+            onPassageCaptureRequest,
+            (saved) => {
+                // A refused capture stays for another try; a newer selection stays.
+                if (saved && sameSelection(scope.getFormattedSelection() || [], formatted)) scope.clear();
+            },
+        );
     };
 
     const captureLabel = (capturing && passageCaptureBusyLabel) || passageCaptureLabel;

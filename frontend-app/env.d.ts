@@ -407,7 +407,10 @@ interface PrksClassicGlobals {
     /** Tells sync the queue changed. */
     changed?: () => void
   }
-  prksReadWorkPassages?: (workId: string) => Promise<{ value?: unknown } | null | undefined>
+  prksReadWorkPassages?: (
+    workId: string,
+    options?: { requestPolicy?: { dedupe?: boolean } },
+  ) => Promise<{ value?: unknown } | null | undefined>
   prksEffectiveWorkPassages?: (rows: unknown, operations: readonly unknown[], workId: string) => unknown
   prksSavePassageTitleDurably?: (
     passageId: string,

@@ -61,6 +61,12 @@ async function refresh(full: boolean): Promise<void> {
       if (mine !== reads) return
     }
   }
+  if (answer.unread && held !== null) {
+    // A failed read proves nothing about the list: keep the last one under the current queue.
+    const kept = await readWorkPassages(workId, held)
+    if (mine !== reads) return
+    if (kept.queueRead) answer = { ...kept, unread: true }
+  }
   queueUnread.value = !answer.queueRead
   if (!answer.queueRead) {
     // Without the queue the overlay is unknown: keep what is shown; the next queue change reads again.

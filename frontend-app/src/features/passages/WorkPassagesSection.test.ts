@@ -173,6 +173,27 @@ describe('Passages in the Work panel', () => {
     expect(view.text()).not.toContain('Waiting to sync')
   })
 
+  it('keeps the shown rows and an open title editor when a new read of the list fails', async () => {
+    const state = world([row({ title: 'Old' }), row({ id: 'PS-2' })], [capture('PS-9')])
+    const view = open()
+    await flushPromises()
+    await view.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await view.get('input').setValue('Mine')
+    state.server = null
+    state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
+    await flushPromises()
+    expect(state.reads).toBe(2)
+    expect(view.findAll('[data-prks-role="work-passage"]')).toHaveLength(3)
+    expect(view.text()).toContain('waiting words')
+    expect(view.text()).toContain('PRKS could not read the saved Passages.')
+    expect((view.get('input').element as HTMLInputElement).value).toBe('Mine')
+    state.server = [row({ title: 'Old' })]
+    state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
+    await flushPromises()
+    expect(view.findAll('[data-prks-role="work-passage"]')).toHaveLength(2)
+    expect(view.text()).not.toContain('PRKS could not read the saved Passages.')
+  })
+
   it('reads the list again when another tab had an operation of the Work answered', async () => {
     const state = world([row()])
     const view = open()

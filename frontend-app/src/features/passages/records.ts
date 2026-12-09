@@ -30,9 +30,12 @@ async function operations(): Promise<unknown[] | null> {
   }
 }
 
+/** Each read follows an answer or a reconnect: one that joins an earlier request can miss that change. */
+const FRESH = { requestPolicy: { dedupe: false } }
+
 async function readRows(workId: string): Promise<PassageRow[] | null> {
   try {
-    const result = await window.prksReadWorkPassages?.(workId)
+    const result = await window.prksReadWorkPassages?.(workId, FRESH)
     return result && Array.isArray(result.value) ? (result.value as PassageRow[]) : null
   } catch {
     return null

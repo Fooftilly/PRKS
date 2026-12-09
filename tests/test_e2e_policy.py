@@ -218,6 +218,13 @@ class SmokeSelectionTests(unittest.TestCase):
 
 
 class PackagedGatePlanTests(unittest.TestCase):
+    def test_the_reader_host_selects_the_passage_tests(self):
+        self.assertEqual(policy.classify_affected_path("frontend/js/components/works-pdf.js")["features"],
+                         ["pdf-annotations", "passages"])
+        # An unmapped Work panel file already runs every test.
+        self.assertEqual(policy.plan_ci_e2e(["frontend-app/src/features/work/WorkPanelRead.vue",
+                                             "frontend/vue/prks-vue.js"])["mode"], "full")
+
     def test_packaging_paths_exist_and_force_the_full_run(self):
         root = Path(_PROJECT_DIR)
         for path in policy.PACKAGED_FULL_PATHS:
@@ -1101,8 +1108,8 @@ class AffectedMappingTests(unittest.TestCase):
         rule, feats, skip, _note = policy.match_affected_path(
             "frontend/js/components/works-pdf.js"
         )
-        self.assertEqual(rule, "pdf-annotations")
-        self.assertEqual(feats, ("pdf-annotations",))
+        self.assertEqual(rule, "pdf-annotations+passages")
+        self.assertEqual(feats, ("pdf-annotations", "passages"))
         self.assertFalse(skip)
         stale_rule, stale_feats, stale_skip, _ = policy.match_affected_path(
             "frontend/js/works-pdf.js"
