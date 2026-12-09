@@ -1,6 +1,6 @@
-"""CodeQL required contexts must report success on vetted docs-only PRs (#643).
+"""CodeQL publishes results without running checkout-local pull-request code.
 
-Structural guard: exact YAML step declarations and immutable-base classifier.
+Structural guard: exact YAML step declarations and unconditional pinned actions.
 """
 from __future__ import annotations
 
@@ -10,10 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CODEQL = ROOT / ".github/workflows/codeql.yml"
-UNIT = ROOT / ".github/workflows/test-gate.yml"
-CLASSIFIER = "Classify documentation-only PR (fail closed)"
-HEAVY = ("Initialize CodeQL", "Perform CodeQL Analysis")
-CONDITION = "steps.docs-scope.outputs.docs_only != 'true'"
+ANALYSIS_STEPS = ("Initialize CodeQL", "Perform CodeQL Analysis")
 
 
 def _steps(text: str) -> list[tuple[str | None, str]]:
@@ -46,7 +43,7 @@ def _guards(step: str) -> list[str]:
     return re.findall(r"(?m)^        if: ([^\n]+)$", step)
 
 
-class CodeQLDocsOnlyCIContractTests(unittest.TestCase):
+class CodeQLCIContractTests(unittest.TestCase):
     def test_keep_all_required_context_names_and_event_triggers(self):
         source = CODEQL.read_text(encoding="utf-8")
         # No push trigger: master runs come from master-ci.yml after merges.
@@ -74,40 +71,36 @@ class CodeQLDocsOnlyCIContractTests(unittest.TestCase):
         self.assertIn("security-events: write", job)
         self.assertIn("fail-fast: false", job)
 
-    def test_only_codeql_actions_are_guarded_and_all_steps_remain(self):
+    def test_only_pinned_codeql_actions_run_and_all_steps_remain(self):
         job = _analyze(CODEQL.read_text(encoding="utf-8"))
         steps = _steps(job)
         self.assertEqual([name for name, _ in steps],
-                         ["Checkout repository", CLASSIFIER, *HEAVY])
-        self.assertEqual(_guards(_step(job, "Checkout repository")), [])
-        self.assertEqual(_guards(_step(job, CLASSIFIER)), [])
+                         ["Checkout repository", *ANALYSIS_STEPS])
         self.assertIn("persist-credentials: false", _step(job, "Checkout repository"))
-        for name in HEAVY:
+        self.assertIn("uses: actions/checkout@", _step(job, "Checkout repository"))
+        self.assertIn("uses: github/codeql-action/init@", _step(job, "Initialize CodeQL"))
+        self.assertIn("uses: github/codeql-action/analyze@", _step(job, "Perform CodeQL Analysis"))
+        for name, body in steps:
             with self.subTest(name=name):
-                self.assertEqual(_guards(_step(job, name)), [CONDITION])
+                self.assertEqual(_guards(body), [])
+                self.assertNotIn("uses: ./", body)
+                self.assertRegex(
+                    body,
+                    r"(?m)^        uses: [^\s]+@[0-9a-f]{40}(?: # .*)?$",
+                )
         # A green CodeQL check with upload disabled is not a security scan.
         analyze = _step(job, "Perform CodeQL Analysis")
         self.assertNotRegex(analyze, r"(?m)^\s+upload:\s*never\s*$")
         self.assertIn('category: "/language:', analyze)
 
-    def test_classifier_matches_immutable_base_unit_gate(self):
-        codeql = _analyze(CODEQL.read_text(encoding="utf-8"))
-        unit = UNIT.read_text(encoding="utf-8")
-        unit_job = unit.split("  unit-api-contract:\n", 1)[1].split(
-            "  postgres-helpers:\n", 1
-        )[0]
-        expected = _step(unit_job, CLASSIFIER)
-        actual = _step(codeql, CLASSIFIER)
-        self.assertEqual(actual, expected)
-        self.assertIn("        id: docs-scope\n        uses: ./.github/actions/docs-scope\n", actual)
-        self.assertNotIn("with:", actual)
-
-    def test_guard_field_not_comment_or_shell_string_and_no_extra_steps(self):
+    def test_write_scoped_job_never_invokes_checkout_local_code(self):
         job = _analyze(CODEQL.read_text(encoding="utf-8"))
-        init = _step(job, "Initialize CodeQL")
-        guard = "        if: " + CONDITION
-        self.assertEqual(_guards(init.replace(guard, "        # " + guard.strip())), [])
-        self.assertEqual(_guards(init.replace(guard, "          " + guard.strip())), [])
+        self.assertIn("security-events: write", job)
+        self.assertNotRegex(job, r"(?m)^        uses: \./")
+        self.assertNotRegex(job, r"(?m)^        run:")
+
+    def test_extra_steps_cannot_escape_the_exact_allowlist(self):
+        job = _analyze(CODEQL.read_text(encoding="utf-8"))
         for extra in (
             "      - run: python check.py\n",
             "      - uses: github/codeql-action/init@untrusted\n",
@@ -117,7 +110,7 @@ class CodeQLDocsOnlyCIContractTests(unittest.TestCase):
             with self.subTest(extra=extra):
                 self.assertNotEqual(
                     [name for name, _ in _steps(job + extra)],
-                    ["Checkout repository", CLASSIFIER, *HEAVY],
+                    ["Checkout repository", *ANALYSIS_STEPS],
                 )
 
 

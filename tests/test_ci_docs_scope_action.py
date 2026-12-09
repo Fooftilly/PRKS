@@ -101,8 +101,28 @@ class DocsScopeActionTests(unittest.TestCase):
                             "test-gate.yml", "docs-only-plan", None
                         )
                         self.assertEqual(step["id"], "unit-scope" if second else "docs-scope")
-        self.assertEqual(len(users), 12)
+        self.assertEqual(len(users), 10)
         self.assertEqual([u for u in users if u[2]], [("test-gate.yml", "docs-only-plan", {"scope": "postgres"})])
+
+    def test_write_scoped_jobs_never_run_checkout_local_actions(self) -> None:
+        for path in sorted(glob.glob(str(ROOT / ".github/workflows/*.yml"))):
+            workflow = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+            inherited_permissions = workflow.get("permissions", {})
+            for job_id, job in (workflow.get("jobs") or {}).items():
+                permissions = job.get("permissions", inherited_permissions)
+                has_write = permissions == "write-all" or (
+                    isinstance(permissions, dict)
+                    and any(value == "write" for value in permissions.values())
+                )
+                checked_out = False
+                for step in job.get("steps", []):
+                    uses = step.get("uses", "")
+                    checked_out = checked_out or uses.startswith("actions/checkout@")
+                    if has_write and checked_out:
+                        self.assertFalse(
+                            uses.startswith("./"),
+                            f"{Path(path).name}:{job_id} runs checkout-local code with write permissions",
+                        )
 
 
 if __name__ == "__main__":
