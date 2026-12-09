@@ -549,6 +549,22 @@ class ShadowTests(GitRepoCase):
             results = [shadow.compare(self.repo, item) for item in judged]
         self.assertEqual([r.candidate.state for r in results], ["error", "success"])
 
+    def test_reads_keep_odd_paths_and_declared_encodings(self):
+        self._write("docs/two\nlines.txt", "one\n")
+        self._write("backend/legacy.py", "")
+        (self.root / "backend/legacy.py").write_bytes(b"# -*- coding: latin-1 -*-\nname = '\xe9'\n")
+        self._write("backend/broken.js", "")
+        (self.root / "backend/broken.js").write_bytes(b"const a = '\xff';\n")
+        (self.root / "assets").mkdir()
+        (self.root / "assets/blob.bin").write_bytes(b"\xff\xfe")
+        sha = self._commit()
+        texts = shadow.read_many(self.repo, sha, ["docs/two\nlines.txt", "backend/legacy.py", "assets/blob.bin",
+                                                  "gone\n.py"], shadow.Budget(1 << 20))
+        self.assertEqual(texts, {"docs/two\nlines.txt": "one\n", "backend/legacy.py": "# -*- coding: latin-1 -*-\n"
+                                 "name = '\u00e9'\n", "assets/blob.bin": None, "gone\n.py": None})
+        with self.assertRaises(shadow.freshness_policy.Unreadable):
+            shadow.read_many(self.repo, sha, ["backend/broken.js"], shadow.Budget(1 << 20))
+
     def test_contents_past_the_read_budget_are_never_read(self):
         head, _ = self._merge(self.t0, "backend/api/folders.py")
         self._write("big.txt", "x" * (2 * 1024 * 1024))

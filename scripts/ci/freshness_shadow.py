@@ -14,11 +14,13 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import subprocess
 import sys
 import time
+import tokenize
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,10 +38,11 @@ MAX_DIFF_BYTES = 64 * 1024 * 1024
 
 
 def _cat_file(repo: fresh.Repo, mode: str, specs: list[str]) -> bytes:
+    """``git cat-file`` with NUL-delimited names and replies: a path may hold a newline."""
     try:
         result = subprocess.run(  # nosec B603,B607 - fixed git argv, validated SHA
-            ["git", "cat-file", mode], cwd=repo.root, capture_output=True, check=False,
-            input="".join(spec + "\n" for spec in specs).encode())
+            ["git", "cat-file", mode, "-Z"], cwd=repo.root, capture_output=True, check=False,
+            input=b"".join(os.fsencode(spec) + b"\0" for spec in specs))
     except OSError as error:
         raise freshness_policy.Unreadable("git cat-file") from error
     if result.returncode:
@@ -60,7 +63,7 @@ class Budget:
 
 
 def read_many(repo: fresh.Repo, sha: str, paths: Iterable[str], budget: Budget) -> dict[str, str | None]:
-    """Texts at ``sha``: None for a missing, non-file or binary path.
+    """Texts at ``sha``: None for a missing or non-file path, or a binary file the graph does not read.
 
     The sizes come first, so contents past the budget are never read.
     """
@@ -71,7 +74,7 @@ def read_many(repo: fresh.Repo, sha: str, paths: Iterable[str], budget: Budget) 
         return {}
     sizes: dict[str, int] = {}
     for path, line in zip(wanted, _cat_file(repo, "--batch-check", [f"{sha}:{path}" for path in wanted])
-                          .splitlines(), strict=True):
+                          .split(b"\0")[:-1], strict=True):
         header = line.split()
         if len(header) == 3 and header[1] == b"blob":
             sizes[path] = int(header[2])
@@ -79,14 +82,24 @@ def read_many(repo: fresh.Repo, sha: str, paths: Iterable[str], budget: Budget) 
     present = [path for path in wanted if path in sizes]
     out, index, texts = _cat_file(repo, "--batch", [f"{sha}:{path}" for path in present]), 0, {}
     for path in present:
-        end = out.index(b"\n", index)
+        end = out.index(b"\0", index)
         size = int(out[index:end].split()[2])
         body, index = out[end + 1:end + 1 + size], end + 2 + size
-        try:
-            texts[path] = body.decode("utf-8")
-        except UnicodeDecodeError:
-            texts[path] = None
+        texts[path] = _text(path, body)
     return {path: texts.get(path) for path in wanted}
+
+
+def _text(path: str, body: bytes) -> str | None:
+    """A file's text; a source that the graph reads and that does not decode is unreadable."""
+    try:
+        if path.endswith(".py"):
+            encoding, _ = tokenize.detect_encoding(io.BytesIO(body).readline)
+            return body.decode(encoding)
+        return body.decode("utf-8")
+    except (LookupError, SyntaxError, UnicodeDecodeError) as error:
+        if freshness_policy.Universe.reads(path):
+            raise freshness_policy.Unreadable(path) from error
+        return None
 
 
 _UNIVERSE: dict[str, freshness_policy.Universe] = {}
@@ -133,7 +146,7 @@ def candidate(repo: fresh.Repo, head: str, base: str, tip: str) -> freshness_pol
         return freshness_policy.Decision("error", message=f"Too large to compare ({error}); update branch")
     except (freshness_policy.Unreadable, fresh.Unreadable) as error:
         return freshness_policy.Decision("error", message=f"Cannot read {error}; update branch or rerun")
-    except (OSError, RecursionError, ValueError) as error:
+    except (OSError, RecursionError, TypeError, ValueError) as error:
         return freshness_policy.Decision("error", message=f"Candidate failed: {type(error).__name__}")
 
 
