@@ -2459,6 +2459,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             window.prksPassageSourceChanged(String(work.id), prksPdfAssetId(newPath));
         }
         prksReadPdfPassageSource(newPath, runtime);
+        prksWatchPdfPassageMarkers(runtime, newPath);
         runtime.viewerFilePath = managedPdfApiPath(newPath) || String(newPath || '');
         runtime.viewerStoredExport = null;
         runtime._cowRemountPendingPath = '';
@@ -4289,6 +4290,46 @@ function prksPdfAssetId(filePath) {
 }
 
 /**
+ * Marks the Work's Passages on the file that the viewer shows. The marks
+ * need the document of the viewer: a read of it that failed is tried again
+ * when the connection returns.
+ */
+function prksWatchPdfPassageMarkers(runtime, filePath) {
+    if (typeof runtime._stopPassageMarkers === 'function') runtime._stopPassageMarkers();
+    runtime._stopPassageMarkers = null;
+    const viewer = runtime.viewer;
+    const assetId = prksPdfAssetId(filePath);
+    if (!assetId || !viewer || typeof viewer.setPassageMarkers !== 'function') return;
+    if (typeof window.prksWatchPassageMarkers !== 'function') return;
+    const marks = window.prksWatchPassageMarkers(String(runtime.workId), assetId, function (shown) {
+        if (!runtime._destroyed && runtime.viewer === viewer) viewer.setPassageMarkers(shown);
+    }, function () { return runtime.passageSource || null; });
+    const online = function (state) { return state === undefined || state === 'online'; };
+    let connected = online(typeof window.prksOfflineRuntimeState === 'function' ? window.prksOfflineRuntimeState() : undefined);
+    const unlisten = typeof window.prksOfflineRuntimeSubscribe === 'function'
+        ? window.prksOfflineRuntimeSubscribe(function (state) {
+            const was = connected;
+            connected = online(state);
+            if (was || !connected || runtime._destroyed || runtime.viewer !== viewer) return;
+            if (!runtime.passageSource && !runtime._passageSourceReading) prksReadPdfPassageSource(filePath, runtime);
+        })
+        : null;
+    const stop = function () {
+        if (typeof marks === 'function') marks();
+        if (typeof unlisten === 'function') unlisten();
+    };
+    stop.repaint = function () {
+        if (marks && typeof marks.repaint === 'function') marks.repaint();
+    };
+    runtime._stopPassageMarkers = stop;
+}
+
+function prksRepaintPdfPassageMarkers(runtime) {
+    const stop = runtime._stopPassageMarkers;
+    if (typeof stop === 'function' && typeof stop.repaint === 'function') stop.repaint();
+}
+
+/**
  * Reads the document the viewer shows. A capture names that document, not a
  * later upload. `sameBytes` keeps what the viewer already proved: the server
  * stored this viewer's own export, so only the cached answer is out of date.
@@ -4309,6 +4350,7 @@ function prksReadPdfPassageSource(filePath, runtime, sameBytes) {
         // The answer describes the bytes the server holds now. Another upload
         // can land after the viewer loaded its own bytes.
         runtime.passageSource = pages && prksViewerBoundToManagedPath(runtime, pages.content_url) ? pages : proven;
+        prksRepaintPdfPassageMarkers(runtime);
     }).catch(function () {}).then(function () {
         if (runtime._passageSourceRead === read) runtime._passageSourceReading = false;
     });
@@ -4318,13 +4360,17 @@ function prksReadPdfPassageSource(filePath, runtime, sameBytes) {
  * Saves text of the file the viewer shows as a Passage. `selection` holds the
  * text and its rectangles. `annotationId` names the annotation that marks it.
  * `correction` is the correction the reader held when the user started this
- * capture: it applies only while the reader still holds it.
+ * capture: it applies only while the reader still holds it. `options.method`
+ * names a capture method other than the text of the PDF; `options.refused`
+ * hears a refusal in place of the alert.
  */
-function prksSavePdfPassage(workId, runtime, selection, annotationId, stillShown, correction) {
+function prksSavePdfPassage(workId, runtime, selection, annotationId, stillShown, correction, options) {
+    const method = options && options.method;
     const refuse = function (message) {
         // A refusal must not open its alert over the route or tab that replaced the pane.
         if (runtime._destroyed || (typeof stillShown === 'function' && !stillShown())) return;
-        void prksAlertDialog({ title: prksI18n.t('passages.capture.failed'), message: message });
+        if (options && typeof options.refused === 'function') options.refused(message);
+        else void prksAlertDialog({ title: prksI18n.t('passages.capture.failed'), message: message });
     };
     const held = runtime.passageSource;
     const source = held && Array.isArray(runtime.pageLabels)
@@ -4335,6 +4381,7 @@ function prksSavePdfPassage(workId, runtime, selection, annotationId, stillShown
         if (!held) prksReadPdfPassageSource(runtime.filePath, runtime);
         return false;
     }
+    if (method) capture.capture_method = method;
     const target = correction && correction.assetId === capture.asset_id &&
         runtime.passageCorrection === correction ? correction : null;
     let turn = 0;
@@ -4487,6 +4534,61 @@ window.prksSetPdfPassageCorrection = function (tabId, generation, workId, assetI
     return true;
 };
 
+/**
+ * Saves a region of the file in the pane's reader as a Passage with typed
+ * text: the user drags the rectangle, then types what it shows. `picked`
+ * hears that the rectangle is chosen. Resolves 'saved', 'cancelled', or
+ * 'unavailable' when the reader does not show the file.
+ */
+window.prksBeginPdfPassageRegion = async function (tabId, generation, workId, assetId, picked) {
+    const runtime = prksPdfRuntimeShowing(tabId, generation, workId, assetId || '');
+    const viewer = runtime && runtime.viewer;
+    if (!viewer || typeof viewer.pickPassageRegion !== 'function') return 'unavailable';
+    const correction = runtime.passageCorrection;
+    const region = await viewer.pickPassageRegion();
+    if (!region) return 'cancelled';
+    if (typeof picked === 'function') picked();
+    const shown = function () {
+        const ctx = typeof prksGetTabContext === 'function' ? prksGetTabContext(tabId) : null;
+        return prksPdfPaneShown(ctx, generation) &&
+            prksPdfRuntimeShowing(tabId, generation, workId, assetId || '') === runtime && runtime.viewer === viewer;
+    };
+    if (!shown()) return 'unavailable';
+    let text = '';
+    let message = prksI18n.t('passages.region.hint');
+    let okLabel = prksI18n.t('passages.capture.action');
+    for (;;) {
+        const typed = await prksPromptTextDialog({
+            title: prksI18n.t('passages.region.title'),
+            message: message,
+            defaultValue: text,
+            multiline: true,
+            okLabel: okLabel,
+        });
+        if (typed === null || !String(typed).trim()) return 'cancelled';
+        if (!shown()) return 'unavailable';
+        let refusal = null;
+        const saved = await prksSavePdfPassage(runtime.workId, runtime,
+            { text: [String(typed)], pages: [{ pageIndex: region.pageIndex, rects: [region.rect] }] }, null, shown,
+            correction, { method: 'transcription', refused: function (why) { refusal = why; } });
+        if (saved) return 'saved';
+        // The text is not queued anywhere yet: ask again with it, so the user can fix it.
+        if (refusal === null || !shown()) return 'unavailable';
+        text = String(typed);
+        message = refusal;
+        // The retry cannot correct a Passage the reader no longer holds: the user confirms a new Passage.
+        if (correction && runtime.passageCorrection !== correction) okLabel = prksI18n.t('passages.region.saveNew');
+    }
+};
+
+/** Ends the region pick of the pane's reader. False when the reader does not show the file. */
+window.prksCancelPdfPassageRegion = function (tabId, generation, workId, assetId) {
+    const runtime = prksPdfRuntimeShowing(tabId, generation, workId, assetId || '');
+    if (!runtime || typeof runtime.viewer.cancelPassageRegion !== 'function') return false;
+    runtime.viewer.cancelPassageRegion();
+    return true;
+};
+
 /** The Passage that the next capture in the pane's reader corrects, or ''. */
 window.prksPdfPassageCorrection = function (tabId, generation, workId) {
     const runtime = prksPdfRuntimeShowing(tabId, generation, workId, null);
@@ -4591,6 +4693,7 @@ async function prksMountPdfViewer(ctx, work, runtime, targetNode, initialPage, m
     prksShowPdfPageLabels(runtime);
     prksWatchPdfPageLabels(ctx, work, runtime);
     prksReadPdfPassageSource(work.file_path, runtime);
+    prksWatchPdfPassageMarkers(runtime, work.file_path);
     if (
         runtime.annotationDrawer &&
         runtime.annotationDrawer.open &&
@@ -4683,6 +4786,9 @@ export function initPdfViewerForWork(ctx, work) {
                 suspendable: true,
                 // Parking follows an approved leave, so an unsaved popup comment is discarded here.
                 suspend: function () {
+                    if (runtime.viewer && typeof runtime.viewer.cancelPassageRegion === 'function') {
+                        runtime.viewer.cancelPassageRegion();
+                    }
                     if (typeof window.prksVueDismissWorkPdfAnnotationPopup === 'function') {
                         window.prksVueDismissWorkPdfAnnotationPopup(ctx);
                     }

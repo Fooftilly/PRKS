@@ -774,7 +774,7 @@ function personDetailUsesGuardedOfflineRead() {
     assert.match(segment, /prksOfflineDetailFetch\(/);
     assert.match(segment, /domain:\s*PRKS_PEOPLE_DOMAIN/);
     assert.match(segment, /preferCacheWhenOffline:\s*true/);
-    assert.match(segment, /prksIsPersonShape\(value, personId\)/);
+    assert.match(segment, /prksIsPersonKeyValue\(value, personId\)/);
     assert.match(segment, /prksPendingPersonDeletions/);
     assert.match(segment, /prksPendingPersonCreates/);
     assert.match(segment, /prksResolveOfflinePerson\(/);

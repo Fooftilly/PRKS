@@ -37,8 +37,11 @@ TARGET_COLUMNS: dict[str, str] = {
     "position": "position_id",
     "argument": "argument_id",
     "question": "linked_question_id",
+    "passage": "passage_id",
 }
 TARGET_TYPES = tuple(TARGET_COLUMNS)
+# A Passage without a title is named by the start of its quote.
+PASSAGE_LABEL_CHARS = 80
 
 PROJECT_FIELDS = ("title", "purpose", "description", "scope", "state")
 QUESTION_FIELDS = ("statement", "notes", "state", "resolution", "kind", "parent_question_id")

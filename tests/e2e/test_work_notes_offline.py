@@ -13,6 +13,7 @@ import os
 import time
 import unittest
 from typing import TYPE_CHECKING
+from urllib.parse import urlparse
 
 from tests.e2e import test_offline as o
 from tests.e2e.fixtures import WORK_A_TITLE, seed_library
@@ -535,6 +536,11 @@ class _RecoveryPage(_WorkNotesPage):
             timeout=15000,
             message='the recovery records did not settle')
 
+    def note_ops(self, page):
+        return page.evaluate("""() => prksSync.store.listOperations().then(rows => rows
+            .filter(r => r.operation === 'SET_WORK_RESEARCH_NOTE')
+            .map(r => ({ op_id: r.op_id, text: r.payload.text, base_revision: r.base_revision })))""")
+
     def note_rows(self, page):
         return page.evaluate("""() => prksSync.store.listOperations().then(rows => rows
             .filter(r => r.operation === 'SET_WORK_RESEARCH_NOTE').map(r => r.payload.text))""")
@@ -725,10 +731,15 @@ class ResearchNotesRecoveryTests(_RecoveryPage, unittest.TestCase):
     def test_blocked_body_survives_reload_and_resumes_on_its_own_predecessor(self):
         """#465/#475: A is attempted and fails, B waits behind it (scope_busy).
 
-        After a reload B is restored as blocked, A is still the only queued
-        row, and once A is acknowledged B is sent on top of it."""
+        After a reload B is restored as blocked in the same lineage, A is
+        still the only queued row, and once A is acknowledged B is sent on the
+        revision A's acknowledgement returned (#1678)."""
         server, page, context = self.start()
         work = server.ids['work_a']
+        sent = []
+        page.on('response', lambda response: sent.append(response)
+                if response.request.method == 'POST' and urlparse(response.url).path == '/api/sync/operations'
+                and response.ok else None)
         page.route('**/api/sync/operations', lambda route: route.abort('connectionrefused'))
         self.set_notes(page, 'Body A')
         wait_for_async(
@@ -748,21 +759,36 @@ class ResearchNotesRecoveryTests(_RecoveryPage, unittest.TestCase):
             timeout=5000,
             message='the blocked state never reached recovery storage')
 
+        [before] = self.records(page, work)
+        [held] = self.note_ops(page)
+
         page.reload(wait_until='domcontentloaded')
         page.wait_for_selector('.CodeMirror')
         page.wait_for_function(
             "() => prksGetFocusedTabContext().getResource('workNotes')?.editor.value() === 'Body A then B'")
         page.locator('[data-prks-role="editor-status"]', has_text='Still syncing').wait_for()
         self.assertIsNone(self.recovery_notice(page))
-        rows = page.evaluate("""() => prksSync.store.listOperations().then(rows => rows
-            .filter(r => r.operation === 'SET_WORK_RESEARCH_NOTE').map(r => r.payload.text))""")
-        self.assertEqual(rows, ['Body A'])
+        self.assertEqual(self.note_ops(page), [held])
+        self.assertEqual(held['text'], 'Body A')
         self.assertNotEqual(self.server_text(server, work), 'Body A then B')
+        [record] = self.records(page, work)
+        self.assertEqual(record['body'], 'Body A then B')
+        self.assertEqual(record['draftId'], before['draftId'])
+        self.assertEqual(record['owner']['runtimeId'], before['owner']['runtimeId'])
+        self.assertNotEqual(record['owner']['pageInstanceId'], before['owner']['pageInstanceId'])
+        self.assertEqual(record['base']['revision'], held['base_revision'])
+        self.assertEqual(record['pipeline']['ownQueued']['opId'], held['op_id'])
 
         page.unroute('**/api/sync/operations')
         page.evaluate('() => prksSync.wake()')
         self.wait_server_text(page, work, 'Body A then B')
         self.wait_no_records(page, work)
+        notes = [(response.request.post_data_json, response.json()) for response in sent
+                 if (response.request.post_data_json or {}).get('operation') == 'SET_WORK_RESEARCH_NOTE']
+        self.assertEqual([body['payload']['text'] for body, _ in notes], ['Body A', 'Body A then B'])
+        self.assertEqual(notes[0][0]['op_id'], held['op_id'])
+        self.assertEqual(notes[1][0]['base_revision'], notes[0][1]['server_revision'])
+        page.locator('[data-prks-role="editor-status"]', has_text='All changes saved').wait_for()
 
     def test_text_typed_after_leave_and_return_behind_a_queued_save_is_restored_in_the_pane(self):
         """#1535: A is queued, the user leaves the Work and comes back, then

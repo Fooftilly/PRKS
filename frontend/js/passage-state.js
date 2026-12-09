@@ -168,6 +168,152 @@
         return () => { sourceWatchers.delete(listener); };
     }
 
+    /**
+     * True when `shown`, the `readAssetPages` answer for the bytes a reader
+     * shows, is the document the Passage was captured on. A replacement keeps
+     * the Asset and changes the pages.
+     */
+    function onDocument(row, shown) {
+        if (!row || !shown || shown.asset_id !== row.asset_id) return false;
+        const recorded = typeof row.source_sha256 === 'string' && row.source_sha256 !== '';
+        const named = recorded ? row.source_sha256 : row.base_document_version;
+        return typeof named === 'string' && named !== '' &&
+            named === (recorded ? shown.source_sha256 : shown.document_version);
+    }
+
+    /** Where the Passages on the document a reader shows are: one mark for each page of a Passage. */
+    function markersOf(rows, assetId, shown) {
+        const marks = [];
+        (Array.isArray(rows) ? rows : []).forEach(function (row) {
+            if (!row || row.asset_id !== assetId || row.source_state !== 'current' || !Array.isArray(row.geometry) ||
+                !onDocument(row, shown)) return;
+            row.geometry.forEach(function (page) {
+                if (!page || !Number.isSafeInteger(page.page_index) || !Array.isArray(page.rects)) return;
+                marks.push({ id: row.id, pageIndex: page.page_index, rects: page.rects });
+            });
+        });
+        return marks;
+    }
+
+    /**
+     * Gives `show` the marks of the Work's Passages on one file, and again
+     * when they change. The list is read from the server once, then only
+     * when the server answered a Passage operation, a file changed or the
+     * connection returned.
+     * `shown()` gives the document of the reader; call `repaint` on the
+     * returned stop function when it changes.
+     */
+    function watchPassageMarkers(workId, assetId, show, shown) {
+        let held = null;
+        let waiting = [];
+        let run = 0;
+        let owed = true;
+        let fresh = false;
+        let reading = 0;
+        let stopped = false;
+        const queued = () => Promise.resolve()
+            .then(() => root.prksSync.store.listOperations())
+            .then(rows => (Array.isArray(rows) ? rows : []), () => []);
+        /* Only the title is editable, so a title write moves no mark. */
+        const movesMarks = op => !!op && op.entity_type === 'passage' && op.operation !== 'SET_PASSAGE_FIELDS';
+        /* A Work merge moves Passages without changing the Work their waiting writes name. */
+        const names = op => !!op && op.entity_type === 'passage' && (workOf(op) === workId ||
+            (!!op.payload && op.payload.asset_id === assetId) ||
+            (Array.isArray(held) && held.some(row => row && row.id === op.entity_id)));
+        const ours = op => movesMarks(op) && names(op);
+        /* A title refused because the Passage is gone: another device deleted it. */
+        const goneBy = op => !!op && !!op.server_result && op.server_result.code === 'ENTITY_NOT_FOUND' &&
+            (names(op) || held === null || reading > 0);
+        const unsettledIds = queue => queue
+            .filter(op => ours(op) && (op.status === 'pending' || op.status === 'syncing'))
+            .map(op => op.op_id);
+        /* One list read per piece of evidence: a queue change alone waits for the read on its way. */
+        let evidence = 0;
+        let reader = null;
+        function load(queue) {
+            if (reader && reader.evidence === evidence) return reader.read;
+            // A shared request can be one that started before the answer.
+            const newer = fresh;
+            const unrecorded = queue.some(op => op && op.operation === 'CREATE_WORK' &&
+                op.entity_id === workId && op.status !== 'acknowledged');
+            const read = unrecorded ? Promise.resolve([]) : (async () => {
+                reading += 1;
+                try {
+                    const result = await readWorkPassages(workId, newer ? { requestPolicy: { dedupe: false } } : undefined);
+                    return result && Array.isArray(result.value) ? result.value : null;
+                } catch (_) {
+                    return null;
+                } finally {
+                    reading -= 1;
+                }
+            })();
+            const entry = { evidence, read };
+            reader = entry;
+            // A failed read is tried again on the next queue change.
+            void read.then(list => { if (list === null && reader === entry) reader = null; });
+            return read;
+        }
+        async function refresh(whole, answered) {
+            if (whole) owed = true;
+            if (answered) fresh = true;
+            if (whole || answered) evidence += 1;
+            const mine = ++run;
+            let queue = await queued();
+            if (stopped || mine !== run) return;
+            const now = unsettledIds(queue);
+            if (waiting.some(id => now.indexOf(id) === -1)) {
+                owed = true;
+                fresh = true;
+                evidence += 1;
+            }
+            waiting = now;
+            if (owed || held === null) {
+                const basis = evidence;
+                const read = await load(queue);
+                if (stopped || mine !== run) return;
+                if (read !== null && basis === evidence) {
+                    owed = false;
+                    fresh = false;
+                }
+                held = read;
+                queue = await queued();
+                if (stopped || mine !== run) return;
+                waiting = unsettledIds(queue);
+            }
+            show(markersOf(effectiveWorkPassages(held || [], queue, workId), assetId,
+                typeof shown === 'function' ? shown() : null));
+        }
+        const stops = [watchPassageSources(function (changed) { if (changed === workId) void refresh(true); })];
+        if (root.prksSync && typeof root.prksSync.subscribe === 'function') {
+            stops.push(root.prksSync.subscribe(function (event) {
+                /* An answer from this tab or another one: a queue read that raced it may never have seen the operation. */
+                const answer = event && (event.relayed || event);
+                const op = answer && answer.acknowledged ? answer.op : null;
+                // A list still on its way may hold a Passage that this answer names.
+                const marked = ours(op) || (movesMarks(op) && (held === null || reading > 0)) ||
+                    goneBy(event && event.refused);
+                void refresh(marked, marked);
+            }));
+        }
+        if (typeof root.prksOfflineRuntimeSubscribe === 'function') {
+            /* Another device may have changed the list while this one was offline. */
+            const online = state => state === undefined || state === 'online';
+            let connected = online(typeof root.prksOfflineRuntimeState === 'function' ? root.prksOfflineRuntimeState() : undefined);
+            stops.push(root.prksOfflineRuntimeSubscribe(function (state) {
+                const was = connected;
+                connected = online(state);
+                if (!was && connected) void refresh(true, true);
+            }));
+        }
+        void refresh(true);
+        const stop = function () {
+            stopped = true;
+            stops.forEach(function (each) { if (typeof each === 'function') each(); });
+        };
+        stop.repaint = function () { if (!stopped) void refresh(false); };
+        return stop;
+    }
+
     /* A rectangle with its first corner before its second, as the server asks. */
     function cornered(rect) {
         if (!Array.isArray(rect) || rect.length !== 4 || !rect.every(Number.isFinite)) return null;
@@ -386,6 +532,8 @@
         prksReadAssetPages: readAssetPages,
         prksPassageSourceChanged: passageSourceChanged,
         prksWatchPassageSources: watchPassageSources,
+        prksPassageMarkersOf: markersOf,
+        prksWatchPassageMarkers: watchPassageMarkers,
         prksPassageCaptureFromSelection: captureFromSelection,
         prksPassageRectsOfAnnotation: rectsOfAnnotation,
         prksPassageQuotableAnnotation: quotableAnnotation,

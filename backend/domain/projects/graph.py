@@ -27,20 +27,22 @@ _PROJECTS_SQL: LiteralString = """
 SELECT id, title, state FROM prks.research_projects WHERE library_id = %(library_id)s
 """
 # Title and type as the Research Graph gives a Work: the primary Version's.
+# A Passage is no node: its link joins the Project to the Work it quotes.
 _LINKS_SQL: LiteralString = """
 SELECT l.project_id,
-       CASE WHEN l.work_id IS NOT NULL THEN 'work'
+       CASE WHEN COALESCE(l.work_id, ps.work_id) IS NOT NULL THEN 'work'
             WHEN l.person_id IS NOT NULL THEN 'person'
             WHEN l.concept_id IS NOT NULL THEN 'concept'
             WHEN l.position_id IS NOT NULL THEN 'position'
             ELSE 'argument' END AS target_type,
-       COALESCE(l.work_id, l.person_id, l.concept_id, l.position_id, l.argument_id) AS target_id,
+       COALESCE(l.work_id, ps.work_id, l.person_id, l.concept_id, l.position_id, l.argument_id) AS target_id,
        array_agg(DISTINCT l.role ORDER BY l.role) AS roles, count(*) AS count,
        min(COALESCE(m.title, w.title, c.name, po.name, a.name)) AS label,
        min(pe.first_name) AS first_name, min(pe.last_name) AS last_name,
        min(a.kind) AS kind, min(m.doc_type) AS doc_type
 FROM prks.research_project_links l
-LEFT JOIN prks.works w ON w.library_id = l.library_id AND w.id = l.work_id
+LEFT JOIN prks.passages ps ON ps.library_id = l.library_id AND ps.id = l.passage_id
+LEFT JOIN prks.works w ON w.library_id = l.library_id AND w.id = COALESCE(l.work_id, ps.work_id)
 LEFT JOIN prks.manifestations m ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id
 LEFT JOIN prks.persons pe ON pe.library_id = l.library_id AND pe.id = l.person_id
 LEFT JOIN prks.concepts c ON c.library_id = l.library_id AND c.id = l.concept_id

@@ -247,7 +247,7 @@ def _link_to(kind: str) -> Builder:
     def build(w: World) -> Envelope:
         project_id, question_id = w.question()
         targets = {"work": w.work, "person": w.person, "concept": w.concept, "position": w.position,
-                   "argument": w.argument, "question": lambda: w.question()[1]}
+                   "argument": w.argument, "question": lambda: w.question()[1], "passage": w.passage}
         payload = link_payload(project_id, targets[kind](), question_id)
         payload["target"]["type"] = kind
         return w.op("CREATE_PROJECT_LINK", generate("RL"), payload)

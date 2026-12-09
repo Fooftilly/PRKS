@@ -19,7 +19,7 @@ export const PROJECT_STATES = ['active', 'paused', 'completed', 'archived'] as c
 export const QUESTION_KINDS = ['question', 'open_problem'] as const
 export const QUESTION_STATES = ['open', 'partly_answered', 'resolved', 'deferred'] as const
 export const LINK_ROLES = ['related', 'supports', 'contrary', 'answer'] as const
-export const LINK_TARGET_TYPES = ['work', 'person', 'concept', 'position', 'argument', 'question'] as const
+export const LINK_TARGET_TYPES = ['work', 'person', 'concept', 'position', 'argument', 'question', 'passage'] as const
 
 export type ProjectState = (typeof PROJECT_STATES)[number]
 export type QuestionKind = (typeof QUESTION_KINDS)[number]
@@ -133,15 +133,32 @@ function parseQuestion(payload: unknown): ProjectQuestion {
   }
 }
 
-function parseTarget(payload: unknown): LinkTarget {
+function parsePassage(payload: unknown): NonNullable<LinkTarget['passage']> {
   const r = record(payload)
   return {
-    type: oneOf(r.type, LINK_TARGET_TYPES),
+    title: text(r.title),
+    quote: text(r.quote),
+    work_id: text(r.work_id),
+    work_title: text(r.work_title),
+    asset_id: text(r.asset_id),
+    page_index_start: count(r.page_index_start),
+    page_index_end: count(r.page_index_end),
+    page_label_start: text(r.page_label_start),
+    page_label_end: text(r.page_label_end),
+  }
+}
+
+function parseTarget(payload: unknown): LinkTarget {
+  const r = record(payload)
+  const type = oneOf(r.type, LINK_TARGET_TYPES)
+  return {
+    type,
     id: text(r.id),
     label: text(r.label),
     kind: optionalText(r.kind),
     project_id: optionalText(r.project_id),
     project_title: optionalText(r.project_title),
+    ...(type === 'passage' ? { passage: parsePassage(r.passage) } : {}),
   }
 }
 
