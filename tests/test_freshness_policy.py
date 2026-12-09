@@ -527,6 +527,14 @@ class FallbackTests(unittest.TestCase):
         self.assertEqual(decide(mod("assets/orphan.bin", MASTER), mod("backend/jobs/worker.py", PULL)).state,
                          "success")
 
+    def test_a_rename_falls_back_at_both_folders(self):
+        retired = Changed("docs/retired.png", MASTER, "png", "png", previous="backend/media/blank.png")
+        decision = decide(retired, mod("backend/media/portraits.py", PULL))
+        self.assertEqual([reason.rule for reason in decision.reasons], ["fallback"])
+        moved = Changed("docs/store.ts", PULL, "export {};\n", "export {};\n", previous="frontend-app/src/store.ts")
+        decision = decide(mod("frontend-app/src/lazy.ts", MASTER), moved)
+        self.assertIn("fallback", [reason.rule for reason in decision.reasons])
+
     def test_unparsable_python_is_an_error(self):
         decision = decide(mod("backend/db/database.py", MASTER),
                           Changed("tests/test_new.py", PULL, None, "def broken(:\n"))

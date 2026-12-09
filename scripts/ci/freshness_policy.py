@@ -1079,16 +1079,17 @@ class Judge:
 
     def _fallback(self, side: list[Changed], other: list[Changed]) -> None:
         for change in side:
+            names = _names(change)
             why = self.dynamic.get((change.side, change.path))
-            if not why and not (has_edges(change.path) or _is_manifest(change.path)) \
-                    and not self._scopes(change) and not self._gates_of(change) \
-                    and not self.universe.readers(change.path):
+            if not why and not any(has_edges(name) or _is_manifest(name) or self.universe.readers(name)
+                                   for name in names) \
+                    and not self._scopes(change) and not self._gates_of(change):
                 why = "no file names it"
             if not why:
                 continue
-            group = _fallback_module(change.path)
-            hit = next((theirs.path for theirs in other
-                        if theirs.path.startswith(group + "/") or theirs.path == group), None)
+            groups = {_fallback_module(name) for name in names}
+            hit = next((theirs.path for theirs in other if any(
+                name == group or name.startswith(group + "/") for name in _names(theirs) for group in groups)), None)
             if hit:
                 self._add("fallback", change.side, change.path, hit, why)
 
