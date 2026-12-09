@@ -140,12 +140,48 @@ def substance(path: str, old: str | None, new: str | None) -> Substance:
             return Substance(inert=True, why="requirements comments only")
         return SUBSTANTIVE
     if path.startswith(".github/") and path.endswith((".yml", ".yaml")) and yaml is not None:
-        try:
-            if yaml.safe_load(old) == yaml.safe_load(new):
-                return Substance(inert=True, why="YAML formatting or comments only")
-        except yaml.YAMLError:
-            return SUBSTANTIVE
+        before, after = yaml_nodes(old), yaml_nodes(new)
+        if before is not None and before == after:
+            return Substance(inert=True, why="YAML formatting or comments only")
     return SUBSTANTIVE
+
+
+def yaml_nodes(text: str) -> Any:
+    """The YAML document as tagged nodes with their source scalars, or None when unparsable.
+
+    Plain equality of loaded values would equate ``true`` and ``1``, ``1`` and
+    ``1.0``, or ``yes`` and ``true``, which a workflow reads differently.
+    """
+    root = _compose(text)
+    return None if root is None else _node_key(root)
+
+
+def _compose(text: str) -> Any:
+    if yaml is None:
+        return None
+    try:
+        return yaml.compose(text, Loader=yaml.SafeLoader)
+    except yaml.YAMLError:
+        return None
+
+
+def _node_key(node: Any, depth: int = 0) -> Any:
+    assert yaml is not None
+    if depth > 200:
+        return ("too deep",)
+    if isinstance(node, yaml.ScalarNode):
+        return ("scalar", node.tag, node.value)
+    if isinstance(node, yaml.SequenceNode):
+        return ("sequence", node.tag, tuple(_node_key(item, depth + 1) for item in node.value))
+    if isinstance(node, yaml.MappingNode):
+        return ("mapping", node.tag, tuple(sorted(((_node_key(k, depth + 1), _node_key(v, depth + 1))
+                                                   for k, v in node.value), key=repr)))
+    return ("other", repr(node))
+
+
+def _same(before: Any, after: Any) -> bool:
+    """JSON values equal in type too: ``true`` is not ``1``."""
+    return json.dumps(before, sort_keys=True) == json.dumps(after, sort_keys=True)
 
 
 def _json(text: str) -> Any:
@@ -162,12 +198,13 @@ def _manifest(old: str, new: str) -> Substance:
     packages: set[str] = set()
     toolchain = False
     for key in set(before) | set(after):
-        if key in MANIFEST_METADATA or before.get(key) == after.get(key):
+        if key in MANIFEST_METADATA or _same(before.get(key), after.get(key)):
             continue
         if key in MANIFEST_DEPENDENCIES and isinstance(before.get(key, {}), dict) \
                 and isinstance(after.get(key, {}), dict):
             old_pins, new_pins = before.get(key, {}), after.get(key, {})
-            packages.update(name for name in set(old_pins) | set(new_pins) if old_pins.get(name) != new_pins.get(name))
+            packages.update(name for name in set(old_pins) | set(new_pins)
+                            if not _same(old_pins.get(name), new_pins.get(name)))
         else:
             toolchain = True
     if not packages and not toolchain:
@@ -188,13 +225,17 @@ def _lockfile(old: str, new: str) -> Substance:
             lock["packages"] = {**packages, "": root}
         return lock
 
-    if strip(before) == strip(after):
+    if _same(strip(before), strip(after)):
         return Substance(inert=True, why="lockfile metadata only")
     return SUBSTANTIVE
 
 
+_REQUIREMENT_COMMENT = re.compile(r"(?:^|\s)#.*")
+
+
 def _requirement_lines(text: str) -> list[str]:
-    lines = (line.split("#", 1)[0].strip() for line in text.splitlines())
+    # pip reads "#" as a comment only at the start or after whitespace; "url#sha256=..." is not one.
+    lines = (_REQUIREMENT_COMMENT.sub("", line).strip() for line in text.splitlines())
     return [line for line in lines if line]
 
 
@@ -917,7 +958,9 @@ class Judge:
     def _gates_of(self, change: Changed) -> list[str]:
         path = change.path
         if path in GATE_WORKFLOWS:
-            return [path]
+            before, after = (evidence_view(change.old) if change.old is not None else None,
+                             evidence_view(change.new) if change.new is not None else None)
+            return [] if before is not None and before == after else [path]
         gates = [workflow for workflow in GATE_WORKFLOWS if path in self.universe.harness(workflow)]
         if path in deploy_scope.DEPLOYMENT_FILES or path.startswith(deploy_scope.DEPLOYMENT_DIRS):
             gates.append(".github/workflows/deployment-validation.yml")
@@ -985,21 +1028,85 @@ def _evidence_texts(text: str) -> list[str]:
         return [text]
     if not isinstance(flow, dict):
         return [text]
-    used = set(re.findall(r"steps\.([\w-]+)\.", text))
     chunks: list[str] = []
     containers = list((flow.get("jobs") or {}).values()) if isinstance(flow.get("jobs"), dict) else []
     if isinstance(flow.get("runs"), dict):
         containers.append(flow["runs"])
     rest = {key: value for key, value in flow.items() if key not in ("jobs", "runs")}
     chunks.append(json.dumps(rest, default=str))
+    reporting = _reporting_steps(flow, text)
+    if reporting is None:
+        return [text]
     for job in containers:
-        if not isinstance(job, dict):
-            return [text]
         chunks.append(json.dumps({k: v for k, v in job.items() if k != "steps"}, default=str))
-        for step in job.get("steps") or []:
-            if not isinstance(step, dict):
-                return [text]
-            reporting = step.get("continue-on-error") is True and step.get("id") not in used
-            if not reporting:
-                chunks.append(json.dumps(step, default=str))
+        steps = job.get("steps") or []
+        chunks += [json.dumps(step, default=str) for step in steps[:len(steps) - reporting.get(id(job), 0)]]
     return chunks
+
+
+def _reporting_steps(flow: dict[str, Any], text: str) -> dict[int, int] | None:
+    """How many steps at the end of each job (by ``id`` of its mapping) only report; None: unknown shape.
+
+    Such a step continues on error, no step or output reads its ``id``, it
+    uploads no artifact that this workflow downloads, and only such steps follow
+    it, so it cannot change what the job's checks decide.
+    """
+    used = set(re.findall(r"steps\.([\w-]+)\.", text))
+    containers = list((flow.get("jobs") or {}).values()) if isinstance(flow.get("jobs"), dict) else []
+    if isinstance(flow.get("runs"), dict):
+        containers.append(flow["runs"])
+    every_step = [step for job in containers if isinstance(job, dict) for step in job.get("steps") or []]
+    if not all(isinstance(job, dict) for job in containers) or not all(isinstance(s, dict) for s in every_step):
+        return None
+    downloads = [step for step in every_step if str(step.get("uses", "")).startswith("actions/download-artifact")]
+    downloaded = {str((step.get("with") or {}).get("name")) for step in downloads}
+    downloads_all = any(not (step.get("with") or {}).get("name") for step in downloads)
+
+    def only_reports(step: dict[str, Any]) -> bool:
+        if step.get("continue-on-error") is not True or step.get("id") in used:
+            return False
+        if str(step.get("uses", "")).startswith("actions/upload-artifact"):
+            return not downloads_all and str((step.get("with") or {}).get("name")) not in downloaded
+        return True
+
+    counts_: dict[int, int] = {}
+    for job in containers:
+        steps = job.get("steps") or []
+        tail = 0
+        while tail < len(steps) and only_reports(steps[len(steps) - 1 - tail]):
+            tail += 1
+        counts_[id(job)] = tail
+    return counts_
+
+
+def evidence_view(text: str) -> Any:
+    """A workflow's typed YAML nodes without the steps that only report; None when unknown."""
+    root = _compose(text)
+    if root is None or yaml is None:
+        return None
+    try:
+        flow = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return None
+    if not isinstance(flow, dict) or not isinstance(root, yaml.MappingNode):
+        return None
+    reporting = _reporting_steps(flow, text)
+    if reporting is None:
+        return None
+    jobs: dict[Any, Any] = flow["jobs"] if isinstance(flow.get("jobs"), dict) else {}
+    for key, value in root.value:
+        if key.value == "jobs" and isinstance(value, yaml.MappingNode):
+            for name, job in value.value:
+                _drop_tail(job, reporting.get(id(jobs.get(name.value)), 0))
+        elif key.value == "runs" and isinstance(flow.get("runs"), dict):
+            _drop_tail(value, reporting.get(id(flow["runs"]), 0))
+    return _node_key(root)
+
+
+def _drop_tail(container: Any, count: int) -> None:
+    assert yaml is not None
+    if not count or not isinstance(container, yaml.MappingNode):
+        return
+    for key, value in container.value:
+        if key.value == "steps" and isinstance(value, yaml.SequenceNode):
+            value.value = value.value[:len(value.value) - count]

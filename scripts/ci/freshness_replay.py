@@ -35,6 +35,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts.ci import freshness_shadow as shadow  # noqa: E402
 from scripts.ci import integration_freshness as fresh  # noqa: E402
 from scripts.ci.scheduled_report import Client, GitHubClient  # noqa: E402
 
@@ -102,7 +103,7 @@ def judge(item: dict[str, Any]) -> dict[str, Any]:
     except fresh.ApiError:
         legacy = fresh.Verdict("error", "git could not answer")
     middle = time.monotonic()
-    decision = fresh.candidate(repo, item["head"], item["base"], item["tip"])
+    decision = shadow.candidate(repo, item["head"], item["base"], item["tip"])
     end = time.monotonic()
     intervening = repo.changed(item["base"], item["tip"]) or []
     return {**item, "intervening": len(intervening),

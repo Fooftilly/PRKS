@@ -82,6 +82,17 @@ class ReadTests(unittest.TestCase):
         self.assertFalse(any("check-runs/12/" in path or "check-runs/31/" in path for path in fake.paths))
         self.assertIn("created=%3E%3D2026-11-23T06%3A00%3A00Z", fake.paths[0])
 
+    def test_both_freshness_jobs_count_and_a_skipped_record_job_is_left_out(self):
+        fresh = next(source for source in api_usage.SOURCES if source.workflow == "integration-freshness.yml")
+        fake = Fake()
+        fake.add(fresh.workflow, 2, {
+            1: [(11, "Record the tested master", "success", [_record(2)]), (12, "Freshness check", "success",
+                                                                             [_record(5)])],
+            2: [(21, "Record the tested master", "skipped", []), (22, "Freshness check", "success", [_record(3)])],
+        })
+        usage = api_usage.read_source(fake.request, fresh, SINCE)
+        self.assertEqual((usage.sampled, usage.requests), (2, 10))
+
     def test_a_refused_read_is_unread_never_zero(self):
         fake = Fake()
         fake.add(RESUME.workflow, 5, {1: [(11, "Resume deferred tests", "success", [_record(4)])]})

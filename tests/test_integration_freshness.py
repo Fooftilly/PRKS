@@ -6,6 +6,7 @@ import base64
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,6 +16,7 @@ from unittest import mock
 import yaml
 
 from scripts.ci import github_api
+from scripts.ci import freshness_shadow as shadow
 from scripts.ci import integration_freshness as fresh
 from scripts.ci.integration_freshness import Repo, Unreadable, imports, judge, module
 from scripts.ci.scheduled_report import ApiError
@@ -508,43 +510,83 @@ class CheckTests(GitRepoCase):
 
 
 class ShadowTests(GitRepoCase):
-    def test_the_candidate_writes_nothing_and_reports_each_verdict(self):
-        head, _ = self._merge(self.t0, "backend/api/folders.py")
-        client = FakeClient([self.t1], {7: self._real_pr(self.t0, head)}, {7: []})
-        shadow: list[fresh.ShadowResult] = []
-        fresh.check(client, self.repo, [7], "", shadow=shadow)
-        self.assertEqual([body["state"] for _, body in client.statuses], ["failure"])
-        self.assertEqual(len(shadow), 1)
-        # The authoritative rule groups backend/api; the candidate sees two independent route families.
-        self.assertEqual(shadow[0].candidate.state, "success")
-        self.assertEqual(shadow[0].legacy.state, "failure")
+    def _judged(self, *numbers: int) -> tuple[FakeClient, list[dict[str, Any]]]:
+        prs, files = {}, {}
+        for number in numbers:
+            head, _ = self._merge(self.t0, f"backend/api/folders_{number}.py")
+            prs[number], files[number] = self._real_pr(self.t0, head, number), []
+        client = FakeClient([self.t1], prs, files)
+        judged: list[dict[str, Any]] = []
+        fresh.check(client, self.repo, None, "", judged=judged)
+        return client, judged
 
-    def test_a_failing_candidate_never_changes_the_status(self):
-        head, _ = self._merge(self.t0, "backend/api/folders.py")
-        client = FakeClient([self.t1], {7: self._real_pr(self.t0, head)}, {7: []})
-        shadow: list[fresh.ShadowResult] = []
-        with mock.patch.object(fresh.freshness_policy.Judge, "decide", side_effect=KeyError("boom")):
-            fresh.check(client, self.repo, [7], "", shadow=shadow)
-        self.assertEqual([body["state"] for _, body in client.statuses], ["failure"])
-        self.assertEqual(shadow[0].candidate.state, "error")
+    def test_the_check_runs_no_candidate_code(self):
+        probe = ("import sys; import scripts.ci.integration_freshness; "
+                 "sys.exit('scripts.ci.freshness_policy' in sys.modules or 'yaml' in sys.modules)")
+        result = subprocess.run([sys.executable, "-c", probe], cwd=fresh.ROOT, capture_output=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_a_tree_over_the_read_budget_is_an_error(self):
+    def test_every_head_gets_its_status_and_its_inputs(self):
+        client, judged = self._judged(7, 8, 9)
+        self.assertEqual(len(client.statuses), 3)
+        self.assertEqual([item["pr"] for item in judged], [7, 8, 9])
+        self.assertEqual({(item["base"], item["tip"]) for item in judged}, {(self.t0, self.t1)})
+
+    def test_a_failing_candidate_is_that_head_s_error_only(self):
+        _, judged = self._judged(7, 8)
+        decide = shadow.freshness_policy.Judge.decide
+        calls: list[int] = []
+
+        def fail_first(judge: Any) -> Any:
+            calls.append(1)
+            if len(calls) == 1:
+                raise KeyError("boom")
+            return decide(judge)
+
+        with mock.patch.object(shadow.freshness_policy.Judge, "decide", fail_first):
+            results = [shadow.compare(self.repo, item) for item in judged]
+        self.assertEqual([r.candidate.state for r in results], ["error", "success"])
+
+    def test_contents_past_the_read_budget_are_never_read(self):
         head, _ = self._merge(self.t0, "backend/api/folders.py")
-        with mock.patch.object(fresh.freshness_policy, "MAX_TREE_BYTES", 3):
-            decision = fresh.candidate(self.repo, head, self.t0, self.t1)
+        self._write("big.txt", "x" * (2 * 1024 * 1024))
+        big = self._commit()
+        modes: list[str] = []
+        original = shadow._cat_file
+
+        def spy(repo: Any, mode: str, specs: list[str]) -> bytes:
+            modes.append(mode)
+            return original(repo, mode, specs)
+
+        with mock.patch.object(shadow, "_cat_file", spy):
+            with self.assertRaises(shadow.freshness_policy.TooLarge):
+                shadow.read_many(self.repo, big, ["big.txt", "backend/api/works.py"], 1024)
+        self.assertEqual(modes, ["--batch-check"])
+        self.assertEqual(shadow.read_many(self.repo, big, ["big.txt", "gone.py"], 4 * 1024 * 1024)["gone.py"], None)
+        with mock.patch.object(shadow.freshness_policy, "MAX_TREE_BYTES", 3):
+            shadow._UNIVERSE.clear()
+            decision = shadow.candidate(self.repo, head, self.t0, self.t1)
         self.assertEqual(decision.state, "error")
         self.assertIn("Too large", decision.description())
 
     def test_the_summary_and_records(self):
-        head, _ = self._merge(self.t0, "backend/api/folders.py")
-        client = FakeClient([self.t1], {7: self._real_pr(self.t0, head)}, {7: []})
-        shadow: list[fresh.ShadowResult] = []
-        fresh.check(client, self.repo, [7], "", dry_run=True, shadow=shadow)
+        _, judged = self._judged(7)
+        results = [shadow.compare(self.repo, item) for item in judged]
         summary, records = self.root / "summary.md", self.root / "shadow.jsonl"
-        fresh.write_shadow(shadow, str(summary), str(records))
+        shadow.write_shadow(results, str(summary), str(records))
         self.assertIn("| #7 | failure | success |", summary.read_text(encoding="utf-8"))
         line = json.loads(records.read_text(encoding="utf-8"))
         self.assertEqual((line["pr"], line["legacy"]["state"], line["candidate"]["state"]), (7, "failure", "success"))
+
+    def test_the_shadow_job_reads_the_judged_file(self):
+        _, judged = self._judged(7)
+        inputs, out = self.root / "judged.jsonl", self.root / "out.jsonl"
+        inputs.write_text("".join(json.dumps(item) + "\n" for item in judged), encoding="utf-8")
+        with mock.patch.object(shadow.fresh, "Repo", lambda root: self.repo), \
+                mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}):
+            self.assertEqual(shadow.main(["--judged", str(inputs), "--out", str(out)]), 0)
+            self.assertEqual(shadow.main(["--judged", str(self.root / "none.jsonl"), "--out", str(out)]), 0)
+        self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["pr"], 7)
 
 
 class RecordTests(GitRepoCase):
@@ -598,8 +640,43 @@ class RecordTests(GitRepoCase):
 
         with mock.patch.object(fresh, "evaluate", side_effect=evaluate_while_recorded):
             fresh.check(client, self.repo, None, "")
-        self.assertEqual([body["state"] for _, body in client.statuses], ["pending", "success"])
-        self.assertIn(f"[{self.t1[:7]}..{self.t1[:7]}/", client.statuses[1][1]["description"])
+        self.assertIn(f"[{self.t1[:7]}..{self.t1[:7]}/", client.statuses[-1][1]["description"])
+
+    def test_a_record_between_the_last_read_and_the_write_is_kept(self):
+        head, merge = self._merge(self.t0, "backend/api/folders.py")
+        client = FakeClient([self.t1], {7: self._real_pr(self.t0, head)}, {7: [{"filename": "backend/api/folders.py"}]},
+                            {"backend/api/folders.py": "x = 1\n"})
+        original = client.request
+        recorded: list[bool] = []
+
+        def record_before_the_first_write(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+            if method == "POST" and not recorded:
+                recorded.append(True)
+                with self._event(head, merge):
+                    fresh.record(client, self.repo)
+            return original(method, path, body)
+
+        client.request = record_before_the_first_write  # type: ignore[method-assign]
+        fresh.check(client, self.repo, None, "")
+        descriptions = [body["description"] for _, body in client.statuses]
+        self.assertIn(f"[{self.t0[:7]}..", descriptions[1])
+        self.assertIn(f"[{self.t1[:7]}..{self.t1[:7]}/", descriptions[-1])
+        # A later run finds the record in the latest status.
+        fresh.check(client, self.repo, None, "")
+        self.assertEqual(len(client.statuses), len(descriptions))
+
+    def test_an_older_event_run_never_stamps_over_a_newer_record(self):
+        head, merge = self._merge(self.t0, "backend/api/folders.py")
+        _git(self.root, "checkout", "-q", "--detach", self.t0)
+        tree = _git(self.root, "rev-parse", "HEAD^{tree}")
+        older = _git(self.root, "commit-tree", tree, "-p", self.t0, "-p", head, "-m", "old merge")
+        _git(self.root, "checkout", "-q", "master")
+        client = FakeClient([self.t1], {7: self._real_pr(self.t0, head)}, {7: [{"filename": "backend/api/folders.py"}]},
+                            {"backend/api/folders.py": "x = 1\n"})
+        with self._event(head, merge):
+            fresh.record(client, self.repo)
+        fresh.check(client, self.repo, [7], "", tested={7: older})
+        self.assertIn(f"[{self.t1[:7]}..{self.t1[:7]}/", client.statuses[-1][1]["description"])
 
     def test_only_a_merge_of_the_event_head_is_recorded(self):
         head, merge = self._merge(self.t0, "backend/api/folders.py")
@@ -782,11 +859,27 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(freshness["needs"], "record")
         self.assertTrue(freshness["if"].startswith("!cancelled()"))
 
-    def test_the_shadow_comparison_is_kept_and_writes_no_status(self):
+    def test_the_check_only_writes_what_it_compared(self):
         run = self._step("Set the status of every open pull request")["run"]
-        self.assertIn('--shadow "$RUNNER_TEMP/freshness-shadow.jsonl"', run)
-        upload = self._step("Keep the shadow comparison")
-        self.assertIn("actions/upload-artifact@", upload["uses"])
+        self.assertIn('--judged "$RUNNER_TEMP/freshness-judged.jsonl"', run)
+        steps = " ".join(json.dumps(step) for step in self.flow["jobs"]["freshness"]["steps"])
+        for word in ("pyyaml", "freshness_shadow", "freshness_policy"):
+            self.assertNotIn(word, steps.lower())
+        self.assertIn("actions/upload-artifact@", self._step("Keep what each verdict compared")["uses"])
+
+    def test_the_shadow_job_is_apart_and_writes_no_status(self):
+        job = self.flow["jobs"]["shadow"]
+        self.assertEqual(job["needs"], "freshness")
+        self.assertNotIn("concurrency", job)
+        self.assertEqual(job["permissions"], {"contents": "read"})
+        self.assertIn("!cancelled()", job["if"])
+        self.assertEqual(job["steps"][0]["with"]["ref"], "master")
+        self.assertFalse(job["steps"][0]["with"]["persist-credentials"])
+        self.assertNotIn("GITHUB_TOKEN", json.dumps(job))
+        run = self._step("Judge the same heads with the candidate classifier", "shadow")["run"]
+        self.assertIn("scripts/ci/freshness_shadow.py --judged", run)
+        upload = self._step("Keep the shadow comparison", "shadow")
+        self.assertEqual(upload["with"]["name"], "integration-freshness-shadow")
 
     def test_job_name_differs_from_the_status_context(self):
         self.assertNotEqual(self.flow["jobs"]["freshness"]["name"], fresh.CONTEXT)

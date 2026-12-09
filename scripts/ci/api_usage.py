@@ -37,7 +37,7 @@ class Source:
 
 SOURCES = (
     Source("review-aware-ci-resume.yml", ("Resume deferred tests",)),
-    Source("integration-freshness.yml", ("Freshness check",)),
+    Source("integration-freshness.yml", ("Record the tested master", "Freshness check")),
     Source("test-gate.yml", ("Review-aware CI",)),
     Source("e2e-gate.yml", ("Review-aware CI",)),
     Source("deployment-validation.yml", ("Review-aware CI",)),

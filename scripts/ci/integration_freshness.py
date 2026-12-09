@@ -39,7 +39,6 @@ import posixpath
 import re
 import subprocess
 import sys
-import time
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -50,7 +49,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.ci.docs_only import is_approved_markdown, is_audited_config  # noqa: E402
-from scripts.ci import freshness_policy, github_api  # noqa: E402
+from scripts.ci import github_api  # noqa: E402
 from scripts.ci.scheduled_report import ApiError, Client, GitHubClient  # noqa: E402
 from tests.e2e.policy import AFFECTED_RULES  # noqa: E402
 
@@ -104,6 +103,8 @@ PRODUCT_DIRS = ("backend/", "frontend/", "frontend-app/", "tools/")
 DEEP_DIRS = ("frontend-app/src/features/", "backend/domain/")
 CODE_SUFFIXES = (".py", ".ts", ".js", ".mjs", ".vue")
 MAX_PR_FILES = 3000
+# Writes per head when the record job keeps writing newer tested masters.
+EVIDENCE_ROUNDS = 3
 MAX_FETCHED = 200
 _SHA = re.compile(r"[0-9a-f]{40}\Z")
 # " [tested base..master tip/classifier revision]", each abbreviated to 7.
@@ -114,7 +115,8 @@ _JS_IMPORT = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,
 _JS_SUFFIXES = ("", ".ts", ".js", ".mjs", ".vue", "/index.ts", "/index.js")
 
 
-Unreadable = freshness_policy.Unreadable
+class Unreadable(Exception):
+    """A changed file that exists but cannot be read or parsed."""
 
 
 def counts(path: str) -> bool:
@@ -272,7 +274,6 @@ class Repo:
 
     def __init__(self, root: Path) -> None:
         self.root = root
-        self._universe: tuple[str, freshness_policy.Universe] | None = None
 
     def _git(self, *args: str) -> bytes | None:
         try:
@@ -301,59 +302,12 @@ class Repo:
             raise Unreadable(f"{path} at {sha[:12]}")
         return out.decode("utf-8", "replace")
 
-    def read_many(self, sha: str, paths: Iterable[str], budget: int) -> dict[str, str | None]:
-        """Texts at ``sha`` in one ``git cat-file`` process: None for a missing or binary file.
-
-        Raises :class:`freshness_policy.TooLarge` past ``budget`` bytes and
-        :class:`Unreadable` when git cannot answer.
-        """
-        wanted = list(paths)
-        if not _SHA.fullmatch(sha):
-            raise Unreadable(f"revision {sha[:12]}")
-        try:
-            result = subprocess.run(  # nosec B603,B607 - fixed git argv, validated SHA
-                ["git", "cat-file", "--batch"], cwd=self.root, capture_output=True, check=False,
-                input="".join(f"{sha}:{path}\n" for path in wanted).encode())
-        except OSError as error:
-            raise Unreadable(f"files at {sha[:12]}") from error
-        if result.returncode:
-            raise Unreadable(f"files at {sha[:12]}")
-        out, index, texts, total = result.stdout, 0, {}, 0
-        for path in wanted:
-            end = out.index(b"\n", index)
-            header = out[index:end].split()
-            if header[-1:] == [b"missing"] or len(header) != 3:
-                texts[path], index = None, end + 1
-                continue
-            size = int(header[2])
-            total += size
-            if total > budget:
-                raise freshness_policy.TooLarge(f"more than {budget // (1024 * 1024)} MiB of files")
-            body, index = out[end + 1:end + 1 + size], end + 2 + size
-            try:
-                texts[path] = body.decode("utf-8")
-            except UnicodeDecodeError:
-                texts[path] = None
-        return texts
-
     def name_status(self, base: str, head: str) -> list[dict[str, Any]] | None:
         """Changes from ``base`` to ``head`` with renames, shaped like the API's file list."""
         if not (_SHA.fullmatch(base) and _SHA.fullmatch(head)):
             return None
         out = self._git("diff", "--name-status", "-M", "-z", base, head, "--")
         return None if out is None else _parse_name_status(out)
-
-    def universe(self, tip: str) -> freshness_policy.Universe:
-        """Master's tip as the candidate classifier reads it, built once per tip."""
-        if self._universe is None or self._universe[0] != tip:
-            files = self.files(tip)
-            if files is None:
-                raise Unreadable(f"master's files at {tip[:12]}")
-            texts = self.read_many(tip, sorted(path for path in files if freshness_policy.Universe.reads(path)),
-                                   freshness_policy.MAX_TREE_BYTES)
-            self._universe = (tip, freshness_policy.Universe(
-                files, {path: text for path, text in texts.items() if text is not None}))
-        return self._universe[1]
 
     def files(self, sha: str) -> set[str] | None:
         out = self._git("ls-tree", "-r", "--name-only", "-z", sha)
@@ -458,29 +412,31 @@ def tested_base(repo: Repo, pr: dict[str, Any], merge: str | None, last: dict[st
     than the tested master, so it is the conservative fallback.
     """
     head = str((pr.get("head") or {}).get("sha") or "")
+    event = ""
     if merge:
         parents = repo.parents(merge)
         if parents and len(parents) == 2 and parents[1] == head and _SHA.fullmatch(parents[0]):
-            return parents[0]
+            event = parents[0]
     recorded = _STAMP.search(str((last or {}).get("description") or ""))
-    if recorded:
-        found = repo.master_commit(recorded.group(1), tip)
-        if found:
-            return found
-    return str((pr.get("base") or {}).get("sha") or "")
-
-
-def _event_base(repo: Repo, pr: dict[str, Any], merge: str | None, base: str) -> bool:
-    """``base`` is the first parent of this run's own tested merge."""
-    parents = repo.parents(merge) if merge else None
-    head = str((pr.get("head") or {}).get("sha") or "")
-    return parents is not None and len(parents) == 2 and parents[0] == base and parents[1] == head
-
-
-def _names_newer_base(repo: Repo, status: dict[str, Any] | None, base: str, tip: str) -> bool:
-    recorded = _STAMP.search(str((status or {}).get("description") or ""))
     found = repo.master_commit(recorded.group(1), tip) if recorded else None
-    return bool(found) and found != base and repo.master_commit(found, base, descendant=True) is not None
+    if found and (not event or repo.master_commit(found, event, descendant=True)):
+        return found
+    return event or str((pr.get("base") or {}).get("sha") or "")
+
+
+def newer_evidence(client: Client, repo: Repo, head: str, base: str, tip: str) -> dict[str, Any] | None:
+    """A status of this context on ``head`` whose stamp names a tested master newer than ``base``.
+
+    Statuses are kept in order, never replaced, so a stamp that a later write
+    covered is still here.
+    """
+    best, newest = None, base
+    for status in client.request("GET", f"commits/{head}/statuses?per_page=100") or []:
+        recorded = _STAMP.search(str(status.get("description") or "")) if status.get("context") == CONTEXT else None
+        found = repo.master_commit(recorded.group(1), tip) if recorded else None
+        if found and found != newest and repo.master_commit(found, newest, descendant=True):
+            best, newest = status, found
+    return best
 
 
 def evaluate(client: Client, repo: Repo, pr: dict[str, Any], base: str, tip: str) -> Verdict:
@@ -519,115 +475,6 @@ def evaluate(client: Client, repo: Repo, pr: dict[str, Any], base: str, tip: str
                  if path in kept else None,
                  lambda path: repo.read(tip, path) if path in tree else None,
                  present.__contains__)
-
-
-@dataclass(frozen=True)
-class ShadowResult:
-    number: int
-    head: str
-    base: str
-    tip: str
-    legacy: Verdict
-    candidate: freshness_policy.Decision
-    seconds: float
-
-    def record(self) -> dict[str, Any]:
-        return {"pr": self.number, "head": self.head, "base": self.base, "tip": self.tip,
-                "legacy": {"state": self.legacy.state, "description": self.legacy.description},
-                "candidate": {"state": self.candidate.state, "description": self.candidate.description(),
-                              "reasons": [reason.full() for reason in self.candidate.reasons],
-                              "inert": list(self.candidate.inert)},
-                "seconds": round(self.seconds, 3)}
-
-
-# The changed files whose texts the candidate reads, per side.
-MAX_DIFF_BYTES = 64 * 1024 * 1024
-
-
-def candidate(repo: Repo, head: str, base: str, tip: str) -> freshness_policy.Decision:
-    """The candidate classifier's decision, from git alone; any failure is ``error``."""
-    try:
-        return _candidate(repo, head, base, tip)
-    except freshness_policy.TooLarge as error:
-        return freshness_policy.Decision("error", message=f"Too large to compare ({error}); update branch")
-    except Unreadable as error:
-        return freshness_policy.Decision("error", message=f"Cannot read {error}; update branch or rerun")
-    except (OSError, RecursionError, ValueError) as error:
-        return freshness_policy.Decision("error", message=f"Candidate failed: {type(error).__name__}")
-
-
-def _candidate(repo: Repo, head: str, base: str, tip: str) -> freshness_policy.Decision:
-    if base == tip:
-        return freshness_policy.Decision("success", message="Tested on the current master")
-    fork = repo.merge_base(tip, head)
-    master = repo.name_status(base, tip)
-    pull = repo.name_status(fork, head) if fork else None
-    if master is None or pull is None:
-        return freshness_policy.Decision("error", message="Cannot list the changes; update branch or rerun")
-    if len(pull) > MAX_PR_FILES:
-        return freshness_policy.Decision("error", message="Too many changed files to compare; update branch")
-    universe = repo.universe(tip)
-    return freshness_policy.Judge(universe, [*_changed(repo, master, base, tip, freshness_policy.MASTER),
-                                             *_changed(repo, pull, fork, head, freshness_policy.PULL)]).decide()
-
-
-def _changed(repo: Repo, listed: list[dict[str, Any]], old: str, new: str,
-             side: str) -> list[freshness_policy.Changed]:
-    def wanted(entry: dict[str, Any]) -> bool:
-        return freshness_policy.counts(str(entry["filename"]), str(entry.get("previous_filename") or ""))
-
-    befores = [str(e.get("previous_filename") or e["filename"]) for e in listed
-               if e["status"] not in ("added", "copied") and wanted(e)]
-    afters = [str(e["filename"]) for e in listed if e["status"] != "removed" and wanted(e)]
-    before = repo.read_many(old, befores, MAX_DIFF_BYTES)
-    after = repo.read_many(new, afters, MAX_DIFF_BYTES)
-    return [freshness_policy.Changed(
-        str(e["filename"]), side,
-        None if e["status"] in ("added", "copied") else before.get(str(e.get("previous_filename") or e["filename"])),
-        None if e["status"] == "removed" else after.get(str(e["filename"])),
-        str(e.get("previous_filename") or "")) for e in listed]
-
-
-def compare(repo: Repo, pr: dict[str, Any], base: str, tip: str, legacy: Verdict) -> ShadowResult:
-    head = str(pr["head"]["sha"])
-    start = time.monotonic()
-    try:
-        decision = candidate(repo, head, base, tip)
-    except Exception as error:  # noqa: BLE001 - the shadow never stops the required status
-        decision = freshness_policy.Decision("error", message=f"Candidate failed: {type(error).__name__}")
-    result = ShadowResult(int(pr["number"]), head, base, tip, legacy, decision, time.monotonic() - start)
-    agree = "agree" if _state(legacy.state) == _state(decision.state) else "DISAGREE"
-    print(f"#{result.number} shadow ({agree}, {result.seconds:.2f} s): {decision.state}: {decision.description()}")
-    for reason in decision.reasons:
-        print(f"    {reason.full()}")
-    for note in decision.inert:
-        print(f"    inert: {note}")
-    return result
-
-
-def _state(state: str) -> str:
-    """Error and failure both block a merge."""
-    return "pass" if state == "success" else "block"
-
-
-def write_shadow(results: list[ShadowResult], summary: str, records: str) -> None:
-    """The comparison as a job summary table and as JSON lines for later analysis."""
-    if records:
-        with open(records, "a", encoding="utf-8") as handle:  # NOSONAR pythonsecurity:S8707 -- the workflow's runner temp file
-            for result in results:
-                handle.write(json.dumps(result.record(), sort_keys=True) + "\n")
-    if not summary or not results:
-        return
-    lines = ["## Integration freshness: candidate classifier (shadow, writes no status)", "",
-             "| PR | Status set | Candidate | Candidate reasons | Seconds |", "| --- | --- | --- | --- | --- |"]
-    for result in results:
-        cell = result.candidate.description(400).replace("|", "\\|")
-        lines.append(f"| #{result.number} | {result.legacy.state} | {result.candidate.state} | {cell} | "
-                     f"{result.seconds:.2f} |")
-    agree = sum(_state(r.legacy.state) == _state(r.candidate.state) for r in results)
-    lines += ["", f"{agree} of {len(results)} agree on blocking."]
-    with open(summary, "a", encoding="utf-8") as handle:
-        handle.write("\n".join(lines) + "\n")
 
 
 def _stamp(base: str, tip: str, revision: str) -> str:
@@ -675,13 +522,13 @@ def master_tip(client: Client) -> str:
 
 def check(client: Client, repo: Repo, numbers: list[int] | None, run_url: str, *,
           dry_run: bool = False, tested: dict[int, str] | None = None,
-          shadow: list[ShadowResult] | None = None) -> int:
+          judged: list[dict[str, Any]] | None = None) -> int:
     """Evaluate and publish; re-evaluate when master moves meanwhile. Returns failures to publish.
 
     ``tested`` maps a pull request number to the merge commit its gates ran
     on. A head that already has a verdict for the same tested base, master
-    tip and classifier revision is skipped. With ``shadow``, each published
-    verdict is also judged by the candidate classifier, which writes nothing.
+    tip and classifier revision is skipped. ``judged`` collects what each
+    written verdict compared, for the shadow classifier's separate job.
     """
     lasts: dict[int, dict[str, Any] | None] = {}
     if numbers is None:
@@ -709,15 +556,28 @@ def check(client: Client, repo: Repo, numbers: list[int] | None, run_url: str, *
             # Heads skipped as unchanged, by the tip they were compared with.
             skipped: list[tuple[dict[str, Any], str]] = []
             for pr in pending:
-                verdict, stamp, known_tip, base = _check_one(client, repo, pr, lasts, tested, revision, known_tip)
-                if verdict is None:
-                    print(f"#{pr['number']}: unchanged since the last verdict")
-                    skipped.append((pr, str(known_tip)))
-                    continue
-                errors += _publish(client, pr, verdict, stamp, run_url, dry_run)
-                settled.add(int(pr["number"]))
-                if shadow is not None and base and known_tip:
-                    shadow.append(compare(repo, pr, base, known_tip, verdict))
+                for _ in range(EVIDENCE_ROUNDS):
+                    verdict, stamp, known_tip, base = _check_one(client, repo, pr, lasts, tested, revision,
+                                                                 known_tip)
+                    if verdict is None:
+                        print(f"#{pr['number']}: unchanged since the last verdict")
+                        skipped.append((pr, str(known_tip)))
+                        break
+                    written = _publish(client, pr, verdict, stamp, run_url, dry_run)
+                    errors += written
+                    settled.add(int(pr["number"]))
+                    if judged is not None and base and known_tip:
+                        judged.append({"pr": int(pr["number"]), "head": str(pr["head"]["sha"]), "base": base,
+                                       "tip": known_tip, "state": verdict.state,
+                                       "description": verdict.description})
+                    if dry_run or written or not base or not known_tip:
+                        break
+                    # The record job writes outside this queue: a stamp it wrote before
+                    # this read must not stay covered by an older one.
+                    newer = newer_evidence(client, repo, str(pr["head"]["sha"]), base, known_tip)
+                    if newer is None:
+                        break
+                    lasts[int(pr["number"])] = newer
             if not skipped:
                 break
             try:
@@ -767,12 +627,6 @@ def _check_one(client: Client, repo: Repo, pr: dict[str, Any], lasts: dict[int, 
                 return None, stamp, tip, base
             current = evaluate(client, repo, pr, base, tip)
             known_tip = master_tip(client)
-            if not _event_base(repo, pr, (tested or {}).get(number), base):
-                # The record job writes outside this queue; never stamp over its newer tested master.
-                latest = last_status(client, str(pr["head"]["sha"]))
-                if _names_newer_base(repo, latest, base, tip):
-                    lasts[number] = latest
-                    continue
         except github_api.RateLimited:
             raise
         except (ApiError, KeyError, RuntimeError, TypeError, ValueError) as error:
@@ -945,8 +799,8 @@ def main(argv: list[str] | None = None) -> int:
     target.add_argument("--record", action="store_true",
                         help="record the master that this pull request event's gates test")
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--shadow", metavar="JSONL",
-                        help="also judge each verdict with the candidate classifier; append the comparison here")
+    parser.add_argument("--judged", metavar="JSONL",
+                        help="append what each written verdict compared, for the shadow classifier")
     args = parser.parse_args(argv)
     client = GitHubClient(os.environ["GITHUB_TOKEN"], os.environ["GITHUB_REPOSITORY"],
                           os.environ.get("GITHUB_API_URL") or "https://api.github.com")
@@ -955,17 +809,18 @@ def main(argv: list[str] | None = None) -> int:
         run_url = (f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/"
                    f"{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}")
     numbers = None if args.all else [args.pr]
-    shadow: list[ShadowResult] | None = [] if args.shadow else None
+    judged: list[dict[str, Any]] | None = [] if args.judged else None
     try:
         if args.record:
             record(client, Repo(Path.cwd()), args.dry_run)
             return 0
         failed = check(client, Repo(Path.cwd()), numbers, run_url, dry_run=args.dry_run, tested=event_merge(),
-                       shadow=shadow)
+                       judged=judged)
     finally:
         github_api.emit_usage(client.usage, "integration_freshness")
-        if shadow:
-            write_shadow(shadow, os.environ.get("GITHUB_STEP_SUMMARY", ""), args.shadow)
+        if judged:
+            with open(args.judged, "a", encoding="utf-8") as handle:  # NOSONAR pythonsecurity:S8707 -- the workflow's runner temp file
+                handle.writelines(json.dumps(item, sort_keys=True) + "\n" for item in judged)
     return 1 if failed else 0
 
 

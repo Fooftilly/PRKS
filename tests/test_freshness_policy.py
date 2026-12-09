@@ -203,6 +203,22 @@ class SubstanceTests(unittest.TestCase):
                                 mod("backend/jobs/worker.py", PULL)).state, "success")
         self.assertFalse(fp.substance(".github/workflows/x.yml", "a: [", "a: 1").inert)
 
+    def test_a_workflow_value_that_changes_type_is_substantive(self):
+        path = ".github/workflows/test-gate.yml"
+        for old, new in (("shard: [1, 2, 3, 4]", "shard: [true, 2, 3, 4]"), ("n: 1", "n: 1.0"),
+                         ("flag: yes", "flag: true"), ("v: '1'", "v: 1"), ("n: 1", "n: 01")):
+            with self.subTest(old=old, new=new):
+                self.assertFalse(fp.substance(path, old + "\n", new + "\n").inert)
+        self.assertTrue(fp.substance(path, "v: 'x'  # c\n", 'v: "x"\n').inert)
+        self.assertTrue(fp.substance(path, "m: {a: 1, b: 2}\n", "m:\n  b: 2\n  a: 1\n").inert)
+
+    def test_json_and_requirements_values_keep_their_type_and_hash(self):
+        self.assertFalse(fp.substance("frontend-app/package.json", self.manifest(private=True),
+                                      self.manifest(private=1)).inert)
+        self.assertFalse(fp.substance("requirements.txt", "pkg @ https://x/a.whl#sha256=1\n",
+                                      "pkg @ https://x/a.whl#sha256=2\n").inert)
+        self.assertTrue(fp.substance("requirements.txt", "pkg==1  # old\n", "pkg==1 # new\n").inert)
+
 
 class ModuleTests(unittest.TestCase):
     def test_route_families_sharing_a_folder_are_independent(self):
@@ -363,6 +379,29 @@ class SharedAndEvidenceTests(unittest.TestCase):
         both_ways(self, "tests/e2e/harness.py", "scripts/ci/other.py", related=False)
         both_ways(self, "run_tests.py", "scripts/ci/other.py", related=True, rule="evidence")
         both_ways(self, ".github/actions/docs-scope/action.yml", "scripts/ci/other.py", related=True)
+
+    def test_a_reporting_only_workflow_edit_is_not_evidence(self):
+        gate = TEST_GATE + ("      - name: Upload coverage\n        continue-on-error: true\n"
+                            "        uses: actions/upload-artifact@x\n        with:\n          name: coverage\n"
+                            "          retention-days: 7\n")
+        extra = {".github/workflows/test-gate.yml": gate}
+        tail = mod(".github/workflows/test-gate.yml", MASTER, old=gate, new=gate.replace("days: 7", "days: 3"))
+        self.assertEqual(decide(tail, mod("backend/jobs/worker.py", PULL), extra=extra).state, "success")
+        # Not at the end: a later step can see what it did.
+        middle = gate.replace("      - name: Upload coverage", "      - name: Late\n        run: make\n"
+                              "      - name: Upload coverage")
+        moved = mod(".github/workflows/test-gate.yml", MASTER, old=middle,
+                    new=middle.replace("run: python scripts/ci/ci_timing.py", "run: python scripts/ci/other.py"))
+        self.assertEqual(decide(moved, mod("backend/jobs/worker.py", PULL),
+                                extra={".github/workflows/test-gate.yml": middle}).state, "failure")
+        # An upload that this workflow downloads feeds a check.
+        consumed = gate + "      - uses: actions/download-artifact@x\n        with:\n          name: coverage\n"
+        fed = mod(".github/workflows/test-gate.yml", MASTER, old=consumed, new=consumed.replace("days: 7", "days: 3"))
+        self.assertEqual(decide(fed, mod("backend/jobs/worker.py", PULL),
+                                extra={".github/workflows/test-gate.yml": consumed}).state, "failure")
+        strict = mod(".github/workflows/test-gate.yml", MASTER, old=gate,
+                     new=gate.replace("        continue-on-error: true\n        uses", "        uses"))
+        self.assertEqual(decide(strict, mod("backend/jobs/worker.py", PULL), extra=extra).state, "failure")
 
     def test_a_reporting_step_is_not_evidence(self):
         self.assertNotIn("scripts/ci/ci_timing.py", universe().harness(".github/workflows/test-gate.yml"))
