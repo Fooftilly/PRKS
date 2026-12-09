@@ -860,8 +860,7 @@
         const out = Object.assign({}, place);
         if (typeof out.quote === 'string') {
             // A Project page shows 280 characters of a quote: one more keeps its ellipsis.
-            const shown = Array.from(out.quote.replace(/\s+/g, ' ').trim());
-            if (shown.length > 282) out.quote = shown.slice(0, 282).join('');
+            out.quote = Array.from(out.quote.replace(/\s+/g, ' ').trim()).slice(0, 282).join('');
         }
         if (typeof out.work_title === 'string') out.work_title = shownPart(out.work_title, 300);
         if (jsonByteLength([out.page_label_start, out.page_label_end]) > 256) {
