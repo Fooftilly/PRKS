@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import random
+import re
 import unittest
 
 from scripts.ci import freshness_policy as fp
@@ -449,9 +451,20 @@ class SharedAndEvidenceTests(unittest.TestCase):
         import time
         start = time.monotonic()
         fp.named_paths("scripts/x.sh", "a" * 64000 + " " + "b." * 32000, lambda path: False)
+        many = " ".join(f"{i:08d}" + "a" * 248 for i in range(4000)) + " " + \
+            " ".join(f"{i}" + "a." * 128 for i in range(4000))
+        fp.named_paths("scripts/x.sh", many, lambda path: False)
         self.assertLess(time.monotonic() - start, 1.0)
         self.assertEqual(fp.named_paths("scripts/x.sh", "python scripts/ci/a.py ./b.sh", {
             "scripts/ci/a.py", "scripts/b.sh"}.__contains__), {"scripts/ci/a.py", "scripts/b.sh"})
+
+    def test_path_tokens_match_the_path_pattern(self):
+        pattern = re.compile(r"[\w.@-]+(?:/[\w.@-]+)+|[\w-]+\.(?:py|sh|js|mjs|ts|json|yml|yaml|html|css|sql|txt|toml)\b")
+        parts = ["a", "_", "-", "@", ".", "/", "py", "js", "json", "mjs", "tsx", "3", "PY"]
+        rng = random.Random(1761)
+        for _ in range(20000):
+            run = "".join(rng.choice(parts) for _ in range(rng.randint(1, 10)))
+            self.assertEqual(fp.path_tokens(run), pattern.findall(run), run)
 
     def test_deployment_files_and_validation_reach_image_sources(self):
         both_ways(self, "Dockerfile", "backend/jobs/worker.py", related=True, rule="evidence")
@@ -571,7 +584,6 @@ class SourceOfTruthTests(unittest.TestCase):
                    if path not in evidence and path not in imported and path != "tests/conftest.py"]
         self.assertEqual(missing, [])
         self.assertNotIn("tests/pg/sync_ledger_cases.py", evidence)
-        self.assertLess(max(len(name) for name in names), fp.MAX_PATH_CHARS)
 
 
 if __name__ == "__main__":

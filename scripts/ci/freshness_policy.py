@@ -268,9 +268,10 @@ _EVENT = re.compile(r"""(?:CustomEvent|addEventListener|removeEventListener|\$em
 _API_USE = re.compile(r"""['"`]/api/([a-z0-9][\w-]*)""")
 _API_ROUTE = re.compile(r"""\broute\(\s*"[A-Z]+",\s*"/api/([a-z0-9][\w-]*)""")
 _PATH_RUN = re.compile(r"[\w.@/-]+")
-_PATH_TOKEN = re.compile(r"[\w.@-]+(?:/[\w.@-]+)+|[\w-]+\.(?:py|sh|js|mjs|ts|json|yml|yaml|html|css|sql|txt|toml)\b")
-# Longer runs of path characters name no repository file; skipping them keeps the scan linear.
-MAX_PATH_CHARS = 256
+_NAMED_EXTENSIONS = frozenset({"py", "sh", "js", "mjs", "ts", "json", "yml", "yaml", "html", "css", "sql", "txt",
+                               "toml"})
+_WORD = re.compile(r"\w")
+_EXTENSION = re.compile(r"[a-z]+")
 _USES_ACTION = re.compile(r"""uses['"]?:\s*['"]?\./(\.github/actions/[\w.-]+)""")
 
 
@@ -470,12 +471,41 @@ def tsconfig_edges(path: str, text: str, files: Iterable[str], exists: Callable[
     return edges
 
 
+def path_tokens(run: str) -> list[str]:
+    """The path-shaped tokens of a run of path characters, in one pass.
+
+    Two or more non-empty ``/`` segments are one token. A lone segment gives
+    each ``name.ext`` in it that has a known extension.
+    """
+    tokens: list[str] = []
+    chain: list[str] = []
+    for segment in [*run.split("/"), ""]:
+        if segment:
+            chain.append(segment)
+            continue
+        if len(chain) > 1:
+            tokens.append("/".join(chain))
+        elif chain:
+            pieces = chain[0].split(".")
+            rest = pieces[0]
+            for tail in pieces[1:]:
+                stem = rest.rpartition("@")[2]
+                extension = _EXTENSION.match(tail)
+                if stem and extension and extension.group() in _NAMED_EXTENSIONS \
+                        and not _WORD.match(tail, extension.end()):
+                    tokens.append(f"{stem}.{extension.group()}")
+                    rest = tail[extension.end():]
+                else:
+                    rest = tail
+        chain = []
+    return tokens
+
+
 def named_paths(path: str, text: str, exists: Callable[[str], bool]) -> set[str]:
     """Repository paths that a script, workflow or page names, from the root or its folder."""
     folder = posixpath.dirname(path)
     found = set()
-    runs = {run for run in _PATH_RUN.findall(text) if len(run) <= MAX_PATH_CHARS}
-    for token in {token for run in runs for token in _PATH_TOKEN.findall(run)}:
+    for token in {token for run in set(_PATH_RUN.findall(text)) for token in path_tokens(run)}:
         token = token.strip("./") if token.startswith("./") else token
         for candidate in (token, posixpath.normpath(posixpath.join(folder, token))):
             if candidate != path and exists(candidate):
