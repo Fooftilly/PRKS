@@ -4461,10 +4461,10 @@ function prksPdfPassageProjectRequest(ctx, work, runtime, generation) {
         if (!runtime || runtime._destroyed || runtime.mode !== 'work') return;
         if (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation)) return;
         if (typeof window.prksAddPassageToProject !== 'function') return;
-        const shown = function () { return prksPdfPaneShown(ctx, generation); };
+        const shown = function () { return !runtime._destroyed && prksPdfPaneShown(ctx, generation); };
         void prksSavePdfPassage(work.id, runtime, selection, undefined, shown, null, { save: function (capture) {
-            return window.prksAddPassageToProject(capture, String(work.title || '')).then(function (answer) {
-                if (answer === 'none' && !runtime._destroyed && shown()) {
+            return window.prksAddPassageToProject(capture, String(work.title || ''), shown).then(function (answer) {
+                if (answer === 'none' && shown()) {
                     void prksAlertDialog({ title: prksI18n.t('passages.capture.toProject'),
                         message: prksI18n.t('passages.capture.noProject') });
                 }

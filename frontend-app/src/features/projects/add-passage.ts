@@ -19,12 +19,14 @@ export interface ReaderCapture {
 /**
  * "Add to Project" in the reader: asks for a Research Project, then queues the
  * capture and a link of the Project to it. The link waits for the capture.
- * `none`: no Research Project is known on this device.
+ * `none`: no Research Project is known on this device. Once `shown` is
+ * false, the reader is gone: no picker opens and nothing is saved.
  */
 export async function addPassageToProject(
   capture: ReaderCapture,
   workTitle: string,
   records: ProjectRecords = projectRecords(),
+  shown: () => boolean = () => true,
 ): Promise<'linked' | 'cancelled' | 'none'> {
   let projects: ProjectSummary[]
   try {
@@ -33,12 +35,13 @@ export async function addPassageToProject(
     if (!(error instanceof ProjectCatalogUnavailable)) throw error
     projects = error.known
   }
+  if (!shown()) return 'cancelled'
   if (!projects.length) return 'none'
   const items = projects.map((project) => ({
     id: project.id, label: project.title, kind: '', pickType: 'project', haystack: project.title,
   }))
   const picked = await pickRecord(t('projects.addPassage.pick'), items)
-  if (!picked) return 'cancelled'
+  if (!picked || !shown()) return 'cancelled'
   if (!window.prksCreatePassageDurably) throw new Error(t('projects.error.save'))
   const made = await window.prksCreatePassageDurably(capture)
   const row: PassageRow = {

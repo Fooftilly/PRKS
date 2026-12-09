@@ -78,4 +78,29 @@ describe('Add to Project from the reader', () => {
     expect(offered).toEqual(['RP-9'])
     expect(await addPassageToProject(CAPTURE, 'Prisms', records(async () => []))).toBe('none')
   })
+
+  it('opens no picker when the reader left during the Project read', async () => {
+    window.prksCreatePassageDurably = vi.fn(async () => ({ entity_id: 'PS-NEW' }))
+    window.prksOpenResearchPicker = vi.fn()
+    let shown = true
+    const answer = await addPassageToProject(CAPTURE, 'Prisms', records(async () => {
+      shown = false
+      return [summary('RP-1', 'Late style')]
+    }), () => shown)
+    expect(answer).toBe('cancelled')
+    expect(window.prksOpenResearchPicker).not.toHaveBeenCalled()
+    expect(window.prksCreatePassageDurably).not.toHaveBeenCalled()
+  })
+
+  it('saves nothing when the reader left while the picker was open', async () => {
+    window.prksCreatePassageDurably = vi.fn(async () => ({ entity_id: 'PS-NEW' }))
+    let shown = true
+    window.prksOpenResearchPicker = vi.fn((options) => {
+      shown = false
+      options.onPick('RP-1', 'project')
+    })
+    const answer = await addPassageToProject(CAPTURE, 'Prisms', records(async () => [summary('RP-1', 'Late style')]), () => shown)
+    expect(answer).toBe('cancelled')
+    expect(window.prksCreatePassageDurably).not.toHaveBeenCalled()
+  })
 })

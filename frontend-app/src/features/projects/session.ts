@@ -94,7 +94,8 @@ export function registerProjectsBridge(target: Window = window): void {
   registerRouteWindowBridge(target)
   target.prksReadProjectTitle = (projectId, signal) => readProjectTitle(projectId, signal)
   target.prksProjectRecords = projectRecords()
-  target.prksAddPassageToProject = (capture, workTitle) => addPassageToProject(capture, workTitle, target.prksProjectRecords!)
+  target.prksAddPassageToProject = (capture, workTitle, shown) =>
+    addPassageToProject(capture, workTitle, target.prksProjectRecords!, shown)
   registerProjectDraftLeave(target)
   registerEarlyRoutePresenter(
     PROJECTS_FEATURE,

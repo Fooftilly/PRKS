@@ -1066,7 +1066,9 @@ async function scenarioAddToProjectSavesThroughTheProjectChoice() {
     window.prksCreatePassageDurably = function () { saved.created += 1; return Promise.resolve({}); };
     global.prksAlertDialog = function (dialog) { saved.alerts.push(dialog.message); return Promise.resolve(); };
     let answer = 'linked';
-    window.prksAddPassageToProject = function (capture, title) {
+    let readerShown = null;
+    window.prksAddPassageToProject = function (capture, title, shown) {
+        readerShown = shown;
         saved.added.push([capture.quote, capture.corrects_passage_id || '', title]);
         return Promise.resolve(answer);
     };
@@ -1088,6 +1090,9 @@ async function scenarioAddToProjectSavesThroughTheProjectChoice() {
         options.onPassageProjectRequest({ text: ['the text'], pages: [] });
         await settle();
         assertEq('without a Project the reader says so', saved.alerts.join(','), 'passages.capture.noProject');
+        assertEq('the Project choice knows the reader is shown', typeof readerShown === 'function' && readerShown(), true);
+        runtime._destroyed = true;
+        assertEq('the Project choice knows the reader is gone', readerShown(), false);
     } finally {
         window.prksPassageCaptureFromSelection = before.capture;
         window.prksAddPassageToProject = before.add;
