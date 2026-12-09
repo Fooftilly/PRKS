@@ -534,28 +534,37 @@ export async function countLinkingProjects(targetType: LinkTargetType, targetId:
   if (typeof window.prksProjectOperations === 'function' && !(await readQueueNow())) return null
   const pending = operations.value
   const queryClient = prksQueryClient()
-  const projects = new Set(
-    effectiveProjectReferences(rows ?? [], targetType, targetId, pending, queryClient).map((row) => row.project_id),
-  )
-  // A waiting link to a Project this device has not read is not a reference yet, but it goes too.
   const waiting = pending.filter((op) => op.status !== 'conflict' && op.status !== 'acknowledged')
   const removed = new Set(waiting.filter((op) => REMOVALS.has(op.operation)).map((op) => op.entity_id))
+  const deletingQuestions = new Set(waiting.filter((op) => op.operation === 'DELETE_PROJECT_QUESTION')
+    .map((op) => (op.payload as { project_id?: unknown } | null)?.project_id))
+  const heldDetail = (projectId: string) => {
+    const known = knownProject(projectId, pending, queryClient)
+    return !!known && 'questions' in known
+  }
+  const counted = new Set<string>()
+  // Without the question tree, a waiting question deletion may remove a link on any question.
+  const unsure = new Set<string>()
+  const note = (projectId: string, questionId: unknown) => {
+    if (questionId == null || !deletingQuestions.has(projectId) || heldDetail(projectId)) counted.add(projectId)
+    else unsure.add(projectId)
+  }
+  for (const row of effectiveProjectReferences(rows ?? [], targetType, targetId, pending, queryClient)) {
+    note(row.project_id, row.question_id)
+  }
+  // A waiting link to a Project this device has not read is not a reference yet, but it goes too.
   for (const op of waiting) {
     const payload = op.payload as { project_id?: unknown; question_id?: unknown; target?: { type?: unknown; id?: unknown } } | null
     if (op.operation !== 'CREATE_PROJECT_LINK' || payload?.target?.type !== targetType ||
         payload.target.id !== targetId || typeof payload.project_id !== 'string') continue
     const projectId = payload.project_id
-    // A held detail is counted from its effective references; a list row has no question tree.
-    const known = knownProject(projectId, pending, queryClient)
-    if (known && 'questions' in known) continue
+    // A held detail is counted from its effective references.
+    if (heldDetail(projectId)) continue
     const kept = (op as { stored_link_id?: unknown }).stored_link_id
     if ([projectId, payload.question_id, op.entity_id, kept].some((id) => typeof id === 'string' && removed.has(id))) continue
-    // Without the question tree, a deleted question may hold this link's question.
-    if (payload.question_id != null && waiting.some((other) => other.operation === 'DELETE_PROJECT_QUESTION' &&
-        (other.payload as { project_id?: unknown } | null)?.project_id === projectId)) return null
-    projects.add(projectId)
+    note(projectId, payload.question_id)
   }
-  return projects.size
+  return [...unsure].some((projectId) => !counted.has(projectId)) ? null : counted.size
 }
 
 /** Reads the queue until this read is the one the page holds. False when the queue cannot be read. */

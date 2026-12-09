@@ -603,6 +603,40 @@ describe('Research Projects session', () => {
     await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBeNull()
   })
 
+  it('does not know the count while a waiting question deletion may hold a stored link of a Project held only in the list', async () => {
+    const queue = fakeQueue()
+    prksQueryClient().setQueryData(prksQueryKeys.projects.list(), [{
+      id: 'RP-1', title: 'Late style', purpose: '', state: 'active', revision: 0, question_count: 2,
+      open_question_count: 1, open_problem_count: 1, link_count: 1, created_at: NOW, updated_at: NOW,
+    }])
+    const reference = (questionId: string | null) => ({
+      link_id: `RL-${questionId ?? 'P'}`, role: 'related', question_id: questionId, question_statement: null,
+      question_kind: null, project_id: 'RP-1', project_title: 'Late style', project_state: 'active',
+    })
+    let rows = [reference('RQ-2')]
+    window.prksOfflineReadEntity = vi.fn(async () => ({ value: rows, source: 'server' as const }))
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(1)
+    await queue.store.deleteProjectRecord('question', 'RP-1', 'RQ-1', 'Parent')
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBeNull()
+    rows = [reference('RQ-2'), reference(null)]
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(1)
+  })
+
+  it('keeps the count when a link on the Project itself counts it whatever a question deletion removes', async () => {
+    const queue = fakeQueue()
+    prksQueryClient().setQueryData(prksQueryKeys.projects.list(), [{
+      id: 'RP-1', title: 'Late style', purpose: '', state: 'active', revision: 0, question_count: 2,
+      open_question_count: 1, open_problem_count: 1, link_count: 1, created_at: NOW, updated_at: NOW,
+    }])
+    window.prksOfflineReadEntity = vi.fn(async () => ({ value: [{
+      link_id: 'RL-P', role: 'related', question_id: null, question_statement: null,
+      question_kind: null, project_id: 'RP-1', project_title: 'Late style', project_state: 'active',
+    }], source: 'server' as const }))
+    await queue.store.createProjectLink('RP-1', { target: { type: 'passage', id: 'PS-1' }, question_id: 'RQ-3' }, { label: 'quote' })
+    await queue.store.deleteProjectRecord('question', 'RP-1', 'RQ-1', 'Parent')
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(1)
+  })
+
   it('does not know the count when the waiting links cannot be read', async () => {
     const queue = fakeQueue()
     await queue.store.createProjectLink('RP-7', { target: { type: 'passage', id: 'PS-1' } }, { label: 'quote' })
