@@ -392,6 +392,46 @@ async function anOlderAnswerCannotLiftAFailedDrop() {
     }
 }
 
+/* Once the 404 is known, no reader in the page serves the copy, while the
+ * deletion is pending or after it commits. */
+async function aPending404DropBlocksEveryReader() {
+    for (const list of [false, true]) {
+        const read = list ? readIndex : readConcept;
+        const path = list ? LIST_PATH : PATH;
+        const peek = runtime => (list ? runtime.peekList(LIST) : runtime.peekEntity('concept', CONCEPT));
+        const label = list ? 'list: ' : 'entity: ';
+        const world = await browser();
+        world.server.routes[path] = [200, list ? [{ id: CONCEPT }] : concept('Old')];
+        await read(world.fastTab());
+        await settle();
+        const store = world.cache();
+        const unit = store.unit;
+        let open;
+        const opened = new Promise(resolve => { open = resolve; });
+        store.unit = () => {
+            const u = unit();
+            const commit = u.commit;
+            u.commit = async () => { await opened; return commit(); };
+            return u;
+        };
+        const page = world.pageTab(store);
+        assert.notEqual(await peek(page.runtime), null, label + 'the copy is served before the 404');
+        delete world.server.routes[path];
+        const gone = read(page.runtime);
+        await settle();
+        assert.notEqual(list ? await world.cache().getList(LIST) : await world.cache().getEntity('concept', CONCEPT),
+            null, label + 'the deletion has not committed');
+        assert.equal(await peek(page.runtime), null, label + 'a peek does not serve it while the drop is pending');
+        page.offline = true;
+        assert.equal((await read(page.runtime)).source, 'unavailable', label + 'nor does the offline fallback');
+        open();
+        assert.equal((await gone).value, null);
+        await settle();
+        assert.equal(await peek(page.runtime), null, label + 'nor after the deletion commits');
+        assert.equal((await read(page.runtime)).source, 'unavailable');
+    }
+}
+
 /* A stalled cache must not hold back the server's not-found answer. */
 async function aStalledCacheDoesNotHoldBackA404() {
     for (const list of [false, true]) {
@@ -444,6 +484,7 @@ async function main() {
     await anOlderListPublishedDuringTheDropIsDroppedToo();
     await anOlderAnswerCannotLiftAFailedDrop();
     await aStalledCacheDoesNotHoldBackA404();
+    await aPending404DropBlocksEveryReader();
     console.log('All ' + checks + ' cache acceptance checks passed');
 }
 

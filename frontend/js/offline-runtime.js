@@ -767,35 +767,66 @@
          * @param {string} key the entity id or the list key
          * @param {(held: { readonly value: unknown, readonly readClock?: number | null } | null) => boolean} stale
          * @param {{ clock: number | null, readonly page: number }} [absentAt]
-         * @returns {Promise<void>}
+         * @returns {Promise<'kept' | 'dropped' | 'failed'>} `kept` when what the cache holds is not stale
          */
         async function dropCachedIf(kind, key, stale, absentAt) {
-            if (!store || typeof store.unit !== 'function') return;
+            if (!store || typeof store.unit !== 'function') return 'failed';
             const absence = absenceKey(kind, key);
             for (let attempt = 0; attempt < CACHE_DROP_ATTEMPTS; attempt += 1) {
                 let outcome = 'failed';
                 try {
                     const unit = store.unit();
                     const held = kind === null ? await unit.getList(key) : await unit.getEntity(kind, key);
-                    if (!stale(held)) return;
+                    if (!stale(held)) return 'kept';
                     if (kind === null) await unit.deleteList(key);
                     else await unit.deleteEntity(kind, key);
                     outcome = await unit.commit();
                 } catch (_e) { /* fails closed below */ }
                 if (outcome === 'committed') {
                     if (absentAt !== undefined && answeredAbsent.get(absence) === absentAt) answeredAbsent.delete(absence);
-                    return;
+                    return 'dropped';
                 }
                 if (outcome !== 'conflict') break;
             }
             if (kind === null) ineligibleLists.add(key);
             else ineligibleEntities.add(entityKey(kind, key));
+            return 'failed';
         }
 
-        /** For a 404: records the answer at once, then drops the cached copy
-         * of `key` unless it is newer than the answer. The server answer does
-         * not wait on a stalled cache: past the deadline the key stays
-         * unservable here, and the drop goes on.
+        /** Makes `key` unservable here at once. The returned release lifts
+         * that block only while no other block replaced it; a key another
+         * block already held stays as that block leaves it.
+         * @param {string | null} kind
+         * @param {string} key the entity id or the list key
+         * @returns {() => void}
+         */
+        function blockUntilDropped(kind, key) {
+            if (kind === null) {
+                if (ineligibleLists.has(key)) return function () {};
+                const fence = (listFences.get(key) || 0) + 1;
+                listFences.set(key, fence);
+                ineligibleLists.add(key);
+                return function () {
+                    if (listFences.get(key) === fence) ineligibleLists.delete(key);
+                };
+            }
+            const blocked = entityKey(kind, key);
+            if (ineligibleEntities.has(blocked)) return function () {};
+            const owner = {};
+            entityFenceOwners.set(blocked, owner);
+            ineligibleEntities.add(blocked);
+            return function () {
+                if (entityFenceOwners.get(blocked) !== owner) return;
+                entityFenceOwners.delete(blocked);
+                ineligibleEntities.delete(blocked);
+            };
+        }
+
+        /** For a 404: records the answer and blocks the key at once, then
+         * drops the cached copy of `key` unless it is newer than the answer.
+         * The block lifts when the drop commits or keeps a newer copy. The
+         * server answer does not wait on a stalled cache: past the deadline
+         * the drop goes on behind it.
          * @param {string | null} kind
          * @param {string} key the entity id or the list key
          * @returns {Promise<void>}
@@ -805,22 +836,19 @@
             /** @type {{ clock: number | null, readonly page: number }} */
             const answered = { clock: null, page: pageMarks };
             answeredAbsent.set(absenceKey(kind, key), answered);
+            const release = blockUntilDropped(kind, key);
             const dropped = (async function () {
                 try {
                     const read = typeof store.readClock === 'function' ? await store.readClock() : null;
                     if (typeof read === 'number') answered.clock = read;
                 } catch (_e) { /* unknown: no cached copy outlives the answer */ }
-                await dropCachedIf(kind, key, olderThanAnswer(answered.clock), answered);
+                if (await dropCachedIf(kind, key, olderThanAnswer(answered.clock), answered) !== 'failed') release();
             })();
             if (!setTimer) return dropped;
             /** @type {ReturnType<typeof setTimeout> | null} */
             let timer = null;
             const late = new Promise(function (resolve) {
-                timer = setTimer(function () {
-                    if (kind === null) ineligibleLists.add(key);
-                    else ineligibleEntities.add(entityKey(kind, key));
-                    resolve(undefined);
-                }, WATERMARK_TIMEOUT_MS);
+                timer = setTimer(function () { resolve(undefined); }, WATERMARK_TIMEOUT_MS);
             });
             return Promise.race([dropped, late]).finally(function () {
                 if (timer !== null && clearTimer) clearTimer(timer);

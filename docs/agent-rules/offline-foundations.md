@@ -127,7 +127,9 @@ a check with a write.
   runs in one cache unit and fences reads begun before it. A write that
   lands meanwhile makes the unit conflict; the drop then decides again on
   what the cache holds, so an older answer goes and a newer value stays.
-  Until the drop commits, the tab writes no server answer or patch to the
+  The 404 blocks the key in that tab at once: no peek or fallback serves it
+  until the drop commits or keeps a newer copy. Until the drop commits, the
+  tab writes no server answer or patch to the
   key unless its read began after the 404 arrived. A drop that never
   commits keeps the key unservable in that tab until such a read replaces
   it. The 404 answer does not wait on a stalled cache: past a short
