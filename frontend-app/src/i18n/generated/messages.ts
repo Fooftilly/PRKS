@@ -1243,6 +1243,7 @@ export interface MessageParams {
   'passages.refused.discardDialog.message': { quote: string | number }
   'passages.refused.discardDialog.title': never
   'passages.refused.notCopied': never
+  'passages.refused.notDiscarded': never
   'passages.refused.other': never
   'passages.refused.pageGone': never
   'passages.refused.sourceChanged': never

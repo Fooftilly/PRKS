@@ -231,10 +231,14 @@ async function discard(capture: RefusedCapture): Promise<void> {
   })
   if (!confirmed || !owned(workId)) return
   busy.value = capture.opId
+  failure.value = null
   try {
     await discardRefused(capture.opId)
-  } catch {
-    // The capture left the queue in another tab: the read below shows what the queue holds.
+  } catch (error) {
+    // `not_conflict`: the capture left the queue in another tab, and the read below shows that.
+    if ((error as { prksLocalStoreCode?: unknown } | null)?.prksLocalStoreCode !== 'not_conflict' && owned(workId)) {
+      failure.value = { id: capture.opId, message: t('passages.refused.notDiscarded') }
+    }
   } finally {
     busy.value = null
   }
@@ -372,6 +376,7 @@ async function remove(row: PassageRow): Promise<void> {
         <PrksInlineMessage v-if="copiedRefused && copiedRefused.id === capture.opId" :tone="copiedRefused.ok ? 'neutral' : 'error'" status>
           {{ copiedRefused.ok ? t('passages.refused.copied') : t('passages.refused.notCopied') }}
         </PrksInlineMessage>
+        <PrksInlineMessage v-if="failure && failure.id === capture.opId" tone="error" status>{{ failure.message }}</PrksInlineMessage>
       </li>
     </ul>
     <PrksInlineMessage v-if="queueUnread" tone="warning">{{ t('passages.queueUnread') }}</PrksInlineMessage>

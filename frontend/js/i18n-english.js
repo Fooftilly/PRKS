@@ -1579,6 +1579,7 @@ var prksI18nEnglish = (function() {
 				"copied": "Text copied.",
 				"notCopied": "PRKS could not copy the text.",
 				"discard": "Discard",
+				"notDiscarded": "PRKS could not discard this capture. Try again.",
 				"discardDialog": {
 					"title": "Discard this capture?",
 					"message": "PRKS removes the unsaved capture “{{quote}}” from this device.",

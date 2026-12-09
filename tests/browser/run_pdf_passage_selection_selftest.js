@@ -106,16 +106,17 @@ check('a failed read leaves the control idle and saves nothing', [states.slice(-
 const order = [];
 const begun = oneCaptureAtATime();
 const later = [];
-begun((done) => later.push(done), place, () => {
+begun((done) => { order.push('read'); later.push(done); }, place, () => {
     order.push('activated');
     return (selection) => { order.push(selection ? 'heard' : 'none'); };
 });
-order.push('read');
 check('a second activation while one runs does not reach the host', begun(read, place, () => { order.push('again'); return () => true; }), false);
 later[0](['words']);
 await settle();
 check('the host hears the activation before the text is read', order.slice(), ['activated', 'read', 'heard']);
-check('a host that does not start the capture leaves the control idle', begun(read, place, () => null), false);
+const unread = [];
+check('a host that does not start the capture leaves the control idle', begun(() => unread.push('read'), place, () => null), false);
+check('a capture the host did not start reads no text', unread, []);
 check('after that a new capture starts', begun(read, place, () => () => true), true);
 
 const box = (x) => ({ pageIndex: 0, rect: rect(x, 2, 3, 4), segmentRects: [rect(x, 2, 3, 4)] });

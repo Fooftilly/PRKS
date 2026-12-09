@@ -370,6 +370,34 @@ describe('Passages in the Work panel', () => {
     expect(view.find('[data-prks-role="work-passage-refused"]').exists()).toBe(false)
   })
 
+  it('says beside a refused capture that the device could not discard it', async () => {
+    const refused = {
+      op_id: 'op-PS-9', operation: 'CREATE_PASSAGE', entity_type: 'passage', entity_id: 'PS-9', status: 'conflict',
+      payload: { quote: 'words the server refused', page_index_start: 2 },
+      server_result: { code: 'SOURCE_CHANGED' }, local_context: { work_id: WORK },
+    }
+    const state = world([], [refused])
+    window.prksSync!.store!.resolveConflict = vi.fn(async () => {
+      throw Object.assign(new Error('no transaction'), { prksLocalStoreCode: 'transaction_failed' })
+    })
+    window.prksConfirmDestructive = vi.fn(async () => true)
+    const view = open('')
+    await flushPromises()
+    await view.get('[data-prks-role="work-passage-refused-discard"]').trigger('click')
+    await flushPromises()
+    const item = view.get('[data-prks-role="work-passage-refused"]')
+    expect(item.text()).toContain('PRKS could not discard this capture. Try again.')
+
+    window.prksSync!.store!.resolveConflict = vi.fn(async () => {
+      state.operations = []
+      throw Object.assign(new Error('gone'), { prksLocalStoreCode: 'not_conflict' })
+    })
+    await item.get('[data-prks-role="work-passage-refused-discard"]').trigger('click')
+    await flushPromises()
+    expect(view.find('[data-prks-role="work-passage-refused"]').exists()).toBe(false)
+    expect(view.text()).not.toContain('PRKS could not discard this capture.')
+  })
+
   it('saves on the title and the revision the editor opened on, also after the row changed', async () => {
     const state = world([row({ title: 'Old' })])
     window.prksSavePassageTitleDurably = vi.fn(async () => null)
