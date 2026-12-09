@@ -4406,13 +4406,28 @@
                         typeof value === 'number' && Number.isFinite(value) &&
                         Math.abs(value) <= PASSAGE_COORDINATE_MAX)) throw refusal;
                     // The server compares the corners after it rounds them.
-                    const sent = rect.map(value => Math.round(value * 1000) / 1000 + 0);
+                    const sent = rect.map(roundLikePython3);
                     if (sent[0] >= sent[2] || sent[1] >= sent[3]) throw refusal;
                     return sent;
                 }) };
             });
             if (out[0].page_index !== first || out[out.length - 1].page_index !== last) throw refusal;
             return out;
+        }
+
+        /**
+         * Python's `round(value, 3)`: the exact binary value, halves to even.
+         * Only a multiple of 1/16 can lie exactly halfway between thousandths.
+         * @param {number} value
+         * @returns {number}
+         */
+        function roundLikePython3(value) {
+            const sixteenths = value * 16;
+            if (Number.isInteger(sixteenths) && Math.abs(sixteenths) % 2 === 1) {
+                const below = Math.floor(value * 1000);
+                return (below % 2 === 0 ? below : below + 1) / 1000 + 0;
+            }
+            return Number(value.toFixed(3)) + 0;
         }
 
         /**

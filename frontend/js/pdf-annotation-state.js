@@ -888,9 +888,23 @@
         return { conflict: out };
     }
 
+    const waitsForServer = op => op.status === 'pending' || op.status === 'syncing';
+
     const handler = {
         isResult: isResult,
         terminal: terminal,
+        /* A Passage captured from the annotation before its deletion is sent
+         * first: the server keeps the Passage and clears its annotation. */
+        readyToSend: function (op, byId) {
+            if (op.operation !== 'DELETE_PDF_ANNOTATION') return true;
+            const annotation = op.payload && op.payload.annotation_id;
+            for (const other of byId.values()) {
+                if (other.operation === 'CREATE_PASSAGE' && other.payload &&
+                    other.payload.annotation_id === annotation && waitsForServer(other) &&
+                    (other.sequence || 0) < (op.sequence || 0)) return false;
+            }
+            return true;
+        },
         reconcile: function (data, op) {
             function afterAck() {
                 applyAckToLiveRuntimes(data, op);

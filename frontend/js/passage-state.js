@@ -142,13 +142,22 @@
      */
     async function countWorkPassages(workId) {
         try {
+            const store = sync().store;
+            const before = waitingPassageOps(await store.listOperations());
             const read = await readWorkPassages(workId);
             if (!read || read.source !== 'server' || !Array.isArray(read.value)) return null;
-            const operations = await sync().store.listOperations();
+            const operations = await store.listOperations();
+            // An operation the server answered during the read may be in neither the list nor the queue.
+            if (waitingPassageOps(operations) !== before) return null;
             return effectiveWorkPassages(read.value, operations, workId).length;
         } catch (_) {
             return null;
         }
+    }
+
+    function waitingPassageOps(operations) {
+        return (operations || []).filter(op => op && op.entity_type === 'passage' && awaitsServer(op))
+            .map(op => op.op_id).sort().join(' ');
     }
 
     async function write(run) {
@@ -173,13 +182,16 @@
     const waits = op => op.status === 'pending' || op.status === 'syncing';
 
     /* An edit of an unsent annotation write replaces it under another
-     * operation id, so the capture is ordered by the annotation, not by an id. */
+     * operation id, so the capture is ordered by the annotation, not by an id.
+     * A deletion queued after the capture waits for it instead. */
     function createReadyToSend(capture, byId) {
         const annotation = capture.payload && capture.payload.annotation_id;
         if (!annotation) return true;
         for (const other of byId.values()) {
-            if (other.entity_type === 'work' && other.payload &&
-                other.payload.annotation_id === annotation && waits(other)) return false;
+            if (other.entity_type !== 'work' || !other.payload ||
+                other.payload.annotation_id !== annotation || !waits(other)) continue;
+            if (other.operation === 'DELETE_PDF_ANNOTATION' && (other.sequence || 0) > (capture.sequence || 0)) continue;
+            return false;
         }
         return true;
     }

@@ -12,6 +12,7 @@ const { createPrksOfflineRuntime } = require("../../frontend/js/offline-runtime.
 globalThis.prksSyncReconcile = require("../../frontend/js/sync-reconcile.js");
 require("../../frontend/js/sync-runtime.js");
 require("../../frontend/js/passage-state.js");
+require("../../frontend/js/pdf-annotation-state.js");
 require("../../frontend/js/i18n.js");
 require("../../frontend/js/sync-diagnostics.js");
 const readOrder = require("./lib/read_order.js");
@@ -161,6 +162,13 @@ async function aWorkDeleteCountsThePassagesItRemoves() {
         assert.equal(await globalThis.prksCountWorkPassages(WORK), null, "a cached list proves no count");
         globalThis.prksOfflineReadEntity = async () => { throw new Error("offline"); };
         assert.equal(await globalThis.prksCountWorkPassages(WORK), null);
+
+        const waiting = await store.listOperations();
+        let reads = 0;
+        globalThis.prksSync = { store: { listOperations: async () => (reads++ ? [] : waiting) } };
+        globalThis.prksOfflineReadEntity = async () => ({ value: answer.value, source: "server" });
+        assert.equal(await globalThis.prksCountWorkPassages(WORK), null,
+            "a capture acknowledged after the list was read may be in neither");
     } finally {
         delete globalThis.prksSync;
         delete globalThis.prksOfflineReadEntity;
@@ -172,6 +180,13 @@ async function aCaptureIsSentAtTheServersPrecision() {
     const op = await store.createPassage(capture({
         geometry: [{ page_index: 2, rects: [[10.00049, 20.0006, 110.12345, 32]] }] }));
     assert.deepEqual(op.payload.geometry, [{ page_index: 2, rects: [[10, 20.001, 110.123, 32]] }]);
+    /* Python's round(value, 3) takes a value exactly halfway to the even digit. */
+    const halfway = await store.createPassage(capture({
+        geometry: [{ page_index: 2, rects: [[0.0625, -1.0625, 0.063, 2.675]] }] }));
+    assert.deepEqual(halfway.payload.geometry, [{ page_index: 2, rects: [[0.062, -1.062, 0.063, 2.675]] }]);
+    await assert.rejects(() => store.createPassage(capture({
+        geometry: [{ page_index: 2, rects: [[0.062, 0, 0.0625, 1]] }] })),
+    error => error.prksLocalStoreCode === "invalid_envelope", "the server rounds both corners to 0.062");
 }
 
 async function aRefusedCaptureEndsWhatWaitsOnIt() {
@@ -218,6 +233,17 @@ async function aCaptureWaitsForWhatItNames() {
     assert.equal(ready([from, Object.assign({}, made, { status: "acknowledged" })]), true);
     assert.equal(ready([from, Object.assign({}, made, { status: "conflict" })]), true,
         "a refused annotation write lets the server answer the capture");
+    const deletion = Object.assign({}, made, { op_id: uuid(), operation: "DELETE_PDF_ANNOTATION",
+        payload: { annotation_id: annotation } });
+    assert.equal(ready([from, Object.assign({}, deletion, { sequence: from.sequence + 1 })]), true,
+        "a deletion queued after the capture does not hold it");
+    const deleteReady = rows => globalThis.prksPdfAnnotationSyncHandler.readyToSend(
+        Object.assign({}, deletion, { sequence: from.sequence + 1 }), new Map(rows.map(row => [row.op_id, row])));
+    assert.equal(deleteReady([from]), false,
+        "it waits for the capture: the server then keeps the Passage and clears its annotation");
+    assert.equal(deleteReady([Object.assign({}, from, { status: "acknowledged" })]), true);
+    assert.equal(globalThis.prksPdfAnnotationSyncHandler.readyToSend(made, new Map([[from.op_id, from]])), true,
+        "only a deletion waits for a capture");
     const other = Object.assign({}, made, { payload: { annotation_id: "AN-" + "4".repeat(32) } });
     assert.equal(ready([from, other]), true);
     assert.equal(globalThis.prksPassageCreateSyncHandler.readyToSend(first, new Map([[made.op_id, made]])), true,
