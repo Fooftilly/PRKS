@@ -250,6 +250,33 @@ async function aCaptureWaitsForWhatItNames() {
         "a capture made from no annotation waits for none");
 }
 
+/* The server records a capture only while it holds the annotation the
+ * capture names. */
+async function anUnsentAnnotationThatACaptureNamesIsSentBeforeItsDeletion() {
+    const store = newStore();
+    const annotation = "AN-" + "5".repeat(32);
+    const absent = { present: false, revision: 0, annotation: null, annotation_id: annotation };
+    const body = { id: annotation, type: 9, pageIndex: 0, contents: "", color: "#FFCD45",
+        rect: { origin: { x: 72, y: 700 }, size: { width: 160, height: 14 } } };
+    const made = await store.savePdfAnnotation(WORK, { annotation_id: annotation, annotation: body }, absent);
+    const from = await store.createPassage(capture({ annotation_id: annotation }));
+    const removed = await store.savePdfAnnotation(WORK, null, absent);
+    const rows = await store.listOperations();
+    assert.deepEqual(rows.map(row => row.operation),
+        ["CREATE_PDF_ANNOTATION", "CREATE_PASSAGE", "DELETE_PDF_ANNOTATION"]);
+    assert.equal(rows[0].op_id, made.op_id, "the creation stays");
+    assert.deepEqual(removed.depends_on, [made.op_id]);
+    const byId = new Map(rows.map(row => [row.op_id, row]));
+    assert.equal(globalThis.prksPassageCreateSyncHandler.readyToSend(from, byId), false);
+    assert.equal(globalThis.prksPdfAnnotationSyncHandler.readyToSend(removed, byId), false);
+
+    const alone = "AN-" + "6".repeat(32);
+    const none = Object.assign({}, absent, { annotation_id: alone });
+    await store.savePdfAnnotation(WORK, { annotation_id: alone, annotation: Object.assign({}, body, { id: alone }) }, none);
+    assert.equal(await store.savePdfAnnotation(WORK, null, none), null, "an annotation no capture names is never sent");
+    assert.equal((await store.listOperations()).length, 3);
+}
+
 async function aDeletionIsSentAfterARefusedTitle() {
     const store = newStore();
     const id = "PS-" + "E".repeat(32);
@@ -675,7 +702,8 @@ async function aWorkThatGoesTakesItsCachedPassages() {
     const cases = [
         aCaptureIsOneOperationWithEveryKey, aCaptureTheServerWouldRefuseIsNotQueued, aCaptureOnAPageWithALongLabelIsQueued,
         aCaptureOfAWorkThatIsBeingDeletedIsNotQueued, aWorkDeleteCountsThePassagesItRemoves,
-        aCaptureIsSentAtTheServersPrecision, aRefusedCaptureEndsWhatWaitsOnIt, aCaptureWaitsForWhatItNames, aDeletionIsSentAfterARefusedTitle,
+        aCaptureIsSentAtTheServersPrecision, aRefusedCaptureEndsWhatWaitsOnIt, aCaptureWaitsForWhatItNames,
+        anUnsentAnnotationThatACaptureNamesIsSentBeforeItsDeletion, aDeletionIsSentAfterARefusedTitle,
         aTitleIsOneFieldOnTheRevision, aTitleSavedAgainKeepsTheOldestRevisionAnyEditorRead,
         aTitleBackToAShownWaitingTitleStaysAWrite,
         aTitleOfAWaitingCaptureFollowsIt, aTitleSavedOnAnOlderRevisionIsKeptForADecision,

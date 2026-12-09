@@ -3261,12 +3261,26 @@
                         setResult(existingNeverSent);
                         return;
                     }
-                    await request(STORE_OPERATIONS, s => s.delete(existingNeverSent.op_id));
-                    /* CREATE then DELETE with never-sent CREATE: cancel both.
+                    /* CREATE then DELETE with never-sent CREATE: cancel both,
+                     * unless a waiting capture names the annotation: the server
+                     * records a capture only while it holds the annotation.
                      * When a SENT predecessor remains, a DELETE successor is
                      * still required so the in-flight create does not stick. */
-                    if (existingNeverSent.operation === 'CREATE_PDF_ANNOTATION' &&
-                        !desiredPresent && !existingAttempted) {
+                    const unsentCreation = existingNeverSent.operation === 'CREATE_PDF_ANNOTATION' &&
+                        !desiredPresent && !existingAttempted;
+                    if (unsentCreation && allRows.some(r => r.operation === 'CREATE_PASSAGE' &&
+                        r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT &&
+                        isPlainObject(r.payload) && r.payload.annotation_id === annotationId)) {
+                        setResult(await insertEnvelopeIn(request, {
+                            operation: 'DELETE_PDF_ANNOTATION', entity_type: 'work', entity_id: workId,
+                            payload: { annotation_id: annotationId },
+                            base_revision: provisionalRevisionAfterAttempted(existingNeverSent),
+                            depends_on: [existingNeverSent.op_id],
+                        }, null));
+                        return;
+                    }
+                    await request(STORE_OPERATIONS, s => s.delete(existingNeverSent.op_id));
+                    if (unsentCreation) {
                         setResult(null);
                         return;
                     }
