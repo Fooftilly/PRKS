@@ -61,6 +61,7 @@ def seed_ux_tour_library(storage_root: str) -> dict:
     from backend.domain.organization import playlist_commands
     from backend.domain.organization import tag_commands
     from backend.domain.saved_views import commands as saved_view_commands
+    from tests.request_keys import test_key
     ids = seed_graph_context_library(storage_root)
     cfg = StorageConfig.for_testing(storage_root)
     db = open_library(cfg)
@@ -131,7 +132,8 @@ def seed_ux_tour_library(storage_root: str) -> dict:
     ids["tour_stance"] = tour_stance["id"]
 
     # --- Saved View. ---
-    saved_view = saved_view_commands.create(db.database, current_context(), SAVED_VIEW_NAME, {"mode": "all", "q": WORK_A_TITLE, "tag": "", "author": "", "publisher": ""})
+    saved_view = saved_view_commands.create(db.database, current_context(), SAVED_VIEW_NAME, {"mode": "all", "q": WORK_A_TITLE, "tag": "", "author": "", "publisher": ""},
+                                             test_key("POST /api/saved-views"))
     ids["saved_view"] = saved_view["id"]
 
     ids["work_a_title"] = WORK_A_TITLE

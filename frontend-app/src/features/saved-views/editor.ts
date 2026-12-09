@@ -17,6 +17,7 @@ export const SAVED_VIEW_NAME_REQUIRED = (): string => t('savedViews.error.nameRe
 export const SAVED_VIEW_CREATE_FAILURE = (): string => t('savedViews.error.create')
 export const SAVED_VIEW_UPDATE_FAILURE = (): string => t('savedViews.error.update')
 export const SAVED_VIEW_CHANGED_ELSEWHERE = (): string => t('savedViews.error.changedElsewhere')
+export const SAVED_VIEW_CREATE_UNCONFIRMED = (): string => t('savedViews.error.createUnconfirmed')
 
 export interface SavedViewDefinitionInput {
   mode?: string
@@ -49,11 +50,19 @@ export interface SavedViewDraft {
   publisher: string
 }
 
+/** A create PRKS did not answer. Sent again with its key and input, it creates nothing twice. */
+export interface SavedViewCreateAttempt {
+  key: string
+  input: SavedViewInput
+}
+
 export interface SavedViewDialogState {
   viewId: string
   /** The revision an edit is measured against; null for a create. */
   baseRevision: number | null
   draft: SavedViewDraft
+  /** The unconfirmed create a Save resends instead of the draft. */
+  unconfirmed?: SavedViewCreateAttempt | null
 }
 
 function modeOf(raw: unknown): SavedViewMode {
@@ -105,6 +114,12 @@ export function inputFromDraft(draft: SavedViewDraft): SavedViewInput {
   }
 }
 
+/** The draft that shows a sent input again. */
+export function draftFromInput(input: SavedViewInput): SavedViewDraft {
+  const { mode, q, tag, author, publisher } = input.search
+  return { name: input.name, mode, q, tag, author, publisher }
+}
+
 export type SearchOpening = { ok: true; opening: SavedViewOpening } | { ok: false; message: string }
 
 /** Save View from a Search: that owner's hash, parsed by the one route model. */
@@ -123,7 +138,11 @@ export function openingFromView(
 }
 
 export interface SavedViewSaveDeps {
-  create: (input: SavedViewInput) => Promise<Pick<SavedView, 'id'>>
+  create: (input: SavedViewInput, requestKey: string) => Promise<Pick<SavedView, 'id'>>
+  /** The view a closed create made, or null when it made none and never will. */
+  closeCreate: (requestKey: string) => Promise<Pick<SavedView, 'id'> | null>
+  /** A new request key for a create of the draft. */
+  newKey: () => string
   update: (viewId: string, input: SavedViewInput, baseRevision: number) => Promise<unknown>
   /** The view as the server holds it now, after a revision conflict. */
   read: (viewId: string) => Promise<Pick<SavedView, 'revision'> | null>
@@ -135,6 +154,8 @@ export type SavedViewSaveOutcome =
   | { status: 'created'; id: string }
   | { status: 'updated' }
   | { status: 'failed'; message: string }
+  /** PRKS did not answer the create: it may have committed. Save resends `attempt`. */
+  | { status: 'unconfirmed'; message: string; attempt: SavedViewCreateAttempt }
   /** Changed elsewhere since the edit opened. Saving again with `baseRevision` replaces that change. */
   | { status: 'conflict'; message: string; baseRevision: number }
 
@@ -177,11 +198,44 @@ export async function saveSavedView(
     }
     return { status: 'updated' }
   }
-  let created: Pick<SavedView, 'id'>
+  return createSavedViewOnce(state.unconfirmed ?? null, input, deps)
+}
+
+function offlineRefusal(err: unknown): boolean {
+  return (err as { prksOfflineRefused?: unknown } | null)?.prksOfflineRefused === true
+}
+
+function created(view: Pick<SavedView, 'id'>): SavedViewSaveOutcome {
+  return { status: 'created', id: typeof view?.id === 'string' ? view.id : '' }
+}
+
+/**
+ * A create, or the resend of one PRKS did not answer. Only a refusal from
+ * PRKS, or a request never sent, proves a request commits nothing. A
+ * refused resend does not prove that of the first request: closing its key
+ * decides.
+ */
+async function createSavedViewOnce(
+  unconfirmed: SavedViewCreateAttempt | null,
+  draftInput: SavedViewInput,
+  deps: SavedViewSaveDeps,
+): Promise<SavedViewSaveOutcome> {
+  const attempt = unconfirmed ?? { key: deps.newKey(), input: draftInput }
+  const pending = (message = SAVED_VIEW_CREATE_UNCONFIRMED()): SavedViewSaveOutcome =>
+    ({ status: 'unconfirmed', message, attempt })
   try {
-    created = await deps.create(input)
+    return created(await deps.create(attempt.input, attempt.key))
   } catch (err) {
-    return { status: 'failed', message: deps.actionMessage(err, SAVED_VIEW_CREATE_FAILURE()) }
+    const refused = err instanceof PrksApiError && !err.local && err.status >= 400 && err.status < 500
+    if (!refused && !offlineRefusal(err)) return pending()
+    if (!unconfirmed) return { status: 'failed', message: deps.actionMessage(err, SAVED_VIEW_CREATE_FAILURE()) }
+    if (!refused) return pending(deps.actionMessage(err, SAVED_VIEW_CREATE_UNCONFIRMED()))
+    let made: Pick<SavedView, 'id'> | null
+    try {
+      made = await deps.closeCreate(attempt.key)
+    } catch {
+      return pending()
+    }
+    return made ? created(made) : { status: 'failed', message: deps.actionMessage(err, SAVED_VIEW_CREATE_FAILURE()) }
   }
-  return { status: 'created', id: typeof created?.id === 'string' ? created.id : '' }
 }

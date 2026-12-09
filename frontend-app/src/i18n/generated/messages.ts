@@ -1897,7 +1897,9 @@ export interface MessageParams {
   'savedViews.emptyHint': never
   'savedViews.error.changedElsewhere': never
   'savedViews.error.create': never
+  'savedViews.error.createUnconfirmed': never
   'savedViews.error.delete': never
+  'savedViews.error.earlierUnconfirmed': never
   'savedViews.error.edit': never
   'savedViews.error.load': never
   'savedViews.error.nameRequired': never
@@ -1907,8 +1909,10 @@ export interface MessageParams {
   'savedViews.form.allFields': never
   'savedViews.form.author': never
   'savedViews.form.cannotSave': never
+  'savedViews.form.checkingEarlier': { name: string | number }
   'savedViews.form.createHelper': never
   'savedViews.form.createTitle': never
+  'savedViews.form.earlierCreated': { name: string | number }
   'savedViews.form.editHelper': never
   'savedViews.form.editTitle': never
   'savedViews.form.keywords': never

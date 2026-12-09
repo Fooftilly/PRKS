@@ -2,6 +2,7 @@ import { t } from '../../i18n'
 import { MutationObserver, type QueryClient } from '@tanstack/vue-query'
 import { isAbortError, serverExplanation } from '../../api/http'
 import {
+  closeSavedViewCreate,
   createSavedView,
   deleteSavedView,
   getSavedView,
@@ -49,7 +50,10 @@ export interface SavedViewRecords {
    * reader of that view is still waiting on it.
    */
   get(viewId: string, signal?: AbortSignal): Promise<SavedView | null>
-  create(input: SavedViewInput): Promise<SavedView>
+  /** `requestKey` names the create: sent again, it answers the first create. */
+  create(input: SavedViewInput, requestKey: string): Promise<SavedView>
+  /** Close a create whose answer was lost: the view it made, or null when it made none and never will. */
+  closeCreate(requestKey: string): Promise<SavedView | null>
   update(viewId: string, input: SavedViewInput, baseRevision: number): Promise<SavedView>
   remove(viewId: string): Promise<void>
   /** {@link savedViewActionMessage}, for classic callers. */
@@ -169,8 +173,9 @@ function guardOffline(): void {
 export function savedViewRecords(queryClient?: QueryClient): SavedViewRecords {
   const client = () => queryClient ?? prksQueryClient()
 
-  async function write<T>(run: () => Promise<T>): Promise<T> {
-    guardOffline()
+  /** `guard` false: a close, which must reach PRKS whenever it can and tells the user nothing itself. */
+  async function write<T>(run: () => Promise<T>, guard = true): Promise<T> {
+    if (guard) guardOffline()
     const shared = client()
     writesSent += 1
     writesPending += 1
@@ -248,8 +253,11 @@ export function savedViewRecords(queryClient?: QueryClient): SavedViewRecords {
         })
       })
     },
-    create(input) {
-      return write(() => createSavedView(input))
+    create(input, requestKey) {
+      return write(() => createSavedView(input, requestKey))
+    },
+    closeCreate(requestKey) {
+      return write(() => closeSavedViewCreate(requestKey), false)
     },
     update(viewId, input, baseRevision) {
       return write(() => updateSavedView(viewId, input, baseRevision))
