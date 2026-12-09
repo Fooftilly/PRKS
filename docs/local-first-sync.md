@@ -3269,7 +3269,9 @@ holds the pending overlay, the durable writers and the sync handlers.
   (`readyToSend`); a refused one does not hold it.
 - An unsent capture made from an unsent annotation keeps that annotation: a
   deletion of the annotation then queues `DELETE_PDF_ANNOTATION` after its
-  creation, so the server records the capture first.
+  creation, so the server records the capture first. A repeated deletion
+  returns that operation. A save of the annotation, such as Undo, removes it
+  and keeps or replaces the creation.
 - `deleteWork(workId)` removes each unsent Passage operation of the Work and
   each unsent operation that depends on one. `DELETE_WORK` is sent after each
   Passage operation of the Work that may have been sent settles

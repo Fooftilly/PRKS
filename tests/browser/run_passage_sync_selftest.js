@@ -270,6 +270,29 @@ async function anUnsentAnnotationThatACaptureNamesIsSentBeforeItsDeletion() {
     const byId = new Map(rows.map(row => [row.op_id, row]));
     assert.equal(globalThis.prksPassageCreateSyncHandler.readyToSend(from, byId), false);
     assert.equal(globalThis.prksPdfAnnotationSyncHandler.readyToSend(removed, byId), false);
+    const shown = async () => {
+        globalThis.prksSetPendingPdfAnnotations(await store.listOperations());
+        return globalThis.prksEffectiveWorkAnnotations([], WORK).map(item => item.id);
+    };
+    assert.deepEqual(await shown(), []);
+
+    assert.equal((await store.savePdfAnnotation(WORK, null, absent)).op_id, removed.op_id, "a repeated deletion is the same");
+    const undone = await store.savePdfAnnotation(WORK, { annotation_id: annotation, annotation: body }, absent);
+    assert.equal(undone.op_id, made.op_id, "Undo keeps the creation and drops the deletion");
+    assert.deepEqual((await store.listOperations()).map(row => row.operation), ["CREATE_PDF_ANNOTATION", "CREATE_PASSAGE"]);
+    assert.deepEqual(await shown(), [annotation]);
+    const again = await store.savePdfAnnotation(WORK, null, absent);
+    assert.deepEqual(again.depends_on, [made.op_id], "a deletion after Undo is ordered again");
+    assert.deepEqual(await shown(), []);
+    const edited = Object.assign({}, body, { contents: "Restored" });
+    const restored = await store.savePdfAnnotation(WORK, { annotation_id: annotation, annotation: edited }, absent);
+    assert.equal(restored.operation, "CREATE_PDF_ANNOTATION");
+    assert.deepEqual((await store.listOperations()).map(row => row.operation), ["CREATE_PASSAGE", "CREATE_PDF_ANNOTATION"]);
+    assert.equal(globalThis.prksPassageCreateSyncHandler.readyToSend(from,
+        new Map((await store.listOperations()).map(row => [row.op_id, row]))), false,
+    "the capture still waits for the annotation it names");
+    globalThis.prksSetPendingPdfAnnotations([]);
+    await store.savePdfAnnotation(WORK, null, absent);
 
     const alone = "AN-" + "6".repeat(32);
     const none = Object.assign({}, absent, { annotation_id: alone });

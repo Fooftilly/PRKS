@@ -3243,8 +3243,22 @@
                 current = fresh;
                 const rows = allRows.filter(matches)
                     .sort((a, b) => (a.sequence || 0) - (b.sequence || 0));
-                const neverSentRows = rows.filter(isNeverSent);
+                let neverSentRows = rows.filter(isNeverSent);
                 const attemptedRows = rows.filter(isAttemptedOpen);
+                /* The deletion a waiting capture keeps behind an unsent creation. */
+                const kept = neverSentRows.length === 2 && !attemptedRows.length && !rows.some(isConflicted) &&
+                    neverSentRows[0].operation === 'CREATE_PDF_ANNOTATION' &&
+                    neverSentRows[1].operation === 'DELETE_PDF_ANNOTATION' &&
+                    (neverSentRows[1].depends_on || []).indexOf(neverSentRows[0].op_id) !== -1
+                    ? neverSentRows[1] : null;
+                if (kept && !desiredPresent) {
+                    setResult(kept);
+                    return;
+                }
+                if (kept) {
+                    await request(STORE_OPERATIONS, s => s.delete(kept.op_id));
+                    neverSentRows = [neverSentRows[0]];
+                }
                 const conflictRows = rows.filter(isConflicted);
                 if (conflictRows.length) {
                     throw localStoreError('scope_busy',
