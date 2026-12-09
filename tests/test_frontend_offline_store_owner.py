@@ -9,7 +9,8 @@ Only the runtime writes or deletes cached values. The page reaches it through
 semantic commands: a server answer with its read mark, a change after a
 mutation, an ACK reconcile. A raw write or deletion would skip the fences that
 order cache writes against reads, so the runtime publishes none, and no other
-module calls the store's writers.
+module calls the store's writers. ``prksOfflineMergeEntity`` (the edit-base
+pins) is the one generic write the page still reaches.
 """
 import re
 import unittest
@@ -24,7 +25,7 @@ PAGE_SURFACE = "const production = createPrksOfflineRuntime("
 RAW_CACHE_WRITERS = frozenset({"cacheEntity", "cacheEntityIfCurrent", "invalidateEntity", "invalidateList"})
 STORE_WRITE = re.compile(
     r"\.(?:putEntity|putList|updateEntity|deleteEntity|deleteList|deleteEntitiesByKind|clearAll)\s*\(")
-COMMENT = re.compile(r"/\*.*?\*/|^\s*//.*$", re.DOTALL | re.MULTILINE)
+COMMENT = re.compile(r"(?:^|(?<=\s))/\*.*?\*/|^\s*//.*$", re.DOTALL | re.MULTILINE)
 
 
 def published_raw_writers(runtime_source):
@@ -82,7 +83,8 @@ class OfflineStoreOwnerCheckTests(unittest.TestCase):
 
     def test_a_reader_dropping_a_cached_copy_is_found(self):
         reader = ("/* store.clearAll() would drop every copy. */\n"
-                  "if (!shape(value)) await store.deleteEntity('concept', id);\nroot.cache.putList(key, rows);")
+                  "const path = '/api/*'; if (!shape(value)) await store.deleteEntity('concept', id);\n"
+                  "root.cache.putList(key, rows); // */")
         self.assertEqual(store_writes(reader), [".deleteEntity(", ".putList("])
 
 

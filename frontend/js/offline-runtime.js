@@ -724,6 +724,48 @@
             }
         }
 
+        /** Deletes a cached entity (`kind` given) or list in one cache unit,
+         * and only while `stale(held)` holds, `held` null when nothing is
+         * cached. The deletion fences reads begun before it. A write that
+         * lands meanwhile makes the unit conflict, and the newer value stays.
+         * @param {string | null} kind
+         * @param {string} key the entity id or the list key
+         * @param {(held: { readonly value: unknown, readonly readClock?: number | null } | null) => boolean} stale
+         * @returns {Promise<void>}
+         */
+        async function dropCachedIf(kind, key, stale) {
+            if (!store || typeof store.unit !== 'function') return;
+            const unit = store.unit();
+            try {
+                const held = kind === null ? await unit.getList(key) : await unit.getEntity(kind, key);
+                if (stale(held)) {
+                    if (kind === null) await unit.deleteList(key);
+                    else await unit.deleteEntity(kind, key);
+                }
+                await unit.commit();
+            } catch (_e) { /* the row stays; a read with `validate` still refuses it */ }
+        }
+
+        /** For a 404: the server holds nothing for the key. A value read or
+         * written after the request began is newer than that answer. With
+         * nothing cached, the deletion still fences an older read's answer.
+         * @param {PrksServerRead | null} mark
+         */
+        function olderThanRead(mark) {
+            const since = mark ? mark.cacheStart : null;
+            /** @param {{ readonly readClock?: number | null } | null} held */
+            return function (held) {
+                return !(held && typeof since === 'number' && typeof held.readClock === 'number' &&
+                    held.readClock > since);
+            };
+        }
+
+        /** @param {((value: unknown) => unknown) | undefined} validate */
+        function failsShape(validate) {
+            /** @param {{ readonly value: unknown } | null} held */
+            return function (held) { return !!held && !cachedShapeOk(validate, held.value); };
+        }
+
         /**
          * Reads one entity through the normal online path; on a real
          * network/server-unreachable failure, falls back to the offline
@@ -741,7 +783,7 @@
         async function readThroughEntity(kind, id, path, opts) {
             const options2 = opts && typeof opts === 'object' ? opts : {};
             const domain = options2.domain ? String(options2.domain) : '';
-            let coherenceToken = currentEntityGeneration(kind, id);
+            const coherenceToken = currentEntityGeneration(kind, id);
             const domainToken = currentDomainGeneration(domain);
             const connectionToken = connectivityGeneration;
 
@@ -764,7 +806,7 @@
                     catch (_e) { /* a cache failure keeps the normal read-through path */ }
                 }
                 if (cached && !cachedShapeOk(options2.validate, cached.value)) {
-                    coherenceToken = markEntityChanged(kind, id);
+                    await dropCachedIf(kind, id, failsShape(options2.validate));
                     cached = null;
                 }
                 if (cached && state === STATE_OFFLINE &&
@@ -794,8 +836,7 @@
                 if (isDomainError(err)) {
                     noteRequestSuccess(networkToken);
                     if (err.status === 404) {
-                        /* The server holds nothing here: a cached copy is known stale. */
-                        markEntityChanged(kind, id);
+                        await dropCachedIf(kind, id, olderThanRead(evidence.mark));
                         return { value: null, source: 'server', cachedAt: null };
                     }
                     throw err;
@@ -819,7 +860,7 @@
                     // resurrect that stale row, even after a sweep unblocks.
                     throwIfSignalAborted(options2.signal);
                     if (cached && !cachedShapeOk(options2.validate, cached.value)) {
-                        markEntityChanged(kind, id);
+                        await dropCachedIf(kind, id, failsShape(options2.validate));
                         return { value: null, source: 'unavailable', cachedAt: null };
                     }
                     if (cached &&
@@ -5246,7 +5287,6 @@
                 cacheEntityIfCurrent,
                 cacheListForDomain,
                 domainSweep,
-                dropUnprovenList,
                 invalidateEntity,
                 invalidateList,
                 markArgumentsChanged,
@@ -5522,7 +5562,6 @@
             cacheEntityIfCurrent,
             cacheListForDomain,
             domainSweep,
-            dropUnprovenList,
             invalidateEntity,
             invalidateList,
             markArgumentsChanged,
@@ -6082,7 +6121,7 @@
                 }
                 throwIfSignalAborted(options2.signal);
                 if (cached && !cachedShapeOk(options2.validate, cached.value)) {
-                    void dropUnprovenList(listKey);
+                    await dropCachedIf(null, listKey, failsShape(options2.validate));
                     cached = null;
                 }
                 if (cached && state === STATE_OFFLINE &&
@@ -6110,7 +6149,7 @@
                 if (isDomainError(err)) {
                     noteRequestSuccess(networkToken);
                     if (err.status === 404) {
-                        void dropUnprovenList(listKey);
+                        await dropCachedIf(null, listKey, olderThanRead(evidence.mark));
                         return { value: null, source: 'server', cachedAt: null };
                     }
                     throw err;
@@ -6131,7 +6170,7 @@
                     // the generation and reachability after the await.
                     throwIfSignalAborted(options2.signal);
                     if (cached && !cachedShapeOk(options2.validate, cached.value)) {
-                        void dropUnprovenList(listKey);
+                        await dropCachedIf(null, listKey, failsShape(options2.validate));
                         return { value: null, source: 'unavailable', cachedAt: null };
                     }
                     if (cached &&

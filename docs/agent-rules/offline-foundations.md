@@ -115,13 +115,19 @@ a check with a write.
   cache write or delete global: it reaches the cache through the reads, a
   server answer with its mark, `markEntityChanged` and the domain helpers
   after a mutation, and the ACK reconcilers
-  (`tests/test_frontend_offline_store_owner.py`).
+  (`tests/test_frontend_offline_store_owner.py`). The one generic write left
+  is `prksOfflineMergeEntity`, which the edit-base pins use.
 - The runtime decides whether a cached value may be served. A read with a
-  `validate` check drops a cached value that fails it and answers
-  `unavailable`, on the fallback and on the `preferCacheWhenOffline` path. A
-  404 drops the cached copy of what the read asked for: the server holds
-  nothing there. A reader MUST NOT re-check the shape of a cached answer to
-  delete it; it passes `validate` instead.
+  `validate` check never serves a cached value that fails it, and drops that
+  value. On the fallback path the read then answers `unavailable`; on the
+  `preferCacheWhenOffline` path it goes on to the server. A 404 drops the
+  cached copy of what the read asked for, unless that copy was read or
+  written after the request began. Each drop runs in one cache unit, so a
+  value written meanwhile stays, and it fences reads begun before it. A
+  reader MUST NOT re-check the shape of a cached answer to delete it; it
+  passes `validate` instead. Readers of one key MUST accept every shape the
+  key holds (for example a merged Person's redirect), or the strictest
+  reader drops the others' value.
 - A refused server answer resolves false, as a failed write does. The
   runtime then keeps any local block on the key.
 - A read sent after this page began dropping its entity

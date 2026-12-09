@@ -1,8 +1,8 @@
 'use strict';
 /* The offline runtime alone decides whether a cached value may be served.
  * A server 404 drops the cached copy of what it read, and a cached value
- * that fails the read's shape check is dropped and answered unavailable.
- * No reader deletes cache rows itself. Real offline store, shared by tabs. */
+ * that fails the read's shape check is never served and is dropped. A value
+ * written meanwhile stays. Real offline store, shared by tabs. */
 const strict = require('assert/strict');
 let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },
@@ -42,7 +42,7 @@ async function browser() {
     const syncOrder = { readWatermark: local.readWatermark, operationOrder: local.operationOrder };
     const server = { routes: {}, held: [] };
     const cache = () => createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: cacheDb });
-    const tab = request => createPrksOfflineRuntime({ store: cache(), window: null, syncOrder,
+    const tab = (request, store) => createPrksOfflineRuntime({ store: store || cache(), window: null, syncOrder,
         prksRequest: request });
     const route = path => server.routes[path] || [404, { error: 'not found' }];
     const fastTab = () => tab(async path => answer(...route(path)));
@@ -52,7 +52,7 @@ async function browser() {
         await new Promise(release => server.held.push(release));
         return answer(status, body);
     });
-    const offlineTab = () => tab(async () => { throw new TypeError('Failed to fetch'); });
+    const offlineTab = store => tab(async () => { throw new TypeError('Failed to fetch'); }, store);
     const release = async () => {
         server.held.splice(0).forEach(go => go());
         await settle();
@@ -94,6 +94,36 @@ async function anAnswerBegunBeforeTheAbsenceCannotRestoreIt() {
     await settle();
     assert.equal((await readConcept(world.offlineTab())).source, 'unavailable',
         'an answer begun before the 404 does not cache the deleted Concept');
+}
+
+async function aNewerValueOutlivesAnOlder404() {
+    const world = await browser();
+    const slow = readConcept(world.slowTab());
+    await settle();
+    assert.equal(await world.cache().putEntity('concept', CONCEPT, concept('Created'), '', null), true);
+    await world.release();
+    assert.equal((await slow).value, null, 'the 404 answers not-found');
+    await settle();
+    const offline = await readConcept(world.offlineTab());
+    assert.equal(offline.value && offline.value.name, 'Created',
+        'a value written after the 404 request began stays cached');
+}
+
+async function aValueWrittenDuringTheShapeDropStays() {
+    const world = await browser();
+    assert.equal(await world.cache().putEntity('concept', CONCEPT, { id: CONCEPT }, '', null), true);
+    const store = world.cache();
+    const read = store.getEntity;
+    store.getEntity = async (kind, id) => {
+        const held = await read(kind, id);
+        await world.cache().putEntity('concept', CONCEPT, concept('Fixed'), '', null);
+        return held;
+    };
+    assert.equal((await readConcept(world.offlineTab(store))).source, 'unavailable',
+        'the malformed value that was read is not served');
+    await settle();
+    assert.equal((await readConcept(world.offlineTab())).value.name, 'Fixed',
+        'the valid value written meanwhile is not dropped');
 }
 
 async function aReadAfterTheDropIsCachedAgain() {
@@ -167,6 +197,15 @@ async function aMalformedCachedListIsDropped() {
     assert.equal((await readIndex(tab, { preferCacheWhenOffline: true })).source, 'unavailable');
     await settle();
     assert.equal(await world.cache().getList(LIST), null, 'the offline fast path dropped the list');
+
+    assert.equal(await world.cache().putList(LIST, { rows: 'not a list' }, '', null), true);
+    world.server.routes[LIST_PATH] = [200, [{ id: CONCEPT }]];
+    const back = world.fastTab();
+    back.noteRequestFailure();
+    assert.equal((await readIndex(back, { preferCacheWhenOffline: true })).source, 'server');
+    await settle();
+    assert.deepEqual((await readIndex(world.offlineTab())).value, [{ id: CONCEPT }],
+        'the answer of a list read begun after the drop is cached');
 }
 
 async function aServerAbsenceDropsTheCachedList() {
@@ -184,6 +223,8 @@ async function aServerAbsenceDropsTheCachedList() {
 async function main() {
     await aServerAbsenceDropsTheCachedEntity();
     await anAnswerBegunBeforeTheAbsenceCannotRestoreIt();
+    await aNewerValueOutlivesAnOlder404();
+    await aValueWrittenDuringTheShapeDropStays();
     await aReadAfterTheDropIsCachedAgain();
     await aMalformedCachedEntityIsDroppedOnFallback();
     await aMalformedCachedEntityIsDroppedOnTheOfflineFastPath();

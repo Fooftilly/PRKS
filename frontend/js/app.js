@@ -1031,8 +1031,8 @@ function prksIsConceptShape(value, conceptId) {
 /**
  * A wrong-shaped *server* body is a route error (never a silent empty list); a
  * wrong-shaped *cached* body means the cache is unusable -- "no Concept index
- * was cached", never "No Concepts yet." -- and is discarded best-effort.
- * Returns the array, or null when no usable index exists.
+ * was cached", never "No Concepts yet." The runtime drops such a body when the
+ * read passes `validate`. Returns the array, or null when no usable index exists.
  */
 function prksResolveOfflineConceptIndex(offlineResult) {
     if (!offlineResult || offlineResult.source === 'unavailable') return null;
@@ -1356,10 +1356,9 @@ async function prksEffectiveFolderCatalogue(ops, options) {
         const result = await prksOfflineReadList(PRKS_FOLDERS_LIST_KEY, '/api/folders', {
             domain: PRKS_FOLDERS_DOMAIN, validate: prksIsFoldersIndexShape,
         });
-        /* The offline reader validates network publication, but an older
-         * cached snapshot may predate that rule. A malformed catalogue must
-         * never be mistaken for an empty one: bulk 'No folder' would unfile
-         * selected Works without showing the real choices. */
+        /* A malformed catalogue must never be mistaken for an empty one:
+         * bulk 'No folder' would unfile selected Works without showing the
+         * real choices. */
         if (!result || result.source === 'unavailable' ||
             !prksIsFoldersIndexShape(result.value)) {
             if (opts.requireAvailable) throw new Error('Folder catalogue is unavailable.');
@@ -1593,7 +1592,8 @@ async function prksPersonRecordFor(personId) {
         try {
             const result = await prksOfflineReadEntity('person', personId,
                 '/api/persons/' + encodeURIComponent(personId),
-                { validate: value => prksIsPersonShape(value, personId) });
+                { validate: value => prksIsPersonShape(value, personId) ||
+                    !!prksMergedPersonTarget(personId, value) });
             cached = result && result.value;
         } catch (_e) { cached = null; }
     }
