@@ -1808,6 +1808,7 @@ export interface MessageParams {
   'projects.stranded.title': never
   'projects.target.argument': never
   'projects.target.concept': never
+  'projects.target.passage': never
   'projects.target.person': never
   'projects.target.position': never
   'projects.target.question': never

@@ -44,6 +44,7 @@ const TARGET_TYPE_LABEL = {
   position: 'projects.target.position',
   argument: 'projects.target.argument',
   question: 'projects.target.question',
+  passage: 'projects.target.passage',
 } as const satisfies Record<LinkTargetType, string>
 
 export function projectStateLabel(state: ProjectState): string {
@@ -70,7 +71,7 @@ export function projectHref(projectId: string): string {
   return `#/projects/${encodeURIComponent(projectId)}`
 }
 
-const TARGET_ROUTES: Record<Exclude<LinkTargetType, 'question'>, string> = {
+const TARGET_ROUTES: Record<Exclude<LinkTargetType, 'question' | 'passage'>, string> = {
   work: 'works',
   person: 'people',
   concept: 'concepts',
@@ -87,6 +88,10 @@ export function linkLabel(link: Pick<ProjectLink, 'target'>): string {
 export function linkTargetHref(link: Pick<ProjectLink, 'target'>): string {
   const { type, id, project_id: projectId } = link.target
   if (type === 'question') return projectId ? projectHref(projectId) : ''
+  if (type === 'passage') {
+    const workId = link.target.passage?.work_id
+    return workId ? `#/works/${encodeURIComponent(workId)}` : ''
+  }
   return `#/${TARGET_ROUTES[type]}/${encodeURIComponent(id)}`
 }
 
@@ -159,7 +164,7 @@ export function questionForest(project: Pick<ProjectDetail, 'questions' | 'links
 
 /** Project-level links, grouped by target type in a fixed order. */
 export function projectLinkGroups(links: readonly ProjectLink[]): { type: LinkTargetType; links: ProjectLink[] }[] {
-  const order: LinkTargetType[] = ['work', 'person', 'concept', 'position', 'argument', 'question']
+  const order: LinkTargetType[] = ['work', 'person', 'concept', 'position', 'argument', 'passage', 'question']
   return order
     .map((type) => ({ type, links: links.filter((link) => !link.question_id && link.target.type === type) }))
     .filter((group) => group.links.length > 0)

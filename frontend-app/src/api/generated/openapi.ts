@@ -4100,6 +4100,30 @@ export interface components {
             role?: string;
             target: components["schemas"]["LinkTargetInput"];
         };
+        /** @description What a Passage link shows of its Passage: the quote and its place in the Work. */
+        LinkedPassage: {
+            /** Asset Id */
+            asset_id: string;
+            /** Page Index End */
+            page_index_end: number;
+            /** Page Index Start */
+            page_index_start: number;
+            /** Page Label End */
+            page_label_end: string;
+            /**
+             * Page Label Start
+             * @description The label the first page showed at capture.
+             */
+            page_label_start: string;
+            /** Quote */
+            quote: string;
+            /** Title */
+            title: string;
+            /** Work Id */
+            work_id: string;
+            /** Work Title */
+            work_title: string;
+        };
         /** @description One credit of the Work's primary Manifestation, in role order. */
         LinkedPerson: {
             /**
@@ -4137,6 +4161,11 @@ export interface components {
             /** Label */
             label: string;
             /**
+             * @description Present on a link to a Passage.
+             * @default null
+             */
+            passage?: components["schemas"]["LinkedPassage"] | null;
+            /**
              * Project Id
              * @description A linked question's Research Project.
              * @default null
@@ -4151,14 +4180,14 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "work" | "person" | "concept" | "position" | "argument" | "question";
+            type: "work" | "person" | "concept" | "position" | "argument" | "question" | "passage";
         };
         LinkTargetInput: {
             /** Id */
             id: string;
             /**
              * Type
-             * @description `work`, `person`, `concept`, `position`, `argument` or `question`.
+             * @description `work`, `person`, `concept`, `position`, `argument`, `question` or `passage`.
              */
             type: string;
         };
@@ -8445,6 +8474,7 @@ export type JobDiagnostics = components['schemas']['JobDiagnostics'];
 export type JobQueueDepth = components['schemas']['JobQueueDepth'];
 export type JobWorkerCounters = components['schemas']['JobWorkerCounters'];
 export type LinkCreateRequest = components['schemas']['LinkCreateRequest'];
+export type LinkedPassage = components['schemas']['LinkedPassage'];
 export type LinkedPerson = components['schemas']['LinkedPerson'];
 export type LinkTarget = components['schemas']['LinkTarget'];
 export type LinkTargetInput = components['schemas']['LinkTargetInput'];
@@ -13625,7 +13655,7 @@ export interface operations {
         parameters: {
             query: {
                 id: string;
-                type: "work" | "person" | "concept" | "position" | "argument" | "question";
+                type: "work" | "person" | "concept" | "position" | "argument" | "question" | "passage";
             };
             header?: never;
             path?: never;

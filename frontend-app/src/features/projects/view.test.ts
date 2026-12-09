@@ -9,6 +9,7 @@ import {
   matchesProject,
   movedOrder,
   projectLinkGroups,
+  targetTypeLabel,
   projectSummaryMeta,
   questionForest,
 } from './view'
@@ -84,6 +85,24 @@ describe('Research Project view helpers', () => {
         }),
       ),
     ).toBe('#/projects/RP%202')
+  })
+
+  it('opens a linked Passage in its Work and lists Passages after Arguments', () => {
+    const passage = link('RL-5', {
+      target: {
+        type: 'passage', id: 'PS-1', label: 'the quoted text', kind: null, project_id: null, project_title: null,
+        passage: {
+          title: '', quote: 'the quoted text', work_id: 'W 7', work_title: 'Prisms', asset_id: 'AS-1',
+          page_index_start: 4, page_index_end: 4, page_label_start: '3', page_label_end: '3',
+        },
+      },
+    })
+    expect(linkTargetHref(passage)).toBe('#/works/W%207')
+    expect(targetTypeLabel('passage')).toBe('Passage')
+    const argument = link('RL-6', {
+      target: { type: 'argument', id: 'A-1', label: 'A', kind: 'argument', project_id: null, project_title: null },
+    })
+    expect(projectLinkGroups([passage, argument, link('RL-1')]).map((group) => group.type)).toEqual(['work', 'argument', 'passage'])
   })
 
   it('moves one sibling', () => {
