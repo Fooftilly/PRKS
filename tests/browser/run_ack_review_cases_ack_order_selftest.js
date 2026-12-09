@@ -22,10 +22,11 @@ const PLAYLISTS = 'playlists:index';
 
 function browser() {
     const indexedDB = createFakeIndexedDBFactory({ ordered: true });
-    const tab = () => {
+    /* `request` answers the tab's server reads; without it every read fails offline. */
+    const tab = request => {
         const cache = createPrksOfflineStore({ dbName: 'prks-offline-v3:test', indexedDB });
         const offline = createPrksOfflineRuntime({ store: cache, window: null, syncOrder: readOrder.syncOrder,
-            prksRequest: async () => { throw new TypeError('Failed to fetch'); } });
+            prksRequest: request || (async () => { throw new TypeError('Failed to fetch'); }) });
         return { cache, offline };
     };
     return { tab };
@@ -267,6 +268,53 @@ async function aSupersededFieldAckDropsAnOlderBody() {
     }
 }
 
+/* A 404 whose cache cleanup failed once leaves its copy in the cache. A
+ * later ACK of an edit to it MUST still retire: it drops the copy in its own
+ * unit rather than patch it back. */
+async function anAckRetiresAfterAFailed404Cleanup() {
+    for (const list of [false, true]) {
+        readOrder.install();
+        const world = browser();
+        let online = true;
+        const page = world.tab(async () => {
+            if (!online) throw new TypeError('Failed to fetch');
+            return { ok: false, status: 404, json: async () => ({ error: 'not found' }) };
+        });
+        const label = list ? 'Concept index: ' : 'Concept detail: ';
+        await storeRead(page, 'concept', 'X', { id: 'X', name: 'X', description: 'old' });
+        await storeListRead(page, 'concepts:index', [{ id: 'X', name: 'X', description: 'old' }]);
+        const op = readOrder.operation({ payload: { field: 'description', value: 'mine' } });
+        const unit = page.cache.unit;
+        let failNext = true;
+        page.cache.unit = () => {
+            const u = unit();
+            const commit = u.commit;
+            u.commit = async () => {
+                if (!failNext) return commit();
+                failNext = false;
+                return 'failed';
+            };
+            return u;
+        };
+        const absent = list
+            ? await page.offline.readThroughList('concepts:index', '/api/concepts', { validate: Array.isArray })
+            : await page.offline.readThroughEntity('concept', 'X', '/api/concepts/X');
+        assert.equal(absent.value, null);
+        assert.notEqual(list ? await page.cache.getList('concepts:index') : await page.cache.getEntity('concept', 'X'),
+            null, label + 'the failed cleanup left the copy');
+        const ack = { concept_id: 'X', field: 'description', server_revision: 1, changed: true };
+        assert.equal(await page.offline.reconcileConceptField(ack, op), true, label + 'the ACK retires');
+        assert.equal(await page.offline.reconcileConceptField(ack, op), true, label + 'and a replay retires too');
+        assert.equal(list ? await page.cache.getList('concepts:index') : await page.cache.getEntity('concept', 'X'),
+            null, label + 'the copy read before the 404 is gone');
+        online = false;
+        const offline = list
+            ? await page.offline.readThroughList('concepts:index', '/api/concepts', { validate: Array.isArray })
+            : await page.offline.readThroughEntity('concept', 'X', '/api/concepts/X');
+        assert.equal(offline.source, 'unavailable', label + 'and is not served');
+    }
+}
+
 async function main() {
     await aSupersededRenameDropsAnOlderCatalogue();
     await aSupersededReorderDropsAnOlderDetail();
@@ -277,6 +325,7 @@ async function main() {
     await aSupersededMetadataAckGivesRecentTheNewerValue();
     await aDelayedAckKeepsALaterWorkRead();
     await aSupersededFieldAckDropsAnOlderBody();
+    await anAckRetiresAfterAFailed404Cleanup();
     console.log('All ' + checks + ' review case ACK ordering checks passed');
 }
 

@@ -137,7 +137,9 @@ a check with a write.
   tab writes no server answer or patch to the
   key unless its read began after the 404 arrived. A drop that never
   commits keeps the key unservable in that tab until such a read replaces
-  it; a drop that fails after such a read leaves the key servable. That server answer fences its key in the cache up to its own start,
+  it; a drop that fails after such a read leaves the key servable. An ACK
+  whose patch builds on a copy read before the 404 drops that copy in its
+  own unit instead, so the operation can retire. That server answer fences its key in the cache up to its own start,
   so no tab later writes an answer to a read begun before it. Neither the
   404 nor a read waits on a stalled drop: past a short deadline the drop
   goes on behind it, and a 404's key stays unservable in that tab. A

@@ -309,8 +309,8 @@
         /** @typedef {{ clock: number | null, readonly page: number, release: (() => void) | null }} PrksAbsence */
         let pageMarks = 0;
         /* The cache cleanup that decides each `cleanupKey` now. A write that
-         * makes the key servable again ends it as proven. */
-        /** @typedef {{ proven: boolean }} PrksCleanup */
+         * settles the key ends it. */
+        /** @typedef {{ settled: boolean }} PrksCleanup */
         /** @type {Map<string, PrksCleanup>} */
         const cleanups = new Map();
         /* 404 blocks per `absenceKey`: a cache read begun before one may hold
@@ -810,16 +810,16 @@
             const absence = absenceKey(kind, key);
             const owner = cleanupKey(absence, absentAt !== undefined);
             /** @type {PrksCleanup} */
-            const cleanup = { proven: false };
-            /* `kept` once a write proved a value newer than this cleanup's
-             * reason; `cancelled` once a later 404 or cleanup took the key. */
+            const cleanup = { settled: false };
+            /* `kept` once a write settled the key after this cleanup began;
+             * `cancelled` once a later 404 or cleanup took it. */
             const decided = function () {
                 if (absentAt !== undefined) {
                     const now = answeredAbsent.get(absence);
                     if (now === undefined) return 'kept';
                     if (now !== absentAt) return 'cancelled';
                 }
-                if (cleanup.proven) return 'kept';
+                if (cleanup.settled) return 'kept';
                 return cleanups.get(owner) === cleanup ? null : 'cancelled';
             };
             if (absentAt !== undefined && answeredAbsent.get(absence) !== absentAt) {
@@ -872,15 +872,15 @@
             return (forAbsence ? '404\u0000' : 'shape\u0000') + absence;
         }
 
-        /** A write made `absence` servable again: pending cleanups of it end
-         * keeping what the cache holds.
+        /** A write settled `absence`: pending cleanups of it end keeping what
+         * the cache holds.
          * @param {string} absence
          */
-        function provenNewer(absence) {
+        function settleCleanups(absence) {
             [cleanupKey(absence, true), cleanupKey(absence, false)].forEach(function (owner) {
                 const pending = cleanups.get(owner);
                 if (!pending) return;
-                pending.proven = true;
+                pending.settled = true;
                 cleanups.delete(owner);
             });
         }
@@ -1473,7 +1473,7 @@
                                 if (answeredAbsent.get(key) !== absence || !retiresAbsence(read)) return;
                                 answeredAbsent.delete(key);
                             }
-                            provenNewer(key);
+                            settleCleanups(key);
                             ineligibleEntities.delete(key);
                         });
                         return true;
@@ -1495,6 +1495,7 @@
              * @returns {Promise<boolean>}
              */
             function cachePatchedEntity(kind, id, value, coherenceToken, envelope) {
+                if (!writeAfterAbsence(entityKey(kind, id), undefined, envelope || null)) return dropOverAbsence(kind, id);
                 return cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrderOf(envelope), undefined, envelope || null);
             }
 
@@ -1507,7 +1508,32 @@
              * @returns {Promise<boolean>}
              */
             function cachePatchedList(listKey, value, domain, domainToken, envelope) {
+                if (!writeAfterAbsence(absenceKey(null, listKey), undefined, envelope)) return dropOverAbsence(null, listKey);
                 return cacheListForDomain(listKey, value, domain, domainToken, readOrderOf(envelope), undefined, envelope);
+            }
+
+            /** A patch of a copy read before a 404 this page holds would bring
+             * that copy back. The scope drops the copy instead: an ACK unit
+             * then retires with the key settled, also after the 404's own
+             * cleanup failed.
+             * @param {string | null} kind
+             * @param {string} key the entity id or the list key
+             * @returns {Promise<boolean>}
+             */
+            function dropOverAbsence(kind, key) {
+                const absence = absenceKey(kind, key);
+                const answered = answeredAbsent.get(absence);
+                const dropped = kind === null ? dropUnprovenList(key) : dropUnprovenEntity(kind, key);
+                return dropped.then(function (ok) {
+                    if (ok) {
+                        afterCommit(function () {
+                            if (answeredAbsent.get(absence) !== answered) return;
+                            answeredAbsent.delete(absence);
+                            settleCleanups(absence);
+                        });
+                    }
+                    return ok;
+                });
             }
 
             /** @type {WeakMap<object, { readonly readClock?: number | null }>} */
@@ -5362,7 +5388,7 @@
                                         if (answeredAbsent.get(absence) !== answered || !retiresAbsence(read)) return;
                                         answeredAbsent.delete(absence);
                                     }
-                                    provenNewer(absence);
+                                    settleCleanups(absence);
                                     ineligibleLists.delete(listKey);
                                 });
                                 return true;
