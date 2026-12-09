@@ -1061,10 +1061,13 @@ async function run() {
         prksResolveWorkLifecycle: async function (id) {
             return id === 'W-NEW' ? 'create' : id === 'W-GONE' ? 'delete' : null;
         },
-        prksRequest: async function (url) {
+        prksOfflineReadEntity: async function (_kind, _id, url) {
             probed.push(url);
-            return { status: 404 };
+            return { value: null, source: 'server', cachedAt: null };
         },
+        PRKS_PEOPLE_DOMAIN: 'people',
+        PRKS_FOLDERS_DOMAIN: 'folders',
+        PRKS_CONCEPTS_DOMAIN: 'concepts',
         prksReadProjectTitle: async function (id) {
             probed.push('project:' + id);
             if (id === 'RP-DOWN') throw new TypeError('Failed to fetch');
@@ -1091,7 +1094,7 @@ async function run() {
         '#/projects/RP-GONE,#/people/P-GONE'
     );
     assert('a Research Project is read through the Projects service', probed.indexOf('project:RP-GONE') !== -1);
-    assert('a Research Project is not read through prksRequest', probed.every(function (url) { return url.indexOf('/api/projects/') === -1; }));
+    assert('a Research Project is not read through the record read', probed.every(function (url) { return url.indexOf('/api/projects/') === -1; }));
     assertEq('a live Research Project is kept', (await probeMissing(['#/projects/RP-LIVE'])).length, 0);
     assert('unsynced creates are not probed', probed.every(function (url) { return !/W-NEW|P-NEW|F-NEW/.test(url); }));
     durableOps = null;
