@@ -138,6 +138,7 @@ to Passages.
 | The PDF is replaced | Stays; `source_state` is `replaced` |
 | The Work is merged into another | Moves with its Asset; only `work_id` changes |
 | The Asset or its Work is deleted | Deleted |
+| The Passage is deleted | Its Research Project links are deleted |
 
 A confirmation for a permanent delete of a Work MUST state how many
 Passages the delete removes. `GET /api/works/{work_id}/passage-ids` gives
@@ -199,6 +200,36 @@ capture that waits. Delete asks first.
 
 The capture, the title and the deletion are the three sync operations, so
 they work without a connection and stay after a reload.
+
+The reader marks each Passage of the file it shows: a line under the captured
+rectangles, also for a capture that waits for the server. The marks take no
+pointer input, so selection and annotations work as before. The host gives
+them to the viewer (`setPassageMarkers`) from `prksWatchPassageMarkers`,
+which reads the Work's list once, then again when a file changed, the
+connection returned, or the server answered a capture or a deletion of this
+Work, this file or a Passage in the list. A Work merge moves Passages, so a
+waiting deletion can still name the Work they came from. While the list is
+unread or a read is on its way, any capture or deletion answer reads it again. The read
+after an answer does not share an earlier request. A queue change alone
+starts no read: it waits for the read on its way. A title answer moves no
+mark and reads nothing, but a title refused with `ENTITY_NOT_FOUND` reads the
+list again: another device deleted the Passage. The marks need the document
+of the reader (`prksReadAssetPages`): a read of it that failed is tried again
+when the connection returns.
+
+**Transcribe a region** in the Passages card saves a part of a page that has
+no text layer. The reader takes the focus and lets the user drag one
+rectangle with one pointer on one page (`pickPassageRegion` of the viewer).
+A page that scrolls out of the reader during the drag ends that drag.
+Escape in the reader, Cancel in the card (`cancelPassageRegion`) or parking
+the pane ends that. The card offers Cancel only until the rectangle is
+picked. PRKS then asks for the text in a dialog and saves the capture with
+`capture_method` `transcription`, the typed text as the quote and the
+rectangle as the geometry. PRKS reads no text from the page for it. When the
+device refuses the capture, the dialog opens again with the typed text and
+the reason, unless the pane was parked. When the refusal also ended the
+correction that the capture carried, the confirm control of that dialog is
+`Save as a new Passage`.
 
 **Capture again** on a Passage of the file that the reader shows starts a
 correction, also when that file was replaced: the new capture is made on the

@@ -1249,6 +1249,11 @@ export interface MessageParams {
   'passages.refused.sourceChanged': never
   'passages.refused.sourceGone': never
   'passages.refused.title': never
+  'passages.region.action': never
+  'passages.region.hint': never
+  'passages.region.picking': never
+  'passages.region.saveNew': never
+  'passages.region.title': never
   'passages.rename': never
   'passages.renameNamed': { name: string | number }
   'passages.replaced': never
@@ -1803,6 +1808,7 @@ export interface MessageParams {
   'projects.stranded.title': never
   'projects.target.argument': never
   'projects.target.concept': never
+  'projects.target.passage': never
   'projects.target.person': never
   'projects.target.position': never
   'projects.target.question': never
