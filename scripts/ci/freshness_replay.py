@@ -177,7 +177,7 @@ def main(argv: list[str] | None = None) -> int:
     repo = _worker_repo()
     if args.points:
         items = [{"title": "", "evidence": "status", "merged_at": None, "merge": None, **point}
-                 for point in json.loads(Path(args.points).read_text(encoding="utf-8"))]
+                 for point in json.loads(Path(args.points).read_text(encoding="utf-8"))]  # NOSONAR pythonsecurity:S8707 -- operator's file
     else:
         items = [item for pr in merged_pulls(client, args.since, args.until)
                  if (item := case(client, repo, pr, None)) is not None]
@@ -190,13 +190,13 @@ def main(argv: list[str] | None = None) -> int:
             if item:
                 items.append(item)
     if args.save_points:
-        Path(args.save_points).write_text(json.dumps(items, indent=0), encoding="utf-8")
+        Path(args.save_points).write_text(json.dumps(items, indent=0), encoding="utf-8")  # NOSONAR pythonsecurity:S8707 -- operator's file
     # Workers keep one master tip's graph: group the pull requests by tip.
     items.sort(key=lambda item: item["tip"])
     with ProcessPoolExecutor(max_workers=args.jobs) as pool:
         results = list(pool.map(judge, items, chunksize=max(1, len(items) // (args.jobs * 4) or 1)))
     report = {"summary": summarize(results), "api_requests": client.usage.total, "results": results}
-    Path(args.out).write_text(json.dumps(report, indent=1), encoding="utf-8")
+    Path(args.out).write_text(json.dumps(report, indent=1), encoding="utf-8")  # NOSONAR pythonsecurity:S8707 -- operator's file
     print(json.dumps(report["summary"], indent=1))
     return 0
 

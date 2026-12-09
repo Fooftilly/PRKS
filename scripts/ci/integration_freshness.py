@@ -600,7 +600,7 @@ def _state(state: str) -> str:
 def write_shadow(results: list[ShadowResult], summary: str, records: str) -> None:
     """The comparison as a job summary table and as JSON lines for later analysis."""
     if records:
-        with open(records, "a", encoding="utf-8") as handle:
+        with open(records, "a", encoding="utf-8") as handle:  # NOSONAR pythonsecurity:S8707 -- the workflow's runner temp file
             for result in results:
                 handle.write(json.dumps(result.record(), sort_keys=True) + "\n")
     if not summary or not results:
