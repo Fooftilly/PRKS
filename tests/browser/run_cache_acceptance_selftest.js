@@ -392,6 +392,34 @@ async function anOlderAnswerCannotLiftAFailedDrop() {
     }
 }
 
+/* A read this page began after the 404 is newer, even at the same cache
+ * clock: the drop's retry keeps what it wrote. */
+async function aSamePageReadDuringTheDropStays() {
+    for (const list of [false, true]) {
+        const read = list ? readIndex : readConcept;
+        const path = list ? LIST_PATH : PATH;
+        const body = name => (list ? [{ id: CONCEPT, name }] : concept(name));
+        const name = value => (list ? value[0].name : value.name);
+        const world = await browser();
+        world.server.routes[path] = [200, body('Old')];
+        await read(world.fastTab());
+        await settle();
+        const separate = { requestPolicy: { dedupe: false } };
+        const page = world.pageTab(interleaved(world.cache(), 1, async () => {
+            world.server.routes[path] = [200, body('Again')];
+            assert.equal(name((await read(page.runtime, separate)).value), 'Again');
+            await settle();
+        }));
+        delete world.server.routes[path];
+        assert.equal((await read(page.runtime, separate)).value, null);
+        await settle();
+        page.offline = true;
+        const offline = await read(page.runtime);
+        assert.equal(offline.value && name(offline.value), 'Again',
+            (list ? 'list' : 'entity') + ': the retried drop keeps a value this page read after the 404');
+    }
+}
+
 /* Once the 404 is known, no reader in the page serves the copy, while the
  * deletion is pending or after it commits. */
 async function aPending404DropBlocksEveryReader() {
@@ -485,6 +513,7 @@ async function main() {
     await anOlderAnswerCannotLiftAFailedDrop();
     await aStalledCacheDoesNotHoldBackA404();
     await aPending404DropBlocksEveryReader();
+    await aSamePageReadDuringTheDropStays();
     console.log('All ' + checks + ' cache acceptance checks passed');
 }
 

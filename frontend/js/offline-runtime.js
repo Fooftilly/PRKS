@@ -773,6 +773,8 @@
             if (!store || typeof store.unit !== 'function') return 'failed';
             const absence = absenceKey(kind, key);
             for (let attempt = 0; attempt < CACHE_DROP_ATTEMPTS; attempt += 1) {
+                /* A write admitted as newer than the 404 took the record: keep it. */
+                if (absentAt !== undefined && answeredAbsent.get(absence) !== absentAt) return 'kept';
                 let outcome = 'failed';
                 try {
                     const unit = store.unit();
