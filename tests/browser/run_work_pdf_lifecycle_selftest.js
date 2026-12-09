@@ -182,10 +182,13 @@ function sliceBetween(source, startMarker, endMarker) {
     return source.slice(start, end);
 }
 
-const initPdfViewerForWork = loadScript(
-    pdfSource + '\nmodule.exports = { initPdfViewerForWork: initPdfViewerForWork };\n',
+const worksPdf = loadScript(
+    pdfSource + '\nmodule.exports = { initPdfViewerForWork: initPdfViewerForWork, ' +
+        'prksReadPdfPassageSource: prksReadPdfPassageSource };\n',
     'works-pdf.cjs'
-).initPdfViewerForWork;
+);
+const initPdfViewerForWork = worksPdf.initPdfViewerForWork;
+const prksReadPdfPassageSource = worksPdf.prksReadPdfPassageSource;
 
 function loadRouteFlush(app) {
     const body = sliceBetween(
@@ -901,9 +904,34 @@ async function scenarioPassagePageNeedsTheDocumentOfThePassage() {
     assertEq('no page when the source read is of another file', show({ source_sha256: 'hash-b' }), false);
 }
 
+async function scenarioOnlyTheLatestDocumentReadDecides() {
+    const answers = {};
+    const previous = window.prksReadAssetPages;
+    window.prksReadAssetPages = function (id) {
+        return new Promise(function (resolve) { answers[id] = resolve; });
+    };
+    const viewer = {};
+    const runtime = { viewer: viewer, viewerFilePath: '/api/assets/AS-a/content' };
+    const pages = function (id) { return { value: { asset_id: id, content_url: '/api/assets/' + id + '/content' } }; };
+    // Two exports rebind the same viewer to new keys; their reads answer in reverse order.
+    runtime.viewerStoredExport = { viewer: viewer, path: '/api/assets/AS-b/content' };
+    prksReadPdfPassageSource('/api/assets/AS-b/content', runtime);
+    runtime.viewerStoredExport = { viewer: viewer, path: '/api/assets/AS-c/content' };
+    prksReadPdfPassageSource('/api/assets/AS-c/content', runtime);
+    answers['AS-c'](pages('AS-c'));
+    await settle();
+    assertEq('the latest read gives the document', runtime.passageSource && runtime.passageSource.asset_id, 'AS-c');
+    answers['AS-b'](pages('AS-b'));
+    await settle();
+    assertEq('an earlier read answering later changes nothing',
+        runtime.passageSource && runtime.passageSource.asset_id, 'AS-c');
+    window.prksReadAssetPages = previous;
+}
+
 async function main() {
     assertPdfSourceContract();
     const app = fs.readFileSync(path.join(rootDir, 'frontend/js/app.js'), 'utf8');
+    await scenarioOnlyTheLatestDocumentReadDecides();
     await scenarioCurrentMount();
     await scenarioCancelledDeferredSetup();
     await scenarioStaleCallback();

@@ -4277,10 +4277,13 @@ function prksPdfAssetId(filePath) {
 function prksReadPdfPassageSource(filePath, runtime) {
     const viewer = runtime.viewer;
     const assetId = prksPdfAssetId(filePath);
+    // An export keeps the viewer and moves its key: only the latest read may set the source.
+    const read = (runtime._passageSourceRead || 0) + 1;
+    runtime._passageSourceRead = read;
     runtime.passageSource = null;
     if (!assetId || typeof window.prksReadAssetPages !== 'function') return;
     Promise.resolve(window.prksReadAssetPages(assetId)).then(function (result) {
-        if (runtime._destroyed || runtime.viewer !== viewer) return;
+        if (runtime._destroyed || runtime.viewer !== viewer || runtime._passageSourceRead !== read) return;
         const pages = result && result.value ? result.value : null;
         // The answer describes the bytes the server holds now. Another upload
         // can land after the viewer loaded its own bytes.
