@@ -1344,14 +1344,18 @@ def npm_scripts(chunk: str, read: Callable[[str], str | None]) -> list[tuple[str
     pending = [(folder, command) for command in _NPM_COMMAND.findall(chunk)]
     while pending:
         folder, command = pending.pop()
-        words = command.split()
+        words = iter(command.split())
         prefix = folder
-        for index, word in enumerate(words):
-            if word == "--prefix" and index + 1 < len(words):
-                prefix = posixpath.join(folder, words[index + 1])
+        verbs: list[str] = []
+        for word in words:
+            if word == "--":
+                break
+            if word in ("--prefix", "-C"):
+                prefix = posixpath.join(folder, next(words, ""))
             elif word.startswith("--prefix="):
                 prefix = posixpath.join(folder, word.split("=", 1)[1])
-        verbs = [word for word in words if not word.startswith("-")]
+            elif not word.startswith("-"):
+                verbs.append(word)
         if verbs[:1] in (["run"], ["run-script"]) and len(verbs) > 1:
             name = verbs[1]
         elif verbs[:1] in (["test"], ["t"]):

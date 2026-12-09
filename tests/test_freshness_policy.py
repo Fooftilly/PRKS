@@ -727,6 +727,8 @@ class SharedAndEvidenceTests(unittest.TestCase):
         tests = [("app/package.json", "pretest", "node a.mjs"), ("app/package.json", "test", "vitest run")]
         self.assertEqual(fp.npm_scripts('{"run": "npm test --prefix app --"}', texts.get), tests)
         self.assertEqual(fp.npm_scripts('{"run": "npm t", "working-directory": "app"}', texts.get), tests)
+        for command in ("npm --prefix app test", "npm -C app --silent test -- run x", "npm --prefix=app t"):
+            self.assertEqual(fp.npm_scripts(json.dumps({"run": command}), texts.get), tests, command)
         self.assertEqual(fp.npm_scripts('{"run": "npm run check"}', texts.get),
                          [("package.json", "check", "npm run check --prefix app")])
         for command in ("npm ci --prefix app", "npm run missing --prefix app", "npm run x --prefix=app/sub"):
