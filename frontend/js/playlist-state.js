@@ -367,27 +367,17 @@
     }
 
     async function readPlaylistState(playlistId, options) {
-        const result = await root.prksOfflineReadEntity('playlist-state', playlistId,
+        return root.prksOfflineReadEntity('playlist-state', playlistId,
             '/api/playlists/' + encodeURIComponent(playlistId) + '/sync-state',
             Object.assign({}, options || {},
                 { validate: v => isPlaylistStateShape(v, playlistId) }));
-        if (result.value !== null && !isPlaylistStateShape(result.value, playlistId)) {
-            await root.prksOfflineInvalidateEntity('playlist-state', playlistId);
-            return { value: null, source: 'unavailable', cachedAt: null };
-        }
-        return result;
     }
 
     async function readWorkPlaylistState(workId, options) {
-        const result = await root.prksOfflineReadEntity('work-playlist-state', workId,
+        return root.prksOfflineReadEntity('work-playlist-state', workId,
             '/api/works/' + encodeURIComponent(workId) + '/playlist-state',
             Object.assign({}, options || {},
                 { validate: v => isWorkPlaylistStateShape(v, workId) }));
-        if (result.value !== null && !isWorkPlaylistStateShape(result.value, workId)) {
-            await root.prksOfflineInvalidateEntity('work-playlist-state', workId);
-            return { value: null, source: 'unavailable', cachedAt: null };
-        }
-        return result;
     }
 
     function newPlaylistState(playlistId) {

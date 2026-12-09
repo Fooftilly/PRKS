@@ -324,15 +324,10 @@
     }
 
     async function readArgumentState(argumentId, options) {
-        const result = await root.prksOfflineReadEntity('argument-state', argumentId,
+        return root.prksOfflineReadEntity('argument-state', argumentId,
             '/api/arguments/' + encodeURIComponent(argumentId) + '/sync-state',
             Object.assign({}, options || {},
                 { validate: v => isArgumentStateShape(v, argumentId) }));
-        if (result.value !== null && !isArgumentStateShape(result.value, argumentId)) {
-            await root.prksOfflineInvalidateEntity('argument-state', argumentId);
-            return { value: null, source: 'unavailable', cachedAt: null };
-        }
-        return result;
     }
 
     function newArgumentState(argumentId) {

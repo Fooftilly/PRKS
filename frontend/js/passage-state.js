@@ -294,6 +294,18 @@
         return capture;
     }
 
+    // PDF text markup subtypes: highlight, underline, squiggly, strikeout.
+    const TEXT_MARKUP_TYPES = [9, 10, 11, 12];
+    const TEXT_MARKUP_NAMES = /^(highlight|underline|squiggly|strike(out)?)$/;
+
+    /* Whether the annotation marks text. A shape or ink only covers an area of the page. */
+    function quotableAnnotation(raw) {
+        if (!raw || typeof raw !== 'object') return false;
+        if (Array.isArray(raw.segmentRects) && raw.segmentRects.length) return true;
+        if (TEXT_MARKUP_TYPES.indexOf(Number(raw.type)) !== -1) return true;
+        return [raw.type, raw.subtype].some(name => typeof name === 'string' && TEXT_MARKUP_NAMES.test(name.toLowerCase()));
+    }
+
     /* The rectangles of a markup annotation as the viewer stores it, each as two corners. */
     function rectsOfAnnotation(raw) {
         if (!raw || typeof raw !== 'object') return [];
@@ -316,17 +328,32 @@
 
     /**
      * How many Passages a delete of the Work removes, or null when only the
-     * server can tell: a cached list can miss captures made elsewhere.
+     * server can tell: a cached list can miss captures made elsewhere. The
+     * server names their ids only, so no file of the Work is read.
      */
     async function countWorkPassages(workId) {
         try {
-            const read = await readWorkPassages(workId);
-            if (!read || read.source !== 'server' || !Array.isArray(read.value)) return null;
-            const operations = await sync().store.listOperations();
-            return effectiveWorkPassages(read.value, operations, workId).length;
+            const store = sync().store;
+            const before = waitingPassageOps(await store.listOperations());
+            const res = await root.prksRequest('/api/works/' + encodeURIComponent(workId) + '/passage-ids');
+            const body = res && res.ok ? await res.json() : null;
+            if (!body || !Array.isArray(body.ids) || !body.ids.every(id => typeof id === 'string')) return null;
+            const operations = await store.listOperations();
+            // An operation the server answered during the read may be in neither the list nor the queue.
+            if (waitingPassageOps(operations) !== before) return null;
+            const ids = new Set(body.ids);
+            unsettled(operations, 'CREATE_PASSAGE').filter(awaitsServer)
+                .forEach(op => { if (workOf(op) === workId) ids.add(op.entity_id); });
+            unsettled(operations, 'DELETE_PASSAGE').filter(awaitsServer).forEach(op => ids.delete(op.entity_id));
+            return ids.size;
         } catch (_) {
             return null;
         }
+    }
+
+    function waitingPassageOps(operations) {
+        return (operations || []).filter(op => op && op.entity_type === 'passage' && awaitsServer(op))
+            .map(op => op.op_id).sort().join(' ');
     }
 
     async function write(run) {
@@ -351,13 +378,17 @@
     const waits = op => op.status === 'pending' || op.status === 'syncing';
 
     /* An edit of an unsent annotation write replaces it under another
-     * operation id, so the capture is ordered by the annotation, not by an id. */
+     * operation id, so the capture is ordered by the annotation, not by an id.
+     * A deletion queued after the capture waits for it instead. */
     function createReadyToSend(capture, byId) {
         const annotation = capture.payload && capture.payload.annotation_id;
         if (!annotation) return true;
+        const workId = capture.local_context && capture.local_context.work_id;
         for (const other of byId.values()) {
-            if (other.entity_type === 'work' && other.payload &&
-                other.payload.annotation_id === annotation && waits(other)) return false;
+            if (other.entity_type !== 'work' || other.entity_id !== workId || !other.payload ||
+                other.payload.annotation_id !== annotation || !waits(other)) continue;
+            if (other.operation === 'DELETE_PDF_ANNOTATION' && (other.sequence || 0) > (capture.sequence || 0)) continue;
+            return false;
         }
         return true;
     }
@@ -447,6 +478,7 @@
         prksWatchPassageMarkers: watchPassageMarkers,
         prksPassageCaptureFromSelection: captureFromSelection,
         prksPassageRectsOfAnnotation: rectsOfAnnotation,
+        prksPassageQuotableAnnotation: quotableAnnotation,
         prksCountWorkPassages: countWorkPassages,
         prksCreatePassageDurably: createPassageDurably,
         prksSavePassageTitleDurably: savePassageTitleDurably,

@@ -628,6 +628,12 @@
                         await meta.put({ key: META_CLEARED, value: clock });
                         return true;
                     }
+                    if (op.type === 'fence') {
+                        const fenced = await (op.list ? lists : entities).get(op.key);
+                        if (!live(fenced) || fenceOf(fenced) >= op.upTo) return false;
+                        await (op.list ? lists : entities).put(Object.assign({}, fenced, { fence: op.upTo }));
+                        return true;
+                    }
                     const target = op.list ? lists : entities;
                     const row = await target.get(op.key);
                     const held = current(row) ? row : null;
@@ -648,6 +654,9 @@
                          * every envelope with a version up to this one. */
                         envelope.readClock = isClock(op.serverRead.cacheStart) ? op.serverRead.cacheStart : null;
                         envelope.fence = fenceOf(held);
+                        if (op.serverRead.fencesEarlier && isClock(op.serverRead.cacheStart)) {
+                            envelope.fence = Math.max(envelope.fence, op.serverRead.cacheStart + 1);
+                        }
                         if (held && held.sweeps) envelope.sweeps = held.sweeps;
                     } else {
                         /* A merge or a patch keeps the clock of the content it
@@ -831,7 +840,9 @@
          * clock, both taken before the request. The answer is not written
          * when a write fenced the key after `cacheStart`, or when the held
          * read is provably later; the call then resolves false, as for a
-         * failed write: the value is not in the cache.
+         * failed write: the value is not in the cache. With `fencesEarlier`
+         * the stored answer also refuses later answers to reads begun up to
+         * its `cacheStart`.
          *
          * Every other write is unconditional. A value an acknowledgement
          * produced MUST reach the cache: a skipped write would let its
@@ -1124,6 +1135,20 @@
                 deleteList(listKey, sweep, since) {
                     open();
                     return buffer(listName(listKey), listDelete(listKey, sweep, since), null);
+                },
+
+                /* Refuses later answers to reads begun before `upTo`. The
+                 * value stays as it is. */
+                fenceEntity(kind, id, upTo) {
+                    open();
+                    ops.push({ type: 'fence', list: false, key: [String(kind), String(id)], upTo: upTo });
+                    return Promise.resolve(true);
+                },
+
+                fenceList(listKey, upTo) {
+                    open();
+                    ops.push({ type: 'fence', list: true, key: String(listKey), upTo: upTo });
+                    return Promise.resolve(true);
                 },
 
                 /** Runs `fn` once the unit committed, never otherwise. */

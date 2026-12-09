@@ -3,7 +3,7 @@
 
 Builds two classic script bundles at the original parser-blocking head/body
 boundaries, preserving script source order and deferring neither classics nor
-existing modules. It never changes the committed frontend;
+existing modules. It never changes the source frontend;
 ``scripts.build_classic_distribution`` writes the packaged output from it.
 """
 from __future__ import annotations

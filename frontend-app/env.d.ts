@@ -410,7 +410,10 @@ interface PrksClassicGlobals {
     /** Tells sync the queue changed. */
     changed?: () => void
   }
-  prksReadWorkPassages?: (workId: string) => Promise<{ value?: unknown } | null | undefined>
+  prksReadWorkPassages?: (
+    workId: string,
+    options?: { requestPolicy?: { dedupe?: boolean } },
+  ) => Promise<{ value?: unknown } | null | undefined>
   prksEffectiveWorkPassages?: (rows: unknown, operations: readonly unknown[], workId: string) => unknown
   prksSavePassageTitleDurably?: (
     passageId: string,
@@ -475,8 +478,6 @@ interface PrksClassicGlobals {
     path: string,
     options?: { signal?: AbortSignal; preferCacheWhenOffline?: boolean; validate?: (value: unknown) => unknown; domain?: string },
   ) => Promise<{ value: unknown; source: 'server' | 'cache' | 'unavailable' }>
-  /** Published by `offline-runtime.js`: removes one cached copy. */
-  prksOfflineInvalidateEntity?: (kind: string, id: string) => Promise<boolean>
   prksRefusedChange?: (op: unknown) => { what: string; why: string }
   prksRefusedRename?: (op: unknown) => boolean
   prksServerRuleRefusal?: (operation: string, payload: Record<string, unknown>) => string | null
@@ -633,7 +634,7 @@ interface PrksClassicGlobals {
   copyPdfAnnotationWikiLink?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, annId: string) => Promise<boolean> | boolean
   createFolder?: (title: string, description: string, parentId: string | null) => Promise<string>
   createPlaylist?: (title: string, description: string) => Promise<string | null>
-  savePdfAnnotationAsPassage?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, captured: import('./src/features/work/pdf-adapter').WorkPdfAnnotationPopupCapture) => void
+  savePdfAnnotationAsPassage?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, captured: import('./src/features/work/pdf-adapter').WorkPdfAnnotationPopupCapture) => Promise<boolean>
   deletePdfAnnotationFromEditor?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, captured: import('./src/features/work/pdf-adapter').WorkPdfAnnotationPopupCapture) => void
   deletePdfAnnotationFromList?: (
     ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner,

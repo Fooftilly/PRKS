@@ -27,6 +27,7 @@ def tearDownModule():
 
 _CARD = "[data-prks-work-passages]"
 _ROW = _CARD + ' [data-prks-role="work-passage"]'
+_PASSAGE_SOURCE_READ = "() => { const pdf = prksGetFocusedTabContext().getResource('pdf'); return !!(pdf && pdf.passageSource); }"
 
 _SERVER_ROWS = """async (id) => {
     const answer = await fetch('/api/works/' + encodeURIComponent(id) + '/passages');
@@ -58,8 +59,7 @@ class PassageViewerTests(unittest.TestCase):
         _open_details_drawer_if_tiled(page)
         page.locator(_CARD).wait_for()
         # A capture names the document the reader shows.
-        page.wait_for_function(
-            "() => { const pdf = prksGetFocusedTabContext().getResource('pdf'); return !!(pdf && pdf.passageSource); }")
+        page.wait_for_function(_PASSAGE_SOURCE_READ)
         return server, page, context
 
     def capture(self, page):
@@ -110,7 +110,17 @@ class PassageViewerTests(unittest.TestCase):
         _open_details_drawer_if_tiled(page)
         row = page.locator(_ROW)
         row.locator(".prks-work-passages__title", has_text="On method").wait_for()
+        page.wait_for_function(_PASSAGE_SOURCE_READ)
+        # How the viewer scrolls to a page is its own behavior: here the jump must name the Passage's page.
+        page.evaluate("""() => {
+            const viewer = prksGetFocusedTabContext().getResource('pdf').viewer;
+            const goToPage = viewer.goToPage;
+            window.__passageJumps = [];
+            viewer.goToPage = function (number) { window.__passageJumps.push(number); return goToPage.apply(this, arguments); };
+        }""")
         row.get_by_role("button", name="Go to the page of On method").click()
+        page.wait_for_function("() => window.__passageJumps.join() === '1'")
+        self.assertNotIn("The reader does not show this file now.", page.locator(_CARD).inner_text())
 
         row.get_by_role("button", name="Delete On method").click()
         page.locator("#prks-modal-confirm-ok", has_text="Delete Passage").click()
@@ -201,10 +211,9 @@ class PassageViewerTests(unittest.TestCase):
 
         _server, page, _context = self.start(
             lambda page: page.route("**/api/assets/*/pages", other_bytes))
-        for _ in range(100):
-            if answers:
-                break
-            page.wait_for_timeout(100)
+        page.wait_for_function(
+            "() => performance.getEntriesByType('resource').some(e => /\\/api\\/assets\\/[^/]+\\/pages/.test(e.name))",
+            timeout=10000)
         self.assertTrue(answers, "the reader never read the document")
         # The reader's own read settles before this second one does.
         page.evaluate("id => prksReadAssetPages(id).then(() => new Promise(done => setTimeout(done, 0)))",
@@ -285,8 +294,8 @@ class PassageViewerTests(unittest.TestCase):
         self.assertEqual(len(stored), 1)
         self.assertEqual(stored[0]["annotation_id"], annotation_id)
         self.assertEqual(stored[0]["capture_method"], "pdf_text")
-        self.assertTrue(stored[0]["quote"].strip())
-        self.assertIn(stored[0]["quote"].split()[0], row.locator("blockquote").inner_text())
+        # The drag marks words 0..2 of the fixture: the quote is that text, not text near it.
+        self.assertEqual(" ".join(stored[0]["quote"].split()), "Hello page one")
         self.assertTrue(popup.is_visible(), "saving a Passage keeps the comment popup")
 
     def test_a_passage_keeps_its_captured_label_and_names_the_label_the_page_shows_now(self):

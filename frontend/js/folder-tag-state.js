@@ -39,10 +39,6 @@
         const result = await root.prksOfflineReadList('tags:index', '/api/tags', {
             ...options, domain: 'tags', validate: tagsShape,
         });
-        if (result.value !== null && !tagsShape(result.value)) {
-            await root.prksOfflineInvalidateList('tags:index');
-            return { value: null, source: 'unavailable', cachedAt: null };
-        }
         /* The catalogue a caller gets is the EFFECTIVE one: a Tag created on
          * this device is a real Tag the picker can attach, and one deleted here
          * must stop being offered. The acknowledged list is never written
@@ -63,15 +59,10 @@
         if (creating) {
             return { value: { folder_id: folderId, assigned: [], known_absent: {} }, source: 'local', cachedAt: null };
         }
-        const result = await root.prksOfflineReadEntity('folder-tag-options', folderId,
+        return root.prksOfflineReadEntity('folder-tag-options', folderId,
             '/api/folders/' + encodeURIComponent(folderId) + '/tag-options', {
                 ...options, validate: v => optionsShape(v, folderId),
             });
-        if (result.value !== null && !optionsShape(result.value, folderId)) {
-            await root.prksOfflineInvalidateEntity('folder-tag-options', folderId);
-            return { value: null, source: 'unavailable', cachedAt: null };
-        }
-        return result;
     }
     function base(options, tagId) {
         const row = options.assigned.find(t => t.tag_id === tagId);

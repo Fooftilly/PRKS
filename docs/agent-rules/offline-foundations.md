@@ -46,8 +46,7 @@ server, survive reload, and reconcile on acknowledgement):
 - Work notes: `SET_WORK_RESEARCH_NOTE`, `SET_WORK_PRIVATE_NOTE`
 - PDF annotations (already-available PDFs): `CREATE_PDF_ANNOTATION`,
   `SET_PDF_ANNOTATION`, `DELETE_PDF_ANNOTATION`
-- Passages (store, overlay and ACK reconciliation; no page captures yet):
-  `CREATE_PASSAGE`, `SET_PASSAGE_FIELDS`, `DELETE_PASSAGE`
+- Passages: `CREATE_PASSAGE`, `SET_PASSAGE_FIELDS`, `DELETE_PASSAGE`
 
 `docs/local-first-rollout-status.md` is the running score and is authoritative
 when this file and it disagree. Anything not listed there still calls a
@@ -111,9 +110,44 @@ a check with a write.
   the request and pass it with the answer:
   `prksOfflineCacheServerEntity(kind, id, value, mark)`. Without a mark the
   answer cannot be ordered, and the store refuses it wherever a write fenced
-  the key. Never cache a server answer with `prksOfflineCacheEntity`: that is
-  a write, and it fences newer reads. A Work refresh after a mutation uses
+  the key. A Work refresh after a mutation uses
   `fetchWorkDetails(id, { coherenceToken })`, which takes the mark itself.
+- Only the runtime writes or deletes cached values. The page has no raw
+  cache write or delete global: it reaches the cache through the reads, a
+  server answer with its mark, `markEntityChanged` and the domain helpers
+  after a mutation, and the ACK reconcilers
+  (`tests/test_frontend_offline_store_owner.py`). The one generic write left
+  is `prksOfflineMergeEntity`, which the edit-base pins use.
+- The runtime decides whether a cached value may be served. A read with a
+  `validate` check never serves a cached value that fails it, and drops that
+  value. On the fallback path the read then answers `unavailable`; on the
+  `preferCacheWhenOffline` path it goes on to the server. A 404 drops the
+  cached copy of what the read asked for, unless that copy was read or
+  written after the 404 arrived. A read that began earlier is not newer,
+  even with a later start mark: it can reach the server first. Each drop
+  runs in one cache unit and fences reads begun before it. A write that
+  lands meanwhile makes the unit conflict; the drop then decides again on
+  what the cache holds, so an older answer goes and a newer value stays.
+  A newer copy the drop keeps gets a fence in the same cache unit, so no
+  tab later writes an answer to a read begun before the 404 arrived.
+  The 404 blocks the key in that tab at once: no peek or fallback serves it
+  until the drop commits or keeps a newer copy, and no cache read begun
+  before the 404 serves what it read. A later 404 or a later cleanup of
+  the key takes it over; a cleanup that lost the key adds and lifts no
+  block. Until the drop commits, the
+  tab writes no server answer or patch to the
+  key unless its read began after the 404 arrived. A drop that never
+  commits keeps the key unservable in that tab until such a read replaces
+  it; a drop that fails after such a read leaves the key servable. An ACK
+  whose patch builds on a copy read before the 404 drops that copy in its
+  own unit instead, so the operation can retire. That server answer fences its key in the cache up to its own start,
+  so no tab later writes an answer to a read begun before it. Neither the
+  404 nor a read waits on a stalled drop: past a short deadline the drop
+  goes on behind it, and a 404's key stays unservable in that tab. A
+  reader MUST NOT re-check the shape of a cached answer to delete it; it
+  passes `validate` instead. Readers of one key MUST accept every shape the
+  key holds (for example a merged Person's redirect), or the strictest
+  reader drops the others' value.
 - A refused server answer resolves false, as a failed write does. The
   runtime then keeps any local block on the key.
 - A read sent after this page began dropping its entity

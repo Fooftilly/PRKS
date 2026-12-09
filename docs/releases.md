@@ -7,12 +7,13 @@ PRKS is self-hosted. A release publishes files that operators install; nothing i
 | File | Where | What it is |
 | --- | --- | --- |
 | Container image | `ghcr.io/fooftilly/prks:<version>`, pinned by digest | The production runtime. Python only: Node and npm are build-time tools. |
-| `prks-<version>-source.tar.gz` | GitHub Release | The source of the release commit. |
+| `prks-<version>-source.tar.gz` | GitHub Release | The source of the release commit. It holds no built frontend: building it needs Node 24 (`python scripts/build_frontend.py`). |
+| `prks-<version>.tar.gz` | GitHub Release | The runnable source distribution: the source archive with its `frontend/` replaced by the built frontend of the tested image. It runs from source without Node. |
 | `prks-runtime.spdx.json` | GitHub Release | The SPDX JSON SBOM of the image. SPDX JSON is the only SBOM format. |
 | `image-digest.txt` | GitHub Release | The image's manifest digest. |
-| `SHA256SUMS` | GitHub Release | Checksums of the other three release files. |
+| `SHA256SUMS` | GitHub Release | Checksums of the other four release files. |
 
-The image, the source archive and the SBOM each have a build provenance attestation.
+The image, both archives and the SBOM each have a build provenance attestation.
 
 ## Install a release
 
@@ -59,6 +60,7 @@ gh release download v<version> --repo Fooftilly/PRKS
 sha256sum --check --strict SHA256SUMS
 gh attestation verify prks-runtime.spdx.json --repo Fooftilly/PRKS
 gh attestation verify prks-<version>-source.tar.gz --repo Fooftilly/PRKS
+gh attestation verify prks-<version>.tar.gz --repo Fooftilly/PRKS
 ```
 
 ## Make a release (maintainer)
@@ -70,10 +72,10 @@ The `Release` workflow (`.github/workflows/release.yml`) builds a candidate once
 3. The workflow then:
    - refuses a commit that is not master's head, a version that `backend/version.py` does not declare, a version without a changelog section, and a tag that exists;
    - runs every gate that master CI runs on exactly that commit;
-   - builds the image and the source archive once and records their checksums and the image digests;
-   - loads that image and tests it: no Node or npm, the runtime smoke with a backup and restore round trip, the Compose acceptance (migrations, restarts, stale copies, a recreated volume) and an upgrade from the latest published release;
+   - builds the image and the source archive once, copies the image's `/app/frontend` into the runnable archive, and records the checksums and the image digests;
+   - loads that image and tests it: no Node or npm, the runnable archive equal to the source archive outside `frontend/` and to the image's built frontend inside it, that frontend matching its file inventory, the runtime smoke with the frontend licence notices and a backup and restore round trip, the Compose acceptance (migrations, restarts, stale copies, a recreated volume) and an upgrade from the latest published release;
    - generates the SBOM from the image archive. A Grype scan of it is advisory and cannot block the release.
-4. With `publish` set, a job checks the `release` environment: the maintainer is the only required reviewer, self-review is allowed, and only the `master` branch may deploy. The publish job then waits for that review. It verifies every file against the build's checksums. It refuses an image tag that exists with another digest, pushes the image by digest and checks the registry's digest. It attests the image, the source archive and the SBOM, writes `SHA256SUMS` for the published files, and creates the tag and the GitHub Release.
+4. With `publish` set, a job checks the `release` environment: the maintainer is the only required reviewer, self-review is allowed, and only the `master` branch may deploy. The publish job then waits for that review. It verifies every file against the build's checksums. It refuses an image tag that exists with another digest, pushes the image by digest and checks the registry's digest. It attests the image, both archives and the SBOM, writes `SHA256SUMS` for the published files, and creates the tag and the GitHub Release.
 5. A last job pulls the image by digest, verifies its attestation, runs the runtime smoke on it, and checks that the release holds exactly the published files, that `SHA256SUMS` covers each of them, that `image-digest.txt` names the built image, and the attestations.
 
 A pull request that changes the release path rehearses the build, the tests, the SBOM and the notes. It never publishes.

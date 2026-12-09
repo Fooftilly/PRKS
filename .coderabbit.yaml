@@ -24,7 +24,7 @@ reviews:
 
   merge_risk_instructions: |
     Higher risk: PostgreSQL schema or migration changes (backend/db/**),
-    service-worker and offline/sync changes (frontend/sw.js,
+    service-worker and offline/sync changes (frontend/sw.source.js,
     backend/**/*sync*.py), backup/restore, storage-root and file-deletion
     paths, authentication/session handling, and CI workflow permissions.
     Lower risk: documentation-only, test-only, and isolated UI copy changes.
@@ -59,7 +59,7 @@ reviews:
         async writes, and new assumptions that PRKS must remain single-owner,
         SQLite-specific, or tied to one host filesystem path.
 
-    - path: "frontend/sw.js"
+    - path: "frontend/sw.source.js"
       instructions: |
         Treat service-worker changes as high risk. Check cache versioning,
         activation/update behavior, offline correctness, stale-resource

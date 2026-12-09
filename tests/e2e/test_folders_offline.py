@@ -692,7 +692,7 @@ class FoldersOfflineTests(unittest.TestCase):
                 const res = await prksRequest(
                     '/api/folders/' + encodeURIComponent(fid) + '/tag-options');
                 const body = await res.json();
-                await prksOfflineCacheEntity('folder-tag-options', fid, body);
+                await createPrksOfflineStore().putEntity('folder-tag-options', fid, body, '', null);
             }""",
             ids['folder_parent'],
         )

@@ -52,14 +52,6 @@ EXTRA_PACKAGED_SMOKE_IDS = (
 MAX_SMOKE_AFFECTED_TESTS = 100
 
 
-def _is_generated_companion(path: str) -> bool:
-    return (
-        path.startswith("frontend/vue/")
-        or path == "frontend/vendor/DEPENDENCY-MANIFEST.json"
-        or path == "frontend/sw.js"
-    )
-
-
 def _safe_nonproduction_companion(path: str) -> bool:
     """Only allow known documentation and feature-local unit tests as extras."""
     if path in {"README.md", "AGENTS.md"}:
@@ -117,9 +109,6 @@ def _view_path_rejection(paths: list[str]) -> str | None:
             continue
         if policy.classify_affected_path(path)["skip"]:
             return "unrecognized nonproduction companion: " + path
-        if _is_generated_companion(path):
-            # Source mapping does not prove generated asset reproducibility.
-            return "generated frontend assets require full packaged E2E"
         if path not in SAFE_VUE_VIEWS:
             return "outside narrow feature-owned Vue view allowlist: " + path
         views += 1
@@ -159,12 +148,11 @@ def _candidate_test_ids(features: tuple[str, ...]) -> tuple[tuple[str, ...], str
 def plan_packaged_e2e(
     changed_paths,
     *,
-    path_diffs=None,
     force_full: bool = False,
 ) -> dict:
     """Stage an inactive packaged E2E proposal, defaulting to full coverage.
 
-    Unknown/unsafe changes, generated assets and missing test discovery
+    Unknown/unsafe changes and missing test discovery
     cannot reduce the eight-shard packaged gate.
     """
     if force_full:
@@ -176,7 +164,7 @@ def plan_packaged_e2e(
     if not paths or not all(_valid_path(p) for p in paths):
         return _result("empty, malformed or unsafe changed path list")
 
-    source = policy.plan_ci_e2e(paths, path_diffs=path_diffs)
+    source = policy.plan_ci_e2e(paths)
     if source.get("mode") != "affected":
         return _result(
             "source planner requires full or skip; packaged defaults full: "
@@ -520,12 +508,7 @@ def main() -> int:
         for path in _untracked_frontend_app_paths(ROOT):
             if path not in paths:
                 paths.append(path)
-        diffs = {}
-        if "frontend/sw.js" in paths:
-            diffs["frontend/sw.js"] = policy.service_worker_diff_for_plan(ROOT, args.base)
-        plan = plan_packaged_e2e(
-            paths, path_diffs=diffs, force_full=args.force_full
-        )
+        plan = plan_packaged_e2e(paths, force_full=args.force_full)
     except (OSError, ValueError, policy.ChangeDiscoveryError) as exc:
         plan = _result("change discovery failed closed: " + type(exc).__name__)
     print(json.dumps(plan, indent=2, sort_keys=True))

@@ -714,7 +714,7 @@ export interface paths {
         put?: never;
         /**
          * Capture a Passage on a PDF file
-         * @description The quote, its context, the pages and the geometry are stored as sent and never change. PRKS does not compare the quote with the file's text.
+         * @description The quote, its context and the pages are stored as sent. Each geometry coordinate is rounded to three decimal places, and each rectangle must have x0 < x1 and y0 < y1 after rounding. None of them change later. PRKS does not compare the quote with the file's text.
          */
         post: operations["createPassage"];
         delete?: never;
@@ -2155,6 +2155,25 @@ export interface paths {
          * @description The labels are written into the stored PDF by a background job; ``pdf_current`` says when it has run.
          */
         put: operations["savePageLabels"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/works/{work_id}/passage-ids": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        /** The ids of the Passages on a Work's files */
+        get: operations["listWorkPassageIds"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -7913,6 +7932,11 @@ export interface components {
             /** Work Id */
             work_id: string;
         };
+        /** @description ``GET /api/works/{id}/passage-ids``: what a delete of the Work removes, without reading its files. */
+        WorkPassageIds: {
+            /** Ids */
+            ids: string[];
+        };
         /**
          * @description ``PATCH /api/works/:id``: the fields sent change; the others are kept.
          *
@@ -8622,6 +8646,7 @@ export type WorkMergeRequest = components['schemas']['WorkMergeRequest'];
 export type WorkMetadataFields = components['schemas']['WorkMetadataFields'];
 export type WorkMetadataState = components['schemas']['WorkMetadataState'];
 export type WorkNotesState = components['schemas']['WorkNotesState'];
+export type WorkPassageIds = components['schemas']['WorkPassageIds'];
 export type WorkPatch = components['schemas']['WorkPatch'];
 export type WorkPeopleState = components['schemas']['WorkPeopleState'];
 export type WorkPlaylistState = components['schemas']['WorkPlaylistState'];
@@ -16050,6 +16075,40 @@ export interface operations {
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    listWorkPassageIds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description By id. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkPassageIds"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Work. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
         };
     };
     listWorkPassages: {

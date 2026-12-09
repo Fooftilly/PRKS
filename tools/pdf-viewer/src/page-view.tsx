@@ -6,7 +6,7 @@ import { SelectionLayer } from '@embedpdf/plugin-selection/react';
 import { AnnotationLayer } from '@embedpdf/plugin-annotation/react';
 import type { PageLayout } from '@embedpdf/plugin-scroll';
 import { useDocumentState } from '@embedpdf/core/react';
-import { markerBoxes, type PrksPassageSelection } from './passage-selection';
+import { markerBoxes, type CaptureStart } from './passage-selection';
 import { usePassageMarkers } from './passage-markers-context';
 import { PassageRegionPicker } from './passage-region';
 import { SelectionMenu } from './selection-menu';
@@ -21,6 +21,7 @@ export function PageView({
     onDeleteRequest,
     onPassageCaptureRequest,
     passageCaptureLabel,
+    passageCaptureBusyLabel,
 }: {
     documentId: string;
     layout: PageLayout;
@@ -32,8 +33,9 @@ export function PageView({
     }) => void;
     onCommentDismiss?: (info: { annotationId: string }) => void;
     onDeleteRequest?: (info: { annotationId: string; pageIndex: number }) => void;
-    onPassageCaptureRequest?: (selection: PrksPassageSelection) => void;
+    onPassageCaptureRequest?: CaptureStart;
     passageCaptureLabel?: string;
+    passageCaptureBusyLabel?: string;
 }) {
     const pageSize = useDocumentState(documentId)?.document?.pages[layout.pageIndex]?.size;
     const marks = markerBoxes(usePassageMarkers(), layout.pageIndex, pageSize);
@@ -87,6 +89,7 @@ export function PageView({
                                       documentId={documentId}
                                       onPassageCaptureRequest={onPassageCaptureRequest}
                                       passageCaptureLabel={passageCaptureLabel}
+                                      passageCaptureBusyLabel={passageCaptureBusyLabel}
                                   />
                               )
                             : undefined
