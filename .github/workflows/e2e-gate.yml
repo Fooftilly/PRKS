@@ -261,12 +261,14 @@ jobs:
     permissions:
       contents: read
     name: Frontend build
-    # Parallel with e2e-plan. The browser jobs restore this build by its
-    # input digest and check it, so it is built once per set of inputs.
-    needs: [review-gate]
+    # Only a plan that runs browser tests builds. The browser jobs restore this
+    # build by its input digest and check it, so it is built once per set of inputs.
+    needs: [review-gate, e2e-plan]
     if: >-
       !cancelled() &&
-      needs.review-gate.outputs.defer != 'true'
+      needs.review-gate.outputs.defer != 'true' &&
+      needs.e2e-plan.result == 'success' &&
+      needs.e2e-plan.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

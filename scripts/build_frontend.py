@@ -318,7 +318,10 @@ def stamp_problems(root: Path) -> list[str]:
         problems.extend(differences(record.get("files") or {}, output_files(root, island)))
         problems.extend(missing_outputs(root, island))
     final = stamp.get("final")
-    if not isinstance(final, dict) or final.get("inputs") != final_inputs(root):
+    if not isinstance(final, dict) or not final:
+        final = {}
+        problems.append("missing: the final step (manifest, service worker, artifact gate) did not pass")
+    elif final.get("inputs") != final_inputs(root):
         final = {}
         problems.append(
             f"stale: the final-step inputs ({', '.join((*FINAL_INPUTS, *RAW_VENDORS))}) changed after the build"
@@ -371,8 +374,15 @@ def build(root: Path, islands: tuple[Island, ...], npm: str, node: str, *, clean
         write_stamp(root, stamp)
         built.append(island.name)
 
+    stamp["final"] = {}
+    write_stamp(root, stamp)
     for rel, text in final_outputs(root).items():
         (root / rel).write_text(text, encoding="utf-8", newline="\n")
+    # Only a build that passes the artifact gate records its final step, so the
+    # server start check never accepts a build that the gate refused.
+    gate = dependency_gate.run_artifact_gate(root)
+    if gate.issues:
+        raise BuildError("\n".join(f"artifact gate: {issue.message}" for issue in gate.issues))
     stamp["final"] = {
         "inputs": final_inputs(root),
         "files": {rel: _sha256(root / rel) for rel in FINAL_OUTPUTS},
@@ -432,7 +442,7 @@ def main(argv: list[str] | None = None) -> int:
             for rel in changed:
                 print(f"  {rel}", file=sys.stderr)
             return 1
-        problems = check(root) if not args.island else []
+        problems = check(root)
         if problems:
             print("The new frontend build is not valid:", file=sys.stderr)
             for line in problems:

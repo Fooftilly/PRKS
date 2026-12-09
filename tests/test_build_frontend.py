@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from backend.runtime import frontend_inventory  # noqa: E402
 from scripts import build_frontend, dependency_gate  # noqa: E402
 from scripts.ci.deploy_scope import image_sources  # noqa: E402
 
@@ -276,14 +277,31 @@ class ServerStartTests(unittest.TestCase):
         build_frontend.build(self.repo.root, self.repo.islands[:1], "npm", "node", clean=False)
         self.assertIn("missing: island two was not built", self._refusal() or "")
 
-    def test_a_distribution_without_a_stamp_needs_every_built_file(self) -> None:
-        manifest = {"dependencies": [{"runtime_files": [{"path": "/vendor/one/lib.js"}]}]}
-        for rel, text in {"sw.js": "worker", "vue/prks-vue.js": "vue", "vendor/one/lib.js": "one",
-                          "vendor/DEPENDENCY-MANIFEST.json": json.dumps(manifest)}.items():
+    def test_a_checkout_without_a_stamp_is_refused(self) -> None:
+        self.repo.build()
+        (self.repo.root / build_frontend.STAMP).unlink()
+        self.assertIn(f"missing: {build_frontend.STAMP}", self._refusal() or "")
+
+    def test_a_build_that_fails_the_artifact_gate_is_refused(self) -> None:
+        self.repo.build()
+        self.repo.version["one"] = "2"
+        self.repo.write("tools/one/package-lock.json", '{"v": 2}')
+        refused = dependency_gate.GateResult(ok=True)
+        refused.fail("vendor_sha_mismatch", "one sha differs")
+        with mock.patch.object(dependency_gate, "run_artifact_gate", return_value=refused):
+            with self.assertRaisesRegex(build_frontend.BuildError, "one sha differs"):
+                self.repo.build()
+        self.assertIn("missing: the final step (manifest, service worker, artifact gate) did not pass",
+                      self._refusal() or "")
+
+    def test_a_distribution_is_served_by_its_inventory_alone(self) -> None:
+        frontend = self.repo.root / "frontend"
+        for rel, text in {"index.html": "shell", "sw.js": "worker", "js/prks-classic-head.bundle.js": "head"}.items():
             self.repo.write(f"frontend/{rel}", text)
+        frontend_inventory.write(frontend)
         self.assertIsNone(self._refusal())
-        (self.repo.root / "frontend/vendor/one/lib.js").unlink()
-        self.assertIn("missing: frontend/vendor/one/lib.js", self._refusal() or "")
+        (frontend / "js/prks-classic-head.bundle.js").unlink()
+        self.assertIn("missing: js/prks-classic-head.bundle.js", self._refusal() or "")
 
 
 class TrackedFileGuardTests(unittest.TestCase):
@@ -471,6 +489,9 @@ class CIFrontendBuildTests(unittest.TestCase):
         "cross-browser-smoke.yml": ("browser-portability",),
         "performance-benchmarks.yml": ("benchmarks",),
         "e2e-coverage-map.yml": ("record",),
+        "formal-dafny.yml": ("verify",),
+        "schemathesis-readonly-pilot.yml": ("publishers-get",),
+        "schemathesis-mutations.yml": ("mutations",),
     }
 
     def test_the_cache_key_is_the_input_digest_and_a_restored_build_is_checked(self) -> None:
@@ -496,6 +517,16 @@ class CIFrontendBuildTests(unittest.TestCase):
                 with self.subTest(workflow=workflow, job=job):
                     uses = [step.get("uses") for step in parsed["jobs"][job]["steps"]]
                     self.assertIn("./.github/actions/frontend-build", uses)
+
+    def test_the_e2e_gate_builds_only_for_a_plan_that_runs_browser_tests(self) -> None:
+        jobs = yaml.safe_load((ROOT / ".github/workflows/e2e-gate.yml").read_text(encoding="utf-8"))["jobs"]
+        build = jobs["frontend-build"]
+        self.assertIn("e2e-plan", build["needs"])
+        self.assertIn("needs.e2e-plan.result == 'success'", build["if"])
+        self.assertIn("needs.e2e-plan.outputs.run == 'true'", build["if"])
+        for consumer in ("e2e", "e2e-pointer"):
+            with self.subTest(job=consumer):
+                self.assertIn("needs.frontend-build.result == 'success'", jobs[consumer]["if"])
 
     def test_no_workflow_compares_a_build_with_git(self) -> None:
         for path in sorted((ROOT / ".github/workflows").glob("*.yml")):

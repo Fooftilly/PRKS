@@ -404,8 +404,6 @@ jobs:
           python -m scripts.build_classic_distribution --root . --output .tests/classic-distribution
           mv frontend .tests/classic-original
           mv .tests/classic-distribution frontend
-          # The checkout now serves a distribution: the server checks its files, not the source build stamp.
-          mv .frontend-build.json .tests/classic-original.frontend-build.json
           node --check frontend/js/prks-classic-head.bundle.js
           node --check frontend/js/prks-classic-body.bundle.js
           node --check frontend/sw.js
@@ -525,8 +523,6 @@ jobs:
           python -m scripts.build_classic_distribution --root . --output .tests/classic-distribution
           mv frontend .tests/classic-original
           mv .tests/classic-distribution frontend
-          # The checkout now serves a distribution: the server checks its files, not the source build stamp.
-          mv .frontend-build.json .tests/classic-original.frontend-build.json
           node --check frontend/js/prks-classic-head.bundle.js
           node --check frontend/js/prks-classic-body.bundle.js
           node --check frontend/sw.js

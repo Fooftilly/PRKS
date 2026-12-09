@@ -11,7 +11,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
 COPY frontend ./frontend
 COPY frontend-app ./frontend-app
 COPY tools ./tools
-COPY backend/runtime/__init__.py backend/runtime/dependency_check.py ./backend/runtime/
+COPY backend/runtime/__init__.py backend/runtime/dependency_check.py backend/runtime/frontend_inventory.py ./backend/runtime/
 COPY scripts/dependency_gate.py scripts/build_frontend.py scripts/classic_script_bundle.py scripts/build_classic_distribution.py ./scripts/
 # The build context holds no frontend build outputs (.dockerignore); this
 # builds all of them from the lockfiles and validates the result.
@@ -21,7 +21,7 @@ RUN mkdir -p dist \
     && if [ "$PRKS_CLASSIC_BUNDLES" = "1" ]; then \
          python -m scripts.build_classic_distribution --root /build --output /build/dist/frontend; \
        elif [ "$PRKS_CLASSIC_BUNDLES" = "0" ]; then \
-         cp -a frontend dist/frontend; \
+         python -m scripts.build_classic_distribution --unbundled --root /build --output /build/dist/frontend; \
        else \
          echo "PRKS_CLASSIC_BUNDLES must be 0 or 1" >&2; exit 1; \
        fi

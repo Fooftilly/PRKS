@@ -37,7 +37,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backend.web.static import missing_frontend_assets  # noqa: E402
+from backend.runtime import frontend_inventory  # noqa: E402
 from scripts.ci.master_ci import WORKFLOWS, dispatched_runs, master_head, run_workflow  # noqa: E402
 from scripts.ci.scheduled_report import ApiError, Client, GitHubClient  # noqa: E402
 
@@ -243,9 +243,9 @@ def check_runnable(version: str, source: Path, frontend: Path, archive: Path) ->
     if built != image:
         changed = sorted(set(built) ^ set(image) | {n for n in built.keys() & image.keys() if built[n] != image[n]})
         raise ReleaseError(f"{archive.name} frontend/ differs from the image's: {changed[:5]}")
-    missing = missing_frontend_assets(str(frontend))
-    if missing:
-        raise ReleaseError(f"the image's frontend lacks built files: {missing[:5]}")
+    problems = frontend_inventory.problems(frontend)
+    if problems:
+        raise ReleaseError(f"the image's frontend does not match its inventory: {problems[:5]}")
     return f"{archive.name} is {source.name} with the image's complete built frontend ({len(image)} entries)"
 
 

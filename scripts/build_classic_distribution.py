@@ -14,6 +14,8 @@ import re
 import shutil
 import tempfile
 
+from backend.runtime import frontend_inventory
+
 from .classic_script_bundle import (
     BODY_URL,
     CLASSIC_PREFIX,
@@ -156,8 +158,11 @@ def render_assets(root: Path) -> tuple[str, dict[str, str], str]:
     return html, bundles, worker
 
 
-def build_distribution(root: Path, output: Path) -> None:
-    """Publish atomically; a failed build leaves the original and target untouched."""
+def build_distribution(root: Path, output: Path, *, bundles: bool = True) -> None:
+    """Publish atomically; a failed build leaves the original and target untouched.
+
+    Without ``bundles`` the distribution is the built frontend as it is.
+    """
     root = root.resolve()
     frontend = (root / "frontend").resolve()
     output = output.resolve()
@@ -165,29 +170,33 @@ def build_distribution(root: Path, output: Path) -> None:
         raise ValueError("output must not overwrite the checked-out frontend")
     if output.exists():
         raise FileExistsError(f"output already exists: {output}")
-    html, bundles, worker = render_assets(root)
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="prks-classic-stage-", dir=output.parent) as temp:
         staged = Path(temp) / "frontend"
         shutil.copytree(frontend, staged)
-        (staged / "index.html").write_text(html, encoding="utf-8", newline="\n")
-        (staged / "sw.js").write_text(worker, encoding="utf-8", newline="\n")
-        for url, text in bundles.items():
-            path = staged / url.lstrip("/")
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8", newline="\n")
-        if any(not (staged / url.lstrip("/")).is_file() for url in bundles):
-            raise ValueError("built frontend missing a required classic bundle")
+        (staged / frontend_inventory.INVENTORY).unlink(missing_ok=True)
+        if bundles:
+            html, scripts, worker = render_assets(root)
+            (staged / "index.html").write_text(html, encoding="utf-8", newline="\n")
+            (staged / "sw.js").write_text(worker, encoding="utf-8", newline="\n")
+            for url, text in scripts.items():
+                path = staged / url.lstrip("/")
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding="utf-8", newline="\n")
+            if any(not (staged / url.lstrip("/")).is_file() for url in scripts):
+                raise ValueError("built frontend missing a required classic bundle")
+        frontend_inventory.write(staged)
         staged.rename(output)
-    print(f"Built two classic bundles with versioned offline cache in {output}")
+    print(f"Built the {'classic-bundle' if bundles else 'unbundled'} distribution in {output}")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--unbundled", action="store_true", help="keep the classic scripts unbundled")
     args = parser.parse_args()
-    build_distribution(args.root, args.output)
+    build_distribution(args.root, args.output, bundles=not args.unbundled)
 
 
 if __name__ == "__main__":

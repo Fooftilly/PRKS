@@ -505,24 +505,24 @@ def start_jobs(auth, environ=None):
 
 
 def refuse_unbuilt_frontend():
-    """Stop ``serve`` when the frontend build is missing, stale or incomplete.
+    """Stop ``serve`` when the frontend is not a valid build.
 
-    A source tree that was built holds the build stamp, so its build must match
-    the current sources. A distribution has no stamp, only the complete files.
+    A distribution holds its file inventory, and every file must match it. Any
+    other tree is a source tree: its build stamp must match its sources.
     """
+    from pathlib import Path
+
+    from backend.runtime import frontend_inventory
     from backend.web.app import FRONTEND_DIR
-    from backend.web.static import missing_frontend_assets
 
-    root = os.path.dirname(os.path.abspath(FRONTEND_DIR))
-    # The runtime image has no scripts/: import the build only for a built source tree.
-    if os.path.exists(os.path.join(root, ".frontend-build.json")):
-        from pathlib import Path
-
+    frontend = Path(FRONTEND_DIR)
+    if frontend_inventory.is_distribution(frontend):
+        problems = frontend_inventory.problems(frontend)
+    else:
+        # The runtime image has no scripts/, and it is always a distribution.
         from scripts.build_frontend import stamp_problems
 
-        problems = stamp_problems(Path(root))
-    else:
-        problems = [f"missing: frontend/{rel}" for rel in missing_frontend_assets(FRONTEND_DIR)]
+        problems = stamp_problems(frontend.parent)
     if problems:
         print(
             f"PRKS cannot serve its frontend: the build is not usable ({len(problems)} problem(s), "

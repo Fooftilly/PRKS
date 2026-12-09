@@ -111,3 +111,6 @@ to-do.md
 
 # PostgreSQL Compose secret files (never commit credentials)
 /secrets/
+
+# The file inventory of a packaged frontend (scripts/build_classic_distribution.py).
+/frontend/DISTRIBUTION.json

@@ -16,6 +16,7 @@ from unittest import mock
 
 import yaml
 
+from backend.runtime import frontend_inventory
 from scripts.ci import master_ci
 from scripts.ci.scheduled_report import ApiError
 from scripts.release import release
@@ -317,6 +318,7 @@ class RunnableArchiveTests(unittest.TestCase):
                           "vendor/DEPENDENCY-MANIFEST.json": json.dumps(manifest)}.items():
             (self.frontend / rel).parent.mkdir(parents=True, exist_ok=True)
             (self.frontend / rel).write_text(text, encoding="utf-8")
+        frontend_inventory.write(self.frontend)
         self.archive = self.tmp / "prks-1.0.0.tar.gz"
 
     def _make(self, output: Path | None = None) -> Path:
@@ -362,7 +364,7 @@ class RunnableArchiveTests(unittest.TestCase):
     def test_an_incomplete_image_frontend_fails(self):
         (self.frontend / "vendor/x/x.js").unlink()
         self._make()
-        with self.assertRaisesRegex(ReleaseError, "lacks built files"):
+        with self.assertRaisesRegex(ReleaseError, "missing: vendor/x/x.js"):
             release.check_runnable("1.0.0", self.source, self.frontend, self.archive)
 
 
