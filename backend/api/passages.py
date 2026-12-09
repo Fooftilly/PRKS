@@ -140,7 +140,9 @@ ROUTES = (
                     "holds another document than `base_document_version` names or its page labels kept "
                     "changing during the capture (`source_changed`).")},
         request=body(PassageCreateRequest),
-        description="The quote, its context, the pages and the geometry are stored as sent and never change. "
+        description="The quote, its context and the pages are stored as sent. Each geometry coordinate is "
+                    "rounded to three decimal places, and each rectangle must have x0 < x1 and y0 < y1 after rounding. "
+                    "None of them change later. "
                     "PRKS does not compare the quote with the file's text.")),
     route("GET", _ID, detail, contract=Operation(
         "getPassage", "Read one Passage", _TAG, {200: ok(Passage, "The Passage."), 404: _NOT_FOUND})),
