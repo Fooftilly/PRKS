@@ -499,6 +499,31 @@ describe('Passages in the Work panel', () => {
     expect(later.defaultPrevented).toBe(false)
   })
 
+  it('keeps a held title draft when the remounted panel cannot read the list', async () => {
+    const state = world([row({ title: 'Old' })])
+    const pane = { generation: 3, ui: {} as Record<string, unknown> }
+    window.prksGetTabContext = () => pane
+    window.prksSavePassageTitleDurably = vi.fn(async () => null)
+    const first = open()
+    await flushPromises()
+    await first.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await first.get('input').setValue('Mine')
+    first.unmount()
+    state.server = null
+    const again = open()
+    await flushPromises()
+    expect(again.text()).toContain('PRKS could not read the saved Passages.')
+    expect(pane.ui.passageTitleDraft).toMatchObject({ passageId: 'PS-1', value: 'Mine', base: { title: 'Old', revision: 2 } })
+    expect(again.find('[data-prks-role="stranded-title"]').exists()).toBe(false)
+    state.server = [row({ title: 'Old' })]
+    state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
+    await flushPromises()
+    expect((again.get('input').element as HTMLInputElement).value).toBe('Mine')
+    await again.get('form').trigger('submit')
+    await flushPromises()
+    expect(window.prksSavePassageTitleDurably).toHaveBeenCalledWith('PS-1', 'Mine', { value: 'Old', revision: 2 }, WORK)
+  })
+
   it('drops a held title draft of another pane generation', async () => {
     world([row({ title: 'Old' })])
     const pane = { generation: 3, ui: {} as Record<string, unknown> }
