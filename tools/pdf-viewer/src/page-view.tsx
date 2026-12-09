@@ -5,6 +5,7 @@ import { SearchLayer } from '@embedpdf/plugin-search/react';
 import { SelectionLayer } from '@embedpdf/plugin-selection/react';
 import { AnnotationLayer } from '@embedpdf/plugin-annotation/react';
 import type { PageLayout } from '@embedpdf/plugin-scroll';
+import type { CaptureStart } from './passage-selection';
 import { SelectionMenu } from './selection-menu';
 import { AnnotationMenu } from './annotation-menu';
 
@@ -15,6 +16,9 @@ export function PageView({
     onCommentRequest,
     onCommentDismiss,
     onDeleteRequest,
+    onPassageCaptureRequest,
+    passageCaptureLabel,
+    passageCaptureBusyLabel,
 }: {
     documentId: string;
     layout: PageLayout;
@@ -26,6 +30,9 @@ export function PageView({
     }) => void;
     onCommentDismiss?: (info: { annotationId: string }) => void;
     onDeleteRequest?: (info: { annotationId: string; pageIndex: number }) => void;
+    onPassageCaptureRequest?: CaptureStart;
+    passageCaptureLabel?: string;
+    passageCaptureBusyLabel?: string;
 }) {
     const box: CSSProperties = {
         width: layout.width,
@@ -71,7 +78,15 @@ export function PageView({
                     pageIndex={layout.pageIndex}
                     selectionMenu={
                         workMode
-                            ? (props) => <SelectionMenu {...props} documentId={documentId} />
+                            ? (props) => (
+                                  <SelectionMenu
+                                      {...props}
+                                      documentId={documentId}
+                                      onPassageCaptureRequest={onPassageCaptureRequest}
+                                      passageCaptureLabel={passageCaptureLabel}
+                                      passageCaptureBusyLabel={passageCaptureBusyLabel}
+                                  />
+                              )
                             : undefined
                     }
                 />

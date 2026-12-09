@@ -52,13 +52,14 @@ interface EditorWindow {
   prksMarkFoldersDomainChanged?: () => void
   prksMarkPeopleDomainChanged?: () => void
   prksMarkPersonGroupsDomainChanged?: () => void
+  prksPassageSourceChanged?: (workId: string) => void
 }
 
 function runtime(): EditorWindow {
   return window as unknown as EditorWindow
 }
 
-/** A stored save rewrites the managed PDF: the caches that show the Work or its file size read again. */
+/** A stored save rewrites the managed PDF: the caches that show the Work, its file size or its Passages' labels read again. */
 function workChanged(workId: string): void {
   const w = runtime()
   w.prksOfflineMarkEntityChanged?.('work', workId, { refill: true })
@@ -66,6 +67,7 @@ function workChanged(workId: string): void {
   w.prksMarkFoldersDomainChanged?.()
   w.prksMarkPeopleDomainChanged?.()
   w.prksMarkPersonGroupsDomainChanged?.()
+  w.prksPassageSourceChanged?.(workId)
 }
 
 const work = ref<{ id: string, title: string } | null>(null)

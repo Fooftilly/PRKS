@@ -3,7 +3,7 @@
 
 Builds two classic script bundles at the original parser-blocking head/body
 boundaries, preserving script source order and deferring neither classics nor
-existing modules. It never changes the committed frontend;
+existing modules. It never changes the source frontend;
 ``scripts.build_classic_distribution`` writes the packaged output from it.
 """
 from __future__ import annotations
@@ -17,7 +17,7 @@ HEAD_URL = "/__e2e_classic_head_bundle.js"
 BODY_URL = "/__e2e_classic_body_bundle.js"
 # Reviewed classic inventory for the source checkout. A new or removed
 # classic script must update this and the distribution gate together.
-EXPECTED_CLASSIC_COUNTS = {"head": 6, "body": 84}
+EXPECTED_CLASSIC_COUNTS = {"head": 6, "body": 85}
 CLASSIC_PREFIX = '<script src="'
 MODULE_PREFIX = '<script type="module" src="'
 SCRIPT_SUFFIX = '"></script>'

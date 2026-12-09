@@ -49,6 +49,7 @@
     const DELETION_KEYS = {
         folder: ['sync.op.deleteFolder', 'sync.op.deleteFolderUnnamed'],
         position: ['sync.op.deletePosition', 'sync.op.deletePositionUnnamed'],
+        passage: ['sync.op.deletePassage', 'sync.op.deletePassageUnnamed'],
         argument: ['sync.op.deleteArgument', 'sync.op.deleteArgumentUnnamed'],
         concept: ['sync.op.deleteConcept', 'sync.op.deleteConceptUnnamed'],
         playlist: ['sync.op.deletePlaylist', 'sync.op.deletePlaylistUnnamed'],
@@ -192,6 +193,11 @@
             return fieldValue(labels[field] || field, op.payload.value);
         }
         if (op.operation === 'DELETE_POSITION') return deletion(op, 'position');
+        if (op.operation === 'CREATE_PASSAGE') return t('sync.op.createPassage', { quote: bounded(op.payload.quote) });
+        if (op.operation === 'SET_PASSAGE_FIELDS') {
+            return fieldValue(t('sync.op.passageTitle'), op.payload.fields && op.payload.fields.title);
+        }
+        if (op.operation === 'DELETE_PASSAGE') return deletion(op, 'passage');
         if (op.operation === 'CREATE_ARGUMENT') {
             const params = {
                 name: bounded(op.payload.name),
@@ -299,6 +305,10 @@
         CREATE_POSITION: 'position-state',
         SET_POSITION_FIELD: 'position-state',
         DELETE_POSITION: 'position-state',
+        /* Keyed by the Work in the operation's local context, in `invalidate()`. */
+        CREATE_PASSAGE: 'work-passages',
+        SET_PASSAGE_FIELDS: 'work-passages',
+        DELETE_PASSAGE: 'work-passages',
         CREATE_ARGUMENT: 'argument-state',
         SET_ARGUMENT_FIELD: 'argument-state',
         SET_ARGUMENT_SOURCES: 'argument-state',
@@ -380,6 +390,11 @@
                 root.prksOfflineMarkPositionsChanged();
             }
             root.prksOfflineMarkEntityChanged('position-state', op.entity_id);
+            return;
+        }
+        if (op.entity_type === 'passage') {
+            const workId = op.local_context && op.local_context.work_id;
+            if (workId) root.prksOfflineMarkEntityChanged('work-passages', workId);
             return;
         }
         if (op.entity_type === 'argument') {
@@ -512,6 +527,18 @@
             PARENT_NOT_FOUND: 'sync.refusal.folder.parentNotFound',
             PARENT_CYCLE: 'sync.refusal.folder.parentCycle',
         }),
+        passage: Object.freeze({
+            SOURCE_CHANGED: 'sync.refusal.passage.sourceChanged',
+            SOURCE_NOT_FOUND: 'sync.refusal.passage.sourceNotFound',
+            SOURCE_UNAVAILABLE: 'sync.refusal.passage.sourceUnavailable',
+            SOURCE_UNREADABLE: 'sync.refusal.passage.sourceUnreadable',
+            CORRECTED_PASSAGE_NOT_FOUND: 'sync.refusal.passage.correctedNotFound',
+            ANNOTATION_NOT_FOUND: 'sync.refusal.passage.annotationNotFound',
+            TOO_MANY_PASSAGES: 'sync.refusal.passage.tooMany',
+            PAGE_OUT_OF_RANGE: 'sync.refusal.passage.pageOutOfRange',
+            REVISION_CONFLICT: 'sync.refusal.passage.titleChanged',
+            FUTURE_REVISION: 'sync.refusal.passage.titleChanged',
+        }),
         project: PROJECT_REFUSALS,
         'project-question': PROJECT_REFUSALS,
         'project-link': PROJECT_REFUSALS,
@@ -623,11 +650,11 @@
      * copies out what is worth keeping and discards the rest. Nothing here
      * is deleted on its own.
      */
-    async function renderRestored(section, host) {
+    async function renderRestored(section, host, current) {
         if (typeof root.prksSync.store.listRestored !== 'function') return;
         const restored = await root.prksSync.store.listRestored();
         // Read before a sign-out completed after it: shown to no one.
-        if (scopeRetired() || !restored.length) return;
+        if (scopeRetired() || !current() || !restored.length) return;
         const heading = document.createElement('p');
         heading.dataset.prksRole = 'restored-changes-heading';
         heading.textContent = root.prksI18n.t('sync.restored.heading', { count: restored.length });
@@ -686,6 +713,9 @@
         return { what: describe(op) + (named ? '' : ' ' + op.entity_id), why: conflictDetail(op).trim() };
     };
 
+    /* Renders overlap (a refresh while the panel opens): only the latest may fill the section. */
+    const renders = new WeakMap();
+
     root.prksRenderSyncDiagnostics = async host => {
         let section = host.parentElement.querySelector('[data-sync-diagnostics]');
         if (!section) {
@@ -693,12 +723,15 @@
             section.dataset.syncDiagnostics = '';
             host.after(section);
         }
+        const turn = (renders.get(section) || 0) + 1;
+        renders.set(section, turn);
+        const current = () => renders.get(section) === turn;
         section.replaceChildren();
         clearOnRetire();
         if (scopeRetired()) return;
         const operations = (await root.prksSync.store.listOperations())
             .filter(op => op.status !== 'acknowledged');
-        if (scopeRetired()) return;
+        if (scopeRetired() || !current()) return;
         for (const op of operations) {
             const row = document.createElement('p');
             const link = document.createElement('a');
@@ -720,6 +753,8 @@
                         ? '#/playlists/' + encodeURIComponent(op.entity_id)
                     : op.entity_type === 'tag'
                         ? '#/tags'
+                    : op.entity_type === 'passage'
+                        ? '#/works/' + encodeURIComponent((op.local_context && op.local_context.work_id) || '')
                     : '#/works/' + encodeURIComponent(op.entity_id);
             link.textContent = describe(op);
             row.append(link, document.createTextNode(
@@ -797,6 +832,6 @@
             }
             section.appendChild(row);
         }
-        await renderRestored(section, host);
+        await renderRestored(section, host, current);
     };
 })(typeof window === 'undefined' ? globalThis : window);

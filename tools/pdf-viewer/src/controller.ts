@@ -29,6 +29,7 @@ type ReadyApi = {
     selectAnnotation: (id: string) => void;
     deselectAnnotation: () => void;
     saveCopy: () => Promise<ArrayBuffer>;
+    readTextUnder: (pageIndex: number, rects: readonly number[][]) => Promise<string[]>;
     getDocumentId: () => string | null;
     isSelecting: () => boolean;
     openSearch: () => void;
@@ -298,6 +299,7 @@ export class ViewerController {
                 return () => this.annotationListeners.delete(callback);
             },
             saveCopy: () => need().saveCopy(),
+            readTextUnder: (pageIndex, rects) => need().readTextUnder(pageIndex, rects),
             getDocumentId: () => (this.api ? this.api.getDocumentId() : null),
             isSelecting: () => (this.api ? this.api.isSelecting() : false),
             openSearch: () => {

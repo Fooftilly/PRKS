@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "PRKS Vue 3 application source. Node/npm are maintainer build tools only. The Python runtime serves the committed bundle in frontend/vue/.",
+  "description": "PRKS Vue 3 application source. Node/npm are maintainer build tools only. scripts/build_frontend.py builds it into frontend/vue/, which the Python runtime serves.",
   "engines": {
     "node": ">=24.15.0 <25"
   },

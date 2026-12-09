@@ -102,6 +102,9 @@ jobs:
         with:
           node-version: ">=24.15.0 <25"
 
+      - name: Build the frontend
+        uses: ./.github/actions/frontend-build
+
       - name: Install the Vue toolchain and Stryker from the lockfile
         if: startsWith(matrix.target, 'ts-')
         run: npm ci --ignore-scripts --no-audit --no-fund --prefix frontend-app

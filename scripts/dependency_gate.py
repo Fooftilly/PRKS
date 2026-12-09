@@ -5,17 +5,19 @@ Modes:
   --runtime         Validate the Python environment needed to start PRKS.
   --unit-contract   Runtime + openapi-core + Hypothesis (unit suite; no Playwright).
   --test            Runtime + Playwright (and other requirements-dev pins).
-  --repo            Manifests, locks, vendor hashes, SW revision (offline; no npm install required).
+  --repo            Source consistency: manifests, locks, raw vendors, the Dockerfile,
+                    the inventory and the hand-written loaders. Needs no frontend build.
+  --artifacts       The built frontend: vendor versions and hashes, DEPENDENCY-MANIFEST,
+                    the service worker revision and the Vue bundle.
 
 Optional:
   --check-latest   Network freshness probe (never used by startup/tests/--repo).
-  --write-manifest Regenerate frontend/vendor/DEPENDENCY-MANIFEST.json and SW revision.
 
-Normal startup, tests, and --repo never contact external registries.
+Normal startup, tests, --repo and --artifacts never contact external registries.
 
-The repository consistency gate (vendor hashes, manifests, locks, the
-service-worker revision, the Dockerfile and the inventory) lives here, because
-it is tooling: it reads the whole repository and never runs in a served PRKS.
+The repository gates live here, because they are tooling: they read the
+whole repository and never run in a served PRKS. ``scripts/build_frontend.py``
+writes the built frontend and runs the artifact gate.
 The runtime checks are ``backend.runtime.dependency_check``, which
 ``prks_app.py`` runs at startup.
 """
@@ -55,8 +57,7 @@ from backend.runtime.dependency_check import (  # noqa: E402
 INVENTORY_PATH = REPO_ROOT / "dependency-inventory.json"
 VENDOR_ROOT = REPO_ROOT / "frontend" / "vendor"
 DEPENDENCY_MANIFEST_PATH = VENDOR_ROOT / "DEPENDENCY-MANIFEST.json"
-SW_PATH = REPO_ROOT / "frontend" / "sw.js"
-INDEX_HTML_PATH = REPO_ROOT / "frontend" / "index.html"
+SW_SOURCE = "frontend/sw.source.js"
 
 CDN_RUNTIME_MARKERS = (
     "fonts.googleapis.com",
@@ -898,36 +899,9 @@ def dependency_manifest_revision(manifest: Mapping[str, Any] | None = None, repo
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:12]
 
 
-def write_dependency_manifest(repo_root: Path | None = None) -> Path:
-    root = Path(repo_root) if repo_root is not None else REPO_ROOT
-    manifest = build_dependency_manifest(root)
-    path = root / "frontend" / "vendor" / "DEPENDENCY-MANIFEST.json"
-    path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
-    return path
-
-
 def read_sw_dependency_revision(sw_text: str) -> str | None:
     m = _SW_REV_RE.search(sw_text)
     return m.group(1) if m else None
-
-
-def apply_sw_dependency_revision(sw_text: str, revision: str) -> str:
-    if not _SW_REV_ANY_RE.search(sw_text):
-        raise ValueError("sw.js missing DEPENDENCY_REVISION constant")
-    return _SW_REV_ANY_RE.sub(
-        f"const DEPENDENCY_REVISION = '{revision}';",
-        sw_text,
-        count=1,
-    )
-
-
-def write_sw_dependency_revision(repo_root: Path | None = None) -> str:
-    root = Path(repo_root) if repo_root is not None else REPO_ROOT
-    revision = dependency_manifest_revision(repo_root=root)
-    path = root / "frontend" / "sw.js"
-    text = path.read_text(encoding="utf-8")
-    path.write_text(apply_sw_dependency_revision(text, revision), encoding="utf-8", newline="\n")
-    return revision
 
 
 def validate_dependency_manifest(repo_root: Path | None = None) -> GateResult:
@@ -957,11 +931,14 @@ def validate_dependency_manifest(repo_root: Path | None = None) -> GateResult:
 
 
 def validate_sw_revision(repo_root: Path | None = None) -> GateResult:
+    """The built service worker carries the revision of the built manifest."""
     root = Path(repo_root) if repo_root is not None else REPO_ROOT
     result = GateResult(ok=True)
     sw_path = root / "frontend" / "sw.js"
-    text = sw_path.read_text(encoding="utf-8")
-    have = read_sw_dependency_revision(text)
+    if not sw_path.is_file():
+        result.fail("sw_missing", "frontend/sw.js missing (not built)", str(sw_path))
+        return result
+    have = read_sw_dependency_revision(sw_path.read_text(encoding="utf-8"))
     want = dependency_manifest_revision(repo_root=root)
     if have is None:
         result.fail("sw_missing_revision", "sw.js missing DEPENDENCY_REVISION", str(sw_path))
@@ -969,6 +946,26 @@ def validate_sw_revision(repo_root: Path | None = None) -> GateResult:
         result.fail(
             "sw_revision_mismatch",
             f"sw.js DEPENDENCY_REVISION={have} expected {want}",
+            str(sw_path),
+        )
+    return result
+
+
+def validate_sw_source(repo_root: Path | None = None) -> GateResult:
+    """The hand-written worker leaves the revision to the build and keys its caches by it."""
+    from scripts.build_frontend import SW_REVISION_PLACEHOLDER
+
+    root = Path(repo_root) if repo_root is not None else REPO_ROOT
+    result = GateResult(ok=True)
+    sw_path = root / SW_SOURCE
+    if not sw_path.is_file():
+        result.fail("sw_source_missing", f"{SW_SOURCE} missing", str(sw_path))
+        return result
+    text = sw_path.read_text(encoding="utf-8")
+    if text.count(SW_REVISION_PLACEHOLDER) != 1 or len(_SW_REV_ANY_RE.findall(text)) != 1:
+        result.fail(
+            "sw_source_revision",
+            f"{SW_SOURCE} must declare DEPENDENCY_REVISION once, as {SW_REVISION_PLACEHOLDER!r}",
             str(sw_path),
         )
     if not re.search(
@@ -990,7 +987,7 @@ def validate_sw_revision(repo_root: Path | None = None) -> GateResult:
             str(sw_path),
         )
     if "RETIRE_PREFIXES" not in text:
-        result.fail("sw_missing_retire", "sw.js missing RETIRE_PREFIXES", str(sw_path))
+        result.fail("sw_missing_retire", f"{SW_SOURCE} missing RETIRE_PREFIXES", str(sw_path))
     return result
 
 
@@ -999,18 +996,26 @@ def validate_sw_revision(repo_root: Path | None = None) -> GateResult:
 # ---------------------------------------------------------------------------
 
 
-def iter_production_loader_files(repo_root: Path | None = None) -> Iterable[Path]:
+def iter_production_loader_files(repo_root: Path | None = None, *, built: bool = False) -> Iterable[Path]:
+    """The shell page, CSS, classic scripts and the service worker.
+
+    ``built`` adds the files the frontend build writes there; without it
+    only the hand-written files count.
+    """
+    from scripts.build_frontend import FRONTEND_APP_JS, SW_OUTPUT
+
     root = Path(repo_root) if repo_root is not None else REPO_ROOT
     frontend = root / "frontend"
+    generated = {root / rel for rel in FRONTEND_APP_JS}
     yield frontend / "index.html"
     for sub in ("css", "js"):
         base = frontend / sub
         if not base.is_dir():
             continue
-        for path in base.rglob("*"):
-            if path.suffix in (".js", ".css") and path.is_file():
+        for path in sorted(base.rglob("*")):
+            if path.suffix in (".js", ".css") and path.is_file() and (built or path not in generated):
                 yield path
-    sw = frontend / "sw.js"
+    sw = root / (SW_OUTPUT if built else SW_SOURCE)
     if sw.is_file():
         yield sw
 
@@ -1020,7 +1025,7 @@ def collect_vendor_refs(repo_root: Path | None = None) -> set[str]:
     root = Path(repo_root) if repo_root is not None else REPO_ROOT
     refs: set[str] = set()
     pattern = re.compile(r"""["'`](/vendor/[^"'`\s?#]+)""")
-    for path in iter_production_loader_files(root):
+    for path in iter_production_loader_files(root, built=True):
         text = path.read_text(encoding="utf-8", errors="replace")
         for m in pattern.finditer(text):
             refs.add(m.group(1).split("?")[0])
@@ -1107,10 +1112,10 @@ def validate_vendor_registration(repo_root: Path | None = None) -> GateResult:
     return result
 
 
-def validate_no_cdn_in_loaders(repo_root: Path | None = None) -> GateResult:
+def validate_no_cdn_in_loaders(repo_root: Path | None = None, *, built: bool = False) -> GateResult:
     root = Path(repo_root) if repo_root is not None else REPO_ROOT
     result = GateResult(ok=True)
-    for path in iter_production_loader_files(root):
+    for path in iter_production_loader_files(root, built=built):
         # Skip vendored third-party bundles themselves (may contain dead CDN template strings).
         try:
             path.relative_to(root / "frontend" / "vendor")
@@ -1562,31 +1567,15 @@ _VUE_CDN_MARKERS = (
 )
 
 
-def validate_vue_production(repo_root: Path | None = None) -> GateResult:
-    """Committed Vue bundle matches the frontend-app pins and the shell loads it."""
+def validate_vue_source(repo_root: Path | None = None) -> GateResult:
+    """The Vue toolchain pin, and the shell and service worker load the bundle."""
     root = Path(repo_root) if repo_root is not None else REPO_ROOT
     result = GateResult(ok=True)
     pkg_path = root / "frontend-app" / "package.json"
-    manifest_path = root / "frontend" / "vue" / "BUILD-MANIFEST.json"
-    js_path = root / "frontend" / "vue" / "prks-vue.js"
     if not pkg_path.is_file():
         result.fail("missing_vue_package", "frontend-app/package.json missing", str(pkg_path))
         return result
-    if not manifest_path.is_file():
-        result.fail("missing_vue_manifest", "frontend/vue/BUILD-MANIFEST.json missing", str(manifest_path))
-        return result
-    if not js_path.is_file():
-        result.fail("missing_vue_bundle", "frontend/vue/prks-vue.js missing", str(js_path))
-        return result
-
     pkg = load_json(pkg_path)
-    manifest = load_json(manifest_path)
-    if "builtAt" in manifest or "timestamp" in manifest:
-        result.fail(
-            "nondeterministic_vue_manifest",
-            "Vue BUILD-MANIFEST must not contain timestamps",
-            str(manifest_path),
-        )
     engines = str((pkg.get("engines") or {}).get("node") or "")
     if engines != VUE_NODE_ENGINES:
         result.fail(
@@ -1609,6 +1598,59 @@ def validate_vue_production(repo_root: Path | None = None) -> GateResult:
             str(lock_path),
         )
 
+    index = (root / "frontend" / "index.html").read_text(encoding="utf-8")
+    if 'id="prks-vue-root"' not in index:
+        result.fail("vue_mount_missing", "index.html is missing #prks-vue-root", str(root / "frontend" / "index.html"))
+    module_tag = re.search(
+        r'<script\b[^>]*\bsrc="/vue/prks-vue\.js"[^>]*>',
+        index,
+    )
+    if module_tag is None or 'type="module"' not in module_tag.group(0):
+        result.fail(
+            "vue_module_tag",
+            "index.html must load /vue/prks-vue.js as a module script",
+            str(root / "frontend" / "index.html"),
+        )
+
+    sw_path = root / SW_SOURCE
+    sw = sw_path.read_text(encoding="utf-8")
+    if "'/vue/prks-vue.js'" not in sw:
+        result.fail(
+            "vue_sw_precache",
+            f"{SW_SOURCE} STATIC_PRECACHE_PATHS must include /vue/prks-vue.js",
+            str(sw_path),
+        )
+    if "'/vue/'" not in sw:
+        result.fail(
+            "vue_sw_prefix",
+            f"{SW_SOURCE} STATIC_PATH_PREFIXES must include /vue/",
+            str(sw_path),
+        )
+    return result
+
+
+def validate_vue_production(repo_root: Path | None = None) -> GateResult:
+    """The built Vue bundle matches the frontend-app pins and is self-contained."""
+    root = Path(repo_root) if repo_root is not None else REPO_ROOT
+    result = GateResult(ok=True)
+    pkg_path = root / "frontend-app" / "package.json"
+    manifest_path = root / "frontend" / "vue" / "BUILD-MANIFEST.json"
+    js_path = root / "frontend" / "vue" / "prks-vue.js"
+    if not manifest_path.is_file():
+        result.fail("missing_vue_manifest", "frontend/vue/BUILD-MANIFEST.json missing", str(manifest_path))
+        return result
+    if not js_path.is_file():
+        result.fail("missing_vue_bundle", "frontend/vue/prks-vue.js missing", str(js_path))
+        return result
+
+    pkg = load_json(pkg_path)
+    manifest = load_json(manifest_path)
+    if "builtAt" in manifest or "timestamp" in manifest:
+        result.fail(
+            "nondeterministic_vue_manifest",
+            "Vue BUILD-MANIFEST must not contain timestamps",
+            str(manifest_path),
+        )
     deps = pkg.get("dependencies") or {}
     dev = pkg.get("devDependencies") or {}
     expected_pins = {
@@ -1695,57 +1737,37 @@ def validate_vue_production(repo_root: Path | None = None) -> GateResult:
             "frontend/vue/index.html must not be shipped; the legacy shell loads the bundle",
             str(root / "frontend" / "vue" / "index.html"),
         )
-
-    index = (root / "frontend" / "index.html").read_text(encoding="utf-8")
-    if 'id="prks-vue-root"' not in index:
-        result.fail("vue_mount_missing", "index.html is missing #prks-vue-root", str(root / "frontend" / "index.html"))
-    module_tag = re.search(
-        r'<script\b[^>]*\bsrc="/vue/prks-vue\.js"[^>]*>',
-        index,
-    )
-    if module_tag is None or 'type="module"' not in module_tag.group(0):
-        result.fail(
-            "vue_module_tag",
-            "index.html must load /vue/prks-vue.js as a module script",
-            str(root / "frontend" / "index.html"),
-        )
-
-    sw = (root / "frontend" / "sw.js").read_text(encoding="utf-8")
-    if "'/vue/prks-vue.js'" not in sw:
-        result.fail(
-            "vue_sw_precache",
-            "sw.js STATIC_PRECACHE_PATHS must include /vue/prks-vue.js",
-            str(root / "frontend" / "sw.js"),
-        )
-    if "'/vue/'" not in sw:
-        result.fail(
-            "vue_sw_prefix",
-            "sw.js STATIC_PATH_PREFIXES must include /vue/",
-            str(root / "frontend" / "sw.js"),
-        )
     return result
 
 
 def run_repo_gate(repo_root: Path | None = None) -> GateResult:
-    """Offline repository consistency. Does not require npm packages installed."""
+    """Source consistency, offline. Needs neither npm packages nor a frontend build."""
     root = Path(repo_root) if repo_root is not None else REPO_ROOT
     result = GateResult(ok=True)
     result.extend(validate_inventory(root))
     result.extend(validate_all_npm_islands(root))
-    result.extend(validate_cytoscape_vendor(root))
-    result.extend(validate_pdf_viewer_vendor(root))
-    result.extend(validate_frontend_vendor_island(root))
     result.extend(validate_inter_vendor(root))
     result.extend(validate_runtime_lock(root))
     result.extend(validate_csl_vendor(root))
-    result.extend(validate_dependency_manifest(root))
-    result.extend(validate_sw_revision(root))
-    result.extend(validate_vendor_registration(root))
+    result.extend(validate_sw_source(root))
     result.extend(validate_no_cdn_in_loaders(root))
-    result.extend(validate_vue_production(root))
+    result.extend(validate_vue_source(root))
     return result
 
 
+def run_artifact_gate(repo_root: Path | None = None) -> GateResult:
+    """The built frontend: vendor hashes, the manifest, the worker revision, the Vue bundle."""
+    root = Path(repo_root) if repo_root is not None else REPO_ROOT
+    result = GateResult(ok=True)
+    result.extend(validate_cytoscape_vendor(root))
+    result.extend(validate_pdf_viewer_vendor(root))
+    result.extend(validate_frontend_vendor_island(root))
+    result.extend(validate_dependency_manifest(root))
+    result.extend(validate_sw_revision(root))
+    result.extend(validate_vendor_registration(root))
+    result.extend(validate_no_cdn_in_loaders(root, built=True))
+    result.extend(validate_vue_production(root))
+    return result
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1761,17 +1783,17 @@ def build_parser() -> argparse.ArgumentParser:
     mode.add_argument(
         "--repo",
         action="store_true",
-        help="Repository consistency (offline; no npm install required)",
+        help="Source consistency (offline; needs no npm install or frontend build)",
+    )
+    mode.add_argument(
+        "--artifacts",
+        action="store_true",
+        help="The built frontend (run scripts/build_frontend.py first)",
     )
     mode.add_argument(
         "--check-latest",
         action="store_true",
         help="Optional network freshness probe (not for startup/tests/--repo)",
-    )
-    mode.add_argument(
-        "--write-manifest",
-        action="store_true",
-        help="Rewrite DEPENDENCY-MANIFEST.json and sw.js DEPENDENCY_REVISION",
     )
     parser.add_argument(
         "--root",
@@ -1827,13 +1849,6 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     root = args.root.resolve()
 
-    if args.write_manifest:
-        path = write_dependency_manifest(root)
-        rev = write_sw_dependency_revision(root)
-        print(f"Wrote {path}")
-        print(f"Updated sw.js DEPENDENCY_REVISION={rev}")
-        return 0
-
     if args.check_latest:
         return check_latest(root)
 
@@ -1843,6 +1858,8 @@ def main(argv: list[str] | None = None) -> int:
         result = run_unit_contract_gate(repo_root=root)
     elif args.test:
         result = run_test_gate(repo_root=root)
+    elif args.artifacts:
+        result = run_artifact_gate(repo_root=root)
     else:
         result = run_repo_gate(repo_root=root)
 

@@ -26,6 +26,7 @@ const SLOT_ATTRS = [
   'work-playlist-read',
   'work-panel-citation',
   'work-panel-projects',
+  'work-panel-passages',
 ] as const
 
 export interface WorkPanelReadRequest extends WorkPanelReadInput {
@@ -84,6 +85,7 @@ function slotMap(panel: HTMLElement): WorkPanelReadSlots {
     playlist: has('work-playlist-read'),
     citation: has('work-panel-citation'),
     projects: has('work-panel-projects'),
+    passages: has('work-panel-passages'),
   }
 }
 
@@ -99,6 +101,7 @@ export interface WorkPanelReadSlots {
   playlist: boolean
   citation: boolean
   projects: boolean
+  passages: boolean
 }
 
 function clearSlots(panel: HTMLElement): void {

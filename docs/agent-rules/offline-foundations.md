@@ -46,6 +46,7 @@ server, survive reload, and reconcile on acknowledgement):
 - Work notes: `SET_WORK_RESEARCH_NOTE`, `SET_WORK_PRIVATE_NOTE`
 - PDF annotations (already-available PDFs): `CREATE_PDF_ANNOTATION`,
   `SET_PDF_ANNOTATION`, `DELETE_PDF_ANNOTATION`
+- Passages: `CREATE_PASSAGE`, `SET_PASSAGE_FIELDS`, `DELETE_PASSAGE`
 
 `docs/local-first-rollout-status.md` is the running score and is authoritative
 when this file and it disagree. Anything not listed there still calls a
@@ -126,8 +127,27 @@ a check with a write.
   value. On the fallback path the read then answers `unavailable`; on the
   `preferCacheWhenOffline` path it goes on to the server. A 404 drops the
   cached copy of what the read asked for, unless that copy was read or
-  written after the request began. Each drop runs in one cache unit, so a
-  value written meanwhile stays, and it fences reads begun before it. A
+  written after the 404 arrived. A read that began earlier is not newer,
+  even with a later start mark: it can reach the server first. Each drop
+  runs in one cache unit and fences reads begun before it. A write that
+  lands meanwhile makes the unit conflict; the drop then decides again on
+  what the cache holds, so an older answer goes and a newer value stays.
+  A newer copy the drop keeps gets a fence in the same cache unit, so no
+  tab later writes an answer to a read begun before the 404 arrived.
+  The 404 blocks the key in that tab at once: no peek or fallback serves it
+  until the drop commits or keeps a newer copy, and no cache read begun
+  before the 404 serves what it read. A later 404 or a later cleanup of
+  the key takes it over; a cleanup that lost the key adds and lifts no
+  block. Until the drop commits, the
+  tab writes no server answer or patch to the
+  key unless its read began after the 404 arrived. A drop that never
+  commits keeps the key unservable in that tab until such a read replaces
+  it; a drop that fails after such a read leaves the key servable. An ACK
+  whose patch builds on a copy read before the 404 drops that copy in its
+  own unit instead, so the operation can retire. That server answer fences its key in the cache up to its own start,
+  so no tab later writes an answer to a read begun before it. Neither the
+  404 nor a read waits on a stalled drop: past a short deadline the drop
+  goes on behind it, and a 404's key stays unservable in that tab. A
   reader MUST NOT re-check the shape of a cached answer to delete it; it
   passes `validate` instead. Readers of one key MUST accept every shape the
   key holds (for example a merged Person's redirect), or the strictest

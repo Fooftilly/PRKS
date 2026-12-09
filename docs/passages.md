@@ -140,20 +140,80 @@ to Passages.
 | The Asset or its Work is deleted | Deleted |
 
 A confirmation for a permanent delete of a Work MUST state how many
-Passages the delete removes. `GET /api/works/{work_id}/passages` gives them.
-When the delete removes no Passage, the confirmation says nothing about
-Passages. When the list cannot be read, the confirmation says that any
-Passages on the Work's files go too.
+Passages the delete removes. `GET /api/works/{work_id}/passage-ids` gives
+their ids without their text; captures that wait are added and deletions
+that wait are taken away. A waiting deletion is sent before the Work
+deletion, so it removes that Passage by itself. When
+the delete removes no Passage, the confirmation says nothing about
+Passages. When only a cached list or no list can be read, the confirmation
+says that any Passages on the Work's files go too.
 
 ## API
 
 | Route | Use |
 | --- | --- |
-| `GET /api/works/{work_id}/passages` | The Passages on the Work's files, by file and first page |
+| `GET /api/works/{work_id}/passages` | The Passages on the Work's files, by file, first page, `created_at` second and id |
+| `GET /api/works/{work_id}/passage-ids` | The ids of the Passages on the Work's files, for the delete confirmation |
 | `POST /api/passages` | Capture (keyed) |
 | `GET /api/passages/{id}` | Read |
 | `PATCH /api/passages/{id}` | Edit `title` |
 | `DELETE /api/passages/{id}` | Delete |
+
+## Reader and Work panel
+
+The selection menu of the PDF reader has **Save as Passage**. It saves the
+selected text as the quote, with `capture_method` `pdf_text`. The geometry is
+the rectangles of the selection on each page, in the space that annotations
+use. `prefix` and `suffix` stay empty. The reader reads
+`GET /api/assets/{asset_id}/pages` when it opens the file, and each capture
+names that `document_version`. The answer also carries `content_url`, which
+serves the bytes that hold that document. The reader MUST use the answer only
+when it shows those bytes. A capture made on a file that PRKS never read, or
+on bytes that the answer does not describe, is refused with a message.
+
+The comment popup of a highlight or another text markup has **Save as
+Passage** too. The quote is the text of the page under the rectangles of the
+annotation (`readTextUnder` of the viewer), the geometry is those rectangles,
+and `annotation_id` names the annotation. The popup stays open. An annotation
+that PRKS has not sent yet is sent before the capture. A shape, ink or a note
+marks no text, so its popup has no Save as Passage. A highlight that PRKS
+could not save on the device is refused with a message: no row names it.
+A refusal that comes after the tab was parked or left opens no alert.
+
+The Work panel lists the Work's Passages under **Passages**: the title, the
+quote, the captured page label with the PDF position, and whether the text is
+a transcription, the file was replaced, or the capture waits for the server.
+A row names the page by the label it had at capture. When the page shows
+another label now, the row adds **Now page** with that label. An end of a
+range with no label now shows its PDF position. The list reads
+again after a page-label save and after the reader loads other bytes of the
+file.
+
+Each Passage has **Go to page**, **Title** and **Delete**. Go to page shows
+`page_index_start` in the pane that owns the Work. A Passage has no Go to
+page when its file was replaced or when the reader shows another file of the
+Work. Go to page moves only when the reader shows the document of the
+Passage: the answer of `GET /api/assets/{asset_id}/pages` for the bytes shown
+names the Passage's `source_sha256`, or the `base_document_version` of a
+capture that waits. Delete asks first.
+
+The capture, the title and the deletion are the three sync operations, so
+they work without a connection and stay after a reload.
+
+**Capture again** on a Passage of the file that the reader shows starts a
+correction, also when that file was replaced: the new capture is made on the
+document that the reader shows now. The reader holds the Passage's id
+(`prksSetPdfPassageCorrection`), and the next capture on that file carries it
+as `corrects_passage_id`. The earlier Passage stays. Its row says that a later
+capture corrects it, and the new row says that it corrects an earlier
+capture. Cancel, a reader that loads another file, or the deletion of the
+Passage ends the correction without a capture.
+
+A capture that the server refuses stays in the queue with its text. The
+Passages card shows it above the list with the reason, **Copy text** and
+**Discard**. Discard asks first and removes the operation from this device.
+PRKS does not send a refused capture again: the user selects the text again,
+so the new capture names the document that the reader shows.
 
 ## Sync operations
 
@@ -173,7 +233,9 @@ recorded, and its `op_id` stays free.
 `CREATE_PASSAGE` applies the checks of `POST /api/passages`. The server
 derives the Work, the source hash and the page labels when it records the
 capture. A capture made without a connection takes the labels the pages show
-at that time, not the labels the device showed. The answers:
+at that time, not the labels the device showed. Until the answer, the device
+shows its own labels. When those two labels take more than 1,024 JSON bytes,
+it shows PDF page numbers. The answers:
 
 | Case | Answer |
 | --- | --- |
@@ -196,7 +258,8 @@ at that time, not the labels the device showed. The answers:
 `DELETE_PASSAGE` answers `ACKNOWLEDGED`. `changed` is `false` when the
 Passage is not there.
 
-No client queues these operations yet.
+The client queue, the pending overlay and the ACK rules are in
+`docs/local-first-sync.md` ("Passages"). No page captures a Passage yet.
 
 ## Backup and restore
 

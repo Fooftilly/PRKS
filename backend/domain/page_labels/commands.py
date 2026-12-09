@@ -129,6 +129,8 @@ class AssetPages:
     ranges: rules.Ranges
     #: What :func:`pages_version` answers while the document and its mapping are these.
     version: tuple[str, str, int]
+    #: The working bytes the same read saw on the Asset.
+    content_sha256: str
 
     def label(self, page: int) -> str:
         return rules.label(self.ranges, page) if 0 <= page < self.page_count else ""
@@ -173,7 +175,8 @@ def of_asset(db: Database, ctx: RequestContext, storage: StorageBackend, asset_i
         answer = _answer(asset, labels, native)
         if answer["page_count"] is None:
             return None
-        return AssetPages(answer["page_count"], rules.parse(answer["ranges"]), _version(asset, labels))
+        return AssetPages(answer["page_count"], rules.parse(answer["ranges"]), _version(asset, labels),
+                          asset.content_sha256)
     raise AssertionError("unreachable")  # pragma: no cover
 
 

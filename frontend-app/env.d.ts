@@ -403,10 +403,33 @@ interface PrksClassicGlobals {
   __prksFolderLibraryBrandHomeReset?: boolean
   prksSync?: {
     subscribe?: (listener: (event?: unknown) => void) => () => void
-    store?: { listOperations?: () => Promise<unknown> }
+    store?: {
+      listOperations?: () => Promise<unknown>
+      resolveConflict?: (opId: string, apply: boolean) => Promise<unknown>
+    }
     /** Tells sync the queue changed. */
     changed?: () => void
   }
+  prksReadWorkPassages?: (
+    workId: string,
+    options?: { requestPolicy?: { dedupe?: boolean } },
+  ) => Promise<{ value?: unknown } | null | undefined>
+  prksEffectiveWorkPassages?: (rows: unknown, operations: readonly unknown[], workId: string) => unknown
+  prksSavePassageTitleDurably?: (
+    passageId: string,
+    title: string,
+    observed: { value: string; revision: number },
+    workId: string,
+  ) => Promise<unknown>
+  prksDeletePassageDurably?: (passageId: string, context: { work_id: string; label: string }) => Promise<unknown>
+  prksWatchPassageSources?: (listener: (workId: string) => void) => () => void
+  prksPassageSourceChanged?: (workId: string, assetId?: string) => void
+  prksShowWorkPdfPage?: (
+    tabId: string, generation: number, workId: string, assetId: string, pageIndex: number,
+    source: { source_sha256?: string | null; base_document_version?: string },
+  ) => boolean
+  prksSetPdfPassageCorrection?: (tabId: string, generation: number, workId: string, assetId: string, passageId: string) => boolean
+  prksPdfPassageCorrection?: (tabId: string, generation: number, workId: string) => string
   /** Published by `project-state.js`: Research Project overlays over the durable queue. */
   PRKS_PROJECT_INDEX_KIND?: string
   PRKS_PROJECT_INDEX_ID?: string
@@ -610,6 +633,7 @@ interface PrksClassicGlobals {
   copyPdfAnnotationWikiLink?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, annId: string) => Promise<boolean> | boolean
   createFolder?: (title: string, description: string, parentId: string | null) => Promise<string>
   createPlaylist?: (title: string, description: string) => Promise<string | null>
+  savePdfAnnotationAsPassage?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, captured: import('./src/features/work/pdf-adapter').WorkPdfAnnotationPopupCapture) => Promise<boolean>
   deletePdfAnnotationFromEditor?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, captured: import('./src/features/work/pdf-adapter').WorkPdfAnnotationPopupCapture) => void
   deletePdfAnnotationFromList?: (
     ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner,

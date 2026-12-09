@@ -1597,6 +1597,8 @@ async function prksPersonRecordFor(personId) {
             cached = result && result.value;
         } catch (_e) { cached = null; }
     }
+    /* A merged-away Person's key holds a redirect to the Person kept, not this record. */
+    if (cached && prksMergedPersonTarget(personId, cached)) return null;
     if (!cached) return await prksPendingCreatedPerson(personId);
     return await prksEffectivePersonRecord(cached);
 }

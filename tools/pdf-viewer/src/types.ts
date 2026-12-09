@@ -2,6 +2,10 @@ export type ViewerMode = 'work' | 'preview';
 export type InteractionMode = 'pointer' | 'pan';
 export type MarkupTool = 'highlight' | 'underline';
 
+import type { CaptureStart, PrksPassageSelection } from './passage-selection';
+
+export type { PrksPassageSelection };
+
 export type ViewerSrc = string | Blob | ArrayBuffer;
 
 export interface PrksPdfViewerOptions {
@@ -31,6 +35,11 @@ export interface PrksPdfViewerOptions {
     }) => void;
     onAnnotationCommentDismiss?: (info: { annotationId: string }) => void;
     onAnnotationDeleteRequest?: (info: { annotationId: string; pageIndex: number }) => void;
+    /** The reader activated Save as Passage. The host owns the save. */
+    onPassageCaptureRequest?: CaptureStart;
+    /** The name of that control, in the interface language. Without it the control is absent. */
+    passageCaptureLabel?: string;
+    passageCaptureBusyLabel?: string;
     /** Toolbar control. Does not own the drawer session. */
     onAnnotationDrawerToggle?: () => void;
     /** Toolbar control. The host owns the page numbering editor. */
@@ -99,6 +108,12 @@ export interface PrksPdfViewerHandle {
     deselectAnnotation(): void;
     onAnnotationEvent(callback: (event: PrksAnnotationEvent) => void): () => void;
     saveCopy(): Promise<ArrayBuffer>;
+    /**
+     * The text of one page under the rectangles, one part for each run of
+     * consecutive characters. Each rectangle is two corners in the space
+     * annotations use. Empty when the page has no text there.
+     */
+    readTextUnder(pageIndex: number, rects: readonly number[][]): Promise<string[]>;
     getDocumentId(): string | null;
     isSelecting(): boolean;
     /**

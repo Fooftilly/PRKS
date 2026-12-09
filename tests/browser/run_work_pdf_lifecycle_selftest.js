@@ -60,6 +60,7 @@ global.document = {
     visibilityState: 'visible',
     getElementById: function () { return null; },
 };
+global.prksI18n = { t: function (key) { return key; } };
 global.prksPdfCacheInstallOutcome = function () { return null; };
 global.prksPostPdfCacheInstall = function () {};
 global.__prksPdfCacheInstallOutcome = global.prksPdfCacheInstallOutcome;
@@ -181,10 +182,15 @@ function sliceBetween(source, startMarker, endMarker) {
     return source.slice(start, end);
 }
 
-const initPdfViewerForWork = loadScript(
-    pdfSource + '\nmodule.exports = { initPdfViewerForWork: initPdfViewerForWork };\n',
+const worksPdf = loadScript(
+    pdfSource + '\nmodule.exports = { initPdfViewerForWork: initPdfViewerForWork, ' +
+        'prksReadPdfPassageSource: prksReadPdfPassageSource, ' +
+        'prksPdfPassageCaptureRequest: prksPdfPassageCaptureRequest };\n',
     'works-pdf.cjs'
-).initPdfViewerForWork;
+);
+const initPdfViewerForWork = worksPdf.initPdfViewerForWork;
+const prksReadPdfPassageSource = worksPdf.prksReadPdfPassageSource;
+const prksPdfPassageCaptureRequest = worksPdf.prksPdfPassageCaptureRequest;
 
 function loadRouteFlush(app) {
     const body = sliceBetween(
@@ -873,9 +879,406 @@ async function scenarioWarmPendingLeave() {
     assert('denied warm leave keeps the pdf', leaving.ctx.getResource('pdf') === pendingRuntime && leaving.ctx.suspended === true);
 }
 
+async function scenarioPassagePageNeedsTheDocumentOfThePassage() {
+    resetWorld();
+    const pane = openTab('passage');
+    initPdfViewerForWork(pane.ctx, { id: 'work-passage', file_path: '/api/assets/AS-passage/content' });
+    flushLiveTimers();
+    await settle();
+    const runtime = pane.ctx.getResource('pdf');
+    const went = [];
+    runtime.viewer.goToPage = function (page) { went.push(page); };
+    const show = function (source) {
+        return window.prksShowWorkPdfPage('passage', pane.ctx.generation, 'work-passage', 'AS-passage', 3, source);
+    };
+    runtime.passageSource = null;
+    assertEq('no page while the document of the viewer is unknown', show({ source_sha256: 'hash-b' }), false);
+    runtime.passageSource = { asset_id: 'AS-passage', document_version: 'doc-b', source_sha256: 'hash-b' };
+    assertEq('no page for a Passage of the replaced document', show({ source_sha256: 'hash-a' }), false);
+    assertEq('no page for a waiting capture of the replaced document', show({ base_document_version: 'doc-a' }), false);
+    assertEq('no page for a Passage that names no document', show({}), false);
+    assertEq('no page without a source', show(undefined), false);
+    assertEq('nothing moved', went.length, 0);
+    assertEq('a Passage of the document shown goes to its page', show({ source_sha256: 'hash-b' }), true);
+    assertEq('a waiting capture of the document shown goes to its page', show({ base_document_version: 'doc-b' }), true);
+    assertEq('pages shown', went.join(','), '4,4');
+    runtime.passageSource = { asset_id: 'AS-other', document_version: 'doc-b', source_sha256: 'hash-b' };
+    assertEq('no page when the source read is of another file', show({ source_sha256: 'hash-b' }), false);
+}
+
+async function scenarioGoToPageReadsAMissingDocumentAgain() {
+    const previous = window.prksReadAssetPages;
+    let reads = 0;
+    let fail = true;
+    window.prksReadAssetPages = function (id) {
+        reads += 1;
+        if (fail) return Promise.reject(new Error('offline'));
+        return Promise.resolve({ value: { asset_id: id, document_version: 'doc-b', source_sha256: 'hash-b',
+            content_url: '/api/assets/' + id + '/content' } });
+    };
+    resetWorld();
+    const pane = openTab('passage');
+    initPdfViewerForWork(pane.ctx, { id: 'work-passage', file_path: '/api/assets/AS-passage/content' });
+    flushLiveTimers();
+    await settle();
+    const runtime = pane.ctx.getResource('pdf');
+    const went = [];
+    runtime.viewer.goToPage = function (page) { went.push(page); };
+    const show = function () {
+        return window.prksShowWorkPdfPage('passage', pane.ctx.generation, 'work-passage', 'AS-passage', 3, { source_sha256: 'hash-b' });
+    };
+    assertEq('the first read of the document failed', JSON.stringify([reads, runtime.passageSource]), '[1,null]');
+    fail = false;
+    assertEq('no page while the document is unknown', show(), false);
+    assertEq('a second click while that read runs starts no other one', show(), false);
+    await settle();
+    assertEq('Go to page read the document again', reads, 2);
+    assertEq('the next Go to page shows the page', show(), true);
+    assertEq('page shown', went.join(','), '4');
+    window.prksReadAssetPages = previous;
+}
+
+async function scenarioARefusedCaptureOfALeftPaneAlertsNobody() {
+    const saved = {
+        create: window.prksCreatePassageDurably, from: window.prksPassageCaptureFromSelection,
+        key: window.prksPassageRefusalKey, alert: global.prksAlertDialog,
+    };
+    const alerts = [];
+    let refuse = null;
+    window.prksPassageCaptureFromSelection = function () { return { passage_id: 'PS-left' }; };
+    window.prksPassageRefusalKey = function (err, fallback) { return fallback; };
+    window.prksCreatePassageDurably = function () { return new Promise(function (_, reject) { refuse = reject; }); };
+    global.prksAlertDialog = function (options) { alerts.push(options.message); return Promise.resolve(); };
+    let current = true;
+    const ctx = { isCurrent: function () { return current; } };
+    const runtime = { mode: 'work', passageSource: { asset_id: 'AS-left' }, pageLabels: null };
+    const answer = prksPdfPassageCaptureRequest(ctx, { id: 'work-left' }, runtime, 1)()({ text: 'words' });
+    current = false;
+    refuse(new Error('write_failed'));
+    assertEq('the refused capture answers false', await answer, false);
+    assertEq('no alert over the route that replaced it', alerts.length, 0);
+    current = true;
+    const shown = prksPdfPassageCaptureRequest(ctx, { id: 'work-left' }, runtime, 1)()({ text: 'words' });
+    refuse(new Error('write_failed'));
+    await shown;
+    assertEq('the pane that still shows the Work hears the refusal', alerts.join(), 'passages.capture.refused');
+    window.prksCreatePassageDurably = saved.create;
+    window.prksPassageCaptureFromSelection = saved.from;
+    window.prksPassageRefusalKey = saved.key;
+    global.prksAlertDialog = saved.alert;
+}
+
+async function scenarioOnlyTheLatestDocumentReadDecides() {
+    const answers = {};
+    const previous = window.prksReadAssetPages;
+    window.prksReadAssetPages = function (id) {
+        return new Promise(function (resolve) { answers[id] = resolve; });
+    };
+    const viewer = {};
+    const runtime = { viewer: viewer, viewerFilePath: '/api/assets/AS-a/content' };
+    const pages = function (id) { return { value: { asset_id: id, content_url: '/api/assets/' + id + '/content' } }; };
+    // Two exports rebind the same viewer to new keys; their reads answer in reverse order.
+    runtime.viewerStoredExport = { viewer: viewer, path: '/api/assets/AS-b/content' };
+    prksReadPdfPassageSource('/api/assets/AS-b/content', runtime);
+    runtime.viewerStoredExport = { viewer: viewer, path: '/api/assets/AS-c/content' };
+    prksReadPdfPassageSource('/api/assets/AS-c/content', runtime);
+    answers['AS-c'](pages('AS-c'));
+    await settle();
+    assertEq('the latest read gives the document', runtime.passageSource && runtime.passageSource.asset_id, 'AS-c');
+    answers['AS-b'](pages('AS-b'));
+    await settle();
+    assertEq('an earlier read answering later changes nothing',
+        runtime.passageSource && runtime.passageSource.asset_id, 'AS-c');
+    window.prksReadAssetPages = previous;
+}
+
+// A promise that never settles lets node exit 0 before the summary: race it.
+// The real timer: this file stubs the global one.
+function answered(promise) {
+    return Promise.race([promise, new Promise(function (resolve) { require('timers').setTimeout(resolve, 3000, 'stalled'); })]);
+}
+
+function annotationQuoteHarness(options) {
+    const opts = options || {};
+    const saved = {
+        create: window.prksCreatePassageDurably, from: window.prksPassageCaptureFromSelection,
+        rects: window.prksPassageRectsOfAnnotation, quotable: window.prksPassageQuotableAnnotation,
+        key: window.prksPassageRefusalKey, alert: global.prksAlertDialog,
+    };
+    const created = [];
+    const alerts = [];
+    const reads = [];
+    const read = function (text) { reads.splice(0).forEach(function (resolve) { resolve(text); }); };
+    let annotations = [{ id: 'ann-q', pageIndex: 0, raw: {} }];
+    window.prksPassageRectsOfAnnotation = function () { return [{ x: 1, y: 1, width: 2, height: 2 }]; };
+    window.prksPassageQuotableAnnotation = function () { return opts.quotable !== false; };
+    window.prksPassageCaptureFromSelection = function (_work, _source, selection) {
+        return selection.text.length ? { passage_id: 'PS-' + (created.length + 1), asset_id: 'AS-q' } : null;
+    };
+    window.prksPassageRefusalKey = function (err, fallback) { return fallback; };
+    window.prksCreatePassageDurably = opts.create || function (capture) {
+        created.push(capture.passage_id);
+        return Promise.resolve();
+    };
+    global.prksAlertDialog = function (o) { alerts.push(o.message); return Promise.resolve(); };
+    const viewer = {
+        getAnnotations: function () { return annotations; },
+        readTextUnder: function () { return new Promise(function (resolve) { reads.push(resolve); }); },
+    };
+    const pdf = {
+        mode: 'work', workId: 'work-q', viewer: viewer, passageSource: { asset_id: 'AS-q' }, pageLabels: null,
+        captureAnnotationPopupTicket: function (captured) { return captured; },
+        annotationUnsaved: function () { return opts.unsaved === true; },
+    };
+    const owner = {
+        destroyed: false, suspended: false,
+        isCurrent: function () { return true; }, getResource: function () { return pdf; },
+    };
+    return {
+        created: created, alerts: alerts, read: read, pdf: pdf, owner: owner,
+        ticket: { generation: 1, annId: 'ann-q', epoch: 1 },
+        removeAnnotation: function () { annotations = []; },
+        restore: function () {
+            window.prksCreatePassageDurably = saved.create;
+            window.prksPassageCaptureFromSelection = saved.from;
+            window.prksPassageRectsOfAnnotation = saved.rects;
+            window.prksPassageQuotableAnnotation = saved.quotable;
+            window.prksPassageRefusalKey = saved.key;
+            global.prksAlertDialog = saved.alert;
+        },
+    };
+}
+
+async function scenarioARepeatedAnnotationQuoteSavesOnePassage() {
+    const h = annotationQuoteHarness();
+    const first = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
+    const second = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
+    h.read(['words']);
+    assertEq('the first activation saves the Passage', await answered(first), true);
+    assertEq('an activation while it runs is refused', await answered(second), false);
+    assertEq('one Passage is queued', h.created.join(), 'PS-1');
+    const again = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
+    h.read(['words']);
+    assertEq('a later activation saves again', await answered(again), true);
+    h.restore();
+}
+
+async function scenarioOnlyTextMarkupIsQuoted() {
+    const h = annotationQuoteHarness({ quotable: false });
+    assertEq('a shape is not quoted', await answered(window.savePdfAnnotationAsPassage(h.owner, h.ticket)), false);
+    assertEq('no Passage for a shape', h.created.length, 0);
+    h.restore();
+}
+
+async function scenarioAHighlightThatFailedToSaveIsNotQuoted() {
+    const rolledBack = annotationQuoteHarness();
+    let failWrite = null;
+    rolledBack.pdf._annotationDurableWriteChain = new Promise(function (resolve) { failWrite = resolve; });
+    const answer = window.savePdfAnnotationAsPassage(rolledBack.owner, rolledBack.ticket);
+    rolledBack.read(['words']);
+    await settle();
+    // The failed create rolls the highlight off the page, then the chain settles.
+    rolledBack.removeAnnotation();
+    failWrite();
+    assertEq('a rolled-back highlight is not quoted', await answered(answer), false);
+    assertEq('no Passage names it', rolledBack.created.length, 0);
+    assertEq('the reader hears why', rolledBack.alerts.join(), 'passages.capture.annotationUnsaved');
+    rolledBack.restore();
+
+    const unsaved = annotationQuoteHarness({ unsaved: true });
+    const kept = window.savePdfAnnotationAsPassage(unsaved.owner, unsaved.ticket);
+    unsaved.read(['words']);
+    assertEq('a highlight left unsaved on the page is not quoted', await answered(kept), false);
+    assertEq('no Passage names the unsaved highlight', unsaved.created.length, 0);
+    assertEq('the reader hears why it was not saved', unsaved.alerts.join(), 'passages.capture.annotationUnsaved');
+    unsaved.restore();
+}
+
+async function scenarioACorrectionBelongsToTheCaptureThatStartedIt() {
+    // A correction chosen while an ordinary capture reads its text stays for the next capture.
+    const captures = [];
+    const late = annotationQuoteHarness({
+        create: function (capture) { captures.push(capture); return Promise.resolve(); },
+    });
+    const ordinary = window.savePdfAnnotationAsPassage(late.owner, late.ticket);
+    const chosen = { passageId: 'PS-old', assetId: 'AS-q' };
+    late.pdf.passageCorrection = chosen;
+    late.read(['words']);
+    assertEq('the ordinary capture is saved', await answered(ordinary), true);
+    assertEq('it corrects nothing', captures[0] && captures[0].corrects_passage_id, undefined);
+    assertEq('the later correction stays', late.pdf.passageCorrection, chosen);
+    late.restore();
+
+    // A correction changed while its capture reads the text is not the one the capture started with.
+    const moved = annotationQuoteHarness({
+        create: function (capture) { captures.push(capture); return Promise.resolve(); },
+    });
+    moved.pdf.passageCorrection = { passageId: 'PS-a', assetId: 'AS-q' };
+    const started = window.savePdfAnnotationAsPassage(moved.owner, moved.ticket);
+    const other = { passageId: 'PS-b', assetId: 'AS-q' };
+    moved.pdf.passageCorrection = other;
+    moved.read(['words']);
+    await answered(started);
+    assertEq('a capture whose correction changed corrects nothing', captures[1] && captures[1].corrects_passage_id, undefined);
+    assertEq('the new correction stays', moved.pdf.passageCorrection, other);
+    moved.restore();
+}
+
+async function scenarioASelectionKeepsTheCorrectionHeldWhenItStarted() {
+    const captures = [];
+    const h = annotationQuoteHarness({
+        create: function (capture) { captures.push(capture); return Promise.resolve(); },
+    });
+    const request = prksPdfPassageCaptureRequest(h.owner, { id: 'work-q' }, h.pdf, 1);
+    const deliver = request();
+    const chosen = { passageId: 'PS-old', assetId: 'AS-q' };
+    h.pdf.passageCorrection = chosen;
+    assertEq('the selection read after the choice is saved', await answered(deliver({ text: 'words' })), true);
+    assertEq('a selection started before the choice corrects nothing', captures[0].corrects_passage_id, undefined);
+    assertEq('the chosen correction stays for the next capture', h.pdf.passageCorrection, chosen);
+    const next = request();
+    assertEq('the next selection is saved', await answered(next({ text: 'words' })), true);
+    assertEq('the next selection corrects the chosen Passage', captures[1].corrects_passage_id, 'PS-old');
+    h.restore();
+}
+
+async function scenarioAnOlderRefusedCaptureDoesNotTakeBackALaterCorrection() {
+    const savedSync = window.prksSync;
+    const savedTabs = global.prksGetTabContext;
+    window.prksSync = { changed: function () {} };
+    const writes = [];
+    const h = annotationQuoteHarness({
+        create: function (capture) {
+            return new Promise(function (resolve, reject) { writes.push({ capture: capture, resolve: resolve, reject: reject }); });
+        },
+    });
+    h.pdf.viewerFilePath = '/api/assets/AS-q/content';
+    global.prksGetTabContext = function () { return h.owner; };
+    const choose = function (passageId) {
+        return window.prksSetPdfPassageCorrection('tab-q', 1, 'work-q', 'AS-q', passageId);
+    };
+    assertEq('the reader takes the first correction', choose('PS-a'), true);
+    const older = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
+    h.read(['words']);
+    await settle();
+    choose('PS-b');
+    const newer = prksPdfPassageCaptureRequest(h.owner, { id: 'work-q' }, h.pdf, 1)()({ text: 'words' });
+    writes[0].reject({ prksLocalStoreCode: 'write_failed' });
+    writes[1].resolve();
+    await answered(older);
+    await answered(newer);
+    assertEq('the older capture named the first correction', writes[0].capture.corrects_passage_id, 'PS-a');
+    assertEq('the newer capture named the second correction', writes[1].capture.corrects_passage_id, 'PS-b');
+    assertEq('an older refusal does not take back a correction after a later one was used', h.pdf.passageCorrection, null);
+
+    choose('PS-c');
+    const cancelled = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
+    h.read(['words']);
+    await settle();
+    choose('');
+    writes[2].reject({ prksLocalStoreCode: 'write_failed' });
+    await answered(cancelled);
+    assertEq('a refusal after the reader ended the correction does not take it back', h.pdf.passageCorrection, null);
+    h.restore();
+    global.prksGetTabContext = savedTabs;
+    window.prksSync = savedSync;
+}
+
+async function scenarioALocallyRefusedCorrectionStaysForTheRetry() {
+    const savedSync = window.prksSync;
+    let published = 0;
+    window.prksSync = { changed: function () { published += 1; } };
+    const captures = [];
+    let refuseNext = { prksLocalStoreCode: 'invalid_envelope' };
+    const h = annotationQuoteHarness({
+        create: function (capture) {
+            captures.push(capture);
+            const err = refuseNext;
+            refuseNext = null;
+            return err ? Promise.reject(err) : Promise.resolve();
+        },
+    });
+    const chosen = { passageId: 'PS-old', assetId: 'AS-q' };
+    h.pdf.passageCorrection = chosen;
+    const refused = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
+    h.read(['words']);
+    assertEq('the refused capture answers false', await answered(refused), false);
+    assertEq('the refused capture named the correction', captures[0].corrects_passage_id, 'PS-old');
+    assertEq('the reader still holds the correction', h.pdf.passageCorrection, chosen);
+    assertEq('the panel hears the correction state', published, 1);
+    const retry = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
+    h.read(['words']);
+    assertEq('the retry is saved', await answered(retry), true);
+    assertEq('the retry corrects the chosen Passage', captures[1].corrects_passage_id, 'PS-old');
+    assertEq('a saved correction is used up', h.pdf.passageCorrection, null);
+    h.restore();
+
+    const gone = annotationQuoteHarness({
+        create: function () { return Promise.reject({ prksLocalStoreCode: 'entity_deleted' }); },
+    });
+    gone.pdf.passageCorrection = { passageId: 'PS-gone', assetId: 'AS-q' };
+    const answer = window.savePdfAnnotationAsPassage(gone.owner, gone.ticket);
+    gone.read(['words']);
+    await answered(answer);
+    assertEq('a correction of a Passage being deleted is not kept', gone.pdf.passageCorrection, null);
+    assertEq('the panel hears that too', published, 2);
+    gone.restore();
+    window.prksSync = savedSync;
+}
+
+async function scenarioAParkedPaneFinishesItsQuoteWithoutAlerts() {
+    const h = annotationQuoteHarness();
+    const answer = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
+    h.owner.suspended = true;
+    h.read(['words']);
+    assertEq('a valid quote of a parked pane is saved', await answered(answer), true);
+    assertEq('its Passage is queued', h.created.join(), 'PS-1');
+    const empty = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
+    h.read([]);
+    assertEq('a refused quote of a parked pane answers false', await answered(empty), false);
+    assertEq('no alert over the tab that replaced it', h.alerts.length, 0);
+    h.restore();
+
+    let refuse = null;
+    const late = annotationQuoteHarness({
+        create: function () { return new Promise(function (_, reject) { refuse = reject; }); },
+    });
+    const refused = window.savePdfAnnotationAsPassage(late.owner, late.ticket);
+    late.read(['words']);
+    await settle();
+    late.owner.suspended = true;
+    refuse(new Error('write_failed'));
+    assertEq('a late refusal answers false', await answered(refused), false);
+    assertEq('a late refusal opens no alert over another tab', late.alerts.length, 0);
+    late.restore();
+
+    const shown = { suspended: false, isCurrent: function () { return true; } };
+    let refuseShown = null;
+    const savedCreate = window.prksCreatePassageDurably;
+    const savedFrom = window.prksPassageCaptureFromSelection;
+    const savedAlert = global.prksAlertDialog;
+    const savedKey = window.prksPassageRefusalKey;
+    const alerts = [];
+    window.prksPassageRefusalKey = function (err, fallback) { return fallback; };
+    window.prksPassageCaptureFromSelection = function () { return { passage_id: 'PS-s' }; };
+    window.prksCreatePassageDurably = function () { return new Promise(function (_, reject) { refuseShown = reject; }); };
+    global.prksAlertDialog = function (o) { alerts.push(o.message); return Promise.resolve(); };
+    const runtime = { mode: 'work', passageSource: { asset_id: 'AS-s' }, pageLabels: null };
+    const selection = prksPdfPassageCaptureRequest(shown, { id: 'work-s' }, runtime, 1)()({ text: 'words' });
+    shown.suspended = true;
+    refuseShown(new Error('write_failed'));
+    await answered(selection);
+    assertEq('a selection refused after the pane parked opens no alert', alerts.length, 0);
+    window.prksCreatePassageDurably = savedCreate;
+    window.prksPassageCaptureFromSelection = savedFrom;
+    global.prksAlertDialog = savedAlert;
+    window.prksPassageRefusalKey = savedKey;
+}
+
 async function main() {
     assertPdfSourceContract();
     const app = fs.readFileSync(path.join(rootDir, 'frontend/js/app.js'), 'utf8');
+    await scenarioOnlyTheLatestDocumentReadDecides();
     await scenarioCurrentMount();
     await scenarioCancelledDeferredSetup();
     await scenarioStaleCallback();
@@ -894,6 +1297,17 @@ async function main() {
     await scenarioRoleSwap();
     await scenarioStaleCompletion();
     await scenarioWarmPendingLeave();
+    await scenarioPassagePageNeedsTheDocumentOfThePassage();
+    await scenarioGoToPageReadsAMissingDocumentAgain();
+    await scenarioARefusedCaptureOfALeftPaneAlertsNobody();
+    await scenarioARepeatedAnnotationQuoteSavesOnePassage();
+    await scenarioOnlyTextMarkupIsQuoted();
+    await scenarioAHighlightThatFailedToSaveIsNotQuoted();
+    await scenarioAParkedPaneFinishesItsQuoteWithoutAlerts();
+    await scenarioACorrectionBelongsToTheCaptureThatStartedIt();
+    await scenarioALocallyRefusedCorrectionStaysForTheRetry();
+    await scenarioASelectionKeepsTheCorrectionHeldWhenItStarted();
+    await scenarioAnOlderRefusedCaptureDoesNotTakeBackALaterCorrection();
     console.log((failed ? 'FAILED ' : 'OK ') + passed + ' passed, ' + failed + ' failed');
     process.exit(failed ? 1 : 0);
 }

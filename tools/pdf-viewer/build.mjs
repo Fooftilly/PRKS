@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -7,7 +7,6 @@ import * as esbuild from 'esbuild';
 import { applyEmbedpdfPatches } from './scripts/apply-embedpdf-patches.mjs';
 import { bundleReferencesCdnReact } from './scripts/cdn-react-guard.mjs';
 import { runGuards } from './scripts/guard.mjs';
-import { resolvePython } from '../resolve-python3.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..', '..');
@@ -162,17 +161,3 @@ if (!reactInputs.length) {
 
 console.log('wrote', outDir);
 
-// Refresh aggregated vendor manifest + SW revision (deterministic; no timestamps).
-const py = resolvePython();
-const gate = spawnSync(
-    py.executable,
-    [
-        ...py.args,
-        join(repoRoot, 'scripts', 'dependency_gate.py'),
-        '--write-manifest',
-    ],
-    { cwd: repoRoot, stdio: 'inherit' },
-);
-if (gate.status !== 0) {
-    process.exit(gate.status || 1);
-}

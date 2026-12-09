@@ -1,9 +1,7 @@
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { createHash } from "crypto";
-import { spawnSync } from "child_process";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
-import { resolvePython } from "../resolve-python3.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(root, "..", "..");
@@ -32,16 +30,3 @@ writeFileSync(join(destDir, "VERSION"), version + "\n");
 
 console.log("vendored cytoscape " + pkg.version + " sha256=" + sha256);
 
-const py = resolvePython();
-const gate = spawnSync(
-  py.executable,
-  [
-    ...py.args,
-    join(repoRoot, "scripts", "dependency_gate.py"),
-    "--write-manifest",
-  ],
-  { cwd: repoRoot, stdio: "inherit" }
-);
-if (gate.status !== 0) {
-  process.exit(gate.status || 1);
-}

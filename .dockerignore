@@ -23,12 +23,37 @@ data_testing/
 # Never send a local Compose password into a Docker build context or remote builder.
 secrets/
 
+# Frontend build outputs: the image builds its own from the lockfiles.
+# Keep in step with the build outputs in .gitignore.
+.frontend-build.json
+frontend/sw.js
+frontend/vue/
+frontend/vendor/DEPENDENCY-MANIFEST.json
+frontend/vendor/citeproc/
+frontend/vendor/codemirror/
+frontend/vendor/cytoscape/
+frontend/vendor/dompurify/
+frontend/vendor/easymde/
+frontend/vendor/idb/
+frontend/vendor/lucide/
+frontend/vendor/prks-pdf-viewer/
+frontend/vendor/swagger-ui/
+frontend/js/editor-recovery.js
+frontend/js/i18n-english.js
+frontend/js/i18n.js
+frontend/js/note-save.js
+frontend/js/owner-resource.js
+frontend/js/route-model.js
+frontend/js/search-query-codec.js
+frontend/js/sync-reconcile.js
+frontend/js/tab-leave.js
+frontend/js/work-route-projection.js
+frontend/js/workspace-model.js
+
 *.md
 # License notices must accompany both source and built Docker distributions.
 !THIRD_PARTY_NOTICES.md
-!frontend/vue/THIRD_PARTY_LICENSES.md
-!frontend/vendor/prks-pdf-viewer/THIRD_PARTY.md
-# The frontend build reads and rewrites this notice.
+# The frontend build makes frontend/vue/THIRD_PARTY_LICENSES.md from this notice.
 !frontend-app/THIRD_PARTY_LICENSES.md
 to-do.md
 folder_res.json

@@ -320,8 +320,8 @@ class SettingsDesignDocTests(unittest.TestCase):
         self.assertIn("Settings category navigation is presentation state", agents)
 
 
-_SETTINGS_PATCH = re.compile(r"""['"`]/api/settings['"`]\s*,\s*\{[^}]*method:\s*['"]PATCH['"]""",
-                             re.DOTALL | re.IGNORECASE)
+_SETTINGS_REQUEST = re.compile(r"""['"`]/api/settings['"`]\s*,\s*\{""")
+_PATCH_METHOD = re.compile(r"""\bmethod:\s*['"]PATCH['"]""", re.IGNORECASE)
 _SETTINGS_PATH = re.compile(r"""['"`]/api/settings['"`?]""")
 _COMMENT_LINE = re.compile(r"^\s*(?://|/\*|\*)")
 _FRONTEND_APP_SRC = os.path.join(_PROJECT_DIR, "frontend-app", "src")
@@ -345,9 +345,25 @@ def _frontend_sources() -> dict[str, str]:
     return sources
 
 
+def _options(src: str, start: int) -> str:
+    """The object literal whose ``{`` is at ``start``, nested objects included."""
+    depth = 0
+    for i in range(start, len(src)):
+        depth += {"{": 1, "}": -1}.get(src[i], 0)
+        if depth == 0:
+            return src[start:i + 1]
+    return src[start:]
+
+
+def _settings_patches(src: str) -> int:
+    """How many requests in ``src`` send a PATCH to the settings path."""
+    return sum(1 for request in _SETTINGS_REQUEST.finditer(src)
+               if _PATCH_METHOD.search(_options(src, request.end() - 1)))
+
+
 def _settings_writers() -> list[str]:
     """Every frontend source that sends a settings PATCH itself."""
-    return [path for path, src in _frontend_sources().items() for _ in _SETTINGS_PATCH.findall(src)]
+    return [path for path, src in _frontend_sources().items() for _ in range(_settings_patches(src))]
 
 
 class SettingsWriterTests(unittest.TestCase):
@@ -355,7 +371,7 @@ class SettingsWriterTests(unittest.TestCase):
         self.assertEqual(_settings_writers(), ["frontend/js/api.js"])
         api = _read(os.path.join(_FRONTEND, "js", "api.js"))
         writer = api[api.index("async function prksPatchAppSettings("):]
-        self.assertRegex(writer[:writer.index("\n}\n")], _SETTINGS_PATCH)
+        self.assertEqual(_settings_patches(writer[:writer.index("\n}\n")]), 1)
 
     def test_only_the_settings_owner_and_the_probe_name_the_settings_path(self):
         """A path kept in a constant would hide a second writer from the PATCH check."""
@@ -367,10 +383,13 @@ class SettingsWriterTests(unittest.TestCase):
 
     def test_a_second_settings_patch_is_found(self):
         source = "prksRequest('/api/settings', {\n    method: 'PATCH',\n    body: '{}',\n});\n"
-        self.assertEqual(len(_SETTINGS_PATCH.findall(source)), 1)
-        self.assertEqual(len(_SETTINGS_PATCH.findall(source.replace("'PATCH'", "'patch'"))), 1)
-        self.assertEqual(_SETTINGS_PATCH.findall("prksRequest('/api/settings')"), [])
+        self.assertEqual(_settings_patches(source), 1)
+        self.assertEqual(_settings_patches(source.replace("'PATCH'", "'patch'")), 1)
+        self.assertEqual(_settings_patches("prksRequest('/api/settings')"), 0)
+        headers_first = "fetch('/api/settings', { headers: { 'Content-Type': 'application/json' }, method: 'PATCH' })"
+        self.assertEqual(_settings_patches(headers_first), 1)
+        self.assertEqual(_settings_patches("fetch('/api/settings', { headers: {} }); x({ method: 'PATCH' })"), 0)
         self.assertTrue(_SETTINGS_PATH.search("const SETTINGS = '/api/settings';"))
         self.assertIsNone(_SETTINGS_PATH.search(_code_lines(" * reads `/api/settings` once\n")))
         glob_then_call = "load('./locales/*.json')\nprksRequest('/api/settings', { method: 'PATCH' })\n/** doc */\n"
-        self.assertEqual(len(_SETTINGS_PATCH.findall(_code_lines(glob_then_call))), 1)
+        self.assertEqual(_settings_patches(_code_lines(glob_then_call)), 1)

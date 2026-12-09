@@ -36,6 +36,7 @@ const workChanged = vi.fn()
 const PROJECTIONS = [
   'prksMarkWorkBrowseDisplayChanged', 'prksMarkFoldersDomainChanged',
   'prksMarkPeopleDomainChanged', 'prksMarkPersonGroupsDomainChanged',
+  'prksPassageSourceChanged',
 ] as const
 const projections = vi.fn()
 

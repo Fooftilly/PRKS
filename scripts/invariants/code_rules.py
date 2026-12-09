@@ -6,12 +6,14 @@ import re
 from pathlib import Path
 from typing import Iterable, Sequence
 
+from . import sql_writes
 from .dynamic_imports import dynamic_import_findings
 from .findings import Finding, REPO_ROOT
 from .boundaries import (
     BANNED_SHUTIL_COPY_CALLS,
     BANNED_ZIPFILE_METHOD,
     LIBRARY_ISOLATION_SETTING_HOMES,
+    COMPOSED_SQL_WRITERS,
     OWNED_SQL_WRITES,
     MANAGED_PATH_FS_CALLS,
     MANAGED_PATH_FS_METHODS,
@@ -1109,46 +1111,34 @@ def _isolation_setting_findings(tree: ast.AST, relpath: str) -> list[Finding]:
     ]
 
 
-_OWNED_SQL_WRITES = tuple(
-    (re.compile(pattern, re.IGNORECASE | re.DOTALL), owners, message)
-    for pattern, owners, message in OWNED_SQL_WRITES
-)
-
-
-def _sql_text(node: ast.expr) -> str | None:
-    """The text of a string literal or a ``+`` chain holding one; other parts read as ``x``."""
-    if isinstance(node, ast.Constant):
-        return node.value if isinstance(node.value, str) else None
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-        left, right = _sql_text(node.left), _sql_text(node.right)
-        if left is None and right is None:
-            return None
-        return (left if left is not None else " x ") + (right if right is not None else " x ")
-    return None
-
-
 def _owned_write_findings(tree: ast.AST, relpath: str) -> list[Finding]:
     """INV-OWNER-001: SQL text (not a docstring) that writes owned state outside its owners."""
-    docstrings = _docstring_ids(tree)
-    parts = {
-        id(child)
-        for node in ast.walk(tree)
-        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add)
-        for child in (node.left, node.right)
-    }
     findings = []
-    for node in ast.walk(tree):
-        if id(node) in parts or id(node) in docstrings or not isinstance(node, (ast.Constant, ast.BinOp)):
+    for line, text in sql_writes.sql_expressions(tree):
+        try:
+            found = sql_writes.writes(text)
+        except ValueError as error:
+            findings.append(Finding("INV-OWNER-001", relpath, line, "unreadable SQL write: %s" % error))
             continue
-        text = _sql_text(node)
-        if text is None:
-            continue
-        findings += [
-            Finding("INV-OWNER-001", relpath, node.lineno, message)
-            for pattern, owners, message in _OWNED_SQL_WRITES
-            if relpath not in owners and pattern.search(text)
-        ]
+        for write in found:
+            for table, columns, owners, message in OWNED_SQL_WRITES:
+                if relpath in owners:
+                    continue
+                if write.table == table and _assigns(write, columns):
+                    findings.append(Finding("INV-OWNER-001", relpath, line, message))
+                elif write.table != table and sql_writes.may_name(write.table, table) \
+                        and relpath not in COMPOSED_SQL_WRITERS:
+                    findings.append(Finding(
+                        "INV-OWNER-001", relpath, line,
+                        "a composed %s target may be %s: %s" % (write.verb, table, message),
+                    ))
     return findings
+
+
+def _assigns(write: sql_writes.Write, columns: frozenset[str] | None) -> bool:
+    if columns is None:
+        return True
+    return write.columns is not None and bool(write.columns & (columns | {sql_writes.DYNAMIC}))
 
 
 def _docstring_ids(tree: ast.AST) -> set[int]:
