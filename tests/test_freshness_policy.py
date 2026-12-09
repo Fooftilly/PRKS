@@ -296,6 +296,19 @@ class DependencyTests(unittest.TestCase):
         self.assertEqual(decide(mod("scripts/ci/ci_timing.py", MASTER), mod(".github/workflows/nightly.yml", PULL),
                                 extra=extra).state, "success")
 
+    def test_a_rename_into_unread_markdown_keeps_its_old_path(self):
+        moved = Changed("docs/vectors.md", MASTER, "{}", "# Vectors\n", previous="tests/fixtures/vectors.json")
+        self.assertEqual(decide(moved, mod("tests/test_vectors.py", PULL)).state, "failure")
+
+    def test_a_new_reference_in_the_other_side_relates_to_a_changed_data_file(self):
+        new = Changed("scripts/ci/read_vectors.py", PULL, None,
+                      'import json\nDATA = json.load(open("tests/fixtures/vectors.json"))\n')
+        changed = mod("tests/fixtures/vectors.json", MASTER, new="{\"a\": 1}")
+        self.assertEqual(decide(changed, new).state, "failure")
+        self.assertEqual(decide(mod("tests/fixtures/vectors.json", PULL, new="{}"),
+                                Changed("scripts/ci/read_vectors.py", MASTER, None, 'P = "tests/fixtures/vectors.json"\n')
+                                ).state, "failure")
+
     def test_renames_count_at_both_names(self):
         decision = decide(mod("backend/db/database.py", MASTER),
                           Changed("backend/db/store.py", PULL, TEXTS["backend/db/database.py"], "x = 2\n",

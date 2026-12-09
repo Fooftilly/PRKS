@@ -92,8 +92,9 @@ class TooLarge(Exception):
     """The comparison exceeds its read budget."""
 
 
-def counts(path: str) -> bool:
-    return not (is_approved_markdown(path) or is_audited_config(path))
+def counts(path: str, previous: str = "") -> bool:
+    """A rename counts when either name does: the old path's removal can matter."""
+    return any(name and not (is_approved_markdown(name) or is_audited_config(name)) for name in (path, previous))
 
 
 def is_code(path: str) -> bool:
@@ -539,6 +540,12 @@ class Universe:
             self._readers[path] = self._find_readers(path)
         return self._readers[path]
 
+    def names(self, path: str, literal: str) -> bool:
+        """``literal`` names ``path`` by its path or by a file name that only it has."""
+        name = posixpath.basename(path)
+        return path in literal or (len(name) >= 8 and "." in name and self._basenames().get(name, 0) <= 1
+                                   and name in literal)
+
     def _find_readers(self, path: str) -> set[str]:
         name = posixpath.basename(path)
         by_path = {reader for reader in self.texts if reader != path and path in self.literal(reader)}
@@ -693,7 +700,7 @@ class Judge:
 
     def __init__(self, universe: Universe, changes: Iterable[Changed]) -> None:
         self.universe = universe
-        self.changes = [change for change in changes if counts(change.path)]
+        self.changes = [change for change in changes if counts(change.path, change.previous)]
         self.paths = {side: {c.path for c in self.changes if c.side == side} | {
             c.previous for c in self.changes if c.side == side and c.previous} for side in (MASTER, PULL)}
         known = set(universe.files) | self.paths[MASTER] | self.paths[PULL]
@@ -759,6 +766,16 @@ class Judge:
                     # A reader takes the bytes, not what the file names in turn.
                     for reader in self.universe.readers(name) if name else ():
                         self.overlay.setdefault(reader, Edges()).weak.add(name)
+        data = {name for change in self.changes if not is_code(change.path)
+                for name in (change.path, change.previous) if name}
+        for change in self.changes:
+            for text in (change.old, change.new):
+                if text is None or not data:
+                    continue
+                literal = literal_text(change.path, text)
+                for name in data - {change.path}:
+                    if self.universe.names(name, literal):
+                        self.overlay.setdefault(change.path, Edges()).weak.add(name)
 
     def neighbours(self, path: str) -> tuple[set[str], set[str]]:
         base = self.universe.edges(path) if path in self.universe.files else Edges()

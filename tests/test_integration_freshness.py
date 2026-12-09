@@ -582,6 +582,25 @@ class RecordTests(GitRepoCase):
             fresh.record(client, self.repo)
         self.assertEqual(len(client.statuses), 1)
 
+    def test_a_sweep_that_read_older_evidence_never_stamps_over_a_record(self):
+        head, merge = self._merge(self.t0, "backend/api/folders.py")
+        client = FakeClient([self.t1], {7: self._real_pr(self.t0, head)}, {7: [{"filename": "backend/api/folders.py"}]},
+                            {"backend/api/folders.py": "x = 1\n"})
+        original = fresh.evaluate
+        recorded: list[bool] = []
+
+        def evaluate_while_recorded(*args: Any) -> Any:
+            if not recorded:
+                recorded.append(True)
+                with self._event(head, merge):
+                    fresh.record(client, self.repo)
+            return original(*args)
+
+        with mock.patch.object(fresh, "evaluate", side_effect=evaluate_while_recorded):
+            fresh.check(client, self.repo, None, "")
+        self.assertEqual([body["state"] for _, body in client.statuses], ["pending", "success"])
+        self.assertIn(f"[{self.t1[:7]}..{self.t1[:7]}/", client.statuses[1][1]["description"])
+
     def test_only_a_merge_of_the_event_head_is_recorded(self):
         head, merge = self._merge(self.t0, "backend/api/folders.py")
         client = FakeClient([self.t1], {}, {})

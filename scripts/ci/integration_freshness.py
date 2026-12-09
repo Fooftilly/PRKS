@@ -470,6 +470,19 @@ def tested_base(repo: Repo, pr: dict[str, Any], merge: str | None, last: dict[st
     return str((pr.get("base") or {}).get("sha") or "")
 
 
+def _event_base(repo: Repo, pr: dict[str, Any], merge: str | None, base: str) -> bool:
+    """``base`` is the first parent of this run's own tested merge."""
+    parents = repo.parents(merge) if merge else None
+    head = str((pr.get("head") or {}).get("sha") or "")
+    return parents is not None and len(parents) == 2 and parents[0] == base and parents[1] == head
+
+
+def _names_newer_base(repo: Repo, status: dict[str, Any] | None, base: str, tip: str) -> bool:
+    recorded = _STAMP.search(str((status or {}).get("description") or ""))
+    found = repo.master_commit(recorded.group(1), tip) if recorded else None
+    return bool(found) and found != base and repo.master_commit(found, base, descendant=True) is not None
+
+
 def evaluate(client: Client, repo: Repo, pr: dict[str, Any], base: str, tip: str) -> Verdict:
     head = str((pr.get("head") or {}).get("sha") or "")
     if not (_SHA.fullmatch(base) and _SHA.fullmatch(head)):
@@ -560,12 +573,12 @@ def _candidate(repo: Repo, head: str, base: str, tip: str) -> freshness_policy.D
 
 def _changed(repo: Repo, listed: list[dict[str, Any]], old: str, new: str,
              side: str) -> list[freshness_policy.Changed]:
-    def wanted(path: str) -> bool:
-        return freshness_policy.counts(path)
+    def wanted(entry: dict[str, Any]) -> bool:
+        return freshness_policy.counts(str(entry["filename"]), str(entry.get("previous_filename") or ""))
 
     befores = [str(e.get("previous_filename") or e["filename"]) for e in listed
-               if e["status"] not in ("added", "copied") and wanted(e["filename"])]
-    afters = [str(e["filename"]) for e in listed if e["status"] != "removed" and wanted(e["filename"])]
+               if e["status"] not in ("added", "copied") and wanted(e)]
+    afters = [str(e["filename"]) for e in listed if e["status"] != "removed" and wanted(e)]
     before = repo.read_many(old, befores, MAX_DIFF_BYTES)
     after = repo.read_many(new, afters, MAX_DIFF_BYTES)
     return [freshness_policy.Changed(
@@ -754,6 +767,12 @@ def _check_one(client: Client, repo: Repo, pr: dict[str, Any], lasts: dict[int, 
                 return None, stamp, tip, base
             current = evaluate(client, repo, pr, base, tip)
             known_tip = master_tip(client)
+            if not _event_base(repo, pr, (tested or {}).get(number), base):
+                # The record job writes outside this queue; never stamp over its newer tested master.
+                latest = last_status(client, str(pr["head"]["sha"]))
+                if _names_newer_base(repo, latest, base, tip):
+                    lasts[number] = latest
+                    continue
         except github_api.RateLimited:
             raise
         except (ApiError, KeyError, RuntimeError, TypeError, ValueError) as error:
