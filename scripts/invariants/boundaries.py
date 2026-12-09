@@ -419,7 +419,8 @@ LIBRARY_ISOLATION_SETTING_HOMES = frozenset({"backend/db/library_isolation.py"})
 
 # INV-OWNER-001: state with one mutation owner (``docs/postgresql-architecture.md``
 # §5.6). SQL that writes it appears in production Python only in its owners.
-# Each entry: (pattern, owners, message).
+# Each entry: (pattern, owners, message). SQL built with ``+`` is checked
+# whole, with each non-literal part read as a column name.
 OWNED_SQL_WRITES = (
     (
         r"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+prks\.library_settings\b",
@@ -427,7 +428,8 @@ OWNED_SQL_WRITES = (
         "Library settings belong to backend/domain/settings/app_settings.py",
     ),
     (
-        r"\bUPDATE\s+prks\.works\s+SET\b(?:(?!\bWHERE\b).)*\bupdated_at\b",
+        r"\bUPDATE\s+prks\.works(?:\s+(?:AS\s+)?(?!SET\b)\w+)?\s+SET\s+"
+        r"(?:(?:(?!\bWHERE\b).)*?,\s*)?(?:\w+\.)?updated_at\s*=",
         frozenset({
             "backend/domain/works/revisions.py",
             "backend/domain/works/metadata.py",

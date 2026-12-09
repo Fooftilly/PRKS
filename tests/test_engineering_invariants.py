@@ -59,6 +59,14 @@ class EngineeringInvariantTests(unittest.TestCase):
                 "X = '''\nUPDATE prks.works\nSET title = 1,\n    updated_at = now()\nWHERE id = 1'''\n",
                 "backend/domain/works/metadata.py",
             ),
+            "work touch through an alias": (
+                "X = 'UPDATE prks.works AS w SET w.updated_at = now() WHERE w.id = 1'\n",
+                "backend/domain/works/revisions.py",
+            ),
+            "work touch built with +": (
+                "X = {c: 'UPDATE prks.works SET ' + c + ' = 1, updated_at = now() WHERE id = 1' for c in C}\n",
+                "backend/domain/works/metadata.py",
+            ),
         }
         for label, (source, owner) in cases.items():
             with self.subTest(case=label):
@@ -69,6 +77,8 @@ class EngineeringInvariantTests(unittest.TestCase):
             '"""UPDATE prks.works SET updated_at = now() in a docstring."""\n'
             "A = 'SELECT value FROM prks.library_settings'\n"
             "B = 'UPDATE prks.works SET last_opened_at = now() WHERE updated_at < now()'\n"
+            "D = 'UPDATE prks.works SET last_opened_at = GREATEST(last_opened_at, updated_at) WHERE id = 1'\n"
+            "E = 'UPDATE prks.works SET ' + c + ' = 1 WHERE id = 1'\n"
             "C = 'UPDATE prks.assets SET updated_at = now()'\n"
         )
         self.assertEqual(checker.check_source(allowed, "backend/domain/new_feature.py"), [])

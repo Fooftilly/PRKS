@@ -320,21 +320,29 @@ class SettingsDesignDocTests(unittest.TestCase):
         self.assertIn("Settings category navigation is presentation state", agents)
 
 
-_SETTINGS_PATCH = re.compile(r"""['"`]/api/settings['"`]\s*,\s*\{[^}]*method:\s*['"]PATCH['"]""", re.DOTALL)
+_SETTINGS_PATCH = re.compile(r"""['"`]/api/settings['"`]\s*,\s*\{[^}]*method:\s*['"]PATCH['"]""",
+                             re.DOTALL | re.IGNORECASE)
+_SETTINGS_PATH = re.compile(r"""['"`]/api/settings['"`?]""")
+_COMMENT = re.compile(r"""/\*.*?\*/|(?<![:'"`])//[^\n]*""", re.DOTALL)
 _FRONTEND_APP_SRC = os.path.join(_PROJECT_DIR, "frontend-app", "src")
 
 
-def _settings_writers() -> list[str]:
-    """Every frontend source that sends a settings PATCH itself."""
-    found = []
+def _frontend_sources() -> dict[str, str]:
+    """Every frontend source, without comments."""
+    sources = {}
     for base in (os.path.join(_FRONTEND, "js"), _FRONTEND_APP_SRC):
         for root, dirs, files in os.walk(base):
             dirs[:] = [d for d in dirs if d not in ("vendor", "generated")]
             for name in files:
                 if name.endswith((".js", ".ts", ".vue")) and not name.endswith(".test.ts"):
                     path = os.path.join(root, name)
-                    found += [os.path.relpath(path, _PROJECT_DIR)] * len(_SETTINGS_PATCH.findall(_read(path)))
-    return found
+                    sources[os.path.relpath(path, _PROJECT_DIR)] = _COMMENT.sub("", _read(path))
+    return sources
+
+
+def _settings_writers() -> list[str]:
+    """Every frontend source that sends a settings PATCH itself."""
+    return [path for path, src in _frontend_sources().items() for _ in _SETTINGS_PATCH.findall(src)]
 
 
 class SettingsWriterTests(unittest.TestCase):
@@ -344,7 +352,18 @@ class SettingsWriterTests(unittest.TestCase):
         writer = api[api.index("async function prksPatchAppSettings("):]
         self.assertRegex(writer[:writer.index("\n}\n")], _SETTINGS_PATCH)
 
+    def test_only_the_settings_owner_and_the_probe_name_the_settings_path(self):
+        """A path kept in a constant would hide a second writer from the PATCH check."""
+        named = sorted(path for path, src in _frontend_sources().items() if _SETTINGS_PATH.search(src))
+        self.assertEqual(named, ["frontend/js/api.js", "frontend/js/offline-runtime.js"])
+        runtime = _frontend_sources()["frontend/js/offline-runtime.js"]
+        self.assertEqual(len(_SETTINGS_PATH.findall(runtime)), 1)
+        self.assertIn("const PROBE_PATH = '/api/settings';", runtime)
+
     def test_a_second_settings_patch_is_found(self):
         source = "prksRequest('/api/settings', {\n    method: 'PATCH',\n    body: '{}',\n});\n"
         self.assertEqual(len(_SETTINGS_PATCH.findall(source)), 1)
+        self.assertEqual(len(_SETTINGS_PATCH.findall(source.replace("'PATCH'", "'patch'"))), 1)
         self.assertEqual(_SETTINGS_PATCH.findall("prksRequest('/api/settings')"), [])
+        self.assertTrue(_SETTINGS_PATH.search("const SETTINGS = '/api/settings';"))
+        self.assertIsNone(_SETTINGS_PATH.search(_COMMENT.sub("", "// reads `/api/settings` once\n")))

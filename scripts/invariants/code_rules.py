@@ -1115,16 +1115,40 @@ _OWNED_SQL_WRITES = tuple(
 )
 
 
+def _sql_text(node: ast.expr) -> str | None:
+    """The text of a string literal or a ``+`` chain holding one; other parts read as ``x``."""
+    if isinstance(node, ast.Constant):
+        return node.value if isinstance(node.value, str) else None
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left, right = _sql_text(node.left), _sql_text(node.right)
+        if left is None and right is None:
+            return None
+        return (left if left is not None else " x ") + (right if right is not None else " x ")
+    return None
+
+
 def _owned_write_findings(tree: ast.AST, relpath: str) -> list[Finding]:
-    """INV-OWNER-001: a string (not a docstring) that writes owned state outside its owners."""
+    """INV-OWNER-001: SQL text (not a docstring) that writes owned state outside its owners."""
     docstrings = _docstring_ids(tree)
-    return [
-        Finding("INV-OWNER-001", relpath, node.lineno, message)
+    parts = {
+        id(child)
         for node in ast.walk(tree)
-        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings
-        for pattern, owners, message in _OWNED_SQL_WRITES
-        if relpath not in owners and pattern.search(node.value)
-    ]
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add)
+        for child in (node.left, node.right)
+    }
+    findings = []
+    for node in ast.walk(tree):
+        if id(node) in parts or id(node) in docstrings or not isinstance(node, (ast.Constant, ast.BinOp)):
+            continue
+        text = _sql_text(node)
+        if text is None:
+            continue
+        findings += [
+            Finding("INV-OWNER-001", relpath, node.lineno, message)
+            for pattern, owners, message in _OWNED_SQL_WRITES
+            if relpath not in owners and pattern.search(text)
+        ]
+    return findings
 
 
 def _docstring_ids(tree: ast.AST) -> set[int]:
