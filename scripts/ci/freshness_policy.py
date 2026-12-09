@@ -165,18 +165,41 @@ def _compose(text: str) -> Any:
         return None
 
 
-def _node_key(node: Any, depth: int = 0) -> Any:
+MAX_YAML_NODES = 100_000
+MAX_YAML_DEPTH = 200
+
+
+class _YamlTooLarge(Exception):
+    pass
+
+
+def _node_key(root: Any) -> Any:
+    """``root`` as nested tuples; None past the node or depth limit.
+
+    An alias repeats its anchor's whole subtree, so a few bytes can name
+    billions of nodes.
+    """
     assert yaml is not None
-    if depth > 200:
-        return ("too deep",)
-    if isinstance(node, yaml.ScalarNode):
-        return ("scalar", node.tag, node.value)
-    if isinstance(node, yaml.SequenceNode):
-        return ("sequence", node.tag, tuple(_node_key(item, depth + 1) for item in node.value))
-    if isinstance(node, yaml.MappingNode):
-        return ("mapping", node.tag, tuple(sorted(((_node_key(k, depth + 1), _node_key(v, depth + 1))
-                                                   for k, v in node.value), key=repr)))
-    return ("other", repr(node))
+    scalar, sequence, mapping = yaml.ScalarNode, yaml.SequenceNode, yaml.MappingNode
+    left = [MAX_YAML_NODES]
+
+    def key(node: Any, depth: int) -> Any:
+        left[0] -= 1
+        if left[0] < 0 or depth > MAX_YAML_DEPTH:
+            raise _YamlTooLarge
+        if isinstance(node, scalar):
+            return ("scalar", node.tag, node.value)
+        if isinstance(node, sequence):
+            return ("sequence", node.tag, tuple(key(item, depth + 1) for item in node.value))
+        if isinstance(node, mapping):
+            return ("mapping", node.tag, tuple(sorted(((key(k, depth + 1), key(v, depth + 1))
+                                                       for k, v in node.value), key=repr)))
+        return ("other", repr(node))
+
+    try:
+        return key(root, 0)
+    except _YamlTooLarge:
+        return None
 
 
 def _same(before: Any, after: Any) -> bool:

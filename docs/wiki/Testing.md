@@ -201,7 +201,7 @@ The candidate ignores a change that is proven inert:
 
 - the metadata keys of an npm manifest (`description`, `author`, `keywords` and similar) and the same fields in the lockfile root;
 - comments and blank lines in a requirements file;
-- a workflow or local action whose YAML nodes are equal, tag and source scalar included (`1`, `true`, `1.0` and `yes` all differ);
+- a workflow or local action whose YAML nodes are equal, tag and source scalar included (`1`, `true`, `1.0` and `yes` all differ). A file deeper than 200 levels or larger than 100,000 nodes with its aliases expanded is never inert;
 - a change to a gate workflow that only touches its trailing reporting steps: steps at the end of a job that continue on error, whose `id` nothing reads, and that upload no artifact this workflow downloads.
 
 A rename is a change even when the text stays the same: a file that named the old path now names a missing file. The old text is read as the file at its old path. Every rule and the search for data readers check both names of a rename, each by its own kind, so a shared input, gate harness or data file that is renamed away still relates. A gate's harness is also walked with the paths that only the changes know, so a deleted or renamed harness file keeps its gate.

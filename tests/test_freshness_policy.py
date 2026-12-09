@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import random
 import re
+import time
 import unittest
 
 from scripts.ci import freshness_policy as fp
@@ -222,6 +223,16 @@ class SubstanceTests(unittest.TestCase):
                 self.assertFalse(fp.substance(path, old + "\n", new + "\n").inert)
         self.assertTrue(fp.substance(path, "v: 'x'  # c\n", 'v: "x"\n').inert)
         self.assertTrue(fp.substance(path, "m: {a: 1, b: 2}\n", "m:\n  b: 2\n  a: 1\n").inert)
+
+    def test_a_workflow_too_large_to_compare_is_substantive(self):
+        path = ".github/workflows/test-gate.yml"
+        bomb = "a0: &a0 [x, x]\n" + "".join(f"a{n}: &a{n} [*a{n - 1}, *a{n - 1}]\n" for n in range(1, 31))
+        start = time.monotonic()
+        self.assertFalse(fp.substance(path, bomb + "# c\n", bomb).inert)
+        self.assertLess(time.monotonic() - start, 10)
+        self.assertIsNone(fp.evidence_view(bomb + "jobs: {}\n"))
+        deep = "v: " + "[" * (fp.MAX_YAML_DEPTH + 1) + "{}" + "]" * (fp.MAX_YAML_DEPTH + 1) + "\n"
+        self.assertFalse(fp.substance(path, deep, deep.replace("{}", "{a: 1}")).inert)
 
     def test_json_and_requirements_values_keep_their_type_and_hash(self):
         self.assertFalse(fp.substance("frontend-app/package.json", self.manifest(private=True),
