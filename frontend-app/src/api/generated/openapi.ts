@@ -14123,8 +14123,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
-                "PRKS-Library-Epoch": string;
+                /** @description The Library epoch the client acted on. A request without it, or with another epoch, is refused unless its key has a recorded outcome, which is answered in any epoch. */
+                "PRKS-Library-Epoch"?: string;
+                /** @description A UUID the client makes for this request and keeps across retries. The same key and body answer the recorded outcome and change nothing; another body is refused REQUEST_KEY_REUSED; a closed key is refused REQUEST_CLOSED (POST /api/request-outcomes/{request_key}/close). */
+                "PRKS-Request-Key": string;
             };
             path?: never;
             cookie?: never;

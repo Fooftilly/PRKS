@@ -4,7 +4,8 @@ A read runs in one :func:`~backend.domain.identity.library_scope.library_query`
 snapshot, authorized for ``READ_LIBRARY`` (reads are not fenced by epoch); a
 write is one :func:`~backend.domain.identity.library_scope.library_command`
 transaction needing ``EDIT_LIBRARY``, fenced by maintenance and the epoch.
-Refusals are
+A create is keyed (``request_outcomes.keyed``): the same request key answers
+the first create. Refusals are
 :class:`~backend.domain.saved_views.rules.SavedViewError` (with its HTTP
 status) and ``AccessRefused``.
 
@@ -25,6 +26,7 @@ from backend.domain.identity.request_context import RequestContext
 from backend.domain.saved_views import views
 from backend.domain.saved_views.rules import SavedViewError
 from backend.domain.entity_ids import generate
+from backend.domain.request_outcomes import RequestKey
 
 T = TypeVar("T")
 
@@ -60,9 +62,12 @@ def view(db: Database, ctx: RequestContext, view_id: Optional[str]) -> Optional[
     return library_query(db, ctx, lambda scope: views.view(scope, vid))
 
 
-def create(db: Database, ctx: RequestContext, name: Any, search: Any) -> dict[str, Any]:
+def create(db: Database, ctx: RequestContext, name: Any, search: Any, key: RequestKey) -> dict[str, Any]:
+    from backend.domain import request_outcomes
+
     view_id = generate(ID_PREFIX)
-    return _command(db, ctx, lambda scope: views.create(scope, view_id, name, search))
+    return _command(db, ctx, lambda scope: request_outcomes.keyed(
+        scope, ctx, key, lambda keyed: views.create(keyed, view_id, name, search)))
 
 
 def update(db: Database, ctx: RequestContext, view_id: Optional[str], *, base_revision: Any,

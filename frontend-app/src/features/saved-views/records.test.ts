@@ -35,6 +35,37 @@ function committingServer(reply: () => Response) {
 }
 
 describe('Saved View records', () => {
+  it('sends a create under its request key and closes that key past the offline guard (#822)', async () => {
+    const created = view('SV-1', 'New')
+    const sent: { url: string; key: string | null }[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+      sent.push({ url, key: new Headers(init.headers).get('PRKS-Request-Key') })
+      if ((init.method ?? 'GET') === 'GET') return new Response(JSON.stringify([created]), { status: 200 })
+      if (url.endsWith('/close')) {
+        return new Response(JSON.stringify({ request_key: 'K1', outcome: 'committed', route: 'POST /api/saved-views', response: created }), { status: 200 })
+      }
+      return new Response(JSON.stringify(created), { status: 201 })
+    }))
+    const records = savedViewRecords(createPrksQueryClient())
+    await expect(records.create({ name: 'New', search: { ...SEARCH } }, 'K1')).resolves.toEqual(created)
+    const guard = vi.fn(() => true)
+    window.prksOfflineGuardMutation = guard
+    await expect(records.closeCreate('K1')).resolves.toEqual(created)
+    expect(guard).not.toHaveBeenCalled()
+    expect(sent.filter((one) => !one.url.endsWith('/api/saved-views') || one.key)).toEqual([
+      { url: '/api/saved-views', key: 'K1' },
+      { url: '/api/request-outcomes/K1/close', key: null },
+    ])
+  })
+
+  it('reads a closed create as no view', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit = {}) => {
+      if ((init.method ?? 'GET') === 'GET') return new Response(JSON.stringify([]), { status: 200 })
+      return new Response(JSON.stringify({ request_key: 'K2', outcome: 'closed' }), { status: 200 })
+    }))
+    await expect(savedViewRecords(createPrksQueryClient()).closeCreate('K2')).resolves.toBeNull()
+  })
+
   it('reads through the shared cache: concurrent reads share a request, and each new read asks the server', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify([view('SV-0', 'Old')]), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
@@ -87,7 +118,7 @@ describe('Saved View records', () => {
     })
     const unsubscribe = observer.subscribe(() => {})
     await vi.waitFor(() => expect(observer.getCurrentResult().data).toHaveLength(1))
-    await expect(savedViewRecords(client).create({ name: 'New', search: { ...SEARCH } })).rejects.toBeDefined()
+    await expect(savedViewRecords(client).create({ name: 'New', search: { ...SEARCH } }, 'K1')).rejects.toBeDefined()
     expect(requests).toEqual(['GET /api/saved-views', 'POST /api/saved-views', 'GET /api/saved-views'])
     expect(observer.getCurrentResult().data?.map((row) => row.id)).toEqual(['SV-0', 'SV-1'])
     unsubscribe()
@@ -265,7 +296,7 @@ describe('Saved View records', () => {
     detail.follow(painted!, route.signal, changed)
 
     const elsewhere = savedViewRecords(client)
-    await elsewhere.create({ name: 'Other', search: { ...SEARCH } })
+    await elsewhere.create({ name: 'Other', search: { ...SEARCH } }, 'K1')
     await settle()
     expect(changed).not.toHaveBeenCalled()
 
@@ -290,7 +321,7 @@ describe('Saved View records', () => {
     server.failReads()
     const failed = vi.fn()
     records.follow(painted, new AbortController().signal, failed)
-    await records.create({ name: 'Other', search: { ...SEARCH } })
+    await records.create({ name: 'Other', search: { ...SEARCH } }, 'K1')
     await vi.waitFor(() => expect(failed).toHaveBeenCalledTimes(1))
   })
 
@@ -348,7 +379,7 @@ describe('Saved View records', () => {
   it('does not re-read on attach when no write was sent since the read began', async () => {
     const server = viewServer()
     const records = savedViewRecords(createPrksQueryClient())
-    await records.create({ name: 'Other', search: { ...SEARCH } })
+    await records.create({ name: 'Other', search: { ...SEARCH } }, 'K1')
     const painted = (await records.get('SV-1'))!
     const reads = server.reads()
     const changed = vi.fn()

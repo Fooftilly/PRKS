@@ -12,6 +12,7 @@ import { useDialogLifecycle } from '../../modal/dialogs'
 import PrksField from '../../components/PrksField.vue'
 import { t } from '../../i18n'
 import type { SavedViewMode } from '../../api/saved-views'
+import { newRequestId } from '../../api/request-id'
 import { focusField } from '../create-forms/keyboard'
 import {
   openingFromSearchHash,
@@ -20,6 +21,7 @@ import {
   SAVED_VIEW_OFFLINE_MESSAGE,
   saveSavedView,
   stateFromOpening,
+  type SavedViewCreateAttempt,
   type SavedViewDraft,
   type SavedViewOpening,
 } from './editor'
@@ -40,6 +42,10 @@ const saveError = ref('')
 const saving = ref(false)
 /** Each opening's number. A Save that outlives its opening changes nothing. */
 let opening = 0
+/** A create PRKS did not answer. The fields stay fixed: Save resends it with its key. */
+const unconfirmed = ref<SavedViewCreateAttempt | null>(null)
+/** The key of the create on the wire. */
+let sending: string | null = null
 
 const editing = computed(() => !!viewId.value)
 const title = computed(() => (editing.value ? t('savedViews.form.editTitle') : t('savedViews.form.createTitle')))
@@ -60,8 +66,25 @@ function modalShown(): boolean {
   return el instanceof HTMLElement && !el.classList.contains('hidden')
 }
 
+function recordOwner() {
+  return window.prksSavedViewRecords ?? savedViewRecords()
+}
+
+/**
+ * The dialog is left with a create it never saw answered. Closing its key
+ * stops a late request from committing, and tells every Saved View reader
+ * about a create that already did.
+ */
+function abandonCreate(): void {
+  const keys = [unconfirmed.value?.key, sending].filter((key): key is string => !!key)
+  unconfirmed.value = null
+  sending = null
+  for (const key of new Set(keys)) void recordOwner().closeCreate(key).catch(() => undefined)
+}
+
 function openWith(next?: SavedViewOpening): void {
   if (window.prksOfflineGuardMutation?.(SAVED_VIEW_OFFLINE_MESSAGE()) === true) return
+  abandonCreate()
   const state = stateFromOpening(next)
   opening += 1
   viewId.value = state.viewId
@@ -109,11 +132,16 @@ async function onSave(): Promise<void> {
   }
   nameError.value = ''
   saving.value = true
-  const records = window.prksSavedViewRecords ?? savedViewRecords()
+  const records = recordOwner()
   const outcome = await saveSavedView(
-    { viewId: viewId.value, baseRevision: baseRevision.value, draft: { ...draft } },
+    { viewId: viewId.value, baseRevision: baseRevision.value, draft: { ...draft }, unconfirmed: unconfirmed.value },
     {
-      create: (input) => records.create(input),
+      create: (input, key) => {
+        sending = key
+        return records.create(input, key)
+      },
+      closeCreate: (key) => records.closeCreate(key),
+      newKey: newRequestId,
       update: (id, input, base) => records.update(id, input, base),
       read: (id) => records.get(id),
       actionMessage: (err, fallback) => records.actionMessage(err, fallback),
@@ -121,8 +149,10 @@ async function onSave(): Promise<void> {
   )
   if (mine !== opening) return
   saving.value = false
+  sending = null
+  unconfirmed.value = outcome.status === 'unconfirmed' ? outcome.attempt : null
   if (!still()) return
-  if (outcome.status === 'failed') {
+  if (outcome.status === 'failed' || outcome.status === 'unconfirmed') {
     saveError.value = outcome.message
     return
   }
@@ -172,7 +202,7 @@ onBeforeUnmount(() => {
   }
 })
 
-useDialogLifecycle({ focusInitial })
+useDialogLifecycle({ focusInitial, closed: abandonCreate })
 
 defineExpose({ title })
 </script>
@@ -195,6 +225,7 @@ defineExpose({ title })
       <input
         id="saved-view-name"
         v-model="draft.name"
+        :readonly="unconfirmed !== null"
         type="text"
         :placeholder="t('savedViews.form.namePlaceholder')"
         maxlength="80"
@@ -208,7 +239,7 @@ defineExpose({ title })
     <fieldset class="saved-view-modal__mode">
       <legend>{{ t('savedViews.form.mode') }}</legend>
       <label v-for="option in MODES" :key="option.value" class="saved-view-modal__mode-opt">
-        <input v-model="draft.mode" type="radio" name="saved-view-mode" :value="option.value">
+        <input v-model="draft.mode" type="radio" name="saved-view-mode" :value="option.value" :disabled="unconfirmed !== null">
         {{ option.label() }}
       </label>
     </fieldset>
@@ -217,6 +248,7 @@ defineExpose({ title })
         <input
           id="saved-view-q"
           v-model="draft.q"
+          :readonly="unconfirmed !== null"
           type="text"
           maxlength="500"
           autocomplete="off"
@@ -230,6 +262,7 @@ defineExpose({ title })
         <input
           id="saved-view-tag"
           v-model="draft.tag"
+          :readonly="unconfirmed !== null"
           type="text"
           maxlength="200"
           autocomplete="off"
@@ -243,6 +276,7 @@ defineExpose({ title })
         <input
           id="saved-view-author"
           v-model="draft.author"
+          :readonly="unconfirmed !== null"
           type="text"
           maxlength="200"
           autocomplete="off"
@@ -256,6 +290,7 @@ defineExpose({ title })
         <input
           id="saved-view-publisher"
           v-model="draft.publisher"
+          :readonly="unconfirmed !== null"
           type="text"
           maxlength="200"
           autocomplete="off"

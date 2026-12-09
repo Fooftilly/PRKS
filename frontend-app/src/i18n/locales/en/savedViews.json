@@ -40,6 +40,7 @@
   "error": {
     "offline": "Saved Views require a connection to PRKS.",
     "create": "Could not save view.",
+    "createUnconfirmed": "PRKS did not confirm the save. Save again: PRKS creates this view only once.",
     "update": "Could not update Saved View.",
     "changedElsewhere": "This Saved View changed in another tab or on another device after you started editing. Save again to replace it with your version, or Cancel to keep the other one.",
     "edit": "Could not open Saved View.",

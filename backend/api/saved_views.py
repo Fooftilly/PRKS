@@ -68,7 +68,7 @@ def create(req: Request) -> Response:
 
     data = req.data
     try:
-        created = commands.create(*req.actor, data.get("name"), data.get("search"))
+        created = commands.create(*req.actor, data.get("name"), data.get("search"), req.keyed)
     except SavedViewError as e:
         return _refused(req, e)
     LOGGER.info(
@@ -126,7 +126,7 @@ ROUTES = (
     route("GET", "/api/saved-views", all_views, contract=Operation(
         "listSavedViews", "List Saved Views", _TAG,
         {200: ok(list[SavedView], "Saved Views ordered by name, case-insensitively.")})),
-    route("POST", "/api/saved-views", create, outcome=Outcome.UNPROTECTED, contract=Operation(
+    route("POST", "/api/saved-views", create, outcome=Outcome.KEYED, contract=Operation(
         "createSavedView", "Save a named search definition", _TAG,
         {201: ok(SavedView, "Created."),
          400: error("Domain refusal: wrong type, empty or too long name, or an incomplete or invalid "

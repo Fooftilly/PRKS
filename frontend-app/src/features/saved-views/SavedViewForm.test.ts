@@ -6,7 +6,12 @@ import SavedViewForm from './SavedViewForm.vue'
 import { savedViewActionMessage, type SavedViewRecords } from './records'
 
 interface Harness {
-  records: { create: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn>; get: ReturnType<typeof vi.fn> }
+  records: {
+    create: ReturnType<typeof vi.fn>
+    closeCreate: ReturnType<typeof vi.fn>
+    update: ReturnType<typeof vi.fn>
+    get: ReturnType<typeof vi.fn>
+  }
   opened: string[]
   navigations: Array<{ hash: string; options?: unknown }>
   closes: number
@@ -55,6 +60,7 @@ beforeEach(() => {
   h = {
     records: {
       create: vi.fn(async () => ({ id: 'SV-NEW' })),
+      closeCreate: vi.fn(async () => null),
       update: vi.fn(async () => ({})),
       get: vi.fn(async () => null),
     },
@@ -127,7 +133,8 @@ describe('Saved View form', () => {
     expect(h.records.create).toHaveBeenCalledWith({
       name: 'Adorno — Culture Industry',
       search: { mode: 'advanced', q: 'critical theory', tag: '', author: 'Adorno', publisher: '' },
-    })
+    }, expect.any(String))
+    expect(h.records.closeCreate).not.toHaveBeenCalled()
     expect(h.closes).toBe(1)
     expect(h.navigations).toEqual([{ hash: '#/views/SV-NEW', options: undefined }])
   })
@@ -300,5 +307,38 @@ describe('Saved View form', () => {
     await flush()
     expect(h.closes).toBe(0)
     expect(h.navigations).toEqual([])
+    expect(h.records.closeCreate).toHaveBeenCalledWith(h.records.create.mock.calls[0][1])
+  })
+
+  it('holds a create PRKS did not answer and resends it under the same key (#822)', async () => {
+    h.records.create.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    window.prksOpenSavedViewModal?.({ name: 'Once', definition: { mode: 'all', q: 'x' } })
+    await flush()
+    await clickSave()
+    expect(h.closes).toBe(0)
+    expect(document.getElementById('saved-view-modal-error')?.textContent).toBe(
+      'PRKS did not confirm the save. Save again: PRKS creates this view only once.',
+    )
+    expect(input('saved-view-name').readOnly).toBe(true)
+    expect(input('saved-view-q').readOnly).toBe(true)
+    expect((document.querySelector('input[name="saved-view-mode"]') as HTMLInputElement).disabled).toBe(true)
+    await clickSave()
+    const [first, again] = h.records.create.mock.calls
+    expect(again).toEqual(first)
+    expect(h.records.closeCreate).not.toHaveBeenCalled()
+    expect(h.navigations).toEqual([{ hash: '#/views/SV-NEW', options: undefined }])
+  })
+
+  it('closes the key of an unanswered create when the dialog opens again', async () => {
+    h.records.create.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    window.prksOpenSavedViewModal?.({ name: 'Left', definition: { mode: 'all', q: 'x' } })
+    await flush()
+    await clickSave()
+    window.prksOpenSavedViewModal?.({ name: 'Next', definition: { mode: 'all', q: 'y' } })
+    await flush()
+    expect(h.records.closeCreate).toHaveBeenCalledWith(h.records.create.mock.calls[0][1])
+    expect(input('saved-view-name').readOnly).toBe(false)
+    await clickSave()
+    expect(h.records.create.mock.calls[1][1]).not.toBe(h.records.create.mock.calls[0][1])
   })
 })

@@ -1887,6 +1887,7 @@ export interface MessageParams {
   'savedViews.emptyHint': never
   'savedViews.error.changedElsewhere': never
   'savedViews.error.create': never
+  'savedViews.error.createUnconfirmed': never
   'savedViews.error.delete': never
   'savedViews.error.edit': never
   'savedViews.error.load': never
