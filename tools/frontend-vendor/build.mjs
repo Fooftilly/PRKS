@@ -1,14 +1,11 @@
 /**
  * Copy approved browser dist + licenses into frontend/vendor/.
- * Writes deterministic VERSION files (no fetched dates) and refreshes
- * DEPENDENCY-MANIFEST.json via scripts/dependency_gate.py --write-manifest.
+ * Writes deterministic VERSION files (no fetched dates).
  */
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { createHash } from "crypto";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
-import { spawnSync } from "child_process";
-import { resolvePython } from "../resolve-python3.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(root, "..", "..");
@@ -200,16 +197,3 @@ function tryCopyLicense(pkgName, destDir) {
   console.log("vendored swagger-ui", version);
 }
 
-const py = resolvePython();
-const gate = spawnSync(
-  py.executable,
-  [
-    ...py.args,
-    join(repoRoot, "scripts", "dependency_gate.py"),
-    "--write-manifest",
-  ],
-  { cwd: repoRoot, stdio: "inherit" }
-);
-if (gate.status !== 0) {
-  process.exit(gate.status || 1);
-}

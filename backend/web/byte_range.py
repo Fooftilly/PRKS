@@ -4,7 +4,7 @@ Every Work and Processing PDF route reads it before streaming
 (``backend.server``). It is kept free of the server so its unit and
 property tests (``tests/test_byte_range_properties.py``) can be a mutation
 testing target (``scripts/ci/mutation_testing.py``). The service worker's
-``byteRangeAnswer`` (``frontend/sw.js``) answers offline Range reads the same
+``byteRangeAnswer`` (``frontend/sw.source.js``) answers offline Range reads the same
 way: keep the two equal.
 """
 

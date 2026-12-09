@@ -50,8 +50,20 @@ const bugRules = {
 export default [
   {
     ignores: [
+      // Build outputs (scripts/build_frontend.py). Their sources are linted
+      // in frontend-app/ and frontend/sw.source.js.
+      "frontend/sw.js",
       "frontend/vendor/**",
       "frontend/vue/**",
+      "frontend/js/workspace-model.js",
+      "frontend/js/work-route-projection.js",
+      "frontend/js/search-query-codec.js",
+      "frontend/js/tab-leave.js",
+      "frontend/js/owner-resource.js",
+      "frontend/js/editor-recovery.js",
+      "frontend/js/route-model.js",
+      "frontend/js/sync-reconcile.js",
+      "frontend/js/note-save.js",
       "frontend/js/i18n.js",
       "frontend/js/i18n-english.js",
       "tools/**/node_modules/**",

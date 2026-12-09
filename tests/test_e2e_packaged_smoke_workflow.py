@@ -55,9 +55,10 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
         self.assertIn(
             'if mode not in ("full", "smoke") or (mode == "full") != bool(include):', plan
         )
-        self.assertIn("needs: packaged-plan", full)
+        self.assertIn("needs: [packaged-plan, frontend-build]", full)
         # A smoke plan has no matrix: the shard job must be skipped, never expanded.
-        self.assertRegex(full, r"(?m)^    if: \$\{\{ !cancelled\(\) && needs\.packaged-plan\.result == 'success' "
+        self.assertRegex(full, r"(?m)^    if: \$\{\{ !cancelled\(\) && needs\.frontend-build\.result == 'success' "
+            r"&& needs\.packaged-plan\.result == 'success' "
             r"&& needs\.packaged-plan\.outputs\.mode == 'full' \}\}$")
         self.assertIn("matrix: ${{ fromJSON(needs.packaged-plan.outputs.matrix) }}", full)
         self.assertIn("PRKS_E2E_SHARD_INDEX: ${{ matrix.shard }}", full)
@@ -68,7 +69,9 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
         )
         self.assertNotIn("--packaged-routine", workflow)
         smoke = job_source(workflow, "packaged-smoke")
-        self.assertIn("needs: packaged-plan", smoke)
+        self.assertIn("needs: [packaged-plan, frontend-build]", smoke)
+        # A failed frontend build holds smoke in every mode, manual smoke (no plan) included.
+        self.assertIn("      !cancelled() && needs.frontend-build.result == 'success' &&\n", smoke)
         self.assertIn(
             "(github.event_name == 'pull_request' && needs.packaged-plan.outputs.mode == 'smoke')",
             smoke,
@@ -121,16 +124,20 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
             workflow,
         )
         self.assertEqual(job_condition(job_source(workflow, "packaged-plan")), PLAN_CONDITION)
-        self.assertIn("needs: packaged-plan", full)
+        self.assertIn("needs: [packaged-plan, frontend-build]", full)
         # Conditions must be attached to their actual job, not merely
-        # present somewhere in the workflow. Both independent guard jobs
-        # run for PRs, full, smoke and paired runs; only a review deferral
-        # holds them.
-        for guard in ("docker-build-modes", "worker-upgrade-rollback"):
+        # present somewhere in the workflow. Both guard jobs run for PRs,
+        # full, smoke and paired runs; only a review deferral or a failed
+        # frontend build holds them.
+        held = "!cancelled() && needs.review-gate.outputs.defer != 'true'"
+        for guard, condition in (
+            ("docker-build-modes", held),
+            ("worker-upgrade-rollback", held + " && needs.frontend-build.result == 'success'"),
+        ):
             guard_body = job_source(workflow, guard)
             self.assertEqual(
                 re.findall(r"(?m)^    if: (.*)$", guard_body),
-                ["${{ !cancelled() && needs.review-gate.outputs.defer != 'true' }}"],
+                ["${{ %s }}" % condition],
             )
         # This must be the same packaged application, not a faster fake.
         for command in (

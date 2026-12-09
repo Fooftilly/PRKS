@@ -1,46 +1,57 @@
 # Frontend build outputs
 
-This page lists the frontend files in Git that a build writes, the build that writes each one, and the check that keeps it in step with its inputs. Issue #340 owns the plan to move these outputs out of Git after 1.0.
+This page lists the frontend files that a build writes, the build that writes each one, and the checks that keep them in step with their inputs. Git holds only the inputs. Every checkout, CI job, image and release builds the outputs from the lockfiles.
 
 Node and npm are build tools only. A PRKS runtime never runs them, and the Docker runtime image does not contain them.
 
-## Development assets and production build outputs
+## Build command
 
-| | Development assets | Production build outputs |
-| --- | --- | --- |
-| What | The committed outputs in Git | The same files, built again from the lockfiles in the Docker `frontend-builder` stage |
-| Used by | `python prks_app.py --testing`, the test suites, any run from a source checkout | The Docker image and every release |
-| Built by | A maintainer or agent, with the island build, before the commit | `scripts/build_frontend.py`, on every image build |
-| Rule | Must match a fresh build | Must match the committed outputs byte for byte, or the image build fails |
+```bash
+python scripts/build_frontend.py
+```
 
-A change to an island source or lockfile MUST commit the rebuilt outputs in the same pull request.
+This is the one build entry point. It needs Node 24 and npm on `PATH` and the npm registry. Run it once after a clone, and again after a pull or an edit that changes a frontend input. It rebuilds only the islands whose inputs changed.
+
+| Command | Effect |
+| --- | --- |
+| `python scripts/build_frontend.py` | Builds every stale island, then the final outputs, then checks the result. |
+| `python scripts/build_frontend.py --clean` | Removes the outputs of every island and builds all of them again. |
+| `python scripts/build_frontend.py --island NAME` | Builds one island only (`frontend-vendor`, `research-graph`, `pdf-viewer`, `frontend-app`). |
+| `python scripts/build_frontend.py --check` | Checks the build without building. It needs no Node. |
+| `python scripts/build_frontend.py --fingerprint` | Prints the digest of every build input and the pinned Node version. CI uses it as the cache key. |
+| `python scripts/build_frontend.py --outputs` | Prints every path that the build writes. |
+
+`python run_tests.py` and `scripts/e2e` refuse to start when the build is missing or stale. `python prks_app.py` also refuses to serve an unusable build. A distribution holds `frontend/DISTRIBUTION.json` (`backend/runtime/frontend_inventory.py`), the sha256 of every other file. There every file MUST match the inventory, with no file missing or added. A tree without `scripts/build_frontend.py`, such as the runtime image, MUST be a distribution. Any other tree is a source tree: its build stamp MUST exist and match the current sources, so a checkout without a build, a changed checkout or a partial `--island` build stops the server. The build records its final step only after the artifact gate passes. Each message names the build command.
 
 ## Classes
 
 | Class | Meaning |
 | --- | --- |
-| Source input | A person edits it. A build reads it. It always stays in Git. |
-| Committed output | A build writes it from a lockfile and source. It stays in Git so that `python prks_app.py --testing` and the test suites run from a plain checkout. |
-| Raw vendor | An upstream file copied by hand, with its source and sha256 in a `VERSION` file. No npm package gives the same file. |
-| Release-only output | A release or test build writes it outside the checkout. It is never committed. |
+| Source input | A person edits it. A build reads it. It is in Git. |
+| Build output | `scripts/build_frontend.py` writes it from the source inputs and lockfiles. Git and Docker ignore it. |
+| Raw vendor | An upstream file copied by hand, with its source and sha256 in a `VERSION` file. No npm package gives the same file. It is in Git. |
+| Release-only output | A release or test build writes it outside the checkout. |
 
-## Source inputs with a generated section
+## Build outputs
 
-`frontend-app/THIRD_PARTY_LICENSES.md` is a source input. Its upstream notices are reviewed by hand and no build can make them again. The `frontend-app` build reads the file and rewrites only the marked dependency inventory in it from the lockfile. The file MUST stay in Git when #340 removes the committed outputs. The build then copies it to `frontend/vue/THIRD_PARTY_LICENSES.md`, which is a committed output.
-
-## Committed outputs
-
-| Output | Built by | Inputs |
+| Output | Island | Inputs |
 | --- | --- | --- |
-| `frontend/vue/prks-vue.js`, `frontend/vue/BUILD-MANIFEST.json`, `frontend/vue/THIRD_PARTY_LICENSES.md` | `npm run build --prefix frontend-app` | `frontend-app/src/**`, `frontend-app/package-lock.json`, Vite configuration, `frontend-app/THIRD_PARTY_LICENSES.md` |
-| `frontend/js/workspace-model.js`, `work-route-projection.js`, `search-query-codec.js`, `tab-leave.js`, `owner-resource.js`, `editor-recovery.js`, `route-model.js`, `sync-reconcile.js`, `note-save.js`, `i18n.js` | the same `frontend-app` build (`scripts/build-*.mjs`) | TypeScript entries under `frontend-app/src/` |
-| `frontend/vendor/dompurify/`, `easymde/`, `codemirror/`, `lucide/`, `citeproc/`, `idb/`, `swagger-ui/` | `npm run build --prefix tools/frontend-vendor` | `tools/frontend-vendor/package-lock.json` |
-| `frontend/vendor/cytoscape/` | `npm run build --prefix tools/research-graph` | `tools/research-graph/package-lock.json` |
-| `frontend/vendor/prks-pdf-viewer/` | `npm run build --prefix tools/pdf-viewer`, then `npm run guard --prefix tools/pdf-viewer` | `tools/pdf-viewer/package-lock.json`, `tools/pdf-viewer/src/**`, `tools/pdf-viewer/patches/**` |
-| `frontend-app/src/api/generated/openapi.ts` | `npm run openapi:types --prefix frontend-app` | `docs/api/openapi.json`, the `openapi-typescript` pin in `frontend-app/package-lock.json` |
-| `frontend/vendor/DEPENDENCY-MANIFEST.json`, the `DEPENDENCY_REVISION` line of `frontend/sw.js` | the four npm island builds, through `scripts/dependency_gate.py` | all files under `frontend/vendor/` and `frontend/vue/`, and the nine `frontend/js/` bridge files in the second row |
+| `frontend/vue/prks-vue.js`, `frontend/vue/BUILD-MANIFEST.json`, `frontend/vue/THIRD_PARTY_LICENSES.md` | `frontend-app` | `frontend-app/**` (source, `package-lock.json`, Vite configuration, `THIRD_PARTY_LICENSES.md`) |
+| `frontend/js/workspace-model.js`, `work-route-projection.js`, `search-query-codec.js`, `tab-leave.js`, `owner-resource.js`, `editor-recovery.js`, `route-model.js`, `sync-reconcile.js`, `note-save.js`, `i18n.js`, `i18n-english.js` | `frontend-app` (`scripts/build-*.mjs`) | TypeScript entries under `frontend-app/src/` |
+| `frontend/vendor/dompurify/`, `easymde/`, `codemirror/`, `lucide/`, `citeproc/`, `idb/`, `swagger-ui/` | `frontend-vendor` | `tools/frontend-vendor/**` |
+| `frontend/vendor/cytoscape/` | `research-graph` | `tools/research-graph/**` |
+| `frontend/vendor/prks-pdf-viewer/` | `pdf-viewer` (build, then guard) | `tools/pdf-viewer/**`, including `src/` and `patches/` |
+| `frontend/vendor/DEPENDENCY-MANIFEST.json` | final step | every island output, `frontend/vendor/csl/`, `frontend/vendor/inter/` |
+| `frontend/sw.js` | final step | `frontend/sw.source.js` and the manifest revision |
+| `.frontend-build.json` | stamp | the input digest of each island, the Node version, and the sha256 of every output |
 
-After a manifest or lockfile change, `python scripts/build_frontend.py --write --island <island>` runs `npm ci` and the build, keeps the new outputs and runs the dependency gate. It fails when the build changed a file outside that island's declared outputs. `bash scripts/refresh_dependency_artifacts.sh <island>` runs the same command.
+`scripts/build_frontend.py` (`ISLANDS`, `FINAL_OUTPUTS`, `build_outputs()`) is the authority for this list. The `.gitignore` and `.dockerignore` blocks named "Frontend build outputs" MUST list exactly the same paths. `tests/test_build_frontend.py` fails when they differ, when Git tracks an output, or when a hand-written input such as a raw vendor file is ignored.
+
+## Source inputs with a generated part
+
+- `frontend/sw.source.js` is the service worker source. Its line `const DEPENDENCY_REVISION = '__PRKS_DEPENDENCY_REVISION__';` is a placeholder. The final step writes `frontend/sw.js` with the first 12 hex digits of the manifest's sha256 in its place. A change to any runtime asset gives a new revision. The new worker then gets new cache names and retires the old shell and static caches. The managed PDF cache and the per-Library cache scoping do not depend on the revision.
+- `frontend-app/THIRD_PARTY_LICENSES.md` holds the upstream notices that a person reviews. The `frontend-app` build fills its marked dependency inventory from `frontend-app/package-lock.json` and writes the result to `frontend/vue/THIRD_PARTY_LICENSES.md`. The build never rewrites the source file.
+- `frontend-app/src/api/generated/openapi.ts` stays in Git. TypeScript reads it as source. `npm run openapi:check --prefix frontend-app` fails when it differs from `docs/api/openapi.json`.
 
 ## Raw vendor files
 
@@ -51,29 +62,54 @@ After a manifest or lockfile change, `python scripts/build_frontend.py --write -
 
 `tools/frontend-vendor/README.md` gives the update steps for each raw vendor.
 
-## Checks
+## How the build detects a bad build
 
-- **Image builds:** `scripts/build_frontend.py` removes the outputs of all four islands, runs `npm ci` and each build, and fails on any missing, extra or changed file. `Deployment validation gate` (required) builds the image for every pull request that changes `frontend/`, `frontend-app/`, `tools/` or the Dockerfile.
-- **Pull requests:** `Vue typecheck, test, and build` (required) runs the `frontend-app` build and fails when a committed output differs.
-- **OpenAPI types:** `Vue typecheck, test, and build` (required) also runs `npm run openapi:check --prefix frontend-app` and fails when `openapi.ts` differs.
-- **Every unit run:** `scripts/dependency_gate.py --repo` checks the vendor versions against the lockfiles, the hashes in `DEPENDENCY-MANIFEST.json` and the service worker revision. It also checks that the Dockerfile's Node image is inside the `frontend-app` `engines` range.
+The stamp records, for each island, the digest of its inputs, the Node version and the sha256 of each output file. `--check` and the end of every build compare the checkout with the stamp. They fail on:
 
-`python scripts/build_frontend.py` runs the same check on a checkout. `--island NAME` limits it to one island.
+- a missing stamp, or an island that has no record;
+- island inputs or final-step inputs that changed after the build;
+- a missing, extra or changed output file;
+- a manifest or `frontend/sw.js` that does not match the final step;
+- a failed artifact check of `scripts/dependency_gate.py --artifacts` (vendor versions against the lockfiles, manifest hashes, service worker revision, no CDN in the built loaders).
 
-When the check fails, it puts the previous outputs back. `.gitattributes` checks out `frontend/`, `frontend-app/` and `tools/` with LF line endings on every OS, so `core.autocrlf` cannot change the bytes that the check compares.
+Before an island build starts, the build removes its record from the stamp. A failed or stopped build therefore leaves a stamp that `--check` refuses.
+
+The build compares `git status` before and after. It fails when it changed a file that Git tracks or does not ignore. A build never edits a tracked file.
+
+The same inputs give the same outputs. `.gitattributes` checks out `frontend/`, `frontend-app/` and `tools/` with LF line endings on every OS, so `core.autocrlf` cannot change the inputs.
+
+## Source checks
+
+`scripts/dependency_gate.py --repo` runs in every unit run and needs no build. It checks the npm islands, the lockfiles, the raw vendors, the service worker source (one revision placeholder, caches keyed by the revision), the source loaders (no CDN) and the Vue source contract (Node `engines`, the `index.html` module tag, the worker's precache list).
+
+## CI
+
+`.github/actions/frontend-build` gives a job a checked build:
+
+1. It reads the input digest (`--fingerprint`), the pinned Node version (`--node-version`) and the output paths (`--outputs`).
+2. It restores the cache entry `frontend-build-v1-<digest>`.
+3. On a hit it runs `--check`. A restored build that fails the check is replaced by a clean build, with a warning.
+4. On a miss it sets up the pinned Node, runs `--clean` and saves the entry.
+
+The digest covers every input, so an entry can only hold the build of the same inputs. `Full E2E Gate` and `E2E Classic Production Distribution Gate` build in one `Frontend build` job beside their plan job. Their browser jobs run only after that job passes, and restore its entry. The `Unit / API / contract tests` job and the `Vue typecheck, test, and build` job use the same action. A pull request that changes no frontend input restores the build that master already made.
+
+Pull request selection treats a change to the build recipe (`scripts/build_frontend.py`, `scripts/dependency_gate.py`), an npm island or the service worker source as a packaging change: the packaged E2E gate runs all of its shards.
 
 ## Release-only outputs
 
-`scripts/build_classic_distribution.py` copies `frontend/` to a new directory and writes into the copy:
+`scripts/build_classic_distribution.py` copies the built `frontend/` to a new directory and writes into the copy:
 
 - `js/prks-classic-head.bundle.js` and `js/prks-classic-body.bundle.js`;
 - an `index.html` that loads the two bundles;
 - a `sw.js` that caches the bundles under a new revision.
 
-The copy goes to `dist/frontend` in the Docker build and to `.tests/classic-distribution` in CI. Both paths are ignored by Git. These files MUST NOT be committed, and the source `index.html` and `sw.js` stay unchanged.
+The copy goes to `dist/frontend` in the Docker build and to `.tests/classic-distribution` in CI. Both paths are ignored by Git.
 
-## Release build
+## Image and release
 
-The Dockerfile's `frontend-builder` stage copies Node and npm from a digest-pinned `node` image. It runs `scripts/build_frontend.py`, which needs the npm registry. It then builds the classic script bundles from the fresh files (`docs/classic-script-distribution.md`). The runtime stage copies only the result, so the image has no Node or npm. The release workflow builds that image once, checks that it has no Node or npm, and tests it (`docs/releases.md`).
+The Docker build context holds no build outputs (`.dockerignore`). The `frontend-builder` stage copies Node and npm from the digest-pinned `node-toolchain` image and runs `python scripts/build_frontend.py --clean`. `scripts/build_classic_distribution.py` then refuses a build that fails `--check`, copies the build with the classic script bundles (`docs/classic-script-distribution.md`), or unbundled with `PRKS_CLASSIC_BUNDLES=0`, and writes the file inventory. The runtime stage copies only the result, so the image has no Node or npm.
 
-The release source archive is `git archive` of the release commit. It holds the committed outputs, so a source checkout runs without Node.
+The release workflow builds the image once and tests it (`docs/releases.md`). It publishes two archives:
+
+- `prks-<version>-source.tar.gz` is `git archive` of the release commit. It holds no build outputs. Building it needs Node.
+- `prks-<version>.tar.gz` is the source archive with its `frontend/` replaced by `/app/frontend` of the tested image. It runs without Node.

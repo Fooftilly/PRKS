@@ -216,13 +216,13 @@ A smoke/feature/affected PASS is **not** a full-gate PASS. Reports print the tie
 | `backend/runtime/performance.py` | In-memory API/DB/span performance diagnostics. |
 | `backend/pdf/pdf_annotations.py` | Canonical PDF annotation normalize/validate/reconstruct. |
 | `backend/domain/research/research_markup.py` | Authoritative `[[concept:]]` / `[[argument:]]` parser. |
-| `frontend/` | Static SPA (HTML, CSS, legacy JS, committed Vue bundle), PWA assets. |
+| `frontend/` | Static SPA (HTML, CSS, legacy JS), PWA assets, and the built Vue bundle and vendors (not in Git). |
 | `frontend-app/` | Vue 3 + TypeScript source. Maintainer Node build only. |
-| `frontend/vue/` | Committed Vite production bundle served by the Python app. |
+| `frontend/vue/` | Vite production bundle served by the Python app. `python scripts/build_frontend.py` writes it; Git ignores it. |
 | `frontend/js/request-coordinator.js` | Client request coordinator for ordinary same-origin `/api` traffic. Memory-only; not offline support. |
 | `frontend/js/offline-store.js` | Disposable IndexedDB client cache (entities/lists/metadata). No DOM, no routing, no connectivity policy. |
 | `frontend/js/offline-runtime.js` | Online/offline/reconnecting state, read-through cache policy, offline coherence domains, mutation guard. No canonical persistence of its own. |
-| `frontend/sw.js` | Service worker: app-shell/static-asset availability plus a focused managed-PDF cache. Never queues API mutations. |
+| `frontend/sw.source.js` | Service worker source: app-shell/static-asset availability plus a focused managed-PDF cache. Never queues API mutations. The build writes `frontend/sw.js` from it. |
 | `data/` | Default production data root: managed files only (gitignored). |
 | `data_testing/` | Default testing data root (the testing database is PostgreSQL). |
 | `tests/` | `unittest` modules. |
@@ -236,32 +236,24 @@ PRKS separates **freshness discovery** (Dependabot / optional `python scripts/de
 | `--runtime` | Python min version + exact `requirements.txt` pins (used at `prks_app.py` startup) |
 | `--unit-contract` | Runtime + pinned `openapi-core` only (unit/API contract discovery; no Playwright) |
 | `--test` | Runtime + `requirements-dev.txt` (Playwright and openapi-core) |
-| `--repo` | Inventory, npm package.json↔lockfile, vendor VERSION/SHA-256, PDF BUILD-MANIFEST hashes, `DEPENDENCY-MANIFEST.json`, SW cache revision, no CDN loaders |
+| `--repo` | Source only: inventory, npm package.json↔lockfile, raw vendor VERSION/SHA-256, service worker source, no CDN in source loaders, Vue source contract |
+| `--artifacts` | A build: vendor versions against the lockfiles, PDF BUILD-MANIFEST hashes, `DEPENDENCY-MANIFEST.json`, SW revision, no CDN in built loaders |
 
-`python run_tests.py` preflights `--repo` + `--runtime` + `--unit-contract` before unit tests; `--e2e` preflights `--test`.
+`python run_tests.py` preflights `--repo` + `--runtime` + `--unit-contract` and `python scripts/build_frontend.py --check` (which runs `--artifacts`) before unit tests; `--e2e` preflights `--test`.
 
 Authoritative pins live in `requirements*.txt`, `tools/*/package.json`, the `Dockerfile` (`FROM python:X.Y` and direct `apt-get install` packages), and (for Inter) `frontend/vendor/inter/VERSION`. `dependency-inventory.json` references those sources — it does not duplicate version literals when an authoritative file already exists.
 
-Rebuild vendored assets after changing a pin:
+Build every frontend output after a clone, a pull or a pin change:
 
 ```bash
-# Ordinary UI vendor (DOMPurify, EasyMDE, CodeMirror, Lucide)
-(cd tools/frontend-vendor && npm ci && npm run build)
+python scripts/build_frontend.py            # rebuilds the stale islands, then checks
+python scripts/build_frontend.py --island pdf-viewer   # one island only
 
-# Research Graph Cytoscape
-(cd tools/research-graph && npm ci && npm run build)
-
-# PDF viewer (EmbedPDF + React)
-(cd tools/pdf-viewer && npm ci && npm run build)
-
-# Vue application bundle (Node >=24.15.0 <25; writes frontend/vue/ and refreshes the dependency manifest)
-(cd frontend-app && npm ci --ignore-scripts && npm run build)
-
-# OpenAPI transport types (compile-time only; not part of the Vue bundle)
+# OpenAPI transport types (compile-time only; kept in Git)
 (cd frontend-app && npm run openapi:types)
 ```
 
-`npm run openapi:types` writes `frontend-app/src/api/generated/` only. It does not change the Vue bundle or `DEPENDENCY_REVISION`. Each Vue or vendor build refreshes `frontend/vendor/DEPENDENCY-MANIFEST.json` and `frontend/sw.js`'s `DEPENDENCY_REVISION` so service-worker static/shell caches retire when vendor bytes, the Vue bundle, `frontend/js/workspace-model.js`, `frontend/js/work-route-projection.js`, `frontend/js/search-query-codec.js`, `frontend/js/tab-leave.js`, `frontend/js/owner-resource.js`, `frontend/js/editor-recovery.js`, or `frontend/js/route-model.js` change. Those classic scripts are built before that manifest is written. Inter is intentionally raw-managed (npm would alter the CSS/woff2 contract); update its `VERSION` + assets, then `python scripts/dependency_gate.py --write-manifest`.
+The build needs Node 24 and npm. It writes only files that Git ignores: nothing to commit. Each build writes `frontend/vendor/DEPENDENCY-MANIFEST.json` from the final assets and `frontend/sw.js` from `frontend/sw.source.js` with the manifest's revision, so the service worker's shell and static caches retire when any runtime asset changes. Inter and the CSL files are raw vendors kept in Git: update their `VERSION` and assets, then build. List and checks: [Frontend build outputs](https://github.com/Fooftilly/PRKS/blob/master/docs/frontend-build-outputs.md).
 
 ## See also
 

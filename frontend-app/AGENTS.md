@@ -2,7 +2,7 @@
 
 These rules apply to `frontend-app/` on top of the root `AGENTS.md`.
 
-`frontend-app/` is the Vue 3 + TypeScript source. Node/npm are maintainer build tools; the Python runtime serves committed build output. The sibling `frontend/` tree holds the shipped shell, classic runtime, offline/sync machinery and the built Vue bundle. Load `frontend/AGENTS.md` only when a change crosses that bridge or depends on its runtime contracts.
+`frontend-app/` is the Vue 3 + TypeScript source. Node/npm are build tools; the Python runtime serves the output of `python scripts/build_frontend.py`, which Git ignores. The sibling `frontend/` tree holds the shipped shell, classic runtime, offline/sync machinery and the built Vue bundle. Load `frontend/AGENTS.md` only when a change crosses that bridge or depends on its runtime contracts.
 
 ## Code Review Rules
 
@@ -79,7 +79,7 @@ npm run build
 
 Build Storybook only when story work needs it. Browser E2E follows `tests/e2e/AGENTS.md`.
 
-The bundle in `frontend/vue/` and bridge scripts in `frontend/js/` are generated from this package: never hand-edit them; rebuild and commit them when the build contract requires.
+The bundle in `frontend/vue/` and the bridge scripts in `frontend/js/` are built from this package and ignored by Git: never hand-edit or commit them. `npm run build` here writes them; `python scripts/build_frontend.py` also writes the dependency manifest and `frontend/sw.js` that the app needs.
 
 ## Cross-boundary changes
 

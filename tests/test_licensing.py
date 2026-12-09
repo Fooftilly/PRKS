@@ -154,7 +154,14 @@ class LicensingStructureTests(unittest.TestCase):
         bundle = ROOT / "frontend" / "vue" / "THIRD_PARTY_LICENSES.md"
         source = ROOT / "frontend-app" / "THIRD_PARTY_LICENSES.md"
         notices = bundle.read_text(encoding="utf-8")
-        self.assertEqual(notices, source.read_text(encoding="utf-8"))
+        start = "<!-- BEGIN GENERATED PRODUCTION DEPENDENCY INVENTORY -->"
+        end = "<!-- END GENERATED PRODUCTION DEPENDENCY INVENTORY -->"
+        # The hand-reviewed source keeps an empty inventory; the build fills it.
+        self.assertIn(start + "\n" + end, source.read_text(encoding="utf-8"))
+        self.assertEqual(
+            notices.split(start)[0] + notices.split(end)[1],
+            "".join(source.read_text(encoding="utf-8").split(start + "\n" + end)),
+        )
         package = json.loads((ROOT / "frontend-app" / "package.json").read_text())
         lock = json.loads((ROOT / "frontend-app" / "package-lock.json").read_text())
         # Preserve every installation, including multiple versions of the
@@ -214,7 +221,9 @@ import { renderLicenseInventory } from './frontend-app/scripts/vue-license-inven
 const source = readFileSync('frontend-app/THIRD_PARTY_LICENSES.md', 'utf8');
 const pkg = JSON.parse(readFileSync('frontend-app/package.json', 'utf8'));
 const lock = JSON.parse(readFileSync('frontend-app/package-lock.json', 'utf8'));
-assert.equal(renderLicenseInventory(source, pkg, lock), source);
+const shipped = readFileSync('frontend/vue/THIRD_PARTY_LICENSES.md', 'utf8');
+assert.equal(renderLicenseInventory(source, pkg, lock), shipped);
+assert.equal(renderLicenseInventory(shipped, pkg, lock), shipped);
 const future = structuredClone(lock);
 future.packages['node_modules/example-license-fixture'] = { version: '9.8.7', license: 'MIT' };
 const updated = renderLicenseInventory(source, pkg, future);
@@ -250,12 +259,8 @@ assert.throws(() => renderLicenseInventory(source, pkg, future), /Unreviewed SPD
         dockerignore = (ROOT / ".dockerignore").read_text(encoding="utf-8")
         self.assertIn("COPY LICENSE THIRD_PARTY_NOTICES.md requirements-licenses.json ./", dockerfile)
         self.assertIn("COPY frontend ./frontend", dockerfile)
-        for exception in (
-            "!THIRD_PARTY_NOTICES.md",
-            "!frontend/vue/THIRD_PARTY_LICENSES.md",
-            "!frontend/vendor/prks-pdf-viewer/THIRD_PARTY.md",
-            "!frontend-app/THIRD_PARTY_LICENSES.md",
-        ):
+        self.assertIn("COPY --from=frontend-builder /build/dist/frontend ./frontend", dockerfile)
+        for exception in ("!THIRD_PARTY_NOTICES.md", "!frontend-app/THIRD_PARTY_LICENSES.md"):
             self.assertIn(exception, dockerignore)
     def test_vendor_notices_remain_present(self):
         for name in (

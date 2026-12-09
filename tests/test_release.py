@@ -16,6 +16,7 @@ from unittest import mock
 
 import yaml
 
+from backend.runtime import frontend_inventory
 from scripts.ci import master_ci
 from scripts.ci.scheduled_report import ApiError
 from scripts.release import release
@@ -253,7 +254,8 @@ class PublishedTests(unittest.TestCase):
     manifest = "sha256:" + "c" * 64
 
     def _release(self, folder: Path, *, digest: str | None = None, extra: str | None = None) -> None:
-        files = {"prks-1.0.0-source.tar.gz": b"source", "image-digest.txt": (digest or self.manifest).encode() + b"\n",
+        files = {"prks-1.0.0-source.tar.gz": b"source", "prks-1.0.0.tar.gz": b"runnable",
+                 "image-digest.txt": (digest or self.manifest).encode() + b"\n",
                  "prks-runtime.spdx.json": b"{}"}
         for name, data in files.items():
             (folder / name).write_bytes(data)
@@ -264,7 +266,7 @@ class PublishedTests(unittest.TestCase):
     def test_accepts_exactly_the_published_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             self._release(Path(tmp))
-            self.assertIn("exactly the 3 files", release.check_published(Path(tmp), "1.0.0", self.manifest))
+            self.assertIn("exactly the 4 files", release.check_published(Path(tmp), "1.0.0", self.manifest))
 
     def test_a_missing_or_unlisted_file_fails(self):
         for name in release.published_files("1.0.0"):
@@ -293,6 +295,77 @@ class PublishedTests(unittest.TestCase):
             self._release(Path(tmp), digest="sha256:" + "d" * 64)
             with self.assertRaisesRegex(ReleaseError, "not the built image"):
                 release.check_published(Path(tmp), "1.0.0", self.manifest)
+
+
+class RunnableArchiveTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        tree = self.tmp / "tree"
+        for rel, text in {"prks_app.py": "app", "frontend/sw.source.js": "source", "frontend/index.html": "shell"}.items():
+            (tree / rel).parent.mkdir(parents=True, exist_ok=True)
+            (tree / rel).write_text(text, encoding="utf-8")
+        _git = lambda *argv: subprocess.run(["git", *argv], cwd=tree, check=True, capture_output=True)  # noqa: E731
+        _git("init", "-q")
+        _git("add", ".")
+        _git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "c")
+        self.source = self.tmp / "prks-1.0.0-source.tar.gz"
+        _git("archive", "--format=tar.gz", "--prefix=prks-1.0.0/", f"--output={self.source}", "HEAD")
+        self.frontend = self.tmp / "image-frontend"
+        manifest = {"dependencies": [{"runtime_files": [{"path": "/vendor/x/x.js"}]}]}
+        for rel, text in {"index.html": "built shell", "sw.js": "worker", "vendor/x/x.js": "x", "vue/prks-vue.js": "vue",
+                          "vendor/DEPENDENCY-MANIFEST.json": json.dumps(manifest)}.items():
+            (self.frontend / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.frontend / rel).write_text(text, encoding="utf-8")
+        frontend_inventory.write(self.frontend)
+        self.archive = self.tmp / "prks-1.0.0.tar.gz"
+
+    def _make(self, output: Path | None = None) -> Path:
+        release.make_runnable("1.0.0", self.source, self.frontend, output or self.archive)
+        return output or self.archive
+
+    def test_the_commands_take_their_files_from_the_working_directory(self):
+        with contextlib.chdir(self.tmp), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(release.main(["runnable", "--version", "1.0.0"]), 0)
+            self.assertTrue(self.archive.is_file())
+            self.assertEqual(release.main(["check-runnable", "--version", "1.0.0"]), 0)
+
+    def test_the_archive_is_the_source_with_the_image_frontend(self):
+        self._make()
+        with tarfile.open(self.archive) as tar:
+            names = set(tar.getnames())
+            for name, data in (("prks-1.0.0/prks_app.py", b"app"), ("prks-1.0.0/frontend/index.html", b"built shell")):
+                handle = tar.extractfile(name)
+                self.assertIsNotNone(handle)
+                assert handle is not None
+                self.assertEqual(handle.read(), data)
+        self.assertIn("prks-1.0.0/frontend/sw.js", names)
+        self.assertNotIn("prks-1.0.0/frontend/sw.source.js", names)
+        self.assertIn("complete built frontend", release.check_runnable("1.0.0", self.source, self.frontend, self.archive))
+
+    def test_the_same_inputs_give_the_same_bytes(self):
+        self.assertEqual(self._make().read_bytes(), self._make(self.tmp / "again.tar.gz").read_bytes())
+
+    def test_another_frontend_or_source_fails(self):
+        self._make()
+        (self.frontend / "sw.js").write_text("other worker", encoding="utf-8")
+        with self.assertRaisesRegex(ReleaseError, "differs from the image's"):
+            release.check_runnable("1.0.0", self.source, self.frontend, self.archive)
+        (self.frontend / "sw.js").write_text("worker", encoding="utf-8")
+        other = self.tmp / "other.tar.gz"
+        with tarfile.open(other, "w:gz") as tar:
+            info = tarfile.TarInfo("prks-1.0.0/frontend")
+            info.type = tarfile.DIRTYPE
+            tar.addfile(info)
+        with self.assertRaisesRegex(ReleaseError, "outside frontend/"):
+            release.check_runnable("1.0.0", other, self.frontend, self.archive)
+
+    def test_an_incomplete_image_frontend_fails(self):
+        (self.frontend / "vendor/x/x.js").unlink()
+        self._make()
+        with self.assertRaisesRegex(ReleaseError, "missing: vendor/x/x.js"):
+            release.check_runnable("1.0.0", self.source, self.frontend, self.archive)
 
 
 class NotesTests(unittest.TestCase):
@@ -448,11 +521,26 @@ class WorkflowTests(unittest.TestCase):
     def test_the_published_checksums_cover_exactly_the_uploaded_files(self):
         steps = {s["name"]: s.get("run", "") for s in self.jobs["publish"]["steps"]}
         sums = steps["Write the checksums of the published files"]
-        self.assertIn('sha256sum -- "prks-$VERSION-source.tar.gz" image-digest.txt prks-runtime.spdx.json > SHA256SUMS',
-                      sums)
+        self.assertIn('sha256sum -- "prks-$VERSION-source.tar.gz" "prks-$VERSION.tar.gz" image-digest.txt '
+                      'prks-runtime.spdx.json > SHA256SUMS', sums)
         create = steps["Create the tag and the GitHub Release with the tested files"]
         self.assertIn('cd "$RUNNER_TEMP/published"', create)
-        self.assertIn("prks-*-source.tar.gz image-digest.txt prks-runtime.spdx.json SHA256SUMS", create)
+        self.assertIn('"prks-$VERSION-source.tar.gz" "prks-$VERSION.tar.gz" image-digest.txt prks-runtime.spdx.json '
+                      "SHA256SUMS", create)
+
+    def test_the_runnable_archive_comes_from_the_built_image_and_is_checked_on_the_tested_one(self):
+        build = next(s["run"] for s in self.jobs["build"]["steps"] if "docker build" in s.get("run", ""))
+        self.assertLess(build.index("docker build"), build.index('docker cp "$cid:/app/frontend"'))
+        self.assertIn("release.py\" runnable --version", build)
+        # The copied frontend must not reach SHA256SUMS, which covers the whole release directory.
+        self.assertLess(build.index("runnable --version"), build.index('rm -rf "$out/image-frontend"'))
+        test = [s.get("run", "") for s in self.jobs["test"]["steps"]]
+        load = next(i for i, run in enumerate(test) if "docker load" in run)
+        check = next(i for i, run in enumerate(test) if "check-runnable --version" in run)
+        self.assertLess(load, check)
+        self.assertIn('docker cp "$cid:/app/frontend"', test[check])
+        verify = "\n".join(s.get("run", "") for s in self.jobs["verify"]["steps"])
+        self.assertIn('gh attestation verify "prks-$VERSION.tar.gz"', verify)
 
     def test_an_existing_image_tag_with_another_digest_is_refused(self):
         push = next(s["run"] for s in self.jobs["publish"]["steps"] if "skopeo copy" in s.get("run", ""))

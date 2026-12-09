@@ -119,6 +119,7 @@ and downgrades require dedicated release verification** before general rollout.
 ## Validation before merge
 
 ```sh
+python scripts/build_frontend.py
 python -m unittest tests.test_classic_distribution
 python -m scripts.build_classic_distribution --root . --output dist/frontend
 node --check dist/frontend/js/prks-classic-head.bundle.js

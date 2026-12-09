@@ -7,7 +7,9 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
+from backend.runtime import frontend_inventory
 from scripts.classic_script_bundle import EXPECTED_CLASSIC_COUNTS
 from scripts.build_classic_distribution import (
     BODY_BUNDLE,
@@ -56,6 +58,12 @@ def fixture(root: Path) -> Path:
 
 
 class ClassicDistributionTests(unittest.TestCase):
+    def setUp(self):
+        # The fixture trees hold no frontend build; tests/test_build_frontend.py covers that refusal.
+        patcher = mock.patch("scripts.build_classic_distribution.build_frontend.check", return_value=[])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_real_source_inventory_is_explicit_and_valid(self):
         html, bundles, worker = render_assets(ROOT)
         self.assertEqual(set(bundles), {HEAD_BUNDLE, BODY_BUNDLE})
@@ -97,6 +105,15 @@ class ClassicDistributionTests(unittest.TestCase):
             folders["panel"]["parent"].replace("{{folder}}", "Papers"),
         ])
 
+    def test_an_unbundled_distribution_is_the_build_with_its_inventory(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = fixture(Path(td) / "repo")
+            output = Path(td) / "dist"
+            build_distribution(root, output, bundles=False)
+            self.assertEqual((root / "frontend/index.html").read_bytes(), (output / "index.html").read_bytes())
+            self.assertFalse((output / HEAD_BUNDLE.lstrip("/")).exists())
+            self.assertEqual(frontend_inventory.problems(output), [])
+
     def test_distribution_is_repeatable_and_preserves_the_source(self):
         with tempfile.TemporaryDirectory() as td:
             root = fixture(Path(td) / "repo")
@@ -109,8 +126,12 @@ class ClassicDistributionTests(unittest.TestCase):
             self.assertEqual(source_html, (root / "frontend/index.html").read_bytes())
             self.assertEqual(source_sw, (root / "frontend/sw.js").read_bytes())
 
+            # The inventory marks each output as a complete distribution.
+            self.assertEqual(frontend_inventory.problems(output_a), [])
+            self.assertIn(HEAD_BUNDLE.lstrip("/"), frontend_inventory.files(output_a))
             for name in ("index.html", "sw.js", HEAD_BUNDLE.lstrip("/"),
-                         BODY_BUNDLE.lstrip("/"), "js/body0.js", "js/module.js"):
+                         BODY_BUNDLE.lstrip("/"), "js/body0.js", "js/module.js",
+                         frontend_inventory.INVENTORY):
                 self.assertEqual(
                     (output_a / name).read_bytes(),
                     (output_b / name).read_bytes(),

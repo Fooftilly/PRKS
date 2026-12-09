@@ -70,6 +70,10 @@ jobs:
         with:
           python-version: "3.14"
 
+      # The pilot starts prks_app.py, which refuses to serve without a frontend build.
+      - name: Build the frontend from the lockfiles
+        uses: ./.github/actions/frontend-build
+
       - name: Install isolated pinned API fuzz prerequisites
         run: python scripts/ci/install_pinned_python.py schemathesis
 
