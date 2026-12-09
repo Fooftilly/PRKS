@@ -71,7 +71,7 @@ def open_pulls(client: Client) -> list[dict[str, Any]]:
 
 def recorded_base(client: Client, repo: fresh.Repo, head: str, tip: str) -> str | None:
     """The tested master that the head's newest freshness status names."""
-    for status in client.request("GET", f"commits/{head}/statuses?per_page=100") or []:
+    for status in fresh.status_history(client, head):
         if status.get("context") != fresh.CONTEXT:
             continue
         stamp = fresh._STAMP.search(str(status.get("description") or ""))

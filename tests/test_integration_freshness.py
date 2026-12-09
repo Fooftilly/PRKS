@@ -222,7 +222,9 @@ class FakeClient:
             return {"commit": {"sha": tip}}
         if path.startswith("commits/") and "/statuses" in path:
             sha = path.split("/")[1]
-            return [body for posted, body in reversed(self.statuses) if posted == "statuses/" + sha]
+            page = int(path.rsplit("page=", 1)[1])
+            history = [body for posted, body in reversed(self.statuses) if posted == "statuses/" + sha]
+            return history[(page - 1) * fresh.STATUS_PAGE:page * fresh.STATUS_PAGE]
         if path.startswith("pulls?"):
             return list(self.prs.values()) if path.endswith("page=1") else []
         if path.startswith("pulls/") and "/files" in path:
@@ -709,10 +711,7 @@ class RecordTests(GitRepoCase):
         fresh.check(client, self.repo, None, "")
         self.assertEqual(len(client.statuses), count)
 
-    def test_a_failure_written_over_a_record_by_an_interrupted_sweep_is_judged_again(self):
-        head, merge = self._merge(self.t0, "backend/api/folders.py")
-        client = FakeClient([self.t1], {7: self._real_pr(self.t0, head)}, {7: [{"filename": "backend/api/folders.py"}]},
-                            {"backend/api/folders.py": "x = 1\n"})
+    def _stop_after_a_record_lands_in_the_first_write(self, client: FakeClient, head: str, merge: str) -> None:
         original = client.request
         recorded: list[bool] = []
         written: list[bool] = []
@@ -730,9 +729,15 @@ class RecordTests(GitRepoCase):
         client.request = record_then_stop_after_the_write  # type: ignore[method-assign]
         with self.assertRaises(github_api.RateLimited):
             fresh.check(client, self.repo, None, "")
+        client.request = original  # type: ignore[method-assign]
+
+    def test_a_failure_written_over_a_record_by_an_interrupted_sweep_is_judged_again(self):
+        head, merge = self._merge(self.t0, "backend/api/folders.py")
+        client = FakeClient([self.t1], {7: self._real_pr(self.t0, head)}, {7: [{"filename": "backend/api/folders.py"}]},
+                            {"backend/api/folders.py": "x = 1\n"})
+        self._stop_after_a_record_lands_in_the_first_write(client, head, merge)
         self.assertEqual(client.statuses[-1][1]["state"], "failure")
         self.assertIn(f"[{self.t0[:7]}..", client.statuses[-1][1]["description"])
-        client.request = original  # type: ignore[method-assign]
         fresh.check(client, self.repo, None, "")
         last = client.statuses[-1][1]
         self.assertEqual(last["state"], "success", last["description"])
@@ -740,6 +745,18 @@ class RecordTests(GitRepoCase):
         count = len(client.statuses)
         fresh.check(client, self.repo, None, "")
         self.assertEqual(len(client.statuses), count)
+
+    def test_a_record_past_the_first_page_of_statuses_is_still_found(self):
+        head, merge = self._merge(self.t0, "backend/api/folders.py")
+        client = FakeClient([self.t1], {7: self._real_pr(self.t0, head)}, {7: [{"filename": "backend/api/folders.py"}]},
+                            {"backend/api/folders.py": "x = 1\n"})
+        self._stop_after_a_record_lands_in_the_first_write(client, head, merge)
+        other = ("statuses/" + head, {"context": "other", "state": "success", "description": "x"})
+        client.statuses[-1:-1] = [other] * fresh.STATUS_PAGE
+        fresh.check(client, self.repo, None, "")
+        last = client.statuses[-1][1]
+        self.assertEqual(last["state"], "success", last["description"])
+        self.assertIn(f"[{self.t1[:7]}..{self.t1[:7]}/", last["description"])
 
     def test_master_changes_never_grow_as_the_tested_base_advances(self):
         a = self.t1
@@ -873,7 +890,7 @@ class RequestReductionTests(GitRepoCase):
         self.assertEqual(len(client.statuses), 3)
         # Unchanged verdicts: a tip read before and after, no pull request list, and one history read per head.
         head = "f" * 39
-        self.assertEqual(client.paths, ["branches/master", *(f"commits/{head}{n}/statuses?per_page=100"
+        self.assertEqual(client.paths, ["branches/master", *(f"commits/{head}{n}/statuses?per_page=100&page=1"
                                                              for n in (7, 8, 9)), "branches/master"])
         self.assertEqual(client.queries, 2)
 

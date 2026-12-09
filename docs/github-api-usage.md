@@ -25,7 +25,7 @@ Measured window: 2026-12-08 08:55 to 10:05 UTC, the 70 minutes before that failu
 
 | Consumer | Credential | Runs in the window | REST requests per run |
 |---|---|---|---|
-| Integration freshness (`scripts/ci/integration_freshness.py`) | job token | 15 | 1 + 2 per open pull request; after a master merge, also the file list and one read per changed code file of every pull request, and one status history read per written verdict and per unchanged head (the same read gives the last verdict when the GraphQL list is unavailable) |
+| Integration freshness (`scripts/ci/integration_freshness.py`) | job token | 15 | 1 + 2 per open pull request; after a master merge, also the file list and one read per changed code file of every pull request, and one status history read (one page per 100 statuses) per written verdict and per unchanged head (the same read gives the last verdict when the GraphQL list is unavailable) |
 | Integration freshness, Record the tested master (`integration_freshness.py --record`) | job token | 1 per pull request event | 1 status read + at most 1 status write; the shadow classifier makes none |
 | Review-aware CI resume (`scripts/ci/review_gate.py resume`) | job token, or App for reads | 29 run, 47 skipped | 1 pull request + 4 run lists + 1 job list per failed run; the sweep did this for every open pull request |
 | Minimize noisy review bot comments | job token | about 44 | 1 comment or review read, plus GraphQL for noise |

@@ -504,9 +504,19 @@ def _stamp(base: str, tip: str, revision: str) -> str:
     return f" [{base[:7]}..{tip[:7]}/{revision[:7]}]"
 
 
+STATUS_PAGE = 100
+
+
 def status_history(client: Client, head: str) -> list[dict[str, Any]]:
     """Every status on ``head``, newest first."""
-    return client.request("GET", f"commits/{head}/statuses?per_page=100") or []
+    history: list[dict[str, Any]] = []
+    page = 1
+    while True:
+        batch = client.request("GET", f"commits/{head}/statuses?per_page={STATUS_PAGE}&page={page}") or []
+        history.extend(batch)
+        if len(batch) < STATUS_PAGE:
+            return history
+        page += 1
 
 
 def latest(history: list[dict[str, Any]]) -> dict[str, Any] | None:
