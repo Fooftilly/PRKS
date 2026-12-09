@@ -10,9 +10,19 @@ on:
       # Bundles and offline manifest derive from every shipped frontend asset.
       # A frontend-only PR must not bypass packaged regression coverage.
       - "frontend/**"
+      # The build makes the shipped frontend from these sources.
+      - "frontend-app/**"
+      - "!frontend-app/**/*.md"
+      - "!frontend-app/src/**/*.test.ts"
+      - "!frontend-app/src/**/*.stories.ts"
+      - "tools/frontend-vendor/**"
+      - "tools/research-graph/**"
+      - "tools/pdf-viewer/**"
+      - ".github/actions/frontend-build/**"
       - Dockerfile
       - scripts/build_classic_distribution.py
       - scripts/build_frontend.py
+      - scripts/dependency_gate.py
       - scripts/e2e_classic_sw_transitions.py
       - tests/e2e/test_classic_sw_transitions.py
       - tests/e2e/run.py

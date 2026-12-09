@@ -63,8 +63,9 @@ def parse_mode(argv=None):
 def dependency_preflight(project_dir: str, mode: str) -> int:
     """Fail before the suite when accepted dependency pins diverge.
 
-    unit/all: repo consistency + a complete, current frontend build + runtime
-    Python pins + openapi-core + Hypothesis (unit-contract; no Playwright required).
+    Every mode: a complete, current frontend build.
+    unit/all: repo consistency + runtime Python pins + openapi-core + Hypothesis
+    (unit-contract; no Playwright required).
     e2e: runtime + Playwright pins (and other requirements-dev pins).
     """
     from backend.runtime.dependency_check import (
@@ -77,18 +78,18 @@ def dependency_preflight(project_dir: str, mode: str) -> int:
     from scripts.dependency_gate import run_repo_gate
 
     root = Path(project_dir)
+    problems = check_frontend_build(root)
+    if problems:
+        print("The frontend build is missing, stale or changed:", file=sys.stderr)
+        for line in problems:
+            print(f"  {line}", file=sys.stderr)
+        print("Build it once with: python scripts/build_frontend.py", file=sys.stderr)
+        return 1
     if mode in ("unit", "all"):
-        print("Dependency preflight (repo + frontend build + runtime)...")
+        print("Dependency preflight (repo + runtime)...")
         repo_result = run_repo_gate(repo_root=root)
         if not repo_result.ok:
             print(format_gate_report(repo_result), file=sys.stderr)
-            return 1
-        problems = check_frontend_build(root)
-        if problems:
-            print("The frontend build is missing, stale or changed:", file=sys.stderr)
-            for line in problems:
-                print(f"  {line}", file=sys.stderr)
-            print("Build it once with: python scripts/build_frontend.py", file=sys.stderr)
             return 1
         runtime_result = run_runtime_gate(repo_root=root)
         if not runtime_result.ok:

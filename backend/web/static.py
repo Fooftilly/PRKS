@@ -76,7 +76,7 @@ def missing_frontend_assets(frontend_dir: str) -> list[str]:
             manifest = json.load(fh)
     except (OSError, ValueError):
         return [FRONTEND_MANIFEST]
-    wanted = ["sw.js"]
+    wanted = ["sw.js", "vue/prks-vue.js"]
     for dependency in manifest.get("dependencies") or []:
         wanted += [entry["path"].lstrip("/") for entry in dependency.get("runtime_files") or []]
     return [rel for rel in wanted if not os.path.isfile(os.path.join(frontend_dir, rel))]

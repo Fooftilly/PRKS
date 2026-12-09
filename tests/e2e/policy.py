@@ -440,6 +440,18 @@ AFFECTED_RULES = (
         "ci_mode": "full",
         "note": "E2E runner/harness/CI gate change → smoke + wait_for_async parity (CI: full)",
     },
+    {
+        "name": "frontend-build",
+        "paths": (
+            "scripts/build_frontend.py",
+            "scripts/dependency_gate.py",
+            ".github/actions/frontend-build/**",
+        ),
+        "features": ("smoke",),
+        "fallback": "smoke",
+        "ci_mode": "full",
+        "note": "Frontend build recipe → every shipped asset can change (CI: full)",
+    },
     # Central shared infrastructure → broader than one domain locally;
     # CI high-risk → always full (prefer false-positive full over under-test).
     {
@@ -1646,16 +1658,16 @@ def frontend_browser_change_requires_full_ci(changed_paths) -> bool:
     """True if a PR can change the shipped browser or its frontend build.
 
     Keep documentation, Storybook-only, and frontend unit/spec changes eligible
-    for the ordinary CI selection. Maintainer-only PDF viewer tooling does not
-    ship as the PRKS browser application. Backend and E2E harness high-risk
-    decisions remain handled by the existing CI policy.
+    for the ordinary CI selection. The npm islands under ``tools/`` build
+    shipped vendor assets. Backend and E2E harness high-risk decisions remain
+    handled by the existing CI policy.
     """
     for path in changed_paths:
         rel = _posix(path)
         name = rel.rsplit("/", 1)[-1]
         if name.endswith(".md") or name == "AGENTS.md":
             continue
-        if rel.startswith(("tools/frontend-vendor/", "tools/research-graph/")):
+        if rel.startswith(("tools/frontend-vendor/", "tools/research-graph/", "tools/pdf-viewer/")):
             return True
         if rel.startswith("frontend/"):
             return True

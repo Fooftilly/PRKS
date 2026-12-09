@@ -304,6 +304,10 @@ jobs:
           python-version: "3.14"
           cache: pip
 
+      # The served-shell tests read the built Vue bundle.
+      - name: Build the frontend
+        uses: ./.github/actions/frontend-build
+
       - name: Install pinned runtime and PostgreSQL dependencies
         # PostgreSQL/Argon2 production pins are now in requirements.txt (#630).
         # The approved installer selects the exact runtime package pins.

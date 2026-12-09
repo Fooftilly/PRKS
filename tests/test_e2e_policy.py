@@ -243,6 +243,19 @@ class PackagedGatePlanTests(unittest.TestCase):
                     policy.ci_matrix_include(policy.PACKAGED_FULL_SHARDS, policy.FULL_GATE_SHARD_JOBS),
                 )
 
+    def test_a_build_recipe_or_pdf_viewer_change_runs_the_full_source_gate(self):
+        for path in (
+            "scripts/build_frontend.py",
+            "scripts/dependency_gate.py",
+            ".github/actions/frontend-build/action.yml",
+        ):
+            with self.subTest(path):
+                self.assertEqual(policy.plan_ci_e2e([path])["mode"], "full")
+        # The npm islands build shipped vendors, as the Vue source does.
+        for path in ("tools/pdf-viewer/src/viewer.tsx", "tools/research-graph/build.mjs"):
+            with self.subTest(path):
+                self.assertTrue(policy.frontend_browser_change_requires_full_ci([path]))
+
     def test_a_build_recipe_or_vendor_island_change_keeps_the_full_packaged_run(self):
         # These change the bundled assets and the service worker revision
         # without any other packaging file in the diff.

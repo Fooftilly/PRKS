@@ -97,6 +97,37 @@ class IncrementalBuildTests(unittest.TestCase):
     def setUp(self) -> None:
         self.repo = FakeRepo(self)
 
+    def test_a_build_that_skips_a_declared_output_fails(self) -> None:
+        original = self.repo._build
+
+        def without_bridge(root: Path, island: build_frontend.Island, npm: str) -> None:
+            original(root, island, npm)
+            (root / "frontend/js/one.js").unlink(missing_ok=True)
+
+        with mock.patch.object(build_frontend, "run_island_build", side_effect=without_bridge):
+            with self.assertRaisesRegex(build_frontend.BuildError, "missing: frontend/js/one.js"):
+                self.repo.build()
+        self.assertIn("missing: island one was not built", self.repo.check())
+
+    def test_a_raw_vendor_change_makes_the_final_step_stale(self) -> None:
+        self.repo.write("frontend/vendor/csl/VERSION", "1\n")
+        self.repo.build()
+        self.assertEqual(self.repo.check(), [])
+        self.repo.write("frontend/vendor/csl/VERSION", "2\n")
+        fingerprint = build_frontend.final_inputs(self.repo.root)
+        self.assertTrue(any(line.startswith("stale: the final-step inputs") for line in self.repo.check()))
+        self.assertEqual(self.repo.build(), [])
+        self.assertEqual(self.repo.check(), [])
+        self.assertEqual(build_frontend.final_inputs(self.repo.root), fingerprint)
+
+    def test_a_stamp_without_island_records_is_refused(self) -> None:
+        self.repo.build()
+        stamp = json.loads((self.repo.root / build_frontend.STAMP).read_text(encoding="utf-8"))
+        stamp["islands"] = []
+        (self.repo.root / build_frontend.STAMP).write_text(json.dumps(stamp), encoding="utf-8")
+        self.assertEqual(self.repo.check(), [f"changed: {build_frontend.STAMP} is not a frontend build stamp"])
+        self.assertEqual(self.repo.build(), ["one", "two"])
+
     def test_clean_checkout_builds_every_island_and_checks_clean(self) -> None:
         self.assertEqual(self.repo.check(), [f"missing: {build_frontend.STAMP} (no complete frontend build)"])
         self.assertEqual(self.repo.build(), ["one", "two"])
@@ -381,7 +412,9 @@ class CIFrontendBuildTests(unittest.TestCase):
 
     ACTION = ROOT / ".github/actions/frontend-build/action.yml"
     USERS = {
-        "test-gate.yml": ("unit-api-contract",),
+        "test-gate.yml": ("unit-api-contract", "postgres-helpers-shards"),
+        "sonarcloud.yml": ("vitest-coverage",),
+        "mutation-testing.yml": ("mutation",),
         "static-analysis.yml": ("vue",),
         "e2e-gate.yml": ("frontend-build", "e2e", "e2e-pointer"),
         "e2e-classic-distribution-gate.yml": (

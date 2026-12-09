@@ -313,7 +313,7 @@ class RunnableArchiveTests(unittest.TestCase):
         _git("archive", "--format=tar.gz", "--prefix=prks-1.0.0/", f"--output={self.source}", "HEAD")
         self.frontend = self.tmp / "image-frontend"
         manifest = {"dependencies": [{"runtime_files": [{"path": "/vendor/x/x.js"}]}]}
-        for rel, text in {"index.html": "built shell", "sw.js": "worker", "vendor/x/x.js": "x",
+        for rel, text in {"index.html": "built shell", "sw.js": "worker", "vendor/x/x.js": "x", "vue/prks-vue.js": "vue",
                           "vendor/DEPENDENCY-MANIFEST.json": json.dumps(manifest)}.items():
             (self.frontend / rel).parent.mkdir(parents=True, exist_ok=True)
             (self.frontend / rel).write_text(text, encoding="utf-8")
