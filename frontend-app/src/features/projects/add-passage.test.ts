@@ -73,6 +73,15 @@ describe('Add to Project from the reader', () => {
     expect(await addPassageToProject(CAPTURE, 'Prisms', records(async () => []))).toBe('none')
   })
 
+  it('does not say there is no Project when the list could not be read', async () => {
+    const queue = fakeQueue()
+    window.prksOpenResearchPicker = vi.fn()
+    const unread = records(async () => { throw new ProjectCatalogUnavailable([]) })
+    expect(await addPassageToProject(CAPTURE, 'Prisms', unread)).toBe('unavailable')
+    expect(window.prksOpenResearchPicker).not.toHaveBeenCalled()
+    expect(queue.rows).toHaveLength(0)
+  })
+
   it('opens no picker when the reader left during the Project read', async () => {
     const queue = fakeQueue()
     window.prksOpenResearchPicker = vi.fn()

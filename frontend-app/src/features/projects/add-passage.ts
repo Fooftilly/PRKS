@@ -19,7 +19,8 @@ export interface ReaderCapture {
 /**
  * "Add to Project" in the reader: asks for a Research Project, then queues the
  * capture and a link of the Project to it in one write. The link waits for the capture.
- * `none`: no Research Project is known on this device. Once `shown` is
+ * `none`: the Library has no Research Project. `unavailable`: the list could
+ * not be read and this device knows no Project. Once `shown` is
  * false, the reader is gone: no picker opens and nothing is saved.
  */
 export async function addPassageToProject(
@@ -27,12 +28,14 @@ export async function addPassageToProject(
   workTitle: string,
   records: ProjectRecords = projectRecords(),
   shown: () => boolean = () => true,
-): Promise<'linked' | 'cancelled' | 'none'> {
+): Promise<'linked' | 'cancelled' | 'none' | 'unavailable'> {
   let projects: ProjectSummary[]
   try {
     projects = await records.list()
   } catch (error) {
     if (!(error instanceof ProjectCatalogUnavailable)) throw error
+    if (!shown()) return 'cancelled'
+    if (!error.known.length) return 'unavailable'
     projects = error.known
   }
   if (!shown()) return 'cancelled'

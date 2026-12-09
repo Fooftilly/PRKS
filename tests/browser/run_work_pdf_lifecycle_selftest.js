@@ -1108,6 +1108,9 @@ async function scenarioAddToProjectSavesThroughTheProjectChoice() {
         const none = await options.onPassageProjectRequest()({ text: ['the text'], pages: [] });
         assertEq('without a Project the reader says so', saved.alerts.join(','), 'passages.capture.noProject');
         assertEq('without a Project the selection stays', none, false);
+        answer = 'unavailable';
+        assertEq('an unread Project list keeps the selection', await options.onPassageProjectRequest()({ text: ['the text'], pages: [] }), false);
+        assertEq('an unread Project list is not called empty', saved.alerts[1], 'passages.capture.projectsUnavailable');
         answer = 'cancelled';
         assertEq('a cancelled choice keeps the selection', await options.onPassageProjectRequest()({ text: ['the text'], pages: [] }), false);
         assertEq('the Project choice knows the reader is shown', typeof readerShown === 'function' && readerShown(), true);

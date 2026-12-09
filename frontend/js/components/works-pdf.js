@@ -4466,9 +4466,10 @@ function prksPdfPassageProjectRequest(ctx, work, runtime, generation) {
             const shown = function () { return !runtime._destroyed && prksPdfPaneShown(ctx, generation); };
             return prksSavePdfPassage(work.id, runtime, selection, undefined, shown, null, { save: function (capture) {
                 return window.prksAddPassageToProject(capture, String(work.title || ''), shown).then(function (answer) {
-                    if (answer === 'none' && shown()) {
+                    if ((answer === 'none' || answer === 'unavailable') && shown()) {
                         void prksAlertDialog({ title: prksI18n.t('passages.capture.toProject'),
-                            message: prksI18n.t('passages.capture.noProject') });
+                            message: prksI18n.t(answer === 'none' ? 'passages.capture.noProject'
+                                : 'passages.capture.projectsUnavailable') });
                     }
                     return answer === 'linked';
                 });

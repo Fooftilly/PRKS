@@ -82,7 +82,8 @@ Work opens. A queued link has no Go to page until the server answers.
 Project, then queues the capture and a Project-level `related` link to it
 in one write: when the device refuses either, it queues neither. The link
 waits for the capture, so both work without a connection. Without a
-choice nothing is saved.
+choice nothing is saved. When the Projects cannot be read and the device
+knows none, the reader says so and keeps the selection.
 
 - A link without `question_id` is a Project-level association. Its role is
   always `related`.

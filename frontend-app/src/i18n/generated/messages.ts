@@ -1210,6 +1210,7 @@ export interface MessageParams {
   'passages.capture.noDocument': never
   'passages.capture.noProject': never
   'passages.capture.nothing': never
+  'passages.capture.projectsUnavailable': never
   'passages.capture.refused': never
   'passages.capture.toProject': never
   'passages.correct': never
