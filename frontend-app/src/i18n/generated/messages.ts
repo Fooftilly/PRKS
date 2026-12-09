@@ -1252,6 +1252,7 @@ export interface MessageParams {
   'passages.region.action': never
   'passages.region.hint': never
   'passages.region.picking': never
+  'passages.region.saveNew': never
   'passages.region.title': never
   'passages.rename': never
   'passages.renameNamed': { name: string | number }
