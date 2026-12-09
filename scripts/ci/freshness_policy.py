@@ -1018,9 +1018,14 @@ class Judge:
                 self._symbolic[path] = Edges(found.strong - {path}, found.weak - {path})
             strong, weak = strong | self._symbolic[path].strong, weak | self._symbolic[path].weak
         extra = self.overlay.get(path)
-        if extra is None:
-            return strong, weak
-        return strong | extra.strong, weak | extra.weak
+        if extra is not None:
+            strong, weak = strong | extra.strong, weak | extra.weak
+        if self.hints:
+            # The tip's route edges carry the contracts that the controller imports on the tip only.
+            for controller in [name for name in weak if name.startswith("backend/api/") and name.endswith(".py")]:
+                weak = weak | {name for name in self._unchanged(controller).strong
+                               if name.startswith("backend/api_contract/")}
+        return strong, weak
 
     def _symbol_edges(self, path: str, text: str | None = None) -> Edges:
         """Changed files whose other version defines a global, names an event or serves a route that this text uses."""

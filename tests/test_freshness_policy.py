@@ -432,6 +432,16 @@ class DependencyTests(unittest.TestCase):
         self.assertEqual(decide(renamed, mod("frontend-app/src/features/folders/list.ts", PULL),
                                 extra=extra).state, "success")
 
+    def test_a_deleted_contract_still_relates_to_clients_of_its_route(self):
+        contract = "backend/api_contract/works.py"
+        texts = {name: text for name, text in TEXTS.items() if name != contract}
+        tip = Universe(set(texts) | set(DATA), texts)
+        gone = Changed(contract, MASTER, TEXTS[contract], None)
+        client = Changed("frontend-app/src/custom-client.ts", PULL, None, "export const c = fetch('/api/works/2')\n")
+        decision = Judge(tip, [gone, client]).decide()
+        self.assertIn("dependency", {reason.rule for reason in decision.reasons}, decision.reasons)
+        self.assertIn(contract, {reason.path for reason in decision.reasons})
+
     def test_a_route_constant_names_its_family(self):
         works = "backend/api/works.py"
         before = ('COLLECTION = "/api/works"\n_ID = COLLECTION + "/{id}"\n'
