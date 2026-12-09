@@ -279,6 +279,16 @@ class DependencyTests(unittest.TestCase):
                   rule="dependency")
         both_ways(self, "frontend-app/src/widgets/toolbar.jsx", "frontend-app/src/widgets/viewer.tsx", related=False)
 
+    def test_a_root_relative_import_resolves_against_the_web_root(self):
+        extra = {"frontend/js/pdf-install.js": "export const install = 1;\n",
+                 "frontend/js/components/viewer.js": "import { install } from '/js/pdf-install.js';\n"}
+        for a, b in (("frontend/js/pdf-install.js", "frontend/js/components/viewer.js"),
+                     ("frontend/js/components/viewer.js", "frontend/js/pdf-install.js")):
+            with self.subTest(master=a):
+                decision = decide(mod(a, MASTER), mod(b, PULL), extra=extra)
+                self.assertEqual(decision.state, "failure", decision.reasons)
+                self.assertIn("dependency", {reason.rule for reason in decision.reasons})
+
     def test_vue_single_file_components(self):
         both_ways(self, "frontend-app/src/App.vue", "frontend-app/src/main.ts", related=True)
 

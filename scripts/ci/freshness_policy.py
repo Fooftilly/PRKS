@@ -393,6 +393,9 @@ def python_edges(path: str, text: str, exists: Callable[[str], bool]) -> Edges:
     return edges
 
 
+WEB_ROOT = "frontend"
+
+
 def npm_root(path: str) -> str | None:
     return next((root for root in NPM_ROOTS if path.startswith(root + "/")), None)
 
@@ -405,8 +408,8 @@ def script_edges(path: str, text: str, exists: Callable[[str], bool],
     root = npm_root(path)
     for _, spec in _JS_SPEC.findall(text):
         spec = spec.split("?", 1)[0]
-        if spec.startswith("."):
-            target = posixpath.normpath(posixpath.join(folder, spec))
+        if spec.startswith(".") or (spec.startswith("/") and not spec.startswith("//")):
+            target = posixpath.normpath(WEB_ROOT + spec if spec.startswith("/") else posixpath.join(folder, spec))
             stems = [target]
             stem, suffix = posixpath.splitext(target)
             if suffix in (".js", ".jsx", ".mjs"):
