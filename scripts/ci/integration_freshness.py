@@ -607,7 +607,7 @@ def check(client: Client, repo: Repo, numbers: list[int] | None, run_url: str, *
                     written = _publish(client, pr, verdict, stamp, run_url, dry_run)
                     errors += written
                     settled.add(int(pr["number"]))
-                    if judged is not None and base and known_tip and not written:
+                    if judged is not None and not dry_run and base and known_tip and not written:
                         judged.append({"pr": int(pr["number"]), "head": str(pr["head"]["sha"]), "base": base,
                                        "tip": known_tip, "state": verdict.state,
                                        "description": verdict.description})

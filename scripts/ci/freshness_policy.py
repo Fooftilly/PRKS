@@ -320,6 +320,15 @@ def _is_test(path: str) -> bool:
             or name.startswith(("test_", "test-setup")))
 
 
+def _child_programs(path: str, text: str, exists: Callable[[str], bool]) -> set[str]:
+    """The build and check programs that a non-product program names, as child processes it can run."""
+    if path.startswith(PRODUCT) or _test_program(path):
+        return set()
+    root = npm_root(path)
+    return {name for name in named_paths(path, literal_text(path, text), exists, (root,) if root else ())
+            if is_code(name) and not name.startswith(PRODUCT) and not _test_program(name)}
+
+
 def _test_program(path: str) -> bool:
     """A test that a gate runs, rather than the machinery that runs it."""
     name = posixpath.basename(path)
@@ -576,13 +585,13 @@ def route_families(text: str) -> set[str]:
     return families
 
 
-def named_paths(path: str, text: str, exists: Callable[[str], bool]) -> set[str]:
-    """Repository paths that a script, workflow or page names, from the root or its folder."""
+def named_paths(path: str, text: str, exists: Callable[[str], bool], bases: Iterable[str] = ()) -> set[str]:
+    """Repository paths that a script, workflow or page names, from the root, its folder or ``bases``."""
     folder = posixpath.dirname(path)
     found = set()
     for token in {token for run in set(_PATH_RUN.findall(text)) for token in path_tokens(run)}:
         token = token.strip("./") if token.startswith("./") else token
-        for candidate in (token, posixpath.normpath(posixpath.join(folder, token))):
+        for candidate in (token, *(posixpath.normpath(posixpath.join(base, token)) for base in (folder, *bases))):
             if candidate != path and exists(candidate):
                 found.add(candidate)
                 break
@@ -652,6 +661,7 @@ class Universe:
             edges = script_edges(path, text, exists, packages, self.generated)
             edges.strong.update(self._symbol_targets(path, text))
             edges.weak.update(self._api_targets(path, text))
+            edges.strong.update(_child_programs(path, text, exists))
         elif is_tsconfig(path):
             edges = tsconfig_edges(path, text, known, exists)
         elif names_paths(path):
@@ -1344,31 +1354,33 @@ _RULE_ORDER = ("evidence", "shared", "same-file", "module", "dependency", "fallb
 
 
 BUILD_WRAPPER = "scripts/build_frontend.py"
-# `npm ci` runs these and their pre and post scripts unless it ignores scripts.
-INSTALL_SCRIPTS = ("install", "prepare")
+# The scripts that `npm ci` runs, in order, unless it ignores scripts.
+CI_SCRIPTS = ("preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare")
 # Keep in step with build_frontend.run_island_build.
-WRAPPER_COMMANDS = tuple(f"npm run {script} --prefix {island.directory}" for island in build_frontend.ISLANDS
-                         for script in (INSTALL_SCRIPTS if island.lifecycle_scripts else ())
-                         + ("build",) + (("guard",) if island.guard else ()))
+WRAPPER_COMMANDS = tuple(command for island in build_frontend.ISLANDS for command in (
+    f"npm ci {'' if island.lifecycle_scripts else '--ignore-scripts '}--no-audit --no-fund --prefix {island.directory}",
+    f"npm run build --prefix {island.directory}",
+    *([f"npm run guard --prefix {island.directory}"] if island.guard else [])))
 _NPM_COMMAND = re.compile(r"""\bnpm\s+([^;&|"'\\]*)""")
 _WORKING_DIRECTORY = re.compile(r'"working-directory":\s*"([^"]+)"')
 
 
 def npm_scripts(chunk: str, read: Callable[[str], str | None]) -> list[tuple[str, str, str]]:
-    """The package scripts, with their ``pre`` and ``post`` scripts, that the npm commands in ``chunk`` run.
+    """The package scripts that the npm commands in ``chunk`` run: ``pre`` and ``post`` scripts and ``npm ci``'s too.
 
     Each entry is the manifest path, the script's name and its command. A
     script's own ``npm run`` commands are followed too.
     """
     folder = next(iter(_WORKING_DIRECTORY.findall(chunk)), "")
     found: list[tuple[str, str, str]] = []
-    seen: set[tuple[str, str]] = set()
+    seen: set[tuple[str, tuple[str, ...]]] = set()
     pending = [(folder, command) for command in _NPM_COMMAND.findall(chunk)]
     while pending:
         folder, command = pending.pop()
         words = iter(command.split())
         prefix = folder
         verbs: list[str] = []
+        ignores_scripts = False
         for word in words:
             if word == "--":
                 break
@@ -1376,25 +1388,29 @@ def npm_scripts(chunk: str, read: Callable[[str], str | None]) -> list[tuple[str
                 prefix = posixpath.join(folder, next(words, ""))
             elif word.startswith("--prefix="):
                 prefix = posixpath.join(folder, word.split("=", 1)[1])
+            elif word in ("--ignore-scripts", "--ignore-scripts=true"):
+                ignores_scripts = True
             elif not word.startswith("-"):
                 verbs.append(word)
         if verbs[:1] in (["run"], ["run-script"]) and len(verbs) > 1:
-            name = verbs[1]
+            keys: tuple[str, ...] = (f"pre{verbs[1]}", verbs[1], f"post{verbs[1]}")
         elif verbs[:1] in (["test"], ["t"]):
-            name = "test"
+            keys = ("pretest", "test", "posttest")
+        elif verbs[:1] == ["ci"] and not ignores_scripts:
+            keys = CI_SCRIPTS
         else:
             continue
         manifest = posixpath.normpath(posixpath.join(prefix, "package.json"))
-        if (manifest, name) in seen:
+        if (manifest, keys) in seen:
             continue
-        seen.add((manifest, name))
+        seen.add((manifest, keys))
         try:
             scripts = json.loads(read(manifest) or "{}").get("scripts")
         except (ValueError, AttributeError):
             continue
         if not isinstance(scripts, dict):
             continue
-        for key in (f"pre{name}", name, f"post{name}"):
+        for key in keys:
             script = scripts.get(key)
             if isinstance(script, str):
                 found.append((manifest, key, script))
@@ -1481,7 +1497,7 @@ def _reporting_steps(flow: dict[str, Any], text: str) -> dict[int, int] | None:
     if isinstance(flow.get("runs"), dict):
         containers.append(flow["runs"])
     # A computed index can name any step.
-    if re.search(r"""steps\s*\[\s*[^'"\s]""", text):
+    if len(re.findall(r"steps\s*\[", text)) > len(re.findall(r"""steps\s*\[\s*(['"])[\w-]+\1\s*\]""", text)):
         return {id(job): 0 for job in containers}
     every_step = [step for job in containers if isinstance(job, dict) for step in job.get("steps") or []]
     if not all(isinstance(job, dict) for job in containers) or not all(isinstance(s, dict) for s in every_step):

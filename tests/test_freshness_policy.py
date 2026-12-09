@@ -234,6 +234,13 @@ class SubstanceTests(unittest.TestCase):
         self.assertLess(time.monotonic() - start, 10)
         self.assertIsNone(fp.evidence_view(bomb + "jobs: {}\n"))
         self.assertEqual(fp._evidence_texts(bomb + "jobs: {}\n"), [bomb + "jobs: {}\n"])
+        start = time.monotonic()
+        for side in (MASTER, PULL):
+            with self.subTest(side=side):
+                gate = Changed(path, side, TEXTS[path], bomb + TEXTS[path])
+                worker = mod("backend/jobs/worker.py", PULL if side == MASTER else MASTER)
+                self.assertEqual(decide(gate, worker).state, "failure")
+        self.assertLess(time.monotonic() - start, 10)
         deep = "v: " + "[" * (fp.MAX_YAML_DEPTH + 1) + "{}" + "]" * (fp.MAX_YAML_DEPTH + 1) + "\n"
         self.assertFalse(fp.substance(path, deep, deep.replace("{}", "{a: 1}")).inert)
 
@@ -382,6 +389,7 @@ class DependencyTests(unittest.TestCase):
         old = "#!/bin/sh\npython backend/db/database.py\n"
         moved = Changed("scripts/ci/run.py", PULL, old, "x = 1\n", previous="scripts/ci/run.sh")
         decision = decide(mod("backend/db/database.py", MASTER), moved)
+        self.assertEqual(decision.state, "failure")
         self.assertIn(("dependency", "backend/db/database.py", "scripts/ci/run.py"),
                       {(reason.rule, reason.path, reason.other) for reason in decision.reasons}, decision.reasons)
 
@@ -692,7 +700,7 @@ class SharedAndEvidenceTests(unittest.TestCase):
         self.assertNotIn("scripts/ci/ci_timing.py", universe().harness(".github/workflows/test-gate.yml"))
         both_ways(self, "scripts/ci/ci_timing.py", "backend/jobs/worker.py", related=False)
         for reader in ("steps.timing.outputs.x", "steps['timing'].outputs.x", 'steps[ "timing" ].outputs.x',
-                       "steps[format('{0}', 'timing')].outputs.x"):
+                       "steps[format('{0}', 'timing')].outputs.x", "steps['' || 'timing'].outputs.x"):
             read = TEST_GATE.replace("continue-on-error: true", "continue-on-error: true\n        id: timing") \
                 .replace("    runs-on: ubuntu-24.04\n", f"    runs-on: ubuntu-24.04\n    outputs:\n      x: ${{{{ {reader} }}}}\n")
             with self.subTest(reader=reader):
@@ -767,6 +775,25 @@ class SharedAndEvidenceTests(unittest.TestCase):
                 decision = decide(Changed("frontend-app/package.json", MASTER, old, new), worker, extra=extra)
                 self.assertEqual("evidence" in {reason.rule for reason in decision.reasons}, related, decision.reasons)
 
+    def test_a_child_program_that_a_build_script_runs_is_evidence(self):
+        step = "      - run: python scripts/build_frontend.py\n"
+        build = ('import { spawnSync } from "node:child_process";\n'
+                 'spawnSync(process.execPath, [join(appRoot, "scripts/build-i18n.mjs")]);\n'
+                 '// scripts/build-old.mjs\n')
+        extra = {".github/workflows/test-gate.yml": TEST_GATE.replace("      - name: Report timing",
+                                                                      step + "      - name: Report timing"),
+                 "scripts/build_frontend.py": "import subprocess\n",
+                 "frontend-app/package.json": json.dumps({**MANIFEST, "scripts": {"build": "node scripts/build.mjs"}}),
+                 "frontend-app/scripts/build.mjs": build, "frontend-app/scripts/build-i18n.mjs": "x = 1\n",
+                 "frontend-app/scripts/build-old.mjs": "x = 1\n"}
+        harness = universe(extra).harness(".github/workflows/test-gate.yml")
+        self.assertIn("frontend-app/scripts/build-i18n.mjs", harness)
+        self.assertNotIn("frontend-app/scripts/build-old.mjs", harness)
+        worker = mod("backend/jobs/worker.py", PULL)
+        decision = decide(mod("frontend-app/scripts/build-i18n.mjs", MASTER), worker, extra=extra)
+        self.assertEqual(decision.state, "failure")
+        self.assertEqual([reason.rule for reason in decision.reasons], ["evidence"], decision.reasons)
+
     def test_an_install_script_that_the_frontend_build_runs_is_evidence(self):
         island = next(island for island in fp.build_frontend.ISLANDS if island.lifecycle_scripts)
         manifest = f"{island.directory}/package.json"
@@ -778,7 +805,7 @@ class SharedAndEvidenceTests(unittest.TestCase):
                  f"{island.directory}/scripts/setup.mjs": "x = 1\n"}
         self.assertIn(f"{island.directory}/scripts/setup.mjs", universe(extra).harness(".github/workflows/test-gate.yml"))
         worker = mod("backend/jobs/worker.py", PULL)
-        for key, related in (("postinstall", True), ("dev", False)):
+        for key, related in (("postinstall", True), ("prepublish", True), ("dev", False)):
             new = json.dumps({"scripts": {**json.loads(old)["scripts"], key: "exit 1"}})
             with self.subTest(key=key):
                 decision = decide(Changed(manifest, MASTER, old, new), worker, extra=extra)
@@ -790,14 +817,7 @@ class SharedAndEvidenceTests(unittest.TestCase):
                                lambda argv, **_: run.append(" ".join(argv))):
             for island in fp.build_frontend.ISLANDS:
                 fp.build_frontend.run_island_build(Path("/r"), island, "npm")
-        scripts = []
-        for command in run:
-            prefix = command.rsplit(" ", 1)[1].removeprefix("/r/")
-            if " run " in command:
-                scripts.append(f"npm run {command.split(' run ')[1].split()[0]} --prefix {prefix}")
-            elif "--ignore-scripts" not in command:
-                scripts += [f"npm run {name} --prefix {prefix}" for name in fp.INSTALL_SCRIPTS]
-        self.assertEqual(scripts, list(fp.WRAPPER_COMMANDS))
+        self.assertEqual([command.replace(" /r/", " ") for command in run], list(fp.WRAPPER_COMMANDS))
         self.assertTrue(any(island.lifecycle_scripts for island in fp.build_frontend.ISLANDS))
 
     def test_npm_commands_name_the_package_scripts_they_run(self):
@@ -813,6 +833,14 @@ class SharedAndEvidenceTests(unittest.TestCase):
                          [("package.json", "check", "npm run check --prefix app")])
         for command in ("npm ci --prefix app", "npm run missing --prefix app", "npm run x --prefix=app/sub"):
             self.assertEqual(fp.npm_scripts(json.dumps({"run": command}), texts.get), [], command)
+        lifecycle = {name: f"node {name}.mjs" for name in ("preinstall", "postinstall", "prepublish", "prepare",
+                                                            "prepublishOnly", "preprepublish", "ci")}
+        texts["tool/package.json"] = json.dumps({"scripts": lifecycle})
+        ran = [name for _, name, _ in fp.npm_scripts('{"run": "npm ci --no-audit --prefix tool"}', texts.get)]
+        self.assertEqual(ran, ["preinstall", "postinstall", "prepublish", "prepare"])
+        self.assertEqual(fp.npm_scripts('{"run": "npm ci --ignore-scripts --prefix tool"}', texts.get), [])
+        self.assertEqual([name for _, name, _ in fp.npm_scripts('{"run": "npm run ci --prefix tool"}', texts.get)],
+                         ["ci"])
 
 
 class FallbackTests(unittest.TestCase):
@@ -900,6 +928,7 @@ class SourceOfTruthTests(unittest.TestCase):
         self.assertNotIn("tests/pg/sync_ledger_cases.py", evidence)
         self.assertIn("frontend-app/scripts/generate-openapi-types.mjs", evidence)
         self.assertIn("frontend-app/scripts/build.mjs", evidence)
+        self.assertIn("frontend-app/scripts/build-i18n.mjs", evidence)
 
 
 if __name__ == "__main__":

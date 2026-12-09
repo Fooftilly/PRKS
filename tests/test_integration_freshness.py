@@ -636,6 +636,15 @@ class ShadowTests(GitRepoCase):
         self.assertEqual(fresh.check(client, self.repo, None, "", judged=judged), 1)
         self.assertEqual(judged, [])
 
+    def test_a_dry_run_is_not_reported_as_judged(self):
+        head, _ = self._merge(self.t0, "backend/api/folders.py")
+        client = FakeClient([self.t1], {7: self._real_pr(self.t0, head)}, {7: []})
+        judged: list[dict[str, Any]] = []
+        fresh.check(client, self.repo, None, "", dry_run=True, judged=judged)
+        self.assertEqual(judged, [])
+        fresh.check(client, self.repo, None, "", judged=judged)
+        self.assertEqual([row["pr"] for row in judged], [7])
+
     def test_evidence_found_by_the_last_round_is_never_left_behind(self):
         head, _ = self._merge(self.t0, "backend/api/folders.py")
         masters = [self.t0, self.t1]
