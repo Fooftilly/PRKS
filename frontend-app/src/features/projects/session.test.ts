@@ -9,6 +9,7 @@ import { projectEditing } from './editing'
 import type { ProjectIntents } from './intents'
 import {
   ProjectCatalogUnavailable,
+  countLinkingProjects,
   projectRecords,
   projectWrite,
   readProjectTitle,
@@ -35,6 +36,7 @@ afterEach(() => {
   delete window.prksAlertDialog
   delete window.prksNavigate
   delete window.prksOfflineReadEntity
+  delete window.prksOpenPassagePage
   delete window.prksOpenResearchPicker
   delete (window as { prksOfflineWorksBrowseFetch?: unknown }).prksOfflineWorksBrowseFetch
   delete window.prksConfirmUnsavedRouteLeave
@@ -529,6 +531,179 @@ describe('Research Projects session', () => {
     await flush()
     expect(window.prksOpenResearchPicker).not.toHaveBeenCalled()
     expect(requests.some((request) => request.init.method === 'POST')).toBe(false)
+  })
+
+  it('opens the page of a linked Passage while the file still holds its document', async () => {
+    const passage = (id: string, state: 'current' | 'replaced') => ({
+      id: `RL-${id}`, question_id: null, role: 'related', locator: '', note: '', revision: 0, created_at: NOW, updated_at: NOW,
+      target: {
+        type: 'passage', id, label: id, kind: null, project_id: null, project_title: null,
+        passage: {
+          title: '', quote: id, work_id: 'W-7', work_title: 'Prisms', asset_id: 'AS-1', asset_primary: true, asset_state: 'active',
+          source_sha256: 'hash-1', source_state: state, page_index_start: 4, page_index_end: 4,
+          page_label_start: '3', page_label_end: '3',
+        },
+      },
+    })
+    fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: { ...detail(), links: [passage('PS-1', 'current'), passage('PS-2', 'replaced')] } }) })
+    window.prksOpenPassagePage = vi.fn()
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    const opens = el.querySelectorAll<HTMLButtonElement>('[data-prks-role="project-link-show-page"]')
+    expect(opens).toHaveLength(1)
+    expect(opens[0].closest('[data-prks-project-link]')?.getAttribute('data-prks-project-link')).toBe('RL-PS-1')
+    opens[0].click()
+    expect(window.prksOpenPassagePage).toHaveBeenCalledWith('W-7', 'AS-1', 4, { source_sha256: 'hash-1' })
+  })
+
+  it('counts the Projects that link a record with the links this device still sends', async () => {
+    fakeQueue()
+    const store = window.prksSync!.store as unknown as {
+      createProjectLink(projectId: string, link: object, context: object): Promise<unknown>
+    }
+    await store.createProjectLink('RP-3', { target: { type: 'passage', id: 'PS-1' } }, { label: 'quote' })
+    const reference = (projectId: string) => ({
+      link_id: `RL-${projectId}`, role: 'related', question_id: null, question_statement: null,
+      question_kind: null, project_id: projectId, project_title: projectId, project_state: 'active',
+    })
+    let source: 'server' | 'cache' = 'server'
+    window.prksOfflineReadEntity = vi.fn(async () => ({ value: [reference('RP-1'), reference('RP-1')], source }))
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(2)
+    source = 'cache'
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBeNull()
+  })
+
+  it('does not know the count when a link is acknowledged while the references are read', async () => {
+    const reference = { link_id: 'RL-1', role: 'related', question_id: null, question_statement: null,
+      question_kind: null, project_id: 'RP-3', project_title: 'RP-3', project_state: 'active' }
+    const sends = [
+      (queue: ReturnType<typeof fakeQueue>, op: QueuedOperation) => queue.acknowledge(op),
+      (queue: ReturnType<typeof fakeQueue>, op: QueuedOperation) => {
+        // Another tab sent it: the queue drops it before this tab hears the relayed answer.
+        op.status = 'acknowledged'
+        queue.rows.splice(queue.rows.indexOf(op), 1)
+      },
+      async (queue: ReturnType<typeof fakeQueue>) => {
+        // Queued and sent while the references are read: no queue read holds it.
+        queue.acknowledge(await queue.store.createProjectLink('RP-4', { target: { type: 'passage', id: 'PS-1' } }, { label: 'quote' }) as QueuedOperation)
+      },
+    ]
+    for (const send of sends) {
+      resetPrksQueryClientForTests()
+      const queue = fakeQueue()
+      const link = await queue.store.createProjectLink('RP-3', { target: { type: 'passage', id: 'PS-1' } }, { label: 'quote' })
+      let answer: (value: unknown) => void = () => undefined
+      window.prksOfflineReadEntity = vi.fn(
+        () => new Promise<{ value: unknown; source: 'server' }>((resolve) => (answer = resolve as (value: unknown) => void)),
+      )
+      const counted = countLinkingProjects('passage', 'PS-1')
+      await flush()
+      expect(window.prksOfflineReadEntity).toHaveBeenCalledWith('project-references', 'passage:PS-1',
+        expect.any(String), expect.objectContaining({ requestPolicy: { dedupe: false } }))
+      await send(queue, link as QueuedOperation)
+      answer({ value: [], source: 'server' })
+      await expect(counted).resolves.toBeNull()
+      window.prksOfflineReadEntity = vi.fn(async () => ({ value: [reference], source: 'server' as const }))
+      await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(1)
+    }
+  })
+
+  it('does not count a refused or removed link to a Project this device has not read', async () => {
+    const queue = fakeQueue()
+    const link = (projectId: string, questionId: string | null = null) =>
+      queue.store.createProjectLink(projectId, { target: { type: 'passage', id: 'PS-1' }, question_id: questionId }, { label: 'quote' })
+    queue.refuse(await link('RP-3'), { code: 'TARGET_NOT_FOUND' })
+    await link('RP-4')
+    await queue.store.deleteProjectRecord('project', 'RP-4', 'RP-4', 'Gone')
+    await link('RP-5', 'RQ-5')
+    await queue.store.deleteProjectRecord('question', 'RP-5', 'RQ-5', 'Gone')
+    const sent = await link('RP-6')
+    sent.attempt_count = 1
+    await queue.store.deleteProjectRecord('link', 'RP-6', sent.entity_id, 'quote')
+    window.prksOfflineReadEntity = vi.fn(async () => ({ value: [], source: 'server' as const }))
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(0)
+    await link('RP-7')
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(1)
+  })
+
+  it('does not count a waiting link under a question whose parent is being deleted', async () => {
+    const queue = fakeQueue()
+    const held = detail() as ProjectDetail
+    held.questions.push({ ...held.questions[0], id: 'RQ-3', parent_question_id: 'RQ-1', order_index: 3 })
+    prksQueryClient().setQueryData(prksQueryKeys.projects.detail('RP-1'), held)
+    await queue.store.createProjectLink('RP-1', { target: { type: 'passage', id: 'PS-1' }, question_id: 'RQ-3' }, { label: 'quote' })
+    window.prksOfflineReadEntity = vi.fn(async () => ({ value: [], source: 'server' as const }))
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(1)
+    await queue.store.deleteProjectRecord('question', 'RP-1', 'RQ-1', 'Gone')
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(0)
+  })
+
+  it('does not know the count while a waiting question deletion names a Project this device has not read', async () => {
+    const queue = fakeQueue()
+    await queue.store.createProjectLink('RP-8', { target: { type: 'passage', id: 'PS-1' }, question_id: 'RQ-9' }, { label: 'quote' })
+    await queue.store.deleteProjectRecord('question', 'RP-8', 'RQ-8', 'Gone')
+    window.prksOfflineReadEntity = vi.fn(async () => ({ value: [], source: 'server' as const }))
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBeNull()
+  })
+
+  it('does not know the count while a waiting question deletion names a Project held only in the list', async () => {
+    const queue = fakeQueue()
+    prksQueryClient().setQueryData(prksQueryKeys.projects.list(), [{
+      id: 'RP-1', title: 'Late style', purpose: '', state: 'active', revision: 0, question_count: 2,
+      open_question_count: 1, open_problem_count: 1, link_count: 0, created_at: NOW, updated_at: NOW,
+    }])
+    await queue.store.createProjectLink('RP-1', { target: { type: 'passage', id: 'PS-1' }, question_id: 'RQ-3' }, { label: 'quote' })
+    window.prksOfflineReadEntity = vi.fn(async () => ({ value: [], source: 'server' as const }))
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(1)
+    await queue.store.deleteProjectRecord('question', 'RP-1', 'RQ-1', 'Gone')
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBeNull()
+  })
+
+  it('does not know the count while a waiting question deletion may hold a stored link of a Project held only in the list', async () => {
+    const queue = fakeQueue()
+    prksQueryClient().setQueryData(prksQueryKeys.projects.list(), [{
+      id: 'RP-1', title: 'Late style', purpose: '', state: 'active', revision: 0, question_count: 2,
+      open_question_count: 1, open_problem_count: 1, link_count: 1, created_at: NOW, updated_at: NOW,
+    }])
+    const reference = (questionId: string | null) => ({
+      link_id: `RL-${questionId ?? 'P'}`, role: 'related', question_id: questionId, question_statement: null,
+      question_kind: null, project_id: 'RP-1', project_title: 'Late style', project_state: 'active',
+    })
+    let rows = [reference('RQ-2')]
+    window.prksOfflineReadEntity = vi.fn(async () => ({ value: rows, source: 'server' as const }))
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(1)
+    await queue.store.deleteProjectRecord('question', 'RP-1', 'RQ-1', 'Parent')
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBeNull()
+    rows = [reference('RQ-2'), reference(null)]
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(1)
+  })
+
+  it('keeps the count when a link on the Project itself counts it whatever a question deletion removes', async () => {
+    const queue = fakeQueue()
+    prksQueryClient().setQueryData(prksQueryKeys.projects.list(), [{
+      id: 'RP-1', title: 'Late style', purpose: '', state: 'active', revision: 0, question_count: 2,
+      open_question_count: 1, open_problem_count: 1, link_count: 1, created_at: NOW, updated_at: NOW,
+    }])
+    window.prksOfflineReadEntity = vi.fn(async () => ({ value: [{
+      link_id: 'RL-P', role: 'related', question_id: null, question_statement: null,
+      question_kind: null, project_id: 'RP-1', project_title: 'Late style', project_state: 'active',
+    }], source: 'server' as const }))
+    await queue.store.createProjectLink('RP-1', { target: { type: 'passage', id: 'PS-1' }, question_id: 'RQ-3' }, { label: 'quote' })
+    await queue.store.deleteProjectRecord('question', 'RP-1', 'RQ-1', 'Parent')
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(1)
+  })
+
+  it('does not know the count when the waiting links cannot be read', async () => {
+    const queue = fakeQueue()
+    await queue.store.createProjectLink('RP-7', { target: { type: 'passage', id: 'PS-1' } }, { label: 'quote' })
+    window.prksOfflineReadEntity = vi.fn(async () => ({ value: [], source: 'server' as const }))
+    const read = window.prksProjectOperations
+    window.prksProjectOperations = () => Promise.reject(new Error('storage'))
+    onTestFinished(() => {
+      window.prksProjectOperations = read
+    })
+    await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBeNull()
   })
 
   it('reads references again on reconnect and drops a read sent before the disconnect', async () => {
@@ -1101,6 +1276,58 @@ describe('Research Projects session', () => {
     queue.acknowledge(link, { link_id: link.entity_id, project_id: 'RP-1', stored_link_id: link.entity_id })
     await flush()
     expect(queue.rows).toEqual([])
+  })
+
+  it('offers the Passages of a picked Work and links one with its quote and page', async () => {
+    const { queue, el } = await openDetail()
+    window.prksOfflineWorksBrowseFetch = vi.fn(async () => ({ value: [{ id: 'W-2', title: 'Doktor Faustus' }] }))
+    const passage = {
+      id: 'PS-1', work_id: 'W-2', asset_id: 'AS-1', source_state: 'current', page_index_start: 4, page_index_end: 4,
+      page_label_start: '3', page_label_end: '3', quote: 'the devil speaks', capture_method: 'pdf_text', title: '',
+      revision: 0,
+    }
+    window.prksReadWorkPassages = vi.fn(async () => ({ value: [passage] }))
+    window.prksEffectiveWorkPassages = (rows) => rows
+    const pickers: { title: string; items: () => { id: string; pickType: string; label: string }[] }[] = []
+    window.prksOpenResearchPicker = vi.fn((options) => {
+      pickers.push(options)
+      if (pickers.length === 1) options.onPick('W-2', 'work')
+      else options.onPick('PS-1', 'passage')
+    })
+    ;(el.querySelector('[data-prks-project-question="RQ-2"] [data-prks-role="project-add-supporting"]') as HTMLButtonElement).click()
+    await flush()
+    expect(pickers).toHaveLength(2)
+    expect(pickers[1].items().map((item) => [item.pickType, item.id])).toEqual([['work', 'W-2'], ['passage', 'PS-1']])
+    const link = queue.last('CREATE_PROJECT_LINK')
+    expect(link.payload).toMatchObject({ role: 'supports', target: { type: 'passage', id: 'PS-1' } })
+    expect(link.local_context).toEqual({
+      label: 'the devil speaks',
+      passage: {
+        title: '', quote: 'the devil speaks', work_id: 'W-2', work_title: 'Doktor Faustus', asset_id: 'AS-1', asset_primary: false,
+        asset_state: 'active', source_sha256: null, source_state: 'current',
+        page_index_start: 4, page_index_end: 4, page_label_start: '3', page_label_end: '3',
+      },
+    })
+    const row = el.querySelector('[data-prks-evidence="supports"]')
+    expect(row?.textContent).toContain('the devil speaks')
+    expect(row?.textContent).toContain('Doktor Faustus')
+    expect(row?.textContent).toContain('Page 3 (PDF 5)')
+    delete window.prksReadWorkPassages
+    delete window.prksEffectiveWorkPassages
+  })
+
+  it('links the Work itself when its Passages are not wanted', async () => {
+    const { queue, el } = await openDetail()
+    window.prksOfflineWorksBrowseFetch = vi.fn(async () => ({ value: [{ id: 'W-2', title: 'Doktor Faustus' }] }))
+    window.prksReadWorkPassages = vi.fn(async () => ({ value: [] }))
+    window.prksEffectiveWorkPassages = (rows) => rows
+    window.prksOpenResearchPicker = vi.fn((options) => options.onPick('W-2', 'work'))
+    ;(el.querySelector('[data-prks-project-question="RQ-2"] [data-prks-role="project-add-supporting"]') as HTMLButtonElement).click()
+    await flush()
+    expect(window.prksOpenResearchPicker).toHaveBeenCalledTimes(1)
+    expect(queue.last('CREATE_PROJECT_LINK').payload).toMatchObject({ target: { type: 'work', id: 'W-2' } })
+    delete window.prksReadWorkPassages
+    delete window.prksEffectiveWorkPassages
   })
 
   it('lists a refused edit with its text, applies it on the current revision, and discards it on request', async () => {

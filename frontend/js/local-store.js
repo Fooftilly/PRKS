@@ -4594,70 +4594,86 @@
          * @returns {Promise<PrksStoredOperation>}
          */
         function createPassage(capture) {
+            let envelope;
+            try { envelope = passageEnvelope(capture); } catch (error) { return Promise.reject(error); }
+            return runIntent(async (request, setResult) => {
+                const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                setResult(await queuePassageIn(request, rows, envelope, generateEntityId('PS', uuid)));
+            });
+        }
+
+        /**
+         * The checked payload of a capture and the context the device showed.
+         * Throws the refusal of a capture the server would refuse.
+         * @param {unknown} capture
+         * @returns {{payload: Record<string, unknown>, shown: {work_id: string, page_label_start: string, page_label_end: string}}}
+         */
+        function passageEnvelope(capture) {
             const src = isPlainObject(capture) ? capture : {};
-            /** @type {Record<string, unknown>} */
-            let payload;
-            /** @type {{work_id: string, page_label_start: string, page_label_end: string}} */
-            let shown;
-            try {
-                const first = src.page_index_start;
-                const last = src.page_index_end;
-                const detail = src.capture_detail == null ? {} : src.capture_detail;
-                const version = src.base_document_version;
-                if (!isNonBlankString(src.work_id) || !isNonBlankString(src.asset_id) ||
-                    typeof version !== 'string' || !version || PASSAGE_LINE_CONTROL.test(version) ||
-                    typeof first !== 'number' || typeof last !== 'number' ||
-                    !Number.isSafeInteger(first) || !Number.isSafeInteger(last) ||
-                    first < 0 || last < first || last - first >= PASSAGE_PAGES_MAX ||
-                    typeof src.capture_method !== 'string' ||
-                    PASSAGE_CAPTURE_METHODS.indexOf(src.capture_method) === -1 ||
-                    !isPlainObject(detail) || Object.keys(detail).length ||
-                    jsonByteLength(detail) > PASSAGE_DETAIL_BYTES_MAX ||
-                    (src.annotation_id != null && !isNonBlankString(src.annotation_id)) ||
-                    (src.corrects_passage_id != null && !isNonBlankString(src.corrects_passage_id))) {
-                    throw passageRefusal('This Passage cannot be saved as it is.');
-                }
-                const quote = passageText(src.quote, PASSAGE_QUOTE_MAX, 'quote');
-                if (!pyStrip(quote)) throw passageRefusal('A Passage needs a quote.');
-                payload = {
-                    asset_id: src.asset_id, base_document_version: version,
-                    page_index_start: first, page_index_end: last, quote: quote,
-                    prefix: passageText(src.prefix, PASSAGE_CONTEXT_MAX, 'text before the quote'),
-                    suffix: passageText(src.suffix, PASSAGE_CONTEXT_MAX, 'text after the quote'),
-                    title: passageTitle(src.title), geometry: passageGeometry(src.geometry, first, last),
-                    capture_method: src.capture_method, capture_detail: {},
-                    annotation_id: src.annotation_id == null ? null : src.annotation_id,
-                    corrects_passage_id: src.corrects_passage_id == null ? null : src.corrects_passage_id,
-                };
-                const labels = {
-                    page_label_start: src.page_label_start == null ? '' : String(src.page_label_start),
-                    page_label_end: src.page_label_end == null ? '' : String(src.page_label_end),
-                };
-                shown = jsonByteLength(labels) > PASSAGE_LABEL_HINTS_BYTES_MAX
-                    ? { work_id: src.work_id, page_label_start: '', page_label_end: '' }
-                    : Object.assign({ work_id: src.work_id }, labels);
-            } catch (error) {
-                return Promise.reject(error);
+            const first = src.page_index_start;
+            const last = src.page_index_end;
+            const detail = src.capture_detail == null ? {} : src.capture_detail;
+            const version = src.base_document_version;
+            if (!isNonBlankString(src.work_id) || !isNonBlankString(src.asset_id) ||
+                typeof version !== 'string' || !version || PASSAGE_LINE_CONTROL.test(version) ||
+                typeof first !== 'number' || typeof last !== 'number' ||
+                !Number.isSafeInteger(first) || !Number.isSafeInteger(last) ||
+                first < 0 || last < first || last - first >= PASSAGE_PAGES_MAX ||
+                typeof src.capture_method !== 'string' ||
+                PASSAGE_CAPTURE_METHODS.indexOf(src.capture_method) === -1 ||
+                !isPlainObject(detail) || Object.keys(detail).length ||
+                jsonByteLength(detail) > PASSAGE_DETAIL_BYTES_MAX ||
+                (src.annotation_id != null && !isNonBlankString(src.annotation_id)) ||
+                (src.corrects_passage_id != null && !isNonBlankString(src.corrects_passage_id))) {
+                throw passageRefusal('This Passage cannot be saved as it is.');
             }
-            return runIntent(
-                async (request, setResult) => {
-                    const rows = await request(STORE_OPERATIONS, s => s.getAll());
-                    assertWorkIsNotBeingDeleted(rows, shown.work_id, 'quoted');
-                    const waitFor = [];
-                    const corrects = /** @type {string | null} */ (payload.corrects_passage_id);
-                    if (corrects) {
-                        assertPassageIsNotBeingDeleted(rows, corrects, 'corrected');
-                        const made = passageCreationDependency(rows, corrects, 'it cannot be corrected');
-                        if (made) waitFor.push(made.op_id);
-                    }
-                    const annotation = /** @type {string | null} */ (payload.annotation_id);
-                    if (annotation) assertAnnotationCanBeQuoted(rows, shown.work_id, annotation);
-                    setResult(await insertEnvelopeIn(request, {
-                        operation: 'CREATE_PASSAGE', entity_type: 'passage',
-                        entity_id: generateEntityId('PS', uuid), payload: payload,
-                        base_revision: null, depends_on: waitFor,
-                    }, shown));
-                });
+            const quote = passageText(src.quote, PASSAGE_QUOTE_MAX, 'quote');
+            if (!pyStrip(quote)) throw passageRefusal('A Passage needs a quote.');
+            /** @type {Record<string, unknown>} */
+            const payload = {
+                asset_id: src.asset_id, base_document_version: version,
+                page_index_start: first, page_index_end: last, quote: quote,
+                prefix: passageText(src.prefix, PASSAGE_CONTEXT_MAX, 'text before the quote'),
+                suffix: passageText(src.suffix, PASSAGE_CONTEXT_MAX, 'text after the quote'),
+                title: passageTitle(src.title), geometry: passageGeometry(src.geometry, first, last),
+                capture_method: src.capture_method, capture_detail: {},
+                annotation_id: src.annotation_id == null ? null : src.annotation_id,
+                corrects_passage_id: src.corrects_passage_id == null ? null : src.corrects_passage_id,
+            };
+            const labels = {
+                page_label_start: src.page_label_start == null ? '' : String(src.page_label_start),
+                page_label_end: src.page_label_end == null ? '' : String(src.page_label_end),
+            };
+            const shown = jsonByteLength(labels) > PASSAGE_LABEL_HINTS_BYTES_MAX
+                ? { work_id: src.work_id, page_label_start: '', page_label_end: '' }
+                : Object.assign({ work_id: src.work_id }, labels);
+            return { payload: payload, shown: shown };
+        }
+
+        /**
+         * @param {PrksIntentRequest} request
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {{payload: Record<string, unknown>, shown: {work_id: string, page_label_start: string, page_label_end: string}}} envelope
+         * @param {string} passageId
+         * @returns {Promise<PrksStoredOperation>}
+         */
+        async function queuePassageIn(request, rows, envelope, passageId) {
+            const payload = envelope.payload;
+            const shown = envelope.shown;
+            assertWorkIsNotBeingDeleted(rows, shown.work_id, 'quoted');
+            const waitFor = [];
+            const corrects = /** @type {string | null} */ (payload.corrects_passage_id);
+            if (corrects) {
+                assertPassageIsNotBeingDeleted(rows, corrects, 'corrected');
+                const made = passageCreationDependency(rows, corrects, 'it cannot be corrected');
+                if (made) waitFor.push(made.op_id);
+            }
+            const annotation = /** @type {string | null} */ (payload.annotation_id);
+            if (annotation) assertAnnotationCanBeQuoted(rows, shown.work_id, annotation);
+            return insertEnvelopeIn(request, {
+                operation: 'CREATE_PASSAGE', entity_type: 'passage', entity_id: passageId, payload: payload,
+                base_revision: null, depends_on: waitFor,
+            }, shown);
         }
 
         /**
@@ -5107,6 +5123,23 @@
          * @returns {Promise<PrksStoredOperation>}
          */
         function createProjectLink(projectId, link, context) {
+            let envelope;
+            try { envelope = projectLinkEnvelope(projectId, link, context); } catch (err) { return Promise.reject(err); }
+            return runIntent(async (request, setResult) => {
+                const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                setResult(await queueProjectLinkIn(request, rows, envelope));
+            });
+        }
+
+        /**
+         * The checked payload of a link and the context the page showed.
+         * Throws `invalid_envelope` for a link the server would refuse.
+         * @param {unknown} projectId
+         * @param {unknown} link
+         * @param {unknown} context
+         * @returns {{projectId: string, payload: {project_id: string, question_id: string | null, role: string, target: {type: string, id: string}, locator: string, note: string}, context: Record<string, unknown> | null}}
+         */
+        function projectLinkEnvelope(projectId, link, context) {
             const src = isPlainObject(link) ? link : {};
             const target = isPlainObject(src.target) ? src.target : {};
             const targetType = target.type;
@@ -5116,50 +5149,86 @@
                 !Object.prototype.hasOwnProperty.call(LINK_TARGET_CREATES, targetType) ||
                 (questionId !== null && !isNonBlankString(questionId)) || targetId === questionId ||
                 (targetType === 'passage' && !(isPlainObject(context) && isPlainObject(context.passage)))) {
-                return Promise.reject(localStoreError('invalid_envelope', 'Invalid link.'));
+                throw localStoreError('invalid_envelope', 'Invalid link.');
             }
-            /** @type {Record<string, string>} */
-            let values;
-            try {
-                values = projectFieldValues('project-link', {
-                    role: src.role == null ? 'related' : src.role,
-                    locator: src.locator == null ? '' : src.locator, note: src.note == null ? '' : src.note,
-                });
-            } catch (err) { return Promise.reject(err); }
+            const values = projectFieldValues('project-link', {
+                role: src.role == null ? 'related' : src.role,
+                locator: src.locator == null ? '' : src.locator, note: src.note == null ? '' : src.note,
+            });
             if ((questionId === null && values.role !== 'related') || (values.locator && targetType !== 'work')) {
-                return Promise.reject(localStoreError('invalid_envelope', 'Invalid link.'));
+                throw localStoreError('invalid_envelope', 'Invalid link.');
             }
-            const payload = {
-                project_id: projectId, question_id: questionId, role: values.role,
-                target: { type: targetType, id: targetId.trim() }, locator: values.locator, note: values.note,
+            return {
+                projectId: projectId,
+                payload: {
+                    project_id: projectId, question_id: questionId, role: values.role,
+                    target: { type: targetType, id: targetId.trim() }, locator: values.locator, note: values.note,
+                },
+                context: !isPlainObject(context) ? null : !isPlainObject(context.passage) ? context
+                    : Object.assign({}, context, { passage: passagePlaceHint(context.passage) }),
             };
+        }
+
+        /**
+         * @param {PrksIntentRequest} request
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {ReturnType<typeof projectLinkEnvelope>} envelope
+         * @returns {Promise<PrksStoredOperation>}
+         */
+        async function queueProjectLinkIn(request, rows, envelope) {
+            const projectId = envelope.projectId;
+            const payload = envelope.payload;
+            const questionId = payload.question_id;
+            const targetType = payload.target.type;
+            assertProjectRecordsLive(rows, projectId,
+                [questionId, targetType === 'question' ? payload.target.id : null], 'linked');
+            const removed = new Set(rows.filter(r => r.operation === 'DELETE_PROJECT_LINK' &&
+                r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT).map(r => r.entity_id));
+            const same = rows.find(r => {
+                if (r.operation !== 'CREATE_PROJECT_LINK' || r.status === STATUS_ACKNOWLEDGED ||
+                    r.status === STATUS_CONFLICT || removed.has(keptProjectLink(rows, r.entity_id)) ||
+                    r.payload.project_id !== projectId || r.payload.question_id !== questionId ||
+                    !isPlainObject(r.payload.target) || r.payload.target.type !== targetType ||
+                    r.payload.target.id !== payload.target.id) return false;
+                const now = queuedLinkIdentity(rows, r);
+                return now.role === payload.role && now.locator === payload.locator;
+            });
+            if (same) return same;
+            const waitFor = projectDependencies(rows, projectId, [questionId]);
+            const [operation, entityType] = LINK_TARGET_CREATES[targetType];
+            const made = creationDependency(rows, operation, entityType, payload.target.id,
+                'The linked record could not be created on the server, so nothing can link to it.');
+            if (made && waitFor.indexOf(made.op_id) === -1) waitFor.push(made.op_id);
+            return insertEnvelopeIn(request, {
+                operation: 'CREATE_PROJECT_LINK', entity_type: 'project-link',
+                entity_id: generateEntityId('RL', uuid), payload: payload, base_revision: null,
+                depends_on: waitFor,
+            }, envelope.context);
+        }
+
+        /**
+         * "Add to Project": a capture and a Project-level link to it, in one
+         * transaction. A refusal of either queues neither.
+         * @param {unknown} capture
+         * @param {unknown} projectId
+         * @param {unknown} link `{role, note}` of the link; its target is the capture
+         * @param {unknown} context what the page showed for the Passage
+         * @returns {Promise<{passage: PrksStoredOperation, link: PrksStoredOperation}>}
+         */
+        function createPassageWithProjectLink(capture, projectId, link, context) {
+            const passageId = generateEntityId('PS', uuid);
+            let passage;
+            let linked;
+            try {
+                passage = passageEnvelope(capture);
+                linked = projectLinkEnvelope(projectId,
+                    Object.assign({}, isPlainObject(link) ? link : {}, { target: { type: 'passage', id: passageId } }),
+                    context);
+            } catch (err) { return Promise.reject(err); }
             return runIntent(async (request, setResult) => {
                 const rows = await request(STORE_OPERATIONS, s => s.getAll());
-                assertProjectRecordsLive(rows, projectId,
-                    [questionId, targetType === 'question' ? payload.target.id : null], 'linked');
-                const removed = new Set(rows.filter(r => r.operation === 'DELETE_PROJECT_LINK' &&
-                    r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT).map(r => r.entity_id));
-                const same = rows.find(r => {
-                    if (r.operation !== 'CREATE_PROJECT_LINK' || r.status === STATUS_ACKNOWLEDGED ||
-                        r.status === STATUS_CONFLICT || removed.has(keptProjectLink(rows, r.entity_id)) ||
-                        r.payload.project_id !== projectId || r.payload.question_id !== questionId ||
-                        !isPlainObject(r.payload.target) || r.payload.target.type !== targetType ||
-                        r.payload.target.id !== payload.target.id) return false;
-                    const now = queuedLinkIdentity(rows, r);
-                    return now.role === payload.role && now.locator === payload.locator;
-                });
-                if (same) { setResult(same); return; }
-                const waitFor = projectDependencies(rows, projectId, [questionId]);
-                const [operation, entityType] = LINK_TARGET_CREATES[targetType];
-                const made = creationDependency(rows, operation, entityType, payload.target.id,
-                    'The linked record could not be created on the server, so nothing can link to it.');
-                if (made && waitFor.indexOf(made.op_id) === -1) waitFor.push(made.op_id);
-                setResult(await insertEnvelopeIn(request, {
-                    operation: 'CREATE_PROJECT_LINK', entity_type: 'project-link',
-                    entity_id: generateEntityId('RL', uuid), payload: payload, base_revision: null,
-                    depends_on: waitFor,
-                }, !isPlainObject(context) ? null : !isPlainObject(context.passage) ? context
-                    : Object.assign({}, context, { passage: passagePlaceHint(context.passage) })));
+                const made = await queuePassageIn(request, rows, passage, passageId);
+                setResult({ passage: made, link: await queueProjectLinkIn(request, rows.concat([made]), linked) });
             });
         }
 
@@ -7833,7 +7902,7 @@
             createPosition: createPosition,
             savePositionFields: savePositionFields,
             deletePosition: deletePosition,
-            createPassage, savePassageTitle, deletePassage,
+            createPassage, createPassageWithProjectLink, savePassageTitle, deletePassage,
             createProject, createProjectQuestion, saveProjectRecord, moveProjectQuestion, createProjectLink,
             deleteProjectRecord, renameProjectLink, noteProjectReadAbsent, projectFieldReading,
             createArgument: createArgument,

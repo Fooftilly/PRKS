@@ -76,7 +76,7 @@ class ProjectSyncFrontendTests(unittest.TestCase):
         })
 
     def test_construction_mints_permanent_distributed_ids(self):
-        for prefix, function in (('RP', 'createProject'), ('RQ', 'createProjectQuestion'), ('RL', 'createProjectLink')):
+        for prefix, function in (('RP', 'createProject'), ('RQ', 'createProjectQuestion'), ('RL', 'queueProjectLinkIn')):
             with self.subTest(function=function):
                 body = block(self.store, 'function %s(' % function, '\n        /**')
                 self.assertIn("generateEntityId('%s', uuid)" % prefix, body)

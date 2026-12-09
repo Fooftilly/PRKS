@@ -1208,8 +1208,11 @@ export interface MessageParams {
   'passages.capture.busy': never
   'passages.capture.failed': never
   'passages.capture.noDocument': never
+  'passages.capture.noProject': never
   'passages.capture.nothing': never
+  'passages.capture.projectsUnavailable': never
   'passages.capture.refused': never
+  'passages.capture.toProject': never
   'passages.correct': never
   'passages.correctNamed': { name: string | number }
   'passages.corrected': never
@@ -1218,6 +1221,8 @@ export interface MessageParams {
   'passages.delete': never
   'passages.deleteDialog.confirm': never
   'passages.deleteDialog.message': { quote: string | number }
+  'passages.deleteDialog.messageLinked': { count: number; quote: string | number }
+  'passages.deleteDialog.messageLinksUnknown': { quote: string | number }
   'passages.deleteDialog.title': never
   'passages.deleteNamed': { name: string | number }
   'passages.discardBody': never
@@ -1686,6 +1691,7 @@ export interface MessageParams {
   'progress.empty': never
   'progress.files': { count: number }
   'progress.pageTitle': { status: string | number }
+  'projects.addPassage.pick': never
   'projects.detail.addOpenProblem': never
   'projects.detail.addQuestion': never
   'projects.detail.back': never
@@ -1747,10 +1753,12 @@ export interface MessageParams {
   'projects.link.noteHelp': never
   'projects.link.pickAnswer': never
   'projects.link.pickContrary': never
+  'projects.link.pickPassage': { work: string | number }
   'projects.link.pickRelated': never
   'projects.link.pickSupporting': never
   'projects.link.remove': never
   'projects.link.role': never
+  'projects.link.wholeWork': never
   'projects.question.addSubquestion': never
   'projects.question.answers': never
   'projects.question.claim': never
@@ -1893,7 +1901,9 @@ export interface MessageParams {
   'savedViews.emptyHint': never
   'savedViews.error.changedElsewhere': never
   'savedViews.error.create': never
+  'savedViews.error.createUnconfirmed': never
   'savedViews.error.delete': never
+  'savedViews.error.earlierUnconfirmed': never
   'savedViews.error.edit': never
   'savedViews.error.load': never
   'savedViews.error.nameRequired': never
@@ -1903,8 +1913,10 @@ export interface MessageParams {
   'savedViews.form.allFields': never
   'savedViews.form.author': never
   'savedViews.form.cannotSave': never
+  'savedViews.form.checkingEarlier': { name: string | number }
   'savedViews.form.createHelper': never
   'savedViews.form.createTitle': never
+  'savedViews.form.earlierCreated': { name: string | number }
   'savedViews.form.editHelper': never
   'savedViews.form.editTitle': never
   'savedViews.form.keywords': never

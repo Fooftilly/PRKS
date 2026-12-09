@@ -116,9 +116,14 @@
     "pickContrary": "Add contrary evidence",
     "pickAnswer": "Add an answer",
     "pickRelated": "Link a record",
+    "pickPassage": "Link {{work}} or one of its Passages",
+    "wholeWork": "The whole Work",
     "addSupporting": "Add supporting",
     "addContrary": "Add contrary",
     "linkRecord": "Link record"
+  },
+  "addPassage": {
+    "pick": "Add the Passage to a Research Project"
   },
   "edit": {
     "savedElsewhere": "Saved in another place: {{value}}",

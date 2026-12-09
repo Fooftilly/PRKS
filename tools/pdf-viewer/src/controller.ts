@@ -326,7 +326,10 @@ export class ViewerController {
             zoomOut: () => need().zoomOut(),
             fitWidth: () => need().fitWidth(),
             fitPage: () => need().fitPage(),
-            goToPage: (pageNumber) => need().goToPage(pageNumber),
+            goToPage: (pageNumber) => {
+                this.cancelInitialPageRestore();
+                need().goToPage(pageNumber);
+            },
             getCurrentPage: () => (this.api ? this.api.getCurrentPage() : 1),
             getPageCount: () => (this.api ? this.api.getPageCount() : 0),
             setInteractionMode: (mode) => need().setInteractionMode(mode),

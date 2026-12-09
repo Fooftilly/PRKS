@@ -246,3 +246,30 @@ export function oneCaptureAtATime(onBusy: (busy: boolean) => void = () => undefi
         return true;
     };
 }
+
+/** The part of the selection plugin's document scope that a capture uses. */
+export interface SelectionScope {
+    getSelectedText(): { wait(done: (text: string[]) => void, failed: (error: unknown) => void): void };
+    getFormattedSelection(): PageSelection[] | null | undefined;
+    clear(): void;
+}
+
+/**
+ * Hands the selection to the host through `capture`, so the menu runs one capture at a time. The selection clears
+ * only once saved, and only while the user has not selected other text since.
+ */
+export function captureSelection(
+    capture: ReturnType<typeof oneCaptureAtATime>,
+    scope: SelectionScope,
+    formatted: readonly PageSelection[],
+    start: CaptureStart,
+): boolean {
+    return capture(
+        (done, failed) => scope.getSelectedText().wait(done, failed),
+        formatted,
+        start,
+        (saved) => {
+            if (saved && sameSelection(scope.getFormattedSelection() || [], formatted)) scope.clear();
+        },
+    );
+}

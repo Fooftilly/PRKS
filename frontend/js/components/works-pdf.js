@@ -2409,6 +2409,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 onPassageCaptureRequest: prksPdfPassageCaptureRequest(ctx, work, runtime, ctx.generation),
                 passageCaptureLabel: prksI18n.t('passages.capture.action'),
                 passageCaptureBusyLabel: prksI18n.t('passages.capture.busy'),
+                onPassageProjectRequest: prksPdfPassageProjectRequest(ctx, work, runtime, ctx.generation),
+                passageProjectLabel: prksI18n.t('passages.capture.toProject'),
                 onError: (err) => console.error('PDF viewer failed', err),
             });
             popupViewer.current = newViewer;
@@ -4351,6 +4353,7 @@ function prksReadPdfPassageSource(filePath, runtime, sameBytes) {
         // can land after the viewer loaded its own bytes.
         runtime.passageSource = pages && prksViewerBoundToManagedPath(runtime, pages.content_url) ? pages : proven;
         prksRepaintPdfPassageMarkers(runtime);
+        if (typeof runtime.takePassageJump === 'function') runtime.takePassageJump();
     }).catch(function () {}).then(function () {
         if (runtime._passageSourceRead === read) runtime._passageSourceReading = false;
     });
@@ -4362,7 +4365,8 @@ function prksReadPdfPassageSource(filePath, runtime, sameBytes) {
  * `correction` is the correction the reader held when the user started this
  * capture: it applies only while the reader still holds it. `options.method`
  * names a capture method other than the text of the PDF; `options.refused`
- * hears a refusal in place of the alert.
+ * hears a refusal in place of the alert; `options.save` writes the capture
+ * in place of the durable create and answers whether it was saved.
  */
 function prksSavePdfPassage(workId, runtime, selection, annotationId, stillShown, correction, options) {
     const method = options && options.method;
@@ -4390,7 +4394,10 @@ function prksSavePdfPassage(workId, runtime, selection, annotationId, stillShown
         // The queue tells the Work panel about the capture before the write settles.
         turn = prksHoldPdfPassageCorrection(runtime, null);
     }
-    return window.prksCreatePassageDurably(capture).then(function () { return true; }, function (err) {
+    const save = options && typeof options.save === 'function' ? options.save : null;
+    const write = save ? Promise.resolve().then(function () { return save(capture); })
+        : window.prksCreatePassageDurably(capture);
+    return write.then(function (saved) { return !save || saved === true; }, function (err) {
         if (target) prksKeepRefusedPdfPassageCorrection(runtime, target, turn, err);
         refuse(prksI18n.t(window.prksPassageRefusalKey(err, 'passages.capture.refused')));
         return false;
@@ -4441,6 +4448,32 @@ function prksPdfPassageCaptureRequest(ctx, work, runtime, generation) {
             return prksSavePdfPassage(work.id, runtime, selection, undefined, function () {
                 return prksPdfPaneShown(ctx, generation);
             }, correction);
+        };
+    };
+}
+
+/**
+ * "Add to Project": the capture waits for the choice of Project, and a link to
+ * it waits for the capture. It never takes the correction that Capture again
+ * started. The answer is true once both wait to be sent.
+ */
+function prksPdfPassageProjectRequest(ctx, work, runtime, generation) {
+    return function () {
+        return function (selection) {
+            if (!runtime || runtime._destroyed || runtime.mode !== 'work') return false;
+            if (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation)) return false;
+            if (typeof window.prksAddPassageToProject !== 'function') return false;
+            const shown = function () { return !runtime._destroyed && prksPdfPaneShown(ctx, generation); };
+            return prksSavePdfPassage(work.id, runtime, selection, undefined, shown, null, { save: function (capture) {
+                return window.prksAddPassageToProject(capture, String(work.title || ''), shown).then(function (answer) {
+                    if ((answer === 'none' || answer === 'unavailable') && shown()) {
+                        void prksAlertDialog({ title: prksI18n.t('passages.capture.toProject'),
+                            message: prksI18n.t(answer === 'none' ? 'passages.capture.noProject'
+                                : 'passages.capture.projectsUnavailable') });
+                    }
+                    return answer === 'linked';
+                });
+            } });
         };
     };
 }
@@ -4609,6 +4642,11 @@ window.prksShowWorkPdfPage = function (tabId, generation, workId, assetId, pageI
     const viewer = runtime && !runtime._destroyed ? runtime.viewer : null;
     if (!viewer || String(runtime.workId) !== String(workId) || typeof viewer.goToPage !== 'function') return false;
     if (!assetId || prksPdfAssetId(runtime.viewerFilePath) !== String(assetId)) return false;
+    return prksShowPassagePageIn(runtime, assetId, pageIndex, source);
+};
+
+function prksShowPassagePageIn(runtime, assetId, pageIndex, source) {
+    const viewer = runtime.viewer;
     const shown = runtime.passageSource;
     if (!shown) {
         // A failed read is not tried again on its own: Go to page asks once more.
@@ -4623,7 +4661,44 @@ window.prksShowWorkPdfPage = function (tabId, generation, workId, assetId, pageI
     if (!Number.isSafeInteger(pageIndex) || pageIndex < 0) return false;
     viewer.goToPage(pageIndex + 1);
     return true;
+}
+
+/* A jump waits this long for the reader of the Work to read its document. */
+const PRKS_PASSAGE_JUMP_MS = 60000;
+
+/**
+ * Opens the Work in the focused pane. Its reader shows the Passage's first
+ * page once it proves that it shows the Passage's document. `source` as for
+ * `prksShowWorkPdfPage`. The jump belongs to that pane and that navigation.
+ */
+window.prksOpenPassagePage = function (workId, assetId, pageIndex, source) {
+    const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
+    if (!ctx || !ctx.ui) return;
+    // The pane's next route is this navigation's; a later route of the pane drops the jump.
+    const jump = { workId: String(workId), assetId: String(assetId), pageIndex: pageIndex, source: source,
+        at: Date.now(), generation: ctx.generation + 1 };
+    ctx.ui.passageJump = jump;
+    const end = function () {
+        if (ctx.ui.passageJump === jump) ctx.ui.passageJump = null;
+    };
+    Promise.resolve(prksNavigate('#/works/' + encodeURIComponent(String(workId)), { tabId: ctx.tabId }))
+        .then(function (went) {
+            if (went === false) end();
+        }, end);
 };
+
+function prksTakePendingPassagePage(ctx, generation, runtime) {
+    const jump = ctx.ui && ctx.ui.passageJump;
+    if (!jump || jump.workId !== String(runtime.workId) || jump.generation !== generation ||
+        (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation))) return;
+    const expired = Date.now() - jump.at > PRKS_PASSAGE_JUMP_MS;
+    // Until a read proves the document, a later read (such as on reconnect) may still take the jump.
+    if (!expired && !runtime.passageSource) return;
+    ctx.ui.passageJump = null;
+    if (expired || !runtime.viewer || typeof runtime.viewer.goToPage !== 'function' ||
+        prksPdfAssetId(runtime.viewerFilePath) !== jump.assetId) return;
+    prksShowPassagePageIn(runtime, jump.assetId, jump.pageIndex, jump.source);
+}
 
 function prksPdfPageLabelsRequest(work, runtime) {
     return function (info) {
@@ -4677,6 +4752,8 @@ async function prksMountPdfViewer(ctx, work, runtime, targetNode, initialPage, m
         onPassageCaptureRequest: prksPdfPassageCaptureRequest(ctx, work, runtime, generation),
         passageCaptureLabel: prksI18n.t('passages.capture.action'),
         passageCaptureBusyLabel: prksI18n.t('passages.capture.busy'),
+        onPassageProjectRequest: prksPdfPassageProjectRequest(ctx, work, runtime, generation),
+        passageProjectLabel: prksI18n.t('passages.capture.toProject'),
         onError: (err) => console.error('PDF viewer failed', err),
     });
     popupViewer.current = viewer;
@@ -4779,6 +4856,7 @@ export function initPdfViewerForWork(ctx, work) {
         runtime.lastPage = lastPage;
         runtime.work = work;
         runtime.filePath = work.file_path || '';
+        runtime.takePassageJump = function () { prksTakePendingPassagePage(ctx, _pdfGen, runtime); };
         const attached = typeof ctx.registerResource === 'function'
             ? ctx.registerResource(_pdfTicket, {
                 kind: 'pdf',

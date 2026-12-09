@@ -10,6 +10,7 @@ import ProjectDetailRoute from './ProjectDetailRoute.vue'
 import ProjectsIndexRoute from './ProjectsIndexRoute.vue'
 import type { ProjectDetailRouteInstance, ProjectsIndexRouteInstance } from './route'
 import { registerProjectDraftLeave } from './leave'
+import { addPassageToProject } from './add-passage'
 import { projectRecords, readProjectTitle } from './records'
 import { projectHref } from './view'
 
@@ -93,6 +94,8 @@ export function registerProjectsBridge(target: Window = window): void {
   registerRouteWindowBridge(target)
   target.prksReadProjectTitle = (projectId, signal) => readProjectTitle(projectId, signal)
   target.prksProjectRecords = projectRecords()
+  target.prksAddPassageToProject = (capture, workTitle, shown) =>
+    addPassageToProject(capture, workTitle, target.prksProjectRecords!, shown)
   registerProjectDraftLeave(target)
   registerEarlyRoutePresenter(
     PROJECTS_FEATURE,

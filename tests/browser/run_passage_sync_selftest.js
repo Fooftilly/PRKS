@@ -168,6 +168,38 @@ async function aProjectLinkToALongPassageIsQueued() {
     assert.equal(spaced.local_context.passage.quote, "a b", "the page shows runs of white space as one space");
 }
 
+async function aProjectLinkToAWaitingCaptureIsSentAfterIt() {
+    const store = newStore();
+    const made = await store.createPassage(capture());
+    const project = "RP-" + "3".repeat(32);
+    const link = await store.createProjectLink(project,
+        { target: { type: "passage", id: made.entity_id }, role: "related" }, { label: "the quoted text", passage: PLACE });
+    assert.deepEqual(link.depends_on, [made.op_id], "the link waits for the capture it names");
+    assert.deepEqual(link.payload.target, { type: "passage", id: made.entity_id });
+    await assert.rejects(() => store.createProjectLink(project,
+        { target: { type: "passage", id: made.entity_id }, locator: "p. 3" }),
+    error => error.prksLocalStoreCode === "invalid_envelope", "a Passage is the place, so it takes no locator");
+}
+
+async function aCaptureAndItsProjectLinkAreQueuedTogether() {
+    const store = newStore();
+    const project = "RP-" + "3".repeat(32);
+    const both = await store.createPassageWithProjectLink(capture(), project,
+        { role: "related" }, { label: "the quoted text", passage: PLACE });
+    assert.equal(both.passage.operation, "CREATE_PASSAGE");
+    assert.deepEqual(both.link.payload.target, { type: "passage", id: both.passage.entity_id });
+    assert.deepEqual(both.link.depends_on, [both.passage.op_id], "the link waits for the capture");
+    assert.deepEqual((await store.listOperations()).map(op => op.operation), ["CREATE_PASSAGE", "CREATE_PROJECT_LINK"]);
+
+    const other = newStore();
+    await other.deleteProjectRecord("project", project, project, "Old project");
+    await assert.rejects(() => other.createPassageWithProjectLink(capture(), project,
+        { role: "related" }, { label: "the quoted text", passage: PLACE }),
+    error => error.prksLocalStoreCode === "entity_deleted", "a Project that is being deleted takes no link");
+    assert.deepEqual((await other.listOperations()).map(op => op.operation), ["DELETE_PROJECT"],
+        "a refused link leaves no capture behind");
+}
+
 async function cancellingAnUnsentCaptureCancelsTheLinksThatWaitForIt() {
     const store = newStore();
     const made = await store.createPassage(capture());
@@ -1367,6 +1399,7 @@ async function aWorkThatGoesTakesItsCachedPassages() {
 (async () => {
     const cases = [
         aCaptureIsOneOperationWithEveryKey, aProjectLinkToAPassageCarriesThePlaceItShows, aProjectLinkToALongPassageIsQueued,
+        aProjectLinkToAWaitingCaptureIsSentAfterIt, aCaptureAndItsProjectLinkAreQueuedTogether,
         cancellingAnUnsentCaptureCancelsTheLinksThatWaitForIt,
         aPassageChangeStalesTheProjectsThatLinkIt, aCaptureTheServerWouldRefuseIsNotQueued, aCaptureOnAPageWithALongLabelIsQueued,
         aCaptureOfAWorkThatIsBeingDeletedIsNotQueued, aWorkDeleteCountsThePassagesItRemoves,

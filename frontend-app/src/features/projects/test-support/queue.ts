@@ -115,6 +115,21 @@ export function fakeQueue() {
       add('CREATE_PROJECT_LINK', 'project-link', `RL-NEW-${made + 1}`, {
         project_id: projectId, question_id: null, role: 'related', locator: '', note: '', ...link,
       }, null, context),
+    createPassageWithProjectLink: async (
+      capture: Record<string, unknown>,
+      projectId: string,
+      link: Record<string, unknown>,
+      context: Record<string, unknown>,
+    ) => {
+      const passage = add('CREATE_PASSAGE', 'passage', `PS-NEW-${made + 1}`, { ...capture })
+      return {
+        passage,
+        link: add('CREATE_PROJECT_LINK', 'project-link', `RL-NEW-${made + 1}`, {
+          project_id: projectId, question_id: null, role: 'related', locator: '', note: '', ...link,
+          target: { type: 'passage', id: passage.entity_id },
+        }, null, context),
+      }
+    },
     deleteProjectRecord: async (kind: keyof typeof KIND, projectId: string, entityId: string, label: string) => {
       const creation = rows.find((row) => row.operation === KIND[kind].create && row.entity_id === entityId)
       if (creation && !creation.attempt_count) {

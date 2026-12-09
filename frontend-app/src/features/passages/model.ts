@@ -5,6 +5,7 @@ export interface PassageRow {
   id: string
   work_id: string | null
   asset_id: string
+  asset_state?: string
   /** The document a recorded Passage was captured on; null while the capture waits. */
   source_sha256?: string | null
   source_state: string
@@ -41,7 +42,7 @@ export function excerpt(text: string, max: number): string {
 }
 
 /** Where the Passage is, for people: the captured labels and the PDF positions. */
-export function pageReference(row: PassageRow): string {
+export function pageReference(row: Pick<PassageRow, 'page_index_start' | 'page_index_end' | 'page_label_start' | 'page_label_end'>): string {
   const page = row.page_index_start + 1
   const lastPage = row.page_index_end + 1
   const labelled = !!row.page_label_start && !!row.page_label_end

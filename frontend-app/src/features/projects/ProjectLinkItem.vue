@@ -7,6 +7,8 @@ import type { EditStatus } from '../../components/edit-status'
 import { t } from '../../i18n'
 import { LINK_ROLES, type LinkFields, type LinkRole, type ProjectLink } from '../../api/projects'
 import { projectEditingKey } from './editing'
+import { excerpt, pageReference } from '../passages/model'
+import { canOpenPassagePage, openPassagePage } from '../passages/records'
 import ProjectSavedElsewhere from './ProjectSavedElsewhere.vue'
 import {
   changedFields,
@@ -103,8 +105,24 @@ const kindLine = computed(() => {
   if (props.link.target.type === 'question' && props.link.target.project_title) {
     parts.push(t('projects.link.inProject', { project: props.link.target.project_title }))
   }
+  const place = props.link.target.passage
+  if (place) {
+    if (place.work_title) parts.push(place.work_title)
+    parts.push(pageReference(place))
+  }
   if (props.link.locator) parts.push(props.link.locator)
   return parts.join(' · ')
+})
+const pageOpens = computed(() => !!props.link.target.passage && canOpenPassagePage(props.link.target.passage))
+
+function openPage(): void {
+  if (props.link.target.passage) openPassagePage(props.link.target.passage)
+}
+
+const quote = computed(() => {
+  const place = props.link.target.passage
+  // A titled Passage shows its quote below the title; an untitled one already shows it as the label.
+  return place?.title ? excerpt(place.quote, 280) : ''
 })
 
 function startEdit(): void {
@@ -163,6 +181,16 @@ async function remove(): Promise<void> {
       <span v-else class="prks-project-link__title">{{ label }}</span>
       <span class="prks-project-link__kind">{{ kindLine }}</span>
       <span class="prks-project-link__actions">
+        <PrksButton
+          v-if="pageOpens"
+          variant="ghost"
+          size="sm"
+          :aria-label="t('passages.goToNamed', { name: label })"
+          data-prks-role="project-link-show-page"
+          @click="openPage"
+        >
+          {{ t('passages.goTo') }}
+        </PrksButton>
         <PrksButton v-if="!open" variant="ghost" size="sm" :disabled="busy" @click="startEdit">
           {{ t('common.action.edit') }}
         </PrksButton>
@@ -178,6 +206,7 @@ async function remove(): Promise<void> {
         </PrksButton>
       </span>
     </div>
+    <blockquote v-if="quote" class="prks-project-link__quote">{{ quote }}</blockquote>
     <p v-if="link.note && !open" class="prks-project-text prks-project-link__note">{{ link.note }}</p>
     <form v-if="open" class="prks-project-form" @submit.prevent="save">
       <PrksField

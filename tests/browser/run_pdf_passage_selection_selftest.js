@@ -9,7 +9,7 @@ const modulePath = path.join(rootDir, 'tools/pdf-viewer/src/passage-selection.ts
 const controllerPath = path.join(rootDir, 'tools/pdf-viewer/src/controller.ts');
 
 const runner = `
-import { markerBoxes, oneCaptureAtATime, passageSelection, regionDrag, regionRect, sameSelection, textSlicesUnder } from ${JSON.stringify(modulePath)};
+import { captureSelection, markerBoxes, oneCaptureAtATime, passageSelection, regionDrag, regionRect, sameSelection, textSlicesUnder } from ${JSON.stringify(modulePath)};
 import { ViewerController } from ${JSON.stringify(controllerPath)};
 const rows = [];
 const check = (name, got, want) => rows.push({ name, got, want });
@@ -123,6 +123,18 @@ check('a page without a size gives no region', regionRect({ x: 0, y: 0 }, { x: 5
     check('the host can end a region pick with nothing', await Promise.race([pick, new Promise((done) => setTimeout(() => done('never'), 50))]), null);
 }
 
+{
+    const controller = new ViewerController();
+    const handle = controller.asHandle();
+    const went = [];
+    let restoring = true;
+    controller.bindInitialPageRestore(() => { restoring = false; });
+    controller.attach({ goToPage: (page) => went.push(page) }, () => {});
+    handle.goToPage(7);
+    check('a jump goes to its page', went, [7]);
+    check('a jump ends the restore of the last page read', restoring, false);
+}
+
 const settled = (promise) => Promise.race([promise, new Promise((done) => setTimeout(() => done('never'), 50))]);
 {
     const controller = new ViewerController();
@@ -210,6 +222,33 @@ check('a capture the host did not start reads no text', unread, []);
 check('after that a new capture starts', begun(read, place, () => () => true), true);
 
 const box = (x) => ({ pageIndex: 0, rect: rect(x, 2, 3, 4), segmentRects: [rect(x, 2, 3, 4)] });
+{
+    const reads = [];
+    const cleared = [];
+    let live = [box(1)];
+    const scope = {
+        getSelectedText: () => ({ wait: (done, failed) => reads.push({ done, failed }) }),
+        getFormattedSelection: () => live,
+        clear: () => cleared.push(live),
+    };
+    const shared = oneCaptureAtATime();
+    const toProject = [];
+    check('Add to Project starts', captureSelection(shared, scope, live, () => (selection) => { toProject.push(selection); return true; }), true);
+    check('a competing action while the text is read starts nothing', captureSelection(shared, scope, live, () => () => true), false);
+    live = [box(5)];
+    reads[0].done(['words']);
+    await settle();
+    check('the old selection is handed over', toProject.length, 1);
+    check('a delayed read does not clear a newer selection', cleared.length, 0);
+    captureSelection(shared, scope, live, () => () => true);
+    reads[1].done(['other words']);
+    await settle();
+    check('a saved selection that stays is cleared', cleared.length, 1);
+    captureSelection(shared, scope, live, () => () => false);
+    reads[2].done(['other words']);
+    await settle();
+    check('a refused selection stays', cleared.length, 1);
+}
 check('the same place is the same selection', sameSelection([box(1)], [box(1)]), true);
 check('another place is another selection', sameSelection([box(1)], [box(5)]), false);
 check('no selection is not the one that was saved', sameSelection([], [box(1)]), false);

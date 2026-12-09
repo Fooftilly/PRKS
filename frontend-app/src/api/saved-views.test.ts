@@ -118,8 +118,9 @@ describe('Saved Views client', () => {
 
   it('creates and updates with the whole definition and keeps the server refusal text', async () => {
     const created = stub(201, ROW)
-    await expect(createSavedView({ name: 'Adorno', search: ROW.search as never })).resolves.toEqual(ROW)
+    await expect(createSavedView({ name: 'Adorno', search: ROW.search as never }, 'K1')).resolves.toEqual(ROW)
     expect(created()[1]).toMatchObject({ method: 'POST', body: JSON.stringify({ name: 'Adorno', search: SEARCH }) })
+    expect(new Headers(created()[1].headers).get('PRKS-Request-Key')).toBe('K1')
 
     const updated = stub(200, ROW)
     await updateSavedView('SV-1', { name: 'Adorno', search: ROW.search as never }, 2)
@@ -130,12 +131,12 @@ describe('Saved Views client', () => {
     })
 
     stub(409, { error: 'A Saved View with that name already exists.' })
-    await expect(createSavedView({ name: 'Adorno', search: ROW.search as never })).rejects.toMatchObject({
+    await expect(createSavedView({ name: 'Adorno', search: ROW.search as never }, 'K1')).rejects.toMatchObject({
       status: 409,
       message: 'A Saved View with that name already exists.',
     })
     stub(201, { id: 'SV-1' })
-    await expect(createSavedView({ name: 'Adorno', search: ROW.search as never })).rejects.toMatchObject({
+    await expect(createSavedView({ name: 'Adorno', search: ROW.search as never }, 'K1')).rejects.toMatchObject({
       code: 'invalid_response',
       message: 'Could not save view.',
     })

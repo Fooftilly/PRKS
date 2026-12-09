@@ -5,7 +5,7 @@ import { useCallback, useRef, useState } from 'react';
 import { PRKS_MARKUP } from './markup';
 import { FloatingMenu, MenuButton } from './floating-menu';
 import { Icon, ICONS } from './icons';
-import { oneCaptureAtATime, sameSelection, type CaptureStart } from './passage-selection';
+import { captureSelection, oneCaptureAtATime, type CaptureStart } from './passage-selection';
 
 export function SelectionMenu({
     documentId,
@@ -16,11 +16,15 @@ export function SelectionMenu({
     onPassageCaptureRequest,
     passageCaptureLabel,
     passageCaptureBusyLabel,
+    onPassageProjectRequest,
+    passageProjectLabel,
 }: SelectionSelectionMenuProps & {
     documentId: string;
     onPassageCaptureRequest?: CaptureStart;
     passageCaptureLabel?: string;
     passageCaptureBusyLabel?: string;
+    onPassageProjectRequest?: CaptureStart;
+    passageProjectLabel?: string;
 }) {
     const { provides: annotation } = useAnnotation(documentId);
     const { provides: selectionCap } = useSelectionCapability();
@@ -62,21 +66,20 @@ export function SelectionMenu({
         scope?.clear();
     };
 
-    const capture = () => {
+    const selectionNow = () => {
         const scope = selectionCap?.forDocument(documentId);
-        if (!scope || !onPassageCaptureRequest) return;
+        if (!scope) return null;
         const live = scope.getFormattedSelection() || [];
-        const formatted = live.length ? live : formattedRef.current;
-        captureOnce(
-            (done, failed) => scope.getSelectedText().wait(done, failed),
-            formatted,
-            onPassageCaptureRequest,
-            (saved) => {
-                // A refused capture stays for another try; a newer selection stays.
-                if (saved && sameSelection(scope.getFormattedSelection() || [], formatted)) scope.clear();
-            },
-        );
+        return { scope, formatted: live.length ? live : formattedRef.current };
     };
+
+    const handOver = (start: CaptureStart | undefined) => {
+        const at = selectionNow();
+        if (!at || !start) return;
+        captureSelection(captureOnce, at.scope, at.formatted, start);
+    };
+    const capture = () => handOver(onPassageCaptureRequest);
+    const addToProject = () => handOver(onPassageProjectRequest);
 
     const captureLabel = (capturing && passageCaptureBusyLabel) || passageCaptureLabel;
 
@@ -102,6 +105,16 @@ export function SelectionMenu({
                     onActivate={capture}
                 >
                     <Icon d={ICONS.passage} size={18} />
+                </MenuButton>
+            ) : null}
+            {onPassageProjectRequest && passageProjectLabel ? (
+                <MenuButton
+                    title={passageProjectLabel}
+                    aria-label={passageProjectLabel}
+                    busy={capturing}
+                    onActivate={addToProject}
+                >
+                    <Icon d={ICONS.project} size={18} />
                 </MenuButton>
             ) : null}
             <MenuButton

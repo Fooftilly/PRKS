@@ -54,10 +54,16 @@
   "deleteDialog": {
     "title": "Delete this Passage?",
     "message": "PRKS deletes the Passage “{{quote}}”. The PDF and its annotations do not change.",
+    "messageLinked_one": "PRKS deletes the Passage “{{quote}}” and its links in {{count}} Research Project. The PDF and its annotations do not change.",
+    "messageLinked_other": "PRKS deletes the Passage “{{quote}}” and its links in {{count}} Research Projects. The PDF and its annotations do not change.",
+    "messageLinksUnknown": "PRKS deletes the Passage “{{quote}}” and any link to it in a Research Project. The PDF and its annotations do not change.",
     "confirm": "Delete Passage"
   },
   "capture": {
     "action": "Save as Passage",
+    "toProject": "Add to Project",
+    "noProject": "There is no Research Project yet. Create one, then add the Passage to it.",
+    "projectsUnavailable": "PRKS could not read the Research Projects. Try again when the connection returns.",
     "busy": "Saving as Passage…",
     "failed": "The Passage was not saved",
     "refused": "PRKS could not save this Passage.",

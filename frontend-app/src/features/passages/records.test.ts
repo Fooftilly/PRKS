@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { deletePassage, discardRefused, readWorkPassages, refusedOf, saveTitle, showPage, unsettledOf, watchQueue } from './records'
+import { canOpenPassagePage, deletePassage, discardRefused, readWorkPassages, refusedOf, saveTitle, showPage, unsettledOf, watchQueue } from './records'
 import type { PassageRow } from './model'
 
 const WORK = 'W-1'
@@ -173,5 +173,15 @@ describe('Passage records', () => {
     heard!({ relayed: answered('work') })
     heard!({ refused: { entity_type: 'passage' } })
     expect(listener.mock.calls.map(([whole]) => whole)).toEqual([true, true, false, false, false])
+  })
+
+  it('goes to the page of a linked Passage only when the Work opens its file', () => {
+    const place = {
+      title: '', quote: 'the quoted text', work_id: WORK, work_title: 'Prisms', asset_id: 'AS-1', asset_primary: true,
+      asset_state: 'active' as const, source_sha256: 'hash-1', source_state: 'current' as const,
+      page_index_start: 4, page_index_end: 4, page_label_start: '3', page_label_end: '3',
+    }
+    expect(canOpenPassagePage(place)).toBe(true)
+    expect(canOpenPassagePage({ ...place, asset_primary: false })).toBe(false)
   })
 })
