@@ -8,8 +8,9 @@ reads this subset, in any keyword case, with quoted names anywhere:
 - ``UPDATE [ONLY] table [*] [[AS] alias] SET ...``: single and grouped
   targets, subqueries inside SET items. A target Python composes, alone or
   inside a group, may be any column (``DYNAMIC``).
-- ``INSERT INTO``, ``DELETE FROM [ONLY]``, ``MERGE INTO`` and ``TRUNCATE``
-  lists (with ``*``): the target table. ``ON CONFLICT DO UPDATE`` and each
+- ``INSERT INTO``, ``DELETE FROM [ONLY]``, ``MERGE INTO``, ``COPY ... FROM``
+  and ``TRUNCATE`` lists (with ``*``): the target table. A schema or table
+  name Python composes, in whole or in part, quoted or not, is unknown. ``ON CONFLICT DO UPDATE`` and each
   MERGE ``THEN UPDATE`` also name the columns they assign, read only at the
   statement's own level (a CTE's statement ends at its closing parenthesis).
 - Text Python assembles in one expression: f-strings, ``+``, ``%``,
@@ -32,9 +33,12 @@ from typing import NamedTuple, TypeGuard
 # a trailing ``*``, quoted names, an alias with or without AS, a composed
 # ``{t}`` target. The SET list is read item by item, so FROM, WHERE and
 # RETURNING are all optional.
-_UPDATE = re.compile(r"""\bUPDATE\s+(?:ONLY\s+)?(?:"?(?P<schema>\w+)"?\s*\.\s*)?"""
-                     r"""(?:"?(?P<table>\w+)"?|(?P<composed>\{\w*\}|%s|%\(\w+\)s))"""
-                     r"""(?:\s*\*)?(?:\s+(?:AS\s+)?(?!SET\b)(?:\w+|"(?:[^"]|"")+"))?\s+SET\b\s*""", re.IGNORECASE)
+_PLACEHOLDER = re.compile(r"\{\w*\}|%\(\w+\)s|%s")
+# A name, quoted or not, that Python may compose in whole or in part.
+_NAME = r"""(?:"(?:[^"]|"")*"|\{\w*\}|%\(\w+\)s|%s|\w)+"""
+_TARGET = r"(?:ONLY\s+)?(?:(?P<schema>" + _NAME + r")\s*\.\s*)?(?P<table>" + _NAME + r")(?:\s*\*)?"
+_UPDATE = re.compile(r"\bUPDATE\s+" + _TARGET + r"""(?:\s+(?:AS\s+)?(?!SET\b)(?:\w+|"(?:[^"]|"")+"))?\s+SET\b\s*""",
+                     re.IGNORECASE)
 # Every UPDATE that is not part of FOR UPDATE, ON CONFLICT DO UPDATE, a
 # MERGE action, a trigger event or a foreign key action must be a statement
 # _UPDATE reads. Keywords are case-insensitive, so case does not tell a
@@ -48,6 +52,7 @@ _NOT_A_STATEMENT_AFTER = re.compile(r"\s+(?:OF|NOTHING|CASCADE|RESTRICT|NO\s+ACT
                                     r"""|\s*[^\s\w"{%]""", re.IGNORECASE)  # or prose: "UPDATE … SET"
 _DOLLAR_TAG = re.compile(r"\$(?:[A-Za-z_]\w*)?\$")
 _CLAUSE_END = re.compile(r"(?:FROM|WHERE|RETURNING)\b", re.IGNORECASE)
+_DISTINCT = re.compile(r"\bDISTINCT\s+$", re.IGNORECASE)  # IS [NOT] DISTINCT FROM is a comparison
 _SINGLE_TARGET = re.compile(r'\s*"?(\w+)"?\s*=', re.DOTALL)
 _COMPOSED_COLUMN = re.compile(r"\s*(?:\{\w*\}|%s|%\(\w+\)s)\s*(?:=|$)")  # a column or a whole list
 _TUPLE_TARGET = re.compile(r'\s*\(([^()]*)\)\s*=', re.DOTALL)
@@ -112,9 +117,9 @@ def set_items(sql: str, start: int) -> list[str]:
                 quote = ""
         elif ch in "'\"":
             quote = ch
-        elif ch == "(":
+        elif ch in "([":
             depth += 1
-        elif ch == ")":
+        elif ch in ")]":
             if depth == 0:
                 break
             depth -= 1
@@ -124,7 +129,7 @@ def set_items(sql: str, start: int) -> list[str]:
             items.append(sql[item_start:i])
             item_start = i + 1
         elif depth == 0 and (i == 0 or not (sql[i - 1].isalnum() or sql[i - 1] in "_.")) \
-                and _CLAUSE_END.match(sql, i):
+                and _CLAUSE_END.match(sql, i) and not _DISTINCT.search(sql, 0, i):
             break
         i += 1
     items.append(sql[item_start:i])
@@ -144,7 +149,9 @@ def updates(sql: str) -> list[tuple[str, set[str]]]:
     for word in _UPDATE_WORD.finditer(sql):
         if _NOT_A_STATEMENT_BEFORE.search(sql, 0, word.start()):
             continue
-        if not sql[word.end():].strip():  # a fragment: the statement is assembled elsewhere
+        if not sql[word.end():].strip():
+            if word.group(0) not in ("UPDATE", "update"):
+                continue  # a label ("Update")
             raise ValueError("unresolved UPDATE fragment: %r" % sql[max(0, word.start() - 40):])
         if _NOT_A_STATEMENT_AFTER.match(sql, word.end()):
             continue
@@ -153,10 +160,10 @@ def updates(sql: str) -> list[tuple[str, set[str]]]:
             continue
         if update is None:
             raise ValueError("unresolved UPDATE: %r" % sql[word.start(): word.start() + 80])
-        if update.group("composed") or update.group("table") is None:
-            found.append(("{composed: %s}" % update.group(0).strip(), set()))  # its columns may be too
+        table = _target(update)
+        if table.endswith("." + COMPOSED):
+            found.append((table, set()))  # its columns may be composed too
             continue
-        table = "%s.%s" % ((update.group("schema") or "prks").lower(), update.group("table").lower())
         columns: set[str] = set()
         items = set_items(sql, update.end())
         if items == [""] and not sql[update.end():].strip():
@@ -171,13 +178,11 @@ def updates(sql: str) -> list[tuple[str, set[str]]]:
     return found
 
 
-# A row write other than UPDATE, up to its target (TRUNCATE may list more,
-# each with the inheritance marker ``*``).
-_TARGET = (r"""(?:ONLY\s+)?(?:"?(?P<schema>\w+)"?\s*\.\s*)?(?:"?(?P<table>\w+)"?|(?P<composed>\{\w*\}|%s|%\(\w+\)s))"""
-           r"(?:\s*\*)?")
+# A row write other than UPDATE, up to its target (TRUNCATE may list more).
 _ROW_WRITE = re.compile(r"\b(?P<verb>INSERT\s+INTO|MERGE\s+INTO|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+" + _TARGET,
                         re.IGNORECASE)
 _TRUNCATE_NEXT = re.compile(r"\s*,\s*" + _TARGET, re.IGNORECASE)
+_COPY_FROM = re.compile(r"\bCOPY\s+" + _TARGET + r"\s*(?:\([^()]*\)\s*)?FROM\b", re.IGNORECASE)
 # The assignments an INSERT or a MERGE makes to rows that already exist.
 _ASSIGNS = {
     "INSERT": re.compile(r"\bDO\s+UPDATE\s+SET\b\s*", re.IGNORECASE),
@@ -199,16 +204,16 @@ class Write(NamedTuple):
 
 
 def writes(sql: str) -> list[Write]:
-    """Every INSERT, UPDATE, DELETE, MERGE and TRUNCATE target in ``sql``.
+    """Every INSERT, UPDATE, DELETE, MERGE, TRUNCATE and COPY ... FROM target in ``sql``.
 
     An UPDATE, the ``ON CONFLICT DO UPDATE`` of an INSERT and each ``THEN
     UPDATE`` of a MERGE also name the columns they assign under the
     statement's target (``DYNAMIC`` for a SET list built at run time).
     Raises ``ValueError`` like ``updates``.
     """
-    found = [Write("UPDATE", "*." + COMPOSED if table.startswith("{") else table, frozenset(columns))
-             for table, columns in updates(sql)]
+    found = [Write("UPDATE", table, frozenset(columns)) for table, columns in updates(sql)]
     sql = code(sql)
+    found += [Write("COPY", _target(match), None) for match in _COPY_FROM.finditer(sql)]
     for match in _ROW_WRITE.finditer(sql):
         verb = match.group("verb").split()[0].upper()
         table = _target(match)
@@ -261,9 +266,19 @@ def _unquoted(sql: str, start: int, end: int):
 
 
 def _target(match: re.Match[str]) -> str:
-    if match.group("table") is None:
-        return "%s.%s" % ((match.group("schema") or "*").lower(), COMPOSED)
-    return "%s.%s" % ((match.group("schema") or "prks").lower(), match.group("table").lower())
+    """``schema.table`` of a matched target; a part Python composes, wholly or partly, is unknown."""
+    schema, table = match.group("schema"), match.group("table")
+    if _PLACEHOLDER.search(table):
+        return "%s.%s" % ("*" if schema is None or _PLACEHOLDER.search(schema) else _identifier(schema), COMPOSED)
+    if schema is not None and _PLACEHOLDER.search(schema):
+        return "*.%s" % _identifier(table)
+    return "%s.%s" % ("prks" if schema is None else _identifier(schema), _identifier(table))
+
+
+def _identifier(name: str) -> str:
+    """A name as PostgreSQL resolves it: quoted parts keep their case."""
+    return re.sub(r'"((?:[^"]|"")*)"|[^"]+', lambda m: m.group(1).replace('""', '"') if m.group(1) is not None
+                  else m.group(0).lower(), name)
 
 
 def may_name(target: str, table: str) -> bool:
@@ -275,7 +290,8 @@ def may_name(target: str, table: str) -> bool:
     if target == table:
         return True
     schema, _dot, name = target.partition(".")
-    return name == COMPOSED and schema in ("*", table.partition(".")[0])
+    owned_schema, _dot, owned_name = table.partition(".")
+    return schema in ("*", owned_schema) and name in (COMPOSED, owned_name)
 
 
 def set_columns(item: str) -> frozenset[str]:

@@ -91,6 +91,9 @@ class EngineeringInvariantTests(unittest.TestCase):
                 "INSERT INTO prks.works (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET updated_at = now()", revisions),
             "work touch in a CTE": ("WITH u AS (UPDATE prks.works SET updated_at = now() RETURNING id) SELECT 1", revisions),
             "settings delete in a CTE": ("WITH d AS (DELETE FROM prks.library_settings RETURNING key) SELECT 1", settings),
+            "settings copy": ("COPY prks.library_settings (key, value) FROM STDIN", settings),
+            "work touch after IS DISTINCT FROM": (
+                "UPDATE prks.works SET hidden = title IS DISTINCT FROM '', updated_at = now()", revisions),
             "work touch through a quoted alias": (
                 'update prks.works as "w" set updated_at = now() where "w".library_id = %(library_id)s', revisions),
         }
@@ -107,6 +110,9 @@ class EngineeringInvariantTests(unittest.TestCase):
             "psycopg delete": 'X = sql.SQL("DELETE FROM {} WHERE true").format(target)\n',
             "unreadable": "X = 'UPDATE prks.works SET updated_at + 1'\n",
             "unreadable lower case": "X = 'update prks.works w x set title = 1'\n",
+            "table name composed in part": "X = f'DELETE FROM prks.library_{suffix} WHERE true'\n",
+            "quoted composed table name": 'X = f\'DELETE FROM prks."{table}" WHERE true\'\n',
+            "composed schema": "X = f'DELETE FROM {schema}.library_settings WHERE true'\n",
             "composed member of a grouped target": (
                 'X = f"UPDATE prks.works SET (last_opened_at, {column}) = (now(), now()) WHERE true"\n'),
         }
@@ -143,9 +149,14 @@ class EngineeringInvariantTests(unittest.TestCase):
             "INSERT INTO prks.playlists (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET updated_at = now()",
             "INSERT INTO prks.works (id, title) VALUES (1, 'Title -- revised') ON CONFLICT (id) DO UPDATE SET title = 'x'",
             "UPDATE prks.works SET title = 'set updated_at = now()' WHERE id = 1",
+            "UPDATE prks.jobs SET last_error = ARRAY[1, 2]::text",
+            "COPY prks.library_settings TO STDOUT",
+            "Update",
         ):
             with self.subTest(allowed=statement):
                 self.assertEqual(checker.check_source("X = %r\n" % statement, "backend/domain/new_feature.py"), [])
+        derived = "X = f'UPDATE derived.{table} SET refreshed_at = now()'\n"
+        self.assertEqual(checker.check_source(derived, "backend/domain/new_feature.py"), [])
 
     def test_blocks_banned_callables_stored_on_attributes(self):
         """``self.cp = shutil.copy2; self.cp(...)`` keeps the callable's identity."""
