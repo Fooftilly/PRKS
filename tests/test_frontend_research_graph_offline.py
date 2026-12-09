@@ -56,5 +56,5 @@ class ResearchGraphOfflineTests(unittest.TestCase):
             self.assertNotIn('prksMarkResearchGraph', source)
         app = (ROOT / 'frontend/js/app.js').read_text()
         self.assertNotIn('prksMarkResearchGraph', app)  # Work creation never hooks Graph.
-        sw = (ROOT / 'frontend/sw.js').read_text()
+        sw = (ROOT / 'frontend/sw.source.js').read_text()
         self.assertNotIn('/api/research-graph', sw)

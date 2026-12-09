@@ -169,6 +169,10 @@ jobs:
         with:
           node-version: "24"
 
+      - name: Build the frontend
+        if: steps.docs-scope.outputs.docs_only != 'true'
+        uses: ./.github/actions/frontend-build
+
       - name: Install pinned runtime dependencies
         if: steps.docs-scope.outputs.docs_only != 'true'
         # Keep versions in sync with requirements.txt, plus openapi-core from
@@ -299,6 +303,10 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
+
+      # The served-shell tests read the built Vue bundle.
+      - name: Build the frontend
+        uses: ./.github/actions/frontend-build
 
       - name: Install pinned runtime and PostgreSQL dependencies
         # PostgreSQL/Argon2 production pins are now in requirements.txt (#630).

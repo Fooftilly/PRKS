@@ -26,6 +26,7 @@ It runs as a Python web application with its Library in PostgreSQL 18 and its PD
 
 - **PostgreSQL 18** holds the Library. Docker Compose (below) runs it for you; to run PRKS from source, use a PostgreSQL 18 server you control.
 - **Python 3.14+** and the exact runtime package pins from `requirements.txt`, for a run from source.
+- **Node 24** and npm, only to build the frontend of a Git checkout. A release's `prks-<version>.tar.gz` holds the built frontend and needs no Node.
 
 Prefer a project-local virtual environment. On PEP 668 “externally managed” systems, do not use `sudo pip` or `--break-system-packages`.
 
@@ -40,9 +41,12 @@ PostgreSQL is the only Library backend. Create an empty PostgreSQL 18 database f
 ```bash
 python3 -m venv .venv
 ./.venv/bin/python -m pip install -r requirements.txt
+./.venv/bin/python scripts/build_frontend.py   # Git checkout only; needs Node 24 and npm
 export PRKS_DATABASE_URL='postgresql://prks:<password>@127.0.0.1:5432/prks'
 ./.venv/bin/python prks_app.py
 ```
+
+Git holds the frontend sources, not the built files. `scripts/build_frontend.py` builds them from the lockfiles (about a minute the first time) and checks the result; run it again after a pull. The release archive `prks-<version>.tar.gz` already holds them ([`docs/releases.md`](docs/releases.md)).
 
 The venv needs pip for that second command. Some setups have none: `uv venv` and `python -m venv --without-pip` create venvs without it, and Arch Linux does not ship pip for its system Python. With [uv](https://docs.astral.sh/uv/) on `PATH`, use it instead:
 
@@ -247,6 +251,12 @@ Install runtime pins plus development/test tooling (includes `openapi-core` for 
 python3 -m venv .venv
 ./.venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt
 # without pip in the venv: uv pip install --python ./.venv/bin/python -r requirements.txt -r requirements-dev.txt
+```
+
+Build the frontend once, and again after a pull or a frontend change (Node 24 and npm):
+
+```bash
+./.venv/bin/python scripts/build_frontend.py
 ```
 
 Fast test suite (no Chromium):

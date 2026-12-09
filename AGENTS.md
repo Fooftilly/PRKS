@@ -132,8 +132,9 @@ Rules for all issues:
 - `backend/runtime/readiness.py`: `GET /readyz`. `docker-compose.yml`: the only Compose file (`db`, `migrate`, `web`, `worker`); README "Docker" is the operator doc.
 - `backend/domain/text_identity.py`: the name identity key, twin of SQL `prks.identity_key` (shared vectors in `tests/fixtures/text_identity_vectors.json`).
 - Processing is a managed upload queue (`backend/domain/processing/`); do not bring back a scanned inbox directory.
-- `frontend/`: legacy UI shell and runtime (`js/tab-context.js`, `js/workspace-tabs.js`, `js/offline-store.js`, `js/offline-runtime.js`, `sw.js`); see `frontend/AGENTS.md` "Offline / PWA".
-- `frontend-app/`: Vue 3 + TypeScript source and Vite build (`src/app-shell/` holds the New File split button); `frontend/vue/` is the committed bundle.
+- `frontend/`: legacy UI shell and runtime (`js/tab-context.js`, `js/workspace-tabs.js`, `js/offline-store.js`, `js/offline-runtime.js`, service worker source `sw.source.js`); see `frontend/AGENTS.md` "Offline / PWA".
+- `frontend-app/`: Vue 3 + TypeScript source and Vite build (`src/app-shell/` holds the New File split button).
+- Frontend build outputs (`frontend/vue/`, the npm vendors in `frontend/vendor/`, the generated `frontend/js/` bridges, `frontend/sw.js`, `DEPENDENCY-MANIFEST.json`) are not in Git. Build them with `python scripts/build_frontend.py` (Node 24) after a clone or a frontend change; never commit or hand-edit them. List and checks: `docs/frontend-build-outputs.md`.
 - `tests/`: unittest. Tests build their Library as `backend.library.PostgresLibrary` and call domain commands directly; shared setup helpers live in `tests/<family>_fixtures.py`, and `tests/route_calls.py` `call_route` runs one route in-process. PostgreSQL tests spell out answers with `tests/pg/answers.py` and check only the keys they name, so add a field without touching unrelated tests.
 
 New File creates a PDF Work through Files for Processing (upload, draft `PATCH`, import) and a YouTube Work through durable `CREATE_WORK`. Never add a second creation API.

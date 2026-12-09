@@ -160,6 +160,15 @@ mime="$(curl --fail --silent --show-error --max-time 5 \
 python scripts/ci/check_runtime_smoke.py \
   --asset worker "$mime" "$expected_sha" < "$asset"
 
+# The image ships the licence notices that the frontend build writes.
+docker exec "$container" sh -c '
+  set -e
+  test -s /app/frontend/vue/THIRD_PARTY_LICENSES.md
+  test -s /app/frontend/vendor/prks-pdf-viewer/THIRD_PARTY.md
+  for dir in /app/frontend/vendor/*/; do
+    ls "$dir" | grep -qiE "^(LICENSE|LICENSES|THIRD_PARTY)" || { echo "no licence notice in $dir" >&2; exit 1; }
+  done' || { echo "The image lacks a frontend licence notice." >&2; exit 1; }
+
 # Backup and restore round trip through the shipped admin commands: a Tag
 # made before the backup survives the restore, and one made after it does not.
 session="$(curl --fail --silent --show-error --max-time 5 --cookie "$jar" http://127.0.0.1:18080/api/session)"

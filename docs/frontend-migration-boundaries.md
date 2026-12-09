@@ -154,7 +154,7 @@ Why `checkJs`:
   TypeScript parameter is required, where a JavaScript one is optional.
 - The files keep their loaders. The browser loads them as classic scripts,
   and the Node self-tests in `tests/browser/` load them as CommonJS modules. A
-  port would need a bundle and a committed build output for each, as
+  port would need a bundle and a build output for each, as
   `sync-reconcile.js` has.
 - The strict count is almost all implicit `any` (TS7006 1226, TS7017 179). In
   both options this is the same work: one parameter type at a time.
@@ -222,7 +222,7 @@ the globals of each family.
 | Command palette | `command-palette.js` catalog and dispatch; dialog in `src/palette/CommandPalette.vue` | One catalog, search, freshness, and allowlisted dispatch. Vue paints the dialog, input, rows, status, and hints, and sends those intents back. The Vue ribbon binds the launch control once (`data-palette-bound`) and calls `prksOpenCommandPalette`; `command-palette.js` does not add a second listener. |
 | Processing queue runtime hooks | `ui.js`, `app.js`, `api.js`, `works-pdf.js`; `tab-leave.js` (generated) | The Vue Processing queue (`src/features/processing-queue/`) uses the same owners as the classic Processing page: the shared unsaved-leave confirmation and the leave-probe registry, the nav badge, the offline-cache coherence marks after an import, and the PRKS PDF viewer for the preview. A second copy of any of these would split their rules. |
 | Classic summary primitives | `overview-primitives.js` | Remaining callers are classic: workspace overview, Details state strip, nav badges. Folder Library glance and Folder detail summary render the same classes from Vue. |
-| Generated typed modules | built from `frontend-app/` by `npm run build` | Canonical typed sources compiled for classic callers. Never hand-edited. Vue's Settings → Diagnostics recovery section (`features/editor-recovery/EditorRecoveryDiagnostics.vue`) reads `prksEditorRecovery.diagnostics()`, because the page has one recovery runtime and a second copy in the Vue bundle would be a second owner. |
+| Generated typed modules | built from `frontend-app/` by `python scripts/build_frontend.py` (not in Git) | Canonical typed sources compiled for classic callers. Never hand-edited. Vue's Settings → Diagnostics recovery section (`features/editor-recovery/EditorRecoveryDiagnostics.vue`) reads `prksEditorRecovery.diagnostics()`, because the page has one recovery runtime and a second copy in the Vue bundle would be a second owner. |
 | Icons | `icons.js` | One icon registry for both worlds (classic modals, palette, folder tree, panels, and Vue routes, `PrksWorkCard`, the workspace drag adapter). A second Vue registry would duplicate it. `prksPageHeaderIconHtml` is read only by Vue route headers today; it stays with the registry it belongs to. |
 | Document types | `doc-types.js` | The document-type vocabulary and its badge/menu markup have one owner, shared by classic Details and new-file flows and by Vue `PrksWorkCard`, Types, Work detail, and the Processing card. |
 | Help and markup | `ui.js`, `api.js`, `concepts.js` | The hint-button markup, HTML escaping, and the research Markdown renderer (wiki links, sanitizing) are single rules used by classic panels and by Vue (`research-index/markdown.ts`, Person Group detail). |

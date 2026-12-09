@@ -70,7 +70,7 @@ class JudgeTests(unittest.TestCase):
             ("tests/e2e/harness.py", "frontend/js/app.js"),
             ("scripts/ci/docs_only.py", "backend/api/works.py"),
             ("frontend/index.html", "frontend/js/components/folders.js"),
-            ("frontend/sw.js", "frontend-app/src/main.ts"),
+            ("frontend/sw.source.js", "frontend-app/src/main.ts"),
         ):
             for theirs, ours in (([shared], [other]), ([other], [shared])):
                 with self.subTest(theirs=theirs, ours=ours):
