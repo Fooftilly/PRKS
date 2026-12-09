@@ -96,6 +96,9 @@ class EngineeringInvariantTests(unittest.TestCase):
                 "UPDATE prks.works SET hidden = title IS DISTINCT FROM '', updated_at = now()", revisions),
             "work touch through a quoted alias": (
                 'update prks.works as "w" set updated_at = now() where "w".library_id = %(library_id)s', revisions),
+            "settings after a quoted row verb": (
+                'WITH q AS (SELECT 1 AS "INSERT INTO prks.library_settings") '
+                'DELETE FROM "prks"."library_settings" WHERE true', settings),
             "work touch after a $ inside a name": (
                 "WITH t AS (SELECT 1 AS marker$$tag$) UPDATE prks.works SET updated_at = now()", revisions),
         }

@@ -243,11 +243,18 @@ def writes(sql: str) -> list[Write]:
 
 
 def _keywords(pattern: re.Pattern[str], sql: str, start: int = 0, end: int | None = None):
-    """``pattern``'s matches in ``code(sql)`` text that start outside a quoted name."""
+    """``pattern``'s matches in ``code(sql)`` text that start outside a quoted name.
+
+    A match that starts inside a name is dropped and the search resumes after
+    that name, so the text it spans is still read.
+    """
     names = [m.span() for m in _QUOTED_NAME.finditer(sql)]
-    for match in pattern.finditer(sql, start, len(sql) if end is None else end):
-        if not any(left < match.start() < right for left, right in names):
+    end = len(sql) if end is None else end
+    while (match := pattern.search(sql, start, end)) is not None:
+        inside = next((right for left, right in names if left < match.start() < right), None)
+        if inside is None:
             yield match
+        start = match.end() if inside is None else inside
 
 
 def _statement_end(sql: str, start: int) -> int:
