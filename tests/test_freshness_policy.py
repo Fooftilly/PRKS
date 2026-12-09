@@ -231,6 +231,7 @@ class SubstanceTests(unittest.TestCase):
         self.assertFalse(fp.substance(path, bomb + "# c\n", bomb).inert)
         self.assertLess(time.monotonic() - start, 10)
         self.assertIsNone(fp.evidence_view(bomb + "jobs: {}\n"))
+        self.assertEqual(fp._evidence_texts(bomb + "jobs: {}\n"), [bomb + "jobs: {}\n"])
         deep = "v: " + "[" * (fp.MAX_YAML_DEPTH + 1) + "{}" + "]" * (fp.MAX_YAML_DEPTH + 1) + "\n"
         self.assertFalse(fp.substance(path, deep, deep.replace("{}", "{a: 1}")).inert)
 

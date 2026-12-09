@@ -173,6 +173,18 @@ class _YamlTooLarge(Exception):
     pass
 
 
+def _load(text: str) -> Any:
+    """``text`` loaded; None when unparsable or past the node or depth limit."""
+    root = _compose(text)
+    if root is None or _node_key(root) is None:
+        return None
+    assert yaml is not None
+    try:
+        return yaml.safe_load(text)
+    except yaml.YAMLError:
+        return None
+
+
 def _node_key(root: Any) -> Any:
     """``root`` as nested tuples; None past the node or depth limit.
 
@@ -1315,12 +1327,7 @@ def harness(universe: Universe, workflow: str, exists: Callable[[str], bool] | N
 
 def _evidence_texts(text: str) -> list[str]:
     """The parts of a workflow or action that can change a check's outcome."""
-    if yaml is None:
-        return [text]
-    try:
-        flow = yaml.safe_load(text)
-    except yaml.YAMLError:
-        return [text]
+    flow = _load(text)
     if not isinstance(flow, dict):
         return [text]
     chunks: list[str] = []
@@ -1377,13 +1384,8 @@ def _reporting_steps(flow: dict[str, Any], text: str) -> dict[int, int] | None:
 def evidence_view(text: str) -> Any:
     """A workflow's typed YAML nodes without the steps that only report; None when unknown."""
     root = _compose(text)
-    if root is None or yaml is None:
-        return None
-    try:
-        flow = yaml.safe_load(text)
-    except yaml.YAMLError:
-        return None
-    if not isinstance(flow, dict) or not isinstance(root, yaml.MappingNode):
+    flow = _load(text)
+    if yaml is None or not isinstance(flow, dict) or not isinstance(root, yaml.MappingNode):
         return None
     reporting = _reporting_steps(flow, text)
     if reporting is None:
