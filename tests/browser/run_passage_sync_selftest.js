@@ -13,6 +13,7 @@ globalThis.prksSyncReconcile = require("../../frontend/js/sync-reconcile.js");
 require("../../frontend/js/sync-runtime.js");
 require("../../frontend/js/passage-state.js");
 require("../../frontend/js/pdf-annotation-state.js");
+require("../../frontend/js/work-lifecycle-state.js");
 require("../../frontend/js/i18n.js");
 require("../../frontend/js/sync-diagnostics.js");
 const readOrder = require("./lib/read_order.js");
@@ -275,6 +276,41 @@ async function anUnsentAnnotationThatACaptureNamesIsSentBeforeItsDeletion() {
     await store.savePdfAnnotation(WORK, { annotation_id: alone, annotation: Object.assign({}, body, { id: alone }) }, none);
     assert.equal(await store.savePdfAnnotation(WORK, null, none), null, "an annotation no capture names is never sent");
     assert.equal((await store.listOperations()).length, 3);
+}
+
+/* The server deletes a Work's Passages with it, and records no capture of a
+ * Work it no longer holds. */
+async function aWorkDeletionCancelsWhatNeverReachedTheServerAndFollowsTheRest() {
+    const store = newStore();
+    const annotation = "AN-" + "7".repeat(32);
+    const absent = { present: false, revision: 0, annotation: null, annotation_id: annotation };
+    const body = { id: annotation, type: 9, pageIndex: 0, contents: "",
+        rect: { origin: { x: 72, y: 700 }, size: { width: 160, height: 14 } } };
+    await store.savePdfAnnotation(WORK, { annotation_id: annotation, annotation: body }, absent);
+    const from = await store.createPassage(capture({ annotation_id: annotation }));
+    await store.createPassage(capture({ corrects_passage_id: from.entity_id }));
+    const other = await store.createPassage(capture({ work_id: "W-00000099" }));
+    const deletion = await store.deleteWork(WORK);
+    assert.deepEqual((await store.listOperations()).map(row => row.op_id), [other.op_id, deletion.op_id],
+        "the annotation, the capture made from it and its correction never reach the server");
+
+    await assert.rejects(() => store.savePassageTitle("PS-" + "8".repeat(32), "Late", { value: "", revision: 1 }, WORK),
+        error => error.prksLocalStoreCode === "entity_deleted", "a title Save after the deletion is refused");
+    await assert.rejects(() => store.deletePassage("PS-" + "8".repeat(32), { work_id: WORK, label: "x" }),
+        error => error.prksLocalStoreCode === "entity_deleted");
+
+    const sentStore = newStore();
+    const sent = await sentStore.createPassage(capture());
+    await send(sentStore, () => [503, {}]);
+    const removal = await sentStore.deleteWork(WORK);
+    assert.deepEqual(removal.depends_on, [], "a refused capture does not hold the deletion");
+    const rows = await sentStore.listOperations();
+    assert.deepEqual(rows.map(row => row.op_id), [sent.op_id, removal.op_id], "a capture that may have been sent stays");
+    const ready = list => globalThis.prksWorkDeleteSyncHandler.readyToSend(removal,
+        new Map(list.map(row => [row.op_id, row])));
+    assert.equal(ready(rows), false, "the deletion waits for the capture's answer");
+    assert.equal(ready([Object.assign({}, rows[0], { status: "conflict" }), rows[1]]), true);
+    assert.equal(ready([Object.assign({}, rows[0], { local_context: { work_id: "W-00000099" } }), rows[1]]), true);
 }
 
 async function aDeletionIsSentAfterARefusedTitle() {
@@ -703,7 +739,8 @@ async function aWorkThatGoesTakesItsCachedPassages() {
         aCaptureIsOneOperationWithEveryKey, aCaptureTheServerWouldRefuseIsNotQueued, aCaptureOnAPageWithALongLabelIsQueued,
         aCaptureOfAWorkThatIsBeingDeletedIsNotQueued, aWorkDeleteCountsThePassagesItRemoves,
         aCaptureIsSentAtTheServersPrecision, aRefusedCaptureEndsWhatWaitsOnIt, aCaptureWaitsForWhatItNames,
-        anUnsentAnnotationThatACaptureNamesIsSentBeforeItsDeletion, aDeletionIsSentAfterARefusedTitle,
+        anUnsentAnnotationThatACaptureNamesIsSentBeforeItsDeletion,
+        aWorkDeletionCancelsWhatNeverReachedTheServerAndFollowsTheRest, aDeletionIsSentAfterARefusedTitle,
         aTitleIsOneFieldOnTheRevision, aTitleSavedAgainKeepsTheOldestRevisionAnyEditorRead,
         aTitleBackToAShownWaitingTitleStaysAWrite,
         aTitleOfAWaitingCaptureFollowsIt, aTitleSavedOnAnOlderRevisionIsKeptForADecision,

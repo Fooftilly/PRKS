@@ -264,8 +264,8 @@
     }
 
     /** Every unsynchronized operation that names one Work: its own field and
-     * relationship intents, and Argument constructions/source replacements that
-     * cite it. Deletion has to reason about all of them at once.
+     * relationship intents, its Passages, and Argument constructions/source
+     * replacements that cite it. Deletion has to reason about all of them at once.
      * @param {readonly PrksStoredOperation[]} rows
      * @param {string} workId
      * @returns {PrksStoredOperation[]}
@@ -274,6 +274,8 @@
         return (Array.isArray(rows) ? rows : []).filter(function (row) {
             if (!row || row.status === STATUS_ACKNOWLEDGED) return false;
             if (row.entity_type === 'work' && row.entity_id === workId) return true;
+            if (row.entity_type === 'passage' && isPlainObject(row.local_context) &&
+                row.local_context.work_id === workId) return true;
             if ((row.operation === 'CREATE_ARGUMENT' || row.operation === 'SET_ARGUMENT_SOURCES') &&
                 Array.isArray(row.payload && row.payload.sources) &&
                 row.payload.sources.some(/** @param {unknown} s */ function (s) {
@@ -3949,6 +3951,16 @@
                              * referencing this Work in the live queue. */
                             continue;
                         }
+                        if (row.entity_type === 'passage') {
+                            /* The server deletes the Work's Passages with it. A
+                             * refused Passage write must not hold the deletion:
+                             * the delete handler waits for its answer instead. */
+                            if (!neverSent(row)) continue;
+                            for (const doomed of [row].concat(unresolvedDependentClosure(rows, row.op_id))) {
+                                await request(STORE_OPERATIONS, s => s.delete(doomed.op_id));
+                            }
+                            continue;
+                        }
                         if (foldCreate || (neverSent(row) && row.operation !== 'CREATE_WORK')) {
                             await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                         } else {
@@ -4605,6 +4617,7 @@
             return runIntent(
                 async (request, setResult) => {
                     const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                    assertWorkIsNotBeingDeleted(rows, workId, 'edited');
                     assertPassageIsNotBeingDeleted(rows, passageId, 'edited');
                     const made = passageCreationDependency(rows, passageId, 'it cannot be edited');
                     const existing = operationsNamingPassage(rows, passageId)
@@ -4667,6 +4680,7 @@
             return runIntent(
                 async (request, setResult) => {
                     const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                    assertWorkIsNotBeingDeleted(rows, shown.work_id, 'changed');
                     const mine = operationsNamingPassage(rows, passageId);
                     const already = mine.find(row => row.operation === 'DELETE_PASSAGE');
                     if (already) { setResult(already); return; }

@@ -549,6 +549,10 @@
     function workDeleteReadyToSend(deletion, byId) {
         for (const other of byId.values()) {
             if (other.status !== 'pending' && other.status !== 'syncing') continue;
+            if (other.entity_type === 'passage') {
+                if (other.local_context && other.local_context.work_id === deletion.entity_id) return false;
+                continue;
+            }
             if (other.operation !== 'CREATE_ARGUMENT' &&
                 other.operation !== 'SET_ARGUMENT_SOURCES') continue;
             const citesWork = other.payload && Array.isArray(other.payload.sources) &&

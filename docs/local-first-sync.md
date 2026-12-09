@@ -3267,6 +3267,14 @@ holds the pending overlay, the durable writers and the sync handlers.
   deletion depends only on an unsent capture of that Passage. It is sent
   after each waiting title and correction of the Passage settles
   (`readyToSend`); a refused one does not hold it.
+- An unsent capture made from an unsent annotation keeps that annotation: a
+  deletion of the annotation then queues `DELETE_PDF_ANNOTATION` after its
+  creation, so the server records the capture first.
+- `deleteWork(workId)` removes each unsent Passage operation of the Work and
+  each unsent operation that depends on one. `DELETE_WORK` is sent after each
+  Passage operation of the Work that may have been sent settles
+  (`readyToSend`); a refused one does not hold it. Titles and deletions of the
+  Work's Passages are refused while the Work deletion waits.
 - `prksEffectiveWorkPassages(rows, operations, workId)` is the list a page
   shows: the rows last read, the waiting captures (`pending: true`), the
   waiting titles, without the Passages whose deletion waits. A waiting capture
