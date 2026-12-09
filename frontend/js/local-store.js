@@ -3942,11 +3942,13 @@
                     const creation = mine.find(r => r.operation === 'CREATE_WORK');
                     const foldCreate = !!creation && neverSent(creation) && mine.every(neverSent);
                     const waitFor = [];
+                    const cancelled = new Set();
                     const namedByWaitingCapture = (/** @type {PrksStoredOperation} */ row) =>
                         PDF_ANNOTATION_OPERATIONS.indexOf(row.operation) !== -1 && neverSent(row) &&
                         rows.some(r => r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT &&
                             capturesAnnotation(r, workId, row.payload.annotation_id));
                     for (const row of mine) {
+                        if (cancelled.has(row.op_id)) continue;
                         if (row.operation === 'CREATE_ARGUMENT' ||
                             row.operation === 'SET_ARGUMENT_SOURCES') {
                             const listed = row.payload.sources;
@@ -3987,6 +3989,8 @@
                              * hold the deletion, so they are not in depends_on. */
                             if (!foldCreate) continue;
                             for (const doomed of [row].concat(unresolvedDependentClosure(rows, row.op_id))) {
+                                if (cancelled.has(doomed.op_id)) continue;
+                                cancelled.add(doomed.op_id);
                                 await request(STORE_OPERATIONS, s => s.delete(doomed.op_id));
                             }
                             continue;

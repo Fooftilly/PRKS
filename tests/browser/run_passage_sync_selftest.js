@@ -407,6 +407,21 @@ async function aWorkDeletionIsSentAfterThePassageWritesOfTheWork() {
         "a capture on another Work does not hold it");
 }
 
+async function aWorkThatNeverReachedTheServerDropsItsPassageWrites() {
+    globalThis.prksIsValidYoutubeUrl = url => url.includes("youtube.com/watch");
+    const store = newStore();
+    const work = (await store.createWork({
+        title: "Never sent", source: { kind: "video", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" },
+    })).create.entity_id;
+    let previous = await store.createPassage(capture({ work_id: work }));
+    for (let i = 0; i < 3; i += 1) {
+        previous = await store.createPassage(capture({ work_id: work, corrects_passage_id: previous.entity_id }));
+    }
+    await store.savePassageTitle(previous.entity_id, "Kept", { value: "", revision: 0 }, work);
+    assert.equal(await store.deleteWork(work), null);
+    assert.deepEqual(await store.listOperations(), [], "the chain of captures goes with the Work");
+}
+
 async function aDeletionIsSentAfterARefusedTitle() {
     const store = newStore();
     const id = "PS-" + "E".repeat(32);
@@ -835,7 +850,8 @@ async function aWorkThatGoesTakesItsCachedPassages() {
         aCaptureIsSentAtTheServersPrecision, aRefusedCaptureEndsWhatWaitsOnIt, aCaptureWaitsForWhatItNames,
         anUnsentAnnotationThatACaptureNamesIsSentBeforeItsDeletion,
         theSameAnnotationIdOnAnotherWorkIsAnotherAnnotation,
-        aWorkDeletionIsSentAfterThePassageWritesOfTheWork, aDeletionIsSentAfterARefusedTitle,
+        aWorkDeletionIsSentAfterThePassageWritesOfTheWork, aWorkThatNeverReachedTheServerDropsItsPassageWrites,
+        aDeletionIsSentAfterARefusedTitle,
         aTitleIsOneFieldOnTheRevision, aTitleSavedAgainKeepsTheOldestRevisionAnyEditorRead,
         aTitleBackToAShownWaitingTitleStaysAWrite,
         aTitleOfAWaitingCaptureFollowsIt, aTitleSavedOnAnOlderRevisionIsKeptForADecision,
