@@ -1059,7 +1059,7 @@
         const GRAPH_SNAPSHOTS = GRAPH_KINDS.map(kind => [kind, 'snapshot']);
 
         const WORK_KINDS = ['work', 'work-metadata-state', 'work-source-state', 'work-tag-options',
-            'work-people-state', 'work-folder-state', 'work-playlist-state'];
+            'work-people-state', 'work-folder-state', 'work-playlist-state', 'work-passages'];
 
         /* Blocks every domain that can show a Work at once; the promise is
          * whether every sweep succeeded. A failed one keeps the ACK queued:
@@ -2948,6 +2948,121 @@
                 markArgumentsChanged();
                 markResearchGraphCoreChanged();
                 return dropped;
+            }
+
+            /* ---- Passages ------------------------------------------------------ */
+
+            /** @param {PrksSyncOperation} op */
+            function passageWorkOf(op) {
+                const context = op && op.local_context;
+                return context && typeof context.work_id === 'string' ? context.work_id : null;
+            }
+
+            /**
+             * The Works whose cached list can hold the Passage; null when the
+             * cache cannot be read. A Work merge moves a Passage to another
+             * Work, so the Work the operation was queued on is only one of them.
+             * @param {string} id
+             * @param {string | null} queuedWorkId
+             * @returns {Promise<string[] | null>}
+             */
+            async function passageListOwners(id, queuedWorkId) {
+                const owners = new Set(queuedWorkId ? [queuedWorkId] : []);
+                if (store && typeof store.getEntitiesByKind === 'function') {
+                    const cached = await store.getEntitiesByKind('work-passages').catch(function () { return null; });
+                    if (!Array.isArray(cached)) return null;
+                    cached.forEach(function (envelope) {
+                        const rows = envelope && envelope.value;
+                        if (Array.isArray(rows) && rows.some(row => row && row.id === id)) owners.add(String(envelope.id));
+                    });
+                }
+                return Array.from(owners);
+            }
+
+            /** A capture the server has answered.
+             * @param {PrksPassageAck} result
+             * @param {PrksSyncOperation} op
+             */
+            async function reconcileCreatedPassage(result, op) {
+                if (!store || !await store.isAvailable()) return false;
+                const id = result.passage_id;
+                const passage = result.changed ? result.passage : null;
+                const workId = passage && typeof passage.work_id === 'string' ? passage.work_id : passageWorkOf(op);
+                if (!workId) return true;
+                const order = root.prksPassagesInServerOrder;
+                const revision = result.server_revision;
+                if (typeof revision !== 'number') return true;
+                return patchProvenEntity('work-passages', workId, revision, op,
+                    rows => Array.isArray(rows) && rows.some(row => row && row.id === id),
+                    function (rows) {
+                        if (!passage || !Array.isArray(rows) || typeof order !== 'function') return UNSTATED_PATCH;
+                        const corrects = passage.corrects_passage_id;
+                        /* The server lists the corrections of a Passage on that Passage, oldest first. */
+                        return rows.map(function (row) {
+                            if (!row || row.id !== corrects) return row;
+                            const by = /** @type {unknown[]} */ (Array.isArray(row.corrected_by) ? row.corrected_by : []);
+                            return Object.assign({}, row, { corrected_by: by.concat([id]) });
+                        }).concat([passage]).sort(order);
+                    });
+            }
+
+            /** A Passage title the server has answered.
+             * @param {PrksPassageAck} result
+             * @param {PrksSyncOperation} op
+             */
+            async function reconcilePassageFields(result, op) {
+                if (!store || !await store.isAvailable()) return false;
+                const id = result.passage_id;
+                const revision = result.server_revision;
+                const fields = op.payload && /** @type {{title?: unknown} | undefined} */ (op.payload.fields);
+                const title = fields && fields.title;
+                if (typeof revision !== 'number') return true;
+                const owners = await passageListOwners(id, passageWorkOf(op));
+                if (!owners) return false;
+                /** @param {unknown} rows @returns {PrksRow | undefined} */
+                const held = rows => (Array.isArray(rows) ? rows.find(row => row && row.id === id) : undefined);
+                let done = true;
+                for (const workId of owners) {
+                    done = await patchProvenEntity('work-passages', workId, revision, op,
+                        function (rows) {
+                            const row = held(rows);
+                            return !!row && typeof row.revision === 'number' && row.revision >= revision;
+                        },
+                        function (rows) {
+                            const row = held(rows);
+                            /* A revision between the row and the ACK is a title this device never read. */
+                            if (!row || !result.changed || row.revision !== revision - 1 ||
+                                typeof title !== 'string') return UNSTATED_PATCH;
+                            return /** @type {PrksRow[]} */ (rows).map(each => (each === row
+                                ? Object.assign({}, row, { title: title, revision: revision }) : each));
+                        }) && done;
+                }
+                return done;
+            }
+
+            /** A Passage the server has removed.
+             * @param {PrksPassageAck} result
+             * @param {PrksSyncOperation} op
+             */
+            async function reconcileDeletedPassage(result, op) {
+                if (!store || !await store.isAvailable()) return false;
+                const id = result.passage_id;
+                const owners = await passageListOwners(id, passageWorkOf(op));
+                if (!owners) return false;
+                let done = true;
+                for (const workId of owners) {
+                    done = await patchEntity('work-passages', workId, function (rows) {
+                        if (!Array.isArray(rows)) return null;
+                        return rows.filter(row => row && row.id !== id).map(function (row) {
+                            const by = /** @type {unknown[]} */ (Array.isArray(row.corrected_by) ? row.corrected_by : []);
+                            const corrects = row.corrects_passage_id === id;
+                            if (by.indexOf(id) === -1 && !corrects) return row;
+                            return Object.assign({}, row, { corrected_by: by.filter(other => other !== id) },
+                                corrects ? { corrects_passage_id: null } : {});
+                        });
+                    }) && done;
+                }
+                return done;
             }
 
             /* ---- Arguments and Stances ---------------------------------------- */
@@ -5257,7 +5372,10 @@
                 reconcileCreatedPerson,
                 reconcileCreatedPersonGroup,
                 reconcileCreatedPlaylist,
+                reconcileCreatedPassage,
                 reconcileCreatedPosition,
+                reconcileDeletedPassage,
+                reconcilePassageFields,
                 reconcileCreatedTag,
                 reconcileCreatedWork,
                 reconcileDeletedArgument,
@@ -5533,6 +5651,9 @@
         const reconcileCreatedPersonGroup = inAckUnit(scope => scope.reconcileCreatedPersonGroup);
         const reconcileCreatedPlaylist = inAckUnit(scope => scope.reconcileCreatedPlaylist);
         const reconcileCreatedPosition = inAckUnit(scope => scope.reconcileCreatedPosition);
+        const reconcileCreatedPassage = inAckUnit(scope => scope.reconcileCreatedPassage);
+        const reconcilePassageFields = inAckUnit(scope => scope.reconcilePassageFields);
+        const reconcileDeletedPassage = inAckUnit(scope => scope.reconcileDeletedPassage);
         const reconcileCreatedTag = inAckUnit(scope => scope.reconcileCreatedTag);
         const reconcileCreatedWork = inAckUnit(scope => scope.reconcileCreatedWork);
         const reconcileDeletedArgument = inAckUnit(scope => scope.reconcileDeletedArgument);
@@ -6253,6 +6374,9 @@
             reconcileDeletedConcept,
             reconcileCreatedPosition,
             reconcilePositionField,
+            reconcileCreatedPassage,
+            reconcilePassageFields,
+            reconcileDeletedPassage,
             reconcileProjectOperation,
             reconcileDeletedPosition,
             reconcileCreatedArgument,
@@ -6524,6 +6648,9 @@
         prksOfflineReconcileConceptParents: production.reconcileConceptParents,
         prksOfflineReconcileDeletedConcept: production.reconcileDeletedConcept,
         prksOfflineReconcileCreatedPosition: production.reconcileCreatedPosition,
+        prksOfflineReconcileCreatedPassage: production.reconcileCreatedPassage,
+        prksOfflineReconcilePassageFields: production.reconcilePassageFields,
+        prksOfflineReconcileDeletedPassage: production.reconcileDeletedPassage,
         prksOfflineReconcilePositionField: production.reconcilePositionField,
         prksOfflineReconcileProjectOperation: production.reconcileProjectOperation,
         prksOfflineReconcileDeletedPosition: production.reconcileDeletedPosition,

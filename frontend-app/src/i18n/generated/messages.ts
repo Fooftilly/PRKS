@@ -2419,6 +2419,7 @@ export interface MessageParams {
   'sync.op.createFolder': { name: string | number }
   'sync.op.createGroup': { name: string | number }
   'sync.op.createOpenProblem': { name: string | number }
+  'sync.op.createPassage': { quote: string | number }
   'sync.op.createPerson': { who: string | number }
   'sync.op.createPlaylist': { name: string | number }
   'sync.op.createPosition': { name: string | number }
@@ -2439,6 +2440,8 @@ export interface MessageParams {
   'sync.op.deleteFolderUnnamed': never
   'sync.op.deleteGroup': { name: string | number }
   'sync.op.deleteGroupUnnamed': never
+  'sync.op.deletePassage': { name: string | number }
+  'sync.op.deletePassageUnnamed': never
   'sync.op.deletePerson': { name: string | number }
   'sync.op.deletePersonUnnamed': never
   'sync.op.deletePlaylist': { name: string | number }
@@ -2469,6 +2472,7 @@ export interface MessageParams {
   'sync.op.moveProjectQuestion': never
   'sync.op.opened': { title: string | number }
   'sync.op.openedUnnamed': never
+  'sync.op.passageTitle': never
   'sync.op.removeFromFolder': never
   'sync.op.removeFromGroup': { who: string | number }
   'sync.op.removeFromPlaylist': never
@@ -2500,6 +2504,15 @@ export interface MessageParams {
   'sync.refusal.nameTaken': never
   'sync.refusal.parentCycle': never
   'sync.refusal.parentNotFound': never
+  'sync.refusal.passage.annotationNotFound': never
+  'sync.refusal.passage.correctedNotFound': never
+  'sync.refusal.passage.pageOutOfRange': never
+  'sync.refusal.passage.sourceChanged': never
+  'sync.refusal.passage.sourceNotFound': never
+  'sync.refusal.passage.sourceUnavailable': never
+  'sync.refusal.passage.sourceUnreadable': never
+  'sync.refusal.passage.titleChanged': never
+  'sync.refusal.passage.tooMany': never
   'sync.refusal.personHasLinks': never
   'sync.refusal.personMerged': never
   'sync.refusal.personNotFound': never
@@ -2673,6 +2686,8 @@ export interface MessageParams {
   'work.delete.confirm': never
   'work.delete.failed': never
   'work.delete.message': never
+  'work.delete.passages': { count: number }
+  'work.delete.passagesUnknown': never
   'work.delete.title': never
   'work.lookup.busy': never
   'work.lookup.conflict': { date: string | number; year: string | number }

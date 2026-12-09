@@ -69,6 +69,11 @@ def of_work(db: Database, ctx: RequestContext, storage: StorageBackend,
     return None if found is None else _with_current_labels(db, ctx, storage, found)
 
 
+def ids_of_work(db: Database, ctx: RequestContext, work_id: Optional[str]) -> Optional[list[str]]:
+    wid = _id(work_id)
+    return library_query(db, ctx, lambda scope: passages.ids_of_work(scope, wid))
+
+
 def detail(db: Database, ctx: RequestContext, storage: StorageBackend,
            passage_id: Optional[str]) -> Optional[dict[str, Any]]:
     pid = _id(passage_id)

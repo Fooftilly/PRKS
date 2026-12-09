@@ -1,6 +1,7 @@
 """Passages HTTP controller (#50).
 
 ``/api/works/{work_id}/passages`` (the Passages on a Work's files),
+``/api/works/{work_id}/passage-ids`` (their ids, for a delete confirmation),
 ``/api/assets/{asset_id}/pages`` (the document a capture names),
 ``/api/passages`` (capture) and ``/api/passages/{id}`` (read, edit the
 title, delete). The wire shapes are ``backend/api_contract/passages.py``; a
@@ -22,7 +23,14 @@ from backend.api.common import objects
 from backend.api_contract.boundary import dump_response, parse_request
 from backend.api_contract.errors import research_error_envelope
 from backend.api_contract.operation import Operation, body, error, ok
-from backend.api_contract.passages import AssetPages, Passage, PassageCreateRequest, PassageDeleted, PassageUpdateRequest
+from backend.api_contract.passages import (
+    AssetPages,
+    Passage,
+    PassageCreateRequest,
+    PassageDeleted,
+    PassageUpdateRequest,
+    WorkPassageIds,
+)
 from backend.domain.passages.rules import PassageError
 from backend.web.http import Request, Response, json_response
 from backend.web.routing import Outcome, route
@@ -55,6 +63,15 @@ def of_work(req: Request) -> Response:
     if found is None:
         return _missing(req, "Work not found.")
     return json_response(req, 200, dump_response(Passage, found))
+
+
+def ids_of_work(req: Request) -> Response:
+    from backend.domain.passages import commands
+
+    found = commands.ids_of_work(*req.actor, _param(req, "work_id"))
+    if found is None:
+        return _missing(req, "Work not found.")
+    return json_response(req, 200, dump_response(WorkPassageIds, {"ids": found}))
 
 
 def detail(req: Request) -> Response:
@@ -124,6 +141,9 @@ ROUTES = (
     route("GET", "/api/works/{work_id}/passages", of_work, contract=Operation(
         "listWorkPassages", "The Passages on a Work's files", _TAG,
         {200: ok(list[Passage], "By file, then by first page."), 404: error("No such Work.")})),
+    route("GET", "/api/works/{work_id}/passage-ids", ids_of_work, contract=Operation(
+        "listWorkPassageIds", "The ids of the Passages on a Work's files", _TAG,
+        {200: ok(WorkPassageIds, "By id."), 404: error("No such Work.")})),
     route("GET", "/api/assets/{asset_id}/pages", pages, contract=Operation(
         "readAssetPages", "The document and the page labels of a PDF file", _TAG,
         {200: ok(AssetPages, "What the file holds now."), 404: error("No such file."),
