@@ -157,7 +157,52 @@ describe('annotation popup Passage action', () => {
     await flushPromises()
     await wrapper.get('[data-prks-role="pdf-annotation-popup-passage"]').trigger('click')
     expect(asked).toEqual([{ generation: 1, annId: 'A', epoch: 1 }])
+    await flushPromises()
     expect(wrapper.get('[data-prks-role="pdf-annotation-popup-passage"]').text()).toBe('Save as Passage')
+    wrapper.unmount()
+  })
+
+  it('stays busy and takes no second activation until the host answers', async () => {
+    const asked: unknown[] = []
+    let answer: (saved: boolean) => void = () => {}
+    const wrapper = mount(WorkPdfAnnotationPopup, {
+      props: {
+        state, tabId: 'tab-a', anchor: () => null, boundary: () => null,
+        onSave: () => {}, onClose: () => {}, onDelete: () => {},
+        onPassage: (ticket: unknown) => {
+          asked.push(ticket)
+          return new Promise<boolean>((resolve) => { answer = resolve })
+        },
+      },
+    })
+    await flushPromises()
+    const button = () => wrapper.get('[data-prks-role="pdf-annotation-popup-passage"]')
+    await button().trigger('click')
+    await button().trigger('click')
+    expect(asked).toHaveLength(1)
+    expect(button().attributes('aria-busy')).toBe('true')
+    expect(button().text()).toBe('Saving as Passage…')
+    answer(true)
+    await flushPromises()
+    expect(button().attributes('aria-busy')).toBeUndefined()
+    expect(button().text()).toBe('Save as Passage')
+    await button().trigger('click')
+    expect(asked).toHaveLength(2)
+    wrapper.unmount()
+  })
+
+  it('is not busy for another annotation while one is saved', async () => {
+    const wrapper = mount(WorkPdfAnnotationPopup, {
+      props: {
+        state, tabId: 'tab-a', anchor: () => null, boundary: () => null,
+        onSave: () => {}, onClose: () => {}, onDelete: () => {},
+        onPassage: () => new Promise<boolean>(() => {}),
+      },
+    })
+    await flushPromises()
+    await wrapper.get('[data-prks-role="pdf-annotation-popup-passage"]').trigger('click')
+    await wrapper.setProps({ state: { ...state, annId: 'B', epoch: 2 } })
+    expect(wrapper.get('[data-prks-role="pdf-annotation-popup-passage"]').attributes('aria-busy')).toBeUndefined()
     wrapper.unmount()
   })
 

@@ -4340,14 +4340,30 @@ function prksPdfPassageCaptureRequest(ctx, work, runtime, generation) {
     };
 }
 
-/** Saves the text under the annotation of the comment popup as a Passage that names the annotation. */
+/**
+ * Saves the text under the annotation of the comment popup as a Passage that
+ * names the annotation. True once the Passage waits to be sent. A second
+ * activation for the same annotation while one runs answers false.
+ */
 window.savePdfAnnotationAsPassage = async function (ctx, captured) {
     const owner = prksPdfOwnerOrFocused(ctx);
     const pdf = prksPdfRuntime(owner);
-    if (!pdf || pdf._destroyed || pdf.mode !== 'work' || typeof pdf.captureAnnotationPopupTicket !== 'function') return;
+    if (!pdf || pdf._destroyed || pdf.mode !== 'work' || typeof pdf.captureAnnotationPopupTicket !== 'function') return false;
     const ticket = pdf.captureAnnotationPopupTicket(captured);
     const viewer = pdf.viewer;
-    if (!ticket || !ticket.annId || !viewer || typeof viewer.readTextUnder !== 'function') return;
+    if (!ticket || !ticket.annId || !viewer || typeof viewer.readTextUnder !== 'function') return false;
+    const quoting = pdf._passageQuotes || (pdf._passageQuotes = new Set());
+    const annId = String(ticket.annId);
+    if (quoting.has(annId)) return false;
+    quoting.add(annId);
+    try {
+        return await prksQuotePdfAnnotation(owner, pdf, viewer, ticket);
+    } finally {
+        quoting.delete(annId);
+    }
+};
+
+async function prksQuotePdfAnnotation(owner, pdf, viewer, ticket) {
     const found = (viewer.getAnnotations() || []).find(function (item) {
         return item && String(item.id) === String(ticket.annId);
     });
@@ -4368,11 +4384,11 @@ window.savePdfAnnotationAsPassage = async function (ctx, captured) {
         queued = pdf._annotationDurableWriteChain;
         await pdf._annotationDurableWriteChain;
     } while (queued !== pdf._annotationDurableWriteChain);
-    if ((owner && owner.destroyed) || pdf._destroyed || pdf.viewer !== viewer) return;
-    if (!prksAnnotationPopupGenerationCurrent(owner, ticket)) return;
-    void prksSavePdfPassage(pdf.workId, pdf, { text: text, pages: [{ pageIndex: pageIndex, rects: rects }] }, ticket.annId,
+    if ((owner && owner.destroyed) || pdf._destroyed || pdf.viewer !== viewer) return false;
+    if (!prksAnnotationPopupGenerationCurrent(owner, ticket)) return false;
+    return prksSavePdfPassage(pdf.workId, pdf, { text: text, pages: [{ pageIndex: pageIndex, rects: rects }] }, ticket.annId,
         function () { return !(owner && owner.destroyed) && prksAnnotationPopupGenerationCurrent(owner, ticket); });
-};
+}
 
 /**
  * Shows a page of one file of the Work in the pane that owns it. `source`

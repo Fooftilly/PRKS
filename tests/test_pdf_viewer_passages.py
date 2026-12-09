@@ -11,6 +11,12 @@ SELFTEST = ROOT / "tests" / "browser" / "run_pdf_passage_selection_selftest.js"
 WORKS_PDF = ROOT / "frontend" / "js" / "components" / "works-pdf.js"
 
 
+def _annotation_quote(source):
+    quote = source[source.index("window.savePdfAnnotationAsPassage = async function"):]
+    body = quote.index("async function prksQuotePdfAnnotation(")
+    return quote[: quote.index("\n}\n", body)]
+
+
 class PdfViewerPassageTests(unittest.TestCase):
     def test_selection_rules_in_node(self):
         node = shutil.which("node")
@@ -74,8 +80,7 @@ class PdfViewerPassageTests(unittest.TestCase):
 
     def test_an_annotation_is_quoted_through_the_same_writer_and_named(self):
         source = WORKS_PDF.read_text(encoding="utf-8")
-        quote = source[source.index("window.savePdfAnnotationAsPassage = async function"):]
-        quote = quote[: quote.index("\n};\n")]
+        quote = _annotation_quote(source)
         self.assertIn("pdf.mode !== 'work'", quote)
         self.assertIn("pdf.viewer !== viewer", quote)
         self.assertIn("prksAnnotationPopupGenerationCurrent(owner, ticket)", quote)
@@ -84,8 +89,7 @@ class PdfViewerPassageTests(unittest.TestCase):
 
     def test_an_annotation_is_quoted_only_after_its_own_write_is_stored(self):
         source = WORKS_PDF.read_text(encoding="utf-8")
-        quote = source[source.index("window.savePdfAnnotationAsPassage = async function"):]
-        quote = quote[: quote.index("\n};\n")]
+        quote = _annotation_quote(source)
         stored = quote.index("await pdf._annotationDurableWriteChain")
         self.assertLess(stored, quote.index("pdf.viewer !== viewer"))
         self.assertLess(stored, quote.index("prksSavePdfPassage("))

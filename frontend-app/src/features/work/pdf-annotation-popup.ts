@@ -189,7 +189,7 @@ export function syncWorkPdfAnnotationPopup(ctx: AnnotationPopupOwner | null | un
         },
         onPassage: (ticket: WorkPdfAnnotationPopupCapture) => {
           const owner = owners.get(tabId)
-          if (owner) intentQuoteWorkPdfAnnotationPopup(owner, ticket)
+          return owner ? intentQuoteWorkPdfAnnotationPopup(owner, ticket) : false
         },
       }),
       host,

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { bindFloatingPosition } from '../../floating/bind-floating-position'
 import { popupDraftForSession, type PopupDraftIdentity } from './pdf-annotation-popup-draft'
@@ -30,8 +30,11 @@ const props = defineProps<{
   onSave: (text: string, ticket: { generation: number; annId: string; epoch: number }) => void
   onClose: (ticket: { generation: number; annId: string; epoch: number }) => void
   onDelete: (ticket: { generation: number; annId: string; epoch: number }) => void
-  /** Saves the text the annotation marks as a Passage. Absent when the host cannot save Passages. */
-  onPassage?: (ticket: { generation: number; annId: string; epoch: number }) => void
+  /**
+   * Saves the text the annotation marks as a Passage. Absent when the host
+   * cannot save Passages. The action stays busy until a returned promise settles.
+   */
+  onPassage?: (ticket: { generation: number; annId: string; epoch: number }) => unknown
 }>()
 
 const draft = ref('')
@@ -52,6 +55,29 @@ function ticket() {
     annId: props.state.annId,
     epoch: props.state.epoch,
   }
+}
+
+const quoting = shallowRef<{ annId: string; epoch: number } | null>(null)
+const quoteBusy = computed(
+  () => quoting.value?.annId === props.state.annId && quoting.value.epoch === props.state.epoch,
+)
+
+function quote() {
+  const onPassage = props.onPassage
+  if (!onPassage || quoteBusy.value) return
+  const current = { annId: props.state.annId, epoch: props.state.epoch }
+  quoting.value = current
+  let answer: unknown
+  try {
+    answer = onPassage(ticket())
+  } catch {
+    answer = null
+  }
+  void Promise.resolve(answer)
+    .catch(() => {})
+    .then(() => {
+      if (quoting.value === current) quoting.value = null
+    })
 }
 
 function viewerHost(): HTMLElement | null {
@@ -231,7 +257,13 @@ onBeforeUnmount(() => {
     </label>
     <div class="pdf-annotation-popup__actions">
       <PrksButton @click="onClose(ticket())">{{ t('common.action.cancel') }}</PrksButton>
-      <PrksButton v-if="onPassage" data-prks-role="pdf-annotation-popup-passage" @click="onPassage(ticket())">{{ t('passages.capture.action') }}</PrksButton>
+      <PrksButton
+        v-if="onPassage"
+        data-prks-role="pdf-annotation-popup-passage"
+        :busy="quoteBusy"
+        :busy-label="t('passages.capture.busy')"
+        @click="quote"
+      >{{ t('passages.capture.action') }}</PrksButton>
       <PrksButton v-if="state.deletable" variant="danger" @click="onDelete(ticket())">{{ t('work.annotations.deleteAnnotation') }}</PrksButton>
       <PrksButton variant="primary" @click="onSave(draft, ticket())">{{ t('work.annotations.saveComment') }}</PrksButton>
     </div>

@@ -992,6 +992,41 @@ async function scenarioOnlyTheLatestDocumentReadDecides() {
     window.prksReadAssetPages = previous;
 }
 
+async function scenarioARepeatedAnnotationQuoteSavesOnePassage() {
+    const saved = {
+        create: window.prksCreatePassageDurably, from: window.prksPassageCaptureFromSelection,
+        rects: window.prksPassageRectsOfAnnotation,
+    };
+    const created = [];
+    const reads = [];
+    const read = function (text) { reads.splice(0).forEach(function (resolve) { resolve(text); }); };
+    window.prksPassageRectsOfAnnotation = function () { return [{ x: 1, y: 1, width: 2, height: 2 }]; };
+    window.prksPassageCaptureFromSelection = function () { return { passage_id: 'PS-' + (created.length + 1) }; };
+    window.prksCreatePassageDurably = function (capture) { created.push(capture.passage_id); return Promise.resolve(); };
+    const viewer = {
+        getAnnotations: function () { return [{ id: 'ann-q', pageIndex: 0, raw: {} }]; },
+        readTextUnder: function () { return new Promise(function (resolve) { reads.push(resolve); }); },
+    };
+    const pdf = {
+        mode: 'work', workId: 'work-q', viewer: viewer, passageSource: { asset_id: 'AS-q' }, pageLabels: null,
+        captureAnnotationPopupTicket: function (captured) { return captured; },
+    };
+    const owner = { destroyed: false, isCurrent: function () { return true; }, getResource: function () { return pdf; } };
+    const ticket = { generation: 1, annId: 'ann-q', epoch: 1 };
+    const first = window.savePdfAnnotationAsPassage(owner, ticket);
+    const second = window.savePdfAnnotationAsPassage(owner, ticket);
+    read(['words']);
+    assertEq('the first activation saves the Passage', await first, true);
+    assertEq('an activation while it runs is refused', await second, false);
+    assertEq('one Passage is queued', created.join(), 'PS-1');
+    const again = window.savePdfAnnotationAsPassage(owner, ticket);
+    read(['words']);
+    assertEq('a later activation saves again', await again, true);
+    window.prksCreatePassageDurably = saved.create;
+    window.prksPassageCaptureFromSelection = saved.from;
+    window.prksPassageRectsOfAnnotation = saved.rects;
+}
+
 async function main() {
     assertPdfSourceContract();
     const app = fs.readFileSync(path.join(rootDir, 'frontend/js/app.js'), 'utf8');
@@ -1017,6 +1052,7 @@ async function main() {
     await scenarioPassagePageNeedsTheDocumentOfThePassage();
     await scenarioGoToPageReadsAMissingDocumentAgain();
     await scenarioARefusedCaptureOfALeftPaneAlertsNobody();
+    await scenarioARepeatedAnnotationQuoteSavesOnePassage();
     console.log((failed ? 'FAILED ' : 'OK ') + passed + ' passed, ' + failed + ' failed');
     process.exit(failed ? 1 : 0);
 }
