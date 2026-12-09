@@ -901,6 +901,7 @@
             for (const other of byId.values()) {
                 if (other.operation === 'CREATE_PASSAGE' && other.payload &&
                     other.payload.annotation_id === annotation && waitsForServer(other) &&
+                    other.local_context && other.local_context.work_id === op.entity_id &&
                     (other.sequence || 0) < (op.sequence || 0)) return false;
             }
             return true;

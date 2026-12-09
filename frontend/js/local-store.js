@@ -263,6 +263,18 @@
         });
     }
 
+    /** A capture made from the annotation: its id names it only within its Work.
+     * @param {PrksStoredOperation} row
+     * @param {unknown} workId
+     * @param {unknown} annotationId
+     * @returns {boolean}
+     */
+    function capturesAnnotation(row, workId, annotationId) {
+        return row.operation === 'CREATE_PASSAGE' && isPlainObject(row.payload) &&
+            row.payload.annotation_id === annotationId && isPlainObject(row.local_context) &&
+            row.local_context.work_id === workId;
+    }
+
     /** Every unsynchronized operation that names one Work: its own field and
      * relationship intents, its Passages, and Argument constructions/source
      * replacements that cite it. Deletion has to reason about all of them at once.
@@ -3284,9 +3296,8 @@
                      * still required so the in-flight create does not stick. */
                     const unsentCreation = existingNeverSent.operation === 'CREATE_PDF_ANNOTATION' &&
                         !desiredPresent && !existingAttempted;
-                    if (unsentCreation && allRows.some(r => r.operation === 'CREATE_PASSAGE' &&
-                        r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT &&
-                        isPlainObject(r.payload) && r.payload.annotation_id === annotationId)) {
+                    if (unsentCreation && allRows.some(r => r.status !== STATUS_ACKNOWLEDGED &&
+                        r.status !== STATUS_CONFLICT && capturesAnnotation(r, workId, annotationId))) {
                         setResult(await insertEnvelopeIn(request, {
                             operation: 'DELETE_PDF_ANNOTATION', entity_type: 'work', entity_id: workId,
                             payload: { annotation_id: annotationId },
@@ -4691,8 +4702,8 @@
             if (!annotation || !workId) return [];
             const waiting = (/** @type {PrksStoredOperation} */ row) =>
                 row.status !== STATUS_ACKNOWLEDGED && row.status !== STATUS_CONFLICT;
-            if (rows.some(row => row.op_id !== capture.op_id && row.operation === 'CREATE_PASSAGE' &&
-                waiting(row) && row.payload.annotation_id === annotation)) return [];
+            if (rows.some(row => row.op_id !== capture.op_id && waiting(row) &&
+                capturesAnnotation(row, workId, annotation))) return [];
             const writes = rows.filter(row => row.entity_type === 'work' && row.entity_id === workId &&
                 PDF_ANNOTATION_OPERATIONS.indexOf(row.operation) !== -1 && row.status !== STATUS_ACKNOWLEDGED &&
                 isPlainObject(row.payload) && row.payload.annotation_id === annotation)

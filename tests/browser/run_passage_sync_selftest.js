@@ -312,6 +312,38 @@ async function anUnsentAnnotationThatACaptureNamesIsSentBeforeItsDeletion() {
     assert.equal((await store.listOperations()).length, 3);
 }
 
+/* An annotation id names an annotation only within its Work. */
+async function theSameAnnotationIdOnAnotherWorkIsAnotherAnnotation() {
+    const other = "W-00000098";
+    const annotation = "AN-" + "9".repeat(32);
+    const absent = { present: false, revision: 0, annotation: null, annotation_id: annotation };
+    const body = { id: annotation, type: 9, pageIndex: 0, contents: "",
+        rect: { origin: { x: 72, y: 700 }, size: { width: 160, height: 14 } } };
+    const byId = async store => new Map((await store.listOperations()).map(row => [row.op_id, row]));
+
+    const store = newStore();
+    const mine = await store.createPassage(capture({ annotation_id: annotation }));
+    await store.savePdfAnnotation(other, { annotation_id: annotation, annotation: body }, absent);
+    assert.equal(globalThis.prksPassageCreateSyncHandler.readyToSend(mine, await byId(store)), true,
+        "a capture does not wait for another Work's annotation");
+    assert.equal(await store.savePdfAnnotation(other, null, absent), null,
+        "another Work's unsent annotation is never sent");
+    assert.deepEqual((await store.listOperations()).map(row => row.op_id), [mine.op_id]);
+    const deletion = { op_id: "d", operation: "DELETE_PDF_ANNOTATION", entity_type: "work", entity_id: other,
+        payload: { annotation_id: annotation }, status: "pending", sequence: mine.sequence + 1 };
+    assert.equal(globalThis.prksPdfAnnotationSyncHandler.readyToSend(deletion, await byId(store)), true,
+        "another Work's deletion does not wait for this capture");
+
+    const kept = newStore();
+    await kept.savePdfAnnotation(WORK, { annotation_id: annotation, annotation: body }, absent);
+    const first = await kept.createPassage(capture({ annotation_id: annotation }));
+    await kept.savePdfAnnotation(WORK, null, absent);
+    const elsewhere = await kept.createPassage(capture({ work_id: other, annotation_id: annotation }));
+    await kept.deletePassage(first.entity_id, { work_id: WORK, label: "first" });
+    assert.deepEqual((await kept.listOperations()).map(row => row.op_id), [elsewhere.op_id],
+        "a capture on another Work does not keep this Work's annotation");
+}
+
 /* The server deletes a Work's Passages with it, and records no capture of a
  * Work it no longer holds. */
 async function aWorkDeletionCancelsWhatNeverReachedTheServerAndFollowsTheRest() {
@@ -774,6 +806,7 @@ async function aWorkThatGoesTakesItsCachedPassages() {
         aCaptureOfAWorkThatIsBeingDeletedIsNotQueued, aWorkDeleteCountsThePassagesItRemoves,
         aCaptureIsSentAtTheServersPrecision, aRefusedCaptureEndsWhatWaitsOnIt, aCaptureWaitsForWhatItNames,
         anUnsentAnnotationThatACaptureNamesIsSentBeforeItsDeletion,
+        theSameAnnotationIdOnAnotherWorkIsAnotherAnnotation,
         aWorkDeletionCancelsWhatNeverReachedTheServerAndFollowsTheRest, aDeletionIsSentAfterARefusedTitle,
         aTitleIsOneFieldOnTheRevision, aTitleSavedAgainKeepsTheOldestRevisionAnyEditorRead,
         aTitleBackToAShownWaitingTitleStaysAWrite,

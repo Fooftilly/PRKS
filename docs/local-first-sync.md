@@ -3250,7 +3250,8 @@ holds the pending overlay, the durable writers and the sync handlers.
   The store refuses a capture that the server text, page and geometry
   rules refuse. Coordinates round like Python's `round(value, 3)`.
 - A capture made from an annotation is sent after each waiting write of that
-  annotation settles (`readyToSend`). It names no operation id, because an
+  annotation settles (`readyToSend`). An annotation id names an annotation
+  only within its Work, so each of these rules compares the Work and the id. It names no operation id, because an
   edit replaces an unsent annotation write. A deletion of the annotation
   queued after the capture waits for the capture instead, so the server keeps
   the Passage and clears its annotation. A correction depends on the unsent

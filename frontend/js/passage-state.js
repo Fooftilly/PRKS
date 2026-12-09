@@ -187,8 +187,9 @@
     function createReadyToSend(capture, byId) {
         const annotation = capture.payload && capture.payload.annotation_id;
         if (!annotation) return true;
+        const workId = capture.local_context && capture.local_context.work_id;
         for (const other of byId.values()) {
-            if (other.entity_type !== 'work' || !other.payload ||
+            if (other.entity_type !== 'work' || other.entity_id !== workId || !other.payload ||
                 other.payload.annotation_id !== annotation || !waits(other)) continue;
             if (other.operation === 'DELETE_PDF_ANNOTATION' && (other.sequence || 0) > (capture.sequence || 0)) continue;
             return false;
