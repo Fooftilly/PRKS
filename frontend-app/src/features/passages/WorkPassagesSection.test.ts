@@ -73,6 +73,7 @@ afterEach(() => {
   delete window.prksOfflineRuntimeState
   delete window.prksOfflineRuntimeSubscribe
   delete window.prksGetTabContext
+  Reflect.deleteProperty(navigator, 'clipboard')
   resetPageLeaveGuardForTests()
 })
 
@@ -195,6 +196,84 @@ describe('Passages in the Work panel', () => {
     await flushPromises()
     expect(view.findAll('[data-prks-role="work-passage"]')).toHaveLength(2)
     expect(view.text()).not.toContain('PRKS could not read the saved Passages.')
+  })
+
+  it('keeps a changed title whose Passage another place deleted until it is discarded', async () => {
+    const state = world([row({ title: 'Old' }), row({ id: 'PS-2' })])
+    const pane = { generation: 3, ui: {} as Record<string, unknown> }
+    window.prksGetTabContext = () => pane
+    const writeText = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const first = open()
+    await flushPromises()
+    await first.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await first.get('input').setValue('Mine')
+    state.server = [row({ id: 'PS-2' })]
+    state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
+    await flushPromises()
+    expect(first.find('input').exists()).toBe(false)
+    const stranded = first.get('[data-prks-role="stranded-title"]')
+    expect(stranded.text()).toContain('This Passage was deleted in another place.')
+    expect(stranded.text()).toContain('Mine')
+    expect(pageLeaveGuard().held()).toEqual(['passage-title:main'])
+    first.unmount()
+    const again = open()
+    await flushPromises()
+    await again.get('[data-prks-role="stranded-title-copy"]').trigger('click')
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith('Mine')
+    window.prksConfirmDestructive = vi.fn(async () => false)
+    await again.get('[data-prks-role="stranded-title-discard"]').trigger('click')
+    await flushPromises()
+    expect(again.find('[data-prks-role="stranded-title"]').exists()).toBe(true)
+    window.prksConfirmDestructive = vi.fn(async () => true)
+    await again.get('[data-prks-role="stranded-title-discard"]').trigger('click')
+    await flushPromises()
+    expect(window.prksConfirmDestructive).toHaveBeenCalledWith({
+      title: 'Discard this unsaved title?',
+      message: 'The title is not saved in any other place.',
+      confirmLabel: 'Discard',
+    })
+    expect(again.find('[data-prks-role="stranded-title"]').exists()).toBe(false)
+    expect(pane.ui.passageTitleDraft).toBeUndefined()
+    expect(pageLeaveGuard().held()).toEqual([])
+  })
+
+  it('keeps each changed title whose Passage another place deleted', async () => {
+    const state = world([row({ title: 'Old' }), row({ id: 'PS-2', title: 'Two' }), row({ id: 'PS-3' })])
+    const pane = { generation: 3, ui: {} as Record<string, unknown> }
+    window.prksGetTabContext = () => pane
+    const view = open()
+    await flushPromises()
+    await view.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await view.get('input').setValue('Mine')
+    state.server = [row({ id: 'PS-2', title: 'Two' }), row({ id: 'PS-3' })]
+    state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
+    await flushPromises()
+    await view.get('button[aria-label="Edit the title of Two"]').trigger('click')
+    await view.get('input').setValue('Second')
+    state.server = [row({ id: 'PS-3' })]
+    state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
+    await flushPromises()
+    const kept = view.findAll('[data-prks-role="stranded-title"]')
+    expect(kept.map((item) => item.get('.prks-work-passages__title').text())).toEqual(['Mine', 'Second'])
+    window.prksConfirmDestructive = vi.fn(async () => true)
+    await kept[0].get('[data-prks-role="stranded-title-discard"]').trigger('click')
+    await flushPromises()
+    expect(view.findAll('[data-prks-role="stranded-title"]').map((item) => item.get('.prks-work-passages__title').text())).toEqual(['Second'])
+    expect(pageLeaveGuard().held()).toEqual(['passage-title:main'])
+  })
+
+  it('closes an unchanged title editor whose Passage another place deleted', async () => {
+    const state = world([row({ title: 'Old' }), row({ id: 'PS-2' })])
+    const view = open()
+    await flushPromises()
+    await view.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    state.server = [row({ id: 'PS-2' })]
+    state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
+    await flushPromises()
+    expect(view.find('input').exists()).toBe(false)
+    expect(view.find('[data-prks-role="stranded-title"]').exists()).toBe(false)
   })
 
   it('reads the list again when another tab had an operation of the Work answered', async () => {

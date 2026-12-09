@@ -43,6 +43,21 @@ describe('Passage title leave', () => {
     expect(owner.ui.passageTitleDraft).toBeDefined()
   })
 
+  it('asks while a changed title waits after its Passage was deleted', async () => {
+    window.prksConfirmUnsavedRouteLeave = vi.fn(async () => false)
+    const owner = {
+      generation: 3,
+      ui: {
+        passageTitlesStranded: {
+          workId: 'W-1', generation: 3,
+          drafts: [{ workId: 'W-1', passageId: 'PS-1', value: 'Mine', base: { title: 'Old', revision: 2 } }],
+        },
+      },
+    }
+    expect(await assessPassageTitleLeave(owner)).toEqual(BLOCKED)
+    expect(await assessPassageTitleLeave({ ...owner, generation: 4 })).toBeNull()
+  })
+
   it('blocks without a confirmation dialog', async () => {
     expect(await assessPassageTitleLeave(pane('Mine'))).toEqual(BLOCKED)
   })

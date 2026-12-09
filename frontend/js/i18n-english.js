@@ -1530,6 +1530,15 @@ var prksI18nEnglish = (function() {
 			notSaved: "The title was not saved.",
 			notDeleted: "The Passage was not deleted.",
 			notShown: "The reader does not show this file now.",
+			stranded: {
+				"gone": "This Passage was deleted in another place. Your unsaved title is below. Copy it before you discard it.",
+				"copy": "Copy text",
+				"discard": "Discard",
+				"discardConfirm": {
+					"title": "Discard this unsaved title?",
+					"message": "The title is not saved in any other place."
+				}
+			},
 			blocked: {
 				"busy": "An earlier change of this title is syncing or needs your decision.",
 				"deleting": "PRKS is deleting what this change names.",

@@ -6,14 +6,17 @@ import { t } from '../../i18n'
 import { useConnected } from '../projects/connected'
 import { excerpt, pageReference, passageName, refusalMessage, type PassageRow } from './model'
 import {
+  type TitleDraft,
   deletePassage,
   heldTitleDraft,
+  holdStrandedTitles,
   holdTitleDraft,
   panelShows,
   readWorkPassages,
   saveTitle,
   settleTitleDraft,
   showPage,
+  strandedTitles,
   unsettledOf,
   watchQueue,
   type TitleBase,
@@ -41,6 +44,8 @@ const draft = ref('')
 const busy = ref<string | null>(null)
 const failure = ref<{ id: string; message: string } | null>(null)
 const titleField = ref<HTMLInputElement[]>([])
+const stranded = ref<TitleDraft[]>([])
+const copied = ref<{ passageId: string; ok: boolean } | null>(null)
 
 let held: PassageRow[] | null = null
 let waiting: string[] = []
@@ -58,6 +63,7 @@ function keepDraft(): void {
 }
 
 function resumeDraft(): void {
+  stranded.value = strandedTitles(props.ownerTabId, props.ownerGeneration, props.workId)
   const held = heldTitleDraft(props.ownerTabId, props.ownerGeneration, props.workId)
   if (!held) return
   editing.value = held.passageId
@@ -66,6 +72,16 @@ function resumeDraft(): void {
 }
 
 watch([editing, draft], keepDraft)
+watch(stranded, (drafts) => holdStrandedTitles(props.ownerTabId, props.ownerGeneration, props.workId, drafts))
+
+/** A changed title whose Passage left the list stays until the user discards it. */
+function closeGoneEditor(): void {
+  const passageId = editing.value
+  if (passageId && base && draft.value !== base.title) {
+    stranded.value = [...stranded.value, { workId: props.workId, passageId, value: draft.value, base }]
+  }
+  editing.value = null
+}
 
 /** A dialog or an editor that outlives the panel's Work must not write. */
 function owned(workId: string): boolean {
@@ -109,7 +125,7 @@ async function refresh(full: boolean): Promise<void> {
   waiting = unsettledOf(answer.operations, workId)
   rows.value = answer.rows
   unread.value = answer.unread
-  if (editing.value && !answer.rows.some((row) => row.id === editing.value)) editing.value = null
+  if (editing.value && !answer.unread && !answer.rows.some((row) => row.id === editing.value)) closeGoneEditor()
 }
 
 // Changes made elsewhere during an outage reach this page only through a new read.
@@ -129,6 +145,7 @@ watch(
     rows.value = []
     queueUnread.value = false
     editing.value = null
+    stranded.value = []
     failure.value = null
     void refresh(true)
   },
@@ -140,7 +157,7 @@ onBeforeUnmount(() => {
   stop?.()
 })
 
-const visible = computed(() => rows.value.length > 0 || props.pdfAssetId !== '')
+const visible = computed(() => rows.value.length > 0 || stranded.value.length > 0 || props.pdfAssetId !== '')
 const QUOTE_PREVIEW = 280
 const headingId = computed(() => `prks-work-passages-h-${props.ownerTabId}`)
 
@@ -191,6 +208,26 @@ async function save(row: PassageRow): Promise<void> {
   }
 }
 
+async function copyStranded(held: TitleDraft): Promise<void> {
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable')
+    await navigator.clipboard.writeText(held.value)
+    copied.value = { passageId: held.passageId, ok: true }
+  } catch {
+    copied.value = { passageId: held.passageId, ok: false }
+  }
+}
+
+async function discardStranded(held: TitleDraft): Promise<void> {
+  if (!window.prksConfirmDestructive) return
+  const confirmed = await window.prksConfirmDestructive({
+    title: t('passages.stranded.discardConfirm.title'),
+    message: t('passages.stranded.discardConfirm.message'),
+    confirmLabel: t('passages.stranded.discard'),
+  })
+  if (confirmed && mounted) stranded.value = stranded.value.filter((item) => item !== held)
+}
+
 async function remove(row: PassageRow): Promise<void> {
   if (busy.value || !window.prksConfirmDestructive) return
   const workId = props.workId
@@ -219,6 +256,27 @@ async function remove(row: PassageRow): Promise<void> {
     </div>
     <PrksInlineMessage v-if="unread" tone="warning">{{ t('passages.unread') }}</PrksInlineMessage>
     <PrksInlineMessage v-if="queueUnread" tone="warning">{{ t('passages.queueUnread') }}</PrksInlineMessage>
+    <div
+      v-for="held in stranded"
+      :key="`${held.passageId}:${held.base.revision}:${held.value}`"
+      class="prks-work-passages__row"
+      data-prks-role="stranded-title"
+    >
+      <PrksInlineMessage tone="warning">{{ t('passages.stranded.gone') }}</PrksInlineMessage>
+      <p class="meta-row">{{ t('passages.titleLabel') }}</p>
+      <p class="prks-work-passages__title">{{ held.value }}</p>
+      <div class="prks-work-passages__actions">
+        <PrksButton variant="secondary" size="sm" data-prks-role="stranded-title-copy" @click="copyStranded(held)">
+          {{ t('passages.stranded.copy') }}
+        </PrksButton>
+        <PrksButton variant="quiet-danger" size="sm" data-prks-role="stranded-title-discard" @click="discardStranded(held)">
+          {{ t('passages.stranded.discard') }}
+        </PrksButton>
+        <span v-if="copied?.passageId === held.passageId" class="meta-row" role="status">
+          {{ copied.ok ? t('common.status.copied') : t('common.status.copyFailed') }}
+        </span>
+      </div>
+    </div>
     <p v-if="rows.length === 0 && !unread" class="meta-row">{{ t('passages.hint') }}</p>
     <ul v-if="rows.length" class="prks-work-passages" :aria-labelledby="headingId">
       <li v-for="row in rows" :key="row.id" class="prks-work-passages__row" data-prks-role="work-passage">

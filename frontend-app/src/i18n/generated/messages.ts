@@ -1232,6 +1232,11 @@ export interface MessageParams {
   'passages.replaced': never
   'passages.save': never
   'passages.saving': never
+  'passages.stranded.copy': never
+  'passages.stranded.discard': never
+  'passages.stranded.discardConfirm.message': never
+  'passages.stranded.discardConfirm.title': never
+  'passages.stranded.gone': never
   'passages.title': never
   'passages.titleLabel': never
   'passages.transcription': never

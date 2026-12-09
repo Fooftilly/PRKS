@@ -125,6 +125,8 @@ interface OwnerPane {
 }
 
 export const DRAFT_KEY = 'passageTitleDraft'
+/** Changed titles whose Passage left the list: each waits for Copy text or Discard. */
+const STRANDED_KEY = 'passageTitlesStranded'
 const LEAVE_KEY = 'passage-title:'
 
 function ownerPane(ownerTabId: string): OwnerPane | null {
@@ -141,11 +143,25 @@ function paneUi(ownerTabId: string, ownerGeneration: number): Record<string, unk
   return pane.ui
 }
 
+interface Stranded {
+  workId: string
+  generation: number
+  drafts: TitleDraft[]
+}
+
 /** Whether the pane holds a changed title for the route it shows now. */
 export function titleDraftChanged(pane: unknown): boolean {
   const owner = pane && typeof pane === 'object' ? (pane as OwnerPane) : null
-  const held = owner?.ui?.[DRAFT_KEY] as (TitleDraft & { generation?: unknown }) | undefined
-  return !!owner && !owner.destroyed && !!held && held.generation === owner.generation && held.value !== held.base.title
+  if (!owner || owner.destroyed) return false
+  const held = owner.ui?.[DRAFT_KEY] as (TitleDraft & { generation?: unknown }) | undefined
+  const stranded = owner.ui?.[STRANDED_KEY] as Stranded | undefined
+  return (!!held && held.generation === owner.generation && held.value !== held.base.title)
+    || (!!stranded && stranded.generation === owner.generation && stranded.drafts.length > 0)
+}
+
+function syncLeave(ownerTabId: string): void {
+  const still = () => titleDraftChanged(ownerPane(ownerTabId))
+  pageLeaveGuard().sync(LEAVE_KEY + ownerTabId, still(), still)
 }
 
 export function heldTitleDraft(ownerTabId: string, ownerGeneration: number, workId: string): TitleDraft | null {
@@ -159,8 +175,20 @@ export function holdTitleDraft(ownerTabId: string, ownerGeneration: number, draf
   if (!ui) return
   if (draft) ui[DRAFT_KEY] = { ...draft, generation: ownerGeneration }
   else delete ui[DRAFT_KEY]
-  const still = () => titleDraftChanged(ownerPane(ownerTabId))
-  pageLeaveGuard().sync(LEAVE_KEY + ownerTabId, still(), still)
+  syncLeave(ownerTabId)
+}
+
+export function strandedTitles(ownerTabId: string, ownerGeneration: number, workId: string): TitleDraft[] {
+  const held = paneUi(ownerTabId, ownerGeneration)?.[STRANDED_KEY] as Stranded | undefined
+  return held && held.workId === workId && held.generation === ownerGeneration ? held.drafts : []
+}
+
+export function holdStrandedTitles(ownerTabId: string, ownerGeneration: number, workId: string, drafts: TitleDraft[]): void {
+  const ui = paneUi(ownerTabId, ownerGeneration)
+  if (!ui) return
+  if (drafts.length) ui[STRANDED_KEY] = { workId, generation: ownerGeneration, drafts: [...drafts] }
+  else delete ui[STRANDED_KEY]
+  syncLeave(ownerTabId)
 }
 
 /** Ends the held draft after its Save, unless the pane holds a later one. */
