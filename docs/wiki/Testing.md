@@ -187,9 +187,47 @@ Markdown that no code reads never counts. A file that cannot be read or parsed, 
 
 Lint configuration is not a shared path; master CI runs every gate on the merged tree each night. Before a release, the release candidate passes full validation on its exact commit.
 
-All runs that write share one queue, so two runs never write a status out of order. Each run checks every open pull request and skips a head whose status already names the same tested base, master commit and classifier revision. When a newer run replaces a pending one, that event's tested merge is lost, and the status falls back to the older base. Runs start on pull request events, on master pushes and every hour. A pull request from a fork gets its status from the next run, at most one hour later.
+All runs that write share one queue, so two runs never write a status out of order. Each run checks every open pull request and skips a head whose status already names the same tested base, master commit and classifier revision. A newer run can replace a run that waits in the queue, and that run's event carries the tested merge. So the job **Record the tested master** runs first, outside the queue: it writes a `pending` status whose stamp names the tested master (` [base..base/revision]`). It never writes over a stamp that names the same or a newer tested master. A `pending` status never lets a merge through, and the next check always judges it again. Runs start on pull request events, on master pushes and every hour. A pull request from a fork gets its status from the next run, at most one hour later.
 
 On the 324 merges from 2026-11-10 to 2026-12-03, 177 were tested on the master they merged into, 50 had only unrelated master changes, and 97 would have needed an update.
+
+### Candidate classifier (shadow mode)
+
+[`scripts/ci/freshness_policy.py`](https://github.com/Fooftilly/PRKS/blob/master/scripts/ci/freshness_policy.py) is a second classifier. It runs in the same job, on the same heads, tested bases and master tips. It MUST NOT set the status. It writes one line per pull request to the job log, a table to the job summary, and the artifact **integration-freshness-shadow** (JSON lines, kept 30 days). A failure of the candidate never changes the status.
+
+The candidate reads master's tip once per tip with `git cat-file --batch`, inside a 96 MiB read budget. It reads both versions of each changed file with git, inside a 64 MiB budget. There is no file count limit. A larger comparison is `error`. The candidate makes no GitHub API request.
+
+The candidate ignores a change that is proven inert:
+
+- the metadata keys of an npm manifest (`description`, `author`, `keywords` and similar) and the same fields in the lockfile root;
+- comments and blank lines in a requirements file;
+- a workflow or local action whose parsed YAML is equal.
+
+It then relates the two sides with these rules, and lists every reason:
+
+- **Evidence.** A required gate workflow, a local action that it uses, or a script that its steps run relates to every file whose evidence that gate gives: any file (Test Gate, Static analysis, CodeQL), the files that the E2E selection policy does not skip (E2E Gate), the image sources and deployment files (Deployment validation), or `.github/` (actionlint). A `continue-on-error` step whose `id` no other step reads only reports, so its scripts are not evidence. Test programs (`test_*`, self-tests) and the product files are not harness: they relate through the dependency rule.
+- **Shared scope.** Runtime pins relate to Python and image sources. Development pins relate to Python tests and scripts. An npm root's toolchain relates to that root and the built frontend. The database schema relates to Python. The E2E policy's `shared-frontend-core` paths relate to the frontend and E2E files; its `vue-frontend` and `frontend-build` paths relate to `frontend-app/` and the built frontend with its tests.
+- **Same file**, renames at both names.
+- **Functional module.** One `backend/domain/<package>`, one `frontend-app/src/features/<name>`, or one browser feature of the E2E selection policy.
+- **Dependency.** A changed file on one side reaches a changed file on the other side through transitive imports: Python (also `importlib.import_module` with a literal), JS, TS, TSX, JSX, Vue and `require`; package names from each npm root's manifest; build outputs that are not in Git, mapped to their sources by the frontend build; classic-script globals and `prks…` events; `/api/<family>` literals to the route family and its API contract module; and paths that shell scripts and pages name. A parent package initializer, an API route family, a file that a workflow names, and a data file that code names (in a string, not in a comment or docstring) end the walk. A file name that more than one file has is not a reference.
+- **Fallback.** A file whose dependencies cannot be listed (a dynamic import, an unresolved specifier, a test loader, a data file that no code names) relates to the other side's changes in its folder.
+
+The status description has room for about 140 characters: `Update branch (N): <first reasons>; +K more`. The job log and the summary list all reasons, each with one import chain.
+
+**Tested base.** See the queue and the job **Record the tested master** above. A re-run of the gates on the same head does not change the tested base: the merge commit of the event stays the evidence.
+
+**Replay.** [`scripts/ci/freshness_replay.py`](https://github.com/Fooftilly/PRKS/blob/master/scripts/ci/freshness_replay.py) runs both classifiers on historical decisions with git only. On 2026-12-09:
+
+| Corpus | Compared | Legacy blocks | Candidate blocks | Candidate only | Legacy only |
+|---|---|---|---|---|---|
+| 396 recorded status decisions, 2026-12-03 to 2026-12-09 | 396 | 359 | 383 | 24 | 0 |
+| 337 merges, 2026-11-10 to 2026-12-03 (188 tested on their merge master) | 149 | 108 | 131 | 23 | 0 |
+
+The candidate blocks more, not less. Master moved by 117 files on average between a tested base and the tip, and most windows contain a gate workflow or harness change. In 73 of 359 decisions where both block, the path that the legacy status named does not relate to the pull request (most often an API contract module that the pull request does not import). No Master CI failure in the window came from a missed integration: the failures were a cancelled run, a SonarCloud setup failure, a rate limit and known E2E flakes. The candidate's median time is 1.4 s per pull request (maximum 19 s), against 0.02 s.
+
+**Rollout.** The candidate MAY become the status only after Nikola approves it, and only after at least two weeks of shadow artifacts show: no candidate `error`, no pull request that the candidate passes and the legacy blocks for a reason that a reviewer confirms, and a candidate median time under 5 s. Rollback: the status keeps the legacy `judge` until that change, and a revert of the change restores it.
+
+**Limits.** The dependency rule is file-level: an import makes a file depend on all of the imported file. Reflection, string-built paths, and Markdown that a link checker finds by glob are not seen; the fallback and evidence rules cover them broadly. A harness change relates to the whole gate, not to the job that runs it.
 
 ## Review-aware CI
 

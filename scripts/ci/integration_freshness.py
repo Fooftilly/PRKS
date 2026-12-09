@@ -39,6 +39,7 @@ import posixpath
 import re
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -49,7 +50,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.ci.docs_only import is_approved_markdown, is_audited_config  # noqa: E402
-from scripts.ci import github_api  # noqa: E402
+from scripts.ci import freshness_policy, github_api  # noqa: E402
 from scripts.ci.scheduled_report import ApiError, Client, GitHubClient  # noqa: E402
 from tests.e2e.policy import AFFECTED_RULES  # noqa: E402
 
@@ -113,8 +114,7 @@ _JS_IMPORT = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,
 _JS_SUFFIXES = ("", ".ts", ".js", ".mjs", ".vue", "/index.ts", "/index.js")
 
 
-class Unreadable(Exception):
-    """A changed file that exists but cannot be read or parsed."""
+Unreadable = freshness_policy.Unreadable
 
 
 def counts(path: str) -> bool:
@@ -272,6 +272,7 @@ class Repo:
 
     def __init__(self, root: Path) -> None:
         self.root = root
+        self._universe: tuple[str, freshness_policy.Universe] | None = None
 
     def _git(self, *args: str) -> bytes | None:
         try:
@@ -299,6 +300,60 @@ class Repo:
         if out is None:
             raise Unreadable(f"{path} at {sha[:12]}")
         return out.decode("utf-8", "replace")
+
+    def read_many(self, sha: str, paths: Iterable[str], budget: int) -> dict[str, str | None]:
+        """Texts at ``sha`` in one ``git cat-file`` process: None for a missing or binary file.
+
+        Raises :class:`freshness_policy.TooLarge` past ``budget`` bytes and
+        :class:`Unreadable` when git cannot answer.
+        """
+        wanted = list(paths)
+        if not _SHA.fullmatch(sha):
+            raise Unreadable(f"revision {sha[:12]}")
+        try:
+            result = subprocess.run(  # nosec B603,B607 - fixed git argv, validated SHA
+                ["git", "cat-file", "--batch"], cwd=self.root, capture_output=True, check=False,
+                input="".join(f"{sha}:{path}\n" for path in wanted).encode())
+        except OSError as error:
+            raise Unreadable(f"files at {sha[:12]}") from error
+        if result.returncode:
+            raise Unreadable(f"files at {sha[:12]}")
+        out, index, texts, total = result.stdout, 0, {}, 0
+        for path in wanted:
+            end = out.index(b"\n", index)
+            header = out[index:end].split()
+            if header[-1:] == [b"missing"] or len(header) != 3:
+                texts[path], index = None, end + 1
+                continue
+            size = int(header[2])
+            total += size
+            if total > budget:
+                raise freshness_policy.TooLarge(f"more than {budget // (1024 * 1024)} MiB of files")
+            body, index = out[end + 1:end + 1 + size], end + 2 + size
+            try:
+                texts[path] = body.decode("utf-8")
+            except UnicodeDecodeError:
+                texts[path] = None
+        return texts
+
+    def name_status(self, base: str, head: str) -> list[dict[str, Any]] | None:
+        """Changes from ``base`` to ``head`` with renames, shaped like the API's file list."""
+        if not (_SHA.fullmatch(base) and _SHA.fullmatch(head)):
+            return None
+        out = self._git("diff", "--name-status", "-M", "-z", base, head, "--")
+        return None if out is None else _parse_name_status(out)
+
+    def universe(self, tip: str) -> freshness_policy.Universe:
+        """Master's tip as the candidate classifier reads it, built once per tip."""
+        if self._universe is None or self._universe[0] != tip:
+            files = self.files(tip)
+            if files is None:
+                raise Unreadable(f"master's files at {tip[:12]}")
+            texts = self.read_many(tip, sorted(path for path in files if freshness_policy.Universe.reads(path)),
+                                   freshness_policy.MAX_TREE_BYTES)
+            self._universe = (tip, freshness_policy.Universe(
+                files, {path: text for path, text in texts.items() if text is not None}))
+        return self._universe[1]
 
     def files(self, sha: str) -> set[str] | None:
         out = self._git("ls-tree", "-r", "--name-only", "-z", sha)
@@ -332,40 +387,45 @@ class Repo:
             return None
         if self._git("cat-file", "-e", f"{head}^{{commit}}") is None:
             self._git("fetch", "--no-tags", "--quiet", "origin", head)
+        base = self.merge_base(tip, head)
+        return self.name_status(base, head) if base else None
+
+    def merge_base(self, tip: str, head: str) -> str:
         out = self._git("merge-base", tip, head)
         base = out.decode("ascii", "replace").strip() if out is not None else ""
-        if not _SHA.fullmatch(base):
-            return None
-        out = self._git("diff", "--name-status", "-M", "-z", base, head, "--")
-        if out is None:
-            return None
-        parts = [os.fsdecode(part) for part in out.split(b"\0") if part]
-        changes: list[dict[str, Any]] = []
-        index = 0
-        while index < len(parts):
-            code = parts[index]
-            if code.startswith(("R", "C")) and index + 2 < len(parts):
-                old, new = parts[index + 1], parts[index + 2]
-                entry: dict[str, Any] = {"filename": new, "status": "renamed" if code[0] == "R" else "copied"}
-                if code[0] == "R":
-                    entry["previous_filename"] = old
-                changes.append(entry)
-                index += 3
-            elif code[:1] in "AMDT" and index + 1 < len(parts):
-                status = {"A": "added", "D": "removed"}.get(code[0], "modified")
-                changes.append({"filename": parts[index + 1], "status": status})
-                index += 2
-            else:
-                return None
-        return changes
+        return base if _SHA.fullmatch(base) else ""
 
-    def master_commit(self, prefix: str, tip: str) -> str | None:
-        """The master commit that ``prefix`` abbreviates, if exactly one does."""
+    def master_commit(self, prefix: str, tip: str, *, descendant: bool = False) -> str | None:
+        """The commit that ``prefix`` abbreviates, if exactly one does: an ancestor of ``tip``, or with
+        ``descendant`` one that ``tip`` is an ancestor of."""
         out = self._git("rev-parse", "--verify", "--quiet", f"{prefix}^{{commit}}")
         sha = out.decode("ascii", "replace").strip() if out is not None else ""
-        if not _SHA.fullmatch(sha) or self._git("merge-base", "--is-ancestor", sha, tip) is None:
+        older, newer = (tip, sha) if descendant else (sha, tip)
+        if not _SHA.fullmatch(sha) or self._git("merge-base", "--is-ancestor", older, newer) is None:
             return None
         return sha
+
+
+def _parse_name_status(out: bytes) -> list[dict[str, Any]] | None:
+    parts = [os.fsdecode(part) for part in out.split(b"\0") if part]
+    changes: list[dict[str, Any]] = []
+    index = 0
+    while index < len(parts):
+        code = parts[index]
+        if code.startswith(("R", "C")) and index + 2 < len(parts):
+            old, new = parts[index + 1], parts[index + 2]
+            entry: dict[str, Any] = {"filename": new, "status": "renamed" if code[0] == "R" else "copied"}
+            if code[0] == "R":
+                entry["previous_filename"] = old
+            changes.append(entry)
+            index += 3
+        elif code[:1] in "AMDT" and index + 1 < len(parts):
+            status = {"A": "added", "D": "removed"}.get(code[0], "modified")
+            changes.append({"filename": parts[index + 1], "status": status})
+            index += 2
+        else:
+            return None
+    return changes
 
 
 def pr_files(client: Client, number: int) -> list[dict[str, Any]] | None:
@@ -448,6 +508,115 @@ def evaluate(client: Client, repo: Repo, pr: dict[str, Any], base: str, tip: str
                  present.__contains__)
 
 
+@dataclass(frozen=True)
+class ShadowResult:
+    number: int
+    head: str
+    base: str
+    tip: str
+    legacy: Verdict
+    candidate: freshness_policy.Decision
+    seconds: float
+
+    def record(self) -> dict[str, Any]:
+        return {"pr": self.number, "head": self.head, "base": self.base, "tip": self.tip,
+                "legacy": {"state": self.legacy.state, "description": self.legacy.description},
+                "candidate": {"state": self.candidate.state, "description": self.candidate.description(),
+                              "reasons": [reason.full() for reason in self.candidate.reasons],
+                              "inert": list(self.candidate.inert)},
+                "seconds": round(self.seconds, 3)}
+
+
+# The changed files whose texts the candidate reads, per side.
+MAX_DIFF_BYTES = 64 * 1024 * 1024
+
+
+def candidate(repo: Repo, head: str, base: str, tip: str) -> freshness_policy.Decision:
+    """The candidate classifier's decision, from git alone; any failure is ``error``."""
+    try:
+        return _candidate(repo, head, base, tip)
+    except freshness_policy.TooLarge as error:
+        return freshness_policy.Decision("error", message=f"Too large to compare ({error}); update branch")
+    except Unreadable as error:
+        return freshness_policy.Decision("error", message=f"Cannot read {error}; update branch or rerun")
+    except (OSError, RecursionError, ValueError) as error:
+        return freshness_policy.Decision("error", message=f"Candidate failed: {type(error).__name__}")
+
+
+def _candidate(repo: Repo, head: str, base: str, tip: str) -> freshness_policy.Decision:
+    if base == tip:
+        return freshness_policy.Decision("success", message="Tested on the current master")
+    fork = repo.merge_base(tip, head)
+    master = repo.name_status(base, tip)
+    pull = repo.name_status(fork, head) if fork else None
+    if master is None or pull is None:
+        return freshness_policy.Decision("error", message="Cannot list the changes; update branch or rerun")
+    if len(pull) > MAX_PR_FILES:
+        return freshness_policy.Decision("error", message="Too many changed files to compare; update branch")
+    universe = repo.universe(tip)
+    return freshness_policy.Judge(universe, [*_changed(repo, master, base, tip, freshness_policy.MASTER),
+                                             *_changed(repo, pull, fork, head, freshness_policy.PULL)]).decide()
+
+
+def _changed(repo: Repo, listed: list[dict[str, Any]], old: str, new: str,
+             side: str) -> list[freshness_policy.Changed]:
+    def wanted(path: str) -> bool:
+        return freshness_policy.counts(path)
+
+    befores = [str(e.get("previous_filename") or e["filename"]) for e in listed
+               if e["status"] not in ("added", "copied") and wanted(e["filename"])]
+    afters = [str(e["filename"]) for e in listed if e["status"] != "removed" and wanted(e["filename"])]
+    before = repo.read_many(old, befores, MAX_DIFF_BYTES)
+    after = repo.read_many(new, afters, MAX_DIFF_BYTES)
+    return [freshness_policy.Changed(
+        str(e["filename"]), side,
+        None if e["status"] in ("added", "copied") else before.get(str(e.get("previous_filename") or e["filename"])),
+        None if e["status"] == "removed" else after.get(str(e["filename"])),
+        str(e.get("previous_filename") or "")) for e in listed]
+
+
+def compare(repo: Repo, pr: dict[str, Any], base: str, tip: str, legacy: Verdict) -> ShadowResult:
+    head = str(pr["head"]["sha"])
+    start = time.monotonic()
+    try:
+        decision = candidate(repo, head, base, tip)
+    except Exception as error:  # noqa: BLE001 - the shadow never stops the required status
+        decision = freshness_policy.Decision("error", message=f"Candidate failed: {type(error).__name__}")
+    result = ShadowResult(int(pr["number"]), head, base, tip, legacy, decision, time.monotonic() - start)
+    agree = "agree" if _state(legacy.state) == _state(decision.state) else "DISAGREE"
+    print(f"#{result.number} shadow ({agree}, {result.seconds:.2f} s): {decision.state}: {decision.description()}")
+    for reason in decision.reasons:
+        print(f"    {reason.full()}")
+    for note in decision.inert:
+        print(f"    inert: {note}")
+    return result
+
+
+def _state(state: str) -> str:
+    """Error and failure both block a merge."""
+    return "pass" if state == "success" else "block"
+
+
+def write_shadow(results: list[ShadowResult], summary: str, records: str) -> None:
+    """The comparison as a job summary table and as JSON lines for later analysis."""
+    if records:
+        with open(records, "a", encoding="utf-8") as handle:
+            for result in results:
+                handle.write(json.dumps(result.record(), sort_keys=True) + "\n")
+    if not summary or not results:
+        return
+    lines = ["## Integration freshness: candidate classifier (shadow, writes no status)", "",
+             "| PR | Status set | Candidate | Candidate reasons | Seconds |", "| --- | --- | --- | --- | --- |"]
+    for result in results:
+        cell = result.candidate.description(400).replace("|", "\\|")
+        lines.append(f"| #{result.number} | {result.legacy.state} | {result.candidate.state} | {cell} | "
+                     f"{result.seconds:.2f} |")
+    agree = sum(_state(r.legacy.state) == _state(r.candidate.state) for r in results)
+    lines += ["", f"{agree} of {len(results)} agree on blocking."]
+    with open(summary, "a", encoding="utf-8") as handle:
+        handle.write("\n".join(lines) + "\n")
+
+
 def _stamp(base: str, tip: str, revision: str) -> str:
     """What a verdict compared and which classifier judged, so a later run can reuse it."""
     return f" [{base[:7]}..{tip[:7]}/{revision[:7]}]"
@@ -492,12 +661,14 @@ def master_tip(client: Client) -> str:
 
 
 def check(client: Client, repo: Repo, numbers: list[int] | None, run_url: str, *,
-          dry_run: bool = False, tested: dict[int, str] | None = None) -> int:
+          dry_run: bool = False, tested: dict[int, str] | None = None,
+          shadow: list[ShadowResult] | None = None) -> int:
     """Evaluate and publish; re-evaluate when master moves meanwhile. Returns failures to publish.
 
     ``tested`` maps a pull request number to the merge commit its gates ran
     on. A head that already has a verdict for the same tested base, master
-    tip and classifier revision is skipped.
+    tip and classifier revision is skipped. With ``shadow``, each published
+    verdict is also judged by the candidate classifier, which writes nothing.
     """
     lasts: dict[int, dict[str, Any] | None] = {}
     if numbers is None:
@@ -525,13 +696,15 @@ def check(client: Client, repo: Repo, numbers: list[int] | None, run_url: str, *
             # Heads skipped as unchanged, by the tip they were compared with.
             skipped: list[tuple[dict[str, Any], str]] = []
             for pr in pending:
-                verdict, stamp, known_tip = _check_one(client, repo, pr, lasts, tested, revision, known_tip)
+                verdict, stamp, known_tip, base = _check_one(client, repo, pr, lasts, tested, revision, known_tip)
                 if verdict is None:
                     print(f"#{pr['number']}: unchanged since the last verdict")
                     skipped.append((pr, str(known_tip)))
                     continue
                 errors += _publish(client, pr, verdict, stamp, run_url, dry_run)
                 settled.add(int(pr["number"]))
+                if shadow is not None and base and known_tip:
+                    shadow.append(compare(repo, pr, base, known_tip, verdict))
             if not skipped:
                 break
             try:
@@ -563,10 +736,11 @@ def check(client: Client, repo: Repo, numbers: list[int] | None, run_url: str, *
 
 def _check_one(client: Client, repo: Repo, pr: dict[str, Any], lasts: dict[int, dict[str, Any] | None],
                tested: dict[int, str] | None, revision: str,
-               known_tip: str | None) -> tuple[Verdict | None, str, str | None]:
-    """The pull request's verdict (None: unchanged), its stamp, and master's tip as last read."""
+               known_tip: str | None) -> tuple[Verdict | None, str, str | None, str]:
+    """The pull request's verdict (None: unchanged), its stamp, master's tip as last read, and the tested base."""
     verdict = Verdict("error", "Master kept moving during the check")
     stamp = _stamp("", "", "")
+    base = ""
     for _ in range(3):
         try:
             tip = known_tip or master_tip(client)
@@ -577,16 +751,16 @@ def _check_one(client: Client, repo: Repo, pr: dict[str, Any], lasts: dict[int, 
             base = tested_base(repo, pr, (tested or {}).get(number), last, tip)
             stamp = _stamp(base, tip, revision)
             if unchanged(last, stamp):
-                return None, stamp, tip
+                return None, stamp, tip, base
             current = evaluate(client, repo, pr, base, tip)
             known_tip = master_tip(client)
         except github_api.RateLimited:
             raise
         except (ApiError, KeyError, RuntimeError, TypeError, ValueError) as error:
-            return Verdict("error", f"Freshness check failed: {type(error).__name__}"), stamp, None
+            return Verdict("error", f"Freshness check failed: {type(error).__name__}"), stamp, None, ""
         if known_tip == tip:
-            return current, stamp, known_tip
-    return verdict, stamp, known_tip
+            return current, stamp, known_tip, base
+    return verdict, stamp, known_tip, ""
 
 
 def _publish(client: Client, pr: dict[str, Any], verdict: Verdict, stamp: str, run_url: str,
@@ -687,18 +861,61 @@ def _graphql_pull(node: Any) -> tuple[dict[str, Any] | None, dict[str, Any] | No
     return pr, last
 
 
-def event_merge() -> dict[int, str]:
-    """The merge commit that a pull request event's gates check out, by pull request number."""
+def _event() -> dict[str, Any] | None:
     if os.environ.get("GITHUB_EVENT_NAME") != "pull_request":
-        return {}
+        return None
     try:
         with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as handle:
             event = json.load(handle)
-        action, number = event["action"], int(event["number"])
-    except (KeyError, OSError, TypeError, ValueError):
+    except (KeyError, OSError, ValueError):
+        return None
+    return event if isinstance(event, dict) else None
+
+
+def event_merge() -> dict[int, str]:
+    """The merge commit that a pull request event's gates check out, by pull request number."""
+    event = _event()
+    try:
+        action, number = event["action"], int(event["number"])  # type: ignore[index]
+    except (KeyError, TypeError, ValueError):
         return {}
     merge = os.environ.get("GITHUB_SHA", "")
     return {number: merge} if action in _TESTED_ACTIONS and _SHA.fullmatch(merge) else {}
+
+
+def record(client: Client, repo: Repo, dry_run: bool = False) -> None:
+    """Record, as a pending status on the head, the master that this event's gates test.
+
+    The check job waits in one queue, and a newer run replaces a waiting one
+    together with its event's merge. This job runs outside that queue, so a
+    later run still finds the tested master in the head's last status. It
+    never writes over evidence of the same or a newer tested master, and a
+    pending status never lets a merge through.
+    """
+    event = _event() or {}
+    merges = event_merge()
+    head = str(((event.get("pull_request") or {}).get("head") or {}).get("sha") or "")
+    if not merges or not _SHA.fullmatch(head):
+        print("No tested merge in this event; nothing recorded.")
+        return
+    merge = next(iter(merges.values()))
+    parents = repo.parents(merge)
+    if not parents or len(parents) != 2 or parents[1] != head or not _SHA.fullmatch(parents[0]):
+        print(f"{merge[:12]} is not a merge of {head[:12]}; nothing recorded.")
+        return
+    base = parents[0]
+    last = last_status(client, head)
+    recorded = _STAMP.search(str((last or {}).get("description") or ""))
+    if recorded:
+        found = repo.master_commit(recorded.group(1), base, descendant=True)
+        if found:
+            print(f"{head[:12]} already names tested master {found[:12]}; nothing recorded.")
+            return
+    stamp = _stamp(base, base, repo.revision())
+    print(f"{head[:12]}: tested on master {base[:12]}")
+    if not dry_run:
+        client.request("POST", f"statuses/{head}", {"state": "pending", "context": CONTEXT,
+                                                    "description": "Waiting for the freshness check" + stamp})
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -706,7 +923,11 @@ def main(argv: list[str] | None = None) -> int:
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("--pr", type=int)
     target.add_argument("--all", action="store_true")
+    target.add_argument("--record", action="store_true",
+                        help="record the master that this pull request event's gates test")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--shadow", metavar="JSONL",
+                        help="also judge each verdict with the candidate classifier; append the comparison here")
     args = parser.parse_args(argv)
     client = GitHubClient(os.environ["GITHUB_TOKEN"], os.environ["GITHUB_REPOSITORY"],
                           os.environ.get("GITHUB_API_URL") or "https://api.github.com")
@@ -715,10 +936,17 @@ def main(argv: list[str] | None = None) -> int:
         run_url = (f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/"
                    f"{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}")
     numbers = None if args.all else [args.pr]
+    shadow: list[ShadowResult] | None = [] if args.shadow else None
     try:
-        failed = check(client, Repo(Path.cwd()), numbers, run_url, dry_run=args.dry_run, tested=event_merge())
+        if args.record:
+            record(client, Repo(Path.cwd()), args.dry_run)
+            return 0
+        failed = check(client, Repo(Path.cwd()), numbers, run_url, dry_run=args.dry_run, tested=event_merge(),
+                       shadow=shadow)
     finally:
         github_api.emit_usage(client.usage, "integration_freshness")
+        if shadow:
+            write_shadow(shadow, os.environ.get("GITHUB_STEP_SUMMARY", ""), args.shadow)
     return 1 if failed else 0
 
 

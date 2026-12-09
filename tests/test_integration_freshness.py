@@ -507,6 +507,91 @@ class CheckTests(GitRepoCase):
         self.assertEqual(client.statuses, [])
 
 
+class ShadowTests(GitRepoCase):
+    def test_the_candidate_writes_nothing_and_reports_each_verdict(self):
+        head, _ = self._merge(self.t0, "backend/api/folders.py")
+        client = FakeClient([self.t1], {7: self._real_pr(self.t0, head)}, {7: []})
+        shadow: list[fresh.ShadowResult] = []
+        fresh.check(client, self.repo, [7], "", shadow=shadow)
+        self.assertEqual([body["state"] for _, body in client.statuses], ["failure"])
+        self.assertEqual(len(shadow), 1)
+        # The authoritative rule groups backend/api; the candidate sees two independent route families.
+        self.assertEqual(shadow[0].candidate.state, "success")
+        self.assertEqual(shadow[0].legacy.state, "failure")
+
+    def test_a_failing_candidate_never_changes_the_status(self):
+        head, _ = self._merge(self.t0, "backend/api/folders.py")
+        client = FakeClient([self.t1], {7: self._real_pr(self.t0, head)}, {7: []})
+        shadow: list[fresh.ShadowResult] = []
+        with mock.patch.object(fresh.freshness_policy.Judge, "decide", side_effect=KeyError("boom")):
+            fresh.check(client, self.repo, [7], "", shadow=shadow)
+        self.assertEqual([body["state"] for _, body in client.statuses], ["failure"])
+        self.assertEqual(shadow[0].candidate.state, "error")
+
+    def test_a_tree_over_the_read_budget_is_an_error(self):
+        head, _ = self._merge(self.t0, "backend/api/folders.py")
+        with mock.patch.object(fresh.freshness_policy, "MAX_TREE_BYTES", 3):
+            decision = fresh.candidate(self.repo, head, self.t0, self.t1)
+        self.assertEqual(decision.state, "error")
+        self.assertIn("Too large", decision.description())
+
+    def test_the_summary_and_records(self):
+        head, _ = self._merge(self.t0, "backend/api/folders.py")
+        client = FakeClient([self.t1], {7: self._real_pr(self.t0, head)}, {7: []})
+        shadow: list[fresh.ShadowResult] = []
+        fresh.check(client, self.repo, [7], "", dry_run=True, shadow=shadow)
+        summary, records = self.root / "summary.md", self.root / "shadow.jsonl"
+        fresh.write_shadow(shadow, str(summary), str(records))
+        self.assertIn("| #7 | failure | success |", summary.read_text(encoding="utf-8"))
+        line = json.loads(records.read_text(encoding="utf-8"))
+        self.assertEqual((line["pr"], line["legacy"]["state"], line["candidate"]["state"]), (7, "failure", "success"))
+
+
+class RecordTests(GitRepoCase):
+    def _event(self, head: str, merge: str, action: str = "synchronize") -> Any:
+        path = self.root / "event.json"
+        path.write_text(json.dumps({"action": action, "number": 7, "pull_request": {"head": {"sha": head}}}),
+                        encoding="utf-8")
+        return mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_EVENT_PATH": str(path),
+                                            "GITHUB_SHA": merge})
+
+    def test_a_superseded_run_keeps_the_tested_master(self):
+        head, merge = self._merge(self.t0, "backend/api/folders.py")
+        client = FakeClient([self.t1], {7: self._real_pr(self.t0, head)}, {7: [{"filename": "backend/api/folders.py"}]},
+                            {"backend/api/folders.py": "x = 1\n"})
+        with self._event(head, merge):
+            fresh.record(client, self.repo)
+        self.assertEqual(client.statuses[0][1]["state"], "pending")
+        self.assertIn(f"[{self.t1[:7]}..{self.t1[:7]}/", client.statuses[0][1]["description"])
+        # The run of that event was replaced: a later run has no tested merge of its own.
+        fresh.check(client, self.repo, None, "")
+        self.assertEqual(client.statuses[1][1]["state"], "success")
+        self.assertIn(f"[{self.t1[:7]}..{self.t1[:7]}/", client.statuses[1][1]["description"])
+
+    def test_older_evidence_never_replaces_newer(self):
+        head, merge = self._merge(self.t0, "backend/api/folders.py")
+        client = FakeClient([self.t1], {7: self._real_pr(self.t0, head)}, {7: []})
+        with self._event(head, merge):
+            fresh.record(client, self.repo)
+        # A late record of an earlier event that tested t0.
+        _git(self.root, "checkout", "-q", "--detach", self.t0)
+        tree = _git(self.root, "rev-parse", "HEAD^{tree}")
+        older = _git(self.root, "commit-tree", tree, "-p", self.t0, "-p", head, "-m", "old merge")
+        _git(self.root, "checkout", "-q", "master")
+        with self._event(head, older):
+            fresh.record(client, self.repo)
+        self.assertEqual(len(client.statuses), 1)
+
+    def test_only_a_merge_of_the_event_head_is_recorded(self):
+        head, merge = self._merge(self.t0, "backend/api/folders.py")
+        client = FakeClient([self.t1], {}, {})
+        for event_head, sha, action in (("e" * 40, merge, "synchronize"), (head, merge, "edited"),
+                                        (head, self.t1, "synchronize")):
+            with self.subTest(action=action, sha=sha[:7]), self._event(event_head, sha, action):
+                fresh.record(client, self.repo)
+        self.assertEqual(client.statuses, [])
+
+
 class GraphClient(FakeClient):
     """Also answers the open pull request query, as GitHubClient.graphql does."""
 
@@ -643,12 +728,15 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("concurrency", self.flow)
         self.assertEqual(self.flow["jobs"]["freshness"]["concurrency"],
                          {"group": "integration-freshness", "cancel-in-progress": False})
-        run = self.flow["jobs"]["freshness"]["steps"][-1]["run"]
+        run = self._step("Set the status of every open pull request")["run"]
         self.assertIn("python3 scripts/ci/integration_freshness.py --all", run)
         self.assertNotIn("--pr", run)
 
+    def _step(self, name: str, job: str = "freshness") -> dict[str, Any]:
+        return next(step for step in self.flow["jobs"][job]["steps"] if step.get("name") == name)
+
     def test_no_classifier_on_master_sets_no_status(self):
-        run = self.flow["jobs"]["freshness"]["steps"][-1]["run"]
+        run = self._step("Set the status of every open pull request")["run"]
         with tempfile.TemporaryDirectory() as tmp:
             result = subprocess.run(["bash", "-e", "-c", run], cwd=tmp, capture_output=True, text=True,
                                     env={"PATH": "/usr/bin:/bin"})
@@ -663,6 +751,23 @@ class WorkflowTests(unittest.TestCase):
                     continue
                 with self.subTest(path=path.name):
                     self.assertNotIn(fresh.CONTEXT, path.read_text(encoding="utf-8"))
+
+    def test_the_record_job_runs_outside_the_queue_with_trusted_code(self):
+        record = self.flow["jobs"]["record"]
+        self.assertNotIn("concurrency", record)
+        self.assertEqual(record["permissions"], {"contents": "read", "statuses": "write"})
+        self.assertEqual(record["steps"][0]["with"]["ref"], "master")
+        self.assertIn("--record", record["steps"][-1]["run"])
+        self.assertIn("github.event.action != 'edited'", record["if"])
+        freshness = self.flow["jobs"]["freshness"]
+        self.assertEqual(freshness["needs"], "record")
+        self.assertTrue(freshness["if"].startswith("!cancelled()"))
+
+    def test_the_shadow_comparison_is_kept_and_writes_no_status(self):
+        run = self._step("Set the status of every open pull request")["run"]
+        self.assertIn('--shadow "$RUNNER_TEMP/freshness-shadow.jsonl"', run)
+        upload = self._step("Keep the shadow comparison")
+        self.assertIn("actions/upload-artifact@", upload["uses"])
 
     def test_job_name_differs_from_the_status_context(self):
         self.assertNotEqual(self.flow["jobs"]["freshness"]["name"], fresh.CONTEXT)

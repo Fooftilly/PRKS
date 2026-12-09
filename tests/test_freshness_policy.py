@@ -1,0 +1,441 @@
+"""Candidate integration freshness classifier (#1761): rules, both directions, fail-closed cases."""
+
+from __future__ import annotations
+
+import json
+import unittest
+
+from scripts.ci import freshness_policy as fp
+from scripts.ci.freshness_policy import MASTER, PULL, Changed, Judge, Universe
+
+MANIFEST = {"name": "app", "description": "old", "dependencies": {"vue": "3.5.0", "idb": "8.0.0"},
+            "devDependencies": {"vite": "7.0.0"}}
+TEST_GATE = """
+name: PRKS Test Gate
+on: pull_request
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: ./.github/actions/docs-scope
+      - run: python run_tests.py
+      - name: Report timing
+        continue-on-error: true
+        run: python scripts/ci/ci_timing.py
+"""
+E2E_GATE = """
+name: E2E
+on: pull_request
+jobs:
+  e2e:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: python tests/e2e/run.py --ci-plan
+"""
+DEPLOY = """
+name: Deployment validation
+on: pull_request
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: python scripts/ci/deploy_scope.py --base x
+"""
+ACTIONLINT = """
+name: actionlint
+on: pull_request
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: actionlint
+"""
+TEXTS = {
+    "frontend-app/package.json": json.dumps(MANIFEST),
+    "frontend-app/src/main.ts": "import { createApp } from 'vue'\nimport App from './App.vue'\n",
+    "frontend-app/src/App.vue": "<script setup lang=\"ts\">\nimport { ref } from 'vue'\n</script>\n",
+    "frontend-app/src/store.ts": "import { openDB } from 'idb'\nexport const db = openDB\n",
+    "frontend-app/src/features/work/view.ts": "import { db } from '../../store'\nexport const v = db\n",
+    "frontend-app/src/features/folders/list.ts": "export const folders = 1\n",
+    "frontend-app/src/features/folders/tree.ts": "export const tree = 2\n",
+    "frontend-app/src/api/works.ts": "export const load = () => fetch('/api/works/1')\n",
+    "frontend-app/src/alias.ts": "import { x } from '@/shared/x'\nexport const y = x\n",
+    "frontend-app/src/lazy.ts": "export const load = (name: string) => import(name)\n",
+    "tools/pdf-viewer/package.json": json.dumps({"name": "viewer", "dependencies": {"react": "19.0.0"}}),
+    "frontend-app/src/widgets/viewer.tsx": "import { Menu } from './selection-menu'\nexport const V = Menu\n",
+    "frontend-app/src/widgets/selection-menu.tsx": "import { pick } from './pick.js'\nexport const Menu = pick\n",
+    "frontend-app/src/widgets/pick.ts": "export const pick = 1\n",
+    "frontend-app/src/widgets/toolbar.jsx": "export const Toolbar = 1\n",
+    "frontend/js/folder-state.js": "(function (root) {\n  root.prksFolderState = {};\n})(this);\n",
+    "frontend/js/components/folders.js": "(function (root) {\n  const s = root.prksFolderState;\n})(this);\n",
+    "frontend/js/components/playlists.js": "(function (root) {\n  root.addEventListener('prks:playlist-saved', f);\n})(this);\n",
+    "frontend/js/playlist-state.js": "(function (root) {\n  root.dispatchEvent(new CustomEvent('prks:playlist-saved'));\n})(this);\n",
+    "frontend/js/app.js": "const shell = 1\n",
+    "frontend/index.html": "<script src=\"js/app.js\"></script>\n",
+    "backend/__init__.py": "",
+    "backend/api/__init__.py": "from backend.api import folders, works\n",
+    "backend/api/works.py": ("from backend.api_contract.works import WorkDto\n"
+                             "ROUTES = (route(\"GET\", \"/api/works/{id}\", read),)\n"
+                             "def read(req):\n    from backend.domain.works.commands import read_work\n"),
+    "backend/api/folders.py": "ROUTES = (route(\"GET\", \"/api/folders\", read),)\n",
+    "backend/api_contract/__init__.py": "",
+    "backend/api_contract/works.py": "class WorkDto: pass\n",
+    "backend/domain/__init__.py": "",
+    "backend/domain/works/__init__.py": "",
+    "backend/domain/works/commands.py": "from backend.db.database import query\n",
+    "backend/domain/works/rules.py": "LIMIT = 1\n",
+    "backend/db/__init__.py": "",
+    "backend/db/database.py": "def query(): pass\n",
+    "backend/jobs/__init__.py": "",
+    "backend/jobs/worker.py": "import json\n",
+    "backend/plugins.py": "import importlib\ndef load(name):\n    return importlib.import_module(name)\n",
+    "tests/__init__.py": "",
+    "tests/works_fixtures.py": "from backend.domain.works.commands import read_work\n",
+    "tests/test_works.py": "from tests.works_fixtures import read_work\n",
+    "tests/test_api_works.py": "from backend.api.works import read\n",
+    "tests/test_routes.py": "from backend.api import ROUTES\n",
+    "tests/test_vectors.py": "VECTORS = 'tests/fixtures/vectors.json'\n",
+    "tests/e2e/test_folders_durable.py": "FEATURES = ()\n",
+    "run_tests.py": "import unittest\n",
+    "tests/e2e/run.py": "from tests.e2e import harness\n",
+    "tests/e2e/harness.py": "import json\n",
+    "tests/e2e/__init__.py": "",
+    "scripts/__init__.py": "",
+    "scripts/ci/__init__.py": "",
+    "scripts/ci/ci_timing.py": "import json\n",
+    "scripts/ci/deploy_scope.py": "import json\n",
+    "scripts/ci/other.py": "import json\n",
+    "Dockerfile": "FROM python:3.14-slim\nCOPY backend/ /app/backend/\nCOPY prks_app.py /app/\n",
+    "prks_app.py": "import backend\n",
+    ".github/workflows/test-gate.yml": TEST_GATE,
+    ".github/workflows/e2e-gate.yml": E2E_GATE,
+    ".github/workflows/deployment-validation.yml": DEPLOY,
+    ".github/workflows/actionlint.yml": ACTIONLINT,
+    ".github/workflows/scheduled-report.yml": "name: report\non: schedule\njobs: {}\n",
+    ".github/actions/docs-scope/action.yml": "name: docs\nruns:\n  using: composite\n  steps: []\n",
+}
+DATA = ("tests/fixtures/vectors.json", "frontend/css/style.css", "backend/db/schema/045_x.sql",
+        "requirements.txt", "requirements-dev.txt", "frontend-app/package-lock.json", "assets/orphan.bin",
+        "backend/media/blank.png")
+
+
+def universe(extra: dict[str, str] | None = None) -> Universe:
+    texts = {**TEXTS, **(extra or {})}
+    return Universe(set(texts) | set(DATA), texts)
+
+
+def mod(path: str, side: str, old: str | None = None, new: str | None = None, previous: str = "") -> Changed:
+    text = TEXTS.get(path, "x = 1\n")
+    changed = text + ("env:\n  CHANGED: 1\n" if path.endswith(".yml") else "\n")
+    return Changed(path, side, text if old is None else old, changed if new is None else new, previous)
+
+
+def decide(*changes: Changed, extra: dict[str, str] | None = None) -> fp.Decision:
+    return Judge(universe(extra), changes).decide()
+
+
+def both_ways(test: unittest.TestCase, theirs: str, ours: str, *, related: bool, rule: str = "") -> None:
+    for a, b in ((theirs, ours), (ours, theirs)):
+        with test.subTest(master=a, pull=b):
+            decision = decide(mod(a, MASTER), mod(b, PULL))
+            test.assertEqual(decision.state, "failure" if related else "success", decision.reasons)
+            if rule:
+                test.assertIn(rule, {reason.rule for reason in decision.reasons})
+
+
+class SubstanceTests(unittest.TestCase):
+    def manifest(self, **changes: object) -> str:
+        return json.dumps({**MANIFEST, **changes})
+
+    def test_manifest_metadata_is_inert(self):
+        decision = decide(mod("frontend-app/package.json", MASTER, new=self.manifest(description="new")),
+                          mod("frontend-app/src/main.ts", PULL))
+        self.assertEqual(decision.state, "success")
+        self.assertIn("package metadata only", decision.inert[0])
+
+    def test_a_changed_pin_reaches_only_its_importers(self):
+        pin = mod("frontend-app/package.json", MASTER, new=self.manifest(dependencies={"vue": "3.5.0", "idb": "8.1.0"}))
+        decision = decide(pin, mod("frontend-app/src/features/work/view.ts", PULL))
+        self.assertEqual(decision.state, "failure")
+        self.assertIn("dependency", {reason.rule for reason in decision.reasons})
+        self.assertIn("(idb)", decision.reasons[0].path)
+        self.assertEqual(decide(pin, mod("frontend-app/src/features/folders/list.ts", PULL)).state, "success")
+        self.assertEqual(decide(pin, mod("backend/jobs/worker.py", PULL)).state, "success")
+
+    def test_a_pin_changed_by_the_pull_request_relates_to_master_importers(self):
+        pin = mod("frontend-app/package.json", PULL, new=self.manifest(dependencies={"vue": "3.6.0", "idb": "8.0.0"}))
+        self.assertEqual(decide(mod("frontend-app/src/App.vue", MASTER), pin).state, "failure")
+
+    def test_toolchain_changes_reach_the_whole_root_and_its_built_pages(self):
+        dev = mod("frontend-app/package.json", MASTER, new=self.manifest(devDependencies={"vite": "8.0.0"}))
+        for other, related in (("frontend-app/src/features/folders/list.ts", True),
+                               ("frontend/js/components/folders.js", True), ("tests/e2e/test_folders_durable.py", True),
+                               ("backend/jobs/worker.py", False)):
+            with self.subTest(other=other):
+                self.assertEqual(decide(dev, mod(other, PULL)).state, "failure" if related else "success")
+        unknown = mod("frontend-app/package.json", MASTER, new=self.manifest(scripts={"build": "vite"}))
+        self.assertEqual(decide(unknown, mod("frontend-app/src/features/folders/list.ts", PULL)).state, "failure")
+
+    def test_unparsable_manifests_and_new_files_are_substantive(self):
+        self.assertFalse(fp.substance("frontend-app/package.json", "{", "{}").inert)
+        self.assertFalse(fp.substance("frontend-app/package.json", None, "{}").inert)
+        self.assertTrue(fp.substance("frontend-app/package.json", "{}", "{}").inert)
+
+    def test_lockfile(self):
+        old = {"name": "app", "version": "1.0.0", "packages": {"": {"name": "app", "version": "1.0.0"},
+                                                               "node_modules/vue": {"version": "3.5.0"}}}
+        bump = {**old, "version": "1.0.1", "packages": {**old["packages"], "": {"name": "app", "version": "1.0.1"}}}
+        self.assertTrue(fp.substance("frontend-app/package-lock.json", json.dumps(old), json.dumps(bump)).inert)
+        real = {**old, "packages": {**old["packages"], "node_modules/vue": {"version": "3.5.1"}}}
+        self.assertFalse(fp.substance("frontend-app/package-lock.json", json.dumps(old), json.dumps(real)).inert)
+
+    def test_requirements_comments_are_inert_and_pins_are_not(self):
+        self.assertTrue(fp.substance("requirements.txt", "a==1\n", "# why\na==1  # note\n\n").inert)
+        decision = decide(mod("requirements.txt", MASTER, "a==1\n", "a==2\n"), mod("backend/jobs/worker.py", PULL))
+        self.assertEqual(decision.state, "failure")
+        self.assertEqual(decision.reasons[0].rule, "shared")
+        self.assertEqual(decide(mod("requirements-dev.txt", MASTER, "a==1\n", "a==2\n"),
+                                mod("frontend-app/src/main.ts", PULL)).state, "success")
+
+    def test_workflow_formatting_is_inert(self):
+        reformatted = TEST_GATE.replace("jobs:", "# a comment\njobs:")
+        self.assertEqual(decide(mod(".github/workflows/test-gate.yml", MASTER, new=reformatted),
+                                mod("backend/jobs/worker.py", PULL)).state, "success")
+        self.assertFalse(fp.substance(".github/workflows/x.yml", "a: [", "a: 1").inert)
+
+
+class ModuleTests(unittest.TestCase):
+    def test_route_families_sharing_a_folder_are_independent(self):
+        both_ways(self, "backend/api/works.py", "backend/api/folders.py", related=False)
+
+    def test_a_domain_package_and_a_vue_feature_are_one_module(self):
+        both_ways(self, "backend/domain/works/commands.py", "backend/domain/works/rules.py", related=True,
+                  rule="module")
+        both_ways(self, "frontend-app/src/features/folders/list.ts", "frontend-app/src/features/folders/tree.ts",
+                  related=True, rule="module")
+        both_ways(self, "frontend-app/src/features/folders/list.ts", "frontend-app/src/features/work/view.ts",
+                  related=False)
+
+    def test_an_e2e_feature_relates_its_test_module_and_its_product_files(self):
+        both_ways(self, "tests/e2e/test_folders_durable.py", "frontend/js/components/folders.js", related=True, rule="module")
+
+    def test_unrelated_tests_and_workflows(self):
+        both_ways(self, "tests/test_works.py", "tests/test_vectors.py", related=False)
+        both_ways(self, ".github/workflows/scheduled-report.yml", "backend/jobs/worker.py", related=False)
+
+
+class DependencyTests(unittest.TestCase):
+    def test_transitive_python_imports_in_both_directions(self):
+        both_ways(self, "backend/db/database.py", "tests/test_works.py", related=True, rule="dependency")
+        decision = decide(mod("backend/db/database.py", MASTER), mod("tests/test_works.py", PULL))
+        self.assertIn("tests/works_fixtures.py", decision.reasons[0].full())
+
+    def test_a_parent_initializer_does_not_spread_to_its_siblings(self):
+        both_ways(self, "backend/api/folders.py", "tests/test_api_works.py", related=False)
+        both_ways(self, "backend/api/__init__.py", "tests/test_api_works.py", related=True, rule="dependency")
+        both_ways(self, "backend/api/folders.py", "tests/test_routes.py", related=True, rule="dependency")
+
+    def test_tsx_jsx_and_js_suffixes(self):
+        both_ways(self, "frontend-app/src/widgets/pick.ts", "frontend-app/src/widgets/viewer.tsx", related=True,
+                  rule="dependency")
+        both_ways(self, "frontend-app/src/widgets/toolbar.jsx", "frontend-app/src/widgets/viewer.tsx", related=False)
+
+    def test_vue_single_file_components(self):
+        both_ways(self, "frontend-app/src/App.vue", "frontend-app/src/main.ts", related=True)
+
+    def test_classic_script_globals_and_events(self):
+        both_ways(self, "frontend/js/folder-state.js", "frontend/js/components/folders.js", related=True,
+                  rule="dependency")
+        both_ways(self, "frontend/js/playlist-state.js", "frontend/js/components/playlists.js", related=True)
+
+    def test_the_http_contract_ends_at_the_route_family(self):
+        both_ways(self, "backend/api/works.py", "frontend-app/src/api/works.ts", related=True, rule="dependency")
+        both_ways(self, "backend/api_contract/works.py", "frontend-app/src/api/works.ts", related=True)
+        both_ways(self, "backend/domain/works/rules.py", "frontend-app/src/api/works.ts", related=False)
+        both_ways(self, "backend/api/folders.py", "frontend-app/src/api/works.ts", related=False)
+
+    def test_a_code_file_that_names_a_data_file(self):
+        both_ways(self, "tests/fixtures/vectors.json", "tests/test_vectors.py", related=True, rule="dependency")
+
+    def test_a_path_cited_in_a_comment_or_docstring_is_not_read(self):
+        cited = {
+            "backend/sync/protocol.py": '"""Envelope rules (``tests/fixtures/vectors.json``)."""\n# see frontend/css/style.css\n',
+            "frontend/js/scope.js": "/* tests/fixtures/vectors.json */\n// frontend/css/style.css\nconst a = 1\n",
+            "scripts/run.sh": "# tests/fixtures/vectors.json\necho ok\n",
+        }
+        for reader in cited:
+            with self.subTest(reader=reader):
+                self.assertEqual(decide(mod("tests/fixtures/vectors.json", MASTER), mod(reader, PULL),
+                                        extra=cited).state, "success")
+        read = {"scripts/load.py": 'PATH = f"tests/fixtures/{name}"\nOTHER = "tests/fixtures/vectors.json"\n'}
+        self.assertEqual(decide(mod("tests/fixtures/vectors.json", MASTER), mod("scripts/load.py", PULL),
+                                extra=read).state, "failure")
+
+    def test_a_reader_takes_the_bytes_not_what_the_file_names(self):
+        extra = {"scripts/ci/pages.py": 'PAGE = "frontend/index.html"\n'}
+        decision = decide(mod("scripts/ci/pages.py", MASTER), mod("frontend/index.html", PULL),
+                          mod("frontend/js/app.js", PULL), extra=extra)
+        self.assertEqual(decision.state, "failure")
+        reached = {reason.path for reason in decision.reasons if reason.rule == "dependency"}
+        self.assertEqual(reached, {"frontend/index.html"})
+
+    def test_a_file_name_shared_by_several_files_is_not_a_reference(self):
+        extra = {"docs/a/NOTES.json": "{}", "docs/b/NOTES.json": "{}", "scripts/ci/notes.py": 'NAME = "NOTES.json"\n'}
+        self.assertEqual(decide(mod("docs/a/NOTES.json", MASTER, new="{\"a\": 1}"),
+                                mod("scripts/ci/notes.py", PULL), extra=extra).state, "success")
+        unique = {"docs/a/NOTES.json": "{}", "scripts/ci/notes.py": 'NAME = "NOTES.json"\n'}
+        self.assertEqual(decide(mod("docs/a/NOTES.json", MASTER, new="{\"a\": 1}"),
+                                mod("scripts/ci/notes.py", PULL), extra=unique).state, "failure")
+
+    def test_a_workflow_reaches_the_files_it_names_but_not_their_imports(self):
+        extra = {".github/workflows/nightly.yml": ("name: nightly\non: schedule\njobs:\n  run:\n    steps:\n"
+                                                   "      - run: python scripts/ci/other.py\n"),
+                 "scripts/ci/other.py": "from scripts.ci import ci_timing\n"}
+        self.assertEqual(decide(mod("scripts/ci/other.py", MASTER), mod(".github/workflows/nightly.yml", PULL),
+                                extra=extra).state, "failure")
+        self.assertEqual(decide(mod("scripts/ci/ci_timing.py", MASTER), mod(".github/workflows/nightly.yml", PULL),
+                                extra=extra).state, "success")
+
+    def test_renames_count_at_both_names(self):
+        decision = decide(mod("backend/db/database.py", MASTER),
+                          Changed("backend/db/store.py", PULL, TEXTS["backend/db/database.py"], "x = 2\n",
+                                  previous="backend/db/database.py"))
+        self.assertEqual(decision.state, "failure")
+        moved = Changed("tests/fixtures/moved.py", MASTER, TEXTS["tests/works_fixtures.py"],
+                        TEXTS["tests/works_fixtures.py"], previous="tests/works_fixtures.py")
+        self.assertEqual(decide(moved, mod("tests/test_works.py", PULL)).state, "failure")
+
+    def test_a_deleted_module_still_relates_to_its_importers(self):
+        gone = Changed("backend/db/database.py", MASTER, TEXTS["backend/db/database.py"], None)
+        self.assertEqual(decide(gone, mod("tests/test_works.py", PULL)).state, "failure")
+
+    def test_a_removed_import_still_relates(self):
+        dropped = mod("backend/domain/works/commands.py", MASTER, new="x = 1\n")
+        self.assertEqual(decide(mod("backend/db/database.py", PULL), dropped).state, "failure")
+
+    def test_a_new_file_that_imports_the_other_side(self):
+        new = Changed("tests/test_new.py", PULL, None, "from backend.db.database import query\n")
+        self.assertEqual(decide(mod("backend/db/database.py", MASTER), new).state, "failure")
+        self.assertEqual(decide(mod("backend/jobs/worker.py", MASTER), new).state, "success")
+
+
+class SharedAndEvidenceTests(unittest.TestCase):
+    def test_schema_reaches_python_not_the_browser(self):
+        both_ways(self, "backend/db/schema/045_x.sql", "backend/jobs/worker.py", related=True, rule="shared")
+        both_ways(self, "backend/db/schema/045_x.sql", "frontend-app/src/features/folders/list.ts", related=False)
+
+    def test_frontend_core(self):
+        both_ways(self, "frontend/index.html", "frontend-app/src/features/folders/list.ts", related=True,
+                  rule="shared")
+        both_ways(self, "frontend/index.html", "backend/jobs/worker.py", related=False)
+        # Node self-tests list their frontend modules; the dependency rule covers them.
+        extra = {"tests/browser/run_scope_selftest.js": "const x = 1\n"}
+        self.assertEqual(decide(mod("frontend/index.html", MASTER), mod("tests/browser/run_scope_selftest.js", PULL),
+                                extra=extra).state, "success")
+
+    def test_a_gate_workflow_reaches_its_evidence_domain(self):
+        both_ways(self, ".github/workflows/test-gate.yml", "backend/jobs/worker.py", related=True, rule="evidence")
+        both_ways(self, ".github/workflows/e2e-gate.yml", "frontend/js/components/folders.js", related=True)
+        both_ways(self, ".github/workflows/e2e-gate.yml", "scripts/ci/other.py", related=False)
+        both_ways(self, ".github/workflows/actionlint.yml", "backend/jobs/worker.py", related=False)
+        both_ways(self, ".github/workflows/actionlint.yml", ".github/workflows/scheduled-report.yml", related=True)
+
+    def test_deployment_files_and_validation_reach_image_sources(self):
+        both_ways(self, "Dockerfile", "backend/jobs/worker.py", related=True, rule="evidence")
+        both_ways(self, "Dockerfile", "tests/test_works.py", related=False)
+        both_ways(self, ".github/workflows/deployment-validation.yml", "prks_app.py", related=True)
+
+    def test_scripts_and_local_actions_that_a_gate_runs(self):
+        both_ways(self, "tests/e2e/harness.py", "frontend/js/components/folders.js", related=True, rule="evidence")
+        both_ways(self, "tests/e2e/harness.py", "scripts/ci/other.py", related=False)
+        both_ways(self, "run_tests.py", "scripts/ci/other.py", related=True, rule="evidence")
+        both_ways(self, ".github/actions/docs-scope/action.yml", "scripts/ci/other.py", related=True)
+
+    def test_a_reporting_step_is_not_evidence(self):
+        self.assertNotIn("scripts/ci/ci_timing.py", universe().harness(".github/workflows/test-gate.yml"))
+        both_ways(self, "scripts/ci/ci_timing.py", "backend/jobs/worker.py", related=False)
+        read = TEST_GATE.replace("continue-on-error: true", "continue-on-error: true\n        id: timing") \
+            + "      - run: echo ${{ steps.timing.outputs.x }}\n"
+        harness = universe({".github/workflows/test-gate.yml": read}).harness(".github/workflows/test-gate.yml")
+        self.assertIn("scripts/ci/ci_timing.py", harness)
+
+
+class FallbackTests(unittest.TestCase):
+    def test_a_dynamic_import_falls_back_to_its_folder(self):
+        decision = decide(mod("backend/plugins.py", MASTER), mod("backend/jobs/worker.py", PULL))
+        self.assertEqual(decision.state, "success")
+        decision = decide(mod("frontend-app/src/lazy.ts", MASTER), mod("frontend-app/src/store.ts", PULL))
+        self.assertEqual([reason.rule for reason in decision.reasons], ["fallback"])
+
+    def test_an_unresolved_alias_falls_back(self):
+        decision = decide(mod("frontend-app/src/alias.ts", PULL), mod("frontend-app/src/store.ts", MASTER))
+        self.assertEqual([reason.rule for reason in decision.reasons], ["fallback"])
+        self.assertIn("@/shared", decision.reasons[0].detail)
+
+    def test_a_data_file_that_no_code_names_falls_back(self):
+        decision = decide(mod("backend/media/blank.png", MASTER), mod("backend/media/portraits.py", PULL))
+        self.assertEqual([reason.rule for reason in decision.reasons], ["fallback"])
+        self.assertEqual(decide(mod("assets/orphan.bin", MASTER), mod("backend/jobs/worker.py", PULL)).state,
+                         "success")
+
+    def test_unparsable_python_is_an_error(self):
+        decision = decide(mod("backend/db/database.py", MASTER),
+                          Changed("tests/test_new.py", PULL, None, "def broken(:\n"))
+        self.assertEqual(decision.state, "error")
+
+
+class DescriptionTests(unittest.TestCase):
+    def test_every_reason_is_listed_and_the_status_fits(self):
+        decision = decide(mod(".github/workflows/test-gate.yml", MASTER), mod("requirements.txt", MASTER, "a==1\n", "a==2\n"),
+                          mod("backend/db/database.py", MASTER), mod("tests/test_works.py", PULL),
+                          mod("backend/jobs/worker.py", PULL))
+        rules = [reason.rule for reason in decision.reasons]
+        self.assertEqual(rules[0], "evidence")
+        self.assertIn("shared", rules)
+        self.assertIn("dependency", rules)
+        for limit in (140, 112, 60):
+            with self.subTest(limit=limit):
+                text = decision.description(limit)
+                self.assertLessEqual(len(text), limit)
+                self.assertTrue(text.startswith(f"Update branch ({len(decision.reasons)}): "))
+        self.assertIn("more", decision.description(112))
+
+    def test_nothing_counted(self):
+        self.assertEqual(decide(mod("docs/untracked-note.md", MASTER), mod("backend/api/works.py", PULL)).state,
+                         "success")
+        self.assertEqual(decide(mod("backend/api/works.py", MASTER)).state, "success")
+
+
+class SourceOfTruthTests(unittest.TestCase):
+    def test_gate_workflows_and_infrastructure_rules_exist(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        for workflow in fp.GATE_WORKFLOWS:
+            with self.subTest(workflow=workflow):
+                self.assertTrue((root / workflow).is_file())
+        names = {rule["name"] for rule in fp.e2e_policy.AFFECTED_RULES}
+        self.assertLessEqual(set(fp.E2E_INFRASTRUCTURE), names)
+        for root_dir in fp.NPM_ROOTS:
+            self.assertTrue((root / root_dir / "package.json").is_file(), root_dir)
+
+    def test_the_real_gates_run_the_harness_that_the_old_list_named(self):
+        """Every test harness path that the authoritative rule names is evidence of a real gate."""
+        from scripts.ci import integration_freshness as fresh
+        import subprocess
+        root = fresh.ROOT
+        files = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, check=True).stdout
+        names = [name for name in files.decode().split("\0") if name]
+        texts = {name: (root / name).read_text(encoding="utf-8") for name in names
+                 if Universe.reads(name) and (root / name).is_file()}
+        real = Universe(names, texts)
+        evidence = set().union(*(real.harness(workflow) for workflow in fp.GATE_WORKFLOWS))
+        # A helper that only test programs import relates through their imports instead.
+        imported = set().union(*(real.edges(name).strong for name in names if fp._test_program(name)))
+        missing = [path for path in fresh.TEST_HARNESS
+                   if path not in evidence and path not in imported and path != "tests/conftest.py"]
+        self.assertEqual(missing, [])
+        self.assertNotIn("tests/pg/sync_ledger_cases.py", evidence)
+
+
+if __name__ == "__main__":
+    unittest.main()

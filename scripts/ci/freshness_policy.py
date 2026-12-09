@@ -1,0 +1,988 @@
+"""Candidate classifier for the integration freshness status (#1761), run in shadow mode.
+
+The required status still comes from ``integration_freshness.judge``. This
+module decides the same question from the content of both sides' changes
+and the repository's dependency structure:
+
+- **Substance.** A change counts unless it is proven inert: the metadata of
+  an npm manifest, comments in a requirements file, a workflow or action
+  whose parsed YAML is equal. Unknown content always counts.
+- **Same file.** Both sides change one path (renames at both names).
+- **Dependency.** A changed file on one side reaches a changed file on the
+  other through imports (Python, JS, TS, TSX, JSX, Vue, ``require``),
+  globals and events that classic scripts share, paths that scripts and
+  workflows name, or a code file that names a changed data file. Reaching
+  is transitive, except that a parent package initializer and an HTTP API
+  contract end the walk: importing ``a.b.c`` runs ``a/__init__.py`` but
+  does not depend on everything that initializer imports, and a browser
+  file depends on the route family and its contract module, not on the
+  domain code behind them. A changed npm dependency pin is a changed node
+  that its importers reach.
+- **Functional module.** Both sides change one domain package
+  (``backend/domain/<name>``), one Vue feature folder, or files that the
+  E2E selection policy assigns to one browser feature.
+- **Shared scope.** A substantive change to a shared input relates to the
+  files it can affect: dependency pins, an npm root's toolchain, the
+  database schema, the frontend core and Vue bootstrap.
+- **Evidence.** A required gate workflow, a local action it uses, or a
+  script it runs outside ``continue-on-error`` reporting steps relates to
+  every file whose evidence that gate gives.
+- **Fallback.** A file whose dependencies cannot be listed (a dynamic
+  import, an unresolved specifier, a data file that no code names) relates
+  to the other side's changes in its folder module.
+
+Every reason is listed. Any read or parse failure is ``error``.
+"""
+
+from __future__ import annotations
+
+import ast
+import functools
+import json
+import posixpath
+import re
+from collections import deque
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass, field
+from typing import Any
+
+from scripts import build_frontend
+from scripts.ci import deploy_scope
+from scripts.ci.docs_only import is_approved_markdown, is_audited_config
+from tests.e2e import policy as e2e_policy
+
+try:
+    import yaml
+except ImportError:  # pragma: no cover - the workflow installs the locked PyYAML
+    yaml = None  # type: ignore[assignment]
+
+MASTER = "master"
+PULL = "this pull request"
+
+# Required gate workflows, each with the files whose evidence its checks give.
+GATE_WORKFLOWS: dict[str, str] = {
+    ".github/workflows/actionlint.yml": "workflows",
+    ".github/workflows/codeql.yml": "any",
+    ".github/workflows/deployment-validation.yml": "deployment",
+    ".github/workflows/e2e-gate.yml": "e2e",
+    ".github/workflows/static-analysis.yml": "any",
+    ".github/workflows/test-gate.yml": "any",
+}
+# Package keys that no build, test or runtime reads (audited in #1761).
+MANIFEST_METADATA = frozenset({"author", "bugs", "contributors", "description", "funding", "homepage",
+                               "keywords", "repository"})
+MANIFEST_DEPENDENCIES = ("dependencies", "optionalDependencies", "peerDependencies")
+NPM_ROOTS = ("frontend-app", "tools/frontend-vendor", "tools/pdf-viewer", "tools/research-graph")
+# The pages, bundles and browser tests that every npm root's build output reaches.
+BUILT_FRONTEND = ("frontend/", "tests/e2e/", "tests/browser/")
+E2E_INFRASTRUCTURE = ("e2e-framework", "frontend-build", "shared-frontend-core", "vue-frontend")
+PRODUCT = ("backend/", "frontend/", "frontend-app/src/", "prks_app.py") + tuple(f"{root}/src/" for root in NPM_ROOTS)
+CODE_SUFFIXES = (".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".mts", ".cts", ".vue")
+SCRIPT_SUFFIXES = (".sh", ".yml", ".yaml", ".html")
+# A bounded read of master's tree; a larger tree fails closed.
+MAX_TREE_BYTES = 96 * 1024 * 1024
+TEST_LOADER = "loads tests by name"
+
+
+class Unreadable(Exception):
+    """A changed file that exists but cannot be read or parsed."""
+
+
+class TooLarge(Exception):
+    """The comparison exceeds its read budget."""
+
+
+def counts(path: str) -> bool:
+    return not (is_approved_markdown(path) or is_audited_config(path))
+
+
+def is_code(path: str) -> bool:
+    return path.endswith(CODE_SUFFIXES)
+
+
+def names_paths(path: str) -> bool:
+    """A file whose dependencies are the repository paths that it names."""
+    return path.endswith(SCRIPT_SUFFIXES) or (
+        path.startswith(("scripts/", ".github/")) and "." not in posixpath.basename(path))
+
+
+def _under(path: str, prefixes: Iterable[str]) -> bool:
+    return any(path == prefix or (prefix.endswith("/") and path.startswith(prefix)) for prefix in prefixes)
+
+
+# ---------------------------------------------------------------------------
+# Substance
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Substance:
+    inert: bool = False
+    packages: frozenset[str] = frozenset()  # changed dependency pins of an npm manifest
+    toolchain: bool = True  # anything else that the build reads
+    why: str = ""
+
+
+SUBSTANTIVE = Substance()
+
+
+def substance(path: str, old: str | None, new: str | None) -> Substance:
+    """What a change alters; unknown content is substantive."""
+    if old is None or new is None:
+        return SUBSTANTIVE
+    name = posixpath.basename(path)
+    if name == "package.json":
+        return _manifest(old, new)
+    if name == "package-lock.json":
+        return _lockfile(old, new)
+    if name.startswith("requirements") and name.endswith(".txt"):
+        if _requirement_lines(old) == _requirement_lines(new):
+            return Substance(inert=True, why="requirements comments only")
+        return SUBSTANTIVE
+    if path.startswith(".github/") and path.endswith((".yml", ".yaml")) and yaml is not None:
+        try:
+            if yaml.safe_load(old) == yaml.safe_load(new):
+                return Substance(inert=True, why="YAML formatting or comments only")
+        except yaml.YAMLError:
+            return SUBSTANTIVE
+    return SUBSTANTIVE
+
+
+def _json(text: str) -> Any:
+    try:
+        return json.loads(text)
+    except ValueError:
+        return None
+
+
+def _manifest(old: str, new: str) -> Substance:
+    before, after = _json(old), _json(new)
+    if not (isinstance(before, dict) and isinstance(after, dict)):
+        return SUBSTANTIVE
+    packages: set[str] = set()
+    toolchain = False
+    for key in set(before) | set(after):
+        if key in MANIFEST_METADATA or before.get(key) == after.get(key):
+            continue
+        if key in MANIFEST_DEPENDENCIES and isinstance(before.get(key, {}), dict) \
+                and isinstance(after.get(key, {}), dict):
+            old_pins, new_pins = before.get(key, {}), after.get(key, {})
+            packages.update(name for name in set(old_pins) | set(new_pins) if old_pins.get(name) != new_pins.get(name))
+        else:
+            toolchain = True
+    if not packages and not toolchain:
+        return Substance(inert=True, why="package metadata only")
+    return Substance(packages=frozenset(packages), toolchain=toolchain)
+
+
+def _lockfile(old: str, new: str) -> Substance:
+    before, after = _json(old), _json(new)
+    if not (isinstance(before, dict) and isinstance(after, dict)):
+        return SUBSTANTIVE
+
+    def strip(lock: dict[str, Any]) -> dict[str, Any]:
+        lock = {key: value for key, value in lock.items() if key not in ("name", "version")}
+        packages = lock.get("packages")
+        if isinstance(packages, dict) and isinstance(packages.get(""), dict):
+            root = {key: value for key, value in packages[""].items() if key not in MANIFEST_METADATA | {"name", "version"}}
+            lock["packages"] = {**packages, "": root}
+        return lock
+
+    if strip(before) == strip(after):
+        return Substance(inert=True, why="lockfile metadata only")
+    return SUBSTANTIVE
+
+
+def _requirement_lines(text: str) -> list[str]:
+    lines = (line.split("#", 1)[0].strip() for line in text.splitlines())
+    return [line for line in lines if line]
+
+
+# ---------------------------------------------------------------------------
+# Dependency edges
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Edges:
+    strong: set[str] = field(default_factory=set)
+    # Reached, but the walk does not continue from it.
+    weak: set[str] = field(default_factory=set)
+    # A dependency that cannot be listed: the file falls back to its folder.
+    dynamic: str = ""
+
+
+_JS_SPEC = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*|\bexport\s*\*\s*from\s*)(['"])([^'"\s]+)\1""")
+_JS_DYNAMIC = re.compile(r"""\b(?:import|require)\s*\(\s*(?!['"])[^)\s]|\bimport\.meta\.glob\b""")
+_JS_SUFFIXES = ("", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".vue", ".json", ".d.ts",
+                "/index.ts", "/index.tsx", "/index.js", "/index.jsx", "/index.mjs", "/index.vue")
+_NODE_BUILTIN = re.compile(r"(?:node:.*|assert|buffer|child_process|crypto|events|fs|http|https|module|"
+                           r"net|os|path|process|readline|stream|url|util|vm|worker_threads|zlib)\Z")
+# A build recipe's entry and the classic script it writes into frontend/js.
+_RECIPE = re.compile(r"""entry:\s*['"]([^'"]+)['"][^}]*?fileName:\s*['"]([^'"]+)['"]""", re.S)
+_GLOBAL_REF = re.compile(r"\b(?:window|globalThis|root|self)\.([A-Za-z_$][\w$]*)")
+_GLOBAL_DEF = re.compile(r"\b(?:window|globalThis|root|self)\.([A-Za-z_$][\w$]*)\s*=(?!=)")
+_TOP_DECL = re.compile(r"^(?:async\s+)?(?:function\s*\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)", re.M)
+_TOKEN = re.compile(r"[A-Za-z_$][\w$]*")
+_EVENT = re.compile(r"""(?:CustomEvent|addEventListener|removeEventListener|\$emit|\bemit)\s*\(\s*['"`]([\w.-]*:[\w:.-]+|prks[\w:.-]+)['"`]""")
+_API_USE = re.compile(r"""['"`]/api/([a-z0-9][\w-]*)""")
+_API_ROUTE = re.compile(r"""\broute\(\s*"[A-Z]+",\s*"/api/([a-z0-9][\w-]*)""")
+_PATH_TOKEN = re.compile(r"[\w.@-]+(?:/[\w.@-]+)+|[\w-]+\.(?:py|sh|js|mjs|ts|json|yml|yaml|html|css|sql|txt|toml)\b")
+_USES_ACTION = re.compile(r"""uses['"]?:\s*['"]?\./(\.github/actions/[\w.-]+)""")
+
+
+def _is_test(path: str) -> bool:
+    name = posixpath.basename(path)
+    return (path.startswith("tests/") or "/test-support/" in path or ".test." in name or ".stories." in name
+            or name.startswith(("test_", "test-setup")))
+
+
+def _test_program(path: str) -> bool:
+    """A test that a gate runs, rather than the machinery that runs it."""
+    name = posixpath.basename(path)
+    return name.startswith("test_") or "selftest" in name or ".test." in name
+
+
+def _is_es_module(text: str) -> bool:
+    return re.search(r"^\s*(?:import\s|export\s)", text, re.M) is not None
+
+
+def _python_targets(path: str, text: str) -> Iterator[tuple[str, tuple[str, ...]]]:
+    """Each imported dotted name and the names it imports from it."""
+    try:
+        tree = ast.parse(text, filename=path)
+    except (SyntaxError, ValueError) as error:
+        raise Unreadable(path) from error
+    package = posixpath.dirname(path)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                yield alias.name, ()
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module or ""
+            if node.level:
+                parts = package.split("/") if package else []
+                if node.level - 1 > len(parts):
+                    continue
+                anchor = ".".join(parts[:len(parts) - (node.level - 1)])
+                base = ".".join(part for part in (anchor, base) if part)
+            yield base, tuple(alias.name for alias in node.names if alias.name != "*")
+        elif isinstance(node, ast.Call):
+            func = node.func
+            name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+            if name in ("import_module", "__import__", "loadTestsFromName", "loadTestsFromNames", "discover"):
+                argument = node.args[0] if node.args else None
+                if name in ("import_module", "__import__") and isinstance(argument, ast.Constant) \
+                        and isinstance(argument.value, str) and not argument.value.startswith("."):
+                    yield argument.value, ()
+                else:
+                    yield "", ("<dynamic>" if name in ("import_module", "__import__") else "<tests>",)
+
+
+def python_edges(path: str, text: str, exists: Callable[[str], bool]) -> Edges:
+    edges = Edges()
+    for dotted, names in _python_targets(path, text):
+        if not dotted:
+            if names == ("<dynamic>",):
+                edges.dynamic = "dynamic import"
+            elif names == ("<tests>",) and not edges.dynamic:
+                edges.dynamic = TEST_LOADER
+            continue
+        parts = dotted.split(".")
+        for end in range(1, len(parts)):
+            init = "/".join(parts[:end]) + "/__init__.py"
+            if exists(init):
+                edges.weak.add(init)
+        stem = "/".join(parts)
+        module = next((candidate for candidate in (stem + ".py", stem + "/__init__.py") if exists(candidate)), None)
+        submodules = [found for name in names
+                      for found in (f"{stem}/{name}.py", f"{stem}/{name}/__init__.py") if exists(found)]
+        if submodules:
+            edges.strong.update(submodules)
+            if module and module.endswith("__init__.py"):
+                edges.weak.add(module)
+            # ``from pkg import a, b`` where only some are submodules also reads the package.
+            if module and len(submodules) < len(names):
+                edges.strong.add(module)
+        elif module:
+            edges.strong.add(module)
+    edges.weak -= edges.strong
+    return edges
+
+
+def npm_root(path: str) -> str | None:
+    return next((root for root in NPM_ROOTS if path.startswith(root + "/")), None)
+
+
+def script_edges(path: str, text: str, exists: Callable[[str], bool],
+                 dependencies: Callable[[str], frozenset[str]],
+                 generated: Callable[[str], set[str] | None] = lambda target: None) -> Edges:
+    edges = Edges()
+    folder = posixpath.dirname(path)
+    root = npm_root(path)
+    for _, spec in _JS_SPEC.findall(text):
+        spec = spec.split("?", 1)[0]
+        if spec.startswith("."):
+            target = posixpath.normpath(posixpath.join(folder, spec))
+            stems = [target]
+            stem, suffix = posixpath.splitext(target)
+            if suffix in (".js", ".jsx", ".mjs"):
+                stems.append(stem)
+            found = next((s + end for s in stems for end in _JS_SUFFIXES if exists(s + end)), None)
+            sources = None if found else generated(target)
+            if found:
+                edges.strong.add(found)
+            elif sources:
+                edges.strong.update(sources)
+            elif not suffix or suffix in (".js", ".ts", ".vue", ".mjs", ".tsx", ".jsx"):
+                edges.dynamic = f"unresolved import {spec}"
+        elif spec.startswith("/"):
+            continue
+        else:
+            parts = spec.split("/")
+            name = "/".join(parts[:2]) if spec.startswith("@") else parts[0]
+            if _NODE_BUILTIN.match(name):
+                continue
+            if root and name in dependencies(root):
+                edges.strong.add(f"npm:{root}:{name}")
+            else:
+                edges.dynamic = f"unresolved package {name}"
+    if _JS_DYNAMIC.search(text):
+        edges.dynamic = "dynamic import"
+    return edges
+
+
+_BLOCK_COMMENT = re.compile(r"/\*.*?\*/|<!--.*?-->", re.S)
+_LINE_COMMENT = re.compile(r"(?<![:\w'\"`\\])//[^\n]*")
+_HASH_COMMENT = re.compile(r"(?:^|(?<=\s))#[^\n]*", re.M)
+
+
+def literal_text(path: str, text: str) -> str:
+    """The parts of a file that a program can act on: no comments, no Python docstrings."""
+    if path.endswith(".py"):
+        try:
+            tree = ast.parse(text, filename=path)
+        except (SyntaxError, ValueError):
+            return text
+        docstrings = {id(node.body[0].value) for node in ast.walk(tree)
+                      if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+                      and node.body and isinstance(node.body[0], ast.Expr)
+                      and isinstance(node.body[0].value, ast.Constant)}
+        return "\n".join(node.value for node in ast.walk(tree)
+                         if isinstance(node, ast.Constant) and isinstance(node.value, str)
+                         and id(node) not in docstrings)
+    if path.endswith((".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".vue", ".css")):
+        return _LINE_COMMENT.sub("", _BLOCK_COMMENT.sub("", text))
+    if path.endswith((".html", ".md")):
+        return _BLOCK_COMMENT.sub("", text)
+    if names_paths(path) or path.endswith((".toml", ".cfg", ".txt")):
+        return _HASH_COMMENT.sub("", text)
+    return text
+
+
+def named_paths(path: str, text: str, exists: Callable[[str], bool]) -> set[str]:
+    """Repository paths that a script, workflow or page names, from the root or its folder."""
+    folder = posixpath.dirname(path)
+    found = set()
+    for token in set(_PATH_TOKEN.findall(text)):
+        token = token.strip("./") if token.startswith("./") else token
+        for candidate in (token, posixpath.normpath(posixpath.join(folder, token))):
+            if candidate != path and exists(candidate):
+                found.add(candidate)
+                break
+    return found
+
+
+# ---------------------------------------------------------------------------
+# The dependency graph of master's tip, with the pull request's files over it
+# ---------------------------------------------------------------------------
+
+class Universe:
+    """Master's tip: its files, their texts and their dependency edges, read once per tip."""
+
+    def __init__(self, files: Iterable[str], texts: dict[str, str]) -> None:
+        self.files = set(files)
+        self.texts = texts
+        self._edges: dict[str, Edges] = {}
+        self._dependencies: dict[str, frozenset[str]] = {}
+        self._globals: dict[str, set[str]] | None = None
+        self._events: dict[str, set[str]] | None = None
+        self._routes: dict[str, set[str]] | None = None
+        self.sources: frozenset[str] | None = None
+        self._harness: dict[str, frozenset[str]] = {}
+        self._readers: dict[str, set[str]] = {}
+        self._literals: dict[str, str] = {}
+        self._names: dict[str, int] | None = None
+        self._outputs: dict[str, set[str]] | None = None
+
+    @staticmethod
+    def reads(path: str) -> bool:
+        """Files whose text the graph needs."""
+        return counts(path) and (is_code(path) or names_paths(path) or posixpath.basename(path) in (
+            "package.json", "Dockerfile"))
+
+    def dependencies(self, root: str) -> frozenset[str]:
+        if root not in self._dependencies:
+            manifest = _json(self.texts.get(f"{root}/package.json", "")) or {}
+            names: set[str] = set()
+            for key in (*MANIFEST_DEPENDENCIES, "devDependencies"):
+                section = manifest.get(key) if isinstance(manifest, dict) else None
+                if isinstance(section, dict):
+                    names.update(section)
+            self._dependencies[root] = frozenset(names)
+        return self._dependencies[root]
+
+    def edges(self, path: str, text: str | None = None, exists: Callable[[str], bool] | None = None) -> Edges:
+        """The file's edges; ``text`` judges another version of it."""
+        if text is None:
+            if path in self._edges:
+                return self._edges[path]
+            text = self.texts.get(path)
+            if text is None:
+                return Edges()
+        found = self._parse(path, text, exists or self.files.__contains__)
+        if exists is None and path in self.texts and text is self.texts[path]:
+            self._edges[path] = found
+        return found
+
+    def _parse(self, path: str, text: str, exists: Callable[[str], bool]) -> Edges:
+        if path.endswith(".py"):
+            edges = python_edges(path, text, exists)
+        elif is_code(path):
+            edges = script_edges(path, text, exists, self.dependencies, self.generated)
+            edges.strong.update(self._symbol_targets(path, text))
+            edges.weak.update(self._api_targets(path, text))
+        elif names_paths(path):
+            named = named_paths(path, literal_text(path, text), exists)
+            # A workflow that names a file checks or passes it; what that file runs is the gate harness's concern.
+            edges = Edges(weak=named) if path.startswith(".github/workflows/") else Edges(strong=named)
+            for action in _USES_ACTION.findall(text):
+                edges.strong.update(name for name in self.files if name.startswith(action + "/"))
+            edges.weak -= edges.strong
+        else:
+            return Edges()
+        edges.strong.discard(path)
+        return edges
+
+    def generated(self, target: str) -> set[str] | None:
+        """The sources of a build output that is not in Git, from the frontend build's islands and recipes."""
+        if self._outputs is None:
+            self._outputs = {}
+            for island in build_frontend.ISLANDS:
+                for output in island.outputs:
+                    self._outputs[output] = {name for name in self.files
+                                             if name.startswith(island.directory + "/src/")
+                                             or name == f"{island.directory}/package.json"}
+            for recipe, text in self.texts.items():
+                if recipe.startswith("frontend-app/scripts/build-") and recipe.endswith(".mjs"):
+                    for entry, file_name in _RECIPE.findall(text):
+                        source = f"frontend-app/{entry}"
+                        if source in self.files:
+                            self._outputs[f"frontend/js/{file_name}"] = {source}
+        return next((sources for output, sources in self._outputs.items()
+                     if target == output or target.startswith(output + "/")), None)
+
+    def _index(self) -> None:
+        globals_: dict[str, set[str]] = {}
+        events: dict[str, set[str]] = {}
+        routes: dict[str, set[str]] = {}
+        for path, text in self.texts.items():
+            if path.endswith((".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".vue")):
+                # A test that stubs a global does not define it for the product.
+                if not _is_test(path):
+                    for name in self._defines(path, text):
+                        globals_.setdefault(name, set()).add(path)
+                for name in _EVENT.findall(text):
+                    events.setdefault(name, set()).add(path)
+            elif path.startswith("backend/api/") and path.endswith(".py"):
+                for segment in _API_ROUTE.findall(text):
+                    routes.setdefault(segment, set()).add(path)
+        self._globals, self._events, self._routes = globals_, events, routes
+
+    @staticmethod
+    def _defines(path: str, text: str) -> set[str]:
+        names = set(_GLOBAL_DEF.findall(text))
+        if path.startswith("frontend/") and path.endswith(".js") and not _is_es_module(text):
+            names.update(_TOP_DECL.findall(text))
+        return names
+
+    def _symbol_targets(self, path: str, text: str) -> set[str]:
+        if self._globals is None:
+            self._index()
+        assert self._globals is not None and self._events is not None
+        targets: set[str] = set()
+        refs = set(_GLOBAL_REF.findall(text))
+        if path.startswith("frontend/") and not _is_es_module(text):
+            refs |= set(_TOKEN.findall(text))
+        own = self._defines(path, text)
+        for name in refs - own:
+            targets |= self._globals.get(name, set())
+        for name in _EVENT.findall(text):
+            targets |= self._events.get(name, set())
+        return targets
+
+    def _api_targets(self, path: str, text: str) -> set[str]:
+        if not path.startswith(PRODUCT) or path.startswith("backend/"):
+            return set()
+        if self._routes is None:
+            self._index()
+        assert self._routes is not None
+        targets: set[str] = set()
+        for segment in set(_API_USE.findall(text)):
+            for controller in self._routes.get(segment, ()):
+                targets.add(controller)
+                targets.update(name for name in self.edges(controller).strong
+                               if name.startswith("backend/api_contract/"))
+        return targets
+
+    def readers(self, path: str) -> set[str]:
+        """Files that name a data file by its path or, when distinctive, its file name."""
+        if path not in self._readers:
+            self._readers[path] = self._find_readers(path)
+        return self._readers[path]
+
+    def _find_readers(self, path: str) -> set[str]:
+        name = posixpath.basename(path)
+        by_path = {reader for reader in self.texts if reader != path and path in self.literal(reader)}
+        if len(name) < 8 or "." not in name or self._basenames().get(name, 0) > 1:
+            return by_path
+        by_name = {reader for reader in self.texts if reader != path and name in self.literal(reader)}
+        return by_path | by_name if len(by_name) <= 40 else by_path
+
+    def literal(self, path: str) -> str:
+        """The file's text without comments and docstrings: a path cited there is not read."""
+        if path not in self._literals:
+            self._literals[path] = literal_text(path, self.texts[path])
+        return self._literals[path]
+
+    def _basenames(self) -> dict[str, int]:
+        if self._names is None:
+            self._names = {}
+            for name in self.files:
+                base = posixpath.basename(name)
+                self._names[base] = self._names.get(base, 0) + 1
+        return self._names
+
+    def harness(self, workflow: str) -> frozenset[str]:
+        if workflow not in self._harness:
+            self._harness[workflow] = harness(self, workflow)
+        return self._harness[workflow]
+
+    def image_sources(self) -> frozenset[str] | None:
+        if self.sources is None:
+            try:
+                self.sources = deploy_scope.image_sources(self.texts.get("Dockerfile", ""))
+            except deploy_scope.Unbounded:
+                return None
+        return self.sources
+
+
+@dataclass(frozen=True)
+class Changed:
+    path: str
+    side: str  # MASTER or PULL
+    old: str | None  # the text before, None when added
+    new: str | None  # the text after, None when removed
+    previous: str = ""  # a rename's old path
+
+
+@dataclass(frozen=True)
+class Reason:
+    rule: str
+    owner: str  # the side whose change is the cause
+    path: str
+    other: str
+    detail: str = ""
+
+    def short(self) -> str:
+        who = "master" if self.owner == MASTER else "PR"
+        if self.rule == "same-file":
+            return f"both changed {self.path}"
+        if self.rule == "dependency":
+            return f"{self.other} depends on {who}'s {self.path}"
+        if self.rule == "module":
+            return f"both changed {self.detail}"
+        if self.rule == "evidence":
+            return f"{who} changed {self.path} of {self.detail}"
+        if self.rule == "fallback":
+            return f"{who}'s {self.path} has unlisted dependencies ({self.detail})"
+        return f"{who} changed {self.detail} {self.path}"
+
+    def full(self) -> str:
+        via = f" via {self.detail}" if self.rule == "dependency" and self.detail else ""
+        return f"[{self.rule}] {self.short()}; affects {self.other}{via}"
+
+
+@dataclass(frozen=True)
+class Decision:
+    state: str  # success, failure or error
+    reasons: tuple[Reason, ...] = ()
+    message: str = ""
+    inert: tuple[str, ...] = ()
+
+    def description(self, limit: int = 140) -> str:
+        if self.state != "failure":
+            return self.message[:limit]
+        head = f"Update branch ({len(self.reasons)}): "
+        parts = [reason.short() for reason in self.reasons]
+        text = head + "; ".join(parts)
+        if len(text) <= limit:
+            return text
+        kept: list[str] = []
+        for part in parts:
+            more = f"; +{len(parts) - len(kept) - 1} more"
+            if len(head + "; ".join([*kept, part]) + more) > limit:
+                break
+            kept.append(part)
+        rest = len(parts) - len(kept)
+        text = head + "; ".join(kept) + (f"; +{rest} more" if rest else "")
+        return text[:limit]
+
+
+def module(path: str) -> str | None:
+    """The functional module that groups files beyond their imports, if any."""
+    parts = path.split("/")
+    if path.startswith("backend/domain/") and len(parts) > 3:
+        return "/".join(parts[:3])
+    if path.startswith("frontend-app/src/features/") and len(parts) > 4:
+        return "/".join(parts[:4])
+    return None
+
+
+@functools.lru_cache(maxsize=8192)
+def features(path: str) -> frozenset[str]:
+    """Browser features that the E2E selection policy assigns to a file; never the smoke tier."""
+    classified = e2e_policy.classify_affected_path(path)
+    if classified["skip"] or set(classified["rules"]) & set(E2E_INFRASTRUCTURE):
+        return frozenset()
+    return frozenset(classified["features"]) - {"smoke"}
+
+
+def _fallback_module(path: str) -> str:
+    """The folder that an unlisted dependency stays within, as the authoritative rule groups it."""
+    parts = posixpath.dirname(path).split("/")
+    if path.startswith(("backend/", "frontend/", "frontend-app/", "tools/")):
+        if len(parts) < 2:
+            return path
+        deep = path.startswith(("frontend-app/src/features/", "backend/domain/"))
+        return "/".join(parts[:4 if deep else 3])
+    return posixpath.dirname(path)
+
+
+def _is_manifest(path: str) -> bool:
+    name = posixpath.basename(path)
+    return name in ("package.json", "package-lock.json") or (name.startswith("requirements") and name.endswith(".txt"))
+
+
+def _e2e_relevant(path: str) -> bool:
+    return not e2e_policy.classify_affected_path(path)["skip"]
+
+
+def _rule_paths(name: str) -> tuple[str, ...]:
+    rule = next(rule for rule in e2e_policy.AFFECTED_RULES if rule["name"] == name)
+    return tuple(path[:-2] if path.endswith("/**") else path for path in rule["paths"])
+
+
+FRONTEND_CORE = _rule_paths("shared-frontend-core")
+VUE_BOOTSTRAP = tuple(path for path in _rule_paths("vue-frontend")
+                      if posixpath.basename(path) not in ("package.json", "package-lock.json"))
+FRONTEND_BUILD = _rule_paths("frontend-build")
+TOOLCHAIN_NAMES = ("package-lock.json", "tsconfig.json", "vite.config.ts", "build.mjs", ".npmrc")
+
+
+class Judge:
+    """One pull request against master's newer changes, over master's dependency graph."""
+
+    def __init__(self, universe: Universe, changes: Iterable[Changed]) -> None:
+        self.universe = universe
+        self.changes = [change for change in changes if counts(change.path)]
+        self.paths = {side: {c.path for c in self.changes if c.side == side} | {
+            c.previous for c in self.changes if c.side == side and c.previous} for side in (MASTER, PULL)}
+        known = set(universe.files) | self.paths[MASTER] | self.paths[PULL]
+        self.exists = known.__contains__
+        self.overlay: dict[str, Edges] = {}
+        self.substance: dict[tuple[str, str], Substance] = {}
+        self.dynamic: dict[tuple[str, str], str] = {}
+        self.reasons: dict[tuple[str, str, str], Reason] = {}
+
+    def decide(self) -> Decision:
+        try:
+            return self._decide()
+        except Unreadable as error:
+            return Decision("error", message=f"Cannot read {error}; update branch or rerun")
+
+    def _decide(self) -> Decision:
+        inert = []
+        for change in self.changes:
+            found = substance(change.path, change.old, change.new)
+            self.substance[(change.side, change.path)] = found
+            if found.inert:
+                inert.append(f"{change.side}: {change.path} ({found.why})")
+        live = {side: [c for c in self.changes if c.side == side and not self.substance[(side, c.path)].inert]
+                for side in (MASTER, PULL)}
+        if not live[MASTER]:
+            return Decision("success", message="Master changed nothing that a check reads since this was tested",
+                            inert=tuple(inert))
+        if not live[PULL]:
+            return Decision("success", message="This pull request changes nothing that a check reads",
+                            inert=tuple(inert))
+        self._overlay()
+        for side, other in ((MASTER, PULL), (PULL, MASTER)):
+            self._same_file(live[side], live[other])
+            self._modules(live[side], live[other])
+            self._shared(live[side], live[other])
+            self._evidence(live[side], live[other])
+            self._fallback(live[side], live[other])
+        self._dependencies(live)
+        if self.reasons:
+            ordered = sorted(self.reasons.values(), key=lambda r: (_RULE_ORDER.index(r.rule), r.owner, r.path))
+            return Decision("failure", tuple(ordered), inert=tuple(inert))
+        count = len({c.path for c in live[MASTER]})
+        return Decision("success", message=f"Master changed {count} unrelated file(s) since this was tested",
+                        inert=tuple(inert))
+
+    def _add(self, rule: str, owner: str, path: str, other: str, detail: str = "") -> None:
+        self.reasons.setdefault((rule, owner, path), Reason(rule, owner, path, other, detail))
+
+    def _overlay(self) -> None:
+        """Both versions of every changed file add their edges: a removed import still relates."""
+        for change in self.changes:
+            for text in (change.old, change.new):
+                if text is None or not (is_code(change.path) or names_paths(change.path)):
+                    continue
+                edges = self.universe.edges(change.path, text, self.exists)
+                merged = self.overlay.setdefault(change.path, Edges())
+                merged.strong |= edges.strong
+                merged.weak |= edges.weak
+                if edges.dynamic:
+                    self.dynamic[(change.side, change.path)] = edges.dynamic
+            if not is_code(change.path):
+                for name in (change.path, change.previous):
+                    # A reader takes the bytes, not what the file names in turn.
+                    for reader in self.universe.readers(name) if name else ():
+                        self.overlay.setdefault(reader, Edges()).weak.add(name)
+
+    def neighbours(self, path: str) -> tuple[set[str], set[str]]:
+        base = self.universe.edges(path) if path in self.universe.files else Edges()
+        extra = self.overlay.get(path)
+        if extra is None:
+            return base.strong, base.weak
+        return base.strong | extra.strong, base.weak | extra.weak
+
+    def _targets(self, side: str, changes: list[Changed]) -> dict[str, str]:
+        """Nodes whose reaching relates to ``side``: changed files and changed npm pins, by node."""
+        targets = {c.path: c.path for c in changes}
+        targets.update({c.previous: c.path for c in changes if c.previous})
+        for change in changes:
+            found = self.substance[(side, change.path)]
+            root = npm_root(change.path)
+            if root and posixpath.basename(change.path) == "package.json":
+                for name in found.packages:
+                    targets[f"npm:{root}:{name}"] = f"{change.path} ({name})"
+        return targets
+
+    def _dependencies(self, live: dict[str, list[Changed]]) -> None:
+        for side, other in ((MASTER, PULL), (PULL, MASTER)):
+            targets = self._targets(side, live[side])
+            for node, chain in self._walk([c.path for c in live[other]], targets).items():
+                via = " -> ".join(chain[1:-1][:3])
+                self._add("dependency", side, targets[node], chain[0], via)
+
+    def _walk(self, starts: list[str], targets: dict[str, str]) -> dict[str, list[str]]:
+        """Targets that any start reaches, each with one path from a start to it.
+
+        A weak edge reaches a node without walking on from it, unless a strong
+        edge reaches that node too.
+        """
+        found: dict[str, list[str]] = {}
+        parent: dict[str, str | None] = {start: None for start in starts}
+        expanded: set[str] = set()
+        queue = deque(starts)
+        while queue:
+            node = queue.popleft()
+            if node in expanded:
+                continue
+            expanded.add(node)
+            strong, weak = self.neighbours(node)
+            for nxt, expand in [*((n, True) for n in strong), *((n, False) for n in weak)]:
+                if nxt not in parent:
+                    parent[nxt] = node
+                    if nxt in targets and nxt not in found:
+                        chain = [nxt]
+                        step: str | None = node
+                        while step is not None:
+                            chain.append(step)
+                            step = parent[step]
+                        found[nxt] = chain[::-1]
+                if expand and nxt not in expanded:
+                    queue.append(nxt)
+        return found
+
+    def _same_file(self, side: list[Changed], other: list[Changed]) -> None:
+        theirs = {c.path for c in other} | {c.previous for c in other if c.previous}
+        for change in side:
+            for name in (change.path, change.previous):
+                if name and name in theirs:
+                    self._add("same-file", MASTER, name, name)
+
+    def _modules(self, side: list[Changed], other: list[Changed]) -> None:
+        mine = {}
+        for change in side:
+            if module(change.path):
+                mine.setdefault(module(change.path), change.path)
+        for change in other:
+            group = module(change.path)
+            if group and group in mine:
+                self._add("module", side[0].side, mine[group], change.path, group)
+        for change in side:
+            shared_features = features(change.path)
+            if not shared_features:
+                continue
+            for theirs in other:
+                common = shared_features & features(theirs.path)
+                if common:
+                    self._add("module", change.side, change.path, theirs.path, f"feature {sorted(common)[0]}")
+
+    def _scope(self, change: Changed) -> tuple[str, Callable[[str], bool]] | None:
+        """A shared input's name and the files it can affect."""
+        path = change.path
+        found = self.substance[(change.side, path)]
+        name = posixpath.basename(path)
+        root = npm_root(path)
+        if name in ("requirements.txt", "requirements-lock.txt") and "/" not in path:
+            sources = self.universe.image_sources()
+            return "runtime dependencies", lambda p: p.endswith(".py") or sources is None or \
+                deploy_scope.is_relevant(p, sources)
+        if path == "requirements-dev.txt":
+            return "development dependencies", lambda p: p.endswith(".py") and p.startswith(("tests/", "scripts/")) \
+                or p == "run_tests.py"
+        if root and (name in TOOLCHAIN_NAMES and path == f"{root}/{name}" or path.startswith(f"{root}/patches/")
+                     or name == "package.json" and found.toolchain):
+            return f"{root} toolchain", lambda p: p.startswith((root + "/", *BUILT_FRONTEND, "tools/"))
+        if path.startswith("backend/db/schema/"):
+            return "database schema", lambda p: p.endswith(".py") and p.startswith(("backend/", "tests/", "scripts/")) \
+                or p == "prks_app.py" or p.startswith("backend/db/schema/")
+        if _under(path, FRONTEND_CORE):
+            return "frontend core", lambda p: p.startswith(("frontend/", "frontend-app/", "tests/e2e/",
+                                                            *(f"{r}/src/" for r in NPM_ROOTS)))
+        if _under(path, VUE_BOOTSTRAP):
+            return "Vue bootstrap", lambda p: p.startswith(("frontend-app/", *BUILT_FRONTEND))
+        if _under(path, FRONTEND_BUILD):
+            return "frontend build", lambda p: p.startswith(("frontend-app/", "tools/", *BUILT_FRONTEND))
+        return None
+
+    def _shared(self, side: list[Changed], other: list[Changed]) -> None:
+        for change in side:
+            scope = self._scope(change)
+            if scope is None:
+                continue
+            label, affects = scope
+            hit = next((theirs.path for theirs in other if affects(theirs.path)), None)
+            if hit:
+                self._add("shared", change.side, change.path, hit, label)
+
+    def _domain(self, name: str) -> Callable[[str], bool]:
+        if name == "any":
+            return lambda p: True
+        if name == "workflows":
+            return lambda p: p.startswith(".github/")
+        if name == "e2e":
+            return _e2e_relevant
+        sources = self.universe.image_sources()
+        return lambda p: sources is None or deploy_scope.is_relevant(p, sources)
+
+    def _evidence(self, side: list[Changed], other: list[Changed]) -> None:
+        for change in side:
+            for workflow in self._gates_of(change):
+                domain = self._domain(GATE_WORKFLOWS[workflow])
+                hit = next((theirs.path for theirs in other if domain(theirs.path)), None)
+                if hit:
+                    self._add("evidence", change.side, change.path, hit, posixpath.basename(workflow))
+
+    def _gates_of(self, change: Changed) -> list[str]:
+        path = change.path
+        if path in GATE_WORKFLOWS:
+            return [path]
+        gates = [workflow for workflow in GATE_WORKFLOWS if path in self.universe.harness(workflow)]
+        if path in deploy_scope.DEPLOYMENT_FILES or path.startswith(deploy_scope.DEPLOYMENT_DIRS):
+            gates.append(".github/workflows/deployment-validation.yml")
+        return sorted(set(gates))
+
+    def _fallback(self, side: list[Changed], other: list[Changed]) -> None:
+        for change in side:
+            why = self.dynamic.get((change.side, change.path))
+            if not why and not (is_code(change.path) or names_paths(change.path) or _is_manifest(change.path)) \
+                    and not self._scope(change) and not self._gates_of(change) \
+                    and not self.universe.readers(change.path):
+                why = "no file names it"
+            if not why:
+                continue
+            group = _fallback_module(change.path)
+            hit = next((theirs.path for theirs in other
+                        if theirs.path.startswith(group + "/") or theirs.path == group), None)
+            if hit:
+                self._add("fallback", change.side, change.path, hit, why)
+
+
+_RULE_ORDER = ("evidence", "shared", "same-file", "module", "dependency", "fallback")
+
+
+def harness(universe: Universe, workflow: str) -> frozenset[str]:
+    """Files that a gate workflow's steps run, outside ``continue-on-error`` steps that nothing reads.
+
+    Follows imports and named paths among non-product files; the product
+    files themselves relate through the gate's evidence domain instead.
+    """
+    text = universe.texts.get(workflow)
+    if text is None:
+        return frozenset()
+    exists = universe.files.__contains__
+    roots: set[str] = set()
+    for chunk in _evidence_texts(text):
+        # Files that a step runs; a data file that a step reads relates through its readers.
+        roots |= {path for path in named_paths(workflow, chunk, exists) if is_code(path) or names_paths(path)}
+        for action in _USES_ACTION.findall(chunk):
+            roots.update(name for name in universe.files if name.startswith(action + "/"))
+        for dotted in re.findall(r"python3?\s+-m\s+([\w.]+)", chunk):
+            module_path = dotted.replace(".", "/") + ".py"
+            if exists(module_path):
+                roots.add(module_path)
+    seen: set[str] = set()
+    queue = deque(sorted(roots))
+    while queue:
+        path = queue.popleft()
+        if path in seen or path.startswith(PRODUCT) or _test_program(path) \
+                or (path.startswith(".github/workflows/") and path != workflow) or not (is_code(path) or names_paths(path)):
+            continue
+        seen.add(path)
+        edges = universe.edges(path)
+        queue.extend(edges.strong | edges.weak)
+    return frozenset(seen)
+
+
+def _evidence_texts(text: str) -> list[str]:
+    """The parts of a workflow or action that can change a check's outcome."""
+    if yaml is None:
+        return [text]
+    try:
+        flow = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return [text]
+    if not isinstance(flow, dict):
+        return [text]
+    used = set(re.findall(r"steps\.([\w-]+)\.", text))
+    chunks: list[str] = []
+    containers = list((flow.get("jobs") or {}).values()) if isinstance(flow.get("jobs"), dict) else []
+    if isinstance(flow.get("runs"), dict):
+        containers.append(flow["runs"])
+    rest = {key: value for key, value in flow.items() if key not in ("jobs", "runs")}
+    chunks.append(json.dumps(rest, default=str))
+    for job in containers:
+        if not isinstance(job, dict):
+            return [text]
+        chunks.append(json.dumps({k: v for k, v in job.items() if k != "steps"}, default=str))
+        for step in job.get("steps") or []:
+            if not isinstance(step, dict):
+                return [text]
+            reporting = step.get("continue-on-error") is True and step.get("id") not in used
+            if not reporting:
+                chunks.append(json.dumps(step, default=str))
+    return chunks
