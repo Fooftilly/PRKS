@@ -28,6 +28,14 @@
      * as frontend/js/sync-reconcile.js and loaded before this file. */
     const reconcileCore = loadReconcileCore();
 
+    /* The id field each edit-base snapshot carries, by cached kind. */
+    const EDIT_BASE_IDS = Object.freeze({
+        'argument-edit-base': 'argument_id',
+        'person-group-edit-base': 'group_id',
+        'playlist-edit-base': 'playlist_id',
+        'position-edit-base': 'position_id',
+    });
+
     /** @returns {PrksSyncReconcileCore} */
     function loadReconcileCore() {
         const core =
@@ -1334,6 +1342,36 @@
                     if (ok) afterCommit(function () { ineligibleEntities.delete(key); });
                     return ok;
                 });
+            }
+
+            /** A record's edit-base pairs read together, merged with the cached
+             * snapshot by `prksSyncReconcile.editBaseAfterRead`: a newer pair
+             * another tab acknowledged meanwhile stays.
+             * @param {string} kind an edit-base kind
+             * @param {string} id
+             * @param {Record<string, Record<string, { value: string, revision: number } | null>>} read
+             * @returns {Promise<boolean>}
+             */
+            function cacheEditBase(kind, id, read) {
+                if (!Object.prototype.hasOwnProperty.call(EDIT_BASE_IDS, kind)) return Promise.resolve(false);
+                const idKey = EDIT_BASE_IDS[/** @type {keyof typeof EDIT_BASE_IDS} */ (kind)];
+                return mergeEntity(kind, id, function (held) {
+                    return reconcileCore.editBaseAfterRead(held, idKey, id, read);
+                });
+            }
+
+            /** A Playlist's order and revision read together. `since` is the
+             * generation taken before the reads: a pair a reorder ACK or a
+             * membership sweep superseded meanwhile is not written.
+             * @param {string} playlistId
+             * @param {{ work_ids: string[], revision: number }} read
+             * @param {number} [since]
+             * @returns {Promise<boolean>}
+             */
+            function cacheOrderBase(playlistId, read, since) {
+                return mergeEntity('playlist-order-base', playlistId, function (held) {
+                    return reconcileCore.orderBaseAfterRead(held, playlistId, read);
+                }, since);
             }
 
             /** One acknowledged Tag link (Work or Folder), merged into the two
@@ -2841,7 +2879,7 @@
                         held => (seededState(held, position.id, 'prksIsPositionStateShape')
                             ? null : newState(position.id)))) return false;
                 }
-                if (result.changed && !await seedEditBase('position-edit-base', 'position_id', position,
+                if (result.changed && !await seedEditBase('position-edit-base', position,
                     root.PRKS_POSITION_FIELDS)) return false;
                 /* A brand-new Position is in NO cached Graph snapshot -- the server
                  * computed those before it existed -- and must not be invented into
@@ -3485,20 +3523,20 @@
                         held => (seededState(held, playlist.id, 'prksIsPlaylistStateShape')
                             ? null : newState(playlist.id)))) return false;
                 }
-                if (result.changed && !await seedEditBase('playlist-edit-base', 'playlist_id', playlist,
+                if (result.changed && !await seedEditBase('playlist-edit-base', playlist,
                     root.PRKS_PLAYLIST_FIELDS)) return false;
                 return true;
             }
 
             /** A record this device created is known at revision 0, so its first
              * field ACK has a pair to move.
-             * @param {string} kind
-             * @param {string} idKey
+             * @param {'position-edit-base' | 'playlist-edit-base' | 'person-group-edit-base'} kind
              * @param {PrksRow & { id: string }} record
              * @param {readonly string[] | undefined} names
              */
-            function seedEditBase(kind, idKey, record, names) {
+            function seedEditBase(kind, record, names) {
                 if (!names) return Promise.resolve(true);
+                const idKey = EDIT_BASE_IDS[kind];
                 const token = currentEntityGeneration(kind, record.id) + 1;
                 entityCoherence.set(entityKey(kind, record.id), token);
                 /** @type {Record<string, { value: string, revision: number }>} */
@@ -4390,7 +4428,7 @@
                         held => (seededState(held, group.id, 'prksIsPersonGroupStateShape')
                             ? null : newState(group.id)))) return false;
                 }
-                if (result.changed && !await seedEditBase('person-group-edit-base', 'group_id', group,
+                if (result.changed && !await seedEditBase('person-group-edit-base', group,
                     root.PRKS_PERSON_GROUP_FIELDS)) return false;
                 return true;
             }
@@ -5283,9 +5321,11 @@
             }
 
             return {
+                cacheEditBase,
                 cacheEntityForDomain,
                 cacheEntityIfCurrent,
                 cacheListForDomain,
+                cacheOrderBase,
                 domainSweep,
                 invalidateEntity,
                 invalidateList,
@@ -5309,7 +5349,6 @@
                 markTagsChanged,
                 markWorkRoleDependenciesChanged,
                 markWorksBrowseChanged,
-                mergeEntity,
                 reconcileArgumentField,
                 reconcileArgumentSources,
                 reconcileArgumentTargets,
@@ -5558,9 +5597,11 @@
 
         const base = cacheScope(store, function (fn) { fn(); });
         const {
+            cacheEditBase,
             cacheEntityForDomain,
             cacheEntityIfCurrent,
             cacheListForDomain,
+            cacheOrderBase,
             domainSweep,
             invalidateEntity,
             invalidateList,
@@ -5583,7 +5624,6 @@
             markTagsChanged,
             markWorkRoleDependenciesChanged,
             markWorksBrowseChanged,
-            mergeEntity,
         } = base;
         const reconcileArgumentField = inAckUnit(scope => scope.reconcileArgumentField);
         const reconcileArgumentSources = inAckUnit(scope => scope.reconcileArgumentSources);
@@ -6359,7 +6399,8 @@
             operationOrder: operationOrderOf,
             cacheEntityIfCurrent: cacheEntityIfCurrent,
             cacheServerEntityIfCurrent: cacheServerEntityIfCurrent,
-            mergeEntity: mergeEntity,
+            cacheEditBase: cacheEditBase,
+            cacheOrderBase: cacheOrderBase,
             currentEntityGeneration: currentEntityGeneration,
             peekEntity: peekEntity,
             peekList: peekList,
@@ -6463,11 +6504,18 @@
     /**
      * @param {string} kind
      * @param {string} id
-     * @param {(held: PrksRecord | null) => unknown} merge
+     * @param {Record<string, Record<string, { value: string, revision: number } | null>>} read
+     */
+    function prksOfflineCacheEditBase(kind, id, read) {
+        return production.cacheEditBase(kind, id, read);
+    }
+    /**
+     * @param {string} playlistId
+     * @param {{ work_ids: string[], revision: number }} read
      * @param {number} [since]
      */
-    function prksOfflineMergeEntity(kind, id, merge, since) {
-        return production.mergeEntity(kind, id, merge, since);
+    function prksOfflineCacheOrderBase(playlistId, read, since) {
+        return production.cacheOrderBase(playlistId, read, since);
     }
     /** The coherence generation of a cached entity, for a later `since` merge.
      * @param {string} kind
@@ -6545,7 +6593,8 @@
         prksOfflineCacheServerEntity: prksOfflineCacheServerEntity,
         prksOfflineReadMark: prksOfflineReadMark,
         prksOfflineOperationOrder: production.operationOrder,
-        prksOfflineMergeEntity: prksOfflineMergeEntity,
+        prksOfflineCacheEditBase: prksOfflineCacheEditBase,
+        prksOfflineCacheOrderBase: prksOfflineCacheOrderBase,
         prksOfflineEntityGeneration: prksOfflineEntityGeneration,
         prksOfflinePeekEntity: prksOfflinePeekEntity,
         prksOfflinePeekList: prksOfflinePeekList,

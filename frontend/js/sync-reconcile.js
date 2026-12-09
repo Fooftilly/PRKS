@@ -255,6 +255,40 @@ var prksSyncReconcile = (function(exports) {
 		return read;
 	}
 	/**
+	* The cached edit-base snapshot of record `id` after a read. `read` maps each
+	* group (`fields`, and `lists` on an Argument) to the pair read per name, or
+	* null where the read holds none. A null keeps the held pair. A name the read
+	* does not list is dropped.
+	*/
+	function editBaseAfterRead(held, idKey, id, read) {
+		const own = !!held && typeof held === "object" && held[idKey] === id;
+		const next = { [idKey]: id };
+		for (const [group, entries] of Object.entries(read)) {
+			const keptGroup = own ? held[group] : void 0;
+			const kept = keptGroup && typeof keptGroup === "object" ? keptGroup : {};
+			const out = {};
+			for (const [name, entry] of Object.entries(entries)) out[name] = entry ? newerEditBase(kept[name], entry) : kept[name] === void 0 ? null : kept[name];
+			next[group] = out;
+		}
+		return next;
+	}
+	/** The cached order base of Playlist `id` after a read: a newer held pair stays. */
+	function orderBaseAfterRead(held, id, read) {
+		if (held && typeof held === "object") {
+			const pair = held;
+			if (pair.playlist_id === id && Array.isArray(pair.work_ids) && isRevision(pair.revision) && pair.revision > read.revision) return {
+				playlist_id: id,
+				work_ids: pair.work_ids.map(String),
+				revision: pair.revision
+			};
+		}
+		return {
+			playlist_id: id,
+			work_ids: read.work_ids.slice(),
+			revision: read.revision
+		};
+	}
+	/**
 	* An edit base, read as one value/revision pair, after this device's own
 	* write of that field is acknowledged. `undefined` keeps the entry: it is
 	* past the ACK. An unstamped entry at the ACK revision comes back as it is,
@@ -387,12 +421,14 @@ var prksSyncReconcile = (function(exports) {
 	exports.carryObservation = carryObservation;
 	exports.compareRevisions = compareRevisions;
 	exports.decideAck = decideAck;
+	exports.editBaseAfterRead = editBaseAfterRead;
 	exports.entityKey = entityKey;
 	exports.fieldAckOf = fieldAckOf;
 	exports.isRevision = isRevision;
 	exports.newerEditBase = newerEditBase;
 	exports.observe = observe;
 	exports.observedOrder = observedOrder;
+	exports.orderBaseAfterRead = orderBaseAfterRead;
 	exports.orderOf = orderOf;
 	exports.overlay = overlay;
 	exports.pendingFor = pendingFor;

@@ -515,20 +515,12 @@
         return base;
     }
 
-    /* Merged in one store transaction, so a newer pair another tab
-     * published or acknowledged meanwhile is kept. */
     async function cacheEditBase(groupId, base) {
-        if (typeof root.prksOfflineMergeEntity !== 'function') return;
+        if (typeof root.prksOfflineCacheEditBase !== 'function') return;
+        const fields = {};
+        for (const name of FIELDS) fields[name] = base[name] || null;
         try {
-            await root.prksOfflineMergeEntity(PERSON_GROUP_EDIT_BASE, groupId, function (held) {
-                const kept = held && held.group_id === groupId && held.fields && typeof held.fields === 'object' ? held.fields : {};
-                const fields = {};
-                for (const name of FIELDS) {
-                    fields[name] = base[name] ? reconcileCore.newerEditBase(kept[name], base[name])
-                        : (kept[name] === undefined ? null : kept[name]);
-                }
-                return { group_id: groupId, fields: fields };
-            });
+            await root.prksOfflineCacheEditBase(PERSON_GROUP_EDIT_BASE, groupId, { fields: fields });
         } catch (_e) { /* the next online Edit writes it again */ }
     }
 

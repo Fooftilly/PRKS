@@ -9,8 +9,9 @@ Only the runtime writes or deletes cached values. The page reaches it through
 semantic commands: a server answer with its read mark, a change after a
 mutation, an ACK reconcile. A raw write or deletion would skip the fences that
 order cache writes against reads, so the runtime publishes none, and no other
-module calls the store's writers. ``prksOfflineMergeEntity`` (the edit-base
-pins) is the one generic write the page still reaches.
+module calls the store's writers. The edit-base pins are written through
+``prksOfflineCacheEditBase`` and ``prksOfflineCacheOrderBase``, which apply the
+shared merge rule; the page has no generic merge write.
 """
 import re
 import unittest
@@ -22,7 +23,8 @@ OWNERS = {"offline-store.js", "offline-runtime.js"}
 RUNTIME = FRONTEND_JS / "offline-runtime.js"
 
 PAGE_SURFACE = "const production = createPrksOfflineRuntime("
-RAW_CACHE_WRITERS = frozenset({"cacheEntity", "cacheEntityIfCurrent", "invalidateEntity", "invalidateList"})
+RAW_CACHE_WRITERS = frozenset(
+    {"cacheEntity", "cacheEntityIfCurrent", "invalidateEntity", "invalidateList", "mergeEntity"})
 STORE_WRITE = re.compile(
     r"\.(?:putEntity|putList|updateEntity|deleteEntity|deleteList|deleteEntitiesByKind|clearAll)\s*\(")
 COMMENT = re.compile(r"(?:^|(?<=\s))/\*.*?\*/|^\s*//.*$", re.DOTALL | re.MULTILINE)
@@ -73,11 +75,19 @@ class OfflineStoreOwnerCheckTests(unittest.TestCase):
         )
         self.assertEqual(published_raw_writers(source), ["cacheEntityIfCurrent", "invalidateEntity"])
 
+    def test_a_published_generic_merge_is_found(self):
+        source = (
+            PAGE_SURFACE + "{});\n"
+            "function prksOfflineMergeEntity(k, i, m, s) { return production.mergeEntity(k, i, m, s); }\n"
+        )
+        self.assertEqual(published_raw_writers(source), ["mergeEntity"])
+
     def test_semantic_commands_pass(self):
         source = (
             PAGE_SURFACE + "{});\n"
             "function prksOfflineCacheServerEntity(k, i, v, m) { return production.cacheServerEntity(k, i, v, m); }\n"
             "function prksOfflineMarkEntityChanged(k, i) { return production.markEntityChanged(k, i); }\n"
+            "function prksOfflineCacheEditBase(k, i, r) { return production.cacheEditBase(k, i, r); }\n"
         )
         self.assertEqual(published_raw_writers(source), [])
 
