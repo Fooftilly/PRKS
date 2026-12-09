@@ -207,7 +207,8 @@ them to the viewer (`setPassageMarkers`) from `prksWatchPassageMarkers`,
 which reads the Work's list once, then again when a file changed, the
 connection returned, or the server answered a capture or a deletion of this
 Work, this file or a Passage in the list. A Work merge moves Passages, so a
-waiting deletion can still name the Work they came from. The read
+waiting deletion can still name the Work they came from. While the list is
+unread or a read is on its way, any capture or deletion answer reads it again. The read
 after an answer does not share an earlier request. A title answer moves no
 mark and reads nothing.
 

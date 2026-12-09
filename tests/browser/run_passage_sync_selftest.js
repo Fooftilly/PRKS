@@ -918,6 +918,40 @@ async function theMarksFollowTheDeletionOfAPassageThatAWorkMergeMoved() {
     }
 }
 
+async function aDeletionAnsweredDuringTheFirstReadReadsAFreshList() {
+    const beforeRead = globalThis.prksOfflineReadEntity;
+    const beforeSync = globalThis.prksSync;
+    const OTHER_WORK = "W-" + "3".repeat(32);
+    let first = null;
+    const reads = [];
+    let listener = null;
+    globalThis.prksOfflineReadEntity = (kind, id, path, options) => {
+        const fresh = !!(options && options.requestPolicy && options.requestPolicy.dedupe === false);
+        reads.push(fresh);
+        if (reads.length === 1) return new Promise(resolve => { first = resolve; });
+        return Promise.resolve({ value: [] });
+    };
+    globalThis.prksSync = { store: { listOperations: async () => [] }, subscribe: heard => { listener = heard; return () => {}; } };
+    const reader = { asset_id: ASSET, source_sha256: "ab", document_version: "doc-1" };
+    try {
+        const shown = [];
+        const stop = globalThis.prksWatchPassageMarkers(WORK, ASSET, marks => shown.push(marks.map(mark => mark.id)), () => reader);
+        await later();
+        listener({ relayed: { acknowledged: { code: "ACKNOWLEDGED" }, operation: "DELETE_PASSAGE",
+            op: { entity_type: "passage", operation: "DELETE_PASSAGE", entity_id: NEW, payload: {},
+                local_context: { work_id: OTHER_WORK } } } });
+        await later();
+        first({ value: [stored(NEW, { asset_id: ASSET })] });
+        await later();
+        assert.deepEqual(reads, [false, true], "a deletion answered while the list is unread reads a list newer than it");
+        assert.deepEqual(shown.at(-1), [], "the deleted Passage of the first answer is not shown");
+        stop();
+    } finally {
+        globalThis.prksOfflineReadEntity = beforeRead;
+        globalThis.prksSync = beforeSync;
+    }
+}
+
 async function theListKeepsTheServerOrder() {
     const store = newStore();
     const late = await store.createPassage(capture({ page_index_start: 5, page_index_end: 5,
@@ -1177,7 +1211,7 @@ async function aWorkThatGoesTakesItsCachedPassages() {
         aTitleBackToAShownWaitingTitleStaysAWrite,
         aTitleOfAWaitingCaptureFollowsIt, aTitleSavedOnAnOlderRevisionIsKeptForADecision,
         deletingACaptureThatWasNeverSentSendsNothing, aDeletionHidesThePassageUntilTheServerAnswers,
-        aWaitingDeletionAlsoHidesWhatNamedThePassage, aRefusalOfTheStoreIsNamedByACatalogKey, theMarksFollowAnAnswerOfThisTab, theMarksReadAFreshListOnlyForAnAnswerThatCanMoveThem, theMarksReadAgainWhenTheConnectionReturns, theMarksFollowTheDeletionOfAPassageThatAWorkMergeMoved, theListKeepsTheServerOrder, everyAnswerIsRecognized, aRefusedChangeSaysWhatAndWhy,
+        aWaitingDeletionAlsoHidesWhatNamedThePassage, aRefusalOfTheStoreIsNamedByACatalogKey, theMarksFollowAnAnswerOfThisTab, theMarksReadAFreshListOnlyForAnAnswerThatCanMoveThem, theMarksReadAgainWhenTheConnectionReturns, theMarksFollowTheDeletionOfAPassageThatAWorkMergeMoved, aDeletionAnsweredDuringTheFirstReadReadsAFreshList, theListKeepsTheServerOrder, everyAnswerIsRecognized, aRefusedChangeSaysWhatAndWhy,
         aRecordedCaptureJoinsAListReadBeforeIt, aRecordedCorrectionIsNamedOnThePassageItCorrects,
         aListReadAfterTheCaptureIsNotGuessed,
         anAcknowledgedTitleIsWrittenOnlyOverTheRevisionBeforeIt, aDeletedPassageLeavesTheList,

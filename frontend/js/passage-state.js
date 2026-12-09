@@ -209,6 +209,7 @@
         let run = 0;
         let owed = true;
         let fresh = false;
+        let reading = 0;
         let stopped = false;
         const queued = () => Promise.resolve()
             .then(() => root.prksSync.store.listOperations())
@@ -237,9 +238,11 @@
                     op.entity_id === workId && op.status !== 'acknowledged');
                 let read = [];
                 if (!unrecorded) {
+                    reading += 1;
                     read = await Promise.resolve()
                         .then(() => readWorkPassages(workId, newer ? { requestPolicy: { dedupe: false } } : undefined))
                         .then(result => (result && Array.isArray(result.value) ? result.value : null), () => null);
+                    reading -= 1;
                 }
                 if (stopped || mine !== run) return;
                 if (read !== null) {
@@ -259,7 +262,9 @@
             stops.push(root.prksSync.subscribe(function (event) {
                 /* An answer from this tab or another one: a queue read that raced it may never have seen the operation. */
                 const answer = event && (event.relayed || event);
-                const marked = ours(answer && answer.acknowledged ? answer.op : null);
+                const op = answer && answer.acknowledged ? answer.op : null;
+                // A list still on its way may hold a Passage that this answer names.
+                const marked = ours(op) || (movesMarks(op) && (held === null || reading > 0));
                 void refresh(marked, marked);
             }));
         }
