@@ -42,49 +42,63 @@ class EngineeringInvariantTests(unittest.TestCase):
 
     def test_owned_state_is_written_only_by_its_owner(self):
         """INV-OWNER-001: Library settings and a Work's updated_at have one writer each."""
+        settings = "backend/domain/settings/app_settings.py"
+        revisions = "backend/domain/works/revisions.py"
+        metadata = "backend/domain/works/metadata.py"
         cases = {
-            "settings delete": (
-                "X = \"DELETE FROM prks.library_settings WHERE key = 'citation_style'\"\n",
-                "backend/domain/settings/app_settings.py",
-            ),
-            "settings upsert": (
-                "X = 'INSERT INTO prks.library_settings (library_id, key) VALUES (1, 2)'\n",
-                "backend/domain/settings/app_settings.py",
-            ),
-            "work touch": (
-                "X = 'UPDATE prks.works SET updated_at = now() WHERE id = 1'\n",
-                "backend/domain/works/revisions.py",
-            ),
-            "work touch over lines": (
-                "X = '''\nUPDATE prks.works\nSET title = 1,\n    updated_at = now()\nWHERE id = 1'''\n",
-                "backend/domain/works/metadata.py",
-            ),
-            "work touch through an alias": (
-                "X = 'UPDATE prks.works AS w SET updated_at = now() WHERE w.id = 1'\n",
-                "backend/domain/works/revisions.py",
-            ),
-            "work touch in a grouped target": (
-                "X = \"UPDATE prks.works SET (title, updated_at) = ('New', now()) WHERE id = 1\"\n",
-                "backend/domain/works/metadata.py",
-            ),
-            "work touch built with +": (
-                "X = {c: 'UPDATE prks.works SET ' + c + ' = 1, updated_at = now() WHERE id = 1' for c in C}\n",
-                "backend/domain/works/metadata.py",
-            ),
+            "settings delete": ("DELETE FROM prks.library_settings WHERE key = 'citation_style'", settings),
+            "settings upsert": ("INSERT INTO prks.library_settings (library_id, key) VALUES (1, 2)", settings),
+            "settings update": ("UPDATE prks.library_settings SET value = 1", settings),
+            "settings quoted": ('DELETE FROM "prks"."library_settings" WHERE true', settings),
+            "settings ONLY": ("DELETE FROM ONLY prks.library_settings WHERE true", settings),
+            "settings comment": ("INSERT /* x */ INTO /* y */ prks.library_settings VALUES (1)", settings),
+            "settings lower case": ("delete from library_settings where true", settings),
+            "settings truncate list": ("TRUNCATE prks.tags, prks.library_settings", settings),
+            "settings merge": ("MERGE INTO prks.library_settings s USING t ON true WHEN MATCHED THEN DELETE", settings),
+            "work touch": ("UPDATE prks.works SET updated_at = now() WHERE id = 1", revisions),
+            "work touch over lines": ("\nUPDATE prks.works\nSET title = 1,\n    updated_at = now()\nWHERE id = 1", metadata),
+            "work touch through an alias": ("UPDATE prks.works AS w SET updated_at = now() WHERE w.id = 1", revisions),
+            "work touch in a grouped target": ("UPDATE prks.works SET (title, updated_at) = ('New', now()) WHERE id = 1", metadata),
+            "work touch ONLY": ("UPDATE ONLY prks.works SET updated_at = now() WHERE id = 1", revisions),
+            "work touch quoted column": ('UPDATE prks.works SET "updated_at" = now() WHERE id = 1', revisions),
+            "work touch quoted table": ('UPDATE "prks"."works" SET updated_at = now() WHERE id = 1', revisions),
+            "work touch comment": ("UPDATE prks.works SET /* comment */ updated_at = now() WHERE id = 1", revisions),
+            "work touch after a subquery": (
+                "UPDATE prks.works SET seen = (SELECT max(x) FROM t WHERE a = 1), updated_at = now()", revisions),
+            "work touch in an upsert": (
+                "INSERT INTO prks.works (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET updated_at = now()", revisions),
+            "work column composed": ("UPDATE prks.works SET {} = 1 WHERE id = 1", metadata),
         }
-        for label, (source, owner) in cases.items():
+        for label, (statement, owner) in cases.items():
             with self.subTest(case=label):
+                source = "X = %r\n" % statement
                 codes = [f.code for f in checker.check_source(source, "backend/domain/new_feature.py")]
                 self.assertEqual(codes, ["INV-OWNER-001"])
                 self.assertEqual(checker.check_source(source, owner), [])
+        composed = {
+            "f-string": 'X = f"UPDATE prks.works SET {column} = now()"\n',
+            "plus chain": "X = {c: 'UPDATE prks.works SET ' + c + ' = 1, updated_at = now() WHERE id = 1' for c in C}\n",
+            "psycopg": 'X = sql.SQL("UPDATE {} SET updated_at = now()").format(sql.Identifier("prks", "works"))\n',
+            "psycopg delete": 'X = sql.SQL("DELETE FROM {} WHERE true").format(target)\n',
+            "unreadable": "X = 'UPDATE prks.works SET updated_at + 1'\n",
+        }
+        for label, source in composed.items():
+            with self.subTest(case=label):
+                codes = {f.code for f in checker.check_source(source, "backend/domain/new_feature.py")}
+                self.assertEqual(codes, {"INV-OWNER-001"})
+        restore = 'X = sql.SQL("DELETE FROM {} WHERE library_id = {}").format(target, lib)\n'
+        self.assertEqual(checker.check_source(restore, "backend/domain/maintenance/restore.py"), [])
         allowed = (
             '"""UPDATE prks.works SET updated_at = now() in a docstring."""\n'
             "A = 'SELECT value FROM prks.library_settings'\n"
             "B = 'UPDATE prks.works SET last_opened_at = now() WHERE updated_at < now()'\n"
             "D = 'UPDATE prks.works SET last_opened_at = GREATEST(last_opened_at, updated_at) WHERE id = 1'\n"
-            "E = 'UPDATE prks.works SET ' + c + ' = 1 WHERE id = 1'\n"
             "F = 'UPDATE prks.works SET (title, abstract) = (updated_at::text, NULL) WHERE id = 1'\n"
             "C = 'UPDATE prks.assets SET updated_at = now()'\n"
+            "G = 'INSERT INTO prks.works (id, updated_at) VALUES (1, now())'\n"
+            "H = f'DELETE FROM derived.{table} WHERE true'\n"
+            "I = 'SELECT 1 FROM prks.library_settings FOR UPDATE'\n"
+            "J = 'Update the settings, then insert into the list'\n"
         )
         self.assertEqual(checker.check_source(allowed, "backend/domain/new_feature.py"), [])
 

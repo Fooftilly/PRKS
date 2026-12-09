@@ -419,17 +419,20 @@ LIBRARY_ISOLATION_SETTING_HOMES = frozenset({"backend/db/library_isolation.py"})
 
 # INV-OWNER-001: state with one mutation owner (``docs/postgresql-architecture.md``
 # §5.6). SQL that writes it appears in production Python only in its owners.
-# Each entry: (pattern, owners, message). SQL built with ``+`` is checked
-# whole, with each non-literal part read as a column name.
+# Each entry: (table, columns, owners, message). ``columns`` None means any
+# INSERT, UPDATE, DELETE, MERGE or TRUNCATE; a set means an UPDATE (or an
+# upsert's DO UPDATE) that assigns one of them. ``scripts/invariants/sql_writes.py``
+# reads the statements.
 OWNED_SQL_WRITES = (
     (
-        r"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+prks\.library_settings\b",
+        "prks.library_settings",
+        None,
         frozenset({"backend/domain/settings/app_settings.py"}),
         "Library settings belong to backend/domain/settings/app_settings.py",
     ),
     (
-        r"\bUPDATE\s+prks\.works(?:\s+(?:AS\s+)?(?!SET\b)\w+)?\s+SET\s+"
-        r"(?:(?:(?!\bWHERE\b).)*?,\s*)?(?:updated_at\s*=|\([^()]*\bupdated_at\b[^()]*\)\s*=)",
+        "prks.works",
+        frozenset({"updated_at"}),
         frozenset({
             "backend/domain/works/revisions.py",
             "backend/domain/works/metadata.py",
@@ -437,3 +440,10 @@ OWNED_SQL_WRITES = (
         "a Work's updated_at moves through backend.domain.works.revisions.touch_works",
     ),
 )
+# Modules that MAY write a table whose name Python composes. A Library
+# restore stages the archive in a private schema, then replaces every Library
+# row with its archived value, owned state included.
+COMPOSED_SQL_WRITERS = frozenset({
+    "backend/domain/maintenance/restore.py",
+    "backend/domain/maintenance/staging.py",
+})
