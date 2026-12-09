@@ -6,6 +6,9 @@ Commands::
     release.py gate --workflow WORKFLOW --sha SHA      # that gate passed on exactly SHA
     release.py notes --version VERSION                 # release notes from CHANGELOG.md, on stdout
     release.py oci                                     # digests of ./prks-image.oci.tar
+    release.py runnable --version V --source S --frontend DIR --output FILE
+                                                       # source archive + the image's built frontend
+    release.py check-runnable --version V --source S --frontend DIR --archive FILE
     release.py published --version V --manifest DIGEST # ./ holds exactly the published files
     release.py environment --name release              # publishing needs a reviewer
 
@@ -16,7 +19,9 @@ their results to ``GITHUB_OUTPUT`` when it is set.
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
+import io
 import json
 import os
 import re
@@ -32,6 +37,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from backend.web.static import missing_frontend_assets  # noqa: E402
 from scripts.ci.master_ci import WORKFLOWS, dispatched_runs, master_head, run_workflow  # noqa: E402
 from scripts.ci.scheduled_report import ApiError, Client, GitHubClient  # noqa: E402
 
@@ -152,9 +158,93 @@ def oci_digests(archive: Path) -> dict[str, str]:
     return {"manifest": digest, "config": config}
 
 
+def source_archive(version: str) -> str:
+    return f"prks-{version}-source.tar.gz"
+
+
+def runnable_archive(version: str) -> str:
+    return f"prks-{version}.tar.gz"
+
+
 def published_files(version: str) -> tuple[str, ...]:
     """The files of a GitHub Release that ``SHA256SUMS`` covers."""
-    return (f"prks-{version}-source.tar.gz", "image-digest.txt", "prks-runtime.spdx.json")
+    return (source_archive(version), runnable_archive(version), "image-digest.txt", "prks-runtime.spdx.json")
+
+
+def _frontend_files(frontend: Path) -> dict[str, Path]:
+    files = {}
+    for path in sorted(frontend.rglob("*")):
+        if path.is_symlink() or not (path.is_file() or path.is_dir()):
+            raise ReleaseError(f"{path} is not a plain file or directory")
+        files[path.relative_to(frontend).as_posix()] = path
+    if not files:
+        raise ReleaseError(f"{frontend} holds no frontend")
+    return files
+
+
+def _members(archive: Path) -> dict[str, tuple[tarfile.TarInfo, bytes | None]]:
+    members = {}
+    with tarfile.open(archive, "r:gz") as tar:
+        for info in tar:
+            if not (info.isfile() or info.isdir()):
+                raise ReleaseError(f"{archive.name}: {info.name} is not a plain file or directory")
+            handle = tar.extractfile(info) if info.isfile() else None
+            data = handle.read() if handle is not None else None
+            members[info.name.rstrip("/")] = (info, data)
+    return members
+
+
+def make_runnable(version: str, source: Path, frontend: Path, output: Path) -> str:
+    """Write the source archive with its ``frontend/`` replaced by ``frontend``, the built frontend of the image.
+
+    The same inputs give the same bytes: entries keep the source order, the
+    frontend follows in path order, and owners and times are fixed.
+    """
+    prefix = f"prks-{version}/frontend"
+    sources = _members(source)
+    if prefix not in sources:
+        raise ReleaseError(f"{source.name} has no {prefix}/")
+    mtime = sources[prefix][0].mtime
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        for name, (info, data) in sources.items():
+            if name == prefix or name.startswith(prefix + "/"):
+                continue
+            tar.addfile(info, io.BytesIO(data) if data is not None else None)
+        for rel, path in {"": frontend, **_frontend_files(frontend)}.items():
+            info = tarfile.TarInfo(f"{prefix}/{rel}".rstrip("/") + ("/" if path.is_dir() else ""))
+            info.mtime, info.uid, info.gid, info.uname, info.gname = mtime, 0, 0, "root", "root"
+            if path.is_dir():
+                info.type, info.mode = tarfile.DIRTYPE, 0o755
+                tar.addfile(info)
+            else:
+                data = path.read_bytes()
+                info.size, info.mode = len(data), 0o755 if path.stat().st_mode & 0o111 else 0o644
+                tar.addfile(info, io.BytesIO(data))
+    with output.open("wb") as handle, gzip.GzipFile(filename="", mode="wb", fileobj=handle, mtime=0) as packed:
+        packed.write(buffer.getvalue())
+    return f"{output.name}: {source.name} with the built frontend of the image"
+
+
+def check_runnable(version: str, source: Path, frontend: Path, archive: Path) -> str:
+    """``archive`` is the source archive with exactly the image's built frontend, and that frontend is complete."""
+    prefix = f"prks-{version}/frontend"
+    inside = lambda name: name == prefix or name.startswith(prefix + "/")  # noqa: E731
+    sources = {name: data for name, (_info, data) in _members(source).items() if not inside(name)}
+    members = _members(archive)
+    rest = {name: data for name, (_info, data) in members.items() if not inside(name)}
+    if rest != sources:
+        changed = sorted(set(rest) ^ set(sources) | {n for n in rest.keys() & sources.keys() if rest[n] != sources[n]})
+        raise ReleaseError(f"{archive.name} differs from {source.name} outside frontend/: {changed[:5]}")
+    built = {name[len(prefix) + 1:]: data for name, (_info, data) in members.items() if name.startswith(prefix + "/")}
+    image = {rel: (path.read_bytes() if path.is_file() else None) for rel, path in _frontend_files(frontend).items()}
+    if built != image:
+        changed = sorted(set(built) ^ set(image) | {n for n in built.keys() & image.keys() if built[n] != image[n]})
+        raise ReleaseError(f"{archive.name} frontend/ differs from the image's: {changed[:5]}")
+    missing = missing_frontend_assets(str(frontend))
+    if missing:
+        raise ReleaseError(f"the image's frontend lacks built files: {missing[:5]}")
+    return f"{archive.name} is {source.name} with the image's complete built frontend ({len(image)} entries)"
 
 
 def check_published(folder: Path, version: str, manifest: str) -> str:
@@ -248,6 +338,12 @@ def main(argv: list[str] | None = None) -> int:
     published.add_argument("--manifest", required=True)
     environment = commands.add_parser("environment")
     environment.add_argument("--name", required=True)
+    for command in ("runnable", "check-runnable"):
+        runnable = commands.add_parser(command)
+        runnable.add_argument("--version", required=True)
+        runnable.add_argument("--source", type=Path, required=True)
+        runnable.add_argument("--frontend", type=Path, required=True)
+        runnable.add_argument("--output" if command == "runnable" else "--archive", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == "candidate":
@@ -260,6 +356,10 @@ def main(argv: list[str] | None = None) -> int:
             _output(oci_digests(Path(IMAGE_ARCHIVE)))
         elif args.command == "published":
             print(check_published(Path.cwd(), args.version, args.manifest))
+        elif args.command == "runnable":
+            print(make_runnable(args.version, args.source, args.frontend, args.output))
+        elif args.command == "check-runnable":
+            print(check_runnable(args.version, args.source, args.frontend, args.archive))
         else:
             print(check_environment(_client(), args.name))
     except ReleaseError as error:

@@ -63,6 +63,9 @@ jobs:
           python-version: "3.14"
           cache: pip
 
+      - name: Build the frontend
+        uses: ./.github/actions/frontend-build
+
       - name: Cache Playwright Chromium
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -106,6 +109,12 @@ jobs:
           if [[ -f "$RUNNER_TEMP/perf/summary.md" ]]; then cat "$RUNNER_TEMP/perf/summary.md" >> "$GITHUB_STEP_SUMMARY"; fi
           exit "$status"
 
+      - name: Set up Node.js for the baseline frontend build
+        if: ${{ inputs.baseline_ref != '' }}
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+
       - name: Compare two commits on this runner
         id: advisory-2
         if: ${{ inputs.baseline_ref != '' }}
@@ -124,6 +133,8 @@ jobs:
             baseline="$(git rev-parse --verify --end-of-options "refs/remotes/origin/${BASELINE_REF}^{commit}")"
           fi
           git worktree add --detach "$RUNNER_TEMP/baseline" "$baseline"
+          # The baseline commit's own build procedure makes its frontend.
+          (cd "$RUNNER_TEMP/baseline" && python scripts/build_frontend.py)
           args=(ab --baseline-tree "$RUNNER_TEMP/baseline" --candidate-tree "$PWD" \
             --tier "$AB_TIER" --rounds "$AB_ROUNDS" --output "$RUNNER_TEMP/perf")
           if [[ "$BROWSER" == "true" ]]; then args+=(--browser); fi

@@ -22,8 +22,7 @@ class FrontendCISelectionTests(unittest.TestCase):
         for changed in (
             "frontend/js/components/folders.js",
             "frontend/js/app.js",
-            "frontend/sw.js",
-            "frontend/vue/BUILD-MANIFEST.json",
+            "frontend/sw.source.js",
             "frontend-app/src/features/works/WorkDetails.vue",
             "frontend-app/package-lock.json",
             "frontend-app/vite.config.ts",

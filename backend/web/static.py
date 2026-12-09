@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import datetime
 import email.utils
+import json
 import mimetypes
 import os
 import posixpath
@@ -61,6 +62,24 @@ def static_content_type(path: str) -> str:
         return known
     guess, _ = mimetypes.guess_type(path)
     return guess or "application/octet-stream"
+
+
+#: Written by the frontend build. It lists every built asset the frontend serves.
+FRONTEND_MANIFEST = "vendor/DEPENDENCY-MANIFEST.json"
+
+
+def missing_frontend_assets(frontend_dir: str) -> list[str]:
+    """The built frontend files absent from ``frontend_dir`` (empty when complete)."""
+    manifest_path = os.path.join(frontend_dir, FRONTEND_MANIFEST)
+    try:
+        with open(manifest_path, encoding="utf-8") as fh:
+            manifest = json.load(fh)
+    except (OSError, ValueError):
+        return [FRONTEND_MANIFEST]
+    wanted = ["sw.js"]
+    for dependency in manifest.get("dependencies") or []:
+        wanted += [entry["path"].lstrip("/") for entry in dependency.get("runtime_files") or []]
+    return [rel for rel in wanted if not os.path.isfile(os.path.join(frontend_dir, rel))]
 
 
 def cache_headers(path: str, *, setup: bool) -> list[tuple[str, str]]:

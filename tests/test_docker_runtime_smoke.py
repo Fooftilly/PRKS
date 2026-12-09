@@ -269,6 +269,9 @@ class DockerRuntimeSmokeTests(unittest.TestCase):
             '--asset bundle "$mime" "$expected_sha" < "$asset"',
             '--asset worker "$mime" "$expected_sha" < "$asset"',
             "trap cleanup EXIT",
+            "test -s /app/frontend/vue/THIRD_PARTY_LICENSES.md",
+            "test -s /app/frontend/vendor/prks-pdf-viewer/THIRD_PARTY.md",
+            "for dir in /app/frontend/vendor/*/; do",
         ):
             with self.subTest(required=required):
                 self.assertIn(required, source)

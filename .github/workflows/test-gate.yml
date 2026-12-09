@@ -169,6 +169,10 @@ jobs:
         with:
           node-version: "24"
 
+      - name: Build the frontend
+        if: steps.docs-scope.outputs.docs_only != 'true'
+        uses: ./.github/actions/frontend-build
+
       - name: Install pinned runtime dependencies
         if: steps.docs-scope.outputs.docs_only != 'true'
         # Keep versions in sync with requirements.txt, plus openapi-core from

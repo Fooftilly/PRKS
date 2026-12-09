@@ -13,9 +13,9 @@ COPY frontend-app ./frontend-app
 COPY tools ./tools
 COPY backend/runtime/__init__.py backend/runtime/dependency_check.py ./backend/runtime/
 COPY scripts/dependency_gate.py scripts/build_frontend.py scripts/classic_script_bundle.py scripts/build_classic_distribution.py ./scripts/
-# Every committed frontend output is rebuilt from its lockfile here and must
-# match Git byte for byte.
-RUN python scripts/build_frontend.py
+# The build context holds no frontend build outputs (.dockerignore); this
+# builds all of them from the lockfiles and validates the result.
+RUN python scripts/build_frontend.py --clean
 ARG PRKS_CLASSIC_BUNDLES=1
 RUN mkdir -p dist \
     && if [ "$PRKS_CLASSIC_BUNDLES" = "1" ]; then \

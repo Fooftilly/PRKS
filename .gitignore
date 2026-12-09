@@ -27,12 +27,36 @@ tools/frontend-vendor/node_modules/
 scripts/formal/difftest/node_modules/
 frontend-app/node_modules
 frontend-app/storybook-static/
-frontend-app/.workspace-model-build/
-frontend-app/.work-route-build/
-frontend-app/.search-codec-build/
-frontend-app/.route-model-build/
+frontend-app/.*-build/
 frontend-app/debug-storybook.log
-frontend/vendor/prks-pdf-viewer/esbuild-meta.json
+
+# --- Frontend build outputs (python scripts/build_frontend.py) ---
+# Keep in step with ISLANDS and FINAL_OUTPUTS in scripts/build_frontend.py;
+# tests/test_build_frontend.py checks both ways.
+/.frontend-build.json
+/frontend/sw.js
+/frontend/vue/
+/frontend/vendor/DEPENDENCY-MANIFEST.json
+/frontend/vendor/citeproc/
+/frontend/vendor/codemirror/
+/frontend/vendor/cytoscape/
+/frontend/vendor/dompurify/
+/frontend/vendor/easymde/
+/frontend/vendor/idb/
+/frontend/vendor/lucide/
+/frontend/vendor/prks-pdf-viewer/
+/frontend/vendor/swagger-ui/
+/frontend/js/editor-recovery.js
+/frontend/js/i18n-english.js
+/frontend/js/i18n.js
+/frontend/js/note-save.js
+/frontend/js/owner-resource.js
+/frontend/js/route-model.js
+/frontend/js/search-query-codec.js
+/frontend/js/sync-reconcile.js
+/frontend/js/tab-leave.js
+/frontend/js/work-route-projection.js
+/frontend/js/workspace-model.js
 
 # --- Python packaging / build outputs ---
 build/

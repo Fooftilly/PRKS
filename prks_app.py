@@ -504,6 +504,22 @@ def start_jobs(auth, environ=None):
     raise SystemExit(2)
 
 
+def refuse_unbuilt_frontend():
+    """Stop ``serve`` when the frontend build is missing, as in a fresh source checkout."""
+    from backend.web.app import FRONTEND_DIR
+    from backend.web.static import missing_frontend_assets
+
+    missing = missing_frontend_assets(FRONTEND_DIR)
+    if missing:
+        print(
+            f"PRKS cannot serve its frontend: {len(missing)} built file(s) are missing, "
+            f"first frontend/{missing[0]}. Build the frontend once with "
+            "'python scripts/build_frontend.py' (needs Node 24), or run a release distribution.",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
+
+
 def run_role(role, argv):
     """``migrate``, ``worker`` or ``admin``: the PostgreSQL roles beside ``serve`` (§12.2)."""
     # Every role fails before any import of the PostgreSQL packages when the
@@ -952,6 +968,7 @@ if __name__ == "__main__":
         from backend.runtime.dependency_check import ensure_runtime_or_exit
 
         ensure_runtime_or_exit()
+        refuse_unbuilt_frontend()
 
     with startup_phase("startup_config"):
         try:

@@ -150,7 +150,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build the image and the source archive
+      - name: Build the image, the source archive and the runnable archive
         env:
           SHA: ${{ needs.candidate.outputs.sha }}
           VERSION: ${{ needs.candidate.outputs.version }}
@@ -167,6 +167,13 @@ jobs:
             --label "org.opencontainers.image.licenses=AGPL-3.0-only" .
           docker save --output "$out/prks-image.oci.tar" "$IMAGE:$VERSION"
           git archive --format=tar.gz --prefix="prks-$VERSION/" --output "$out/prks-$VERSION-source.tar.gz" "$SHA"
+          # The runnable archive carries the image's own built frontend, so it needs no Node.
+          cid="$(docker create "$IMAGE:$VERSION")"
+          docker cp "$cid:/app/frontend" "$RUNNER_TEMP/image-frontend"
+          docker rm "$cid"
+          python3 scripts/release/release.py runnable --version "$VERSION" \
+            --source "$out/prks-$VERSION-source.tar.gz" --frontend "$RUNNER_TEMP/image-frontend" \
+            --output "$out/prks-$VERSION.tar.gz"
           if ! python3 scripts/release/release.py notes --version "$VERSION" > "$out/release-notes.md"; then
             [[ "$REHEARSAL" == "true" ]] || exit 1
             echo "Rehearsal: CHANGELOG.md has no section for $VERSION." > "$out/release-notes.md"
@@ -238,6 +245,18 @@ jobs:
           # Node and npm are build-time tools only.
           docker run --rm --entrypoint sh "$IMAGE:$VERSION" -c '! command -v node && ! command -v npm'
           docker tag "$IMAGE:$VERSION" prks:latest
+
+      - name: Check the runnable archive against the tested image
+        env:
+          VERSION: ${{ needs.candidate.outputs.version }}
+        run: |
+          set -euo pipefail
+          cid="$(docker create "$IMAGE:$VERSION")"
+          docker cp "$cid:/app/frontend" "$RUNNER_TEMP/image-frontend"
+          docker rm "$cid"
+          python3 scripts/release/release.py check-runnable --version "$VERSION" \
+            --source "$RUNNER_TEMP/release/prks-$VERSION-source.tar.gz" --frontend "$RUNNER_TEMP/image-frontend" \
+            --archive "$RUNNER_TEMP/release/prks-$VERSION.tar.gz"
 
       - name: Start, set up, back up and restore
         env:
@@ -414,6 +433,7 @@ jobs:
         with:
           subject-path: |
             ${{ runner.temp }}/release/prks-*-source.tar.gz
+            ${{ runner.temp }}/release/prks-${{ needs.candidate.outputs.version }}.tar.gz
             ${{ runner.temp }}/sbom/prks-runtime.spdx.json
 
       - name: Write the checksums of the published files
@@ -425,11 +445,12 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/published"
           mkdir "$out"
-          cp "$RUNNER_TEMP/release/prks-$VERSION-source.tar.gz" "$RUNNER_TEMP/release/image-digest.txt" \
+          cp "$RUNNER_TEMP/release/prks-$VERSION-source.tar.gz" "$RUNNER_TEMP/release/prks-$VERSION.tar.gz" \
+            "$RUNNER_TEMP/release/image-digest.txt" \
             "$RUNNER_TEMP/sbom/prks-runtime.spdx.json" "$out/"
           cd "$out"
           [[ "$(cat image-digest.txt)" == "$MANIFEST" ]] || { echo "::error::image-digest.txt is not $MANIFEST."; exit 1; }
-          sha256sum -- "prks-$VERSION-source.tar.gz" image-digest.txt prks-runtime.spdx.json > SHA256SUMS
+          sha256sum -- "prks-$VERSION-source.tar.gz" "prks-$VERSION.tar.gz" image-digest.txt prks-runtime.spdx.json > SHA256SUMS
           cat SHA256SUMS
           echo "sums=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
@@ -439,13 +460,14 @@ jobs:
           SHA: ${{ needs.candidate.outputs.sha }}
           TAG: ${{ needs.candidate.outputs.tag }}
           PRERELEASE: ${{ needs.candidate.outputs.prerelease }}
+          VERSION: ${{ needs.candidate.outputs.version }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/published"
           flags=(--draft --target "$SHA" --title "PRKS $TAG" --notes-file "$RUNNER_TEMP/release/release-notes.md")
           [[ "$PRERELEASE" == "true" ]] && flags+=(--prerelease)
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" "${flags[@]}" \
-            prks-*-source.tar.gz image-digest.txt prks-runtime.spdx.json SHA256SUMS
+            "prks-$VERSION-source.tar.gz" "prks-$VERSION.tar.gz" image-digest.txt prks-runtime.spdx.json SHA256SUMS
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
 
   verify:
@@ -493,5 +515,6 @@ jobs:
           sha256sum --check --strict SHA256SUMS
           python3 "$GITHUB_WORKSPACE/scripts/release/release.py" published --version "$VERSION" --manifest "$MANIFEST"
           gh attestation verify prks-runtime.spdx.json --repo "$GITHUB_REPOSITORY"
-          gh attestation verify prks-*-source.tar.gz --repo "$GITHUB_REPOSITORY"
+          gh attestation verify "prks-$VERSION-source.tar.gz" --repo "$GITHUB_REPOSITORY"
+          gh attestation verify "prks-$VERSION.tar.gz" --repo "$GITHUB_REPOSITORY"
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" == "$SHA" ]]

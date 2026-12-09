@@ -17,7 +17,8 @@ VUE_HEAVY_STEPS = (
     "Vue/TypeScript ESLint",
     "Typecheck",
     "Vitest",
-    "Production build matches committed assets",
+    "Set up Python for the frontend build",
+    "Production build from the lockfiles",
     "Storybook build when frontend tooling changes",
 )
 # Non-blocking upload after Vitest; its guard spans several lines.

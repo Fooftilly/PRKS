@@ -160,9 +160,34 @@ jobs:
             ! command -v node >/dev/null 2>&1
           '
 
+  frontend-build:
+    name: Frontend build
+    # The browser jobs below restore this build by its input digest and
+    # check it. A job that finds no valid build builds it itself, so a
+    # failure here fails those jobs instead of skipping them.
+    needs: review-gate
+    if: ${{ !cancelled() && needs.review-gate.outputs.defer != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Build the frontend
+        uses: ./.github/actions/frontend-build
+
   worker-upgrade-rollback:
     name: Classic bundle SW upgrade and rollback (real Chromium)
-    needs: review-gate
+    needs: [review-gate, frontend-build]
     if: ${{ !cancelled() && needs.review-gate.outputs.defer != 'true' }}
     runs-on: ubuntu-latest
     # Every E2E server runs PRKS_AUTH=loopback-owner on its own disposable
@@ -194,6 +219,9 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
+
+      - name: Restore the frontend build
+        uses: ./.github/actions/frontend-build
 
       - name: Cache Playwright Chromium
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -295,7 +323,7 @@ jobs:
     # Only a full plan runs these shards (a smoke plan has no matrix, so the
     # job is skipped before it is expanded). Manual compare runs BOTH the
     # shards and the smoke job against one SHA.
-    needs: packaged-plan
+    needs: [packaged-plan, frontend-build]
     # Explicit status check: implicit success() also requires the skipped
     # review gate, which would skip these shards whenever the gate is off.
     if: ${{ !cancelled() && needs.packaged-plan.result == 'success' && needs.packaged-plan.outputs.mode == 'full' }}
@@ -337,6 +365,9 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
+
+      - name: Restore the frontend build
+        uses: ./.github/actions/frontend-build
 
       - name: Cache Playwright Chromium
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -412,7 +443,7 @@ jobs:
     # Manual smoke runs it alone (no plan); manual compare runs it beside the
     # full eight shards in this SAME workflow run. The nightly master CI
     # dispatches full, so every test still runs packaged once per night.
-    needs: packaged-plan
+    needs: [packaged-plan, frontend-build]
     if: >-
       !cancelled() &&
       ((github.event_name == 'pull_request' && needs.packaged-plan.outputs.mode == 'smoke') ||
@@ -453,6 +484,9 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
+
+      - name: Restore the frontend build
+        uses: ./.github/actions/frontend-build
 
       - name: Cache Playwright Chromium
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

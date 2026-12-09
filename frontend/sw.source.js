@@ -16,21 +16,10 @@
 (function (root) {
     'use strict';
 
-    // DEPENDENCY_REVISION is derived from frontend/vendor/DEPENDENCY-MANIFEST.json
-    // (sha256 prefix). scripts/dependency_gate.py --write-manifest keeps it in sync;
-    // --repo fails if it drifts. Changing manifest bytes (vendor files, the
-    // committed Vue bundle, frontend/js/workspace-model.js,
-    // frontend/js/work-route-projection.js,
-    // frontend/js/search-query-codec.js,
-    // frontend/js/tab-leave.js,
-    // frontend/js/owner-resource.js,
-    // frontend/js/editor-recovery.js,
-    // frontend/js/route-model.js,
-    // frontend/js/sync-reconcile.js,
-    // frontend/js/note-save.js, or
-    // frontend/js/i18n.js) retires old
-    // shell/static caches.
-    const DEPENDENCY_REVISION = '8d6afe084bf7';
+    // The build (scripts/build_frontend.py) writes frontend/sw.js with the
+    // revision of the built DEPENDENCY-MANIFEST.json: changed assets give a
+    // new worker, which retires the old shell/static caches.
+    const DEPENDENCY_REVISION = '__PRKS_DEPENDENCY_REVISION__';
     const SHELL_CACHE = 'prks-shell-' + DEPENDENCY_REVISION;
     const STATIC_CACHE = 'prks-static-' + DEPENDENCY_REVISION;
     // Managed PDFs are cached per signed-in scope and Library epoch,

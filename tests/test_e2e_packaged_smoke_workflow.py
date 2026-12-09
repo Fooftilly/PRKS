@@ -55,7 +55,7 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
         self.assertIn(
             'if mode not in ("full", "smoke") or (mode == "full") != bool(include):', plan
         )
-        self.assertIn("needs: packaged-plan", full)
+        self.assertIn("needs: [packaged-plan, frontend-build]", full)
         # A smoke plan has no matrix: the shard job must be skipped, never expanded.
         self.assertRegex(full, r"(?m)^    if: \$\{\{ !cancelled\(\) && needs\.packaged-plan\.result == 'success' "
             r"&& needs\.packaged-plan\.outputs\.mode == 'full' \}\}$")
@@ -68,7 +68,7 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
         )
         self.assertNotIn("--packaged-routine", workflow)
         smoke = job_source(workflow, "packaged-smoke")
-        self.assertIn("needs: packaged-plan", smoke)
+        self.assertIn("needs: [packaged-plan, frontend-build]", smoke)
         self.assertIn(
             "(github.event_name == 'pull_request' && needs.packaged-plan.outputs.mode == 'smoke')",
             smoke,
@@ -121,7 +121,7 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
             workflow,
         )
         self.assertEqual(job_condition(job_source(workflow, "packaged-plan")), PLAN_CONDITION)
-        self.assertIn("needs: packaged-plan", full)
+        self.assertIn("needs: [packaged-plan, frontend-build]", full)
         # Conditions must be attached to their actual job, not merely
         # present somewhere in the workflow. Both independent guard jobs
         # run for PRs, full, smoke and paired runs; only a review deferral
