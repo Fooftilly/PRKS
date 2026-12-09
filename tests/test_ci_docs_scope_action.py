@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import glob
 import os
 import shutil
 import subprocess
@@ -15,6 +14,10 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 ACTION = ROOT / ".github/actions/docs-scope"
 USES = "./.github/actions/docs-scope"
+
+
+def _workflow_paths(directory: Path) -> list[Path]:
+    return sorted([*directory.glob("*.yml"), *directory.glob("*.yaml")])
 
 
 def _git(root: Path, *args: str) -> str:
@@ -89,24 +92,24 @@ class DocsScopeActionTests(unittest.TestCase):
 
     def test_every_workflow_classifies_through_the_action(self) -> None:
         users = []
-        for path in sorted(glob.glob(str(ROOT / ".github/workflows/*.yml"))):
-            text = Path(path).read_text(encoding="utf-8")
+        for path in _workflow_paths(ROOT / ".github/workflows"):
+            text = path.read_text(encoding="utf-8")
             self.assertNotIn("scripts/ci/docs_only.py", text, path)
             for job_id, job in (yaml.safe_load(text).get("jobs") or {}).items():
                 for step in job.get("steps", []):
                     if step.get("uses") == USES:
-                        users.append((Path(path).name, job_id, step.get("with")))
+                        users.append((path.name, job_id, step.get("with")))
                         # The plan also records the unit job's own scope for Review-aware CI.
-                        second = (Path(path).name, job_id, step.get("with")) == (
+                        second = (path.name, job_id, step.get("with")) == (
                             "test-gate.yml", "docs-only-plan", None
                         )
                         self.assertEqual(step["id"], "unit-scope" if second else "docs-scope")
         self.assertEqual(len(users), 10)
         self.assertEqual([u for u in users if u[2]], [("test-gate.yml", "docs-only-plan", {"scope": "postgres"})])
 
-    def test_write_scoped_jobs_never_run_checkout_local_actions(self) -> None:
-        for path in sorted(glob.glob(str(ROOT / ".github/workflows/*.yml"))):
-            workflow = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    def _assert_no_write_scoped_local_actions(self, directory: Path) -> None:
+        for path in _workflow_paths(directory):
+            workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
             inherited_permissions = workflow.get("permissions", {})
             for job_id, job in (workflow.get("jobs") or {}).items():
                 permissions = job.get("permissions", inherited_permissions)
@@ -121,8 +124,31 @@ class DocsScopeActionTests(unittest.TestCase):
                     if has_write and checked_out:
                         self.assertFalse(
                             uses.startswith("./"),
-                            f"{Path(path).name}:{job_id} runs checkout-local code with write permissions",
+                            f"{path.name}:{job_id} runs checkout-local code with write permissions",
                         )
+
+    def test_write_scoped_jobs_never_run_checkout_local_actions(self) -> None:
+        self._assert_no_write_scoped_local_actions(ROOT / ".github/workflows")
+
+    def test_write_permission_guard_checks_both_workflow_extensions(self) -> None:
+        for suffix in (".yml", ".yaml"):
+            with self.subTest(suffix=suffix):
+                directory = Path(tempfile.mkdtemp(dir=self.tmp))
+                workflow = directory / f"example{suffix}"
+                source = (
+                    "permissions: {security-events: write}\n"
+                    "jobs:\n"
+                    "  audit:\n"
+                    "    steps:\n"
+                    "      - uses: actions/checkout@pinned\n"
+                    "      - uses: ./.github/actions/docs-scope\n"
+                )
+                workflow.write_text(source, encoding="utf-8")
+                with self.assertRaisesRegex(AssertionError, "runs checkout-local code"):
+                    self._assert_no_write_scoped_local_actions(directory)
+                workflow.write_text(source.replace("security-events: write", "contents: read"),
+                                    encoding="utf-8")
+                self._assert_no_write_scoped_local_actions(directory)
 
 
 if __name__ == "__main__":

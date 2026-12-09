@@ -33,8 +33,7 @@ class AdvisoryCIContractTests(unittest.TestCase):
         self.unit_classifier = _classifier_run(_load("test-gate.yml"), "unit-api-contract")
         self.assertEqual(self.unit_classifier["uses"], "./.github/actions/docs-scope")
 
-    def test_zizmor_audit_runs_without_checkout_local_code(self) -> None:
-        workflow = _load("zizmor.yml")
+    def _assert_zizmor_contract(self, workflow: dict) -> None:
         job = workflow["jobs"]["zizmor"]
         steps = job["steps"]
         self.assertEqual(
@@ -42,6 +41,7 @@ class AdvisoryCIContractTests(unittest.TestCase):
             ["Checkout repository", "Audit GitHub Actions workflows"],
         )
         self.assertEqual(job["permissions"]["security-events"], "write")
+        self.assertNotIn("if", job)
         self.assertTrue(all("if" not in step for step in steps))
         self.assertTrue(all("run" not in step for step in steps))
         self.assertTrue(all(not step["uses"].startswith("./") for step in steps))
@@ -49,6 +49,15 @@ class AdvisoryCIContractTests(unittest.TestCase):
             steps[1]["uses"],
             r"^zizmorcore/zizmor-action@[0-9a-f]{40}$",
         )
+
+    def test_zizmor_audit_runs_without_checkout_local_code(self) -> None:
+        self._assert_zizmor_contract(_load("zizmor.yml"))
+
+    def test_zizmor_job_condition_is_rejected(self) -> None:
+        workflow = _load("zizmor.yml")
+        workflow["jobs"]["zizmor"]["if"] = "github.event_name == 'schedule'"
+        with self.assertRaises(AssertionError):
+            self._assert_zizmor_contract(workflow)
 
     def test_shadow_job_needs_a_successful_docs_only_decision_to_skip(self) -> None:
         workflow = _load("e2e-selection-shadow.yml")
