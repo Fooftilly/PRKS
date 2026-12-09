@@ -129,7 +129,10 @@ researcher moves them. **Move links** on the earlier Passage's row in the
 Work panel lists every link to it in a Research Project. The researcher
 chooses the links, and the correction when there are more than one, and
 confirms. Each choice names the Project, the question and the role. PRKS
-queues one `MOVE_PROJECT_LINK` for each chosen link and moves nothing else.
+queues one `MOVE_PROJECT_LINK` for each chosen link, in one write, and moves
+nothing else. When the store refuses one move, no link moves and the panel
+says why. The list waits for this device's queue: an unread queue lists no
+links.
 A capture that waits lists the links this device queued for it. The role, the question and the reading (`note`) of a link stay.
 The server moves a link only to a Passage that corrects the link's Passage.
 

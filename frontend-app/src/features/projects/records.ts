@@ -56,13 +56,10 @@ export interface ProjectStore {
     link: Record<string, unknown>,
     context: Record<string, unknown>,
   ): Promise<ProjectOperation>
-  /** The server moves a link only to a Passage that corrects the link's Passage. */
-  moveProjectLink(
-    projectId: string,
-    linkId: string,
-    passageId: string,
-    context: Record<string, unknown>,
-  ): Promise<ProjectOperation>
+  /** The server moves a link only to a Passage that corrects the link's Passage. All are queued, or none. */
+  moveProjectLinks(
+    moves: readonly { project_id: string; link_id: string; passage_id: string; context: Record<string, unknown> }[],
+  ): Promise<ProjectOperation[]>
   /** A capture and a Project-level link to it: both are queued, or neither. */
   createPassageWithProjectLink(
     capture: object,
@@ -547,7 +544,8 @@ export async function passageLinks(passageId: string, unsent = false): Promise<P
     if (!unsent || !(error instanceof ProjectUnavailable)) throw error
     rows = []
   }
-  await refreshProjectOperations()
+  // An unread queue would offer links already moved or deleted, or none at all.
+  if (!(await readQueueNow())) throw new ProjectUnavailable()
   return effectiveProjectReferences(rows, 'passage', passageId, operations.value)
 }
 
@@ -561,15 +559,16 @@ export async function moveLinksToCorrection(
   passageId: string,
   context: Record<string, unknown>,
 ): Promise<void> {
-  await projectWrite(async (store) => {
-    for (const link of links) {
-      const reference = {
+  await projectWrite((store) => store.moveProjectLinks(links.map((link) => ({
+    project_id: link.project_id, link_id: link.link_id, passage_id: passageId,
+    context: {
+      ...context,
+      reference: {
         role: link.role, question_id: link.question_id, question_statement: link.question_statement,
         question_kind: link.question_kind, project_title: link.project_title, project_state: link.project_state,
-      }
-      await store.moveProjectLink(link.project_id, link.link_id, passageId, { ...context, reference })
-    }
-  })
+      },
+    },
+  }))))
 }
 
 const REMOVALS = new Set(['DELETE_PROJECT', 'DELETE_PROJECT_QUESTION', 'DELETE_PROJECT_LINK'])
@@ -609,7 +608,10 @@ export async function countLinkingProjects(targetType: LinkTargetType, targetId:
   const after = waitingIds(pending)
   if (turn !== referenceTurn || [...before].some((id) => !after.has(id))) return null
   const queryClient = prksQueryClient()
-  const waiting = pending.filter(isWaiting)
+  // The server holds a link here until its move away is answered, and a refused move leaves it here.
+  const counting = pending.filter((op) => !(op.operation === 'MOVE_PROJECT_LINK' && isWaiting(op) &&
+    (targetType !== 'passage' || (op.payload as { passage_id?: unknown } | null)?.passage_id !== targetId)))
+  const waiting = counting.filter(isWaiting)
   const removed = new Set(waiting.filter((op) => REMOVALS.has(op.operation)).map((op) => op.entity_id))
   const deletingQuestions = new Set(waiting.filter((op) => op.operation === 'DELETE_PROJECT_QUESTION')
     .map((op) => (op.payload as { project_id?: unknown } | null)?.project_id))
@@ -624,16 +626,9 @@ export async function countLinkingProjects(targetType: LinkTargetType, targetId:
     if (questionId == null || !deletingQuestions.has(projectId) || heldDetail(projectId)) counted.add(projectId)
     else unsure.add(projectId)
   }
-  for (const row of effectiveProjectReferences(rows ?? [], targetType, targetId, pending, queryClient)) {
+  for (const row of effectiveProjectReferences(rows ?? [], targetType, targetId, counting, queryClient)) {
     note(row.project_id, row.question_id)
   }
-  // Where each link goes after its last waiting move.
-  const destination = new Map<string, unknown>()
-  for (const op of waiting) {
-    if (op.operation === 'MOVE_PROJECT_LINK') destination.set(op.entity_id, (op.payload as { passage_id?: unknown } | null)?.passage_id)
-  }
-  const endsHere = (linkId: unknown) =>
-    typeof linkId !== 'string' || !destination.has(linkId) || (targetType === 'passage' && destination.get(linkId) === targetId)
   // A waiting link to a Project this device has not read is not a reference yet, but it goes too.
   for (const op of waiting) {
     const payload = op.payload as {
@@ -645,9 +640,7 @@ export async function countLinkingProjects(targetType: LinkTargetType, targetId:
     let questionId = payload.question_id
     if (op.operation === 'CREATE_PROJECT_LINK') {
       if (payload.target?.type !== targetType || payload.target.id !== targetId) continue
-      if (!endsHere(op.entity_id) || !endsHere(kept)) continue
     } else if (op.operation === 'MOVE_PROJECT_LINK') {
-      if (targetType !== 'passage' || payload.passage_id !== targetId || !endsHere(op.entity_id)) continue
       questionId = (op.local_context?.reference as { question_id?: unknown } | undefined)?.question_id
     } else continue
     // A held detail is counted from its effective references.

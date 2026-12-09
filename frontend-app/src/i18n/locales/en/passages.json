@@ -61,7 +61,8 @@
     "moving": "Moving…",
     "none": "No Research Project links to this Passage.",
     "unread": "PRKS could not read the Research Project links of this Passage.",
-    "failed": "PRKS could not move the links.",
+    "failed": "PRKS could not move the links. None of them moved.",
+    "refused": "None of the chosen links moved. {{reason}}",
     "done_one": "{{count}} Research Project link moves to the correction.",
     "done_other": "{{count}} Research Project links move to the correction."
   },

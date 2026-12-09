@@ -347,7 +347,7 @@ function createDevice(server, seed) {
                 ['SET_PROJECT_QUESTION_FIELDS', 'prksProjectSyncHandler'],
                 ['MOVE_PROJECT_QUESTION', 'prksProjectSyncHandler'], ['DELETE_PROJECT_QUESTION', 'prksProjectSyncHandler'],
                 ['CREATE_PROJECT_LINK', 'prksProjectCreateSyncHandler'], ['SET_PROJECT_LINK_FIELDS', 'prksProjectSyncHandler'],
-                ['DELETE_PROJECT_LINK', 'prksProjectSyncHandler'], ['MOVE_PROJECT_LINK', 'prksProjectSyncHandler'],
+                ['DELETE_PROJECT_LINK', 'prksProjectSyncHandler'], ['MOVE_PROJECT_LINK', 'prksProjectMoveSyncHandler'],
             ].map(([operation, name]) => [operation, globalThis[name]])),
         });
         globalThis.prksSync = runtime;
@@ -1236,6 +1236,74 @@ async function aMoveOfALinkBeingDeletedIsRefusedAndNotListed() {
         [removal('DELETE_PROJECT', id, 1), move(plain.entity_id, null, 2)], null), []);
 }
 
+async function aRefusedMoveFailsTheEditThatWaitsForIt() {
+    const server = createServer(new Set(['PS-A', 'PS-B']), [], [['PS-B', 'PS-A']]);
+    const device = createDevice(server, 51);
+    const id = (await device.store.createProject({ title: 'Evidence' })).entity_id;
+    const link = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, { passage: PLACE });
+    await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-B' } }, { passage: PLACE });
+    await device.drain();
+    await device.read(id);
+    const move = await device.store.moveProjectLink(id, link.entity_id, 'PS-B', { label: 'B', passage: PLACE });
+    const edit = await device.store.saveProjectRecord('link', id, link.entity_id, { note: 'On B' }, 0);
+    await device.drain();
+    const settled = () => device.operations().then(rows => rows.map(row => [row.op_id, row.status,
+        row.server_result && row.server_result.code]));
+    assert.deepEqual(await settled(), [[move.op_id, 'conflict', 'DUPLICATE_LINK'],
+        [edit.op_id, 'conflict', 'DEPENDENCY_FAILED']], 'the edit is not sent to the Passage the link still names');
+    device.reload();
+    await device.drain();
+    assert.deepEqual(await settled(), [[move.op_id, 'conflict', 'DUPLICATE_LINK'],
+        [edit.op_id, 'conflict', 'DEPENDENCY_FAILED']]);
+    assert.deepEqual(server.detail(id).links.map(row => [row.target.id, row.note || '']), [['PS-A', ''], ['PS-B', '']]);
+}
+
+async function anEditAfterAMoveIsNotFoldedIntoAnEditBeforeIt() {
+    const server = createServer(new Set(['PS-A', 'PS-B']), [], [['PS-B', 'PS-A']]);
+    const device = createDevice(server, 52);
+    const id = (await device.store.createProject({ title: 'Evidence' })).entity_id;
+    const question = (await device.store.createProjectQuestion(id, { statement: 'Said?' })).entity_id;
+    const link = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' },
+        question_id: question }, { passage: PLACE });
+    await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' }, question_id: question,
+        role: 'supports' }, { passage: PLACE });
+    await device.drain();
+    await device.read(id);
+    const before = await device.store.saveProjectRecord('link', id, link.entity_id, { note: 'Read again' }, 0);
+    await device.store.moveProjectLink(id, link.entity_id, 'PS-B', { label: 'B', passage: PLACE });
+    // A supports link to PS-A exists: this role fits only the moved link.
+    const after = await device.store.saveProjectRecord('link', id, link.entity_id, { role: 'supports' }, 0);
+    assert.notEqual(after.op_id, before.op_id, 'the edit after the move is its own operation');
+    assert.deepEqual(before.payload.fields, { note: 'Read again' });
+    const again = await device.store.saveProjectRecord('link', id, link.entity_id, { note: 'On B' }, 0);
+    assert.equal(again.op_id, after.op_id, 'a later edit joins the edit after the move');
+    await device.drain();
+    assert.deepEqual(await device.operations(), [], 'nothing is refused');
+    const moved = server.detail(id).links.find(row => row.id === link.entity_id);
+    assert.deepEqual([moved.target.id, moved.role, moved.note, moved.revision], ['PS-B', 'supports', 'On B', 3]);
+}
+
+async function oneChoiceOfMovesIsQueuedWholeOrNotAtAll() {
+    const server = createServer(new Set(['PS-A', 'PS-B']), [], [['PS-B', 'PS-A']]);
+    const device = createDevice(server, 53);
+    const kept = (await device.store.createProject({ title: 'Kept' })).entity_id;
+    const doomed = (await device.store.createProject({ title: 'Doomed' })).entity_id;
+    const first = await device.store.createProjectLink(kept, { target: { type: 'passage', id: 'PS-A' } }, { passage: PLACE });
+    const second = await device.store.createProjectLink(doomed, { target: { type: 'passage', id: 'PS-A' } },
+        { passage: PLACE });
+    await device.drain();
+    await device.store.deleteProjectRecord('project', doomed, doomed, 'Doomed');
+    const move = (projectId, linkId) => ({ project_id: projectId, link_id: linkId, passage_id: 'PS-B',
+        context: { label: 'B', passage: PLACE } });
+    await assert.rejects(device.store.moveProjectLinks([move(kept, first.entity_id), move(doomed, second.entity_id)]),
+        /being deleted/);
+    assert.deepEqual((await device.operations()).filter(row => row.operation === 'MOVE_PROJECT_LINK'), [],
+        'the move of the first link is not queued either');
+    const made = await device.store.moveProjectLinks([move(kept, first.entity_id), move(kept, first.entity_id)]);
+    assert.equal(made.length, 2);
+    assert.equal(made[1].op_id, made[0].op_id, 'one choice that names a link twice queues one move');
+}
+
 async function aLinkToAWorkMergedAwayIsRefusedWithItsText() {
     const server = createServer(RECORDS);
     const device = createDevice(server, 31);
@@ -1509,6 +1577,9 @@ async function main() {
     await anEditAfterAWaitingMoveAppliesAfterIt();
     await anEditAfterAMoveTheServerAlreadyMadeKeepsItsBase();
     await aMoveOfALinkBeingDeletedIsRefusedAndNotListed();
+    await aRefusedMoveFailsTheEditThatWaitsForIt();
+    await anEditAfterAMoveIsNotFoldedIntoAnEditBeforeIt();
+    await oneChoiceOfMovesIsQueuedWholeOrNotAtAll();
     await aRepeatedMoveIsQueuedOnce();
     await aMoveWithLongDisplayTextsIsQueued();
     await aLinkToAWorkMergedAwayIsRefusedWithItsText();

@@ -740,6 +740,8 @@
     /* A record the server refused to create cannot take what waits for it. */
     const createHandler = Object.freeze({ isResult, terminal, reconcile, failDependentsOnConflict: true });
     const handler = Object.freeze({ isResult, terminal, reconcile });
+    /* An edit queued after a refused move would change the link on the Passage it still names. */
+    const moveHandler = Object.freeze({ isResult, terminal, reconcile, failDependentsOnConflict: true });
 
     /* ---- reads ---- */
 
@@ -777,6 +779,7 @@
         prksReconcileProjectOperation: reconcile,
         prksProjectCreateSyncHandler: createHandler,
         prksProjectSyncHandler: handler,
+        prksProjectMoveSyncHandler: moveHandler,
     };
     Object.assign(root, api);
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

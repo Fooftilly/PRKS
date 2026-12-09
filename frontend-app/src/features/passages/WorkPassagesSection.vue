@@ -5,7 +5,7 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { t } from '../../i18n'
 import type { ProjectReference } from '../../api/projects'
 import { passageLabel, passagePlace } from '../projects/picker'
-import { countLinkingProjects, moveLinksToCorrection, passageLinks } from '../projects/records'
+import { countLinkingProjects, moveLinksToCorrection, passageLinks, projectActionMessage } from '../projects/records'
 import { useConnected } from '../projects/connected'
 import { linkRoleLabel } from '../projects/view'
 import { currentReference, excerpt, pageReference, passageName, refusalMessage, titleTooLong, type PassageRow } from './model'
@@ -379,8 +379,12 @@ async function moveLinks(row: PassageRow): Promise<void> {
     })
     moving.value = null
     moved.value = { id: row.id, message: t('passages.moveLinks.done', { count: links.length }) }
-  } catch {
-    failure.value = { id: row.id, message: t('passages.moveLinks.failed') }
+  } catch (err) {
+    const reason = projectActionMessage(err, '')
+    failure.value = {
+      id: row.id,
+      message: reason ? t('passages.moveLinks.refused', { reason }) : t('passages.moveLinks.failed'),
+    }
   } finally {
     busy.value = null
   }

@@ -1,7 +1,8 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('../projects/records', () => ({
+vi.mock('../projects/records', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../projects/records')>()),
   countLinkingProjects: vi.fn(async () => 0),
   passageLinks: vi.fn(async () => []),
   moveLinksToCorrection: vi.fn(async () => undefined),
@@ -1117,8 +1118,18 @@ describe('Passages in the Work panel', () => {
       await view.get('[data-prks-role="work-passage-move-choice"] input').setValue(true)
       await view.get('[data-prks-role="work-passage-move-confirm"]').trigger('click')
       await flushPromises()
-      expect(view.text()).toContain('PRKS could not move the links.')
+      expect(view.text()).toContain('PRKS could not move the links. None of them moved.')
       expect(view.text()).not.toContain('store text')
+      vi.mocked(passageLinks).mockResolvedValueOnce([reference('RL-1', 'Benjamin'), reference('RL-2', 'Hannah')])
+      vi.mocked(moveLinksToCorrection).mockRejectedValueOnce(Object.assign(
+        new Error('This Research Project is being deleted, so it cannot be moved.'), { prksLocalStoreCode: 'entity_deleted' }))
+      await action.trigger('click')
+      await flushPromises()
+      for (const input of view.findAll('[data-prks-role="work-passage-move-choice"] input')) await input.setValue(true)
+      await view.get('[data-prks-role="work-passage-move-confirm"]').trigger('click')
+      await flushPromises()
+      expect(view.text()).toContain(
+        'None of the chosen links moved. This Research Project is being deleted, so it cannot be moved.')
     })
 
     it('asks which correction takes the links when the Passage has several', async () => {

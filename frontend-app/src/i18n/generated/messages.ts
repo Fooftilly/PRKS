@@ -1239,6 +1239,7 @@ export interface MessageParams {
   'passages.moveLinks.moving': never
   'passages.moveLinks.none': never
   'passages.moveLinks.reading': never
+  'passages.moveLinks.refused': { reason: string | number }
   'passages.moveLinks.to': never
   'passages.moveLinks.unread': never
   'passages.notDeleted': never

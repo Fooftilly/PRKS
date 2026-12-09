@@ -389,11 +389,10 @@
      * is the same one: nothing on this device is destroyed, and a refusal
      * brings the entity back.
      */
-    /* Creations whose conflict only a discard ends: the entity will never
-     * exist, so nothing may wait on it. Keep in sync with the families'
-     * `failDependentsOnConflict`. */
-    const TERMINAL_CREATE_CONFLICTS = Object.freeze(['CREATE_ARGUMENT', 'CREATE_FOLDER', 'CREATE_PASSAGE',
-        'CREATE_PERSON', 'CREATE_PROJECT', 'CREATE_PROJECT_QUESTION', 'CREATE_PROJECT_LINK']);
+    /* Operations whose conflict only a discard ends, so nothing may wait on
+     * them. Keep in sync with the families' `failDependentsOnConflict`. */
+    const TERMINAL_CONFLICTS = Object.freeze(['CREATE_ARGUMENT', 'CREATE_FOLDER', 'CREATE_PASSAGE',
+        'CREATE_PERSON', 'CREATE_PROJECT', 'CREATE_PROJECT_QUESTION', 'CREATE_PROJECT_LINK', 'MOVE_PROJECT_LINK']);
 
     /** An unsent or refused row changed nothing on the server, so a delete
      * of an entity made only of such rows folds it away locally.
@@ -5087,9 +5086,17 @@
                 const rows = await request(STORE_OPERATIONS, s => s.getAll());
                 const recordId = kind === 'link' ? keptProjectLink(rows, entityId) : entityId;
                 assertProjectRecordsLive(rows, projectId, kind === 'question' ? [recordId] : [], 'edited');
-                const existing = rows.find(r => r.operation === spec.set && r.entity_id === recordId &&
-                    r.status !== STATUS_ACKNOWLEDGED);
-                if (existing) {
+                const moves = kind !== 'link' ? [] : rows.filter(r => r.operation === 'MOVE_PROJECT_LINK' &&
+                    r.entity_id === recordId && r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT);
+                const edits = rows.filter(r => r.operation === spec.set && r.entity_id === recordId &&
+                    r.status !== STATUS_ACKNOWLEDGED).sort((a, b) => a.sequence - b.sequence);
+                const existing = edits[edits.length - 1];
+                // An edit before a waiting move runs on the Passage the link names before it.
+                const movedSince = !!existing && moves.some(move => move.sequence > existing.sequence);
+                if (movedSince && existing.status === STATUS_CONFLICT) {
+                    throw localStoreError('scope_busy', 'This ' + spec.noun + ' is syncing or needs resolution.');
+                }
+                if (existing && !movedSince) {
                     if (!neverSent(existing)) {
                         throw localStoreError('scope_busy', 'This ' + spec.noun + ' is syncing or needs resolution.');
                     }
@@ -5111,8 +5118,6 @@
                     const created = creationDependency(rows, spec.create, spec.type, recordId,
                         'This link could not be created on the server, so it cannot be edited.');
                     if (created && waitFor.indexOf(created.op_id) === -1) waitFor.push(created.op_id);
-                    const moves = rows.filter(r => r.operation === 'MOVE_PROJECT_LINK' && r.entity_id === recordId &&
-                        r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT);
                     if (!moves.every(neverSent)) {
                         throw localStoreError('scope_busy', 'This link is syncing or needs resolution.');
                     }
@@ -5194,39 +5199,72 @@
          * @returns {Promise<PrksStoredOperation>}
          */
         function moveProjectLink(projectId, linkId, passageId, context) {
-            if (!isNonBlankString(projectId) || !isNonBlankString(linkId) || !isNonBlankString(passageId) ||
-                !(isPlainObject(context) && isPlainObject(context.passage))) {
+            return moveProjectLinks([{ project_id: projectId, link_id: linkId, passage_id: passageId, context }])
+                .then(made => made[0]);
+        }
+
+        /**
+         * The moves of one choice, in one transaction: a refusal of any queues none.
+         * @param {unknown} moves `{project_id, link_id, passage_id, context}` of each link
+         * @returns {Promise<PrksStoredOperation[]>}
+         */
+        function moveProjectLinks(moves) {
+            const asked = Array.isArray(moves) ? moves.map(move => (isPlainObject(move) ? move : {})) : null;
+            if (!asked || !asked.length || asked.some(move => !isNonBlankString(move.project_id) ||
+                !isNonBlankString(move.link_id) || !isNonBlankString(move.passage_id) ||
+                !(isPlainObject(move.context) && isPlainObject(move.context.passage)))) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid move.'));
             }
             return runIntent(async (request, setResult) => {
-                const rows = await request(STORE_OPERATIONS, s => s.getAll());
-                const recordId = keptProjectLink(rows, linkId);
-                const shown = isPlainObject(context.reference) ? context.reference.question_id : null;
-                assertProjectRecordsLive(rows, projectId, isNonBlankString(shown) ? [shown] : [], 'moved');
-                if (rows.some(r => r.operation === 'DELETE_PROJECT_LINK' && r.status !== STATUS_ACKNOWLEDGED &&
-                    r.status !== STATUS_CONFLICT && keptProjectLink(rows, r.entity_id) === recordId)) {
-                    throw localStoreError('entity_deleted', 'This link is being deleted, so it cannot be moved.');
+                let rows = await request(STORE_OPERATIONS, s => s.getAll());
+                const made = [];
+                for (const move of asked) {
+                    const row = await queueMoveIn(request, rows, /** @type {string} */ (move.project_id),
+                        /** @type {string} */ (move.link_id), /** @type {string} */ (move.passage_id),
+                        /** @type {Record<string, unknown>} */ (move.context));
+                    if (rows.indexOf(row) === -1) rows = rows.concat([row]);
+                    made.push(row);
                 }
-                const waiting = rows.filter(r => r.operation === 'MOVE_PROJECT_LINK' && r.entity_id === recordId &&
-                    r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT)
-                    .sort((a, b) => (a.sequence || 0) - (b.sequence || 0));
-                const last = waiting[waiting.length - 1];
-                // The server answers a repeated move without a new revision; a later edit counts one per move.
-                if (last && last.payload.passage_id === passageId) { setResult(last); return; }
-                const waitFor = projectDependencies(rows, projectId, []);
-                const made = [
-                    creationDependency(rows, 'CREATE_PROJECT_LINK', 'project-link', recordId,
-                        'This link could not be created on the server, so it cannot be moved.'),
-                    creationDependency(rows, 'CREATE_PASSAGE', 'passage', passageId,
-                        'The Passage could not be created on the server, so nothing can move to it.'),
-                ];
-                for (const row of made) if (row && waitFor.indexOf(row.op_id) === -1) waitFor.push(row.op_id);
-                setResult(await insertEnvelopeIn(request, {
-                    operation: 'MOVE_PROJECT_LINK', entity_type: 'project-link', entity_id: recordId,
-                    payload: { project_id: projectId, passage_id: passageId }, base_revision: null,
-                    depends_on: waitFor,
-                }, movedLinkHint(/** @type {Record<string, unknown>} */ (context))));
+                setResult(made);
             });
+        }
+
+        /**
+         * @param {PrksIntentRequest} request
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} projectId
+         * @param {string} linkId
+         * @param {string} passageId
+         * @param {Record<string, unknown>} context
+         * @returns {Promise<PrksStoredOperation>}
+         */
+        async function queueMoveIn(request, rows, projectId, linkId, passageId, context) {
+            const recordId = keptProjectLink(rows, linkId);
+            const shown = isPlainObject(context.reference) ? context.reference.question_id : null;
+            assertProjectRecordsLive(rows, projectId, isNonBlankString(shown) ? [shown] : [], 'moved');
+            if (rows.some(r => r.operation === 'DELETE_PROJECT_LINK' && r.status !== STATUS_ACKNOWLEDGED &&
+                r.status !== STATUS_CONFLICT && keptProjectLink(rows, r.entity_id) === recordId)) {
+                throw localStoreError('entity_deleted', 'This link is being deleted, so it cannot be moved.');
+            }
+            const waiting = rows.filter(r => r.operation === 'MOVE_PROJECT_LINK' && r.entity_id === recordId &&
+                r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT)
+                .sort((a, b) => (a.sequence || 0) - (b.sequence || 0));
+            const last = waiting[waiting.length - 1];
+            // The server answers a repeated move without a new revision; a later edit counts one per move.
+            if (last && last.payload.passage_id === passageId) return last;
+            const waitFor = projectDependencies(rows, projectId, []);
+            const made = [
+                creationDependency(rows, 'CREATE_PROJECT_LINK', 'project-link', recordId,
+                    'This link could not be created on the server, so it cannot be moved.'),
+                creationDependency(rows, 'CREATE_PASSAGE', 'passage', passageId,
+                    'The Passage could not be created on the server, so nothing can move to it.'),
+            ];
+            for (const row of made) if (row && waitFor.indexOf(row.op_id) === -1) waitFor.push(row.op_id);
+            return insertEnvelopeIn(request, {
+                operation: 'MOVE_PROJECT_LINK', entity_type: 'project-link', entity_id: recordId,
+                payload: { project_id: projectId, passage_id: passageId }, base_revision: null,
+                depends_on: waitFor,
+            }, movedLinkHint(context));
         }
 
         /**
@@ -7396,7 +7434,7 @@
          */
         function dependencyTerminallyFailed(row) {
             if (!row) return false;
-            if (row.status === STATUS_CONFLICT) return TERMINAL_CREATE_CONFLICTS.indexOf(row.operation) !== -1;
+            if (row.status === STATUS_CONFLICT) return TERMINAL_CONFLICTS.indexOf(row.operation) !== -1;
             return row.status === STATUS_ACKNOWLEDGED && !dependencySucceeded(row);
         }
 
@@ -8023,7 +8061,7 @@
             deletePosition: deletePosition,
             createPassage, createPassageWithProjectLink, savePassageTitle, deletePassage,
             createProject, createProjectQuestion, saveProjectRecord, moveProjectQuestion, createProjectLink, moveProjectLink,
-            rebaseLinkEditsAfterMove,
+            moveProjectLinks, rebaseLinkEditsAfterMove,
             deleteProjectRecord, renameProjectLink, noteProjectReadAbsent, projectFieldReading,
             createArgument: createArgument,
             saveArgumentFields: saveArgumentFields,
