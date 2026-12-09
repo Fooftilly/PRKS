@@ -492,19 +492,22 @@ def tsconfig_edges(path: str, text: str, files: Iterable[str], exists: Callable[
         config = json.loads(_JSON_COMMENT.sub(lambda m: m.group(0) if m.group(0).startswith('"') else "", text))
     except ValueError:
         config = None
-    if not isinstance(config, dict):
+    lists = {key: [config[key]] if key == "extends" and isinstance(config[key], str) else config[key]
+             for key in ("files", "include", "extends")
+             if isinstance(config, dict) and config.get(key) is not None}
+    if not isinstance(config, dict) or not all(
+            isinstance(value, list) and all(isinstance(entry, str) for entry in value) for value in lists.values()):
         return Edges(dynamic="unparsable TypeScript config")
     folder = posixpath.dirname(path)
     edges = Edges()
 
-    def under(entry: object) -> str:
-        return posixpath.normpath(posixpath.join(folder, str(entry)))
+    def under(entry: str) -> str:
+        return posixpath.normpath(posixpath.join(folder, entry))
 
-    extends = config.get("extends")
-    for entry in [*(config.get("files") or []), *([extends] if isinstance(extends, str) else [])]:
+    for entry in [*lists.get("files", []), *lists.get("extends", [])]:
         if exists(under(entry)):
             edges.strong.add(under(entry))
-    patterns = [under(entry) for entry in config.get("include") or []]
+    patterns = [under(entry) for entry in lists.get("include", [])]
     if patterns:
         matches = [_ts_glob(pattern) for pattern in patterns]
         edges.strong.update(name for name in files if is_code(name) and any(
@@ -553,10 +556,20 @@ def route_families(text: str) -> set[str]:
             constants[name] = family
         else:
             chained[name] = other
-    for _ in range(len(chained)):
-        for name, other in chained.items():
-            if other in constants:
-                constants.setdefault(name, constants[other])
+    unresolved: set[str] = set()
+    for start in chained:
+        path: list[str] = []
+        current = start
+        while current in chained and current not in constants and current not in unresolved \
+                and current not in path:
+            path.append(current)
+            current = chained[current]
+        family = constants.get(current)
+        for name in path:
+            if family:
+                constants[name] = family
+            else:
+                unresolved.add(name)
     families.update(constants[name] for name in _ROUTE_BY_NAME.findall(text) if name in constants)
     return families
 
@@ -1012,13 +1025,14 @@ class Judge:
         for change in self.changes:
             for name, text in ((change.previous or change.path, change.old), (change.path, change.new)):
                 if text is not None and name.startswith("backend/api/") and name.endswith(".py"):
-                    served = {segment for segment in route_families(text)
-                              if change.path not in tip_routes.get(segment, ())}
-                    if served:
-                        contracts = {edge for edge in self.universe.edges(name, text, self.known, self.packages).strong
-                                     if edge.startswith("backend/api_contract/")}
-                        for segment in served:
-                            self.routes.setdefault(segment, set()).update({change.path} | contracts)
+                    families = route_families(text)
+                    contracts = {edge for edge in self.universe.edges(name, text, self.known, self.packages).strong
+                                 if edge.startswith("backend/api_contract/")} if families else set()
+                    # A family the tip still serves keeps the contracts that only the other version imports.
+                    for segment in families:
+                        served = set() if change.path in tip_routes.get(segment, ()) else {change.path}
+                        if served or contracts:
+                            self.routes.setdefault(segment, set()).update(served | contracts)
                 defined, named = Universe.provides(name, text or "")
                 for symbol in defined:
                     if change.path not in tip_globals.get(symbol, ()):
@@ -1394,19 +1408,22 @@ def evidence_view(text: str) -> Any:
     if reporting is None:
         return None
     jobs: dict[Any, Any] = flow["jobs"] if isinstance(flow.get("jobs"), dict) else {}
-    for key, value in root.value:
+    # Anchors share nodes between jobs, so trimmed nodes are copies, never edits.
+    for index, (key, value) in enumerate(root.value):
         if key.value == "jobs" and isinstance(value, yaml.MappingNode):
-            for name, job in value.value:
-                _drop_tail(job, reporting.get(id(jobs.get(name.value)), 0))
+            trimmed = [(name, _without_tail(job, reporting.get(id(jobs.get(name.value)), 0)))
+                       for name, job in value.value]
+            root.value[index] = (key, yaml.MappingNode(value.tag, trimmed))
         elif key.value == "runs" and isinstance(flow.get("runs"), dict):
-            _drop_tail(value, reporting.get(id(flow["runs"]), 0))
+            root.value[index] = (key, _without_tail(value, reporting.get(id(flow["runs"]), 0)))
     return _node_key(root)
 
 
-def _drop_tail(container: Any, count: int) -> None:
+def _without_tail(container: Any, count: int) -> Any:
     assert yaml is not None
     if not count or not isinstance(container, yaml.MappingNode):
-        return
-    for key, value in container.value:
-        if key.value == "steps" and isinstance(value, yaml.SequenceNode):
-            value.value = value.value[:len(value.value) - count]
+        return container
+    return yaml.MappingNode(container.tag, [
+        (key, yaml.SequenceNode(value.tag, value.value[:len(value.value) - count]))
+        if key.value == "steps" and isinstance(value, yaml.SequenceNode) else (key, value)
+        for key, value in container.value])

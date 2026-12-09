@@ -376,6 +376,15 @@ class DependencyTests(unittest.TestCase):
                         "from backend.db.database import query\n", previous="scripts/ci/run.sh")
         self.assertEqual(decide(mod("backend/db/database.py", MASTER), moved).state, "failure")
 
+    def test_a_typescript_config_of_an_unknown_shape_falls_back(self):
+        exists = {"frontend-app/base.json"}.__contains__
+        for shape in ({"files": 42}, {"include": "src"}, {"extends": 3}, {"files": [1]}):
+            with self.subTest(shape=shape):
+                edges = fp.tsconfig_edges("frontend-app/tsconfig.json", json.dumps(shape), [], exists)
+                self.assertEqual(edges.dynamic, "unparsable TypeScript config")
+        edges = fp.tsconfig_edges("frontend-app/tsconfig.json", json.dumps({"extends": ["./base.json"]}), [], exists)
+        self.assertEqual(edges.strong, {"frontend-app/base.json"})
+
     def test_a_typescript_config_relates_to_the_files_it_checks(self):
         config = json.dumps({"compilerOptions": {"strict": True},
                              "files": ["../frontend/js/app.js"], "include": ["src/widgets/**/*.tsx"]})
@@ -454,6 +463,15 @@ class DependencyTests(unittest.TestCase):
         self.assertEqual(decide(renamed, mod("frontend-app/src/features/folders/list.ts", PULL),
                                 extra=extra).state, "success")
 
+    def test_a_contract_that_a_controller_stops_importing_still_relates_to_its_clients(self):
+        works, old, new = "backend/api/works.py", "backend/api_contract/works.py", "backend/api_contract/v2.py"
+        switched = TEXTS[works].replace("api_contract.works import WorkDto", "api_contract.v2 import WorkDto")
+        extra = {works: switched, new: "class WorkDto: pass\n", old: "class WorkDto: x = 1\n"}
+        client = Changed("frontend-app/src/custom-client.ts", PULL, None, "export const c = fetch('/api/works/2')\n")
+        decision = decide(Changed(works, MASTER, TEXTS[works], switched), mod(old, MASTER, new=extra[old]), client,
+                          extra=extra)
+        self.assertIn(old, {reason.path for reason in decision.reasons}, decision.reasons)
+
     def test_the_root_folder_fallback_holds_root_level_files(self):
         loader = Changed("loader.py", MASTER, "x = 1\n", "import importlib\ndef load(name):\n"
                          "    return importlib.import_module(name)\n")
@@ -488,6 +506,11 @@ class DependencyTests(unittest.TestCase):
                   'ROUTES = (route("GET", COLLECTION, read), route("GET", _ID + "/pdf", read))\n')
         after = before.replace('"/api/works"', '"/api/replacement"')
         self.assertEqual(fp.route_families(before), {"works"})
+        chain = "".join(f'A{n} = A{n + 1} + "/x"\n' for n in range(8000)) + 'A8000 = "/api/works"\n'
+        start = time.monotonic()
+        self.assertEqual(fp.route_families(chain + 'R = route("GET", A0, read)\n'), {"works"})
+        self.assertLess(time.monotonic() - start, 2)
+        self.assertEqual(fp.route_families('B = C + "/x"\nC = B + "/y"\nR = route("GET", B, read)\n'), set())
         moved = Changed(works, MASTER, before, after)
         client = Changed("frontend-app/src/custom-client.ts", PULL, None, "export const c = fetch('/api/works/2')\n")
         decision = decide(moved, client, extra={works: after})
@@ -577,6 +600,16 @@ class SharedAndEvidenceTests(unittest.TestCase):
         self.assertTrue(chains)
         self.assertFalse(any(chain.startswith("backend/domain/__init__.py") for chain in chains), chains)
 
+    def test_a_node_reached_weakly_then_strongly_walks_from_the_strong_start(self):
+        extra = {"scripts/toolkit/__init__.py": "import scripts.target\n", "scripts/toolkit/first.py": "x = 1\n",
+                 "scripts/target.py": "x = 1\n", "tests/test_first.py": "import scripts.toolkit.first\n",
+                 "tests/test_kit.py": "import scripts.toolkit\n"}
+        decision = decide(mod("scripts/target.py", MASTER),
+                          Changed("tests/test_first.py", PULL, None, extra["tests/test_first.py"]),
+                          Changed("tests/test_kit.py", PULL, None, extra["tests/test_kit.py"]), extra=extra)
+        reasons = [(reason.other, reason.detail) for reason in decision.reasons if reason.rule == "dependency"]
+        self.assertEqual(reasons, [("tests/test_kit.py", "scripts/toolkit/__init__.py")], decision.reasons)
+
     def test_a_long_run_of_path_characters_stays_cheap(self):
         import time
         start = time.monotonic()
@@ -629,6 +662,14 @@ class SharedAndEvidenceTests(unittest.TestCase):
         strict = mod(".github/workflows/test-gate.yml", MASTER, old=gate,
                      new=gate.replace("        continue-on-error: true\n        uses", "        uses"))
         self.assertEqual(decide(strict, mod("backend/jobs/worker.py", PULL), extra=extra).state, "failure")
+
+    def test_jobs_that_share_a_step_list_keep_their_required_steps(self):
+        flow = ("on: push\njobs:\n  a:\n    steps: &steps\n      - run: make required\n"
+                "      - name: Report\n        continue-on-error: true\n        run: echo report\n"
+                "  b:\n    steps: *steps\n")
+        view = fp.evidence_view(flow)
+        self.assertNotEqual(view, fp.evidence_view(flow.replace("make required", "make other")))
+        self.assertEqual(view, fp.evidence_view(flow.replace("echo report", "echo other")))
 
     def test_a_reporting_step_is_not_evidence(self):
         self.assertNotIn("scripts/ci/ci_timing.py", universe().harness(".github/workflows/test-gate.yml"))
